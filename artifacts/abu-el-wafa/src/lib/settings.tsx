@@ -14,7 +14,10 @@ const SettingsCtx = createContext<Ctx | null>(null);
 export function readJSON<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    if (!raw) return fallback;
+    const saved = JSON.parse(raw);
+    if (saved === null) return fallback;
+    return typeof saved === 'object' && !Array.isArray(saved) ? { ...fallback, ...saved } : saved;
   } catch {
     return fallback;
   }

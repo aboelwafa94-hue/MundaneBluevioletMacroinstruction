@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { GripHorizontal, History, Trash2, X } from 'lucide-react';
+import { Calculator as CalcIcon, GripHorizontal, History, Minus, Trash2, X } from 'lucide-react';
 import { evaluate, errorMessage, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
-import { isTypingTarget, readJSON, useSettings, writeJSON } from '@/lib/settings';
+import { readJSON, useSettings } from '@/lib/settings';
+import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
@@ -14,29 +15,36 @@ export function useCalculator() {
 
 export function CalculatorProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const toggle = useCallback(() => setOpen((v) => !v), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && !e.ctrlKey && (e.code === 'KeyC') && !isTypingTarget(e.target)) {
-        e.preventDefault();
-        setOpen((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  const [minimized, setMinimized] = useState(false);
+  const toggle = useCallback(() => { setMinimized(false); setOpen((v) => !v); }, []);
+  // Hotkey is dispatched by the unified remote/shortcut layer (default Alt+C, rebindable).
+  useActionHandlers({ calculator: () => toggle() });
   return (
     <Ctx.Provider value={{ open, toggle, setOpen }}>
       {children}
-      {open && <Calculator onClose={() => setOpen(false)} />}
+      <Calculator visible={open} onClose={() => { setOpen(false); setMinimized(false); }} onMinimize={() => { setOpen(false); setMinimized(true); }} />
+      {minimized && !open && (
+        <button type="button" data-testid="button-calc-restore" onClick={() => { setOpen(true); setMinimized(false); }} className="fixed bottom-5 left-5 z-[60] flex items-center gap-2 rounded-xl border border-border bg-secondary px-4 py-3 text-sm shadow-xl" title="استعادة الحاسبة · Restore calculator">
+          <CalcIcon className="size-4 text-primary" /> الحاسبة — متابعة
+        </button>
+      )}
     </Ctx.Provider>
   );
 }
 
 interface HistItem { expr: string; value: number }
-interface Persist { mode: AngleMode; fraction: boolean; vars: CalcVars; history: HistItem[]; pos: { x: number; y: number } | null }
+interface Persist {
+  mode: AngleMode; fraction: boolean; vars: CalcVars; history: HistItem[]; pos: { x: number; y: number } | null;
+  expr: string; result: { value: number } | null; error: string | null;
+  shift: boolean; alpha: boolean; sto: boolean; showHist: boolean; justEvaluated: boolean;
+  selection: { start: number; end: number };
+}
 const KEY = 'aew:calculator';
-const defaults: Persist = { mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null };
+const defaults: Persist = {
+  mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null,
+  expr: '', result: null, error: null, shift: false, alpha: false, sto: false, showHist: false,
+  justEvaluated: false, selection: { start: 0, end: 0 },
+};
 
 type KeyDef = { id: string; label: string; shift?: string; kind?: 'num' | 'op' | 'fn' | 'ctl' | 'eq' | 'mem' };
 
@@ -63,28 +71,51 @@ const INSERT: Record<string, string> = {
 };
 const SHIFT_MAP: Record<string, string> = { sin: 'asin', cos: 'acos', tan: 'atan', log: '10x', ln: 'ex', pow: 'root', sqrt: 'cbrt', sq: 'cube', fact: 'abs' };
 
-function Calculator({ onClose }: { onClose: () => void }) {
+function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClose: () => void; onMinimize: () => void }) {
   const { t, english } = useSettings();
-  const [st, setSt] = useState<Persist>(() => readJSON(KEY, defaults));
-  const [expr, setExpr] = useState('');
-  const [result, setResult] = useState<{ value: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [shift, setShift] = useState(false);
-  const [alpha, setAlpha] = useState(false);
-  const [sto, setSto] = useState(false);
-  const [showHist, setShowHist] = useState(false);
+  // Merge the old memory/history-only record without discarding existing data.
+  const [st, setSt] = useState<Persist>(() => {
+    const saved = readJSON<Partial<Persist>>(KEY, {});
+    return { ...defaults, ...saved, vars: { ...defaults.vars, ...saved.vars } };
+  });
+  const [expr, setExpr] = useState(st.expr);
+  const [result, setResult] = useState<{ value: number } | null>(st.result);
+  const [error, setError] = useState<string | null>(st.error);
+  const [shift, setShift] = useState(st.shift);
+  const [alpha, setAlpha] = useState(st.alpha);
+  const [sto, setSto] = useState(st.sto);
+  const [showHist, setShowHist] = useState(st.showHist);
+  const [selection, setSelection] = useState(st.selection);
+  const [storageError, setStorageError] = useState(false);
   const [flash, setFlash] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const justEval = useRef(false);
+  const justEval = useRef(st.justEvaluated);
 
-  useEffect(() => writeJSON(KEY, st), [st]);
-  useEffect(() => { inputRef.current?.focus(); }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        ...st, expr, result, error, shift, alpha, sto, showHist, selection, justEvaluated: justEval.current,
+      }));
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
+  }, [st, expr, result, error, shift, alpha, sto, showHist, selection]);
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(selection.start, selection.end);
+    });
+    return () => cancelAnimationFrame(frame);
+    // Restore the saved caret only when opening, not after every keystroke.
+  }, [visible]);
 
   const pos = st.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 640) };
   const clamp = useCallback((p: { x: number; y: number }) => {
     const w = boxRef.current?.offsetWidth ?? 340, h = boxRef.current?.offsetHeight ?? 560;
-    return { x: Math.min(Math.max(8, p.x), window.innerWidth - w - 8), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
+    return { x: Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - w - 8)), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
   }, []);
   useEffect(() => {
     const onResize = () => setSt((s) => (s.pos ? { ...s, pos: clamp(s.pos) } : s));
@@ -194,7 +225,7 @@ function Calculator({ onClose }: { onClose: () => void }) {
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); return; }
-    if (e.key === 'Escape') { e.preventDefault(); if (expr) press('ac'); else onClose(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
     if (justEval.current && e.key.length === 1 && !e.ctrlKey) {
       e.preventDefault();
       if (e.key === '!' ) insert('!');
@@ -231,6 +262,7 @@ function Calculator({ onClose }: { onClose: () => void }) {
   return (
     <div
       ref={boxRef}
+      hidden={!visible}
       dir="ltr"
       role="dialog"
       aria-label={t('الآلة الحاسبة العلمية', 'Scientific calculator')}
@@ -242,10 +274,12 @@ function Calculator({ onClose }: { onClose: () => void }) {
         <GripHorizontal className="size-4 text-muted-foreground" />
         <span dir="rtl" className="text-[13px] text-muted-foreground flex-1">{english ? 'الحاسبة · Calculator' : 'الآلة الحاسبة'}</span>
         <button type="button" data-testid="button-calc-history" onClick={() => setShowHist((v) => !v)} className={cn('p-1.5 rounded-md hover:bg-secondary', showHist && 'text-[hsl(var(--gold))]')} title={t('السجل', 'History')}><History className="size-4" /></button>
-        <button type="button" data-testid="button-calc-close" onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إغلاق', 'Close')}><X className="size-4" /></button>
+        <button type="button" data-testid="button-calc-minimize" aria-label={t('تصغير مع الاحتفاظ بالعمليات', 'Minimize and keep calculations')} onClick={onMinimize} className="p-1.5 rounded-md hover:bg-secondary" title={t('تصغير', 'Minimize')}><Minus className="size-4" /></button>
+        <button type="button" data-testid="button-calc-close" aria-label={t('إخفاء الحاسبة دون مسح', 'Hide calculator without clearing')} onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إخفاء دون مسح', 'Hide without clearing')}><X className="size-4" /></button>
       </div>
 
       <div className="p-3 space-y-2.5">
+        {storageError && <p role="alert" dir="rtl" className="text-xs text-amber-300">{t('تعذر الحفظ المحلي. لا تغلق التطبيق قبل إتاحة مساحة أو السماح بالتخزين.', 'Local save failed. Free storage or allow site storage before closing the app.')}</p>}
         <div className="rounded-lg bg-[hsl(184_30%_88%)] text-[hsl(220_40%_14%)] px-3 py-2 shadow-inner">
           <div className="flex gap-1.5 text-[10px] font-semibold tracking-wider h-3.5">
             <span className={cn(!shift && 'opacity-0')}>S</span>
@@ -260,6 +294,10 @@ function Calculator({ onClose }: { onClose: () => void }) {
             data-testid="input-calc-expression"
             value={expr}
             onChange={(e) => { setExpr(e.target.value); setError(null); justEval.current = false; }}
+            onSelect={(e) => {
+              const el = e.currentTarget;
+              setSelection({ start: el.selectionStart ?? expr.length, end: el.selectionEnd ?? expr.length });
+            }}
             onKeyDown={onKeyDown}
             spellCheck={false}
             autoComplete="off"
@@ -280,7 +318,13 @@ function Calculator({ onClose }: { onClose: () => void }) {
             <div className="flex-1 overflow-auto">
               {st.history.length === 0 && <p dir="rtl" className="p-6 text-center text-sm text-muted-foreground">{t('لا توجد عمليات بعد. اضغط = لحفظ النتيجة هنا.', 'No calculations yet.')}</p>}
               {st.history.map((h, i) => (
-                <button key={i} type="button" data-testid={`button-calc-history-${i}`} onClick={() => { setExpr(h.expr); setResult({ value: h.value }); justEval.current = false; setShowHist(false); inputRef.current?.focus(); }} className="w-full text-start px-3 py-2 border-b border-border/60 hover:bg-secondary/60">
+                <button key={i} type="button" data-testid={`button-calc-history-${i}`} title={t('متابعة من هذه النتيجة أو تعديل العملية', 'Continue from this result or edit expression')} onClick={() => {
+                  setExpr(h.expr); setResult({ value: h.value }); setError(null);
+                  setSt((s) => ({ ...s, vars: { ...s.vars, Ans: h.value } }));
+                  justEval.current = true; setShowHist(false);
+                  setSelection({ start: h.expr.length, end: h.expr.length });
+                  requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(h.expr.length, h.expr.length); });
+                }} className="w-full text-start px-3 py-2 border-b border-border/60 hover:bg-secondary/60">
                   <div className="font-mono-num text-xs text-muted-foreground truncate">{h.expr}</div>
                   <div className="font-mono-num text-sm text-[hsl(var(--gold))]">= {formatResult(h.value, st.fraction)}</div>
                 </button>

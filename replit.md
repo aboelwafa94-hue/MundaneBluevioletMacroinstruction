@@ -37,6 +37,8 @@ The first version is a browser development prototype, not a native EXE. It is in
 - Target Intel Core i5 third generation, 8 GB RAM, Windows 11; prioritize efficient rendering and core workflows.
 - Arabic-first RTL with optional English labels; dark navy, petrol green, restrained gold.
 - No account, cloud sync, analytics, remote API, or server-side document storage. Documents and annotations must stay local.
+- The user uses a touch/thermal stylus with a device called TACT on Windows. Do not assume it exposes a true pen, pressure, eraser, or palm rejection; mouse/touch fallback must remain usable.
+- The user teaches with a wireless air-mouse/keyboard remote. Its exact button capabilities are unknown; capture only keys Windows and the browser actually expose.
 
 ## Gotchas
 

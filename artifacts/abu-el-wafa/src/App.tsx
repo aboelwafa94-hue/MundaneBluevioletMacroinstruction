@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CalculatorProvider } from '@/components/calculator';
 import { SettingsProvider } from '@/lib/settings';
+import { RemoteProvider } from '@/lib/remote';
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import Workspace from '@/pages/workspace';
@@ -31,9 +32,11 @@ function App() {
     <SettingsProvider>
       <TooltipProvider delayDuration={350}>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-          <CalculatorProvider>
-            <Router />
-          </CalculatorProvider>
+          <RemoteProvider>
+            <CalculatorProvider>
+              <Router />
+            </CalculatorProvider>
+          </RemoteProvider>
         </WouterRouter>
         <Toaster />
       </TooltipProvider>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Database, HardDrive, Keyboard, Monitor, ShieldCheck, Trash2 } from 'lucide-react';
+import { Database, HardDrive, Monitor, ShieldCheck, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -10,6 +10,7 @@ import { clearAllData, formatBytes, requestPersistence, storageEstimate, type Pa
 import { L, useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 
 export const dialogRtl = 'border-[hsl(218_30%_22%)] bg-[hsl(219_40%_11%)] [&>button]:left-4 [&>button]:right-auto';
 const inputCls = 'w-full h-11 rounded-lg bg-background border border-input px-3 outline-none focus:border-ring focus:ring-2 focus:ring-ring/30 transition-shadow';
@@ -130,17 +131,6 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
   );
 }
 
-const SHORTCUTS: Array<[string, string, string]> = [
-  ['Ctrl+Z / Ctrl+Y', 'تراجع / إعادة', 'Undo / redo'],
-  ['Delete', 'حذف العناصر المحددة', 'Delete selection'],
-  ['P H E S T', 'قلم، تظليل، ممحاة، تحديد، نص', 'Pen, highlight, eraser, select, text'],
-  ['L A R O', 'خط، سهم، مستطيل، بيضاوي', 'Line, arrow, rect, ellipse'],
-  ['W', 'تبديل السبورة البيضاء', 'Toggle whiteboard'],
-  ['← / →  PgUp / PgDn', 'التنقل بين الصفحات', 'Page navigation'],
-  ['Ctrl + عجلة الفأرة / Ctrl ±', 'تكبير وتصغير', 'Zoom'],
-  ['Alt+C', 'فتح الآلة الحاسبة', 'Open calculator'],
-  ['Shift', 'خطوط مستقيمة بزوايا ثابتة وأشكال متساوية', 'Constrain shapes'],
-];
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const { english, setEnglish, t } = useSettings();
@@ -200,17 +190,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <p className="text-xs text-muted-foreground">{t('كل الخطوط ومكتبة PDF.js ومحركها مضمّنة داخل التطبيق ولا تُحمَّل من الإنترنت.', 'Fonts, PDF.js and its worker are bundled locally.')}</p>
           </section>
 
-          <section className="rounded-xl border border-border p-4">
-            <h3 className="font-semibold flex items-center gap-2 mb-3"><Keyboard className="size-4 text-[hsl(184_50%_60%)]" />{t('اختصارات لوحة المفاتيح', 'Keyboard shortcuts')}</h3>
-            <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
-              {SHORTCUTS.map(([k, ar, en]) => (
-                <div key={k} className="flex items-center justify-between gap-3 border-b border-border/50 pb-1.5">
-                  <L ar={ar} en={en} className="text-muted-foreground" />
-                  <kbd dir="ltr" className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-secondary whitespace-nowrap">{k}</kbd>
-                </div>
-              ))}
-            </div>
-          </section>
+          <ShortcutSettingsPanel />
 
           <section className="rounded-xl border border-[hsl(5_50%_30%)] p-4 flex items-center gap-4">
             <div className="flex-1">
