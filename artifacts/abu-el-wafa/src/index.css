@@ -287,3 +287,10 @@
 @keyframes pulse-dot { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
 .pulse-dot { animation: pulse-dot 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .rise, .shimmer::after, .pulse-dot { animation: none; } }
+
+/* The compact toolbar keeps the writing essentials visible and replaces
+   expanded color/width pickers with a quick palette and three size presets. */
+.toolbar-compact .toolbar-classic-only { display: none; }
+.toolbar-compact .toolbar-separator { display: none; }
+.toolbar-compact .toolbar-compact-swatches,
+.toolbar-compact .toolbar-compact-width { display: flex; }

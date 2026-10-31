@@ -9,7 +9,7 @@ import { isTypingTarget, readJSON, writeJSON } from '@/lib/settings';
 export type ActionId =
   | 'toggleMode' | 'toolPen' | 'toolHighlight' | 'toolEraser' | 'toolSelect'
   | 'undo' | 'redo' | 'nextPage' | 'prevPage' | 'calculator' | 'toolbar'
-  | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen';
+  | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen' | 'toggleFiles';
 
 export interface Combo { code: string; key: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
 
@@ -29,6 +29,7 @@ export const ACTIONS: Array<{ id: ActionId; ar: string; en: string; repeat?: boo
   { id: 'clearLaser', ar: 'إخفاء نقطة المؤشر فوراً', en: 'Dismiss pointer dot' },
   { id: 'toggleBoard', ar: 'تبديل PDF / السبورة', en: 'Switch PDF / whiteboard' },
   { id: 'fullscreen', ar: 'ملء الشاشة', en: 'Fullscreen' },
+  { id: 'toggleFiles', ar: 'إظهار / إخفاء ملفات المكتبة', en: 'Show / hide file library' },
 ];
 
 const c = (code: string, key: string, mods: Partial<Combo> = {}): Combo => ({ code, key, ctrl: false, alt: false, shift: false, meta: false, ...mods });
@@ -49,6 +50,7 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   clearLaser: c('Escape', 'Escape'),
   toggleBoard: c('KeyW', 'w'),
   fullscreen: c('KeyF', 'f'),
+  toggleFiles: c('KeyO', 'o', { ctrl: true, shift: true }),
 };
 
 /** Built-in fixed shortcuts. They yield to user bindings; capture warns about them. */
