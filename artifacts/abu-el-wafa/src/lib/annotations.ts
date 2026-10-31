@@ -1,0 +1,165 @@
+/**
+ * Annotation model. Every coordinate is stored in page space (PDF points at
+ * scale 1, origin top-left), so zoom only changes the SVG viewBox mapping.
+ */
+export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse';
+
+export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[] }
+export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
+export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
+export type AnnObj = StrokeObj | ShapeObj | TextObj;
+
+export const isStroke = (o: AnnObj): o is StrokeObj => o.type === 'pen' || o.type === 'highlight';
+
+export interface Box { x: number; y: number; w: number; h: number }
+
+export const TEXT_FONT = "'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif";
+export const LINE_HEIGHT = 1.4;
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+export function measureText(text: string, size: number) {
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  const lines = text.split('\n');
+  if (!measureCtx) return { w: Math.max(...lines.map((l) => l.length)) * size * 0.55, lines };
+  measureCtx.font = `${size}px ${TEXT_FONT}`;
+  return { w: Math.max(8, ...lines.map((l) => measureCtx!.measureText(l).width)), lines };
+}
+export const isRtlText = (s: string) => /[\u0590-\u08FF]/.test(s);
+
+export function bbox(o: AnnObj): Box {
+  if (isStroke(o)) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < o.points.length; i += 2) {
+      const x = o.points[i], y = o.points[i + 1];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    const p = o.width / 2;
+    return { x: minX - p, y: minY - p, w: maxX - minX + o.width, h: maxY - minY + o.width };
+  }
+  if (o.type === 'text') {
+    const lines = o.text.split('\n').length;
+    return { x: o.x, y: o.y, w: o.width, h: lines * o.size * LINE_HEIGHT };
+  }
+  const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2);
+  const p = o.width / 2 + (o.type === 'arrow' ? o.width * 3 : 0);
+  return { x: x - p, y: y - p, w: Math.abs(o.x2 - o.x1) + p * 2, h: Math.abs(o.y2 - o.y1) + p * 2 };
+}
+
+export function unionBox(objs: AnnObj[]): Box | null {
+  if (!objs.length) return null;
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const o of objs) {
+    const b = bbox(o);
+    x1 = Math.min(x1, b.x); y1 = Math.min(y1, b.y);
+    x2 = Math.max(x2, b.x + b.w); y2 = Math.max(y2, b.y + b.h);
+  }
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+}
+
+export function translate(o: AnnObj, dx: number, dy: number): AnnObj {
+  if (isStroke(o)) {
+    return { ...o, points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)) };
+  }
+  if (o.type === 'text') return { ...o, x: o.x + dx, y: o.y + dy };
+  return { ...o, x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy };
+}
+
+function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax, dy = by - ay;
+  const l2 = dx * dx + dy * dy;
+  let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+const inBox = (x: number, y: number, b: Box, pad = 0) =>
+  x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad;
+
+export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
+  if (!inBox(x, y, bbox(o), tol)) return false;
+  if (o.type === 'text') return true;
+  if (isStroke(o)) {
+    const r = tol + o.width / 2;
+    const p = o.points;
+    if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) <= r;
+    for (let i = 0; i + 3 < p.length; i += 2) if (distSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= r) return true;
+    return false;
+  }
+  const r = tol + o.width / 2;
+  if (o.type === 'line' || o.type === 'arrow') return distSeg(x, y, o.x1, o.y1, o.x2, o.y2) <= r;
+  if (o.type === 'rect') {
+    const { x1, y1, x2, y2 } = o;
+    return (
+      distSeg(x, y, x1, y1, x2, y1) <= r || distSeg(x, y, x2, y1, x2, y2) <= r ||
+      distSeg(x, y, x2, y2, x1, y2) <= r || distSeg(x, y, x1, y2, x1, y1) <= r
+    );
+  }
+  const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2;
+  const rx = Math.max(1, Math.abs(o.x2 - o.x1) / 2), ry = Math.max(1, Math.abs(o.y2 - o.y1) / 2);
+  const d = Math.hypot((x - cx) / rx, (y - cy) / ry);
+  return Math.abs(d - 1) * Math.min(rx, ry) <= r;
+}
+
+export function pointInPoly(x: number, y: number, poly: number[]) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const xi = poly[i], yi = poly[i + 1], xj = poly[j], yj = poly[j + 1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export function lassoSelect(objs: AnnObj[], poly: number[]): string[] {
+  if (poly.length < 6) return [];
+  return objs
+    .filter((o) => {
+      if (isStroke(o)) {
+        for (let i = 0; i < o.points.length; i += 2) if (pointInPoly(o.points[i], o.points[i + 1], poly)) return true;
+        return false;
+      }
+      const b = bbox(o);
+      return pointInPoly(b.x + b.w / 2, b.y + b.h / 2, poly);
+    })
+    .map((o) => o.id);
+}
+
+export function strokePath(p: number[]): string {
+  if (p.length < 2) return '';
+  if (p.length === 2) return `M${p[0]} ${p[1]}l0.01 0`;
+  if (p.length === 4) return `M${p[0]} ${p[1]}L${p[2]} ${p[3]}`;
+  let d = `M${p[0]} ${p[1]}`;
+  for (let i = 2; i + 2 < p.length; i += 2) {
+    const mx = (p[i] + p[i + 2]) / 2, my = (p[i + 1] + p[i + 3]) / 2;
+    d += `Q${p[i]} ${p[i + 1]} ${mx} ${my}`;
+  }
+  const n = p.length;
+  return `${d}L${p[n - 2]} ${p[n - 1]}`;
+}
+
+export function arrowHead(o: ShapeObj): string {
+  const ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1);
+  const len = Math.max(9, o.width * 4.2);
+  const a1 = ang + Math.PI - 0.42, a2 = ang + Math.PI + 0.42;
+  return `M${o.x2} ${o.y2}L${o.x2 + len * Math.cos(a1)} ${o.y2 + len * Math.sin(a1)}L${o.x2 + len * Math.cos(a2)} ${o.y2 + len * Math.sin(a2)}Z`;
+}
+
+/** Drop near-duplicate points to keep stored strokes small. */
+export function simplify(points: number[], minDist = 0.6): number[] {
+  if (points.length <= 4) return points;
+  const out = [points[0], points[1]];
+  for (let i = 2; i < points.length - 2; i += 2) {
+    const lx = out[out.length - 2], ly = out[out.length - 1];
+    if (Math.hypot(points[i] - lx, points[i + 1] - ly) >= minDist) out.push(points[i], points[i + 1]);
+  }
+  out.push(points[points.length - 2], points[points.length - 1]);
+  return out.map((v) => Math.round(v * 100) / 100);
+}
+
+export const INK_COLORS = ['#13213a', '#0f6e73', '#b5462e', '#c9a03f', '#2a5aa8', '#3f7d3a', '#7a3f8f'];
+export const HIGHLIGHT_COLORS = ['#f2d43b', '#7fd6c2', '#f5a3b8', '#9cc4ff', '#f7b267'];
+export const SIZE_LEVELS: Record<'pen' | 'highlight' | 'shape' | 'text', number[]> = {
+  pen: [1.2, 2.2, 3.6, 6],
+  highlight: [8, 12, 18, 26],
+  shape: [1.2, 2.2, 3.6, 6],
+  text: [12, 16, 22, 30],
+};

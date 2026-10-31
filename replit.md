@@ -1,6 +1,6 @@
-# [Project name]
+# Abu El Wafa Studio
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Arabic-first, local-only educational PDF annotation workspace with a whiteboard and scientific calculator.
 
 ## Run & Operate
 
@@ -9,7 +9,7 @@ _Replace the heading above with the project's name, and this line with one sente
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- The study app does not require a database, API server, or credentials. The API and database packages are unused starter infrastructure.
 
 ## Stack
 
@@ -30,11 +30,13 @@ _Populate as you build — non-obvious choices a reader couldn't infer from the 
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+The first version is a browser development prototype, not a native EXE. It is intended to be wrapped later as a genuinely offline Windows application using Tauri. See `artifacts/abu-el-wafa/DESKTOP.md`.
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Target Intel Core i5 third generation, 8 GB RAM, Windows 11; prioritize efficient rendering and core workflows.
+- Arabic-first RTL with optional English labels; dark navy, petrol green, restrained gold.
+- No account, cloud sync, analytics, remote API, or server-side document storage. Documents and annotations must stay local.
 
 ## Gotchas
 

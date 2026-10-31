@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Abu El Wafa Studio"
+description = "Arabic-first local-only educational PDF annotation workspace with whiteboard and scientific calculator, structured for later Windows desktop packaging."
+version = "1.0.0"
+id = "artifacts/abu-el-wafa"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22088
+
+[services.development]
+run = "pnpm --filter @workspace/abu-el-wafa run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/abu-el-wafa", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/abu-el-wafa/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22088"
+BASE_PATH = "/"

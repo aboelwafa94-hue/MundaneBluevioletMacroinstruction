@@ -1,0 +1,44 @@
+import { type ReactNode } from 'react';
+import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+import { ErrorBoundary } from '@/components/error-boundary';
+import { Toaster } from '@/components/ui/toaster';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { CalculatorProvider } from '@/components/calculator';
+import { SettingsProvider } from '@/lib/settings';
+import NotFound from '@/pages/not-found';
+import Library from '@/pages/library';
+import Workspace from '@/pages/workspace';
+
+function Router() {
+  return (
+    <RoutedErrorBoundary>
+      <Switch>
+        <Route path="/" component={Library} />
+        <Route path="/document/:id" component={Workspace} />
+        <Route component={NotFound} />
+      </Switch>
+    </RoutedErrorBoundary>
+  );
+}
+
+function RoutedErrorBoundary({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
+}
+
+function App() {
+  return (
+    <SettingsProvider>
+      <TooltipProvider delayDuration={350}>
+        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+          <CalculatorProvider>
+            <Router />
+          </CalculatorProvider>
+        </WouterRouter>
+        <Toaster />
+      </TooltipProvider>
+    </SettingsProvider>
+  );
+}
+
+export default App;

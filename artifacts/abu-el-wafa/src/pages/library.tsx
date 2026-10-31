@@ -1,0 +1,632 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
+import { formatDistanceToNow } from 'date-fns';
+import { ar as arLocale } from 'date-fns/locale';
+import {
+  ArrowDownUp, BookOpen, Calculator as CalcIcon, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
+  HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
+  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw,
+} from 'lucide-react';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ConfirmDialog, NameDialog, NewNoteDialog, SettingsDialog } from '@/components/dialogs';
+import { useCalculator } from '@/components/calculator';
+import { BrandMark } from '@/components/brand';
+import {
+  annKey, createDoc, deleteDoc, deleteFolder, formatBytes, listDocs, listFolders, onLibraryChange, putFolder, uid, updateDoc,
+  type DocMeta, type Folder, type PaperStyle,
+} from '@/lib/db';
+import { friendlyPdfError, inspectPdf, isPdfFile } from '@/lib/pdf';
+import type { AnnObj } from '@/lib/annotations';
+import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
+import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
+
+type Kind = 'all' | 'pdf' | 'note' | 'folders';
+type Scope = 'library' | 'favorites' | 'recent';
+type Sort = 'opened' | 'updated' | 'created' | 'name' | 'size';
+
+function useLibrary() {
+  const [docs, setDocs] = useState<DocMeta[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const [d, f] = await Promise.all([listDocs(), listFolders()]);
+      setDocs(d); setFolders(f.sort((a, b) => a.name.localeCompare(b.name, 'ar'))); setError(null);
+    } catch (e) {
+      setError((e as Error).message || 'تعذر قراءة المكتبة');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => { load(); return onLibraryChange(load); }, [load]);
+  return { docs, folders, loading, error, reload: load };
+}
+
+const normAr = (s: string) => s.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+
+const timeAgo = (ts: number) => formatDistanceToNow(ts, { addSuffix: true, locale: arLocale });
+
+export default function Library() {
+  const { docs, folders, loading, error, reload } = useLibrary();
+  const [, navigate] = useLocation();
+  const { t } = useSettings();
+  const { toast } = useToast();
+  const calc = useCalculator();
+
+  const [kind, setKind] = useState<Kind>('all');
+  const [scope, setScope] = useState<Scope>('library');
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<Sort>(() => readJSON('aew:library', { sort: 'opened' as Sort }).sort);
+  useEffect(() => writeJSON('aew:library', { sort }), [sort]);
+
+  const [importing, setImporting] = useState<string[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [folderDialog, setFolderDialog] = useState<{ mode: 'create' | 'rename'; folder?: Folder; assignDoc?: string } | null>(null);
+  const [renameDoc, setRenameDoc] = useState<DocMeta | null>(null);
+  const [delDoc, setDelDoc] = useState<DocMeta | null>(null);
+  const [delFolder, setDelFolder] = useState<Folder | null>(null);
+
+  const activeFolder = folders.find((f) => f.id === folderId) ?? null;
+  const folderCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of docs) if (d.folderId) m.set(d.folderId, (m.get(d.folderId) ?? 0) + 1);
+    return m;
+  }, [docs]);
+
+  const visible = useMemo(() => {
+    let list = docs.slice();
+    if (scope === 'favorites') list = list.filter((d) => d.favorite);
+    if (scope === 'recent') list = list.filter((d) => d.openedAt);
+    if (folderId) list = list.filter((d) => d.folderId === folderId);
+    if (kind === 'pdf' || kind === 'note') list = list.filter((d) => d.kind === kind);
+    const q = normAr(query.trim());
+    if (q) list = list.filter((d) => normAr(d.title).includes(q));
+    if (scope === 'recent') return list.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 24);
+    const by: Record<Sort, (a: DocMeta, b: DocMeta) => number> = {
+      opened: (a, b) => (b.openedAt ?? b.createdAt) - (a.openedAt ?? a.createdAt),
+      updated: (a, b) => b.updatedAt - a.updatedAt,
+      created: (a, b) => b.createdAt - a.createdAt,
+      name: (a, b) => a.title.localeCompare(b.title, 'ar'),
+      size: (a, b) => b.size - a.size,
+    };
+    return list.sort(by[sort]);
+  }, [docs, scope, folderId, kind, query, sort]);
+
+  const recent = useMemo(() => docs.filter((d) => d.openedAt).sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 4), [docs]);
+
+  /* ---------- actions ---------- */
+  const importFiles = async (files: File[]) => {
+    if (!files.length) return;
+    let ok = 0;
+    for (const f of files) {
+      setImporting((l) => [...l, f.name]);
+      try {
+        if (!(await isPdfFile(f))) throw new Error(t('ليس ملف PDF', 'Not a PDF file'));
+        const { pageCount, thumbnail } = await inspectPdf(f);
+        const now = Date.now();
+        await createDoc({
+          id: uid(), kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), createdAt: now, updatedAt: now, openedAt: null,
+          favorite: false, folderId: scope === 'library' ? folderId : null, pageCount, size: f.size, thumbnail, lastPage: 1,
+        }, f);
+        ok++;
+      } catch (e) {
+        const msg = friendlyPdfError(e);
+        toast({ title: `${t('تعذر استيراد', 'Import failed')}: ${f.name}`, description: /quota/i.test(msg) ? t('مساحة التخزين ممتلئة', 'Storage is full') : msg, variant: 'destructive' });
+      } finally {
+        setImporting((l) => { const i = l.indexOf(f.name); return i < 0 ? l : [...l.slice(0, i), ...l.slice(i + 1)]; });
+      }
+    }
+    if (ok) toast({ title: ok === 1 ? t('تمت إضافة الملف إلى مكتبتك', 'File added') : t(`تمت إضافة ${ok} ملفات`, `${ok} files added`), description: t('محفوظ على هذا الجهاز فقط', 'Stored on this device only') });
+  };
+
+  const createNote = async (title: string, paper: PaperStyle) => {
+    const now = Date.now();
+    const id = uid();
+    await createDoc({ id, kind: 'note', title, createdAt: now, updatedAt: now, openedAt: null, favorite: false, folderId: scope === 'library' ? folderId : null, pageCount: 1, size: 0, thumbnail: null, lastPage: 1, paper });
+    navigate(`/document/${id}`);
+  };
+
+  const createSample = async () => {
+    const now = Date.now();
+    const id = uid();
+    const ink = '#13213a', petrol = '#0f6e73', gold = '#c9a03f', red = '#b5462e';
+    const txt = (x: number, y: number, text: string, size: number, color = ink): AnnObj => ({ id: uid(), type: 'text', x, y, text, size, color, width: 470 });
+    const page1: AnnObj[] = [
+      txt(60, 52, 'دفتر تجريبي مدمج — جرّب الأدوات هنا', 24, petrol),
+      txt(60, 100, 'كل ما تراه على هذه الصفحة عناصر قابلة للتحديد والتحريك والحذف.\nاختر أداة التحديد (S) ثم ارسم لاسو حول أي عنصر.', 13),
+      txt(60, 180, 'حل المعادلة:  x² − 5x + 6 = 0', 18),
+      txt(60, 220, '(x − 2)(x − 3) = 0   ⇐   x = 2  أو  x = 3', 18, petrol),
+      { id: uid(), type: 'rect', x1: 50, y1: 210, x2: 545, y2: 258, color: gold, width: 2 },
+      { id: uid(), type: 'arrow', x1: 470, y1: 300, x2: 420, y2: 255, color: red, width: 2.2 },
+      txt(300, 300, 'تحقق بالتعويض في الآلة الحاسبة', 12, red),
+      { id: uid(), type: 'highlight', points: [62, 192, 300, 192], color: '#f2d43b', width: 16 },
+      { id: uid(), type: 'ellipse', x1: 60, y1: 380, x2: 250, y2: 520, color: petrol, width: 2 },
+      { id: uid(), type: 'line', x1: 155, y1: 450, x2: 250, y2: 450, color: ink, width: 1.6 },
+      txt(270, 438, 'نق = نصف القطر', 13),
+      txt(60, 600, 'اضغط W للانتقال إلى السبورة البيضاء، ثم W للعودة.\nالتعليقات تُحفظ تلقائياً على هذا الجهاز.', 13, petrol),
+    ];
+    await createDoc(
+      { id, kind: 'note', title: t('دفتر تجريبي مدمج', 'Built-in sample notebook'), createdAt: now, updatedAt: now, openedAt: null, favorite: false, folderId: null, pageCount: 2, size: 0, thumbnail: null, lastPage: 1, paper: 'grid', sample: true },
+      undefined,
+      [[annKey(id, 'page', 1), page1]],
+    );
+    navigate(`/document/${id}`);
+  };
+
+  const toggleFav = (d: DocMeta) => updateDoc(d.id, { favorite: !d.favorite }).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' }));
+  const moveTo = (d: DocMeta, fid: string | null) => updateDoc(d.id, { folderId: fid }).then(() => toast({ title: fid ? t('نُقل الملف إلى المجلد', 'Moved to folder') : t('أُزيل من المجلد', 'Removed from folder') })).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' }));
+
+  /* ---------- drag & drop ---------- */
+  const onDragEnter = (e: React.DragEvent) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); dragDepth.current++; setDragging(true); };
+  const onDragLeave = () => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); };
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault(); dragDepth.current = 0; setDragging(false);
+    importFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const heading = activeFolder ? activeFolder.name : scope === 'favorites' ? t('المفضلة', 'Favorites') : scope === 'recent' ? t('آخر ما فتحت', 'Recent') : kind === 'folders' ? t('المجلدات', 'Folders') : t('مكتبتي', 'My library');
+  const showFolderGrid = kind === 'folders' && !folderId;
+  const isEmptyLibrary = !loading && !error && docs.length === 0;
+
+  return (
+    <div
+      className="grain min-h-[100dvh] flex"
+      onDragEnter={onDragEnter}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      <input ref={fileRef} data-testid="input-file" type="file" accept="application/pdf,.pdf" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+
+      {/* Sidebar */}
+      <aside className="hidden md:flex w-[268px] shrink-0 flex-col bg-sidebar border-e border-sidebar-border sticky top-0 h-[100dvh] z-10">
+        <div className="px-5 pt-6 pb-5 flex items-center gap-3">
+          <BrandMark className="size-10" />
+          <div>
+            <div className="font-display text-[19px] leading-tight">استوديو أبو الوفاء</div>
+            <div dir="ltr" className="text-[10.5px] tracking-[0.18em] uppercase text-muted-foreground text-end">Abu El Wafa Studio</div>
+          </div>
+        </div>
+        <nav className="px-3 space-y-0.5">
+          <NavItem testId="nav-library" icon={LibraryIcon} ar="المكتبة" en="Library" active={scope === 'library' && !folderId && kind !== 'folders'} count={docs.length} onClick={() => { setScope('library'); setFolderId(null); setKind('all'); }} />
+          <NavItem testId="nav-favorites" icon={Star} ar="المفضلة" en="Favorites" active={scope === 'favorites'} count={docs.filter((d) => d.favorite).length} onClick={() => { setScope('favorites'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
+          <NavItem testId="nav-recent" icon={Clock} ar="الأخيرة" en="Recent" active={scope === 'recent'} onClick={() => { setScope('recent'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
+        </nav>
+        <div className="mt-6 px-5 flex items-center justify-between text-[11px] uppercase tracking-wider text-muted-foreground">
+          <L ar="المجلدات" en="Folders" inline />
+          <button data-testid="button-sidebar-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="p-1 rounded hover:bg-sidebar-accent hover:text-foreground" title={t('مجلد جديد', 'New folder')}><FolderPlus className="size-4" /></button>
+        </div>
+        <div className="px-3 mt-1.5 flex-1 overflow-y-auto space-y-0.5">
+          {folders.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground/80 leading-relaxed">{t('رتّب كتبك حسب المادة: رياضيات، فيزياء، كيمياء…', 'Group books by subject.')}</p>}
+          {folders.map((f) => (
+            <div key={f.id} className={cn('group flex items-center rounded-lg transition-colors', folderId === f.id ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}>
+              <button data-testid={`nav-folder-${f.id}`} onClick={() => { setFolderId(f.id); setScope('library'); setKind('all'); }} className="flex-1 min-w-0 flex items-center gap-2.5 px-2.5 h-9 text-sm">
+                {folderId === f.id ? <FolderOpen className="size-4 text-[hsl(var(--gold))]" /> : <FolderIcon className="size-4 text-muted-foreground" />}
+                <span className="truncate">{f.name}</span>
+                <span className="ms-auto text-[11px] text-muted-foreground font-mono-num">{folderCounts.get(f.id) ?? 0}</span>
+              </button>
+              <FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => setDelFolder(f)} />
+            </div>
+          ))}
+        </div>
+        <div className="p-3 border-t border-sidebar-border space-y-2">
+          <LocalStatus />
+          <button data-testid="button-open-settings" onClick={() => setSettingsOpen(true)} className="w-full h-9 rounded-lg flex items-center gap-2 px-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors">
+            <Settings className="size-4" /><L ar="الإعدادات والبيانات المحلية" en="Settings & local data" inline />
+          </button>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <main className="relative flex-1 min-w-0 z-[2]">
+        {/* mobile brand bar */}
+        <div className="md:hidden flex items-center gap-2 px-4 h-14 border-b border-border bg-sidebar">
+          <BrandMark className="size-8" />
+          <span className="font-display text-lg">استوديو أبو الوفاء</span>
+          <div className="ms-auto flex gap-1">
+            <button data-testid="button-calculator-mobile" onClick={calc.toggle} className="p-2 rounded-lg hover:bg-secondary"><CalcIcon className="size-5" /></button>
+            <button data-testid="button-settings-mobile" onClick={() => setSettingsOpen(true)} className="p-2 rounded-lg hover:bg-secondary"><Settings className="size-5" /></button>
+          </div>
+        </div>
+
+        <div className="px-4 md:px-10 pt-6 md:pt-9 pb-16 max-w-[1500px]">
+          <header className="flex flex-wrap items-end gap-4 mb-6">
+            <div className="min-w-0 flex-1">
+              {activeFolder && (
+                <button data-testid="button-breadcrumb-library" onClick={() => { setFolderId(null); setKind('folders'); }} className="text-xs text-muted-foreground hover:text-foreground mb-1">
+                  {t('المجلدات', 'Folders')} /
+                </button>
+              )}
+              <h1 data-testid="text-view-title" className="font-display text-3xl md:text-[40px] leading-[1.15] truncate">{heading}</h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                {showFolderGrid ? t(`${folders.length} مجلدات`, `${folders.length} folders`) : t(`${visible.length} من ${docs.length} ملفات`, `${visible.length} of ${docs.length} files`)}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button data-testid="button-calculator" onClick={calc.toggle} className={cn('hidden md:flex h-10 px-3 rounded-lg items-center gap-2 text-sm border transition-colors', calc.open ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border hover:bg-secondary')} title="Alt+C">
+                <CalcIcon className="size-4" /><L ar="الحاسبة" en="Calculator" inline />
+              </button>
+              <button data-testid="button-new-note" onClick={() => setNoteOpen(true)} className="h-10 px-3.5 rounded-lg flex items-center gap-2 text-sm bg-secondary hover:bg-[hsl(218_32%_21%)] transition-colors">
+                <PenLine className="size-4" /><L ar="ملاحظة جديدة" en="New note" inline />
+              </button>
+              <button data-testid="button-import-pdf" onClick={() => fileRef.current?.click()} className="h-10 px-4 rounded-lg flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:bg-[hsl(184_64%_37%)] shadow-[0_6px_20px_-8px_hsl(184_64%_33%)] transition-colors">
+                <Upload className="size-4" /><L ar="استيراد PDF" en="Import PDF" inline />
+              </button>
+            </div>
+          </header>
+
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center gap-2 mb-7">
+            <div className="flex p-1 rounded-xl bg-[hsl(219_38%_12%)] border border-border">
+              {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
+                <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'folders') { setFolderId(null); setScope('library'); } }}
+                  className={cn('h-8 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-[hsl(218_32%_20%)] text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                  <Icon className="size-3.5" /><L ar={a} en={e} inline />
+                </button>
+              ))}
+            </div>
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+              <input data-testid="input-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث بعنوان الملف…', 'Search by title…')}
+                className="w-full h-10 rounded-xl bg-[hsl(219_38%_12%)] border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors" />
+              {query && <button data-testid="button-clear-search" onClick={() => setQuery('')} className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-secondary"><X className="size-3.5" /></button>}
+            </div>
+            {scope !== 'recent' && !showFolderGrid && (
+              <DropdownMenu dir="rtl">
+                <DropdownMenuTrigger asChild>
+                  <button data-testid="button-sort" className="h-10 px-3 rounded-xl border border-border text-sm flex items-center gap-2 hover:bg-secondary"><ArrowDownUp className="size-4" />{t('ترتيب', 'Sort')}</button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel>{t('ترتيب حسب', 'Sort by')}</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as Sort)}>
+                    <DropdownMenuRadioItem value="opened">{t('آخر فتح', 'Last opened')}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="updated">{t('آخر تعديل', 'Last edited')}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="created">{t('تاريخ الإضافة', 'Date added')}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="name">{t('الاسم', 'Name')}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="size">{t('الحجم', 'Size')}</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {/* Mobile scope chips */}
+            <div className="md:hidden flex gap-1.5 w-full overflow-x-auto">
+              {([['library', 'الكل', LibraryIcon], ['favorites', 'المفضلة', Star], ['recent', 'الأخيرة', Clock]] as const).map(([id, a, Icon]) => (
+                <button key={id} data-testid={`scope-${id}`} onClick={() => { setScope(id); setFolderId(null); }} className={cn('h-8 px-3 rounded-full text-xs flex items-center gap-1.5 border shrink-0', scope === id ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground')}>
+                  <Icon className="size-3.5" />{a}
+                </button>
+              ))}
+              {folders.map((f) => (
+                <button key={f.id} onClick={() => { setFolderId(f.id); setScope('library'); setKind('all'); }} className={cn('h-8 px-3 rounded-full text-xs flex items-center gap-1.5 border shrink-0', folderId === f.id ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground')}>
+                  <FolderIcon className="size-3.5" />{f.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {importing.length > 0 && (
+            <div data-testid="status-importing" className="mb-6 rounded-xl border border-[hsl(184_40%_25%)] bg-[hsl(184_40%_10%)] px-4 py-3 flex items-center gap-3 text-sm rise">
+              <Loader2 className="size-4 animate-spin text-[hsl(184_50%_60%)]" />
+              <span>{t('جارٍ قراءة الملف وتجهيز الصورة المصغّرة…', 'Reading file & rendering thumbnail…')}</span>
+              <span className="text-muted-foreground truncate">{importing[0]}{importing.length > 1 ? ` (+${importing.length - 1})` : ''}</span>
+            </div>
+          )}
+
+          {error ? (
+            <div className="rounded-2xl border border-[hsl(5_45%_30%)] p-8 text-center max-w-lg mx-auto">
+              <AlertTriangle className="mx-auto size-8 text-[hsl(5_70%_65%)] mb-3" />
+              <p className="font-semibold mb-1">{t('تعذر فتح المكتبة المحلية', 'Could not open local library')}</p>
+              <p data-testid="text-library-error" className="text-sm text-muted-foreground mb-5">{error}</p>
+              <button data-testid="button-retry-library" onClick={reload} className="h-9 px-4 rounded-lg bg-secondary inline-flex items-center gap-2 text-sm"><RotateCcw className="size-4" />{t('إعادة المحاولة', 'Retry')}</button>
+            </div>
+          ) : loading ? (
+            <Grid>{Array.from({ length: 8 }).map((_, i) => <div key={i} className="rounded-xl bg-card border border-border overflow-hidden"><div className="aspect-[3/4] shimmer bg-[hsl(218_30%_15%)]" /><div className="p-3 space-y-2"><div className="h-3 w-3/4 rounded bg-secondary" /><div className="h-2.5 w-1/2 rounded bg-secondary" /></div></div>)}</Grid>
+          ) : isEmptyLibrary ? (
+            <EmptyLibrary onImport={() => fileRef.current?.click()} onNote={() => setNoteOpen(true)} onSample={createSample} />
+          ) : showFolderGrid ? (
+            <Grid>
+              <button data-testid="button-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="rounded-xl border border-dashed border-input hover:border-[hsl(var(--gold))] hover:text-[hsl(var(--gold))] text-muted-foreground min-h-[150px] flex flex-col items-center justify-center gap-2 transition-colors">
+                <FolderPlus className="size-6" /><L ar="مجلد جديد" en="New folder" />
+              </button>
+              {folders.filter((f) => normAr(f.name).includes(normAr(query.trim()))).map((f, i) => {
+                const inside = docs.filter((d) => d.folderId === f.id).slice(0, 3);
+                return (
+                  <div key={f.id} className="group relative rise" style={{ animationDelay: `${i * 30}ms` }}>
+                    <button data-testid={`card-folder-${f.id}`} onClick={() => setFolderId(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-4 min-h-[150px] hover:border-[hsl(184_40%_35%)] transition-colors">
+                      <div className="flex -space-x-4 space-x-reverse mb-4 h-14">
+                        {inside.length ? inside.map((d) => <MiniThumb key={d.id} doc={d} />) : <div className="size-14 rounded-lg grid place-items-center bg-secondary"><FolderIcon className="size-6 text-muted-foreground" /></div>}
+                      </div>
+                      <div className="font-semibold truncate">{f.name}</div>
+                      <div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</div>
+                    </button>
+                    <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => setDelFolder(f)} /></div>
+                  </div>
+                );
+              })}
+            </Grid>
+          ) : (
+            <>
+              {scope === 'library' && kind === 'all' && !folderId && !query && recent.length > 0 && (
+                <section className="mb-9">
+                  <h2 className="text-sm text-muted-foreground mb-3 flex items-center gap-2"><BookOpen className="size-4 text-[hsl(var(--gold))]" /><L ar="تابع من حيث توقفت" en="Continue where you left off" inline /></h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                    {recent.map((d) => (
+                      <button key={d.id} data-testid={`card-recent-${d.id}`} onClick={() => navigate(`/document/${d.id}`)} className="group flex items-center gap-3 p-2.5 rounded-xl bg-card border border-border hover:border-[hsl(184_40%_35%)] text-start transition-colors">
+                        <MiniThumb doc={d} />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium truncate">{d.title}</div>
+                          <div className="text-[11px] text-muted-foreground">{t(`صفحة ${d.lastPage} من ${d.pageCount}`, `Page ${d.lastPage}/${d.pageCount}`)} · {d.openedAt ? timeAgo(d.openedAt) : ''}</div>
+                          <div className="mt-1.5 h-1 rounded-full bg-secondary overflow-hidden"><div className="h-full bg-[hsl(var(--gold))] origin-right" style={{ transform: `scaleX(${d.lastPage / d.pageCount})` }} /></div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {visible.length === 0 ? (
+                <div data-testid="text-no-results" className="rounded-2xl border border-dashed border-border py-16 text-center">
+                  <Search className="mx-auto size-7 text-muted-foreground mb-3" />
+                  <p className="font-medium">{query ? t('لا توجد نتائج لهذا البحث', 'No matches') : scope === 'favorites' ? t('لم تضف شيئاً للمفضلة بعد', 'No favorites yet') : scope === 'recent' ? t('لم تفتح أي ملف بعد', 'Nothing opened yet') : folderId ? t('هذا المجلد فارغ', 'This folder is empty') : t('لا توجد ملفات من هذا النوع', 'No files of this type')}</p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {scope === 'favorites' ? t('اضغط النجمة على أي ملف لتجده هنا بسرعة.', 'Tap the star on any file.') : folderId ? t('استورد PDF هنا أو انقل ملفات من قائمة أي ملف.', 'Import here or move files via the file menu.') : t('جرّب كلمة أخرى أو غيّر الفلتر.', 'Try another word or filter.')}
+                  </p>
+                </div>
+              ) : (
+                <Grid>
+                  {visible.map((d, i) => (
+                    <DocCard
+                      key={d.id}
+                      doc={d}
+                      index={i}
+                      folders={folders}
+                      onOpen={() => navigate(`/document/${d.id}`)}
+                      onFav={() => toggleFav(d)}
+                      onRename={() => setRenameDoc(d)}
+                      onDelete={() => setDelDoc(d)}
+                      onMove={(fid) => moveTo(d, fid)}
+                      onNewFolder={() => setFolderDialog({ mode: 'create', assignDoc: d.id })}
+                    />
+                  ))}
+                </Grid>
+              )}
+            </>
+          )}
+        </div>
+
+        {dragging && (
+          <div className="fixed inset-0 z-40 bg-[hsl(221_46%_6%/0.82)] grid place-items-center pointer-events-none">
+            <div className="rounded-3xl border-2 border-dashed border-[hsl(var(--gold))] px-16 py-14 text-center rise">
+              <Upload className="mx-auto size-10 text-[hsl(var(--gold))] mb-4" />
+              <p className="font-display text-2xl">{t('أفلت ملفات PDF هنا', 'Drop PDF files here')}</p>
+              <p className="text-sm text-muted-foreground mt-2">{t('ستبقى على هذا الجهاز فقط', 'They stay on this device')}</p>
+            </div>
+          </div>
+        )}
+      </main>
+
+      <NewNoteDialog open={noteOpen} onOpenChange={setNoteOpen} onCreate={createNote} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <NameDialog
+        open={!!folderDialog}
+        onOpenChange={(v) => !v && setFolderDialog(null)}
+        title={folderDialog?.mode === 'rename' ? t('إعادة تسمية المجلد', 'Rename folder') : t('مجلد جديد', 'New folder')}
+        label={t('اسم المجلد', 'Folder name')}
+        initial={folderDialog?.folder?.name ?? ''}
+        confirmLabel={folderDialog?.mode === 'rename' ? t('حفظ', 'Save') : t('إنشاء', 'Create')}
+        onSubmit={async (name) => {
+          if (folderDialog?.mode === 'rename' && folderDialog.folder) { await putFolder({ ...folderDialog.folder, name }); return; }
+          const f: Folder = { id: uid(), name, createdAt: Date.now() };
+          await putFolder(f);
+          if (folderDialog?.assignDoc) await updateDoc(folderDialog.assignDoc, { folderId: f.id });
+          toast({ title: t('تم إنشاء المجلد', 'Folder created'), description: name });
+        }}
+      />
+      <NameDialog
+        open={!!renameDoc}
+        onOpenChange={(v) => !v && setRenameDoc(null)}
+        title={t('إعادة تسمية', 'Rename')}
+        label={t('العنوان', 'Title')}
+        initial={renameDoc?.title ?? ''}
+        confirmLabel={t('حفظ', 'Save')}
+        onSubmit={async (title) => { if (renameDoc) await updateDoc(renameDoc.id, { title }); }}
+      />
+      <ConfirmDialog
+        open={!!delDoc}
+        onOpenChange={(v) => !v && setDelDoc(null)}
+        title={t('حذف هذا الملف؟', 'Delete this file?')}
+        description={t(`سيُحذف «${delDoc?.title ?? ''}» مع كل تعليقاته وسبوراته من هذا الجهاز. لا يمكن التراجع.`, 'The file and all its marks will be removed from this device.')}
+        confirmLabel={t('حذف', 'Delete')}
+        onConfirm={() => { if (delDoc) deleteDoc(delDoc.id).then(() => toast({ title: t('تم الحذف', 'Deleted') })).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' })); }}
+      />
+      <ConfirmDialog
+        open={!!delFolder}
+        onOpenChange={(v) => !v && setDelFolder(null)}
+        title={t('حذف المجلد؟', 'Delete folder?')}
+        description={t('سيُحذف المجلد فقط، وتعود ملفاته إلى المكتبة الرئيسية دون أن تُحذف.', 'Only the folder is removed; its files return to the library.')}
+        confirmLabel={t('حذف المجلد', 'Delete folder')}
+        onConfirm={() => { if (delFolder) { if (folderId === delFolder.id) setFolderId(null); deleteFolder(delFolder.id).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' })); } }}
+      />
+    </div>
+  );
+}
+
+function Grid({ children }: { children: React.ReactNode }) {
+  return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-5 gap-y-7">{children}</div>;
+}
+
+function NavItem({ icon: Icon, ar, en, active, count, onClick, testId }: { icon: typeof Star; ar: string; en: string; active: boolean; count?: number; onClick: () => void; testId: string }) {
+  return (
+    <button data-testid={testId} onClick={onClick} className={cn('relative w-full flex items-center gap-3 px-3 h-10 rounded-lg text-sm transition-colors', active ? 'bg-sidebar-accent text-foreground' : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-foreground')}>
+      {active && <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-full bg-[hsl(var(--gold))]" />}
+      <Icon className={cn('size-4', active && 'text-[hsl(var(--gold))]')} />
+      <L ar={ar} en={en} inline />
+      {count !== undefined && <span className="ms-auto text-[11px] font-mono-num text-muted-foreground">{count}</span>}
+    </button>
+  );
+}
+
+function LocalStatus() {
+  const { t } = useSettings();
+  return (
+    <div data-testid="status-local" className="rounded-lg bg-[hsl(184_45%_10%)] border border-[hsl(184_40%_18%)] p-3 text-xs space-y-1.5">
+      <div className="flex items-center gap-2 text-[hsl(184_50%_68%)] font-medium"><HardDrive className="size-3.5" />{t('محفوظ على هذا الجهاز', 'Stored on this device')}</div>
+      <p className="text-muted-foreground leading-relaxed">{t('لا رفع، لا حسابات، لا تتبع.', 'No upload, no accounts, no tracking.')}</p>
+      <div className="flex items-center gap-1.5 text-[10.5px] text-[hsl(var(--gold))]"><Sparkles className="size-3" />{t('نسخة ويب تجريبية — ليست EXE', 'Web prototype — not an EXE')}</div>
+    </div>
+  );
+}
+
+function FolderMenu({ folder, onRename, onDelete }: { folder: Folder; onRename: () => void; onDelete: () => void }) {
+  const { t } = useSettings();
+  return (
+    <DropdownMenu dir="rtl">
+      <DropdownMenuTrigger asChild>
+        <button data-testid={`button-folder-menu-${folder.id}`} className="p-1.5 rounded-md text-muted-foreground opacity-60 group-hover:opacity-100 hover:bg-secondary focus:opacity-100"><MoreHorizontal className="size-4" /></button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={onRename}><Pencil className="size-4" />{t('إعادة تسمية', 'Rename')}</DropdownMenuItem>
+        <DropdownMenuItem onClick={onDelete} className="text-[hsl(5_70%_68%)]"><Trash2 className="size-4" />{t('حذف المجلد', 'Delete folder')}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function MiniThumb({ doc }: { doc: DocMeta }) {
+  return (
+    <div className="size-14 shrink-0 rounded-md overflow-hidden border border-border bg-[hsl(var(--paper))] shadow-sm">
+      {doc.thumbnail ? <img src={doc.thumbnail} alt="" className="w-full h-full object-cover object-top" /> : <div className={cn('w-full h-full', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '6px' }} />}
+    </div>
+  );
+}
+
+function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder }: {
+  doc: DocMeta; index: number; folders: Folder[]; onOpen: () => void; onFav: () => void; onRename: () => void; onDelete: () => void; onMove: (fid: string | null) => void; onNewFolder: () => void;
+}) {
+  const { t } = useSettings();
+  const folder = folders.find((f) => f.id === doc.folderId);
+  return (
+    <div className="group rise" style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }} data-testid={`card-doc-${doc.id}`}>
+      <div className="relative">
+        <button data-testid={`button-open-${doc.id}`} onClick={onOpen} className="block w-full aspect-[3/4] rounded-lg overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring">
+          {doc.thumbnail ? (
+            <img src={doc.thumbnail} alt={doc.title} loading="lazy" className="w-full h-full object-cover object-top" />
+          ) : doc.kind === 'note' ? (
+            <div className={cn('w-full h-full relative', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '12px' }}>
+              <div className="absolute inset-x-4 top-5 text-[hsl(var(--ink))] text-start">
+                <div className="font-display text-[15px] leading-snug line-clamp-3">{doc.title}</div>
+                <div className="mt-2 h-[2px] w-10 bg-[hsl(184_64%_33%)]" />
+              </div>
+              <PenLine className="absolute bottom-3 start-3 size-4 text-[hsl(184_64%_33%/0.6)]" />
+            </div>
+          ) : (
+            <div className="w-full h-full grid place-items-center text-[hsl(220_20%_60%)]"><FileText className="size-8" /></div>
+          )}
+          <span className={cn('absolute bottom-2 end-2 text-[10px] font-semibold px-1.5 py-0.5 rounded', doc.kind === 'pdf' ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_64%_25%/0.9)] text-[hsl(40_40%_95%)]')}>
+            {doc.kind === 'pdf' ? 'PDF' : t('ملاحظة', 'Note')}
+          </span>
+          {doc.sample && <span className="absolute top-2 start-2 text-[10px] px-1.5 py-0.5 rounded bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] font-semibold">{t('عينة مدمجة', 'Built-in sample')}</span>}
+        </button>
+        <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite} title={t('مفضلة', 'Favorite')}
+          className={cn('absolute top-2 end-2 size-8 rounded-full grid place-items-center transition-all duration-200', doc.favorite ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))] opacity-100' : 'bg-[hsl(220_45%_12%/0.7)] text-[hsl(40_30%_90%)] opacity-0 group-hover:opacity-100 focus:opacity-100')}>
+          <Star className={cn('size-4 transition-transform', doc.favorite && 'fill-current scale-110')} />
+        </button>
+      </div>
+      <div className="mt-2.5 flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <button onClick={onOpen} className="block w-full text-start text-sm font-medium truncate hover:text-[hsl(var(--gold))] transition-colors" title={doc.title}>{doc.title}</button>
+          <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5 truncate">
+            <span className="font-mono-num">{doc.pageCount}</span> {t('صفحة', 'pp')}
+            {doc.size > 0 && <><span>·</span><span dir="ltr" className="font-mono-num">{formatBytes(doc.size)}</span></>}
+            {folder && <><span>·</span><FolderIcon className="size-3" /><span className="truncate">{folder.name}</span></>}
+          </div>
+        </div>
+        <DropdownMenu dir="rtl">
+          <DropdownMenuTrigger asChild>
+            <button data-testid={`button-doc-menu-${doc.id}`} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary"><MoreHorizontal className="size-4" /></button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuItem onClick={onOpen}><BookOpen className="size-4" />{t('فتح', 'Open')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={onFav}><Star className="size-4" />{doc.favorite ? t('إزالة من المفضلة', 'Unfavorite') : t('إضافة للمفضلة', 'Favorite')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={onRename}><Pencil className="size-4" />{t('إعادة تسمية', 'Rename')}</DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger><FolderInput className="size-4" />{t('نقل إلى مجلد', 'Move to folder')}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-48">
+                {folders.map((f) => (
+                  <DropdownMenuItem key={f.id} disabled={f.id === doc.folderId} onClick={() => onMove(f.id)}><FolderIcon className="size-4" />{f.name}</DropdownMenuItem>
+                ))}
+                {doc.folderId && <DropdownMenuItem onClick={() => onMove(null)}><X className="size-4" />{t('إخراج من المجلد', 'Remove from folder')}</DropdownMenuItem>}
+                {folders.length > 0 && <DropdownMenuSeparator />}
+                <DropdownMenuItem onClick={onNewFolder}><FolderPlus className="size-4" />{t('مجلد جديد…', 'New folder…')}</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onDelete} className="text-[hsl(5_70%_68%)]"><Trash2 className="size-4" />{t('حذف', 'Delete')}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
+}
+
+function EmptyLibrary({ onImport, onNote, onSample }: { onImport: () => void; onNote: () => void; onSample: () => void }) {
+  const { t } = useSettings();
+  return (
+    <div className="grid lg:grid-cols-[1.15fr_1fr] gap-6 items-stretch rise" data-testid="empty-library">
+      <button data-testid="dropzone-empty" onClick={onImport} className="group relative overflow-hidden rounded-2xl border-2 border-dashed border-[hsl(218_30%_26%)] hover:border-[hsl(var(--gold))] bg-[hsl(219_40%_10%)] min-h-[340px] p-8 text-start transition-colors">
+        <ConstructionArt className="absolute -bottom-10 -start-10 w-[360px] text-[hsl(var(--gold))] opacity-[0.16] group-hover:opacity-25 transition-opacity duration-500" />
+        <div className="relative">
+          <span className="inline-flex items-center gap-1.5 text-xs text-[hsl(var(--gold))] mb-5"><Sparkles className="size-3.5" />{t('ابدأ دفترك', 'Start your notebook')}</span>
+          <h2 className="font-display text-3xl md:text-4xl leading-snug max-w-md">{t('اسحب كتابك المدرسي إلى هنا', 'Drag your textbook here')}</h2>
+          <p className="text-muted-foreground mt-3 max-w-sm leading-relaxed">{t('أفلت ملف PDF أو اضغط لاختياره. يُفتح ويُحفظ على هذا الجهاز فقط، ثم اكتب فوق صفحاته وحلّ المسائل بجانبها.', 'Drop a PDF or click to choose. It stays on this device.')}</p>
+          <span className="mt-7 inline-flex h-11 px-5 rounded-xl items-center gap-2 bg-primary text-primary-foreground font-medium group-hover:bg-[hsl(184_64%_37%)] transition-colors"><Upload className="size-4" />{t('اختيار ملف PDF', 'Choose a PDF')}</span>
+        </div>
+      </button>
+      <div className="grid gap-4">
+        <button data-testid="button-empty-new-note" onClick={onNote} className="group rounded-2xl border border-border bg-card p-6 text-start hover:border-[hsl(184_40%_35%)] transition-colors flex gap-4">
+          <div className="size-12 shrink-0 rounded-xl paper-grid" style={{ ['--rule' as string]: '6px' }} />
+          <div>
+            <h3 className="font-semibold mb-1">{t('دفتر فارغ للحل', 'Blank working notebook')}</h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">{t('ورق مربعات أو مسطّر لحل المعادلات والتمارين بالقلم.', 'Grid or lined paper for equations.')}</p>
+          </div>
+        </button>
+        <button data-testid="button-empty-sample" onClick={onSample} className="group rounded-2xl border border-border bg-card p-6 text-start hover:border-[hsl(41_45%_40%)] transition-colors flex gap-4">
+          <div className="size-12 shrink-0 rounded-xl grid place-items-center bg-[hsl(41_40%_14%)] text-[hsl(var(--gold))]"><BookOpen className="size-5" /></div>
+          <div>
+            <h3 className="font-semibold mb-1">{t('افتح الدفتر التجريبي المدمج', 'Open the built-in sample')}</h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">{t('صفحة جاهزة بأمثلة للأدوات، مُعلَّمة بوضوح كعينة ويمكنك حذفها متى شئت.', 'A labelled sample page you can delete anytime.')}</p>
+          </div>
+        </button>
+        <div className="rounded-2xl border border-[hsl(184_40%_18%)] bg-[hsl(184_45%_9%)] p-5 text-sm flex gap-3">
+          <HardDrive className="size-5 shrink-0 text-[hsl(184_50%_62%)]" />
+          <p className="text-muted-foreground leading-relaxed">{t('لا حسابات ولا رفع. المكتبة موجودة في هذا المتصفح فقط — احتفظ بنسخة من ملفاتك الأصلية.', 'No accounts, no upload. Keep copies of your original files.')}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Compass-and-straightedge construction motif, a nod to Abu al-Wafa's geometry. */
+function ConstructionArt({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 400 400" className={className} fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden>
+      <circle cx="200" cy="200" r="150" />
+      <circle cx="200" cy="200" r="106" strokeDasharray="3 5" />
+      <circle cx="125" cy="200" r="150" opacity=".6" />
+      <circle cx="275" cy="200" r="150" opacity=".6" />
+      <path d="M200 50 330 275H70Z" />
+      <path d="M200 350 70 125h260Z" opacity=".7" />
+      <path d="M50 200h300M200 50v300" strokeDasharray="2 6" />
+      <circle cx="200" cy="200" r="4" fill="currentColor" />
+    </svg>
+  );
+}
