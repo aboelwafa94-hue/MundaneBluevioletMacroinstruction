@@ -28,3 +28,9 @@ An installed desktop wrapper has its own origin and profile. Existing preview da
 8. Measure memory and interaction latency on the target PC. Limit active PDF pages and canvas resolution rather than pre-rendering every page.
 
 Do not describe the development preview as a fully offline-installed application. A static desktop build can be made independent of a hosted server; that packaging and its Windows verification are separate work.
+
+## Presentation input verification on Windows
+
+Use the actual wireless air-mouse remote for final hardware checks. A remote button is assignable only when Windows and the browser deliver a keyboard event for it. Buttons reserved by Windows, device firmware, or the browser may not be capturable. A browser test can verify dispatch and saved bindings, not whether the physical remote exposes each button.
+
+Verify the local shortcut capture panel, media buttons that the remote actually reports, pointer tracking at the display's scaling factor, and controls while full-screen. Laser/spotlight motion must remain transient and must never be serialized into PDF or whiteboard annotation records.

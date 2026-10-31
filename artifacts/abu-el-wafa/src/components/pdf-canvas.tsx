@@ -2,18 +2,43 @@ import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from '@/lib/pdf';
 
 const MAX_DPR = 2;
-const MAX_PIXELS = 8_000_000; // ~ 3264x2448; protects modest GPUs/RAM
+const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
+const MAX_CONCURRENT = 2; // Core i5 3rd gen: two renders at a time keeps scrolling responsive
+
+/* Tiny render semaphore shared by every visible page. */
+let active = 0;
+const queue: Array<() => void> = [];
+function acquire(): Promise<() => void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      active++;
+      let done = false;
+      resolve(() => {
+        if (done) return;
+        done = true;
+        active--;
+        queue.shift()?.();
+      });
+    };
+    if (active < MAX_CONCURRENT) go(); else queue.push(go);
+  });
+}
 
 /**
- * Renders only one page at a bounded resolution. Re-renders are debounced,
- * stale render tasks are cancelled, and the page proxy is cleaned up.
+ * Renders one page at a bounded resolution. Re-renders are debounced, renders
+ * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, pageNumber, scale, onError }: { pdf: PDFDocumentProxy; pageNumber: number; scale: number; onError: (msg: string) => void }) {
+export function PdfCanvas({ pdf, pageNumber, scale, onError, onSize }: {
+  pdf: PDFDocumentProxy; pageNumber: number; scale: number;
+  onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const lastPage = useRef<number | null>(null);
   const [busy, setBusy] = useState(true);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onSizeRef = useRef(onSize);
+  onSizeRef.current = onSize;
 
   useEffect(() => {
     let cancelled = false;
@@ -25,12 +50,15 @@ export function PdfCanvas({ pdf, pageNumber, scale, onError }: { pdf: PDFDocumen
       setBusy(true);
     }
     const timer = window.setTimeout(async () => {
+      const release = await acquire();
+      if (cancelled) { release(); return; }
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       const off = document.createElement('canvas');
       try {
         page = await pdf.getPage(pageNumber);
         if (cancelled) return;
         const base = page.getViewport({ scale: 1 });
+        onSizeRef.current?.(pageNumber, base.width, base.height);
         const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
         let rs = scale * dpr;
         const px = base.width * base.height * rs * rs;
@@ -55,8 +83,9 @@ export function PdfCanvas({ pdf, pageNumber, scale, onError }: { pdf: PDFDocumen
         off.width = 0;
         off.height = 0;
         page?.cleanup();
+        release();
       }
-    }, 70);
+    }, 90);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -64,10 +93,16 @@ export function PdfCanvas({ pdf, pageNumber, scale, onError }: { pdf: PDFDocumen
     };
   }, [pdf, pageNumber, scale]);
 
+  // Free the bitmap promptly when the slot unmounts.
+  useEffect(() => () => {
+    const c = ref.current;
+    if (c) { c.width = 0; c.height = 0; }
+  }, []);
+
   return (
     <>
       {busy && <div className="absolute inset-0 shimmer bg-[hsl(40_20%_93%)]" aria-hidden />}
-      <canvas ref={ref} data-testid="canvas-pdf-page" className="absolute inset-0 w-full h-full" />
+      <canvas ref={ref} data-testid={`canvas-pdf-page-${pageNumber}`} className="absolute inset-0 w-full h-full" />
     </>
   );
 }

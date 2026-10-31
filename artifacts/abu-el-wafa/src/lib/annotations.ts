@@ -4,7 +4,9 @@
  */
 export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse';
 
-export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[] }
+/** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
+export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
+export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[] }
 export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
 export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
 export type AnnObj = StrokeObj | ShapeObj | TextObj;
@@ -163,3 +165,47 @@ export const SIZE_LEVELS: Record<'pen' | 'highlight' | 'shape' | 'text', number[
   shape: [1.2, 2.2, 3.6, 6],
   text: [12, 16, 22, 30],
 };
+
+export const BRUSHES: Brush[] = ['pen', 'pencil', 'marker', 'fountain'];
+export const BRUSH_WIDTHS: Record<Brush, number[]> = {
+  pen: [1.2, 2.2, 3.6, 6],
+  pencil: [0.8, 1.4, 2.2, 3.4],
+  marker: [4, 6, 9, 13],
+  fountain: [1.6, 2.8, 4.4, 7],
+};
+export const SHAPES = ['line', 'arrow', 'rect', 'ellipse'] as const;
+export type ShapeTool = (typeof SHAPES)[number];
+
+/** Variable-width outline (fountain pen) from centre points and per-point width factors. */
+export function fountainOutline(p: number[], ws: number[] | undefined, w: number): string {
+  const n = p.length / 2;
+  if (n < 2) {
+    const r = Math.max(0.4, w / 2), x = p[0], y = p[1];
+    return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+  }
+  const left: string[] = [], right: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    let tx = p[b * 2] - p[a * 2], ty = p[b * 2 + 1] - p[a * 2 + 1];
+    const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    const taper = Math.min(1, (i + 1) / 3, (n - i) / 3);
+    const r = (w * (ws?.[i] ?? 1) * (0.35 + 0.65 * taper)) / 2;
+    const x = p[i * 2], y = p[i * 2 + 1];
+    left.push(`${(x - ty * r).toFixed(2)} ${(y + tx * r).toFixed(2)}`);
+    right.push(`${(x + ty * r).toFixed(2)} ${(y - tx * r).toFixed(2)}`);
+  }
+  return `M${left.join('L')}L${right.reverse().join('L')}Z`;
+}
+
+/** Simplify a stroke keeping per-point width factors aligned. */
+export function simplifyStroke(points: number[], widths: number[] | undefined, minDist = 0.6): { points: number[]; widths?: number[] } {
+  if (!widths) return { points: simplify(points, minDist) };
+  if (points.length <= 4) return { points, widths };
+  const op = [points[0], points[1]], ow = [widths[0]];
+  for (let i = 2; i < points.length - 2; i += 2) {
+    const lx = op[op.length - 2], ly = op[op.length - 1];
+    if (Math.hypot(points[i] - lx, points[i + 1] - ly) >= minDist) { op.push(points[i], points[i + 1]); ow.push(widths[i / 2]); }
+  }
+  op.push(points[points.length - 2], points[points.length - 1]); ow.push(widths[widths.length - 1]);
+  return { points: op.map((v) => Math.round(v * 100) / 100), widths: ow.map((v) => Math.round(v * 100) / 100) };
+}

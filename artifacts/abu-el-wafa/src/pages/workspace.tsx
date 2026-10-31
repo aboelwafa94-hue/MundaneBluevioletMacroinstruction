@@ -1,92 +1,163 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, Circle, Eraser, FilePlus2,
-  Highlighter, Layers, Loader2, Maximize, Minus, MousePointer2, MoveUpRight, PenLine, Plus, Redo2, RotateCcw,
-  Square, StretchHorizontal, Trash2, Type, Undo2, Presentation, FileText,
+  AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, FilePlus2,
+  Layers, Loader2, Maximize, Minus, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
+import { DEFAULT_TOOLBAR, FloatingToolbar, type ToolbarState } from '@/components/floating-toolbar';
+import { PresenterPointer } from '@/components/presenter-pointer';
+import { ShortcutSettingsDialog } from '@/components/shortcut-settings';
+import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import { annKey, getAnnotations, getBlob, getDoc, saveAnnotationBatch, updateDoc, type DocMeta, type Layer } from '@/lib/db';
 import { openPdf, friendlyPdfError, type PDFDocumentProxy } from '@/lib/pdf';
-import { HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Tool } from '@/lib/annotations';
+import {
+  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type ShapeTool, type Tool,
+} from '@/lib/annotations';
 import { isTypingTarget, L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { cn } from '@/lib/utils';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 
 const NOTE_SIZE = { w: 595, h: 842 };
+const GAP = 30;
+const PAD = 68; // clears the default top-docked toolbar
+type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
-interface ToolPrefs { tool: Tool; ink: string; hl: string; level: number }
+interface ToolPrefs { tool: Tool; ink: string; hl: string; level: number; brush: Brush; shape: ShapeTool }
 const PREFS_KEY = 'aew:tools';
+const TB_KEY = 'aew:toolbar';
+const DEFAULT_PREFS: ToolPrefs = { tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line' };
+const sizeKey = (docId: string) => `aew:psz:${docId}`;
+const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse'];
 
-const TOOLS: Array<{ id: Tool; icon: typeof PenLine; ar: string; en: string; key: string }> = [
-  { id: 'select', icon: MousePointer2, ar: 'تحديد (لاسو)', en: 'Select / lasso', key: 'S' },
-  { id: 'pen', icon: PenLine, ar: 'قلم', en: 'Pen', key: 'P' },
-  { id: 'highlight', icon: Highlighter, ar: 'قلم تظليل', en: 'Highlighter', key: 'H' },
-  { id: 'eraser', icon: Eraser, ar: 'ممحاة', en: 'Eraser', key: 'E' },
-  { id: 'text', icon: Type, ar: 'نص', en: 'Text', key: 'T' },
-  { id: 'line', icon: Minus, ar: 'خط', en: 'Line', key: 'L' },
-  { id: 'arrow', icon: MoveUpRight, ar: 'سهم', en: 'Arrow', key: 'A' },
-  { id: 'rect', icon: Square, ar: 'مستطيل', en: 'Rectangle', key: 'R' },
-  { id: 'ellipse', icon: Circle, ar: 'شكل بيضاوي', en: 'Ellipse', key: 'O' },
-];
+interface Layout { tops: number[]; hs: number[]; ws: number[]; total: number; maxW: number; maxPtW: number }
+interface HistEntry { key: string; before: AnnObj[]; after: AnnObj[] }
 
-export default function Workspace() {
+/** Largest index whose top <= y (0 if none). */
+function lastStart(tops: number[], y: number) {
+  let lo = 0, hi = tops.length - 1, ans = 0;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (tops[m] <= y) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans;
+}
+const idle = () => new Promise<void>((r) => {
+  const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (ric) ric(() => r(), { timeout: 400 }); else window.setTimeout(r, 24);
+});
+
+export default function WorkspaceRoute() {
   const params = useParams<{ id: string }>();
-  const docId = params.id ?? '';
+  const id = params.id ?? '';
+  // Keyed: a document switch fully unmounts, committing in-flight strokes and flushing saves for the old doc.
+  return <Workspace key={id} docId={id} />;
+}
+
+function Workspace({ docId }: { docId: string }) {
   const [, navigate] = useLocation();
   const { t } = useSettings();
   const calc = useCalculator();
+  const { mode: inputMode, changeMode, pointerHandlers } = useInputMode();
+  const remote = useRemote();
+  const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
+  const hint = (a: ActionId) => (keys[a] ? ` (${keys[a]})` : '');
+  // Presenter pointer: separate state; overrides ink without touching the saved Scroll/Write choice.
+  const [presenterOn, setPresenterOn] = useState(false);
+  const dotVisible = remote.presenter.visible;
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [isFs, setIsFs] = useState(() => !!document.fullscreenElement);
+  useEffect(() => {
+    const on = () => setIsFs(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  // documentElement is the fullscreen root so toolbar, dialogs (portals) and calculator stay visible.
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    else document.documentElement.requestFullscreen?.().catch(() => undefined);
+  }, []);
+  const togglePresenter = useCallback(() => {
+    if (!presenterOn) { setPresenterOn(true); remote.setPresenter({ visible: true }); }
+    else if (!remote.presenter.visible) remote.setPresenter({ visible: true });
+    else setPresenterOn(false);
+  }, [presenterOn, remote]);
+  const clearPointer = useCallback(() => remote.setPresenter({ visible: false }), [remote]);
 
   const [meta, setMeta] = useState<DocMeta | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [sizes, setSizes] = useState<Size[] | null>(null);
   const [page, setPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
-  const [pageSize, setPageSize] = useState<{ w: number; h: number } | null>(null);
+  const [range, setRange] = useState({ vf: 0, vl: 0 });
   const [layer, setLayer] = useState<Layer>('page');
   const [overlay, setOverlay] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [fit, setFit] = useState<'width' | 'page' | null>('width');
   const [renderError, setRenderError] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<ToolPrefs>(() => readJSON(PREFS_KEY, { tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1 }));
-  const [objects, setObjects] = useState<AnnObj[]>([]);
-  const [annLoading, setAnnLoading] = useState(true);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [overlayObjs, setOverlayObjs] = useState<AnnObj[]>([]);
+  const [prefs, setPrefs] = useState<ToolPrefs>(() => ({ ...DEFAULT_PREFS, ...readJSON<Partial<ToolPrefs>>(PREFS_KEY, {}) }));
+  const [tb, setTb] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TB_KEY, {}) }));
+  const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [annTick, setAnnTick] = useState(0);
   const [, setHistTick] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
 
   useEffect(() => writeJSON(PREFS_KEY, prefs), [prefs]);
+  useEffect(() => writeJSON(TB_KEY, tb), [tb]);
+
+  const startPage = useRef(1);
+  const known = useRef<Uint8Array>(new Uint8Array(0));
 
   /* ---------- load document ---------- */
   useEffect(() => {
     let alive = true;
     let task: ReturnType<typeof openPdf> | null = null;
-    setMeta(null); setPdf(null); setLoadError(null); setPageSize(null);
     (async () => {
       try {
         const m = await getDoc(docId);
         if (!alive) return;
         if (!m) { setLoadError('لم يتم العثور على هذا الملف في المكتبة المحلية'); return; }
-        setMeta(m);
-        const startPage = Math.min(Math.max(1, m.lastPage || 1), m.pageCount);
-        setPage(startPage);
+        const sp = Math.min(Math.max(1, m.lastPage || 1), m.pageCount);
+        startPage.current = sp;
+        setPage(sp);
         updateDoc(docId, { openedAt: Date.now() }, true).catch(() => undefined);
-        if (m.kind === 'pdf') {
-          const blob = await getBlob(docId);
-          if (!blob) throw new Error('بيانات ملف PDF مفقودة من التخزين المحلي');
-          const buf = await blob.arrayBuffer();
-          if (!alive) return;
-          task = openPdf(buf);
-          const doc = await task.promise;
-          if (!alive) return;
-          setPdf(doc);
+        if (m.kind === 'note') {
+          setMeta(m);
+          setSizes(Array.from({ length: m.pageCount }, () => NOTE_SIZE));
+          return;
         }
+        const blob = await getBlob(docId);
+        if (!blob) throw new Error('بيانات ملف PDF مفقودة من التخزين المحلي');
+        const buf = await blob.arrayBuffer();
+        if (!alive) return;
+        task = openPdf(buf);
+        const doc = await task.promise;
+        if (!alive) return;
+        const n = doc.numPages;
+        const meta2 = n !== m.pageCount ? { ...m, pageCount: n } : m;
+        startPage.current = Math.min(sp, n);
+        // Cached page sizes (per document) avoid touching every page on reopen.
+        const cached = readJSON<number[][] | null>(sizeKey(docId), null);
+        known.current = new Uint8Array(n);
+        let initial: Size[];
+        if (cached && cached.length === n) {
+          initial = cached.map(([w, h]) => ({ w, h }));
+          known.current.fill(1);
+        } else {
+          const p1 = await doc.getPage(startPage.current);
+          const vp = p1.getViewport({ scale: 1 });
+          p1.cleanup();
+          const s = { w: Math.round(vp.width * 100) / 100, h: Math.round(vp.height * 100) / 100 };
+          initial = Array.from({ length: n }, () => s);
+          known.current[startPage.current - 1] = 1;
+        }
+        if (!alive) return;
+        setMeta(meta2);
+        setPdf(doc);
+        setSizes(initial);
       } catch (e) {
         if (alive) setLoadError(friendlyPdfError(e));
       }
@@ -97,45 +168,171 @@ export default function Workspace() {
     };
   }, [docId]);
 
-  /* ---------- page size ---------- */
+  /* ---------- page sizes: lazy, sequential, batched ---------- */
+  const pendingSizes = useRef(new Map<number, Size>());
+  const sizeFlushTimer = useRef<number | null>(null);
+  const applySizes = useCallback(() => {
+    sizeFlushTimer.current = null;
+    const upd = [...pendingSizes.current.entries()];
+    pendingSizes.current.clear();
+    if (!upd.length) return;
+    setSizes((cur) => {
+      if (!cur) return cur;
+      let changed = false;
+      const next = cur.slice();
+      for (const [i, s] of upd) {
+        if (i < next.length && (Math.abs(next[i].w - s.w) > 0.5 || Math.abs(next[i].h - s.h) > 0.5)) { next[i] = s; changed = true; }
+      }
+      return changed ? next : cur;
+    });
+  }, []);
+  const reportSize = useCallback((pageNum: number, w: number, h: number) => {
+    const i = pageNum - 1;
+    if (known.current[i] === 1 && !pendingSizes.current.has(i)) return;
+    known.current[i] = 1;
+    pendingSizes.current.set(i, { w: Math.round(w * 100) / 100, h: Math.round(h * 100) / 100 });
+    if (!sizeFlushTimer.current) sizeFlushTimer.current = window.setTimeout(applySizes, 120);
+  }, [applySizes]);
+
   useEffect(() => {
-    if (!meta) return;
-    if (meta.kind === 'note') { setPageSize(NOTE_SIZE); return; }
     if (!pdf) return;
     let alive = true;
-    pdf.getPage(page).then((p) => {
-      if (!alive) return;
-      const vp = p.getViewport({ scale: 1 });
-      setPageSize({ w: Math.round(vp.width * 100) / 100, h: Math.round(vp.height * 100) / 100 });
-    }).catch((e) => alive && setRenderError(friendlyPdfError(e)));
+    (async () => {
+      const n = pdf.numPages;
+      // Probe outward from the starting page so nearby pages settle first.
+      const order: number[] = [];
+      const s = startPage.current - 1;
+      for (let d = 0; d < n; d++) { if (s + d < n) order.push(s + d); if (d && s - d >= 0) order.push(s - d); }
+      for (const i of order) {
+        if (!alive) return;
+        if (known.current[i]) continue;
+        await idle();
+        if (!alive) return;
+        try {
+          const p = await pdf.getPage(i + 1);
+          const vp = p.getViewport({ scale: 1 });
+          p.cleanup();
+          reportSize(i + 1, vp.width, vp.height);
+        } catch { known.current[i] = 1; }
+      }
+    })();
     return () => { alive = false; };
-  }, [meta, pdf, page]);
+  }, [pdf, reportSize]);
+
+  useEffect(() => {
+    if (!pdf || !sizes) return;
+    if (!known.current.every((v) => v === 1)) return;
+    writeJSON(sizeKey(docId), sizes.map((s) => [s.w, s.h]));
+  }, [pdf, sizes, docId]);
+
+  /* ---------- layout ---------- */
+  const layout = useMemo<Layout | null>(() => {
+    if (!sizes) return null;
+    const tops: number[] = [], hs: number[] = [], ws: number[] = [];
+    let y = PAD, maxW = 0, maxPtW = 0;
+    for (const s of sizes) {
+      const w = Math.round(s.w * zoom), h = Math.round(s.h * zoom);
+      tops.push(y); hs.push(h); ws.push(w);
+      y += h + GAP;
+      if (w > maxW) maxW = w;
+      if (s.w > maxPtW) maxPtW = s.w;
+    }
+    return { tops, hs, ws, total: y - GAP + PAD + 64, maxW, maxPtW };
+  }, [sizes, zoom]);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
 
   /* ---------- container size + fit ---------- */
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setBox({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => ro.disconnect();
   }, [meta]);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const maxPtW = layout?.maxPtW ?? 0;
   useEffect(() => {
-    if (!fit || !pageSize || !box.w) return;
-    const zw = (box.w - 48) / pageSize.w;
-    const zp = Math.min(zw, (box.h - 48) / pageSize.h);
-    setZoom(Math.max(0.2, Math.min(4, fit === 'width' ? Math.min(zw, 2.2) : zp)));
-  }, [fit, pageSize, box]);
+    if (!fit || !sizes || !box.w) return;
+    if (fit === 'width') {
+      setZoom(Math.max(0.25, Math.min(2.2, (box.w - 56) / maxPtW)));
+    } else {
+      const s = sizes[pageRef.current - 1] ?? sizes[0];
+      setZoom(Math.max(0.2, Math.min(4, Math.min((box.w - 56) / s.w, (box.h - PAD * 2) / s.h))));
+    }
+  }, [fit, box, maxPtW]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomBy = useCallback((f: number) => { setFit(null); setZoom((z) => Math.max(0.25, Math.min(4, Math.round(z * f * 100) / 100))); }, []);
 
-  /* ---------- annotations: cache, history, durable autosave ---------- */
-  const key = annKey(docId, layer, page);
-  const keyRef = useRef(key);
-  keyRef.current = key;
+  /* ---------- scroll tracking: visible range + active page ---------- */
+  const anchor = useRef({ i: 0, off: 0 });
+  const navLock = useRef(0);
+  const navTarget = useRef<number | null>(null);
+  const didInit = useRef(false);
+  const rafId = useRef(0);
+
+  const measure = useCallback(() => {
+    const el = containerRef.current, Lo = layoutRef.current;
+    if (!el || !Lo || !Lo.tops.length) return;
+    const st = el.scrollTop, vh = el.clientHeight || 1;
+    let vf = lastStart(Lo.tops, st);
+    if (Lo.tops[vf] + Lo.hs[vf] < st && vf < Lo.tops.length - 1) vf++;
+    const vl = Math.max(vf, lastStart(Lo.tops, st + vh));
+    const cur = Math.max(vf, Math.min(vl, lastStart(Lo.tops, st + vh * 0.38)));
+    anchor.current = { i: vf, off: (st - Lo.tops[vf]) / Math.max(1, Lo.hs[vf]) };
+    setRange((r) => (r.vf === vf && r.vl === vl ? r : { vf, vl }));
+    if (performance.now() > navLock.current) { navTarget.current = null; setPage(cur + 1); }
+  }, []);
+  const onScroll = useCallback(() => {
+    if (rafId.current) return;
+    rafId.current = requestAnimationFrame(() => { rafId.current = 0; measure(); });
+  }, [measure]);
+  useEffect(() => () => cancelAnimationFrame(rafId.current), []);
+
+  // Keep the reading position stable across zoom, fit and lazily discovered page sizes.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el || !layout) return;
+    if (!didInit.current) {
+      if (!box.h) return;
+      didInit.current = true;
+      el.scrollTop = Math.max(0, layout.tops[startPage.current - 1] - 12);
+    } else if (navTarget.current != null && performance.now() < navLock.current) {
+      el.scrollTop = Math.max(0, layout.tops[navTarget.current] - 12);
+    } else {
+      const a = anchor.current;
+      const i = Math.min(a.i, layout.tops.length - 1);
+      el.scrollTop = layout.tops[i] + a.off * layout.hs[i];
+    }
+    measure();
+  }, [layout, box.h, measure]);
+
+  const goPage = useCallback((n: number) => {
+    const el = containerRef.current, Lo = layoutRef.current;
+    if (!Lo) return;
+    const next = Math.min(Math.max(1, n), Lo.tops.length);
+    const top = Math.max(0, Lo.tops[next - 1] - 12);
+    setPage(next);
+    navTarget.current = next - 1;
+    const far = el ? Math.abs(el.scrollTop - top) > el.clientHeight * 3 : true;
+    navLock.current = performance.now() + (far ? 250 : 750);
+    el?.scrollTo({ top, behavior: far ? 'auto' : 'smooth' });
+  }, []);
+
+  useEffect(() => { setPageInput(String(page)); }, [page]);
+  useEffect(() => {
+    if (!meta) return;
+    const tm = window.setTimeout(() => updateDoc(docId, { lastPage: page }, true).catch(() => undefined), 600);
+    return () => window.clearTimeout(tm);
+  }, [page, docId, meta]);
+
+  /* ---------- annotations: per-page records, history, durable autosave ---------- */
   const cache = useRef(new Map<string, AnnObj[]>());
-  const objectsRef = useRef<AnnObj[]>([]);
-  objectsRef.current = objects;
-  const history = useRef(new Map<string, { undo: AnnObj[][]; redo: AnnObj[][] }>());
+  const loading = useRef(new Set<string>());
+  const undoStack = useRef<HistEntry[]>([]);
+  const redoStack = useRef<HistEntry[]>([]);
   const pending = useRef(new Map<string, AnnObj[]>());
   const saveTimer = useRef<number | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
@@ -153,7 +350,6 @@ export default function Workspace() {
         setSaveError(null);
       })
       .catch((e: unknown) => {
-        // Restore unsaved entries unless newer edits superseded them.
         for (const [k, v] of entries) if (!pending.current.has(k)) pending.current.set(k, v);
         setSaveState('error');
         setSaveError((e as Error)?.message || 'تعذر الحفظ');
@@ -181,193 +377,218 @@ export default function Workspace() {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('beforeunload', onUnload);
       flushRef.current();
+      // Child layers commit in-flight strokes during their own unmount; catch those too.
+      window.setTimeout(() => flushRef.current(), 0);
     };
   }, []);
 
-  // Load objects for the current page+layer.
-  useEffect(() => {
-    let alive = true;
-    setSelected([]);
-    const cached = cache.current.get(key);
-    if (cached) { setObjects(cached); setAnnLoading(false); return; }
-    setObjects([]);
-    setAnnLoading(true);
-    getAnnotations(key)
-      .then((o) => {
-        if (!alive) return;
-        if (!cache.current.has(key)) cache.current.set(key, o);
-        setObjects(cache.current.get(key)!);
-      })
-      .catch((e) => alive && setSaveError(`تعذر تحميل التعليقات: ${(e as Error).message}`))
-      .finally(() => alive && setAnnLoading(false));
-    flushRef.current();
-    return () => { alive = false; };
-  }, [key]);
+  // Layer switch: unmounting layers have committed their drafts; persist now.
+  useEffect(() => { flushRef.current(); setSel({ key: '', ids: [] }); }, [layer]);
 
-  // Translucent overlay: page-layer marks under the whiteboard.
+  const ensureLoaded = useCallback((keys: string[]) => {
+    for (const k of keys) {
+      if (cache.current.has(k) || loading.current.has(k)) continue;
+      loading.current.add(k);
+      getAnnotations(k)
+        .then((o) => { if (!cache.current.has(k)) cache.current.set(k, o); })
+        .catch((e) => setSaveError(`تعذر تحميل التعليقات: ${(e as Error).message}`))
+        .finally(() => { loading.current.delete(k); setAnnTick((n) => n + 1); });
+    }
+  }, []);
+
+  const rf = Math.max(0, range.vf - 1);
+  const rl = Math.min(pageCount - 1, range.vl + 1);
   useEffect(() => {
-    if (layer !== 'board' || !overlay) return;
-    const k = annKey(docId, 'page', page);
-    const c = cache.current.get(k);
-    if (c) { setOverlayObjs(c); return; }
-    let alive = true;
-    getAnnotations(k).then((o) => alive && setOverlayObjs(o)).catch(() => undefined);
-    return () => { alive = false; };
-  }, [layer, overlay, docId, page]);
+    if (!meta) return;
+    const keys: string[] = [];
+    for (let i = rf; i <= rl; i++) {
+      keys.push(annKey(docId, layer, i + 1));
+      if (layer === 'board' && overlay) keys.push(annKey(docId, 'page', i + 1));
+    }
+    ensureLoaded(keys);
+  }, [meta, rf, rl, layer, overlay, docId, ensureLoaded]);
 
   const apply = useCallback((k: string, next: AnnObj[]) => {
     cache.current.set(k, next);
-    if (k === keyRef.current) setObjects(next);
     scheduleSave(k, next);
+    setAnnTick((n) => n + 1);
     setHistTick((n) => n + 1);
   }, [scheduleSave]);
 
-  const commit = useCallback((next: AnnObj[]) => {
-    const k = keyRef.current;
-    const h = history.current.get(k) ?? { undo: [], redo: [] };
-    h.undo.push(objectsRef.current);
-    if (h.undo.length > 120) h.undo.shift();
-    h.redo = [];
-    history.current.set(k, h);
+  // Every commit is bound to the record key of the page it happened on.
+  const commit = useCallback((k: string, next: AnnObj[]) => {
+    const before = cache.current.get(k) ?? [];
+    undoStack.current.push({ key: k, before, after: next });
+    if (undoStack.current.length > 200) undoStack.current.shift();
+    redoStack.current = [];
     apply(k, next);
   }, [apply]);
 
+  const revealKey = useCallback((k: string) => {
+    const [, lyr, pg] = k.split('::');
+    const n = Number(pg);
+    if (lyr === layer && (n - 1 < range.vf || n - 1 > range.vl)) goPage(n);
+  }, [layer, range, goPage]);
   const undo = useCallback(() => {
-    const k = keyRef.current;
-    const h = history.current.get(k);
-    if (!h?.undo.length) return;
-    h.redo.push(objectsRef.current);
-    apply(k, h.undo.pop()!);
-    setSelected([]);
-  }, [apply]);
+    const e = undoStack.current.pop();
+    if (!e) return;
+    redoStack.current.push(e);
+    apply(e.key, e.before);
+    setSel({ key: '', ids: [] });
+    revealKey(e.key);
+  }, [apply, revealKey]);
   const redo = useCallback(() => {
-    const k = keyRef.current;
-    const h = history.current.get(k);
-    if (!h?.redo.length) return;
-    h.undo.push(objectsRef.current);
-    apply(k, h.redo.pop()!);
-    setSelected([]);
-  }, [apply]);
+    const e = redoStack.current.pop();
+    if (!e) return;
+    undoStack.current.push(e);
+    apply(e.key, e.after);
+    setSel({ key: '', ids: [] });
+    revealKey(e.key);
+  }, [apply, revealKey]);
+
   const deleteSelected = useCallback(() => {
-    if (!selected.length) return;
-    const s = new Set(selected);
-    commit(objectsRef.current.filter((o) => !s.has(o.id)));
-    setSelected([]);
-  }, [selected, commit]);
+    if (!sel.ids.length) return;
+    const s = new Set(sel.ids);
+    commit(sel.key, (cache.current.get(sel.key) ?? []).filter((o) => !s.has(o.id)));
+    setSel({ key: '', ids: [] });
+  }, [sel, commit]);
 
-  const hist = history.current.get(key);
-  const canUndo = !!hist?.undo.length;
-  const canRedo = !!hist?.redo.length;
+  const onSelect = useCallback((k: string, ids: string[]) => {
+    setSel((cur) => (ids.length ? { key: k, ids } : cur.key === k || !cur.ids.length ? { key: '', ids: [] } : cur));
+  }, []);
 
-  /* ---------- page navigation & meta persistence ---------- */
-  const pageCount = meta?.pageCount ?? 1;
-  const goPage = useCallback((n: number) => {
-    setPage((cur) => {
-      const next = Math.min(Math.max(1, n), pageCount);
-      return next === cur ? cur : next;
-    });
-  }, [pageCount]);
-  useEffect(() => { setPageInput(String(page)); }, [page]);
-  useEffect(() => {
-    if (!meta) return;
-    const tm = window.setTimeout(() => updateDoc(docId, { lastPage: page }, true).catch(() => undefined), 400);
-    return () => window.clearTimeout(tm);
-  }, [page, docId, meta]);
-  useEffect(() => { containerRef.current?.scrollTo({ top: 0 }); }, [page, layer]);
+  const currentKey = annKey(docId, layer, page);
 
+  /* ---------- note pages ---------- */
   const addNotePage = async () => {
     if (!meta || meta.kind !== 'note') return;
     const n = meta.pageCount + 1;
     try {
       await updateDoc(docId, { pageCount: n });
       setMeta({ ...meta, pageCount: n });
+      navTarget.current = n - 1;
+      navLock.current = performance.now() + 700;
       setPage(n);
+      setSizes((s) => (s ? [...s, NOTE_SIZE] : s));
     } catch (e) {
       setSaveError((e as Error).message);
     }
   };
 
   /* ---------- tool props ---------- */
-  const group = prefs.tool === 'highlight' ? 'highlight' : prefs.tool === 'text' ? 'text' : ['line', 'arrow', 'rect', 'ellipse'].includes(prefs.tool) ? 'shape' : 'pen';
+  const isShape = SHAPE_TOOLS.includes(prefs.tool);
   const activeColor = prefs.tool === 'highlight' ? prefs.hl : prefs.ink;
-  const strokeWidth = SIZE_LEVELS[group === 'text' ? 'pen' : group][prefs.level];
-  const eraserWidth = [6, 12, 20, 32][prefs.level];
+  const widths = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight
+    : prefs.tool === 'text' ? SIZE_LEVELS.text
+      : isShape ? SIZE_LEVELS.shape
+        : prefs.tool === 'eraser' ? [6, 12, 20, 32]
+          : BRUSH_WIDTHS[prefs.brush];
+  const strokeWidth = widths[prefs.level];
   const textSize = SIZE_LEVELS.text[prefs.level];
   const palette = prefs.tool === 'highlight' ? HIGHLIGHT_COLORS : INK_COLORS;
 
-  const setTool = useCallback((tool: Tool) => { setPrefs((p) => ({ ...p, tool })); if (tool !== 'select') setSelected([]); }, []);
+  const setTool = useCallback((tool: Tool) => {
+    setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
+    if (tool !== 'select') setSel({ key: '', ids: [] });
+  }, []);
   const pickColor = (c: string) => {
-    if (selected.length) {
-      const s = new Set(selected);
-      commit(objectsRef.current.map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
+    if (sel.ids.length) {
+      const s = new Set(sel.ids);
+      commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
     }
     setPrefs((p) => (p.tool === 'highlight' ? { ...p, hl: c } : { ...p, ink: c }));
   };
   const pickLevel = (lv: number) => {
-    if (selected.length) {
-      const s = new Set(selected);
-      commit(objectsRef.current.map((o) => {
+    if (sel.ids.length) {
+      const s = new Set(sel.ids);
+      commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => {
         if (!s.has(o.id)) return o;
         if (o.type === 'text') return { ...o, size: SIZE_LEVELS.text[lv] };
         if (o.type === 'highlight') return { ...o, width: SIZE_LEVELS.highlight[lv] };
-        if (o.type === 'pen') return { ...o, width: SIZE_LEVELS.pen[lv] };
+        if (o.type === 'pen') return { ...o, width: BRUSH_WIDTHS[o.brush ?? 'pen'][lv] };
         return { ...o, width: SIZE_LEVELS.shape[lv] };
       }));
     }
     setPrefs((p) => ({ ...p, level: lv }));
   };
+  const pickBrush = (b: Brush) => setPrefs((p) => ({ ...p, brush: b, tool: 'pen' }));
 
-  /* ---------- keyboard ---------- */
+  /* ---------- keyboard: mapped actions via the unified dispatcher ---------- */
+  useActionHandlers({
+    toggleMode: () => changeMode(inputMode === 'write' ? 'scroll' : 'write'),
+    toolPen: () => {
+      if (prefs.tool === 'pen') setPrefs((p) => ({ ...p, brush: BRUSHES[(BRUSHES.indexOf(p.brush) + 1) % BRUSHES.length] }));
+      else setTool('pen');
+    },
+    toolHighlight: () => setTool('highlight'),
+    toolEraser: () => setTool('eraser'),
+    toolSelect: () => setTool('select'),
+    undo: () => undo(),
+    redo: () => redo(),
+    nextPage: () => goPage(page + 1),
+    prevPage: () => goPage(page - 1),
+    toolbar: () => setTb((st) => ({ ...st, hidden: !st.hidden })),
+    toggleLaser: () => togglePresenter(),
+    clearLaser: () => { if (presenterOn) clearPointer(); setSel({ key: '', ids: [] }); },
+    toggleBoard: () => setLayer((l) => (l === 'page' ? 'board' : 'page')),
+    fullscreen: () => toggleFullscreen(),
+  });
+
+  /* ---------- keyboard: fixed built-ins (yield to any user binding) ---------- */
   useEffect(() => {
+    const SHAPE_CODES: Record<string, Tool> = { KeyT: 'text', KeyL: 'line', KeyA: 'arrow', KeyR: 'rect', KeyO: 'ellipse' };
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || remote.capturingRef.current || e.isComposing) return;
       if (isTypingTarget(e.target)) return;
       if ((e.target as HTMLElement)?.closest?.('[data-testid="calculator"]')) return;
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+      if (remote.isBound(e)) return;
       const mod = e.ctrlKey || e.metaKey;
-      const k = e.key.toLowerCase();
-      if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
-      if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
-      if (mod && (k === '=' || k === '+')) { e.preventDefault(); zoomBy(1.15); return; }
-      if (mod && k === '-') { e.preventDefault(); zoomBy(1 / 1.15); return; }
-      if (mod && k === '0') { e.preventDefault(); setFit('width'); return; }
-      if (mod && k === 's') { e.preventDefault(); flushRef.current(); return; }
+      const code = e.code;
+      if (mod && code === 'KeyZ' && e.shiftKey) { e.preventDefault(); redo(); return; }
+      if (mod && (code === 'Equal' || code === 'NumpadAdd')) { e.preventDefault(); zoomBy(1.15); return; }
+      if (mod && (code === 'Minus' || code === 'NumpadSubtract')) { e.preventDefault(); zoomBy(1 / 1.15); return; }
+      if (mod && code === 'Digit0') { e.preventDefault(); setFit('width'); return; }
+      if (mod && code === 'KeyS') { e.preventDefault(); flushRef.current(); return; }
       if (mod || e.altKey) return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length) { e.preventDefault(); deleteSelected(); return; }
-      if (e.key === 'Escape') { setSelected([]); return; }
-      if (e.key === 'PageDown' || e.key === 'ArrowLeft') { e.preventDefault(); goPage(page + 1); return; }
-      if (e.key === 'PageUp' || e.key === 'ArrowRight') { e.preventDefault(); goPage(page - 1); return; }
-      if (k === 'w') { setLayer((l) => (l === 'page' ? 'board' : 'page')); return; }
-      const tl = TOOLS.find((x) => x.key.toLowerCase() === k);
-      if (tl) setTool(tl.id);
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel.ids.length) { e.preventDefault(); deleteSelected(); return; }
+      if (e.key === 'Escape') { setSel({ key: '', ids: [] }); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goPage(page + 1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); goPage(page - 1); return; }
+      if (e.key === 'Home') { e.preventDefault(); goPage(1); return; }
+      if (e.key === 'End') { e.preventDefault(); goPage(pageCount); return; }
+      if (e.repeat || e.shiftKey) return;
+      const tl = SHAPE_CODES[code];
+      if (tl) setTool(tl);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, zoomBy, selected, deleteSelected, goPage, page, setTool]);
+  }, [redo, zoomBy, sel, deleteSelected, goPage, page, pageCount, setTool, remote]);
 
-  const onWheel = (e: React.WheelEvent) => {
-    if (e.ctrlKey) { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.08 : 1 / 1.08); }
-  };
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const block = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
+    const block = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.08 : 1 / 1.08);
+    };
     el.addEventListener('wheel', block, { passive: false });
     return () => el.removeEventListener('wheel', block);
-  }, [meta]);
+  }, [meta, zoomBy]);
 
   const back = async () => { await flush(); navigate('/'); };
 
-  const pageW = pageSize?.w ?? NOTE_SIZE.w;
-  const pageH = pageSize?.h ?? NOTE_SIZE.h;
-  const cssW = Math.round(pageW * zoom);
-  const cssH = Math.round(pageH * zoom);
-
-  const pageBackground = useMemo(() => {
-    if (!meta) return null;
-    if (meta.kind === 'note') {
-      return <div className={cn('absolute inset-0', `paper-${meta.paper ?? 'grid'}`)} style={{ ['--rule' as string]: `${(meta.paper === 'lined' ? 26 : 18) * zoom}px` }} />;
-    }
-    return pdf ? <PdfCanvas pdf={pdf} pageNumber={page} scale={zoom} onError={setRenderError} /> : <div className="absolute inset-0 shimmer bg-[hsl(40_20%_93%)]" />;
-  }, [meta, pdf, page, zoom]);
+  // Pointer mode: swallow every press/click on the surface so nothing selects, erases, inks or types.
+  const stopPress = (e: React.SyntheticEvent) => {
+    if ((e.target as HTMLElement).closest?.('input,textarea,button,select')) return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  const surfaceHandlers = presenterOn ? {
+    onPointerDownCapture: stopPress, onPointerUpCapture: stopPress, onClickCapture: stopPress,
+    onDoubleClickCapture: stopPress, onContextMenuCapture: stopPress, onMouseDownCapture: stopPress,
+  } : pointerHandlers;
+  const surfaceCursor = presenterOn ? (dotVisible ? 'none' : 'default') : inputMode === 'scroll' ? 'grab' : undefined;
 
   /* ---------- render ---------- */
   if (loadError) {
@@ -386,6 +607,16 @@ export default function Workspace() {
     );
   }
 
+  const innerW = Math.max(box.w, (layout?.maxW ?? 0) + 56);
+  const frameFrom = Math.max(0, range.vf - 3);
+  const frameTo = Math.min(pageCount - 1, range.vl + 3);
+  const slots: number[] = [];
+  if (layout) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
+  const canUndo = undoStack.current.length > 0;
+  const canRedo = redoStack.current.length > 0;
+  const currentObjs = cache.current.get(currentKey) ?? [];
+  void annTick;
+
   return (
     <div className="h-[100dvh] flex flex-col bg-[hsl(221_40%_8%)]">
       {/* Header */}
@@ -399,7 +630,7 @@ export default function Workspace() {
             {meta?.kind === 'note' ? <PenLine className="size-3.5" /> : <FileText className="size-3.5" />}
           </span>
           <div className="min-w-0">
-            <h1 data-testid="text-doc-title" className="text-sm font-semibold truncate max-w-[34vw]">{meta?.title ?? '…'}</h1>
+            <h1 data-testid="text-doc-title" className="text-sm font-semibold truncate max-w-[30vw]">{meta?.title ?? '…'}</h1>
             <SaveBadge state={saveState} error={saveError} onRetry={() => flush()} />
           </div>
         </div>
@@ -407,21 +638,21 @@ export default function Workspace() {
         <div className="flex-1" />
 
         {/* page nav */}
-        <div className="flex items-center gap-1 bg-secondary/60 rounded-lg p-0.5">
-          <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => goPage(page - 1)} disabled={page <= 1}><ChevronRight className="size-4" /></IconBtn>
-          <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); }} className="flex items-center gap-1 text-sm font-mono-num">
-            <input data-testid="input-page-number" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onBlur={() => setPageInput(String(page))} className="w-9 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
-            <span className="text-muted-foreground px-0.5">/ {pageCount}</span>
+        <div className="flex items-center gap-1 bg-secondary/60 rounded-lg p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
+          <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => goPage(page - 1)} disabled={page <= 1}><ChevronRight className="size-4" /></IconBtn>
+          <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
+            <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="w-11 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
+            <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
           </form>
-          <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => goPage(page + 1)} disabled={page >= pageCount}><ChevronLeft className="size-4" /></IconBtn>
+          <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page') + hint('nextPage')} onClick={() => goPage(page + 1)} disabled={page >= pageCount}><ChevronLeft className="size-4" /></IconBtn>
           {meta?.kind === 'note' && <IconBtn testId="button-add-page" label={t('إضافة صفحة', 'Add page')} onClick={addNotePage}><FilePlus2 className="size-4" /></IconBtn>}
         </div>
 
-        <div className="hidden md:flex items-center gap-0.5 bg-secondary/60 rounded-lg p-0.5">
-          <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
-          <span data-testid="text-zoom" className="w-12 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
-          <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-          <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
+        <div className="flex items-center gap-0.5 bg-secondary/60 rounded-lg p-0.5">
+          <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
+          <span data-testid="text-zoom" className="w-11 text-center text-xs font-mono-num hidden sm:inline">{Math.round(zoom * 100)}%</span>
+          <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
+          <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
           <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => setFit('page')}><Maximize className="size-4" /></IconBtn>
         </div>
 
@@ -429,8 +660,9 @@ export default function Workspace() {
           <button
             data-testid="button-toggle-whiteboard"
             onClick={() => setLayer((l) => (l === 'page' ? 'board' : 'page'))}
+            aria-pressed={layer === 'board'}
             className={cn('h-9 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors border', layer === 'board' ? 'bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] border-transparent' : 'border-border hover:bg-secondary')}
-            title={t('السبورة (W)', 'Whiteboard (W)')}
+            title={t('السبورة', 'Whiteboard') + hint('toggleBoard')}
           >
             <Presentation className="size-4" />
             <span className="hidden lg:inline">{layer === 'board' ? t('العودة للصفحة', 'Back to page') : t('سبورة بيضاء', 'Whiteboard')}</span>
@@ -438,64 +670,12 @@ export default function Workspace() {
           {layer === 'board' && (
             <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((v) => !v)}><Layers className="size-4" /></IconBtn>
           )}
-          <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة (Alt+C)', 'Calculator (Alt+C)')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+          <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator') + hint('calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+          <IconBtn testId="button-header-presenter" label={t('مؤشر العرض', 'Presenter pointer') + hint('toggleLaser')} active={presenterOn} onClick={togglePresenter}><Crosshair className="size-4" /></IconBtn>
+          <IconBtn testId="button-header-fullscreen" label={(isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')) + hint('fullscreen')} active={isFs} onClick={toggleFullscreen}>{isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</IconBtn>
+          <IconBtn testId="button-open-shortcuts" label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={() => setShortcutsOpen(true)}><Keyboard className="size-4" /></IconBtn>
         </div>
       </header>
-
-      {/* Tool strip */}
-      <div className="shrink-0 border-b border-border bg-[hsl(220_42%_9%)] overflow-x-auto">
-        <div className="flex items-center gap-2 px-3 h-12 min-w-max">
-          <div className="flex items-center gap-0.5">
-            {TOOLS.map((tl) => (
-              <Tooltip key={tl.id}>
-                <TooltipTrigger asChild>
-                  <button
-                    data-testid={`tool-${tl.id}`}
-                    onClick={() => setTool(tl.id)}
-                    aria-pressed={prefs.tool === tl.id}
-                    className={cn('relative size-9 grid place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95',
-                      prefs.tool === tl.id ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-secondary')}
-                  >
-                    <tl.icon className="size-[18px]" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{t(tl.ar, tl.en)} <span className="opacity-60 font-mono-num ms-1">{tl.key}</span></TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
-          <Divider />
-          <div className="flex items-center gap-1.5" aria-label={t('الألوان', 'Colors')}>
-            {palette.map((c) => (
-              <button key={c} data-testid={`color-${c.slice(1)}`} onClick={() => pickColor(c)} title={c}
-                className={cn('size-6 rounded-full transition-transform duration-150 hover:scale-110 ring-offset-2 ring-offset-[hsl(220_42%_9%)]', activeColor === c && 'ring-2 ring-[hsl(var(--gold))]')}
-                style={{ background: c, boxShadow: 'inset 0 0 0 1px hsl(0 0% 100% / .15)' }} />
-            ))}
-          </div>
-          <Divider />
-          <div className="flex items-center gap-0.5" aria-label={t('السماكة', 'Thickness')}>
-            {[0, 1, 2, 3].map((lv) => (
-              <button key={lv} data-testid={`size-${lv}`} onClick={() => pickLevel(lv)} title={t('السماكة', 'Thickness')}
-                className={cn('size-8 grid place-items-center rounded-md transition-colors', prefs.level === lv ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-secondary/60')}>
-                {prefs.tool === 'text'
-                  ? <span className="font-semibold" style={{ fontSize: 10 + lv * 2.5 }}>ع</span>
-                  : <span className="rounded-full bg-current" style={{ width: 4 + lv * 4, height: 4 + lv * 4 }} />}
-              </button>
-            ))}
-          </div>
-          <Divider />
-          <IconBtn testId="button-undo" label={t('تراجع (Ctrl+Z)', 'Undo')} onClick={undo} disabled={!canUndo}><Undo2 className="size-4" /></IconBtn>
-          <IconBtn testId="button-redo" label={t('إعادة (Ctrl+Y)', 'Redo')} onClick={redo} disabled={!canRedo}><Redo2 className="size-4" /></IconBtn>
-          <IconBtn testId="button-delete-selection" label={t('حذف المحدد (Delete)', 'Delete selection')} onClick={deleteSelected} disabled={!selected.length}><Trash2 className="size-4" /></IconBtn>
-          <button data-testid="button-clear-page" disabled={!objects.length} onClick={() => { commit([]); setSelected([]); }} className="h-8 px-2.5 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-35 disabled:pointer-events-none">
-            {layer === 'board' ? t('مسح السبورة', 'Clear board') : t('مسح تعليقات الصفحة', 'Clear page marks')}
-          </button>
-          {selected.length > 0 && <span data-testid="text-selection-count" className="text-xs text-[hsl(var(--gold))] rise">{selected.length} {t('محدد', 'selected')}</span>}
-          <div className="md:hidden flex items-center gap-0.5 ms-2">
-            <IconBtn testId="button-zoom-out-m" label="-" onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
-            <IconBtn testId="button-zoom-in-m" label="+" onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-          </div>
-        </div>
-      </div>
 
       {renderError && (
         <div className="shrink-0 flex items-center gap-2 px-4 py-2 text-sm bg-[hsl(5_45%_16%)] text-[hsl(5_70%_80%)]">
@@ -504,57 +684,201 @@ export default function Workspace() {
         </div>
       )}
 
-      {/* Canvas area */}
-      <div ref={containerRef} onWheel={onWheel} className="flex-1 overflow-auto relative" data-testid="workspace-scroll">
-        <div className="min-h-full flex items-start justify-center p-6" style={{ minWidth: cssW + 48 }}>
-          {!meta || !pageSize ? (
-            <div className="w-[min(640px,90%)] aspect-[1/1.414] rounded-sm shimmer bg-[hsl(218_30%_14%)]" />
+      {/* Continuous canvas area */}
+      <div className="relative flex-1 min-h-0">
+        <div ref={containerRef} onScroll={onScroll} {...surfaceHandlers} style={{ touchAction: presenterOn ? 'pan-y' : 'none', cursor: surfaceCursor }} className={cn('absolute inset-0 overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')} data-testid="workspace-scroll" data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
+          {!layout ? (
+            <div className="p-7 flex flex-col items-center gap-7">
+              {[0, 1].map((i) => <div key={i} className="w-[min(640px,90%)] aspect-[1/1.414] rounded-sm shimmer bg-[hsl(218_30%_14%)]" />)}
+            </div>
           ) : (
-            <div
-              key={`${layer}`}
-              className={cn('relative shrink-0 rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)] rise', layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]')}
-              style={{ width: cssW, height: cssH }}
-              data-testid="page-surface"
-            >
-              {layer === 'page' ? pageBackground : (
-                <>
-                  <div className="absolute inset-0 bg-[hsl(40_30%_99%)]" />
-                  {overlay && (
-                    <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
-                      {pageBackground}
-                      <StaticAnnotations objects={overlayObjs} w={pageW} h={pageH} />
-                    </div>
-                  )}
-                </>
-              )}
-              <AnnotationLayer
-                key={key}
-                objects={objects}
-                pageW={pageW}
-                pageH={pageH}
-                scale={zoom}
-                tool={prefs.tool}
-                color={activeColor}
-                width={prefs.tool === 'eraser' ? eraserWidth : strokeWidth}
-                textSize={textSize}
-                selected={selected}
-                interactive={!annLoading}
-                onSelect={setSelected}
-                onCommit={commit}
-              />
-              {annLoading && <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-[hsl(220_40%_14%/0.8)] text-muted-foreground flex items-center gap-1"><Loader2 className="size-3 animate-spin" />{t('تحميل التعليقات', 'Loading marks')}</div>}
-              {layer === 'board' && (
-                <div className="absolute -top-6 end-0 text-[11px] text-[hsl(var(--gold))] flex items-center gap-1"><Presentation className="size-3" /> {t(`سبورة الصفحة ${page}`, `Board for page ${page}`)}</div>
-              )}
+            <div dir="ltr" className="relative" style={{ height: layout.total, width: innerW }}>
+              {slots.map((i) => {
+                const n = i + 1;
+                const k = annKey(docId, layer, n);
+                const live = i >= rf && i <= rl;
+                const objs = cache.current.get(k);
+                const sz = sizes![i];
+                return (
+                  <PageSlot
+                    key={`${layer}-${n}`}
+                    n={n}
+                    annK={k}
+                    top={layout.tops[i]}
+                    left={Math.round((innerW - layout.ws[i]) / 2)}
+                    cssW={layout.ws[i]}
+                    cssH={layout.hs[i]}
+                    pageW={sz.w}
+                    pageH={sz.h}
+                    zoom={zoom}
+                    layer={layer}
+                    kind={meta!.kind}
+                    paper={meta!.paper ?? 'grid'}
+                    pdf={pdf}
+                    live={live}
+                    current={n === page}
+                    overlay={overlay}
+                    objects={objs}
+                    overlayObjs={layer === 'board' && overlay ? cache.current.get(annKey(docId, 'page', n)) : undefined}
+                    tool={prefs.tool}
+                    inputMode={inputMode}
+                    presenter={presenterOn}
+                    brush={prefs.brush}
+                    color={activeColor}
+                    width={strokeWidth}
+                    textSize={textSize}
+                    selected={sel.key === k ? sel.ids : EMPTY}
+                    onCommit={commit}
+                    onSelect={onSelect}
+                    onError={setRenderError}
+                    onSize={reportSize}
+                    boardLabel={t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
+
+        {meta && (
+          <FloatingToolbar
+            inputMode={inputMode}
+            onInputMode={changeMode}
+            tool={prefs.tool}
+            brush={prefs.brush}
+            shape={prefs.shape}
+            color={activeColor}
+            palette={palette}
+            level={prefs.level}
+            widths={widths}
+            selCount={sel.ids.length}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            canClear={currentObjs.length > 0}
+            clearLabel={layer === 'board' ? t(`مسح سبورة الصفحة ${page}`, `Clear board ${page}`) : t(`مسح تعليقات الصفحة ${page}`, `Clear marks on page ${page}`)}
+            state={tb}
+            onState={setTb}
+            onTool={setTool}
+            onBrush={pickBrush}
+            onShape={(s) => setTool(s)}
+            onColor={pickColor}
+            onLevel={pickLevel}
+            onUndo={undo}
+            onRedo={redo}
+            onDelete={deleteSelected}
+            onClear={() => { commit(currentKey, []); setSel({ key: '', ids: [] }); }}
+            keys={keys}
+            presenterOn={presenterOn}
+            dotVisible={dotVisible}
+            onTogglePresenter={() => setPresenterOn((v) => { if (!v) remote.setPresenter({ visible: true }); return !v; })}
+            onToggleDot={() => remote.setPresenter({ visible: !dotVisible })}
+            fullscreen={isFs}
+            onFullscreen={toggleFullscreen}
+            onOpenSettings={() => setShortcutsOpen(true)}
+          />
+        )}
+        <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
+        <ShortcutSettingsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+
+        {layout && (
+          <div aria-live="polite" data-testid="text-current-page" className="pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
+            <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
+            {layer === 'board' ? t('سبورة', 'Board') : t('صفحة', 'Page')}
+            <span className="font-mono-num text-foreground">{page}</span>
+            <span className="opacity-60">/ <span className="font-mono-num">{pageCount}</span></span>
+            <span data-testid="status-input-mode" className="border-s border-border ps-2 font-semibold text-[hsl(var(--gold))]">
+              {inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}
+            </span>
+            {presenterOn && (
+              <span data-testid="status-presenter" className="border-s border-border ps-2 font-semibold text-[hsl(5_75%_68%)] flex items-center gap-1">
+                <Crosshair className="size-3" />{dotVisible ? t('مؤشر العرض', 'Pointer') : t('المؤشر مخفي', 'Pointer hidden')}
+                {keys.toggleLaser && <span className="opacity-60 font-mono-num">[{keys.toggleLaser}]</span>}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function Divider() { return <div className="w-px h-6 bg-border mx-1" />; }
+const EMPTY: string[] = [];
+
+interface SlotProps {
+  inputMode: InputMode; presenter: boolean;
+  n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
+  layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+  objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
+  tool: Tool; brush: Brush; color: string; width: number; textSize: number; selected: string[];
+  onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
+  onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
+}
+
+/**
+ * One page slot. Far slots render only a frame; "live" slots (visible +-1)
+ * mount the PDF canvas and the interactive annotation layer.
+ */
+const PageSlot = memo(function PageSlot(p: SlotProps) {
+  const { annK, onCommit, onSelect } = p;
+  const commitHere = useCallback((next: AnnObj[]) => onCommit(annK, next), [annK, onCommit]);
+  const selectHere = useCallback((ids: string[]) => onSelect(annK, ids), [annK, onSelect]);
+
+  const background = p.kind === 'note'
+    ? <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
+    : p.live && p.pdf
+      ? <PdfCanvas pdf={p.pdf} pageNumber={p.n} scale={p.zoom} onError={p.onError} onSize={p.onSize} />
+      : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
+
+  return (
+    <div
+      data-testid={`page-slot-${p.n}`}
+      data-page={p.n}
+      aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
+      className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
+        p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
+        p.current && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
+      style={{ top: p.top, left: p.left, width: p.cssW, height: p.cssH, contain: 'layout' }}
+    >
+      <div className="absolute inset-0 overflow-hidden" data-testid={p.current ? 'page-surface' : undefined}>
+        {p.layer === 'page' ? background : (
+          <>
+            <div className="absolute inset-0 bg-[hsl(40_30%_99%)]" />
+            {p.overlay && (
+              <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
+                {background}
+                {p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.pageW} h={p.pageH} />}
+              </div>
+            )}
+          </>
+        )}
+        {p.live && p.objects ? (
+          <AnnotationLayer
+            key={`${annK}-${p.inputMode}-${p.presenter ? 'ptr' : 'ink'}`}
+            objects={p.objects}
+            pageW={p.pageW}
+            pageH={p.pageH}
+            scale={p.zoom}
+            tool={p.tool}
+            brush={p.brush}
+            color={p.color}
+            width={p.width}
+            textSize={p.textSize}
+            selected={p.selected}
+            interactive={p.inputMode === 'write' && !p.presenter}
+            onSelect={selectHere}
+            onCommit={commitHere}
+          />
+        ) : p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}
+        {p.live && !p.objects && (
+          <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-[hsl(220_40%_14%/0.8)] text-muted-foreground flex items-center gap-1"><Loader2 className="size-3 animate-spin" />تحميل التعليقات</div>
+        )}
+      </div>
+      <div dir="rtl" className={cn('absolute -bottom-6 inset-x-0 flex justify-center text-[11px] font-mono-num pointer-events-none', p.current ? 'text-[hsl(var(--gold))]' : 'text-[hsl(216_16%_45%)]')}>
+        {p.layer === 'board' ? <span className="flex items-center gap-1"><Presentation className="size-3" />{p.boardLabel}</span> : p.n}
+      </div>
+    </div>
+  );
+});
 
 function IconBtn({ children, label, onClick, disabled, active, testId }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string }) {
   return (
