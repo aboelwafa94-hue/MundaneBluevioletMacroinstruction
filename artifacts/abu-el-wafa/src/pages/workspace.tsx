@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, FilePlus2,
-  Layers, Loader2, Maximize, Minus, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText,
+  Layers, Loader2, Maximize, Minus, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelRight, FolderOpen, X,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
@@ -11,7 +11,7 @@ import { PresenterPointer } from '@/components/presenter-pointer';
 import { ShortcutSettingsDialog } from '@/components/shortcut-settings';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
-import { annKey, getAnnotations, getBlob, getDoc, saveAnnotationBatch, updateDoc, type DocMeta, type Layer } from '@/lib/db';
+import { annKey, getAnnotations, getBlob, getDoc, listDocs, onLibraryChange, saveAnnotationBatch, updateDoc, type DocMeta, type Layer } from '@/lib/db';
 import { openPdf, friendlyPdfError, type PDFDocumentProxy } from '@/lib/pdf';
 import {
   BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type ShapeTool, type Tool,
@@ -65,11 +65,25 @@ function Workspace({ docId }: { docId: string }) {
   const [presenterOn, setPresenterOn] = useState(false);
   const dotVisible = remote.presenter.visible;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
+  const [fileQuery, setFileQuery] = useState('');
   const [isFs, setIsFs] = useState(() => !!document.fullscreenElement);
   useEffect(() => {
     const on = () => setIsFs(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', on);
     return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void listDocs().then((docs) => {
+        if (alive) setLibraryDocs(docs.sort((a, b) => (b.openedAt ?? b.updatedAt) - (a.openedAt ?? a.updatedAt)));
+      }).catch(() => undefined);
+    };
+    refresh();
+    const unsubscribe = onLibraryChange(refresh);
+    return () => { alive = false; unsubscribe(); };
   }, []);
   // documentElement is the fullscreen root so toolbar, dialogs (portals) and calculator stay visible.
   const toggleFullscreen = useCallback(() => {
@@ -532,6 +546,7 @@ function Workspace({ docId }: { docId: string }) {
     clearLaser: () => { if (presenterOn) clearPointer(); setSel({ key: '', ids: [] }); },
     toggleBoard: () => setLayer((l) => (l === 'page' ? 'board' : 'page')),
     fullscreen: () => toggleFullscreen(),
+    toggleFiles: () => setFilesOpen((open) => !open),
   });
 
   /* ---------- keyboard: fixed built-ins (yield to any user binding) ---------- */
@@ -672,6 +687,7 @@ function Workspace({ docId }: { docId: string }) {
           )}
           <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator') + hint('calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
           <IconBtn testId="button-header-presenter" label={t('مؤشر العرض', 'Presenter pointer') + hint('toggleLaser')} active={presenterOn} onClick={togglePresenter}><Crosshair className="size-4" /></IconBtn>
+          <IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => setFilesOpen((v) => !v)}><PanelRight className="size-4" /></IconBtn>
           <IconBtn testId="button-header-fullscreen" label={(isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')) + hint('fullscreen')} active={isFs} onClick={toggleFullscreen}>{isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</IconBtn>
           <IconBtn testId="button-open-shortcuts" label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={() => setShortcutsOpen(true)}><Keyboard className="size-4" /></IconBtn>
         </div>
@@ -740,6 +756,38 @@ function Workspace({ docId }: { docId: string }) {
           )}
         </div>
 
+        {filesOpen && (
+          <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')} className="absolute inset-y-0 end-0 z-[35] w-[min(20rem,calc(100vw-1rem))] flex flex-col border-s border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md">
+            <div className="flex items-center gap-2 p-3 border-b border-border">
+              <FolderOpen className="size-4 text-[hsl(var(--gold))]" />
+              <h2 className="font-semibold text-sm flex-1">{t('ملفات المكتبة', 'Library files')}</h2>
+              <button type="button" data-testid="button-close-files-sidebar" aria-label={t('إغلاق قائمة الملفات', 'Close file list')} onClick={() => setFilesOpen(false)} className="size-8 grid place-items-center rounded-lg hover:bg-secondary"><X className="size-4" /></button>
+            </div>
+            <label className="p-3 pb-2">
+              <span className="sr-only">{t('ابحث في الملفات', 'Search files')}</span>
+              <input data-testid="input-sidebar-file-search" value={fileQuery} onChange={(e) => setFileQuery(e.target.value)} placeholder={t('ابحث في ملفاتك…', 'Search your files…')} className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-ring" />
+            </label>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).map((d) => (
+                <button key={d.id} type="button" data-testid={`sidebar-file-${d.id}`} onClick={() => navigate(`/document/${encodeURIComponent(d.id)}`)}
+                  className={cn('w-full min-h-12 flex items-center gap-2 rounded-lg p-2 text-start hover:bg-secondary transition-colors', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
+                  <span className={cn('size-8 shrink-0 grid place-items-center rounded-md', d.kind === 'pdf' ? 'bg-[hsl(41_45%_20%)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_50%_16%)] text-[hsl(184_50%_62%)]')}>
+                    {d.kind === 'pdf' ? <FileText className="size-4" /> : <PenLine className="size-4" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm">{d.title}</span>
+                    <span className="block text-[11px] text-muted-foreground">{d.kind === 'pdf' ? 'PDF' : t('ملاحظة', 'Note')} · {d.pageCount} {t('صفحات', 'pages')}</span>
+                  </span>
+                </button>
+              ))}
+              {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).length === 0 && (
+                <p data-testid="empty-files-sidebar" className="p-5 text-center text-sm text-muted-foreground">{libraryDocs.length ? t('لا توجد ملفات مطابقة للبحث.', 'No matching files.') : t('مكتبتك فارغة. ارجع للمكتبة لاستيراد ملف PDF.', 'Your library is empty. Return to the library to import a PDF.')}</p>
+              )}
+            </div>
+            <button type="button" data-testid="button-sidebar-library" onClick={() => navigate('/')} className="m-3 mt-1 h-9 rounded-lg bg-secondary text-sm hover:bg-secondary/80">{t('فتح المكتبة كاملة', 'Open full library')}</button>
+          </aside>
+        )}
+
         {meta && (
           <FloatingToolbar
             inputMode={inputMode}
@@ -775,6 +823,8 @@ function Workspace({ docId }: { docId: string }) {
             fullscreen={isFs}
             onFullscreen={toggleFullscreen}
             onOpenSettings={() => setShortcutsOpen(true)}
+            filesOpen={filesOpen}
+            onToggleFiles={() => setFilesOpen((v) => !v)}
           />
         )}
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
@@ -880,9 +930,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   );
 });
 
-function IconBtn({ children, label, onClick, disabled, active, testId }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string }) {
+function IconBtn({ children, label, onClick, disabled, active, testId, expanded }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean }) {
   return (
-    <button type="button" data-testid={testId} title={label} aria-label={label} onClick={onClick} disabled={disabled}
+    <button type="button" data-testid={testId} title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled}
       className={cn('size-8 grid place-items-center rounded-md transition-colors disabled:opacity-30 disabled:pointer-events-none',
         active ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary')}>
       {children}

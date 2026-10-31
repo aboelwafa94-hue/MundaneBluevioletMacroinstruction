@@ -12,8 +12,8 @@ import type { InputMode } from '@/hooks/use-input-mode';
 import type { ActionId } from '@/lib/remote';
 
 export type Dock = 'top' | 'bottom' | 'left' | 'right' | 'float';
-export interface ToolbarState { dock: Dock; x: number; y: number; hidden: boolean }
-export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, hidden: false };
+export interface ToolbarState { dock: Dock; x: number; y: number; hidden: boolean; style: 'classic' | 'compact' }
+export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, hidden: false, style: 'classic' };
 
 export const TOOL_KEYS: Array<{ id: Tool; key: string }> = [
   { id: 'select', key: 'S' }, { id: 'pen', key: 'P' }, { id: 'highlight', key: 'H' }, { id: 'eraser', key: 'E' },
@@ -46,6 +46,7 @@ interface Props {
   keys: Record<ActionId, string>;
   presenterOn: boolean; dotVisible: boolean; onTogglePresenter: () => void; onToggleDot: () => void;
   fullscreen: boolean; onFullscreen: () => void; onOpenSettings: () => void;
+  filesOpen: boolean; onToggleFiles: () => void;
 }
 type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | null;
 
@@ -143,7 +144,7 @@ export function FloatingToolbar(p: Props) {
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
-  const Sep = () => <div aria-hidden className={cn('bg-[hsl(218_30%_24%)] shrink-0', vertical ? 'h-px w-6 my-1' : 'w-px h-6 mx-1')} />;
+  const Sep = () => <div aria-hidden className={cn('toolbar-separator bg-[hsl(218_30%_24%)] shrink-0', vertical ? 'h-px w-6 my-1' : 'w-px h-6 mx-1')} />;
   const toggle = (f: Fly) => setFly((cur) => (cur === f ? null : f));
 
   return (
@@ -160,8 +161,9 @@ export function FloatingToolbar(p: Props) {
         'flex items-center gap-0.5 p-1 rounded-2xl border border-[hsl(218_30%_22%)] bg-[hsl(221_46%_8%/0.94)] backdrop-blur-md',
         'shadow-[0_16px_40px_-14px_hsl(222_60%_2%/0.9),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
         vertical ? 'flex-col flex-wrap max-h-[calc(100dvh-90px)]' : 'flex-row flex-wrap justify-center max-w-[calc(100vw-24px)]',
+        p.state.style === 'compact' && 'toolbar-compact',
         drag && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
-      )}>
+      )} data-toolbar-style={p.state.style}>
         <Tooltip>
           <TooltipTrigger asChild>
             <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
@@ -186,11 +188,11 @@ export function FloatingToolbar(p: Props) {
         </div>
 
         <TBtn side={tipSide} testId="button-presenter-pointer" label={p.presenterOn ? t('إيقاف مؤشر العرض (يعود الحبر)', 'Pointer off (ink returns)') : t('مؤشر العرض — لا يكتب شيئاً', 'Presenter pointer — never writes')} shortcut={p.keys.toggleLaser}
-          active={p.presenterOn} onClick={p.onTogglePresenter} className={p.presenterOn ? 'bg-[hsl(5_70%_45%)] text-[hsl(40_40%_97%)] shadow-[inset_0_-2px_0_hsl(var(--gold))] hover:bg-[hsl(5_70%_50%)]' : undefined}>
+          active={p.presenterOn} onClick={p.onTogglePresenter} className={cn('toolbar-classic-only', p.presenterOn && 'bg-[hsl(5_70%_45%)] text-[hsl(40_40%_97%)] shadow-[inset_0_-2px_0_hsl(var(--gold))] hover:bg-[hsl(5_70%_50%)]')}>
           <Crosshair className="size-[18px]" />
         </TBtn>
         {p.presenterOn && (
-          <TBtn side={tipSide} testId="button-pointer-dot" label={p.dotVisible ? t('إخفاء النقطة', 'Dismiss dot') : t('إظهار النقطة', 'Show dot')} shortcut={p.dotVisible ? p.keys.clearLaser : p.keys.toggleLaser} active={p.dotVisible} onClick={p.onToggleDot}>
+          <TBtn side={tipSide} testId="button-pointer-dot" label={p.dotVisible ? t('إخفاء النقطة', 'Dismiss dot') : t('إظهار النقطة', 'Show dot')} shortcut={p.dotVisible ? p.keys.clearLaser : p.keys.toggleLaser} active={p.dotVisible} onClick={p.onToggleDot} className="toolbar-classic-only">
             {p.dotVisible ? <CircleDot className="size-[18px]" /> : <CircleOff className="size-[18px]" />}
           </TBtn>
         )}
@@ -249,11 +251,27 @@ export function FloatingToolbar(p: Props) {
           )}
         </div>
 
-        <TBtn side={tipSide} testId="tool-text" label={t('نص', 'Text')} shortcut="T" active={p.tool === 'text'} onClick={() => p.onTool('text')}><Type className="size-[18px]" /></TBtn>
+        <TBtn side={tipSide} testId="tool-text" label={t('نص', 'Text')} shortcut="T" active={p.tool === 'text'} onClick={() => p.onTool('text')} className="toolbar-classic-only"><Type className="size-[18px]" /></TBtn>
 
         <Sep />
 
-        <div className="relative">
+        <div className="toolbar-compact-swatches hidden items-center gap-1 px-1" role="group" aria-label={t('ألوان سريعة', 'Quick colors')}>
+          {p.palette.slice(0, 5).map((c) => (
+            <button key={c} type="button" data-testid={`quick-color-${c.slice(1)}`} aria-label={c} aria-pressed={p.color === c} onClick={() => p.onColor(c)}
+              className={cn('size-6 rounded-full ring-offset-2 ring-offset-[hsl(219_40%_13%)] transition-transform hover:scale-110', p.color === c && 'ring-2 ring-[hsl(var(--gold))]')}
+              style={{ background: c, boxShadow: 'inset 0 0 0 1px hsl(0 0% 100% / .15)' }} />
+          ))}
+        </div>
+        <div className="toolbar-compact-width hidden items-center gap-0.5 px-1" role="group" aria-label={t('سماكة سريعة', 'Quick stroke widths')}>
+          {[0, 1, 3].map((lv) => (
+            <button key={lv} type="button" data-testid={`quick-width-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} aria-pressed={p.level === lv} onClick={() => p.onLevel(lv)}
+              className={cn('size-7 grid place-items-center rounded-md hover:bg-secondary', p.level === lv && 'bg-secondary ring-1 ring-[hsl(var(--gold))]')}>
+              <span className="rounded-full" style={{ width: Math.min(18, 3 + p.widths[lv] * 1.2), height: Math.min(18, 3 + p.widths[lv] * 1.2), background: p.color }} />
+            </button>
+          ))}
+        </div>
+
+        <div className="relative toolbar-classic-only">
           <TBtn side={tipSide} testId="button-color" label={t('اللون', 'Color')} expanded={fly === 'color'} onClick={() => toggle('color')}>
             <span className="size-5 rounded-full ring-2 ring-[hsl(218_30%_30%)]" style={{ background: p.color }} />
           </TBtn>
@@ -271,7 +289,7 @@ export function FloatingToolbar(p: Props) {
           )}
         </div>
 
-        <div className="relative">
+        <div className="relative toolbar-classic-only">
           <TBtn side={tipSide} testId="button-width" label={t('السماكة', 'Stroke width')} expanded={fly === 'width'} onClick={() => toggle('width')}>
             {p.tool === 'text'
               ? <span className="font-semibold text-[15px] leading-none">ع</span>
@@ -294,17 +312,17 @@ export function FloatingToolbar(p: Props) {
         </div>
 
         <Sep />
-        <TBtn side={tipSide} testId="button-undo" label={t('تراجع', 'Undo')} shortcut={p.keys.undo} onClick={p.onUndo} disabled={!p.canUndo}><Undo2 className="size-[18px]" /></TBtn>
-        <TBtn side={tipSide} testId="button-redo" label={t('إعادة', 'Redo')} shortcut={p.keys.redo} onClick={p.onRedo} disabled={!p.canRedo}><Redo2 className="size-[18px]" /></TBtn>
+        <TBtn side={tipSide} testId="button-undo" label={t('تراجع', 'Undo')} shortcut={p.keys.undo} onClick={p.onUndo} disabled={!p.canUndo} className="toolbar-classic-only"><Undo2 className="size-[18px]" /></TBtn>
+        <TBtn side={tipSide} testId="button-redo" label={t('إعادة', 'Redo')} shortcut={p.keys.redo} onClick={p.onRedo} disabled={!p.canRedo} className="toolbar-classic-only"><Redo2 className="size-[18px]" /></TBtn>
         {p.selCount > 0 && (
-          <TBtn side={tipSide} testId="button-delete-selection" label={`${t('حذف المحدد', 'Delete selection')} (${p.selCount})`} shortcut="Delete" onClick={p.onDelete}>
+          <TBtn side={tipSide} testId="button-delete-selection" label={`${t('حذف المحدد', 'Delete selection')} (${p.selCount})`} shortcut="Delete" onClick={p.onDelete} className="toolbar-classic-only">
             <span className="relative"><Trash2 className="size-[18px] text-[hsl(5_70%_68%)]" /><span data-testid="text-selection-count" className="absolute -top-2 -end-2.5 min-w-4 h-4 px-1 rounded-full bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] text-[9.5px] font-bold grid place-items-center font-mono-num">{p.selCount}</span></span>
           </TBtn>
         )}
-        <TBtn side={tipSide} testId="button-clear-page" label={p.clearLabel} onClick={p.onClear} disabled={!p.canClear}><ClearIcon className="size-[18px] opacity-70" /></TBtn>
+        <TBtn side={tipSide} testId="button-clear-page" label={p.clearLabel} onClick={p.onClear} disabled={!p.canClear} className="toolbar-classic-only"><ClearIcon className="size-[18px] opacity-70" /></TBtn>
 
         <Sep />
-        <div className="relative">
+        <div className="relative toolbar-classic-only">
           <TBtn side={tipSide} testId="button-toolbar-dock" label={t('موضع الشريط', 'Toolbar position')} expanded={fly === 'dock'} onClick={() => toggle('dock')}><Move className="size-[17px]" /></TBtn>
           {fly === 'dock' && (
             <Flyout style={flyPos} label={t('موضع الشريط', 'Toolbar position')}>
@@ -322,10 +340,16 @@ export function FloatingToolbar(p: Props) {
             </Flyout>
           )}
         </div>
-        <TBtn side={tipSide} testId="button-toolbar-fullscreen" label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen}>
+        <TBtn side={tipSide} testId="button-toolbar-fullscreen" label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen} className="toolbar-classic-only">
           {p.fullscreen ? <Minimize2 className="size-[17px]" /> : <Maximize2 className="size-[17px]" />}
         </TBtn>
-        <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }}><Keyboard className="size-[17px]" /></TBtn>
+        <TBtn side={tipSide} testId="button-toggle-files-sidebar" label={t('عرض الملفات الجانبي', 'Show file sidebar')} shortcut={p.keys.toggleFiles} active={p.filesOpen} onClick={p.onToggleFiles} className="toolbar-classic-only">
+          <PanelRight className="size-[17px]" />
+        </TBtn>
+        <TBtn side={tipSide} testId="button-toolbar-style" label={p.state.style === 'classic' ? t('التحويل إلى الشريط المختصر', 'Switch to compact toolbar') : t('التحويل إلى شريط الأدوات الكامل', 'Switch to full toolbar')} active={p.state.style === 'compact'} onClick={() => p.onState({ ...p.state, style: p.state.style === 'classic' ? 'compact' : 'classic' })}>
+          <PanelTop className="size-[17px]" />
+        </TBtn>
+        <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="toolbar-classic-only"><Keyboard className="size-[17px]" /></TBtn>
         <TBtn side={tipSide} testId="button-hide-toolbar" label={t('إخفاء الشريط', 'Hide toolbar')} shortcut={p.keys.toolbar} onClick={() => { setFly(null); p.onState({ ...p.state, hidden: true }); }}><EyeOff className="size-[17px]" /></TBtn>
       </div>
     </div>
