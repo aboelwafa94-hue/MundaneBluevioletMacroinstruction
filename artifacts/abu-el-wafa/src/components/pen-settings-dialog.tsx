@@ -180,9 +180,36 @@ interface ActiveTest {
   pointerId: number; pointerType: string; last: TestPoint; filtered: TestPoint; lastX: number; lastY: number;
   lastTime: number; count: number; maxGap: number; largeGaps: number; intervalSum: number; intervalCount: number;
   pressureMin: number; pressureMax: number;
+  isPrimary: boolean; eraserDetected: boolean; buttonValues: number[]; buttonsValues: number[];
+  fields: PointerFieldRanges;
 }
+const POINTER_NUMERIC_FIELDS = ['pressure', 'tangentialPressure', 'tiltX', 'tiltY', 'twist', 'width', 'height'] as const;
+type PointerNumericField = typeof POINTER_NUMERIC_FIELDS[number];
+interface PointerFieldRange { min: number; max: number; last: number }
+type PointerFieldRanges = Partial<Record<PointerNumericField, PointerFieldRange>>;
 interface TestMetrics {
   samples: number; maxGap: number; largeGaps: number; averageInterval: number; pointerType: string; pressure: PressureCapability;
+  pointerId: number; isPrimary: boolean; eraserDetected: boolean; buttonValues: number[]; buttonsValues: number[];
+  fields: PointerFieldRanges;
+}
+
+function observePointerEvent(state: ActiveTest, event: PointerEvent) {
+  state.isPrimary = event.isPrimary;
+  if (!state.buttonValues.includes(event.button)) state.buttonValues.push(event.button);
+  if (!state.buttonsValues.includes(event.buttons)) state.buttonsValues.push(event.buttons);
+  if (event.pointerType === 'pen' && (event.button === 5 || (event.buttons & 32) !== 0)) state.eraserDetected = true;
+  for (const field of POINTER_NUMERIC_FIELDS) {
+    const value = event[field];
+    if (!Number.isFinite(value)) continue;
+    const range = state.fields[field];
+    if (range) {
+      range.min = Math.min(range.min, value);
+      range.max = Math.max(range.max, value);
+      range.last = value;
+    } else {
+      state.fields[field] = { min: value, max: value, last: value };
+    }
+  }
 }
 
 function TestPenWorkspace({ open, settings, onPressureCapability }: { open: boolean; settings: PenSettings; onPressureCapability: (capability: PressureCapability) => void }) {
@@ -237,7 +264,8 @@ function TestPenWorkspace({ open, settings, onPressureCapability }: { open: bool
     return { x: ((e.clientX - rect.left) / rect.width) * width, y: ((e.clientY - rect.top) / rect.height) * height };
   };
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0 || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
+    if ((e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
     e.preventDefault();
     const p = position(e);
     const ctx = e.currentTarget.getContext('2d');
@@ -251,7 +279,9 @@ function TestPenWorkspace({ open, settings, onPressureCapability }: { open: bool
       lastTime: e.timeStamp, count: 1, maxGap: 0, largeGaps: 0, intervalSum: 0, intervalCount: 0,
       pressureMin: e.pointerType === 'pen' && settings.pressureMode === 'auto' && pressure > 0 ? pressure : Number.POSITIVE_INFINITY,
       pressureMax: e.pointerType === 'pen' && settings.pressureMode === 'auto' && pressure > 0 ? pressure : Number.NEGATIVE_INFINITY,
+      isPrimary: e.isPrimary, eraserDetected: false, buttonValues: [], buttonsValues: [], fields: {},
     };
+    observePointerEvent(active.current, e.nativeEvent);
   };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const state = active.current;
@@ -263,6 +293,7 @@ function TestPenWorkspace({ open, settings, onPressureCapability }: { open: bool
     const ctx = e.currentTarget.getContext('2d');
     if (!ctx) return;
     for (const event of events) {
+      observePointerEvent(state, event);
       const rect = e.currentTarget.getBoundingClientRect();
       const raw = { x: ((event.clientX - rect.left) / rect.width) * width, y: ((event.clientY - rect.top) / rect.height) * height };
       const gap = Math.hypot(event.clientX - state.lastX, event.clientY - state.lastY);
@@ -295,6 +326,7 @@ function TestPenWorkspace({ open, settings, onPressureCapability }: { open: bool
   const onUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const state = active.current;
     if (!state || state.pointerId !== e.pointerId) return;
+    observePointerEvent(state, e.nativeEvent);
     active.current = null;
     const pressure = state.pointerType !== 'pen'
       ? 'unavailable'
@@ -307,6 +339,12 @@ function TestPenWorkspace({ open, settings, onPressureCapability }: { open: bool
       averageInterval: state.intervalCount ? state.intervalSum / state.intervalCount : 0,
       pointerType: state.pointerType,
       pressure,
+      pointerId: state.pointerId,
+      isPrimary: state.isPrimary,
+      eraserDetected: state.eraserDetected,
+      buttonValues: [...state.buttonValues],
+      buttonsValues: [...state.buttonsValues],
+      fields: { ...state.fields },
     });
   };
 
@@ -341,6 +379,19 @@ function TestPenWorkspace({ open, settings, onPressureCapability }: { open: bool
             <span>{t('متوسط الفاصل', 'Avg interval')}: <b className="font-mono-num text-foreground">{metrics.averageInterval.toFixed(1)} ms</b></span>
             <span>{t('نوع الإدخال', 'Input type')}: <b className="text-foreground">{metrics.pointerType}</b></span>
             <span>{t('الضغط', 'Pressure')}: <b className="text-foreground">{metrics.pressure === 'available' ? t('متغير', 'Variable') : metrics.pressure === 'unavailable' ? t('غير متاح', 'Unavailable') : t('غير مكتشف؛ عرض موحد', 'Not detected; uniform')}</b></span>
+            <span>pointerId: <b className="font-mono-num text-foreground">{metrics.pointerId}</b></span>
+            <span>isPrimary: <b className="font-mono-num text-foreground">{String(metrics.isPrimary)}</b></span>
+            <span>button values: <b className="font-mono-num text-foreground">{metrics.buttonValues.join(', ') || '—'}</b></span>
+            <span>buttons values: <b className="font-mono-num text-foreground">{metrics.buttonsValues.join(', ') || '—'}</b></span>
+            <span>{t('إشارة الممحاة', 'Eraser signal')}: <b className="text-foreground">{metrics.eraserDetected ? t('مرصودة', 'detected') : t('غير مرصودة', 'not detected')}</b></span>
+            {POINTER_NUMERIC_FIELDS.map((field) => {
+              const range = metrics.fields[field];
+              return (
+                <span key={field}>{field}: <b className="font-mono-num text-foreground">
+                  {range ? `${range.min.toFixed(3)}–${range.max.toFixed(3)} (last ${range.last.toFixed(3)})` : t('غير متاح', 'not reported')}
+                </b></span>
+              );
+            })}
           </div>
         ) : (
           <p>{t('ارسم في المساحة لقياس العينات والفجوات واستجابة القلم.', 'Draw in the area to measure samples, gaps, and pen response.')}</p>

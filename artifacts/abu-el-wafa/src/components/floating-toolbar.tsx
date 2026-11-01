@@ -82,7 +82,7 @@ interface Props {
   onUndo: () => void; onRedo: () => void; onDelete: () => void; onClear: () => void;
   keys: Record<ActionId, string>;
   presenterOn: boolean; dotVisible: boolean; onTogglePresenter: () => void; onToggleDot: () => void;
-  fullscreen: boolean; onFullscreen: () => void; onOpenSettings: () => void;
+  fullscreen: boolean; onFullscreen: () => void; onOpenSettings: () => void; onOpenPenSettings: () => void;
   onOpenToolbarSettings: () => void;
   filesOpen: boolean; onToggleFiles: () => void;
   calculatorOpen: boolean; onToggleCalculator: () => void;
@@ -163,10 +163,10 @@ export function FloatingToolbar(p: Props) {
   /* ---------- placement ---------- */
   let pos: CSSProperties;
   if (drag) pos = { left: drag.x, top: drag.y };
-  else if (dock === 'top') pos = { top: 8, left: '50%', transform: 'translateX(-50%)' };
-  else if (dock === 'bottom') pos = { bottom: 8, left: '50%', transform: 'translateX(-50%)' };
-  else if (dock === 'left') pos = { left: 8, top: '50%', transform: 'translateY(-50%)' };
-  else if (dock === 'right') pos = { right: 8, top: '50%', transform: 'translateY(-50%)' };
+  else if (dock === 'top') pos = { top: p.fullscreen ? 48 : 12, left: '50%', transform: 'translateX(-50%)' };
+  else if (dock === 'bottom') pos = { bottom: 16, left: '50%', transform: 'translateX(-50%)' };
+  else if (dock === 'left') pos = { left: 12, top: '50%', transform: 'translateY(-50%)' };
+  else if (dock === 'right') pos = { right: 16, top: '50%', transform: 'translateY(-50%)' };
   else pos = { left: `min(${p.state.x}px, calc(100% - 64px))`, top: `min(${p.state.y}px, calc(100% - 52px))` };
 
   const below = dock !== 'bottom' && !(dock === 'float' && p.state.y > 320);
@@ -297,6 +297,7 @@ export function FloatingToolbar(p: Props) {
                 {INK_COLORS.map((c) => <button key={c} type="button" role="radio" aria-checked={p.color === c} aria-label={c} data-testid={`pen-color-${c.slice(1)}`} onClick={() => p.onColor(c)} className={cn('size-7 rounded-full', p.color === c && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: c }} />)}
               </div>
               <div className="mt-1 flex gap-1">{p.widths.map((width, index) => <button key={index} type="button" data-testid={`pen-width-${index}`} aria-label={`${t('السماكة', 'Thickness')} ${width}`} aria-pressed={p.level === index} onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full" style={{ width: Math.min(20, 3 + width), height: Math.min(20, 3 + width), background: p.color }} /></button>)}</div>
+              <button type="button" data-testid="button-pen-smoothing-settings" onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="mt-2 w-full rounded-lg bg-secondary px-2 py-2 text-xs hover:bg-secondary/80">{t('إعدادات تنعيم الخطوط…', 'Stroke smoothing settings…')}</button>
             </Flyout>
           )}
         </div>
@@ -426,16 +427,17 @@ export function FloatingToolbar(p: Props) {
             </Flyout>
           )}
         </div>
-        <TBtn side={tipSide} testId="button-toolbar-fullscreen" label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen} className="toolbar-classic-only">
+        <TBtn side={tipSide} testId="button-toolbar-fullscreen" label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen} className="toolbar-classic-only toolbar-classic-essential">
           {p.fullscreen ? <Minimize2 className="size-[17px]" /> : <Maximize2 className="size-[17px]" />}
         </TBtn>
-        <TBtn side={tipSide} testId="button-toggle-files-sidebar" label={t('عرض الملفات الجانبي', 'Show file sidebar')} shortcut={p.keys.toggleFiles} active={p.filesOpen} onClick={p.onToggleFiles} className="toolbar-classic-only">
+        {!p.fullscreen && <TBtn side={tipSide} testId="button-toggle-files-sidebar" label={t('عرض الملفات الجانبي', 'Show file sidebar')} shortcut={p.keys.toggleFiles} active={p.filesOpen} onClick={p.onToggleFiles} className="toolbar-classic-only toolbar-classic-essential">
           <PanelRight className="size-[17px]" />
-        </TBtn>
+        </TBtn>}
         <TBtn side={tipSide} testId="button-toolbar-style" label={t('تغيير تخطيط الشريط', 'Change toolbar layout')} active={p.state.style === 'compact'} onClick={() => { const next = p.state.style === 'matepad' ? 'classic' : p.state.style === 'classic' ? 'compact' : 'matepad'; p.onState({ ...p.state, style: next }); }}>
           <PanelTop className="size-[17px]" />
         </TBtn>
         <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="toolbar-classic-only"><Keyboard className="size-[17px]" /></TBtn>
+        <TBtn side={tipSide} testId="button-toolbar-pen-settings" label={t('إعدادات قلم TACT واختباره', 'TACT pen settings and test')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="toolbar-classic-only"><PenTool className="size-[17px]" /></TBtn>
         <TBtn side={tipSide} testId="button-toolbar-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => p.onOpenScrollSettings()} className="toolbar-classic-only toolbar-classic-essential"><MoveVertical className="size-[17px]" /></TBtn>
         <TBtn side={tipSide} testId="button-toolbar-collapse" label={t('طي شريط الأدوات', 'Collapse toolbar')} onClick={() => p.onState({ ...p.state, collapsed: true })}><ChevronUp className="size-[17px]" /></TBtn>
         <TBtn side={tipSide} testId="button-hide-toolbar" label={t('إخفاء الشريط', 'Hide toolbar')} shortcut={p.keys.toolbar} onClick={() => { setFly(null); p.onState({ ...p.state, hidden: true }); }}><EyeOff className="size-[17px]" /></TBtn>
@@ -597,12 +599,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     },
   ];
   const pageEntries = page === 0 ? mainEntries : page === 1 ? shapeEntries : utilityEntries;
+  const visiblePageEntries = p.fullscreen ? pageEntries.filter((entry) => entry.id !== 'calculator' && entry.id !== 'files') : pageEntries;
   const pageLabels = [t('تعليق', 'Annotate'), t('أشكال', 'Shapes'), t('عرض', 'Present')];
   const changePage = (next: number) => { setPage((next + 3) % 3); setFly(null); };
-  const colorOptions = (prefix: string) => <div className="grid grid-cols-4 justify-items-center gap-3 py-1" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
+  const colorOptions = (prefix: string) => <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
     {p.palette.map((color) => <button key={color} type="button" role="radio" aria-checked={p.color === color} aria-label={color}
       data-testid={`${prefix}-color-${color.slice(1)}`} onClick={() => { p.onColor(color); if (p.presentation.autoClose) close(); }}
-      className={cn('size-7 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', p.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
+      className={cn('size-8 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', p.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
       style={{ background: color }} />)}
   </div>;
   const widths = <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('السماكة', 'Thickness')}>
@@ -634,7 +637,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         isMate ? 'radial-orbit' : 'radial-classic',
         open ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0',
       )} style={{ transitionDuration: `${animationMs}ms` }}>
-        {open && pageEntries.map((entry, index) => {
+        {open && visiblePageEntries.map((entry, index) => {
           const count = pageEntries.length;
           const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
           const radius = orbitRadius;
@@ -690,6 +693,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           {colorOptions('pen')}
           {widths}
           <div className="grid grid-cols-2 gap-1">{(Object.keys(BRUSH_META) as Brush[]).map((brush) => { const Icon = BRUSH_META[brush].icon; return <button key={brush} type="button" data-testid={`radial-brush-${brush}`} aria-pressed={p.brush === brush} onClick={() => { p.onBrush(brush); if (p.presentation.autoClose) close(); }} className={cn('flex h-9 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.brush === brush && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}</button>; })}</div>
+          <button type="button" data-testid="button-pen-smoothing-settings" onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="w-full rounded-lg bg-secondary px-2 py-2 text-xs hover:bg-secondary/80">{t('إعدادات تنعيم الخطوط…', 'Stroke smoothing settings…')}</button>
         </div>}
         {fly === 'highlight' && <div className="space-y-3">
           {colorOptions('highlight')}
@@ -723,6 +727,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         <button type="button" data-testid="radial-clear" aria-label={p.clearLabel} disabled={!p.canClear} onClick={p.onClear} className="grid size-8 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><ClearIcon className="size-4" /></button>
         <button type="button" data-testid="radial-fullscreen" aria-label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} onClick={p.onFullscreen} className="grid size-8 place-items-center rounded-lg hover:bg-secondary">{p.fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</button>
         <button type="button" data-testid="radial-shortcuts" aria-label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={p.onOpenSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><Keyboard className="size-4" /></button>
+        <button type="button" data-testid="radial-pen-settings" aria-label={t('إعدادات القلم', 'Pen settings')} onClick={p.onOpenPenSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><PenTool className="size-4" /></button>
         <button type="button" data-testid="radial-toolbar-settings" aria-label={t('إعدادات الشريط', 'Toolbar settings')} onClick={p.onOpenToolbarSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><Move className="size-4" /></button>
         <button type="button" data-testid="radial-scroll-settings" aria-label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={p.onOpenScrollSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><MoveVertical className="size-4" /></button>
         <button type="button" data-testid="radial-hide" aria-label={t('إخفاء الشريط', 'Hide toolbar')} onClick={p.onHideToolbar} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><EyeOff className="size-4" /></button>
