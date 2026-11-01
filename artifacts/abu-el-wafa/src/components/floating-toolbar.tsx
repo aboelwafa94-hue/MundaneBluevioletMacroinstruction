@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eraser, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenLine, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical,
+  Shapes,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
@@ -21,21 +23,30 @@ export interface ToolbarState { dock: Dock; x: number; y: number; hidden: boolea
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; locked: boolean; autoClose: boolean;
-  theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[];
+  theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[];
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
+  radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
 };
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'];
 export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation> | null | undefined): ToolbarPresentation {
   const rawOrder = Array.isArray(value?.order) ? value.order as unknown as string[] : [];
+  const rawRadialTools = Array.isArray(value?.radialTools) ? value.radialTools as unknown as string[] : [];
   const order: ToolbarItem[] = [];
+  const radialTools: ToolbarItem[] = [];
   for (const item of rawOrder) {
     const normalized: ToolbarItem | null =
       item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' ? 'shapes'
         : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
     if (normalized && !order.includes(normalized)) order.push(normalized);
+  }
+  for (const item of rawRadialTools) {
+    const normalized: ToolbarItem | null =
+      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' ? 'shapes'
+        : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
+    if (normalized && !radialTools.includes(normalized)) radialTools.push(normalized);
   }
   return {
     opacity: Number.isFinite(value?.opacity) ? Math.max(10, Math.min(100, Number(value!.opacity))) : DEFAULT_TOOLBAR_PRESENTATION.opacity,
@@ -45,6 +56,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     theme: value?.theme === 'light' ? 'light' : 'dark',
     animationSpeed: value?.animationSpeed === 'fast' || value?.animationSpeed === 'slow' ? value.animationSpeed : 'normal',
     order: [...order, ...TOOLBAR_ITEMS.filter((item) => !order.includes(item))],
+    radialTools: radialTools.length >= 3
+      ? radialTools
+      : [...radialTools, ...TOOLBAR_ITEMS.filter((item) => !radialTools.includes(item))],
   };
 }
 
@@ -105,7 +119,11 @@ export function FloatingToolbar(p: Props) {
 
   useEffect(() => {
     if (!fly) return;
-    const onDown = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setFly(null); };
+    const onDown = (e: PointerEvent) => {
+      const target = e.target;
+      const insideMenu = target instanceof Element && target.closest('[data-testid="radial-tool-options"]');
+      if (!rootRef.current?.contains(target as Node) && !insideMenu) setFly(null);
+    };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
@@ -479,7 +497,7 @@ const TOOL_META: Record<ToolbarItem, { icon: typeof MousePointer2; ar: string; e
   highlight: { icon: Highlighter, ar: 'تظليل', en: 'Highlighter', key: 'H' },
   eraser: { icon: Eraser, ar: 'ممحاة', en: 'Eraser', key: 'E' },
   text: { icon: Type, ar: 'نص', en: 'Text', key: 'T' },
-  shapes: { icon: Square, ar: 'أشكال', en: 'Shapes', key: '' },
+  shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes', key: '' },
 };
 
 function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripMove, onGripUp, onGripKey }: {
@@ -499,7 +517,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const isMate = p.state.style === 'matepad';
   const preferredOpenSize = p.presentation.size === 'small' ? 216 : p.presentation.size === 'large' ? 264 : 236;
   const openSize = Math.max(208, Math.min(preferredOpenSize, viewport.width - 16, viewport.height - 112));
-  const orbitRadius = Math.round(openSize * 0.34);
+  // Center the button faces on the visible ring band instead of its inner edge.
+  const orbitRadius = Math.round(openSize * 0.4);
   const radialWidth = open ? openSize : 56;
   const radialHeight = open ? openSize + 52 : 56;
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
@@ -526,9 +545,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     return () => window.removeEventListener('resize', onResize);
   }, []);
   useLayoutEffect(() => {
-    if (!open || !fly || !flyAnchor || !flyRef.current || !rootRef.current) return;
+    if (!open || !fly || !flyAnchor || !flyRef.current) return;
     const menu = flyRef.current.getBoundingClientRect();
-    const root = rootRef.current.getBoundingClientRect();
     const gap = 10;
     const margin = 8;
     const rightFits = flyAnchor.x + gap + menu.width <= viewport.width - margin;
@@ -536,27 +554,35 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     let screenLeft = side === 'right' ? flyAnchor.x + gap : flyAnchor.x - menu.width - gap;
     screenLeft = Math.max(margin, Math.min(screenLeft, viewport.width - menu.width - margin));
     const screenTop = Math.max(margin, Math.min(flyAnchor.y - menu.height / 2, viewport.height - menu.height - margin));
-    setFlyPosition({ left: screenLeft - root.left, top: screenTop - root.top, side });
+    setFlyPosition({ left: screenLeft, top: screenTop, side });
   }, [open, fly, flyAnchor, viewport]);
   type RadialEntry = {
     id: string; label: string; icon: typeof MousePointer2; active?: boolean;
     option?: Fly; testId: string; disabled?: boolean; onClick: () => void;
   };
-  const mainEntries: RadialEntry[] = p.presentation.order.filter((tool) => tool !== 'shapes').map((tool) => {
+  const toolEntry = (tool: ToolbarItem): RadialEntry => {
+    if (tool === 'shapes') {
+      return {
+        id: 'shapes', label: t(TOOL_META.shapes.ar, TOOL_META.shapes.en), icon: TOOL_META.shapes.icon,
+        active: isShape, option: 'shape', testId: 'radial-tool-shapes',
+        onClick: () => choose('shapes'),
+      };
+    }
     const item = TOOL_META[tool];
     const option: Fly = tool === 'pen' ? 'pen' : tool === 'highlight' ? 'highlight' : tool === 'eraser' ? 'eraser' : null;
     return {
       id: tool, label: t(item.ar, item.en), icon: item.icon, active: p.tool === tool,
       option, testId: `radial-tool-${tool}`, onClick: () => choose(tool),
     };
-  });
-  const shapeGroup: RadialEntry = {
-    id: 'shapes', label: t('الأشكال', 'Shapes'), icon: SHAPE_META[p.shape].icon,
-    active: isShape, option: 'shape', testId: 'radial-tool-shapes',
-    onClick: () => choose('shapes'),
   };
+  const mainEntries: RadialEntry[] = p.presentation.order
+    .filter((tool) => p.presentation.radialTools.includes(tool))
+    .map(toolEntry);
+  const hiddenToolEntries: RadialEntry[] = p.presentation.order
+    .filter((tool) => !p.presentation.radialTools.includes(tool) && tool !== 'shapes')
+    .map(toolEntry);
   const shapeEntries: RadialEntry[] = [
-    shapeGroup,
+    ...hiddenToolEntries,
     ...(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => ({
       id: `shape-${shape}`, label: t(SHAPE_META[shape].ar, SHAPE_META[shape].en),
       icon: SHAPE_META[shape].icon, active: p.shape === shape && isShape,
@@ -628,7 +654,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         }
       : pos;
 
-  return <div ref={rootRef} className={cn('absolute z-30 select-none', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, minHeight: radialHeight, opacity: p.presentation.opacity / 100 }}
+  return <>
+   <div ref={rootRef} className={cn('absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, minHeight: radialHeight, opacity: p.presentation.opacity / 100 }}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
     data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>
@@ -638,22 +665,24 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         open ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0',
       )} style={{ transitionDuration: `${animationMs}ms` }}>
         {open && visiblePageEntries.map((entry, index) => {
-          const count = pageEntries.length;
+          const count = visiblePageEntries.length;
           const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
           const radius = orbitRadius;
           const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
           const Icon = entry.icon;
-          return <div key={entry.id} className="radial-tool-surface absolute flex items-center gap-0.5 rounded-full border p-0.5 shadow-sm"
+          return <div key={entry.id} className="absolute"
             data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
             <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
+              title={entry.label}
               disabled={entry.disabled} onClick={() => { entry.onClick(); closeAfterSelection(); }}
-              className={cn('grid shrink-0 place-items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-35 disabled:pointer-events-none',
+              className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-35 disabled:pointer-events-none',
                 entry.active ? 'bg-[hsl(var(--petrol))] text-white shadow-[inset_0_-2px_0_hsl(var(--gold)/0.8)]' : 'text-foreground hover:bg-secondary')}
-              style={{ width: itemSize, height: itemSize }}><Icon className="size-[17px]" /></button>
+              style={{ width: itemSize + 4, height: itemSize + 4 }}><Icon className="size-[18px]" strokeWidth={entry.active ? 2.4 : 2} /></button>
             {entry.option && <button type="button" data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
               aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
-              className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground">
-              <ChevronDown className="size-3" /></button>}
+              title={`${entry.label} ${t('خيارات', 'options')}`}
+              className="radial-option-badge absolute -bottom-1 -end-1 z-10 grid size-[18px] place-items-center rounded-full border shadow-sm">
+              <ChevronDown className="size-2.5" /></button>}
           </div>;
         })}
       </div>
@@ -682,38 +711,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       {!open && <button type="button" data-testid="button-radial-grip-closed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
         disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
         className="absolute -bottom-7 grid size-6 place-items-center rounded-full bg-[hsl(220_40%_12%)] text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>}
-      {open && fly && <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
-        data-radial-flyout-side={flyPosition?.side ?? 'auto'}
-        className="absolute z-20 w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl border border-[hsl(218_30%_27%)] bg-[hsl(219_40%_12%)] p-3 shadow-xl"
-        style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
-        <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : t('المؤشر', 'Pointer')}</strong>
-          <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button></div>
-        {fly === 'pen' && <div className="space-y-3">
-          <div className="flex gap-1" role="group" aria-label={t('إعدادات القلم المسبقة', 'Pen presets')}>{[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`} aria-pressed={p.activePenPreset === index} onClick={() => { p.onPenPreset(index); if (p.presentation.autoClose) close(); }} className={cn('h-8 flex-1 rounded-lg border text-xs', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)} <span className="inline-block size-2 rounded-full align-middle" style={{ background: p.penPresets[index]?.color }} /></button>)}</div>
-          {colorOptions('pen')}
-          {widths}
-          <div className="grid grid-cols-2 gap-1">{(Object.keys(BRUSH_META) as Brush[]).map((brush) => { const Icon = BRUSH_META[brush].icon; return <button key={brush} type="button" data-testid={`radial-brush-${brush}`} aria-pressed={p.brush === brush} onClick={() => { p.onBrush(brush); if (p.presentation.autoClose) close(); }} className={cn('flex h-9 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.brush === brush && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}</button>; })}</div>
-          <button type="button" data-testid="button-pen-smoothing-settings" onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="w-full rounded-lg bg-secondary px-2 py-2 text-xs hover:bg-secondary/80">{t('إعدادات تنعيم الخطوط…', 'Stroke smoothing settings…')}</button>
-        </div>}
-        {fly === 'highlight' && <div className="space-y-3">
-          {colorOptions('highlight')}
-          {widths}
-          <label className="flex items-center gap-2 text-xs">
-            <span className="shrink-0">{t('الشفافية', 'Opacity')}</span>
-            <input type="range" min="10" max="100" step="5" value={p.highlightOpacity}
-              aria-label={t('شفافية قلم التظليل', 'Highlighter opacity')}
-              data-testid="radial-highlight-opacity"
-              onChange={(event) => p.onHighlightOpacity(Number(event.target.value))}
-              className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
-            <output className="w-8 text-end font-mono-num">{p.highlightOpacity}%</output>
-          </label>
-        </div>}
-        {fly === 'eraser' && <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('نوع الممحاة', 'Eraser type')}>{(['stroke', 'area', 'object'] as const).map((kind) => <button key={kind} type="button" role="radio" aria-checked={p.eraserMode === kind} data-testid={`eraser-type-${kind}`} onClick={() => p.onEraserMode(kind)} className={cn('h-9 rounded-lg border text-[10px]', p.eraserMode === kind ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{kind === 'stroke' ? t('خط', 'Stroke') : kind === 'area' ? t('مساحة', 'Area') : t('عنصر', 'Object')}</button>)}</div>{widths}
-        </div>}
-        {fly === 'shape' && <div className="grid grid-cols-2 gap-1">{(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => { const Icon = SHAPE_META[shape].icon; return <button key={shape} type="button" data-testid={`radial-shape-${shape}`} aria-pressed={p.shape === shape} onClick={() => { p.onShape(shape); if (p.presentation.autoClose) close(); }} className={cn('flex h-10 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.shape === shape && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(SHAPE_META[shape].ar, SHAPE_META[shape].en)}</button>; })}</div>}
-        {fly === 'pointer' && <div className="space-y-2"><button type="button" data-testid="button-radial-toggle-pointer" onClick={p.onTogglePresenter} className="h-9 w-full rounded-lg bg-secondary text-xs">{p.presenterOn ? t('إيقاف مؤشر العرض', 'Turn pointer off') : t('تشغيل مؤشر العرض', 'Turn pointer on')}</button><button type="button" data-testid="button-radial-toggle-pointer-dot" onClick={p.onToggleDot} className="h-9 w-full rounded-lg bg-secondary text-xs">{p.dotVisible ? t('إخفاء النقطة', 'Hide dot') : t('إظهار النقطة', 'Show dot')}</button><button type="button" data-testid="button-radial-pointer-settings" onClick={() => { setFly(null); p.onOpenSettings(); }} className="h-9 w-full rounded-lg bg-secondary text-xs">{t('خيارات الليزر والحجم واللون…', 'Laser, size & color options…')}</button></div>}
-      </div>}
     </div>
     {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(520px,calc(100vw-20px))] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-xl border border-border p-1 shadow-md"
       style={{ top: openSize + 8 }}>
@@ -733,7 +730,43 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         <button type="button" data-testid="radial-hide" aria-label={t('إخفاء الشريط', 'Hide toolbar')} onClick={p.onHideToolbar} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><EyeOff className="size-4" /></button>
       </>}
     </div>}
-  </div>;
+   </div>
+   {open && fly && createPortal(
+     <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
+       data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} dir="rtl"
+       className="fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl border border-[hsl(218_30%_27%)] bg-[hsl(219_40%_12%)] p-3 shadow-xl"
+       style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
+       <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : t('المؤشر', 'Pointer')}</strong>
+         <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button></div>
+       {fly === 'pen' && <div className="space-y-3">
+         <div className="flex gap-1" role="group" aria-label={t('إعدادات القلم المسبقة', 'Pen presets')}>{[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`} aria-pressed={p.activePenPreset === index} onClick={() => { p.onPenPreset(index); if (p.presentation.autoClose) close(); }} className={cn('h-8 flex-1 rounded-lg border text-xs', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)} <span className="inline-block size-2 rounded-full align-middle" style={{ background: p.penPresets[index]?.color }} /></button>)}</div>
+         {colorOptions('pen')}
+         {widths}
+         <div className="grid grid-cols-2 gap-1">{(Object.keys(BRUSH_META) as Brush[]).map((brush) => { const Icon = BRUSH_META[brush].icon; return <button key={brush} type="button" data-testid={`radial-brush-${brush}`} aria-pressed={p.brush === brush} onClick={() => { p.onBrush(brush); if (p.presentation.autoClose) close(); }} className={cn('flex h-9 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.brush === brush && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}</button>; })}</div>
+         <button type="button" data-testid="button-pen-smoothing-settings" onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="w-full rounded-lg bg-secondary px-2 py-2 text-xs hover:bg-secondary/80">{t('إعدادات تنعيم الخطوط…', 'Stroke smoothing settings…')}</button>
+       </div>}
+       {fly === 'highlight' && <div className="space-y-3">
+         {colorOptions('highlight')}
+         {widths}
+         <label className="flex items-center gap-2 text-xs">
+           <span className="shrink-0">{t('الشفافية', 'Opacity')}</span>
+           <input type="range" min="10" max="100" step="5" value={p.highlightOpacity}
+             aria-label={t('شفافية قلم التظليل', 'Highlighter opacity')}
+             data-testid="radial-highlight-opacity"
+             onChange={(event) => p.onHighlightOpacity(Number(event.target.value))}
+             className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
+           <output className="w-8 text-end font-mono-num">{p.highlightOpacity}%</output>
+         </label>
+       </div>}
+       {fly === 'eraser' && <div className="space-y-3">
+         <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('نوع الممحاة', 'Eraser type')}>{(['stroke', 'area', 'object'] as const).map((kind) => <button key={kind} type="button" role="radio" aria-checked={p.eraserMode === kind} data-testid={`eraser-type-${kind}`} onClick={() => p.onEraserMode(kind)} className={cn('h-9 rounded-lg border text-[10px]', p.eraserMode === kind ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{kind === 'stroke' ? t('خط', 'Stroke') : kind === 'area' ? t('مساحة', 'Area') : t('عنصر', 'Object')}</button>)}</div>{widths}
+       </div>}
+       {fly === 'shape' && <div className="grid grid-cols-2 gap-1">{(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => { const Icon = SHAPE_META[shape].icon; return <button key={shape} type="button" data-testid={`radial-shape-${shape}`} aria-pressed={p.shape === shape} onClick={() => { p.onShape(shape); if (p.presentation.autoClose) close(); }} className={cn('flex h-10 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.shape === shape && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(SHAPE_META[shape].ar, SHAPE_META[shape].en)}</button>; })}</div>}
+       {fly === 'pointer' && <div className="space-y-2"><button type="button" data-testid="button-radial-toggle-pointer" onClick={p.onTogglePresenter} className="h-9 w-full rounded-lg bg-secondary text-xs">{p.presenterOn ? t('إيقاف مؤشر العرض', 'Turn pointer off') : t('تشغيل مؤشر العرض', 'Turn pointer on')}</button><button type="button" data-testid="button-radial-toggle-pointer-dot" onClick={p.onToggleDot} className="h-9 w-full rounded-lg bg-secondary text-xs">{p.dotVisible ? t('إخفاء النقطة', 'Hide dot') : t('إظهار النقطة', 'Show dot')}</button><button type="button" data-testid="button-radial-pointer-settings" onClick={() => { setFly(null); p.onOpenSettings(); }} className="h-9 w-full rounded-lg bg-secondary text-xs">{t('خيارات الليزر والحجم واللون…', 'Laser, size & color options…')}</button></div>}
+     </div>,
+     document.body,
+   )}
+  </>;
 }
 
 function DockBtn({ id, cur, label, onPick, children }: { id: Dock; cur: Dock; label: string; onPick: (d: Dock) => void; children: ReactNode }) {

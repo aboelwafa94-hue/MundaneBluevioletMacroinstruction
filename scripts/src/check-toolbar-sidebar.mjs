@@ -69,6 +69,21 @@ try {
   assert.match(fullRingStyle, /radial-gradient/);
   const activeToolsBeforeOptions = await page.locator('[data-testid^="radial-tool-"][aria-pressed]').evaluateAll((nodes) =>
     nodes.map((node) => [node.getAttribute('data-testid'), node.getAttribute('aria-pressed')]));
+  const radialButtons = await page.locator('[data-radial-entry] > button[data-testid^="radial-tool-"]').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return { width: box.width, height: box.height, cx: box.left + box.width / 2, cy: box.top + box.height / 2 };
+    }));
+  assert.ok(radialButtons.length >= 5, 'The main radial ring should expose its annotation tools');
+  assert.ok(radialButtons.every((button) => Math.abs(button.width - radialButtons[0].width) < 1 && Math.abs(button.height - radialButtons[0].height) < 1),
+    'Radial icon hit areas should use consistent dimensions');
+  const radialCenter = {
+    x: radialButtons.reduce((sum, { cx }) => sum + cx, 0) / radialButtons.length,
+    y: radialButtons.reduce((sum, { cy }) => sum + cy, 0) / radialButtons.length,
+  };
+  const radialRadii = radialButtons.map(({ cx, cy }) =>
+    Math.hypot(cx - radialCenter.x, cy - radialCenter.y));
+  assert.ok(Math.max(...radialRadii) - Math.min(...radialRadii) < 2, 'Radial icons should stay evenly spaced on a common orbit');
   await el('radial-options-pen').click();
   const paletteLayout = await el('pen-color-13213a').evaluate((node) => {
     const style = getComputedStyle(node.parentElement);
@@ -95,6 +110,21 @@ try {
   for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowLeft');
   assert.equal(await page.locator('[data-testid="radial-highlight-opacity"] + output').textContent(), '70%');
   await el('button-close-tool-options').click();
+
+  await el('button-radial-close').click();
+  await el('button-open-toolbar-settings').click();
+  await el('toolbar-radial-tool-text').click();
+  await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem('aew:toolbar-presentation') || '{}');
+    return Array.isArray(saved.radialTools) && !saved.radialTools.includes('text');
+  });
+  await page.keyboard.press('Escape');
+  await el('button-radial-open').click();
+  assert.equal(await el('radial-tool-text').count(), 0, 'Hidden icons should leave the main ring');
+  await el('radial-page-next').click();
+  assert.equal(await el('radial-tool-text').count(), 1, 'Hidden tools should remain available on the More page');
+  await el('button-radial-close').click();
+  await el('button-radial-close').click();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'networkidle' });

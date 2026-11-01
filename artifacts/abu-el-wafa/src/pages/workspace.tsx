@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
-  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, Settings2, X, MoveVertical,
+  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
@@ -326,6 +326,16 @@ export default function WorkspaceRoute() {
       </button>}
     </header>}
     <div ref={bodyRef} onMouseMove={(event) => { moveFloatingDrag(event); moveFloatingResize(event); }} onMouseUp={() => { endFloatingDrag(); endFloatingResize(); }} className="relative min-h-0 flex-1 overflow-hidden">
+      {isFullscreen && layout.mode === 'floating' && layout.secondaryId && (
+        <button type="button" data-testid="button-fullscreen-floating-toggle"
+          aria-label={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
+          aria-pressed={!layout.floating.hidden}
+          title={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
+          onClick={() => patchLayout({ floating: { ...layout.floating, hidden: !layout.floating.hidden } })}
+          className="absolute right-3 top-3 z-[60] grid size-10 place-items-center rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] text-[hsl(var(--gold))] shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
+          <PictureInPicture2 className="size-[18px]" />
+        </button>
+      )}
       {layout.mode === 'single' && renderPane(layout.primaryId || id || null, 'primary')}
       {(layout.mode === 'split' || layout.mode === 'compare') && (
         layout.maximizedPane

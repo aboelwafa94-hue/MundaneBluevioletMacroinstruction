@@ -308,6 +308,20 @@
   background: hsl(220 27% 13% / .9);
   color: hsl(0 0% 98%);
 }
+.radial-tool-button {
+  border-color: hsl(218 27% 44% / .72);
+  background: hsl(220 27% 13% / .96);
+  color: hsl(0 0% 98%);
+  box-shadow: 0 3px 8px hsl(222 60% 2% / .32), inset 0 1px 0 hsl(0 0% 100% / .08);
+}
+.radial-tool-button:hover { border-color: hsl(41 55% 57% / .82); }
+.radial-option-badge {
+  border-color: hsl(41 55% 57% / .85);
+  background: hsl(220 25% 10% / .98);
+  color: hsl(41 60% 72%);
+  touch-action: manipulation;
+}
+.radial-option-badge:hover { background: hsl(220 24% 19%); color: hsl(0 0% 100%); }
 .radial-center-surface {
   border-color: hsl(0 0% 100% / .16);
   background: hsl(220 25% 10% / .9);
@@ -340,14 +354,28 @@
     radial-gradient(circle closest-side, hsl(0 0% 98% / .98), hsl(0 0% 98% / .98));
 }
 [data-toolbar-theme="light"] .radial-tool-surface,
+[data-toolbar-theme="light"] .radial-tool-button,
+[data-toolbar-theme="light"] .radial-option-badge,
 [data-toolbar-theme="light"] .radial-center-surface,
 [data-toolbar-theme="light"] .radial-page-control,
 [data-toolbar-theme="light"] .radial-page-indicator,
 [data-toolbar-theme="light"] .radial-utility-rail,
+[data-toolbar-theme="light"][data-testid="radial-tool-options"],
 [data-toolbar-theme="light"] [data-testid="radial-tool-options"] {
   border-color: hsl(218 20% 72% / .9);
   background-color: hsl(0 0% 98% / .98);
   color: hsl(221 38% 15%);
+}
+[data-toolbar-theme="light"] .radial-tool-button {
+  border-color: hsl(218 20% 67%);
+  background: hsl(0 0% 100% / .97);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 3px 8px hsl(222 20% 8% / .13), inset 0 1px 0 white;
+}
+[data-toolbar-theme="light"] .radial-option-badge {
+  border-color: hsl(41 50% 44%);
+  background: hsl(0 0% 100%);
+  color: hsl(220 42% 24%);
 }
 [data-toolbar-theme="light"] .radial-center-button {
   border-color: hsl(221 28% 50% / .65);

@@ -156,6 +156,20 @@ try {
   assert.equal(await floating.count(), 0, 'The floating PDF should be hideable without closing it');
   await el('button-show-floating').click();
   await el('floating-pdf-window').waitFor();
+  await primary.getByTestId('button-header-fullscreen').click();
+  await page.waitForFunction(() => Boolean(document.fullscreenElement));
+  const fullscreenFloatingToggle = el('button-fullscreen-floating-toggle');
+  await fullscreenFloatingToggle.waitFor();
+  assert.equal(await fullscreenFloatingToggle.getAttribute('aria-pressed'), 'true', 'Fullscreen should expose the visible floating PDF control');
+  await page.screenshot({ path: '/tmp/abu-el-wafa-fullscreen-floating-toggle.png' });
+  await fullscreenFloatingToggle.click();
+  assert.equal(await el('floating-pdf-window').count(), 0, 'The fullscreen floating control should hide the secondary PDF');
+  assert.equal(await fullscreenFloatingToggle.getAttribute('aria-pressed'), 'false');
+  await fullscreenFloatingToggle.click();
+  await el('floating-pdf-window').waitFor();
+  assert.equal(await fullscreenFloatingToggle.getAttribute('aria-pressed'), 'true', 'The same fullscreen control should restore the floating PDF');
+  await primary.getByTestId('button-header-fullscreen').click();
+  await page.waitForFunction(() => !document.fullscreenElement);
   await el('button-close-floating').click();
   assert.equal(await el('floating-pdf-window').count(), 0, 'The floating PDF can be closed independently');
 
