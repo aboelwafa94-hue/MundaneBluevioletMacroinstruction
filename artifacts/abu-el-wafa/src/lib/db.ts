@@ -4,6 +4,7 @@
  * adapter behind the same function signatures.
  */
 import type { AnnObj } from './annotations';
+import { invalidatePdfCaches } from './pdf-cache-events';
 
 export type DocKind = 'pdf' | 'note';
 export type PaperStyle = 'plain' | 'lined' | 'grid';
@@ -132,6 +133,7 @@ export async function createDoc(meta: DocMeta, blob?: Blob, initial?: Array<[str
       await req(tx.objectStore('annotations').put({ objects: objs, updatedAt: Date.now() }, k));
     }
   });
+  if (blob) invalidatePdfCaches(meta.id);
   emit();
 }
 export async function updateDoc(id: string, patch: Partial<DocMeta>, silent = false) {
@@ -149,6 +151,7 @@ export async function deleteDoc(id: string) {
     await req(tx.objectStore('blobs').delete(id));
     await req(tx.objectStore('annotations').delete(IDBKeyRange.bound(`${id}::`, `${id}::\uffff`)));
   });
+  invalidatePdfCaches(id);
   emit();
 }
 export async function getBlob(id: string): Promise<Blob | undefined> {
@@ -203,6 +206,7 @@ export async function clearAllData() {
   await run(['docs', 'blobs', 'annotations', 'folders'], 'readwrite', async (tx) => {
     for (const s of ['docs', 'blobs', 'annotations', 'folders']) await req(tx.objectStore(s).clear());
   });
+  invalidatePdfCaches();
   emit();
 }
 
@@ -315,6 +319,7 @@ export async function importLocalBackup(file: File): Promise<void> {
     const annotationStore = tx.objectStore('annotations');
     for (const item of backup.annotations) await req(annotationStore.put(item.value, item.key));
   });
+  invalidatePdfCaches();
   for (let index = localStorage.length - 1; index >= 0; index--) {
     const key = localStorage.key(index);
     if (key?.startsWith('aew:')) localStorage.removeItem(key);

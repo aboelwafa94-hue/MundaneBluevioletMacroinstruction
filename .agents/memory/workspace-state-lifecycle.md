@@ -3,8 +3,8 @@ name: Workspace state lifecycle
 description: Split and floating readers must isolate DOM refs and wait for PDF layout before persisting view state.
 ---
 
-Use separate React refs for the persistent workspace body and conditionally mounted split pane; do not alias them. Mark view state ready only after PDF geometry and restored scroll are applied, and do not overwrite a saved position with values from the initial empty layout.
+Use separate React refs for the persistent workspace body and conditionally mounted split pane; do not alias them. Mark view state ready only after PDF geometry and restored scroll are applied. Persist a normalized page/within-page scroll anchor as well as the absolute offset: lazy page geometry can make a pixel-only offset reopen on a different page. Do not overwrite saved state from the initial empty layout.
 
-**Why:** Unmounting a conditional child clears a shared ref and disabled floating-window dragging; persisting too early stored a zero scroll position and lost the previous reading position.
+**Why:** Unmounting a conditional child clears a shared ref and disabled floating-window dragging; persisting too early stored a zero scroll position. Absolute offsets can also drift when page sizes are discovered lazily and reconstructed on reopen.
 
-**How to apply:** When changing split/floating layout or per-document view persistence, test mode changes after scrolling and confirm both the saved position and floating-window drag behavior remain intact.
+**How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact.
