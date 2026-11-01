@@ -50,15 +50,15 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
             <label htmlFor="scroll-sensitivity" className="text-sm">{t('حساسية إضافية', 'Fine sensitivity')}</label>
             <output data-testid="text-scroll-sensitivity" htmlFor="scroll-sensitivity" className="font-mono-num text-sm text-[hsl(var(--gold))]">{settings.sensitivity}%</output>
           </div>
-          <Slider id="scroll-sensitivity" data-testid="slider-scroll-sensitivity" aria-label={t('حساسية التمرير', 'Scroll sensitivity')}
+          <Slider id="scroll-sensitivity" data-testid="slider-scroll-sensitivity" dir="ltr" aria-label={t('حساسية التمرير', 'Scroll sensitivity')}
             min={50} max={200} step={5} value={[settings.sensitivity]} onValueChange={([value]) => patch({ sensitivity: value ?? 115 })} />
-          <div className="flex justify-between text-[11px] text-muted-foreground"><span>50%</span><span>{t('استجابة أعلى', 'Higher response')}</span><span>200%</span></div>
+          <div dir="ltr" className="flex justify-between text-[11px] text-muted-foreground"><span>50%</span><span>{t('استجابة أعلى', 'Higher response')}</span><span>200%</span></div>
         </section>
 
         <section className="space-y-2">
           <ScrollToggle id="scroll-smooth" testId="toggle-scroll-smooth" checked={settings.smooth} onChange={(smooth) => patch({ smooth })}
             title={t('تمرير ناعم', 'Smooth scrolling')}
-            detail={t('تدرّج قصير يحافظ على استمرار الحركة من دون سحب طويل بعد رفع اليد.', 'Short easing keeps motion fluid without long drift after release.')} />
+            detail={t('تدرّج قصير للعجلة والتنقل بين الصفحات بلا انجراف بعد رفع اليد؛ سحب TACT يظل مباشرًا لتقليل التأخير.', 'Short easing for wheels and page navigation, without drift; TACT dragging stays direct for low latency.')} />
           <ScrollToggle id="scroll-acceleration" testId="toggle-scroll-acceleration" checked={settings.acceleration} onChange={(acceleration) => patch({ acceleration })}
             title={t('تسارع الإيماءة', 'Gesture acceleration')}
             detail={t('الحركة الأسرع تكتسب زيادة محدودة في المسافة، مع حد يمنع القفزات.', 'Faster gestures travel a little farther, with a cap to prevent jumps.')} />

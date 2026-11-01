@@ -43,6 +43,7 @@ try {
   assert.equal(await el('quick-width-3').getAttribute('aria-pressed'), 'true');
   await page.screenshot({ path: '/tmp/abu-el-wafa-toolbar-compact.png' });
   await page.reload({ waitUntil: 'networkidle' });
+  await el('floating-toolbar').waitFor();
   assert.equal(await page.locator('[data-toolbar-style="compact"]').count(), 1, 'Toolbar choice should persist');
   await el('button-open-toolbar-settings').click();
   assert.equal(await el('button-settings-pen').isVisible(), true, 'TACT pen settings should be available in settings');
@@ -94,6 +95,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'networkidle' });
+  await el('floating-toolbar').waitFor();
   await el('button-radial-open').click();
   const compactRadialBox = await el('floating-toolbar').boundingBox();
   assert.ok(compactRadialBox && compactRadialBox.x >= 0 && compactRadialBox.y >= 0
@@ -105,6 +107,7 @@ try {
     && narrowSubmenuBox.x + narrowSubmenuBox.width <= 390 && narrowSubmenuBox.y + narrowSubmenuBox.height <= 844,
   'Tool submenus should reposition and remain visible on a narrow screen');
   await el('button-close-tool-options').click();
+  await el('button-radial-close').waitFor();
   await el('button-radial-close').click();
   await page.setViewportSize({ width: 1440, height: 900 });
   for (const [position, edge] of [['top', 'top'], ['left', 'left'], ['right', 'right']]) {
@@ -119,6 +122,7 @@ try {
     if (edge === 'top') assert.ok(docked.y <= reader.y + 12, 'Top docking should place the same radial design flush to the PDF viewport edge');
     if (edge === 'left') assert.ok(docked.x <= reader.x + 12, 'Left docking should place the same radial design flush to the PDF viewport edge');
     if (edge === 'right') assert.ok(docked.x + docked.width >= reader.x + reader.width - 12, 'Right docking should place the same radial design flush to the PDF viewport edge');
+    await el('button-radial-close').waitFor();
     await el('button-radial-close').click();
   }
 
