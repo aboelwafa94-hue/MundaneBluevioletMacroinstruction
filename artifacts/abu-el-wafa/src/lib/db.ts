@@ -206,6 +206,127 @@ export async function clearAllData() {
   emit();
 }
 
+export interface LocalBackup {
+  format: 'abu-el-wafa-local-backup';
+  version: 1;
+  exportedAt: string;
+  preferences: Array<[string, string]>;
+  docs: DocMeta[];
+  folders: Folder[];
+  annotations: Array<{ key: IDBValidKey; value: unknown }>;
+  blobs: Array<{ key: IDBValidKey; type: string; data: string }>;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      const comma = result.indexOf(',');
+      resolve(comma < 0 ? '' : result.slice(comma + 1));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('تعذر قراءة ملف PDF للنسخ الاحتياطي'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Creates an offline JSON backup, including original PDF bytes and all local preferences. */
+export async function exportLocalBackup(): Promise<Blob> {
+  const snapshot = await run(['docs', 'folders', 'blobs', 'annotations'], 'readonly', async (tx) => {
+    const docs = await req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>);
+    const folders = await req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>);
+    const blobStore = tx.objectStore('blobs');
+    const blobKeys = await req(blobStore.getAllKeys());
+    const blobValues = await req(blobStore.getAll() as IDBRequest<Blob[]>);
+    const annStore = tx.objectStore('annotations');
+    const annKeys = await req(annStore.getAllKeys());
+    const annValues = await req(annStore.getAll());
+    return {
+      docs,
+      folders,
+      blobs: blobKeys.map((key, index) => ({ key, value: blobValues[index] })),
+      annotations: annKeys.map((key, index) => ({ key, value: annValues[index] })),
+    };
+  });
+  const blobs: LocalBackup['blobs'] = [];
+  for (const entry of snapshot.blobs) {
+    if (!(entry.value instanceof Blob)) continue;
+    blobs.push({ key: entry.key, type: entry.value.type, data: await blobToBase64(entry.value) });
+  }
+  const preferences: Array<[string, string]> = [];
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (key?.startsWith('aew:')) {
+      const value = localStorage.getItem(key);
+      if (value !== null) preferences.push([key, value]);
+    }
+  }
+  const backup: LocalBackup = {
+    format: 'abu-el-wafa-local-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    preferences,
+    docs: snapshot.docs,
+    folders: snapshot.folders,
+    annotations: snapshot.annotations,
+    blobs,
+  };
+  return new Blob([JSON.stringify(backup)], { type: 'application/json' });
+}
+
+function isLocalBackup(value: unknown): value is LocalBackup {
+  if (!value || typeof value !== 'object') return false;
+  const backup = value as Partial<LocalBackup>;
+  return backup.format === 'abu-el-wafa-local-backup'
+    && backup.version === 1
+    && Array.isArray(backup.preferences)
+    && Array.isArray(backup.docs)
+    && Array.isArray(backup.folders)
+    && Array.isArray(backup.annotations)
+    && Array.isArray(backup.blobs);
+}
+
+/** Restores a validated local backup. The caller must get explicit user confirmation first. */
+export async function importLocalBackup(file: File): Promise<void> {
+  const parsed: unknown = JSON.parse(await file.text());
+  if (!isLocalBackup(parsed)) throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم');
+  const backup = parsed;
+  const blobs = backup.blobs.map((entry) => {
+    if (typeof entry.data !== 'string' || typeof entry.type !== 'string') throw new Error('بيانات ملف داخل النسخة الاحتياطية غير صالحة');
+    const binary = atob(entry.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return { key: entry.key, value: new Blob([bytes], { type: entry.type }) };
+  });
+  await run(['docs', 'folders', 'blobs', 'annotations'], 'readwrite', async (tx) => {
+    for (const name of ['docs', 'folders', 'blobs', 'annotations']) await req(tx.objectStore(name).clear());
+    const docs = tx.objectStore('docs');
+    for (const item of backup.docs) {
+      if (!item || typeof item.id !== 'string' || typeof item.title !== 'string') throw new Error('بيانات مستند غير صالحة في النسخة الاحتياطية');
+      await req(docs.put(item));
+    }
+    const folders = tx.objectStore('folders');
+    for (const item of backup.folders) {
+      if (!item || typeof item.id !== 'string' || typeof item.name !== 'string') throw new Error('بيانات مجلد غير صالحة في النسخة الاحتياطية');
+      await req(folders.put(item));
+    }
+    const blobStore = tx.objectStore('blobs');
+    for (const item of blobs) await req(blobStore.put(item.value, item.key));
+    const annotationStore = tx.objectStore('annotations');
+    for (const item of backup.annotations) await req(annotationStore.put(item.value, item.key));
+  });
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const key = localStorage.key(index);
+    if (key?.startsWith('aew:')) localStorage.removeItem(key);
+  }
+  for (const pair of backup.preferences) {
+    if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[0].startsWith('aew:') && typeof pair[1] === 'string') {
+      localStorage.setItem(pair[0], pair[1]);
+    }
+  }
+  emit();
+}
+
 export async function storageEstimate(): Promise<{ usage: number; quota: number; persisted: boolean } | null> {
   if (!navigator.storage?.estimate) return null;
   const e = await navigator.storage.estimate();

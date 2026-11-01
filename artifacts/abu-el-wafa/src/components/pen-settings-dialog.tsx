@@ -212,7 +212,7 @@ function observePointerEvent(state: ActiveTest, event: PointerEvent) {
   }
 }
 
-function TestPenWorkspace({ open, settings, onPressureCapability }: { open: boolean; settings: PenSettings; onPressureCapability: (capability: PressureCapability) => void }) {
+export function TestPenWorkspace({ open, settings, onPressureCapability }: { open: boolean; settings: PenSettings; onPressureCapability: (capability: PressureCapability) => void }) {
   const { t } = useSettings();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const active = useRef<ActiveTest | null>(null);

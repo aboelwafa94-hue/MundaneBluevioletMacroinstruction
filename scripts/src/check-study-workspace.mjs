@@ -225,6 +225,19 @@ try {
   await el('toolbar-style-compact').click();
   await page.keyboard.press('Escape');
   await pause(150);
+  await el('button-open-toolbar-settings').click();
+  await el('toolbar-bar-tool-text').click();
+  await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem('aew:toolbar-presentation') || '{}');
+    return Array.isArray(saved.barTools) && !saved.barTools.includes('text');
+  });
+  await page.keyboard.press('Escape');
+  assert.equal(await el('tool-text').isVisible(), false, 'Hiding a tool in Floating Bar settings should remove it from the bar');
+  await el('button-open-toolbar-settings').click();
+  await el('toolbar-bar-tool-text').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('aew:toolbar-presentation') || '{}').barTools?.includes('text'));
+  await page.keyboard.press('Escape');
+  assert.equal(await el('tool-text').isVisible(), true, 'A hidden tool should be addable back to the bar');
   await el('button-toolbar-collapse').click();
   assert.equal(await el('floating-toolbar').getAttribute('data-toolbar-collapsed'), 'true');
   const collapsedToolbarBounds = await el('floating-toolbar').boundingBox();

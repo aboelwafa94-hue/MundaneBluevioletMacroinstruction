@@ -1,0 +1,905 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation } from 'wouter';
+import {
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, Database, FileText, Gauge, HardDrive,
+  Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
+  ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
+} from 'lucide-react';
+import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearchResult } from '@/components/settings-center-shell';
+import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
+import { TestPenWorkspace } from '@/components/pen-settings-dialog';
+import { QuickControlCenter } from '@/components/quick-control-center';
+import { ConfirmDialog } from '@/components/dialogs';
+import { useToast } from '@/hooks/use-toast';
+import { useRemote } from '@/lib/remote';
+import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
+import { useScrollSettings, DEFAULT_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
+import {
+  DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, TACT_OPTIMIZED_SETTINGS, normalizePenSettings,
+  type PenSettings, type PressureCapability,
+} from '@/lib/pen-settings';
+import {
+  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, normalizeToolbarPresentation,
+  type ToolbarItem, type ToolbarPresentation, type ToolbarState,
+} from '@/components/floating-toolbar';
+import {
+  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, requestPersistence,
+  storageEstimate,
+} from '@/lib/db';
+import {
+  DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type Settings,
+} from '@/lib/settings';
+import { cn } from '@/lib/utils';
+
+const TOOLBAR_KEY = 'aew:toolbar';
+const TOOLBAR_PRESENTATION_KEY = 'aew:toolbar-presentation';
+const PEN_PRESETS_KEY = 'aew:pen-presets';
+const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
+const LIBRARY_KEY = 'aew:library';
+const WORKSPACE_KEY = 'aew:multi-workspace';
+const PERFORMANCE_KEY = 'aew:performance';
+const INPUT_MODE_KEY = 'aew:input-mode';
+const CALCULATOR_KEY = 'aew:calculator';
+
+type InputMode = 'scroll' | 'write';
+type ViewState = {
+  page: number; zoom: number; fit: 'width' | 'page' | null; layer: 'page' | 'board';
+  overlay: boolean; scrollTop: number; prefs: Record<string, unknown>;
+};
+type ToolPrefs = {
+  tool: string; ink: string; hl: string; level: number; brush: string; shape: string;
+  eraserMode: string; highlightOpacity: number;
+};
+type PenPreset = { brush: string; color: string; level: number };
+type WorkspaceState = {
+  openIds: string[]; primaryId: string; secondaryId: string | null;
+  activePane: 'primary' | 'secondary'; mode: 'single' | 'split' | 'floating' | 'compare';
+  orientation: 'vertical' | 'horizontal'; ratio: number; syncScroll: boolean;
+  maximizedPane: 'primary' | 'secondary' | null;
+  floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
+};
+type PerformanceSettings = { renderQuality: 'economy' | 'balanced'; renderNeighbors: boolean };
+type CalculatorPreferences = { mode: 'deg' | 'rad'; fraction: boolean; showHist: boolean; history: Array<{ expr: string; value: number }> };
+
+const DEFAULT_TOOL_PREFS: ToolPrefs = {
+  tool: 'pen', ink: '#17212b', hl: '#facc15', level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke', highlightOpacity: 40,
+};
+const DEFAULT_PRESETS: PenPreset[] = [
+  { brush: 'pen', color: '#17212b', level: 1 },
+  { brush: 'pencil', color: '#148b8a', level: 0 },
+  { brush: 'fountain', color: '#17212b', level: 2 },
+];
+const DEFAULT_PERFORMANCE: PerformanceSettings = { renderQuality: 'economy', renderNeighbors: false };
+const DEFAULT_WORKSPACE: WorkspaceState = {
+  openIds: [], primaryId: '', secondaryId: null, activePane: 'primary', mode: 'single',
+  orientation: 'vertical', ratio: 0.5, syncScroll: false, maximizedPane: null,
+  floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
+};
+
+const navGroups: SettingsNavigationSection[] = [
+  {
+    id: 'app', title: 'التطبيق',
+    items: [
+      { id: 'general', label: 'عام', description: 'اللغة وبدء التشغيل والتأكيدات', icon: Settings2 },
+      { id: 'appearance', label: 'المظهر والتخصيص', description: 'السمة والألوان وكثافة الواجهة', icon: Palette },
+      { id: 'library', label: 'المكتبة والملفات', description: 'الترتيب والمجلدات والاستيراد', icon: BookOpen },
+    ],
+  },
+  {
+    id: 'reading', title: 'القراءة والشرح',
+    items: [
+      { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
+      { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
+      { id: 'radial', label: 'الشريط الدائري', description: 'التخطيط والحجم والشفافية والترتيب', icon: SlidersHorizontal },
+      { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
+    ],
+  },
+  {
+    id: 'controls', title: 'التحكم ومساحة العمل',
+    items: [
+      { id: 'shortcuts', label: 'الاختصارات والتحكم', description: 'لوحة المفاتيح وAir Mouse ومؤشر العرض', icon: Keyboard },
+      { id: 'calculator', label: 'الآلة الحاسبة', description: 'الدرجات والكسور والسجل والذاكرة', icon: CalculatorIcon },
+      { id: 'workspace', label: 'مساحة العمل', description: 'التبويبات والتقسيم والملفات العائمة', icon: LayoutGrid },
+    ],
+  },
+  {
+    id: 'system', title: 'النظام والبيانات',
+    items: [
+      { id: 'performance', label: 'الأداء', description: 'أولوية الصفحات وجودة العرض والذاكرة', icon: Gauge },
+      { id: 'data', label: 'البيانات والنسخ الاحتياطي', description: 'حفظ محلي وتصدير واستعادة', icon: Database },
+      { id: 'about', label: 'حول التطبيق', description: 'الإصدار والتخزين والعمل دون اتصال', icon: Monitor },
+    ],
+  },
+];
+
+const searchIndex: SettingsSearchResult[] = [
+  { id: 'english', categoryId: 'general', title: 'تسميات إنجليزية مساعدة / English labels', description: 'إظهار الإنجليزية أسفل النصوص العربية.' },
+  { id: 'startup', categoryId: 'general', title: 'استعادة آخر مستند عند بدء التشغيل', description: 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.' },
+  { id: 'confirm-delete', categoryId: 'general', title: 'تأكيد قبل الحذف', description: 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.' },
+  { id: 'board-background', categoryId: 'general', title: 'خلفية السبورة', description: 'اختيار السبورة البيضاء أو السوداء.' },
+  { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'تغيير ألوان واجهة التطبيق.' },
+  { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
+  { id: 'density', categoryId: 'appearance', title: 'كثافة الواجهة', description: 'اختيار المسافات المريحة أو المدمجة.' },
+  { id: 'font-scale', categoryId: 'appearance', title: 'حجم النص', description: 'تكبير أو تصغير عناصر الواجهة النصية.' },
+  { id: 'library-sort', categoryId: 'library', title: 'ترتيب الملفات', description: 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.' },
+  { id: 'library-import', categoryId: 'library', title: 'استيراد PDF والمجلدات', description: 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.' },
+  { id: 'zoom', categoryId: 'pdf', title: 'تكبير المستند', description: 'تعديل مستوى التكبير للمستند الحالي.' },
+  { id: 'continuous', categoryId: 'pdf', title: 'التمرير المتصل', description: 'الصفحات متتابعة رأسيًا ويظل موضع كل مستند محفوظًا.' },
+  { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
+  { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
+  { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
+  { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
+  { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
+  { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
+  { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
+  { id: 'tact-pressure', categoryId: 'tact', title: 'ضغط القلم', description: 'تلقائي أو إيقاف؛ لا يُفترض وجود الضغط دون بيانات.' },
+  { id: 'pen-test', categoryId: 'tact', title: 'اختبار القلم', description: 'خط مستقيم وخط سريع ودائرة وكتابة عربية.' },
+  { id: 'remote-shortcuts', categoryId: 'shortcuts', title: 'اختصارات Air Mouse', description: 'التقاط مفاتيح الريموت والتحذير من التعارض.' },
+  { id: 'laser', categoryId: 'shortcuts', title: 'مؤشر العرض الليزري', description: 'شكل المؤشر ولونه وحجمه وإظهاره.' },
+  { id: 'calc-mode', categoryId: 'calculator', title: 'درجات أو راديان', description: 'تغيير وحدة الدوال المثلثية.' },
+  { id: 'calc-history', categoryId: 'calculator', title: 'سجل الآلة الحاسبة', description: 'إظهار السجل والمتابعة من نتيجة سابقة.' },
+  { id: 'workspace-mode', categoryId: 'workspace', title: 'وضع مساحة العمل', description: 'مستند واحد أو تقسيم أو عائم أو مقارنة.' },
+  { id: 'workspace-ratio', categoryId: 'workspace', title: 'نسبة تقسيم المستندات', description: 'تحديد اتجاه التقسيم وحجم كل لوحة.' },
+  { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
+  { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
+  { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
+  { id: 'erase-data', categoryId: 'data', title: 'حذف بيانات المكتبة', description: 'حذف المستندات والتعليقات المحلية بعد التأكيد.' },
+];
+
+function normalizeText(value: string) {
+  return value.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+}
+
+function SettingCard({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+  return (
+    <section data-setting-id={id} className="scroll-mt-8 rounded-xl border border-border bg-card/70 p-4 sm:p-5">
+      <div className="mb-3">
+        <h3 className="font-semibold">{title}</h3>
+        {description && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function SelectField({ label, value, onChange, options, testId }: {
+  label: string; value: string; onChange: (value: string) => void;
+  options: Array<{ value: string; label: string }>; testId: string;
+}) {
+  return (
+    <label className="flex min-h-10 items-center justify-between gap-4 text-sm">
+      <span>{label}</span>
+      <select data-testid={testId} value={value} onChange={(event) => onChange(event.target.value)}
+        className="min-h-9 min-w-36 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring">
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function ToggleField({ label, description, checked, onChange, testId }: {
+  label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; testId: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-background/40 p-3">
+      <input data-testid={testId} type="checkbox" role="switch" checked={checked} onChange={(event) => onChange(event.target.checked)}
+        className="mt-0.5 size-4 shrink-0 accent-[hsl(var(--petrol))]" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{label}</span>
+        {description && <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{description}</span>}
+      </span>
+    </label>
+  );
+}
+
+function RangeField({ label, value, min, max, step = 1, onChange, testId, suffix = '%' }: {
+  label: string; value: number; min: number; max: number; step?: number; onChange: (value: number) => void; testId: string; suffix?: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={testId} className="text-sm">{label}</label>
+        <output htmlFor={testId} className="font-mono-num text-xs text-[hsl(var(--gold))]">{value}{suffix}</output>
+      </div>
+      <input id={testId} data-testid={testId} aria-label={label} type="range" min={min} max={max} step={step} value={value}
+        onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-[hsl(var(--petrol))]" />
+      <div dir="ltr" className="flex justify-between text-[10px] text-muted-foreground"><span>{min}{suffix}</span><span>{max}{suffix}</span></div>
+    </div>
+  );
+}
+
+function ChoiceButtons<T extends string>({ value, options, onChange, testPrefix }: {
+  value: T; options: Array<{ value: T; label: string }>; onChange: (value: T) => void; testPrefix: string;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group">
+      {options.map((option) => (
+        <button type="button" key={option.value} data-testid={`${testPrefix}-${option.value}`} aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn('min-h-9 rounded-lg border px-3 text-sm transition-colors', value === option.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.10)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function SettingsCenterPage() {
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const { t, setValue, ...settings } = useSettings();
+  const remote = useRemote();
+  const calc = useCalculator();
+  const [scrollSettings, setScrollSettings] = useScrollSettings();
+  const params = new URLSearchParams(window.location.search);
+  const initialSection = params.get('section') ?? 'general';
+  const docId = params.get('doc');
+  const requestedReturn = params.get('from') ?? '/';
+  const returnTo = requestedReturn.startsWith('/') && !requestedReturn.startsWith('/settings') ? requestedReturn : '/';
+  const validSections = useMemo(() => new Set(navGroups.flatMap((group) => group.items.map((item) => item.id))), []);
+  const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
+  const [query, setQuery] = useState('');
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const [saveAt, setSaveAt] = useState<number | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmErase, setConfirmErase] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<File | null>(null);
+  const [storage, setStorage] = useState<Awaited<ReturnType<typeof storageEstimate>>>(null);
+  const [storageBusy, setStorageBusy] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
+  const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
+    const value = readJSON<PressureCapability>('aew:pen-capability', 'undetected');
+    return value === 'available' || value === 'unavailable' ? value : 'undetected';
+  });
+  const [toolbar, setToolbar] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TOOLBAR_KEY, {}) }));
+  const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() =>
+    normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TOOLBAR_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
+  const [penPresets, setPenPresets] = useState<PenPreset[]>(() => {
+    const stored = readJSON<PenPreset[]>(PEN_PRESETS_KEY, DEFAULT_PRESETS);
+    return Array.isArray(stored) && stored.length ? stored.slice(0, 3) : DEFAULT_PRESETS;
+  });
+  const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
+  const [librarySort, setLibrarySort] = useState(() => readJSON<{ sort?: string }>(LIBRARY_KEY, { sort: 'opened' }).sort ?? 'opened');
+  const [performance, setPerformance] = useState<PerformanceSettings>(() => ({
+    ...DEFAULT_PERFORMANCE, ...readJSON<Partial<PerformanceSettings>>(PERFORMANCE_KEY, {}),
+  }));
+  const [inputMode, setInputMode] = useState<InputMode>(() => {
+    const saved = readJSON<InputMode | { mode?: InputMode }>(INPUT_MODE_KEY, 'scroll');
+    return (typeof saved === 'string' ? saved : saved.mode) === 'write' ? 'write' : 'scroll';
+  });
+  const [viewState, setViewState] = useState<ViewState | null>(() => docId
+    ? readJSON<ViewState>(`aew:view:${docId}`, { page: 1, zoom: 1, fit: 'width', layer: 'page', overlay: false, scrollTop: 0, prefs: DEFAULT_TOOL_PREFS })
+    : null);
+  const [toolPrefs, setToolPrefs] = useState<ToolPrefs | null>(() => docId
+    ? { ...DEFAULT_TOOL_PREFS, ...readJSON<Partial<ToolPrefs>>(`aew:tools:${docId}`, {}) }
+    : null);
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => ({
+    ...DEFAULT_WORKSPACE,
+    ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}),
+    floating: { ...DEFAULT_WORKSPACE.floating, ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}).floating },
+  }));
+  const [calculatorPrefs, setCalculatorPrefs] = useState<CalculatorPreferences>(() => {
+    const saved = readJSON<Partial<CalculatorPreferences>>(CALCULATOR_KEY, {});
+    return {
+      mode: saved.mode === 'rad' ? 'rad' : 'deg',
+      fraction: saved.fraction === true,
+      showHist: saved.showHist === true,
+      history: Array.isArray(saved.history) ? saved.history : [],
+    };
+  });
+
+  useEffect(() => {
+    const results = searchIndex;
+    if (!query.trim()) return;
+    // Keep search results and category selection responsive while the user types.
+    const best = results.filter((item) => normalizeText(`${item.title} ${item.description}`).includes(normalizeText(query)));
+    if (best.length === 1) setActiveSection(best[0]!.categoryId);
+  }, [query]);
+  useEffect(() => {
+    if (!focusTarget) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(focusTarget)}"]`);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target?.querySelector<HTMLElement>('input,select,button,[tabindex]')?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeSection, focusTarget]);
+  useEffect(() => { writeJSON(PEN_SETTINGS_KEY, penSettings); }, [penSettings]);
+  useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
+  useEffect(() => { writeJSON(TOOLBAR_KEY, toolbar); }, [toolbar]);
+  useEffect(() => { writeJSON(TOOLBAR_PRESENTATION_KEY, toolbarPresentation); }, [toolbarPresentation]);
+  useEffect(() => { writeJSON(PEN_PRESETS_KEY, penPresets); }, [penPresets]);
+  useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
+  useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort }); }, [librarySort]);
+  useEffect(() => { writeJSON(PERFORMANCE_KEY, performance); }, [performance]);
+  useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
+  useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
+  useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
+  useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
+
+  const markSaved = () => setSaveAt(Date.now());
+  const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
+    setValue(key, value);
+    markSaved();
+  };
+  const updateScroll = (patch: Partial<typeof scrollSettings>) => {
+    setScrollSettings({ ...scrollSettings, ...patch });
+    markSaved();
+  };
+  const updatePen = (patch: Partial<PenSettings>) => {
+    setPenSettings((current) => normalizePenSettings({ ...current, ...patch }));
+    markSaved();
+  };
+  const updateToolbar = (patch: Partial<ToolbarState>) => { setToolbar((current) => ({ ...current, ...patch })); markSaved(); };
+  const updateToolbarPresentation = (patch: Partial<ToolbarPresentation>) => {
+    setToolbarPresentation((current) => normalizeToolbarPresentation({ ...current, ...patch }));
+    markSaved();
+  };
+  const updateToolPrefs = (patch: Partial<ToolPrefs>) => {
+    setToolPrefs((current) => current ? { ...current, ...patch } : current);
+    markSaved();
+  };
+  const updateView = (patch: Partial<ViewState>) => {
+    setViewState((current) => current ? { ...current, ...patch } : current);
+    markSaved();
+  };
+  const updateCalc = (patch: Partial<CalculatorPreferences>) => {
+    const next = { ...calculatorPrefs, ...patch };
+    setCalculatorPrefs(next);
+    updateCalculatorPreferences(patch);
+    markSaved();
+  };
+  const filteredResults = useMemo(() => {
+    const term = normalizeText(query.trim());
+    if (!term) return [];
+    return searchIndex.filter((item) => normalizeText(`${item.title} ${item.description}`).includes(term));
+  }, [query]);
+  const estimate = () => {
+    setStorageBusy(true);
+    storageEstimate().then(setStorage).catch(() => setStorage(null)).finally(() => setStorageBusy(false));
+  };
+  useEffect(() => { if (activeSection === 'data' || activeSection === 'about') estimate(); }, [activeSection]);
+
+  const sectionReset = (section: string) => {
+    switch (section) {
+      case 'general':
+        updateSetting('english', DEFAULT_SETTINGS.english);
+        updateSetting('startupBehavior', DEFAULT_SETTINGS.startupBehavior);
+        updateSetting('confirmBeforeDelete', DEFAULT_SETTINGS.confirmBeforeDelete);
+        updateSetting('boardBackground', DEFAULT_SETTINGS.boardBackground);
+        break;
+      case 'appearance':
+        updateSetting('theme', DEFAULT_SETTINGS.theme);
+        updateSetting('accent', DEFAULT_SETTINGS.accent);
+        updateSetting('density', DEFAULT_SETTINGS.density);
+        updateSetting('fontScale', DEFAULT_SETTINGS.fontScale);
+        break;
+      case 'library': setLibrarySort('opened'); break;
+      case 'pdf':
+        updateScroll(DEFAULT_SCROLL_SETTINGS);
+        if (viewState) updateView({ zoom: 1, fit: 'width' });
+        break;
+      case 'annotation':
+        setPenPresets(DEFAULT_PRESETS);
+        setActivePenPreset(0);
+        if (toolPrefs) setToolPrefs({ ...DEFAULT_TOOL_PREFS });
+        break;
+      case 'radial':
+        setToolbar({ ...DEFAULT_TOOLBAR });
+        setToolbarPresentation({ ...DEFAULT_TOOLBAR_PRESENTATION });
+        break;
+      case 'tact': setPenSettings({ ...DEFAULT_PEN_SETTINGS }); break;
+      case 'shortcuts': remote.resetDefaults(); break;
+      case 'calculator':
+        updateCalculatorPreferences({ mode: 'deg', fraction: false, showHist: false });
+        setCalculatorPrefs((current) => ({ ...current, mode: 'deg', fraction: false, showHist: false }));
+        break;
+      case 'workspace':
+        setWorkspace((current) => ({
+          ...DEFAULT_WORKSPACE, openIds: current.openIds, primaryId: current.primaryId,
+        }));
+        break;
+      case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE }); break;
+      default: break;
+    }
+    markSaved();
+    toast({ title: t('تمت استعادة إعدادات القسم', 'Category settings reset') });
+  };
+
+  const resetAllSettings = () => {
+    const documentKeys: Array<[string, string]> = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key && (key.startsWith('aew:view:') || key.startsWith('aew:tools:') || key.startsWith('aew:psz:'))) {
+        const value = localStorage.getItem(key);
+        if (value !== null) documentKeys.push([key, value]);
+      }
+    }
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.startsWith('aew:')) localStorage.removeItem(key);
+    }
+    for (const [key, value] of documentKeys) localStorage.setItem(key, value);
+    localStorage.setItem('aew:settings', JSON.stringify(DEFAULT_SETTINGS));
+    updateCalculatorPreferences({ mode: 'deg', fraction: false, showHist: false });
+    setConfirmReset(false);
+    toast({ title: t('تمت إعادة إعدادات التطبيق فقط', 'App settings reset') });
+    window.setTimeout(() => window.location.reload(), 120);
+  };
+
+  const eraseLibrary = async () => {
+    try {
+      await clearAllData();
+      setConfirmErase(false);
+      estimate();
+      toast({ title: t('تم حذف المستندات المحلية', 'Local documents erased') });
+    } catch (error) {
+      toast({ title: t('تعذر حذف البيانات', 'Could not erase data'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const downloadBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const blob = await exportLocalBackup();
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = `abu-el-wafa-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      toast({ title: t('تم إنشاء النسخة الاحتياطية', 'Backup created'), description: formatBytes(blob.size) });
+    } catch (error) {
+      toast({ title: t('تعذر إنشاء النسخة', 'Could not create backup'), description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreBackup = async () => {
+    if (!pendingBackup) return;
+    setBackupBusy(true);
+    try {
+      await importLocalBackup(pendingBackup);
+      toast({ title: t('تمت استعادة النسخة المحلية', 'Local backup restored') });
+      setConfirmRestore(false);
+      window.setTimeout(() => window.location.reload(), 120);
+    } catch (error) {
+      toast({ title: t('تعذر استعادة النسخة', 'Could not restore backup'), description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const searchProps = {
+    navigationSections: navGroups,
+    activeSectionId: activeSection,
+    onActiveSectionChange: (sectionId: string) => { setActiveSection(sectionId); setFocusTarget(null); },
+    searchQuery: query,
+    onSearchQueryChange: setQuery,
+    searchResults: filteredResults,
+    onSearchResultSelect: (resultId: string, categoryId: string) => {
+      setActiveSection(categoryId);
+      setFocusTarget(resultId);
+    },
+    onBack: () => navigate(returnTo),
+    backLabel: t('العودة إلى مساحة العمل', 'Back to workspace'),
+    localSaveStatus: saveAt ? t('محفوظ محليًا الآن', 'Saved locally just now') : t('حفظ تلقائي محلي · لا اتصال مطلوب', 'Local autosave · no connection needed'),
+  };
+
+  const activeLabel = navGroups.flatMap((group) => group.items).find((item) => item.id === activeSection)?.label;
+  const descriptions: Record<string, string> = {
+    general: 'إعدادات عامة محفوظة على هذا الجهاز، منفصلة عن موضع كل مستند وتعليقاته.',
+    appearance: 'خصص ألوان ومسافات الواجهة. تتطبق التغييرات فورًا وتحفظ محليًا.',
+    library: 'إعدادات المكتبة لا تغيّر ملفاتك؛ أنشئ المجلدات واستورد PDF من شاشة المكتبة.',
+    pdf: docId ? 'إعدادات العرض التالية تخص المستند المفتوح حاليًا فقط؛ رقم الصفحة وموضع التمرير يبقيان محفوظين.' : 'إعدادات موضع الصفحة والتكبير محفوظة لكل PDF على حدة. افتح مستندًا لتعديل عرضه هنا.',
+    annotation: docId ? 'إعدادات الأداة لهذه الوثيقة منفصلة عن التعليقات المحفوظة عليها.' : 'الإعدادات العامة للأقلام تحفظ على الجهاز، بينما ألوان وأدوات كل مستند تبقى مرتبطة به.',
+    radial: 'اختر أي تخطيط للشريط؛ ترتيب الأدوات واختصاراتها وإعداداتها تبقى محفوظة عند التبديل.',
+    tact: 'هذه الإعدادات منفصلة عن وضع SCROLL / WRITE. لا يُستخدم ضغط متغير إلا إذا أرسله الجهاز فعلًا.',
+    shortcuts: 'التقط المفاتيح التي يبلغ عنها Windows أو المتصفح فقط. التعيينات والتعارضات تحفظ محليًا.',
+    calculator: 'تغيير طريقة العرض لا يمسح التعبير أو Ans أو الذاكرة أو سجل العمليات.',
+    workspace: 'ترتيب اللوحات والتبويبات إعداد عام؛ حالة الصفحة والتكبير لكل مستند تبقى مستقلة.',
+    performance: 'الأولوية للصفحات الظاهرة. خيارات تقليل الرسم المسبق وجودة العرض تُطبق على PDF عند فتحه.',
+    data: 'النسخ الاحتياطية محلية. تضم ملفات PDF الأصلية والإعدادات والتعليقات؛ لا ترفع إلى الإنترنت.',
+    about: 'نموذج ويب للتطوير مع حفظ محلي فقط؛ ليس ملف EXE أصليًا.',
+  };
+
+  const renderPanel = () => {
+    switch (activeSection) {
+      case 'general': return (
+        <div className="space-y-3">
+          <SettingCard id="english" title="تسميات إنجليزية مساعدة" description="العربية تظل اللغة الأساسية، وتظهر الإنجليزية كسطر ثانٍ عند تشغيل الخيار.">
+            <ToggleField testId="switch-english" label="إظهار التسميات الإنجليزية" checked={settings.english} onChange={(v) => updateSetting('english', v)} />
+          </SettingCard>
+          <SettingCard id="startup" title="بدء التشغيل واستعادة الجلسة" description="اختيار سلوك فتح التطبيق بعد إعادة تشغيل الصفحة أو التطبيق المثبت.">
+            <ChoiceButtons value={settings.startupBehavior} testPrefix="startup-behavior" onChange={(value) => updateSetting('startupBehavior', value as Settings['startupBehavior'])}
+              options={[{ value: 'library', label: 'المكتبة' }, { value: 'last-document', label: 'آخر مستند' }]} />
+            <p className="mt-2 text-xs text-muted-foreground">عند اختيار «آخر مستند»، تحفظ المكتبة آخر مستند فُتح وتعيد فتحه في بداية الجلسة التالية.</p>
+          </SettingCard>
+          <SettingCard id="confirm-delete" title="تأكيد قبل الحذف">
+            <ToggleField testId="toggle-confirm-delete" label="اطلب تأكيدًا قبل حذف مستند أو مجلد" checked={settings.confirmBeforeDelete} onChange={(v) => updateSetting('confirmBeforeDelete', v)} />
+          </SettingCard>
+          <SettingCard id="board-background" title="خلفية السبورة" description="تتغير السبورة فقط، ولا يتغير لون صفحات PDF أو التعليقات الموجودة.">
+            <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
+              options={[{ value: 'light', label: 'بيضاء' }, { value: 'dark', label: 'سوداء' }]} />
+          </SettingCard>
+        </div>
+      );
+      case 'appearance': return (
+        <div className="space-y-3">
+          <SettingCard id="theme" title="سمة الواجهة" description="تغيير ألوان الواجهة دون تغيير خلفية ملفات PDF.">
+            <ChoiceButtons value={settings.theme} testPrefix="theme" onChange={(value) => updateSetting('theme', value as Settings['theme'])}
+              options={[{ value: 'dark', label: 'داكنة' }, { value: 'light', label: 'فاتحة' }]} />
+          </SettingCard>
+          <SettingCard id="accent" title="لون الواجهة">
+            <ChoiceButtons value={settings.accent} testPrefix="accent" onChange={(value) => updateSetting('accent', value as Settings['accent'])}
+              options={[{ value: 'petrol', label: 'بترولي' }, { value: 'blue', label: 'أزرق' }, { value: 'gold', label: 'ذهبي' }]} />
+          </SettingCard>
+          <SettingCard id="density" title="كثافة الواجهة">
+            <ChoiceButtons value={settings.density} testPrefix="density" onChange={(value) => updateSetting('density', value as Settings['density'])}
+              options={[{ value: 'comfortable', label: 'مريحة' }, { value: 'compact', label: 'مدمجة' }]} />
+          </SettingCard>
+          <SettingCard id="font-scale" title="حجم النص">
+            <RangeField testId="slider-font-scale" label="حجم عناصر الواجهة" value={settings.fontScale} min={90} max={110} step={2} onChange={(v) => updateSetting('fontScale', v)} />
+          </SettingCard>
+        </div>
+      );
+      case 'library': return (
+        <div className="space-y-3">
+          <SettingCard id="library-sort" title="ترتيب الملفات" description="يُستخدم هذا الاختيار في شاشة المكتبة، ويظل زر الترتيب السريع متاحًا هناك.">
+            <SelectField testId="select-library-sort" label="الترتيب الافتراضي" value={librarySort} onChange={setLibrarySort} options={[
+              { value: 'opened', label: 'آخر فتح' }, { value: 'updated', label: 'آخر تعديل' }, { value: 'created', label: 'تاريخ الإضافة' },
+              { value: 'name', label: 'الاسم' }, { value: 'size', label: 'الحجم' },
+            ]} />
+          </SettingCard>
+          <SettingCard id="library-import" title="الاستيراد والمجلدات" description="تتم إدارة ملفات PDF وإنشاء المجلدات من المكتبة، ولا تُرفع الملفات إلى أي خادم.">
+            <button type="button" data-testid="button-settings-open-library" onClick={() => navigate('/')}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90"><BookOpen className="size-4" />فتح المكتبة والاستيراد</button>
+          </SettingCard>
+        </div>
+      );
+      case 'pdf': return (
+        <div className="space-y-3">
+          <SettingCard id="zoom" title="التكبير والملاءمة" description={docId ? 'يُحفظ التكبير في هذا المستند فقط.' : 'افتح PDF أولًا لتغيير تكبيره المحفوظ.'}>
+            {viewState ? <>
+              <RangeField testId="slider-document-zoom" label="التكبير" value={Math.round(viewState.zoom * 100)} min={25} max={400} step={5} onChange={(v) => updateView({ zoom: v / 100, fit: null })} />
+              <div className="mt-3 flex gap-2">
+                <button data-testid="button-fit-width" type="button" onClick={() => updateView({ fit: 'width' })} className={cn('rounded-lg border px-3 py-2 text-xs', viewState.fit === 'width' ? 'border-[hsl(var(--gold))] text-foreground' : 'border-border text-muted-foreground')}>ملاءمة العرض</button>
+                <button data-testid="button-fit-page" type="button" onClick={() => updateView({ fit: 'page' })} className={cn('rounded-lg border px-3 py-2 text-xs', viewState.fit === 'page' ? 'border-[hsl(var(--gold))] text-foreground' : 'border-border text-muted-foreground')}>ملاءمة الصفحة</button>
+              </div>
+            </> : <p className="text-sm text-muted-foreground">لا يوجد مستند نشط. ارجع للمكتبة وافتح PDF ثم عُد لهذه الإعدادات.</p>}
+          </SettingCard>
+          <SettingCard id="continuous" title="التمرير المتصل" description="التمرير الرأسي المتصل مفعّل افتراضيًا؛ لا يوجد توقف أو انتقال إجباري بين الصفحات.">
+            <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-sm">
+              <Check className="size-4 text-[hsl(var(--petrol))]" />عرض صفحات PDF متتابعة رأسيًا
+            </div>
+          </SettingCard>
+          <SettingCard id="scroll-speed" title="سرعة التمرير" description="إعداد موحد لقلم TACT في SCROLL وعجلة الماوس والريموت والتراكباد.">
+            <ChoiceButtons value={scrollSettings.preset} testPrefix="scroll-preset" onChange={(value) => updateScroll({ preset: value as ScrollPreset })}
+              options={[{ value: 'slow', label: 'بطيء' }, { value: 'normal', label: 'عادي' }, { value: 'fast', label: 'سريع' }, { value: 'turbo', label: 'توربو' }]} />
+            <div className="mt-3 space-y-3">
+              <RangeField testId="slider-scroll-sensitivity" label="الحساسية الإضافية" value={scrollSettings.sensitivity} min={50} max={200} step={5} onChange={(v) => updateScroll({ sensitivity: v })} />
+              <ToggleField testId="toggle-scroll-smooth" label="تمرير ناعم" description="تدرج قصير دون انجراف طويل." checked={scrollSettings.smooth} onChange={(v) => updateScroll({ smooth: v })} />
+              <ToggleField testId="toggle-scroll-acceleration" label="تسارع الإيماءة" description="الحركة الأسرع تقطع مسافة أكبر بحدود متوقعة." checked={scrollSettings.acceleration} onChange={(v) => updateScroll({ acceleration: v })} />
+            </div>
+          </SettingCard>
+        </div>
+      );
+      case 'annotation': return (
+        <div className="space-y-3">
+          <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">
+            <div className="space-y-2">
+              {penPresets.map((preset, index) => (
+                <div key={index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(7rem,0.8fr)] items-center gap-2 rounded-lg border border-border p-2">
+                  <button type="button" data-testid={`button-active-pen-preset-${index}`} aria-pressed={activePenPreset === index} onClick={() => { setActivePenPreset(index); if (toolPrefs) updateToolPrefs({ brush: preset.brush, ink: preset.color, level: preset.level }); markSaved(); }}
+                    className={cn('size-8 rounded-full border-2', activePenPreset === index ? 'border-[hsl(var(--gold))]' : 'border-border')} style={{ backgroundColor: preset.color }} aria-label={`القلم ${index + 1}`} />
+                  <SelectField testId={`select-pen-brush-${index}`} label={`القلم ${index + 1}`} value={preset.brush} onChange={(brush) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, brush } : item))}
+                    options={[{ value: 'pen', label: 'قلم عادي' }, { value: 'pencil', label: 'رصاص' }, { value: 'fountain', label: 'حبر' }]} />
+                  <div className="flex items-center gap-2">
+                    <input data-testid={`input-pen-color-${index}`} type="color" value={preset.color} onChange={(event) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, color: event.target.value } : item))}
+                      className="size-9 cursor-pointer rounded-md border border-border bg-background p-1" aria-label={`لون القلم ${index + 1}`} />
+                    <select data-testid={`select-pen-thickness-${index}`} value={preset.level} onChange={(event) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, level: Number(event.target.value) } : item))}
+                      className="h-9 min-w-16 rounded-md border border-input bg-background px-2 text-xs" aria-label={`سماكة القلم ${index + 1}`}>
+                      {[0, 1, 2, 3].map((level) => <option key={level} value={level}>{['رفيع', 'متوسط', 'عريض', 'سميك'][level]}</option>)}
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </SettingCard>
+          <SettingCard id="tool-defaults" title="إعدادات الأدوات للمستند" description={docId ? 'تؤثر على هذا المستند فقط ولا تمسح أي تعليق.' : 'افتح مستندًا لتعديل ألوانه وأدواته الافتراضية.'}>
+            {toolPrefs ? <div className="space-y-3">
+              <label className="flex items-center justify-between gap-4 text-sm">لون الحبر
+                <input data-testid="input-document-ink" type="color" value={toolPrefs.ink} onChange={(event) => updateToolPrefs({ ink: event.target.value })} className="size-9 rounded border border-border bg-background p-1" />
+              </label>
+              <label className="flex items-center justify-between gap-4 text-sm">لون التظليل
+                <input data-testid="input-document-highlight" type="color" value={toolPrefs.hl} onChange={(event) => updateToolPrefs({ hl: event.target.value })} className="size-9 rounded border border-border bg-background p-1" />
+              </label>
+              <RangeField testId="slider-highlight-opacity" label="شفافية التظليل" value={toolPrefs.highlightOpacity} min={10} max={100} onChange={(v) => updateToolPrefs({ highlightOpacity: v })} />
+              <SelectField testId="select-eraser-mode" label="نوع الممحاة الافتراضي" value={toolPrefs.eraserMode} onChange={(eraserMode) => updateToolPrefs({ eraserMode })}
+                options={[{ value: 'stroke', label: 'مسح المسار' }, { value: 'area', label: 'مسح مساحة' }, { value: 'object', label: 'مسح عنصر' }]} />
+              <SelectField testId="select-default-shape" label="الشكل الافتراضي" value={toolPrefs.shape} onChange={(shape) => updateToolPrefs({ shape })}
+                options={[{ value: 'line', label: 'خط' }, { value: 'arrow', label: 'سهم' }, { value: 'rect', label: 'مستطيل' }, { value: 'ellipse', label: 'دائرة' }]} />
+            </div> : <p className="text-sm text-muted-foreground">هذه التفضيلات خاصة بكل مستند. افتح PDF لتعديلها.</p>}
+          </SettingCard>
+        </div>
+      );
+      case 'radial': return (
+        <div className="space-y-3">
+          <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="التخطيطات الثلاثة تستخدم الأدوات نفسها وتحافظ على ترتيبها وإعداداتها.">
+            <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
+              options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }]} />
+          </SettingCard>
+          <SettingCard id="toolbar-opacity" title="الحجم والشفافية والموضع">
+            <div className="space-y-4">
+              <RangeField testId="input-toolbar-opacity" label="الشفافية" value={toolbarPresentation.opacity} min={10} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
+              <ChoiceButtons value={toolbarPresentation.size} testPrefix="toolbar-size" onChange={(value) => updateToolbarPresentation({ size: value as ToolbarPresentation['size'] })}
+                options={[{ value: 'small', label: 'صغير' }, { value: 'medium', label: 'متوسط' }, { value: 'large', label: 'كبير' }]} />
+              <SelectField testId="select-toolbar-dock" label="موضع التثبيت" value={toolbar.dock} onChange={(dock) => updateToolbar({ dock: dock as ToolbarState['dock'] })}
+                options={[{ value: 'top', label: 'أعلى' }, { value: 'bottom', label: 'أسفل' }, { value: 'left', label: 'يسار' }, { value: 'right', label: 'يمين' }, { value: 'float', label: 'عائم حر' }]} />
+              <ToggleField testId="toggle-toolbar-lock" label="قفل الموضع" checked={toolbarPresentation.locked} onChange={(v) => updateToolbarPresentation({ locked: v })} />
+              <ToggleField testId="toggle-toolbar-autoclose" label="إغلاق بعد اختيار أداة" checked={toolbarPresentation.autoClose} onChange={(v) => updateToolbarPresentation({ autoClose: v })} />
+              <ToggleField testId="toggle-toolbar-collapsed" label="ابدأ مطويًا" checked={toolbar.collapsed} onChange={(v) => updateToolbar({ collapsed: v })} />
+              <ToggleField testId="toggle-toolbar-visible" label="إظهار الشريط" checked={!toolbar.hidden} onChange={(v) => updateToolbar({ hidden: !v })} />
+              <SelectField testId="select-toolbar-theme" label="مظهر الشريط" value={toolbarPresentation.theme} onChange={(theme) => updateToolbarPresentation({ theme: theme as ToolbarPresentation['theme'] })}
+                options={[{ value: 'dark', label: 'داكن' }, { value: 'light', label: 'فاتح' }]} />
+              <SelectField testId="select-toolbar-animation" label="سرعة الحركة" value={toolbarPresentation.animationSpeed} onChange={(animationSpeed) => updateToolbarPresentation({ animationSpeed: animationSpeed as ToolbarPresentation['animationSpeed'] })}
+                options={[{ value: 'fast', label: 'سريعة' }, { value: 'normal', label: 'عادية' }, { value: 'slow', label: 'هادئة' }]} />
+            </div>
+          </SettingCard>
+          <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها">
+            <div className="space-y-2">
+              {toolbarPresentation.order.map((tool, index) => (
+                <div key={tool} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
+                  <span className="min-w-0 flex-1 text-sm">{({ select: 'تحديد', pen: 'قلم', highlight: 'تظليل', eraser: 'ممحاة', shapes: 'أشكال', text: 'نص' } as Record<ToolbarItem, string>)[tool]}</span>
+                  <button type="button" data-testid={`toolbar-order-up-${tool}`} disabled={index === 0} onClick={() => {
+                    const order = [...toolbarPresentation.order]; [order[index - 1], order[index]] = [order[index]!, order[index - 1]!]; updateToolbarPresentation({ order });
+                  }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأعلى">↑</button>
+                  <button type="button" data-testid={`toolbar-order-down-${tool}`} disabled={index === toolbarPresentation.order.length - 1} onClick={() => {
+                    const order = [...toolbarPresentation.order]; [order[index + 1], order[index]] = [order[index]!, order[index + 1]!]; updateToolbarPresentation({ order });
+                  }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأسفل">↓</button>
+                  <ToggleField testId={`toggle-radial-tool-${tool}`} label="الدائري" checked={toolbarPresentation.radialTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ radialTools: v ? [...toolbarPresentation.radialTools, tool] : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />
+                  <ToggleField testId={`toggle-bar-tool-${tool}`} label="الأفقي" checked={toolbarPresentation.barTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ barTools: v ? [...toolbarPresentation.barTools, tool] : toolbarPresentation.barTools.filter((item) => item !== tool) })} />
+                </div>
+              ))}
+            </div>
+          </SettingCard>
+        </div>
+      );
+      case 'tact': return (
+        <div className="space-y-3" data-testid="pen-settings-dialog">
+          <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">
+            <div className="space-y-4">
+              <ChoiceButtons value={penSettings.speedPreset} testPrefix="pen-speed" onChange={(value) => updatePen({ speedPreset: value as PenSettings['speedPreset'] })}
+                options={[{ value: 'fast', label: 'سريع' }, { value: 'balanced', label: 'متوازن' }, { value: 'precise', label: 'دقيق' }]} />
+              <RangeField testId="slider-pen-smoothing" label="التنعيم" value={penSettings.smoothing} min={0} max={100} onChange={(v) => updatePen({ smoothing: v })} />
+              <ChoiceButtons value={penSettings.stabilizer} testPrefix="pen-stabilizer" onChange={(value) => updatePen({ stabilizer: value as PenSettings['stabilizer'] })}
+                options={[{ value: 'low', label: 'تثبيت منخفض' }, { value: 'medium', label: 'متوسط' }, { value: 'high', label: 'مرتفع' }]} />
+              <ToggleField testId="toggle-pen-low-latency" label="أقل تأخير" description="يُفضّل استجابة فورية على التنعيم الإضافي." checked={penSettings.lowLatency} onChange={(v) => updatePen({ lowLatency: v })} />
+              <ToggleField testId="toggle-pen-handwriting-enhancement" label="تحسين الكتابة" checked={penSettings.handwritingEnhancement} onChange={(v) => updatePen({ handwritingEnhancement: v })} />
+            </div>
+          </SettingCard>
+          <SettingCard id="tact-pressure" title="الضغط وإصلاح الفجوات">
+            <div className="space-y-3">
+              <ChoiceButtons value={penSettings.pressureMode} testPrefix="pen-pressure" onChange={(value) => updatePen({ pressureMode: value as PenSettings['pressureMode'] })}
+                options={[{ value: 'auto', label: 'تلقائي' }, { value: 'off', label: 'إيقاف' }]} />
+              <div className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground" data-testid="text-pressure-capability">
+                {pressureCapability === 'available' ? 'تم رصد بيانات ضغط فعلية من القلم.' : pressureCapability === 'unavailable' ? 'هذا الإدخال لا يرسل ضغطًا؛ سيظل سمك الخط موحّدًا.' : 'لم يُرصد ضغط متغير بعد؛ لن يُفترض وجود حساسية ضغط.'}
+              </div>
+              <ToggleField testId="toggle-pen-gap-repair" label="إصلاح الفجوات الصغيرة" description="داخل ضغطة متصلة فقط؛ رفع القلم يبدأ خطًا جديدًا دائمًا." checked={penSettings.gapRepair} onChange={(v) => updatePen({ gapRepair: v })} />
+              <RangeField testId="slider-pen-gap-limit" label="أقصى فجوة قبل فصل المسار" value={penSettings.maxGapPx} min={4} max={64} suffix=" px" onChange={(v) => updatePen({ maxGapPx: v })} />
+              <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
+            </div>
+          </SettingCard>
+          <div data-setting-id="pen-test" className="scroll-mt-8">
+            <TestPenWorkspace open settings={penSettings} onPressureCapability={setPressureCapability} />
+          </div>
+        </div>
+      );
+      case 'shortcuts': return (
+        <div className="space-y-3">
+          <SettingCard id="remote-shortcuts" title="اختصارات لوحة المفاتيح وAir Mouse" description="استخدم «التقاط» ثم اضغط المفتاح الفعلي في الريموت. لن تُسجل إلا المفاتيح التي يبلغ عنها النظام.">
+            <ShortcutSettingsPanel />
+          </SettingCard>
+          <SettingCard id="laser" title="مؤشر العرض">
+            <p className="mb-3 text-xs text-muted-foreground">المؤشر منفصل عن وضع التعليق ولا يحفظ علامات في PDF. غيّر اللون والشكل والحجم والتعيينات من اللوحة أعلاه.</p>
+            <button type="button" data-testid="button-settings-laser-toggle" aria-pressed={remote.presenter.visible} onClick={() => remote.setPresenter({ ...remote.presenter, visible: !remote.presenter.visible })}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm hover:bg-secondary">
+              <MousePointer2 className="size-4" />{remote.presenter.visible ? 'إخفاء مؤشر العرض' : 'إظهار مؤشر العرض'}
+            </button>
+          </SettingCard>
+        </div>
+      );
+      case 'calculator': return (
+        <div className="space-y-3">
+          <SettingCard id="calc-mode" title="وحدة الزوايا">
+            <ChoiceButtons value={calculatorPrefs.mode} testPrefix="calculator-mode" onChange={(value) => updateCalc({ mode: value as 'deg' | 'rad' })}
+              options={[{ value: 'deg', label: 'DEG' }, { value: 'rad', label: 'RAD' }]} />
+          </SettingCard>
+          <SettingCard id="calc-history" title="عرض الكسور والسجل">
+            <div className="space-y-3">
+              <ToggleField testId="toggle-calculator-fraction" label="إظهار النتيجة ككسر عند الإمكان" checked={calculatorPrefs.fraction} onChange={(v) => updateCalc({ fraction: v })} />
+              <ToggleField testId="toggle-calculator-history" label="فتح سجل العمليات" checked={calculatorPrefs.showHist} onChange={(v) => updateCalc({ showHist: v })} />
+              <div className="flex items-center justify-between rounded-lg border border-border bg-background/40 p-3 text-sm">
+                <span>العمليات المحفوظة</span><span className="font-mono-num text-[hsl(var(--gold))]">{calculatorPrefs.history.length}</span>
+              </div>
+              <button type="button" data-testid="button-settings-calculator-open" onClick={() => calc.setOpen(true)} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">فتح الآلة الحاسبة</button>
+              {calculatorPrefs.history.slice(0, 5).map((entry, index) => (
+                <button key={`${entry.expr}-${index}`} type="button" data-testid={`button-calculator-history-${index}`} onClick={() => {
+                  const full = readJSON<Record<string, unknown>>(CALCULATOR_KEY, {});
+                  const next = { ...full, expr: entry.expr, result: null, error: null, justEvaluated: false, selection: { start: entry.expr.length, end: entry.expr.length }, vars: { ...((full.vars as Record<string, number> | undefined) ?? {}), Ans: entry.value } };
+                  writeJSON(CALCULATOR_KEY, next);
+                  window.dispatchEvent(new Event('aew:calculator-settings'));
+                  calc.setOpen(true);
+                }} className="flex w-full items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-start text-xs hover:bg-secondary">
+                  <span dir="ltr" className="truncate font-mono-num">{entry.expr}</span><span dir="ltr" className="font-mono-num text-[hsl(var(--gold))]">{entry.value}</span>
+                </button>
+              ))}
+            </div>
+          </SettingCard>
+        </div>
+      );
+      case 'workspace': return (
+        <div className="space-y-3">
+          <SettingCard id="workspace-mode" title="نمط المستندات المفتوحة">
+            <ChoiceButtons value={workspace.mode} testPrefix="workspace-mode" onChange={(mode) => setWorkspace((current) => ({ ...current, mode: mode as WorkspaceState['mode'] }))}
+              options={[{ value: 'single', label: 'ملف واحد' }, { value: 'split', label: 'تقسيم' }, { value: 'floating', label: 'عائم' }, { value: 'compare', label: 'مقارنة' }]} />
+          </SettingCard>
+          <SettingCard id="workspace-ratio" title="اتجاه ونسبة التقسيم">
+            <div className="space-y-3">
+              <ChoiceButtons value={workspace.orientation} testPrefix="workspace-orientation" onChange={(orientation) => setWorkspace((current) => ({ ...current, orientation: orientation as WorkspaceState['orientation'] }))}
+                options={[{ value: 'vertical', label: 'جانبي' }, { value: 'horizontal', label: 'أعلى وأسفل' }]} />
+              <RangeField testId="slider-workspace-ratio" label="مساحة اللوحة الأساسية" value={Math.round(workspace.ratio * 100)} min={25} max={75} step={1} onChange={(v) => setWorkspace((current) => ({ ...current, ratio: v / 100 }))} />
+              <div className="flex flex-wrap gap-2">
+                {[25, 33, 50, 67, 75].map((value) => <button key={value} type="button" data-testid={`workspace-ratio-${value}`} onClick={() => setWorkspace((current) => ({ ...current, ratio: value / 100 }))} className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">{value === 25 ? '1/4–3/4' : value === 33 ? '1/3–2/3' : value === 50 ? '50/50' : value === 67 ? '2/3–1/3' : '3/4–1/4'}</button>)}
+              </div>
+              <ToggleField testId="toggle-workspace-sync-scroll" label="مزامنة التمرير بين اللوحتين" checked={workspace.syncScroll} onChange={(v) => setWorkspace((current) => ({ ...current, syncScroll: v }))} />
+            </div>
+          </SettingCard>
+          <SettingCard id="workspace-floating" title="نافذة PDF العائمة">
+            <div className="space-y-3">
+              <RangeField testId="slider-workspace-floating-opacity" label="الشفافية" value={workspace.floating.opacity} min={10} max={100} onChange={(opacity) => setWorkspace((current) => ({ ...current, floating: { ...current.floating, opacity } }))} />
+              <ToggleField testId="toggle-workspace-floating-pinned" label="تثبيت النافذة العائمة فوق المستند" checked={workspace.floating.pinned} onChange={(pinned) => setWorkspace((current) => ({ ...current, floating: { ...current.floating, pinned } }))} />
+              <p className="text-xs text-muted-foreground">السحب وتغيير الحجم والتنقل المستقل تتم من شريط النافذة في مساحة العمل.</p>
+            </div>
+          </SettingCard>
+        </div>
+      );
+      case 'performance': return (
+        <div className="space-y-3">
+          <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="إعداد افتراضي مناسب للجهاز المستهدف؛ يمكنك اختيار توازن أعلى إذا كان الجهاز سريعًا.">
+            <ChoiceButtons value={performance.renderQuality} testPrefix="render-quality" onChange={(renderQuality) => { setPerformance((current) => ({ ...current, renderQuality: renderQuality as PerformanceSettings['renderQuality'] })); markSaved(); }}
+              options={[{ value: 'economy', label: 'ذاكرة أقل' }, { value: 'balanced', label: 'توازن أعلى' }]} />
+            <div className="mt-3 space-y-3">
+              <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="إيقافه يقلل استهلاك الذاكرة؛ الصفحات الظاهرة لها الأولوية دائمًا." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
+              <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
+                <Activity className="size-4 shrink-0 text-[hsl(var(--petrol))]" />الصفحات الظاهرة تُعرض أولًا، واللوحات غير النشطة لا تُرسم في الخلفية.
+              </div>
+            </div>
+          </SettingCard>
+        </div>
+      );
+      case 'data': return (
+        <div className="space-y-3">
+          <SettingCard id="backup-export" title="تصدير نسخة احتياطية محلية" description="تشمل النسخة ملفات PDF الأصلية والسبورات والتعليقات والإعدادات. قد يكون حجمها كبيرًا؛ احفظها على قرص موثوق.">
+            <button type="button" data-testid="button-export-backup" disabled={backupBusy} onClick={downloadBackup} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">
+              <HardDrive className="size-4" />{backupBusy ? 'جارٍ إنشاء النسخة…' : 'تنزيل النسخة الاحتياطية'}
+            </button>
+          </SettingCard>
+          <SettingCard id="backup-import" title="استعادة نسخة احتياطية" description="الاستعادة تستبدل المكتبة والإعدادات الحالية بمحتوى الملف؛ تأكد من وجود نسخة إضافية قبل المتابعة.">
+            <div className="flex flex-wrap items-center gap-3">
+              <input data-testid="input-import-backup" type="file" accept=".json,application/json" onChange={(event) => setPendingBackup(event.target.files?.[0] ?? null)} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
+              <button type="button" data-testid="button-restore-backup" disabled={!pendingBackup || backupBusy} onClick={() => setConfirmRestore(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm disabled:opacity-40 hover:bg-secondary">
+                <Upload className="size-4" />استعادة الملف المحدد
+              </button>
+              {pendingBackup && <span className="text-xs text-muted-foreground">{pendingBackup.name} · {formatBytes(pendingBackup.size)}</span>}
+            </div>
+          </SettingCard>
+          <SettingCard id="erase-data" title="البيانات المحلية والتخزين">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background/40 p-3 text-sm">
+                <span className="flex items-center gap-2"><Database className="size-4" />المساحة المستخدمة</span>
+                <span data-testid="text-storage-usage" dir="ltr" className="font-mono-num text-xs">{storage ? `${formatBytes(storage.usage)} / ${formatBytes(storage.quota)}` : 'غير متاح'}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">{storage?.persisted ? 'التخزين الدائم مفعّل.' : 'قد يحذف المتصفح البيانات عند امتلاء المساحة. يمكنك طلب التخزين الدائم من هذا الجهاز.'}</p>
+              {!storage?.persisted && <button type="button" data-testid="button-persist" disabled={storageBusy} onClick={() => requestPersistence().then((value) => { toast({ title: value ? 'تم تفعيل التخزين الدائم' : 'لم يمنح المتصفح التخزين الدائم' }); estimate(); })}
+                className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">طلب تخزين دائم</button>}
+              <button type="button" data-testid="button-erase-local-data" onClick={() => setConfirmErase(true)} className="rounded-lg border border-destructive/60 px-4 py-2 text-sm text-destructive hover:bg-destructive/10">حذف المستندات والتعليقات المحلية</button>
+              <p className="text-xs text-muted-foreground">هذا الإجراء لا يمسح ملفاتك الأصلية خارج التطبيق ولا يعيد ضبط تفضيلات الواجهة.</p>
+            </div>
+          </SettingCard>
+          <SettingCard id="reset-all" title="إعادة إعدادات التطبيق">
+            <p className="mb-3 text-xs text-muted-foreground">يعيد تفضيلات التطبيق فقط. تبقى ملفات المكتبة والتعليقات وسجل الحاسبة وحالة كل مستند محفوظة.</p>
+            <button type="button" data-testid="button-reset-all-settings" onClick={() => setConfirmReset(true)} className="rounded-lg border border-destructive/60 px-4 py-2 text-sm text-destructive hover:bg-destructive/10">إعادة كل الإعدادات</button>
+          </SettingCard>
+        </div>
+      );
+      case 'about': return (
+        <div className="space-y-3">
+          <SettingCard id="about-app" title="استوديو أبو الوفاء">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-border bg-background/40 p-3"><span className="text-xs text-muted-foreground">الإصدار</span><p className="mt-1 font-mono-num">0.0.0 · Web prototype</p></div>
+              <div className="rounded-lg border border-border bg-background/40 p-3"><span className="text-xs text-muted-foreground">حالة البيانات</span><p className="mt-1 flex items-center gap-2"><ShieldCheck className="size-4 text-[hsl(var(--petrol))]" />محلية على هذا الجهاز</p></div>
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">لا توجد حسابات أو مزامنة سحابية أو تحليلات أو API بعيد. نسخة الويب هذه ليست ملف Windows EXE أصليًا؛ يمكن تغليفها لاحقًا كتطبيق مكتبي.</p>
+          </SettingCard>
+          <SettingCard id="about-storage" title="التخزين">
+            <p className="text-sm text-muted-foreground">{storage ? `${formatBytes(storage.usage)} مستخدمة من ${formatBytes(storage.quota)} متاحة في المتصفح.` : 'المتصفح لا يوفّر تقديرًا لمساحة التخزين.'}</p>
+          </SettingCard>
+        </div>
+      );
+      default: return null;
+    }
+  };
+
+  const quickControls = (
+    <QuickControlCenter
+      inputMode={inputMode}
+      onInputMode={(mode) => { setInputMode(mode); markSaved(); }}
+      scrollPreset={scrollSettings.preset}
+      onScrollPreset={(preset) => updateScroll({ preset })}
+      penSize={toolPrefs?.level ?? 1}
+      onPenSize={(level) => updateToolPrefs({ level })}
+      toolbarOpacity={toolbarPresentation.opacity}
+      onToolbarOpacity={(opacity) => updateToolbarPresentation({ opacity })}
+      calculatorVisible={calc.open}
+      onToggleCalculator={calc.toggle}
+      laserVisible={remote.presenter.visible}
+      onToggleLaser={() => remote.setPresenter({ ...remote.presenter, visible: !remote.presenter.visible })}
+      onOpenSettings={(section) => setActiveSection(section)}
+    />
+  );
+
+  return (
+    <>
+      <SettingsCenterShell
+        {...searchProps}
+        quickControls={quickControls}
+        title="مركز الإعدادات"
+        description={descriptions[activeSection] ?? activeLabel ?? ''}
+        searchLabel="ابحث عن إعداد"
+        searchPlaceholder="مثال: حجم القلم أو سرعة التمرير…"
+        noResultsLabel="لا توجد إعدادات مطابقة. جرّب كلمات مختلفة."
+        resultsLabel="نتائج البحث"
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">التغييرات تُحفظ تلقائيًا في التخزين المحلي.</p>
+          {activeSection !== 'data' && activeSection !== 'about' && (
+            <button type="button" data-testid="button-reset-category" onClick={() => sectionReset(activeSection)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
+              <RotateCcw className="size-3.5" />إعادة ضبط هذا القسم
+            </button>
+          )}
+        </div>
+        {renderPanel()}
+      </SettingsCenterShell>
+      <ConfirmDialog
+        open={confirmReset}
+        onOpenChange={setConfirmReset}
+        title="إعادة كل إعدادات التطبيق؟"
+        description="سيتم إرجاع تفضيلات الواجهة والأدوات إلى الافتراضي. لن تُحذف ملفات PDF أو التعليقات أو سجل الحاسبة أو حالة كل مستند."
+        confirmLabel="إعادة الإعدادات"
+        onConfirm={resetAllSettings}
+      />
+      <ConfirmDialog
+        open={confirmErase}
+        onOpenChange={setConfirmErase}
+        title="حذف ملفات المكتبة والتعليقات؟"
+        description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
+        confirmLabel="حذف البيانات المحلية"
+        onConfirm={eraseLibrary}
+      />
+      <ConfirmDialog
+        open={confirmRestore}
+        onOpenChange={setConfirmRestore}
+        title="استبدال البيانات الحالية؟"
+        description={pendingBackup ? `سيتم استبدال المكتبة والإعدادات بالنسخة «${pendingBackup.name}». هذه الخطوة لا يمكن التراجع عنها.` : 'اختر ملف نسخة احتياطية أولًا.'}
+        confirmLabel={backupBusy ? 'جارٍ الاستعادة…' : 'استعادة واستبدال'}
+        onConfirm={restoreBackup}
+      />
+    </>
+  );
+}

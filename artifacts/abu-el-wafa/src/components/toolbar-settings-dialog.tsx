@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, RotateCcw, Shapes, Type } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
+import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 
@@ -184,6 +184,41 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
             <p className="text-[10px] text-muted-foreground">{t('اترك 3 أدوات على الأقل في الحلقة لتظل متوازنة وسهلة اللمس.', 'Keep at least 3 tools on the ring for balanced spacing and touch access.')}</p>
           </div>}
         </section>
+
+        {state.style === 'compact' && <section className="space-y-2 rounded-xl border border-border p-3">
+          <div>
+            <h3 className="text-sm font-semibold">{t('أدوات الشريط العادي', 'Floating bar tools')}</h3>
+            <p className="text-xs text-muted-foreground">{t('أخفِ الأدوات غير المستخدمة أو أعد إضافتها. ترتيبها من القائمة أعلاه، ويظل وضع السحب/الكتابة متاحًا عند الطي.', 'Hide tools you do not use or add them back. Reorder them above; Scroll/Write stays available when collapsed.')}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="group" aria-label={t('الأدوات الظاهرة في الشريط العادي', 'Visible floating bar tools')}>
+            {presentation.order.map((tool: ToolbarItem) => {
+              const item = radialToolMeta[tool];
+              const Icon = item.icon;
+              const checked = presentation.barTools.includes(tool);
+              const lockedAtMinimum = checked && presentation.barTools.length <= 1;
+              const toggle = () => {
+                if (lockedAtMinimum) return;
+                const barTools = checked
+                  ? presentation.barTools.filter((candidate) => candidate !== tool)
+                  : [...presentation.barTools, tool];
+                patchPresentation({ barTools });
+              };
+              return <button key={tool} type="button" role="checkbox" aria-checked={checked}
+                aria-label={t(item.ar, item.en)} disabled={lockedAtMinimum}
+                data-testid={`toolbar-bar-tool-${tool}`} onClick={toggle}
+                className={cn('flex min-h-10 items-center gap-2 rounded-lg border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-55',
+                  checked ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] text-foreground' : 'border-border bg-background/40 text-muted-foreground hover:bg-secondary')}>
+                <Icon className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-start">{t(item.ar, item.en)}</span>
+                <span aria-hidden className={cn('grid size-4 shrink-0 place-items-center rounded-full border text-[9px]',
+                  checked ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white' : 'border-muted-foreground/50')}>
+                  {checked ? '✓' : ''}
+                </span>
+              </button>;
+            })}
+          </div>
+          <p className="text-[10px] text-muted-foreground">{t('يجب إبقاء أداة واحدة ظاهرة على الأقل.', 'Keep at least one tool visible.')}</p>
+        </section>}
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">{t('مكان الشريط', 'Position')}</h3>

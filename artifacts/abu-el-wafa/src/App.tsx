@@ -9,6 +9,7 @@ import { RemoteProvider } from '@/lib/remote';
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import Workspace from '@/pages/workspace';
+import SettingsCenterPage from '@/pages/settings-center';
 
 function Router() {
   return (
@@ -16,6 +17,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Library} />
         <Route path="/document/:id" component={Workspace} />
+        <Route path="/settings" component={SettingsCenterPage} />
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>

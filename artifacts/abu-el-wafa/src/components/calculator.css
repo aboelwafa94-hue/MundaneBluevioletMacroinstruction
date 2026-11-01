@@ -232,7 +232,7 @@
 .calculator-body [data-testid^="button-calc-history-"] { border-color: #e2dccf; }
 .calculator-body [data-testid^="button-calc-history-"]:hover { background: #e9e4d8; }
 .calculator-body [data-testid^="button-calc-history-"] .text-muted-foreground { color: #77766e; }
-.calculator-body [data-testid^="button-calc-history-"] .text-\\[hsl\\(var\\(--gold\\)\\)\\] { color: #8a7131; }
+.calculator-body [data-testid^="button-calc-history-"] .text-\[hsl\(var\(--gold\)\)\] { color: #8a7131; }
 
 @media (max-width: 520px) {
   .calculator-shell { width: calc(100vw - 16px); }
