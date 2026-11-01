@@ -1,36 +1,121 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from '@/lib/pdf';
+import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const MAX_CONCURRENT = 2; // Core i5 3rd gen: two renders at a time keeps scrolling responsive
+const MAX_BITMAP_CACHE_BYTES = 20 * 1024 * 1024;
 
-/* Tiny render semaphore shared by every visible page. */
+type RenderJob = { priority: number; sequence: number; cancelled: boolean; start: () => void; cancel: () => void };
 let active = 0;
-const queue: Array<() => void> = [];
-function acquire(): Promise<() => void> {
-  return new Promise((resolve) => {
-    const go = () => {
-      active++;
-      let done = false;
-      resolve(() => {
-        if (done) return;
-        done = true;
-        active--;
-        queue.shift()?.();
-      });
+const queue: RenderJob[] = [];
+let queueSequence = 0;
+
+function drainQueue() {
+  while (active < MAX_CONCURRENT && queue.length) {
+    const job = queue.shift()!;
+    if (!job.cancelled) job.start();
+  }
+}
+
+function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('PDF rendering was cancelled', 'AbortError'));
+      return;
+    }
+    const sequence = queueSequence++;
+    const job: RenderJob = {
+      priority,
+      sequence,
+      cancelled: false,
+      start: () => {
+        if (signal.aborted) { job.cancel(); return; }
+        signal.removeEventListener('abort', job.cancel);
+        active++;
+        let done = false;
+        resolve(() => {
+          if (done) return;
+          done = true;
+          active--;
+          drainQueue();
+        });
+      },
+      cancel: () => {
+        if (job.cancelled) return;
+        job.cancelled = true;
+        const index = queue.indexOf(job);
+        if (index >= 0) queue.splice(index, 1);
+        signal.removeEventListener('abort', job.cancel);
+        reject(new DOMException('PDF rendering was cancelled', 'AbortError'));
+        drainQueue();
+      },
     };
-    if (active < MAX_CONCURRENT) go(); else queue.push(go);
+    signal.addEventListener('abort', job.cancel, { once: true });
+    if (active < MAX_CONCURRENT) job.start();
+    else {
+      queue.push(job);
+      queue.sort((a, b) => a.priority - b.priority || a.sequence - b.sequence);
+    }
   });
 }
+
+type CachedPage = { bitmap: ImageBitmap; width: number; height: number; bytes: number };
+const renderedPages = new Map<string, CachedPage>();
+const cacheGenerations = new Map<string, number>();
+let cachedBytes = 0;
+
+function generationFor(docId: string) { return cacheGenerations.get(docId) ?? 0; }
+
+function bitmapKey(docId: string, generation: number, pageNumber: number, scale: number, maxDpr: number) {
+  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
+  return `${docId}:${generation}:${pageNumber}:${Math.round(scale * 100)}:${Math.round(dpr * 100)}`;
+}
+
+function getRenderedPage(key: string) {
+  const entry = renderedPages.get(key);
+  if (!entry) return null;
+  renderedPages.delete(key);
+  renderedPages.set(key, entry);
+  return entry;
+}
+
+function storeRenderedPage(key: string, entry: CachedPage) {
+  if (entry.bytes > MAX_BITMAP_CACHE_BYTES) { entry.bitmap.close(); return; }
+  const old = renderedPages.get(key);
+  if (old) { cachedBytes -= old.bytes; old.bitmap.close(); renderedPages.delete(key); }
+  renderedPages.set(key, entry);
+  cachedBytes += entry.bytes;
+  while (cachedBytes > MAX_BITMAP_CACHE_BYTES && renderedPages.size) {
+    const oldestKey = renderedPages.keys().next().value as string | undefined;
+    if (!oldestKey) break;
+    const oldest = renderedPages.get(oldestKey)!;
+    renderedPages.delete(oldestKey);
+    cachedBytes -= oldest.bytes;
+    oldest.bitmap.close();
+  }
+}
+
+function invalidateRenderedPages(docId?: string) {
+  if (docId) cacheGenerations.set(docId, generationFor(docId) + 1);
+  for (const [key, entry] of renderedPages) {
+    if (docId && !key.startsWith(`${docId}:`)) continue;
+    renderedPages.delete(key);
+    cachedBytes -= entry.bytes;
+    entry.bitmap.close();
+  }
+}
+
+registerPdfCacheInvalidator(invalidateRenderedPages);
 
 /**
  * Renders one page at a bounded resolution. Re-renders are debounced, renders
  * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, pageNumber, scale, priority = true, maxDpr = MAX_DPR, onError, onSize }: {
-  pdf: PDFDocumentProxy; pageNumber: number; scale: number; priority?: boolean; maxDpr?: number;
-  onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void;
+export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr = MAX_DPR, onError, onSize, onRendered }: {
+  pdf: PDFDocumentProxy; docId: string; pageNumber: number; scale: number; priority?: number; maxDpr?: number;
+  onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const lastPage = useRef<number | null>(null);
@@ -39,36 +124,61 @@ export function PdfCanvas({ pdf, pageNumber, scale, priority = true, maxDpr = MA
   onErrorRef.current = onError;
   const onSizeRef = useRef(onSize);
   onSizeRef.current = onSize;
+  const onRenderedRef = useRef(onRendered);
+  onRenderedRef.current = onRendered;
 
   useEffect(() => {
-    let cancelled = false;
     let task: { cancel: () => void; promise: Promise<void> } | null = null;
+    const controller = new AbortController();
+    const generation = generationFor(docId);
+    const key = bitmapKey(docId, generation, pageNumber, scale, maxDpr);
     if (lastPage.current !== pageNumber) {
       const c = ref.current;
       if (c) { c.width = 0; c.height = 0; }
       lastPage.current = pageNumber;
       setBusy(true);
     }
-    const timer = window.setTimeout(async () => {
-      const release = await acquire();
-      if (cancelled) { release(); return; }
+
+    const render = async () => {
+      let release: (() => void) | null = null;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
-      const off = document.createElement('canvas');
+      let off: HTMLCanvasElement | null = null;
+      let bitmapSnapshot: Promise<ImageBitmap> | null = null;
+      let baseWidth = 0;
+      let baseHeight = 0;
       try {
+        const drawCached = () => {
+          const cached = getRenderedPage(key);
+          const canvas = ref.current;
+          if (!cached || !canvas) return false;
+          canvas.width = cached.bitmap.width;
+          canvas.height = cached.bitmap.height;
+          canvas.getContext('2d')?.drawImage(cached.bitmap, 0, 0);
+          onSizeRef.current?.(pageNumber, cached.width, cached.height);
+          setBusy(false);
+          onRenderedRef.current?.(pageNumber);
+          return true;
+        };
+        if (drawCached()) return;
+        release = await acquire(priority, controller.signal);
+        if (controller.signal.aborted || drawCached()) return;
         page = await pdf.getPage(pageNumber);
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const base = page.getViewport({ scale: 1 });
-        onSizeRef.current?.(pageNumber, base.width, base.height);
+        baseWidth = base.width;
+        baseHeight = base.height;
+        onSizeRef.current?.(pageNumber, baseWidth, baseHeight);
         const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
-        let rs = scale * dpr;
-        const px = base.width * base.height * rs * rs;
-        if (px > MAX_PIXELS) rs *= Math.sqrt(MAX_PIXELS / px);
-        const vp = page.getViewport({ scale: rs });
-        off.width = Math.floor(vp.width);
-        off.height = Math.floor(vp.height);
-        task = page.render({ canvas: off, viewport: vp });
+        let renderScale = scale * dpr;
+        const pixels = baseWidth * baseHeight * renderScale * renderScale;
+        if (pixels > MAX_PIXELS) renderScale *= Math.sqrt(MAX_PIXELS / pixels);
+        const viewport = page.getViewport({ scale: renderScale });
+        off = document.createElement('canvas');
+        off.width = Math.floor(viewport.width);
+        off.height = Math.floor(viewport.height);
+        task = page.render({ canvas: off, viewport });
         await task.promise;
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const c = ref.current;
         if (c) {
           c.width = off.width;
@@ -76,22 +186,39 @@ export function PdfCanvas({ pdf, pageNumber, scale, priority = true, maxDpr = MA
           c.getContext('2d')?.drawImage(off, 0, 0);
         }
         setBusy(false);
-      } catch (e) {
-        const name = (e as { name?: string })?.name;
-        if (!cancelled && name !== 'RenderingCancelledException') onErrorRef.current((e as Error)?.message || 'تعذر عرض الصفحة');
+        onRenderedRef.current?.(pageNumber);
+        if (off.width * off.height * 4 <= MAX_BITMAP_CACHE_BYTES && typeof createImageBitmap === 'function') {
+          bitmapSnapshot = createImageBitmap(off);
+        }
+      } catch (error) {
+        const name = (error as { name?: string })?.name;
+        if (!controller.signal.aborted && name !== 'AbortError' && name !== 'RenderingCancelledException') {
+          onErrorRef.current((error as Error)?.message || 'تعذر عرض الصفحة');
+        }
       } finally {
-        off.width = 0;
-        off.height = 0;
         page?.cleanup();
-        release();
+        release?.();
+        if (off) {
+          if (bitmapSnapshot) {
+            void bitmapSnapshot.then((bitmap) => {
+              if (generationFor(docId) === generation && !controller.signal.aborted) {
+                storeRenderedPage(key, { bitmap, width: baseWidth, height: baseHeight, bytes: bitmap.width * bitmap.height * 4 });
+              } else bitmap.close();
+            }).catch(() => undefined).finally(() => { off!.width = 0; off!.height = 0; });
+          } else {
+            off.width = 0;
+            off.height = 0;
+          }
+        }
       }
-    }, priority ? 0 : 150);
+    };
+    const timer = window.setTimeout(() => { void render(); }, priority === 0 ? 0 : priority === 1 ? 30 : 120);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, pageNumber, scale, priority, maxDpr]);
+  }, [pdf, docId, pageNumber, scale, priority, maxDpr]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

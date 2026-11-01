@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eraser, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
-  PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenLine, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical,
+  PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenLine, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
@@ -123,7 +123,7 @@ export interface FloatingToolbarProps {
   currentPage: number; totalPages: number; onNextPage: () => void; onPrevPage: () => void;
   onHideToolbar: () => void;
 }
-type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | null;
+type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | 'utility' | null;
 
 export function FloatingToolbar(p: FloatingToolbarProps) {
   const { t } = useSettings();
@@ -736,16 +736,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [page, setPage] = useState(0);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
-  const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' } | null>(null);
+  const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' } | null>(null);
   const flyRef = useRef<HTMLDivElement>(null);
-  const itemSize = p.presentation.size === 'small' ? 30 : p.presentation.size === 'large' ? 38 : 34;
+  const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
-  const preferredOpenSize = p.presentation.size === 'small' ? 216 : p.presentation.size === 'large' ? 264 : 236;
-  const openSize = Math.max(208, Math.min(preferredOpenSize, viewport.width - 16, viewport.height - 112));
-  // Center the button faces on the visible ring band instead of its inner edge.
-  const orbitRadius = Math.round(openSize * 0.4);
+  const preferredOpenSize = p.presentation.size === 'small' ? 176 : p.presentation.size === 'large' ? 208 : 192;
+  const openSize = Math.max(144, Math.min(preferredOpenSize, viewport.width - 24, viewport.height - 60));
+  const orbitRadius = Math.round(openSize * 0.42);
   const radialWidth = open ? openSize : 56;
-  const radialHeight = open ? openSize + 52 : 56;
+  const radialHeight = open ? openSize + 42 : 56;
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
   const animationMs = p.presentation.animationSpeed === 'fast' ? 120 : p.presentation.animationSpeed === 'slow' ? 360 : 220;
   const close = () => { setOpen(false); setFly(null); setFlyAnchor(null); setFlyPosition(null); };
@@ -772,13 +771,31 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   useLayoutEffect(() => {
     if (!open || !fly || !flyAnchor || !flyRef.current) return;
     const menu = flyRef.current.getBoundingClientRect();
-    const gap = 10;
+    const toolbar = rootRef.current?.getBoundingClientRect();
+    if (!toolbar) return;
+    const gap = 12;
     const margin = 8;
-    const rightFits = flyAnchor.x + gap + menu.width <= viewport.width - margin;
-    const side: 'left' | 'right' = rightFits ? 'right' : 'left';
-    let screenLeft = side === 'right' ? flyAnchor.x + gap : flyAnchor.x - menu.width - gap;
+    const roomRight = viewport.width - toolbar.right - margin;
+    const roomLeft = toolbar.left - margin;
+    let side: 'left' | 'right' | 'top' | 'bottom';
+    let screenLeft: number;
+    let screenTop: number;
+    const canPlaceRight = roomRight >= menu.width + gap;
+    const canPlaceLeft = roomLeft >= menu.width + gap;
+    if (canPlaceRight || canPlaceLeft) {
+      const placeRight = canPlaceRight && (!canPlaceLeft || roomRight >= roomLeft);
+      side = placeRight ? 'right' : 'left';
+      screenLeft = placeRight ? toolbar.right + gap : toolbar.left - menu.width - gap;
+      screenTop = flyAnchor.y - menu.height / 2;
+    } else {
+      const roomAbove = toolbar.top - margin;
+      const roomBelow = viewport.height - toolbar.bottom - margin;
+      side = roomBelow >= roomAbove ? 'bottom' : 'top';
+      screenLeft = flyAnchor.x - menu.width / 2;
+      screenTop = side === 'bottom' ? toolbar.bottom + gap : toolbar.top - menu.height - gap;
+    }
     screenLeft = Math.max(margin, Math.min(screenLeft, viewport.width - menu.width - margin));
-    const screenTop = Math.max(margin, Math.min(flyAnchor.y - menu.height / 2, viewport.height - menu.height - margin));
+    screenTop = Math.max(margin, Math.min(screenTop, viewport.height - menu.height - margin));
     setFlyPosition({ left: screenLeft, top: screenTop, side });
   }, [open, fly, flyAnchor, viewport]);
   type RadialEntry = {
@@ -880,7 +897,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       : pos;
 
   return <>
-   <div ref={rootRef} className={cn('absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, minHeight: radialHeight, opacity: p.presentation.opacity / 100 }}
+   <div ref={rootRef} className={cn('absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, opacity: p.presentation.opacity / 100 }}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
     data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>
@@ -891,41 +908,42 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       )} style={{ transitionDuration: `${animationMs}ms` }}>
         {open && visiblePageEntries.map((entry, index) => {
           const count = visiblePageEntries.length;
-          const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
+          // Half-step rotation keeps the page arrows in the gaps between tools.
+          const angle = (index / count) * Math.PI * 2 + Math.PI / count;
           const radius = orbitRadius;
           const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
           const Icon = entry.icon;
           return <div key={entry.id} className="absolute"
             data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
             <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
+              data-active={entry.active ? 'true' : 'false'}
               title={entry.label}
               disabled={entry.disabled} onClick={() => { entry.onClick(); closeAfterSelection(); }}
               className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-35 disabled:pointer-events-none',
-                entry.active ? 'bg-[hsl(var(--petrol))] text-white shadow-[inset_0_-2px_0_hsl(var(--gold)/0.8)]' : 'text-foreground hover:bg-secondary')}
-              style={{ width: itemSize + 4, height: itemSize + 4 }}><Icon className="size-[18px]" strokeWidth={entry.active ? 2.4 : 2} /></button>
+                entry.active ? 'radial-tool-active' : 'text-foreground')}
+              style={{ width: itemSize + 2, height: itemSize + 2 }}><Icon className="size-4" strokeWidth={entry.active ? 2.4 : 2} /></button>
             {entry.option && <button type="button" data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
               aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
               title={`${entry.label} ${t('خيارات', 'options')}`}
-              className="radial-option-badge absolute -bottom-1 -end-1 z-10 grid size-[18px] place-items-center rounded-full border shadow-sm">
+              className="radial-option-badge absolute -bottom-0.5 -end-0.5 z-10 grid size-4 place-items-center rounded-full border shadow-sm">
               <ChevronDown className="size-2.5" /></button>}
           </div>;
         })}
       </div>
       {open && <>
         <button type="button" data-testid="radial-page-prev" aria-label={t('مجموعة الأدوات السابقة', 'Previous tool group')} onClick={() => changePage(page - 1)}
-          className="radial-page-control absolute left-1 top-1/2 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronLeft className="size-3.5" /></button>
+          className="radial-page-control absolute left-0 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronLeft className="size-3.5" /></button>
         <button type="button" data-testid="radial-page-next" aria-label={t('مجموعة الأدوات التالية', 'Next tool group')} onClick={() => changePage(page + 1)}
-          className="radial-page-control absolute right-1 top-1/2 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronRight className="size-3.5" /></button>
-        <div className="radial-center-surface absolute z-10 flex flex-col items-center gap-0.5 rounded-full border p-1 shadow-[0_8px_18px_-12px_hsl(222_60%_2%/0.8)]">
-          <button type="button" data-testid="button-radial-close" aria-label={page > 0 ? t('العودة لمجموعة الأدوات الرئيسية', 'Back to main tool group') : t('إغلاق الأدوات', 'Close tools')}
-            onClick={() => page > 0 ? changePage(0) : close()}
-            className="radial-center-button grid size-9 place-items-center rounded-full">
-            {page > 0 ? <ChevronLeft className="size-4" /> : <X className="size-4" />}
+          className="radial-page-control absolute right-0 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronRight className="size-3.5" /></button>
+        <div className="radial-center-surface absolute z-10 flex flex-row items-center justify-center gap-0.5 rounded-full border p-1 shadow-[0_5px_12px_-8px_hsl(222_60%_2%/0.8)]">
+          <button type="button" data-testid="button-radial-close" aria-label={t('إغلاق الأدوات', 'Close tools')}
+            onClick={close}
+            className="radial-center-button grid size-6 place-items-center rounded-full">
+            <X className="size-3.5" />
           </button>
-          <span data-testid="radial-page-indicator" dir="ltr" className="text-[8px] font-mono-num leading-none text-muted-foreground">{page + 1} / 3</span>
           <button type="button" data-testid="button-radial-grip" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
             disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
-            className="grid size-4 place-items-center rounded-full text-muted-foreground hover:text-[hsl(var(--gold))] touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-2.5" /></button>
+            className="grid size-3.5 place-items-center rounded-full text-muted-foreground hover:text-[hsl(var(--gold))] touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-2.5" /></button>
         </div>
       </>}
       {!open && <button type="button" data-testid="button-radial-open" aria-label={t('فتح أدوات التعليق', 'Open annotation tools')} onClick={() => setOpen(true)}
@@ -937,22 +955,21 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
         className="absolute -bottom-7 grid size-6 place-items-center rounded-full bg-[hsl(220_40%_12%)] text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>}
     </div>
-    {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(520px,calc(100vw-20px))] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-xl border border-border p-1 shadow-md"
-      style={{ top: openSize + 8 }}>
+    {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(420px,calc(100vw-16px))] -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border shadow-md"
+      style={{ top: openSize + 6 }}>
       <button type="button" data-testid="radial-input-mode" aria-label={`${t(p.inputMode === 'write' ? 'وضع الكتابة — اضغط للسحب' : 'وضع السحب — اضغط للكتابة', p.inputMode === 'write' ? 'WRITE mode — click for SCROLL' : 'SCROLL mode — click for WRITE')}`}
-        onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')} className="flex h-8 items-center gap-1 rounded-lg px-2 hover:bg-secondary">
-        {p.inputMode === 'write' ? <PenLine className="size-4" /> : <Hand className="size-4" />}<span className="text-[9px] font-semibold tracking-wide">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
+        onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
+        className={cn('radial-mode-switch flex h-7 items-center gap-1 rounded-full px-2 text-[9px] font-semibold tracking-wide', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}>
+        {p.inputMode === 'write' ? <PenLine className="size-3.5" /> : <Hand className="size-3.5" />}<span>{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
       </button>
-      <span data-testid="radial-page-label" className="px-1 text-[9px] text-muted-foreground">{page + 1}/3</span>
+      <span aria-hidden className="h-4 w-px bg-border/80" />
+      <span data-testid="radial-page-indicator" dir="ltr" className="whitespace-nowrap text-[9px] font-mono-num font-semibold text-foreground">{page + 1} / 3</span>
+      <span className="whitespace-nowrap text-[9px] text-muted-foreground">{pageLabels[page]}</span>
       {page === 2 && <>
-        <button type="button" data-testid="radial-delete" aria-label={t('حذف المحدد', 'Delete selection')} disabled={!p.selCount} onClick={p.onDelete} className="grid size-8 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><Trash2 className="size-4" /></button>
-        <button type="button" data-testid="radial-clear" aria-label={p.clearLabel} disabled={!p.canClear} onClick={p.onClear} className="grid size-8 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><ClearIcon className="size-4" /></button>
-        <button type="button" data-testid="radial-fullscreen" aria-label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} onClick={p.onFullscreen} className="grid size-8 place-items-center rounded-lg hover:bg-secondary">{p.fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</button>
-        <button type="button" data-testid="radial-shortcuts" aria-label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={p.onOpenSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><Keyboard className="size-4" /></button>
-        <button type="button" data-testid="radial-pen-settings" aria-label={t('إعدادات القلم', 'Pen settings')} onClick={p.onOpenPenSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><PenTool className="size-4" /></button>
-        <button type="button" data-testid="radial-toolbar-settings" aria-label={t('إعدادات الشريط', 'Toolbar settings')} onClick={p.onOpenToolbarSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><Move className="size-4" /></button>
-        <button type="button" data-testid="radial-scroll-settings" aria-label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={p.onOpenScrollSettings} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><MoveVertical className="size-4" /></button>
-        <button type="button" data-testid="radial-hide" aria-label={t('إخفاء الشريط', 'Hide toolbar')} onClick={p.onHideToolbar} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><EyeOff className="size-4" /></button>
+        <span aria-hidden className="h-4 w-px bg-border/80" />
+        <button type="button" data-testid="radial-utility-menu" aria-label={t('أدوات إضافية', 'More toolbar actions')}
+          aria-expanded={fly === 'utility'} onClick={(event) => toggleFly('utility', event)}
+          className="grid size-7 place-items-center rounded-full hover:bg-secondary"><MoreHorizontal className="size-4" /></button>
       </>}
     </div>}
    </div>
@@ -961,8 +978,18 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} dir="rtl"
        className="fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl border border-[hsl(218_30%_27%)] bg-[hsl(219_40%_12%)] p-3 shadow-xl"
        style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
-       <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : t('المؤشر', 'Pointer')}</strong>
+        <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : t('المؤشر', 'Pointer')}</strong>
          <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button></div>
+        {fly === 'utility' && <div className="grid grid-cols-4 gap-1">
+          <button type="button" data-testid="radial-delete" aria-label={t('حذف المحدد', 'Delete selection')} title={t('حذف المحدد', 'Delete selection')} disabled={!p.selCount} onClick={p.onDelete} className="grid size-10 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><Trash2 className="size-4" /></button>
+          <button type="button" data-testid="radial-clear" aria-label={p.clearLabel} title={p.clearLabel} disabled={!p.canClear} onClick={p.onClear} className="grid size-10 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><ClearIcon className="size-4" /></button>
+          <button type="button" data-testid="radial-fullscreen" aria-label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} title={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} onClick={p.onFullscreen} className="grid size-10 place-items-center rounded-lg hover:bg-secondary">{p.fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</button>
+          <button type="button" data-testid="radial-shortcuts" aria-label={t('الاختصارات والريموت', 'Shortcuts & remote')} title={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><Keyboard className="size-4" /></button>
+          <button type="button" data-testid="radial-pen-settings" aria-label={t('إعدادات القلم', 'Pen settings')} title={t('إعدادات القلم', 'Pen settings')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><PenTool className="size-4" /></button>
+          <button type="button" data-testid="radial-toolbar-settings" aria-label={t('إعدادات الشريط', 'Toolbar settings')} title={t('إعدادات الشريط', 'Toolbar settings')} onClick={() => { setFly(null); p.onOpenToolbarSettings(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><Move className="size-4" /></button>
+          <button type="button" data-testid="radial-scroll-settings" aria-label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} title={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => { setFly(null); p.onOpenScrollSettings(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><MoveVertical className="size-4" /></button>
+          <button type="button" data-testid="radial-hide" aria-label={t('إخفاء الشريط', 'Hide toolbar')} title={t('إخفاء الشريط', 'Hide toolbar')} onClick={() => { setFly(null); p.onHideToolbar(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><EyeOff className="size-4" /></button>
+        </div>}
        {fly === 'pen' && <div className="space-y-3">
          <div className="flex gap-1" role="group" aria-label={t('إعدادات القلم المسبقة', 'Pen presets')}>{[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`} aria-pressed={p.activePenPreset === index} onClick={() => { p.onPenPreset(index); if (p.presentation.autoClose) close(); }} className={cn('h-8 flex-1 rounded-lg border text-xs', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)} <span className="inline-block size-2 rounded-full align-middle" style={{ background: p.penPresets[index]?.color }} /></button>)}</div>
          {colorOptions('pen')}

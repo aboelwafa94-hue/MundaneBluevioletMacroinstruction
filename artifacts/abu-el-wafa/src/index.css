@@ -336,17 +336,17 @@
 /* Low-cost radial toolbar surfaces; no blur filters or animated shadows. */
 .radial-orbit {
   border-color: transparent !important;
-  background: radial-gradient(circle closest-side, transparent 0 68%, hsl(220 24% 11% / .9) 69% 91%, transparent 92% 100%);
-  -webkit-mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
-  mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
+  background: radial-gradient(circle closest-side, transparent 0 77%, hsl(220 24% 11% / .88) 78% 89%, transparent 90% 100%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
+  mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
 }
 .radial-classic {
   border-color: transparent !important;
   background:
-    repeating-conic-gradient(from -22.5deg, hsl(220 19% 17% / .84) 0deg 43deg, hsl(218 30% 28% / .66) 43deg 45deg),
+    repeating-conic-gradient(from -22.5deg, hsl(220 19% 17% / .78) 0deg 43deg, hsl(218 30% 28% / .54) 43deg 45deg),
     radial-gradient(circle closest-side, hsl(220 20% 13% / .97), hsl(220 20% 13% / .97));
-  -webkit-mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
-  mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
+  mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
 }
 .radial-tool-surface {
   border-color: hsl(218 30% 31% / .85);
@@ -354,49 +354,69 @@
   color: hsl(0 0% 98%);
 }
 .radial-tool-button {
-  border-color: hsl(218 27% 44% / .72);
-  background: hsl(220 27% 13% / .96);
-  color: hsl(0 0% 98%);
-  box-shadow: 0 3px 8px hsl(222 60% 2% / .32), inset 0 1px 0 hsl(0 0% 100% / .08);
+  border-color: hsl(218 24% 40% / .82);
+  background: hsl(220 26% 13% / .98);
+  color: hsl(0 0% 96%);
+  box-shadow: 0 2px 5px hsl(222 60% 2% / .26), inset 0 1px 0 hsl(0 0% 100% / .1);
 }
 .radial-tool-button:hover { border-color: hsl(41 55% 57% / .82); }
+.radial-tool-button[data-active="true"] {
+  border-color: hsl(41 68% 63% / .95);
+  background: hsl(177 58% 31% / .98);
+  color: white;
+  box-shadow: 0 0 0 2px hsl(41 62% 60% / .2), inset 0 -2px 0 hsl(41 68% 63% / .8);
+}
 .radial-option-badge {
-  border-color: hsl(41 55% 57% / .85);
+  border-color: hsl(41 58% 60% / .9);
   background: hsl(220 25% 10% / .98);
   color: hsl(41 60% 72%);
   touch-action: manipulation;
 }
 .radial-option-badge:hover { background: hsl(220 24% 19%); color: hsl(0 0% 100%); }
 .radial-center-surface {
-  border-color: hsl(0 0% 100% / .16);
-  background: hsl(220 25% 10% / .9);
+  border-color: hsl(0 0% 100% / .18);
+  background: hsl(220 25% 10% / .94);
 }
 .radial-center-button {
-  border: 1px solid hsl(0 0% 100% / .3);
-  background: hsl(220 18% 16%);
+  border: 1px solid hsl(0 0% 100% / .24);
+  background: hsl(220 18% 16% / .9);
   color: hsl(0 0% 98%);
 }
 .radial-page-control {
-  border-color: hsl(0 0% 100% / .16);
-  background: hsl(220 25% 12% / .88);
+  border-color: hsl(0 0% 100% / .2);
+  background: hsl(220 25% 10% / .94);
   color: hsl(0 0% 96%);
 }
-.radial-page-indicator {
-  background: hsl(220 25% 10% / .95);
-  color: hsl(0 0% 82%);
-}
 .radial-utility-rail {
+  min-height: 32px;
+  padding: 2px 5px 2px 3px;
   border-color: hsl(218 28% 28% / .9);
-  background: hsl(220 25% 10% / .96);
+  background: hsl(220 25% 10% / .94);
   color: hsl(0 0% 92%);
+  box-shadow: 0 5px 14px hsl(222 60% 2% / .24);
+}
+.radial-mode-switch {
+  border: 1px solid hsl(0 0% 100% / .12);
+}
+.radial-mode-write {
+  background: hsl(174 64% 30% / .95);
+  color: hsl(0 0% 100%);
+}
+.radial-mode-scroll {
+  background: hsl(218 20% 20% / .95);
+  color: hsl(0 0% 91%);
 }
 [data-toolbar-theme="light"] .radial-orbit {
-  background: radial-gradient(circle closest-side, transparent 0 68%, hsl(0 0% 96% / .92) 69% 91%, transparent 92% 100%);
+  background: radial-gradient(circle closest-side, transparent 0 77%, hsl(0 0% 96% / .93) 78% 89%, transparent 90% 100%);
 }
 [data-toolbar-theme="light"] .radial-classic {
   background:
     repeating-conic-gradient(from -22.5deg, hsl(0 0% 97% / .9) 0deg 43deg, hsl(210 16% 80% / .74) 43deg 45deg),
     radial-gradient(circle closest-side, hsl(0 0% 98% / .98), hsl(0 0% 98% / .98));
+}
+[data-toolbar-theme="light"] .radial-classic {
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
+  mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
 }
 [data-toolbar-theme="light"] .radial-tool-surface,
 [data-toolbar-theme="light"] .radial-tool-button,
@@ -416,6 +436,19 @@
   background: hsl(0 0% 100% / .97);
   color: hsl(221 38% 15%);
   box-shadow: 0 3px 8px hsl(222 20% 8% / .13), inset 0 1px 0 white;
+}
+[data-toolbar-theme="light"] .radial-tool-button[data-active="true"] {
+  border-color: hsl(41 54% 48%);
+  background: hsl(174 58% 35%);
+  color: white;
+}
+[data-toolbar-theme="light"] .radial-mode-write {
+  background: hsl(174 58% 35%);
+  color: white;
+}
+[data-toolbar-theme="light"] .radial-mode-scroll {
+  background: hsl(218 20% 88%);
+  color: hsl(221 38% 15%);
 }
 [data-toolbar-theme="light"] .radial-option-badge {
   border-color: hsl(41 50% 44%);

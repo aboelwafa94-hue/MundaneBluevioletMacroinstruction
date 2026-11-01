@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, DEFAULT_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
+import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
   DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, TACT_OPTIMIZED_SETTINGS, normalizePenSettings,
   type PenSettings, type PressureCapability,
@@ -74,6 +75,12 @@ const DEFAULT_PRESETS: PenPreset[] = [
   { brush: 'fountain', color: '#17212b', level: 2 },
 ];
 const DEFAULT_PERFORMANCE: PerformanceSettings = { renderQuality: 'economy', renderNeighbors: false };
+const PDF_TIMING_METRICS = [
+  { key: 'open', label: 'فتح المستند' },
+  { key: 'firstPage', label: 'ظهور الصفحة الأولى' },
+  { key: 'pageJump', label: 'الانتقال لصفحة' },
+  { key: 'documentSwitch', label: 'تبديل المستند' },
+] as const;
 const DEFAULT_WORKSPACE: WorkspaceState = {
   openIds: [], primaryId: '', secondaryId: null, activePane: 'primary', mode: 'single',
   orientation: 'vertical', ratio: 0.5, syncScroll: false, maximizedPane: null,
@@ -148,6 +155,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'workspace-mode', categoryId: 'workspace', title: 'وضع مساحة العمل', description: 'مستند واحد أو تقسيم أو عائم أو مقارنة.' },
   { id: 'workspace-ratio', categoryId: 'workspace', title: 'نسبة تقسيم المستندات', description: 'تحديد اتجاه التقسيم وحجم كل لوحة.' },
   { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
+  { id: 'pdf-diagnostics', categoryId: 'performance', title: 'قياسات سرعة PDF', description: 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
   { id: 'erase-data', categoryId: 'data', title: 'حذف بيانات المكتبة', description: 'حذف المستندات والتعليقات المحلية بعد التأكيد.' },
@@ -276,6 +284,7 @@ export default function SettingsCenterPage() {
   const [performance, setPerformance] = useState<PerformanceSettings>(() => ({
     ...DEFAULT_PERFORMANCE, ...readJSON<Partial<PerformanceSettings>>(PERFORMANCE_KEY, {}),
   }));
+  const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
   const [inputMode, setInputMode] = useState<InputMode>(() => {
     const saved = readJSON<InputMode | { mode?: InputMode }>(INPUT_MODE_KEY, 'scroll');
     return (typeof saved === 'string' ? saved : saved.mode) === 'write' ? 'write' : 'scroll';
@@ -326,6 +335,7 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
   useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort }); }, [librarySort]);
   useEffect(() => { writeJSON(PERFORMANCE_KEY, performance); }, [performance]);
+  useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
@@ -959,6 +969,26 @@ export default function SettingsCenterPage() {
               <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
                 <Activity className="size-4 shrink-0 text-[hsl(var(--petrol))]" />الصفحات الظاهرة تُعرض أولًا، واللوحات غير النشطة لا تُرسم في الخلفية.
               </div>
+            </div>
+          </SettingCard>
+          <SettingCard id="pdf-diagnostics" title="قياسات استجابة PDF" description="تُسجّل الأوقات على هذا الجهاز فقط، ولا تُرسل إلى أي خدمة.">
+            <div className="grid gap-2 sm:grid-cols-2">
+              {PDF_TIMING_METRICS.map(({ key, label }) => {
+                const metric = pdfDiagnostics[key];
+                return (
+                  <div key={key} data-testid={`pdf-timing-${key}`} className="rounded-lg border border-border bg-background/50 p-3">
+                    <div className="text-xs text-muted-foreground">{label}</div>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <strong className="font-mono-num text-lg">{metric.count ? `${metric.lastMs} ms` : '—'}</strong>
+                      <span className="text-[11px] text-muted-foreground">{metric.count ? `متوسط ${metric.averageMs} ms · ${metric.count} قياس` : 'لا توجد قياسات بعد'}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">محلي على هذا الجهاز فقط؛ آخر ٢٠ عينة لكل قياس.</span>
+              <button type="button" data-testid="button-clear-pdf-diagnostics" onClick={clearPdfDiagnostics} className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">مسح القياسات</button>
             </div>
           </SettingCard>
         </div>

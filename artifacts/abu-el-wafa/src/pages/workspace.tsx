@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
-  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical,
+  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
@@ -12,22 +12,28 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import { annKey, getAnnotations, getBlob, getDoc, listDocs, onLibraryChange, saveAnnotationBatch, updateDoc, type DocMeta, type Layer } from '@/lib/db';
-import { openPdf, friendlyPdfError, type PDFDocumentProxy } from '@/lib/pdf';
+import { friendlyPdfError, type PDFDocumentProxy } from '@/lib/pdf';
+import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
+import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
   BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ShapeTool, type Tool,
 } from '@/lib/annotations';
-import { isTypingTarget, L, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
+import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
+import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, type MainToolbarItem } from '@/components/main-toolbar-customizer';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
-interface DocumentViewState { page: number; zoom: number; fit: 'width' | 'page' | null; layer: Layer; overlay: boolean; scrollTop: number; prefs: ToolPrefs }
+interface DocumentViewState { page: number; zoom: number; fit: 'width' | 'page' | null; layer: Layer; overlay: boolean; scrollTop: number; anchorPage?: number; anchorOffset?: number; prefs: ToolPrefs }
 interface ToolPrefs { tool: Tool; ink: string; hl: string; level: number; brush: Brush; shape: ShapeTool; eraserMode: EraserMode; highlightOpacity: number }
 const PREFS_KEY = 'aew:tools';
 const TB_KEY = 'aew:toolbar';
@@ -36,6 +42,7 @@ const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
 const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
+const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' };
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspacePane = 'primary' | 'secondary';
@@ -65,6 +72,13 @@ const DEFAULT_PEN_PRESETS: PenPreset[] = [
 const sizeKey = (docId: string) => `aew:psz:${docId}`;
 const viewKey = (docId: string) => `aew:view:${docId}`;
 const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse'];
+const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
+  if (!Array.isArray(value)) return [...DEFAULT_MAIN_TOOLBAR_ITEMS];
+  const allowed = new Set<string>(DEFAULT_MAIN_TOOLBAR_ITEMS);
+  return value.filter((item, index): item is MainToolbarItem =>
+    typeof item === 'string' && allowed.has(item) && value.indexOf(item) === index,
+  );
+};
 
 interface Layout { tops: number[]; hs: number[]; ws: number[]; total: number; maxW: number; maxPtW: number }
 interface HistEntry { key: string; before: AnnObj[]; after: AnnObj[] }
@@ -75,11 +89,12 @@ function lastStart(tops: number[], y: number) {
   while (lo <= hi) { const m = (lo + hi) >> 1; if (tops[m] <= y) { ans = m; lo = m + 1; } else hi = m - 1; }
   return ans;
 }
-const idle = () => new Promise<void>((r) => {
-  const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
-  if (ric) ric(() => r(), { timeout: 400 }); else window.setTimeout(r, 24);
-});
-
+function viewAnchor(layout: Layout, scrollTop: number) {
+  let index = lastStart(layout.tops, scrollTop);
+  if (layout.tops[index] + layout.hs[index] <= scrollTop && index < layout.tops.length - 1) index++;
+  const offset = Math.max(0, Math.min(1, (scrollTop - layout.tops[index]) / Math.max(1, layout.hs[index])));
+  return { anchorPage: index + 1, anchorOffset: offset };
+}
 export default function WorkspaceRoute() {
   const params = useParams<{ id: string }>();
   const id = params.id ?? '';
@@ -107,6 +122,9 @@ export default function WorkspaceRoute() {
       floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
     };
   });
+  const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() =>
+    normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS)),
+  );
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [draggingDivider, setDraggingDivider] = useState(false);
   const [draggingFloating, setDraggingFloating] = useState(false);
@@ -118,6 +136,7 @@ export default function WorkspaceRoute() {
   const syncGuard = useRef(false);
 
   useEffect(() => { writeJSON(MULTI_WORKSPACE_KEY, layout); }, [layout]);
+  useEffect(() => { writeJSON(MAIN_TOOLBAR_KEY, mainToolbarItems); }, [mainToolbarItems]);
   useEffect(() => {
     let alive = true;
     const refresh = () => { void listDocs().then((docs) => { if (alive) setLibraryDocs(docs); }).catch(() => undefined); };
@@ -153,6 +172,9 @@ export default function WorkspaceRoute() {
       : docId === layout.primaryId || docId === layout.secondaryId
         ? layout.primaryId
         : layout.activePane === 'secondary' && layout.secondaryId ? layout.primaryId : docId;
+    if (layout.mode === 'single' && docId !== layout.primaryId && libraryDocs.find((doc) => doc.id === docId)?.kind === 'pdf') {
+      beginPdfTiming('documentSwitch', docId);
+    }
     setLayout((current) => {
       if (current.mode === 'single') return { ...current, primaryId: docId, activePane: 'primary' };
       if (docId === current.primaryId) return { ...current, activePane: 'primary' };
@@ -165,6 +187,9 @@ export default function WorkspaceRoute() {
   const addDocument = (docId: string) => {
     if (!docId) return;
     const nextPrimary = layout.mode === 'single' || (layout.secondaryId && layout.activePane === 'primary') ? docId : layout.primaryId;
+    if (nextPrimary !== layout.primaryId && libraryDocs.find((doc) => doc.id === nextPrimary)?.kind === 'pdf') {
+      beginPdfTiming('documentSwitch', nextPrimary);
+    }
     setLayout((current) => {
       const openIds = current.openIds.includes(docId) ? current.openIds : [...current.openIds, docId];
       if (current.mode === 'single') return { ...current, openIds, primaryId: docId, activePane: 'primary' };
@@ -268,6 +293,7 @@ export default function WorkspaceRoute() {
     </div>;
     return <div key={`${pane}-${docId}`} data-testid={`workspace-pane-${pane}`} className="relative h-full min-h-0 min-w-0 overflow-hidden" onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+        mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
       {layout.mode !== 'single' && !isFullscreen && (
         <div className="absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
@@ -284,27 +310,28 @@ export default function WorkspaceRoute() {
   const mainTabId = layout.mode === 'single' || layout.activePane === 'primary' ? layout.primaryId : (layout.secondaryId ?? layout.primaryId);
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
-    {!isFullscreen && <header className="z-50 flex h-11 shrink-0 items-center gap-2 border-b border-border bg-[hsl(221_46%_7%)] px-2">
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs">
+    {!isFullscreen && <header className="z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs">
         {layout.openIds.map((docId) => {
           const doc = docsById.get(docId);
           const selected = docId === mainTabId;
-          return <div key={docId} className={cn('flex h-8 shrink-0 items-center rounded-lg border', selected ? 'border-[hsl(var(--petrol)/0.7)] bg-[hsl(var(--petrol)/0.18)]' : 'border-transparent hover:bg-secondary')}>
-            <button type="button" role="tab" aria-selected={selected} data-testid={`workspace-tab-${docId}`} onClick={() => activateTab(docId)} className="max-w-44 truncate px-2 text-xs">{doc?.title ?? docId}</button>
-            {layout.openIds.length > 1 && <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${doc?.title ?? docId}`} onClick={() => closeDocument(docId)} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground"><X className="size-3" /></button>}
+          const title = doc?.title ?? docId;
+          return <div key={docId} className={cn('group flex h-7 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
+            <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} onClick={() => activateTab(docId)} className={cn('max-w-[clamp(5.5rem,18vw,14rem)] truncate px-2.5 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{title}</button>
+            {layout.openIds.length > 1 && <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${title}`} title={`${t('إغلاق', 'Close')} ${title}`} onClick={() => closeDocument(docId)} className="me-0.5 grid size-5 place-items-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="size-3" /></button>}
           </div>;
         })}
       </div>
-      <select aria-label={t('إضافة مستند لمساحة العمل', 'Add document to workspace')} data-testid="select-add-workspace-document" value="" onChange={(event) => addDocument(event.target.value)} className="h-8 max-w-32 rounded-lg border border-border bg-background px-1.5 text-xs">
+      <select aria-label={t('إضافة مستند لمساحة العمل', 'Add document to workspace')} title={t('إضافة ملف إلى مساحة العمل', 'Add a document to the workspace')} data-testid="select-add-workspace-document" value="" onChange={(event) => addDocument(event.target.value)} className="h-7 max-w-28 rounded-md border border-border/80 bg-background px-1.5 text-[11px] sm:max-w-32 sm:text-xs">
         <option value="">{t('+ ملف', '+ PDF')}</option>
         {libraryDocs.filter((doc) => !layout.openIds.includes(doc.id)).map((doc) => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
       </select>
-      <select aria-label={t('وضع مساحة العمل', 'Workspace mode')} data-testid="select-workspace-mode" value={layout.mode} onChange={(event) => chooseMode(event.target.value as WorkspaceMode)} className="h-8 rounded-lg border border-border bg-background px-1.5 text-xs">
+      <select aria-label={t('وضع مساحة العمل', 'Workspace mode')} title={t('وضع مساحة العمل', 'Workspace mode')} data-testid="select-workspace-mode" value={layout.mode} onChange={(event) => chooseMode(event.target.value as WorkspaceMode)} className="h-7 max-w-24 rounded-md border border-border/80 bg-background px-1 sm:max-w-none sm:px-1.5 text-[11px] sm:text-xs">
         <option value="single">{t('ملف واحد', 'Single PDF')}</option><option value="split">{t('تقسيم', 'Split View')}</option>
         <option value="floating">{t('نافذة عائمة', 'Floating PDF')}</option><option value="compare">{t('مقارنة', 'Compare')}</option>
       </select>
       {(layout.mode === 'split' || layout.mode === 'compare') && <>
-        <select aria-label={t('اتجاه التقسيم', 'Split orientation')} data-testid="select-split-orientation" value={layout.orientation} onChange={(event) => patchLayout({ orientation: event.target.value as WorkspaceLayoutState['orientation'] })} className="h-8 rounded-lg border border-border bg-background px-1.5 text-xs">
+        <select aria-label={t('اتجاه التقسيم', 'Split orientation')} data-testid="select-split-orientation" value={layout.orientation} onChange={(event) => patchLayout({ orientation: event.target.value as WorkspaceLayoutState['orientation'] })} className="h-7 max-w-24 rounded-md border border-border/80 bg-background px-1 sm:max-w-none sm:px-1.5 text-[11px] sm:text-xs">
           <option value="vertical">{t('جنبًا لجنب', 'Side by side')}</option><option value="horizontal">{t('فوق وتحت', 'Top and bottom')}</option>
         </select>
         <div className="hidden items-center gap-0.5 lg:flex" role="group" aria-label={t('نسبة التقسيم', 'Split ratio')}>
@@ -375,10 +402,13 @@ export default function WorkspaceRoute() {
 
 function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll,
+  mainToolbarItems, onMainToolbarItemsChange,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane;
   onScrollContainer?: (pane: WorkspacePane, node: HTMLDivElement | null) => void;
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
+  mainToolbarItems: MainToolbarItem[];
+  onMainToolbarItemsChange(items: MainToolbarItem[]): void;
 }) {
   const [, navigate] = useLocation();
   const { t, boardBackground } = useSettings();
@@ -411,6 +441,18 @@ function Workspace({
   });
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [mainToolbarCustomizeOpen, setMainToolbarCustomizeOpen] = useState(false);
+  const [toolbarViewportWidth, setToolbarViewportWidth] = useState(1440);
+  const mainToolbarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const element = mainToolbarRef.current;
+    if (!element) return;
+    const update = () => setToolbarViewportWidth(Math.round(element.getBoundingClientRect().width));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => ({
     collapsed: false, position: 'top-right', direction: 'left',
     ...readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {}),
@@ -521,11 +563,24 @@ function Workspace({
     wheelRafRef.current = requestAnimationFrame(step);
   }, []);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const viewDataRef = useRef<DocumentViewState>({ page, zoom, fit, layer, overlay, scrollTop: Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0, prefs });
-  viewDataRef.current = { page, zoom, fit, layer, overlay, scrollTop: viewDataRef.current.scrollTop, prefs };
+  const viewDataRef = useRef<DocumentViewState>({
+    page, zoom, fit, layer, overlay,
+    scrollTop: Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0,
+    anchorPage: Number.isFinite(initialView.anchorPage) ? Math.max(1, Math.floor(initialView.anchorPage!)) : undefined,
+    anchorOffset: Number.isFinite(initialView.anchorOffset) ? Math.max(0, Math.min(1, initialView.anchorOffset!)) : undefined,
+    prefs,
+  });
+  viewDataRef.current = {
+    ...viewDataRef.current, page, zoom, fit, layer, overlay, prefs,
+    scrollTop: viewDataRef.current.scrollTop,
+  };
   const viewSaveTimer = useRef<number | null>(null);
   const viewReadyRef = useRef(false);
   const onScrollContainerRef = useRef(onScrollContainer);
+  const sizeCacheTimer = useRef<number | null>(null);
+  const sizesRef = useRef(sizes);
+  sizesRef.current = sizes;
+  const layoutRef = useRef<Layout | null>(null);
   onScrollContainerRef.current = onScrollContainer;
   const scheduleViewSave = useCallback(() => {
     if (!viewReadyRef.current) return;
@@ -533,7 +588,7 @@ function Workspace({
     viewSaveTimer.current = window.setTimeout(() => {
       viewSaveTimer.current = null;
       const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
-      const saved = { ...viewDataRef.current, scrollTop };
+      const saved = { ...viewDataRef.current, scrollTop, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop) : {}) };
       viewDataRef.current = saved;
       writeJSON(viewKey(docId), saved);
     }, 280);
@@ -561,7 +616,7 @@ function Workspace({
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
     if (!viewReadyRef.current) return;
     const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
-    writeJSON(viewKey(docId), { ...viewDataRef.current, scrollTop });
+    writeJSON(viewKey(docId), { ...viewDataRef.current, scrollTop, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop) : {}) });
   }, [docId]);
 
   const startPage = useRef(initialPage);
@@ -571,12 +626,19 @@ function Workspace({
   /* ---------- load document ---------- */
   useEffect(() => {
     let alive = true;
-    let task: ReturnType<typeof openPdf> | null = null;
+    let lease: PdfDocumentLease | null = null;
+    const controller = new AbortController();
+    beginPdfTiming('open', docId);
     (async () => {
       try {
         const m = await getDoc(docId);
         if (!alive) return;
-        if (!m) { setLoadError('لم يتم العثور على هذا الملف في المكتبة المحلية'); return; }
+        if (!m) {
+          cancelPdfTiming('open', docId);
+          setLoadError('لم يتم العثور على هذا الملف في المكتبة المحلية');
+          return;
+        }
+        setMeta(m);
         const savedPage = Number.isFinite(initialView.page) ? initialView.page! : (m.lastPage || 1);
         const sp = Math.min(Math.max(1, savedPage), m.pageCount);
         startPage.current = sp;
@@ -584,46 +646,61 @@ function Workspace({
         setPage(sp);
         updateDoc(docId, { openedAt: Date.now() }, true).catch(() => undefined);
         if (m.kind === 'note') {
-          setMeta(m);
+          cancelPdfTiming('open', docId);
           setSizes(Array.from({ length: m.pageCount }, () => NOTE_SIZE));
           return;
         }
         const blob = await getBlob(docId);
         if (!blob) throw new Error('بيانات ملف PDF مفقودة من التخزين المحلي');
-        const buf = await blob.arrayBuffer();
         if (!alive) return;
-        task = openPdf(buf);
-        const doc = await task.promise;
+        lease = await acquirePdfDocument(docId, blob, controller.signal);
+        if (!alive) { lease.release(); lease = null; return; }
+        const doc = lease.pdf;
         if (!alive) return;
         const n = doc.numPages;
         const meta2 = n !== m.pageCount ? { ...m, pageCount: n } : m;
         startPage.current = Math.min(sp, n);
-        // Cached page sizes (per document) avoid touching every page on reopen.
-        const cached = readJSON<number[][] | null>(sizeKey(docId), null);
+        // Restore known page geometries, but never walk every page on open.
+        const cached = readJSON<Array<[number, number] | null> | null>(sizeKey(docId), null);
+        const cachedSizes = cached?.length === n ? cached.map((entry) => {
+          if (!Array.isArray(entry) || entry.length < 2) return null;
+          const [w, h] = entry;
+          return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? { w, h } : null;
+        }) : null;
         known.current = new Uint8Array(n);
-        let initial: Size[];
-        if (cached && cached.length === n) {
-          initial = cached.map(([w, h]) => ({ w, h }));
-          known.current.fill(1);
-        } else {
-          const p1 = await doc.getPage(startPage.current);
-          const vp = p1.getViewport({ scale: 1 });
-          p1.cleanup();
-          const s = { w: Math.round(vp.width * 100) / 100, h: Math.round(vp.height * 100) / 100 };
-          initial = Array.from({ length: n }, () => s);
+        const fallback = cachedSizes?.[startPage.current - 1] ?? cachedSizes?.find((entry): entry is Size => entry !== null) ?? { w: 595, h: 842 };
+        const initial = Array.from({ length: n }, (_, index) => {
+          const s = cachedSizes?.[index];
+          if (s) known.current[index] = 1;
+          return s ?? fallback;
+        });
+        if (!cachedSizes?.[startPage.current - 1]) {
+          const firstVisible = await doc.getPage(startPage.current);
+          const viewport = firstVisible.getViewport({ scale: 1 });
+          firstVisible.cleanup();
+          initial[startPage.current - 1] = { w: Math.round(viewport.width * 100) / 100, h: Math.round(viewport.height * 100) / 100 };
           known.current[startPage.current - 1] = 1;
         }
         if (!alive) return;
         setMeta(meta2);
         setPdf(doc);
         setSizes(initial);
+        beginPdfTiming('firstPage', docId, startPage.current);
+        finishPdfTiming('open', docId);
       } catch (e) {
-        if (alive) setLoadError(friendlyPdfError(e));
+        if (alive && (e as { name?: string })?.name !== 'AbortError') {
+          cancelPdfTiming('open', docId);
+          cancelPdfTiming('firstPage', docId);
+          setLoadError(friendlyPdfError(e));
+        }
       }
     })();
     return () => {
       alive = false;
-      task?.destroy();
+      controller.abort();
+      lease?.release();
+      cancelPdfTiming('open', docId);
+      cancelPdfTiming('firstPage', docId);
     };
   }, [docId, initialView]);
 
@@ -651,38 +728,35 @@ function Workspace({
     known.current[i] = 1;
     pendingSizes.current.set(i, { w: Math.round(w * 100) / 100, h: Math.round(h * 100) / 100 });
     if (!sizeFlushTimer.current) sizeFlushTimer.current = window.setTimeout(applySizes, 120);
-  }, [applySizes]);
+    if (sizeCacheTimer.current != null) window.clearTimeout(sizeCacheTimer.current);
+    sizeCacheTimer.current = window.setTimeout(() => {
+      sizeCacheTimer.current = null;
+      const currentSizes = sizesRef.current;
+      if (currentSizes) writeJSON(sizeKey(docId), currentSizes.map((size, index) => known.current[index] ? [size.w, size.h] : null));
+    }, 900);
+  }, [applySizes, docId]);
+
+  const onPageRendered = useCallback((renderedPage: number) => {
+    if (meta?.kind !== 'pdf') return;
+    finishPdfTiming('firstPage', docId, renderedPage);
+    finishPdfTiming('pageJump', docId, renderedPage);
+    if (renderedPage === page) finishPdfTiming('documentSwitch', docId, renderedPage);
+  }, [docId, meta?.kind, page]);
 
   useEffect(() => {
-    if (!pdf) return;
-    let alive = true;
-    (async () => {
-      const n = pdf.numPages;
-      // Probe outward from the starting page so nearby pages settle first.
-      const order: number[] = [];
-      const s = startPage.current - 1;
-      for (let d = 0; d < n; d++) { if (s + d < n) order.push(s + d); if (d && s - d >= 0) order.push(s - d); }
-      for (const i of order) {
-        if (!alive) return;
-        if (known.current[i]) continue;
-        await idle();
-        if (!alive) return;
-        try {
-          const p = await pdf.getPage(i + 1);
-          const vp = p.getViewport({ scale: 1 });
-          p.cleanup();
-          reportSize(i + 1, vp.width, vp.height);
-        } catch { known.current[i] = 1; }
+    return () => {
+      if (sizeCacheTimer.current != null) window.clearTimeout(sizeCacheTimer.current);
+      const currentSizes = sizesRef.current;
+      if (currentSizes) {
+        const snapshot = currentSizes.map((size, index) => {
+          const pending = pendingSizes.current.get(index);
+          const value = pending ?? size;
+          return known.current[index] ? [value.w, value.h] as [number, number] : null;
+        });
+        writeJSON(sizeKey(docId), snapshot);
       }
-    })();
-    return () => { alive = false; };
-  }, [pdf, reportSize]);
-
-  useEffect(() => {
-    if (!pdf || !sizes) return;
-    if (!known.current.every((v) => v === 1)) return;
-    writeJSON(sizeKey(docId), sizes.map((s) => [s.w, s.h]));
-  }, [pdf, sizes, docId]);
+    };
+  }, [docId]);
 
   /* ---------- layout ---------- */
   const layout = useMemo<Layout | null>(() => {
@@ -698,7 +772,6 @@ function Workspace({
     }
     return { tops, hs, ws, total: y - GAP + bottomPad, maxW, maxPtW };
   }, [sizes, zoom, pagePad, bottomPad]);
-  const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
 
@@ -749,7 +822,15 @@ function Workspace({
     if (containerRef.current) viewDataRef.current.scrollTop = containerRef.current.scrollTop;
     scheduleViewSave();
     if (rafId.current) return;
-    rafId.current = requestAnimationFrame(() => { rafId.current = 0; measure(); });
+    rafId.current = requestAnimationFrame(() => {
+      rafId.current = 0;
+      measure();
+      const el = containerRef.current;
+      const currentLayout = layoutRef.current;
+      if (el && currentLayout) {
+        viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, ...viewAnchor(currentLayout, el.scrollTop) };
+      }
+    });
   }, [measure, scheduleViewSave]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
@@ -760,7 +841,16 @@ function Workspace({
     if (!didInit.current) {
       if (!box.h) return;
       didInit.current = true;
-      const target = initialScrollTop.current > 0 ? initialScrollTop.current : Math.max(0, layout.tops[startPage.current - 1] - 12);
+      const savedAnchorPage = Number.isFinite(initialView.anchorPage)
+        ? Math.max(1, Math.min(layout.tops.length, Math.floor(initialView.anchorPage!))) - 1
+        : -1;
+      const savedAnchorOffset = Number.isFinite(initialView.anchorOffset)
+        ? Math.max(0, Math.min(1, initialView.anchorOffset!))
+        : 0;
+      const target = savedAnchorPage >= 0
+        ? layout.tops[savedAnchorPage] + savedAnchorOffset * layout.hs[savedAnchorPage]
+        : initialScrollTop.current > 0 ? initialScrollTop.current : Math.max(0, layout.tops[startPage.current - 1] - 12);
+      if (savedAnchorPage >= 0) anchor.current = { i: savedAnchorPage, off: savedAnchorOffset };
       el.scrollTop = Math.max(0, Math.min(target, layout.total - el.clientHeight));
       viewReadyRef.current = true;
       viewDataRef.current.scrollTop = el.scrollTop;
@@ -773,12 +863,15 @@ function Workspace({
       el.scrollTop = layout.tops[i] + a.off * layout.hs[i];
     }
     measure();
-  }, [layout, box.h, measure]);
+    const position = viewAnchor(layout, el.scrollTop);
+    viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, ...position };
+  }, [layout, box.h, measure, initialView.anchorPage, initialView.anchorOffset]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!Lo) return;
     const next = Math.min(Math.max(1, n), Lo.tops.length);
+    if (meta?.kind === 'pdf') beginPdfTiming('pageJump', docId, next);
     const top = Math.min(Math.max(0, Lo.tops[next - 1] - 12), Math.max(0, Lo.total - (el?.clientHeight ?? 0)));
     setPage(next);
     navTarget.current = next - 1;
@@ -786,7 +879,13 @@ function Workspace({
     const far = el ? Math.abs(el.scrollTop - top) > el.clientHeight * 3 : true;
     navLock.current = performance.now() + (far ? 250 : 750);
     el?.scrollTo({ top, behavior: scrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
-  }, [cancelWheelMotion]);
+    anchor.current = { i: next - 1, off: 0 };
+    viewDataRef.current = { ...viewDataRef.current, page: next, scrollTop: top, anchorPage: next, anchorOffset: 0 };
+    requestAnimationFrame(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
+      if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
+    });
+  }, [cancelWheelMotion, docId, meta?.kind]);
 
   useEffect(() => { setPageInput(String(page)); }, [page]);
   useEffect(() => {
@@ -1171,65 +1270,121 @@ function Workspace({
   const canRedo = redoStack.current.length > 0;
   const currentObjs = cache.current.get(currentKey) ?? [];
   void annTick;
+  const toolbarActionIds = mainToolbarItems.filter((item) =>
+    item !== 'library' && item !== 'page-nav' && item !== 'zoom-controls' && item !== 'quick-controls',
+  );
+  const directActionLimit = toolbarViewportWidth < 760 ? 0 : toolbarViewportWidth < 940 ? 1 : toolbarViewportWidth < 1160 ? 2 : toolbarViewportWidth < 1380 ? 3 : 5;
+  const directActionSet = new Set(
+    toolbarActionIds.filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen'].includes(item)).slice(0, directActionLimit),
+  );
+  const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
+  const invokeMainToolbarAction = (item: MainToolbarItem) => {
+    switch (item) {
+      case 'library': back(); break;
+      case 'whiteboard': setLayer((current) => current === 'page' ? 'board' : 'page'); break;
+      case 'calculator': calc.toggle(); break;
+      case 'presenter': togglePresenter(); break;
+      case 'files': setFilesOpen((current) => !current); break;
+      case 'fullscreen': toggleFullscreen(); break;
+      case 'scroll-settings': goSettings('pdf'); break;
+      case 'toolbar-settings': goSettings('radial'); break;
+      case 'pen-settings': goSettings('tact'); break;
+      case 'shortcuts': goSettings('shortcuts'); break;
+      case 'quick-controls': break;
+      case 'page-nav': case 'zoom-controls': break;
+    }
+  };
+  const mainToolbarLabels: Record<MainToolbarItem, string> = {
+    library: t('المكتبة', 'Library'),
+    'page-nav': t('التنقل بين الصفحات', 'Page navigation'),
+    'zoom-controls': t('التكبير وملاءمة العرض', 'Zoom and fit'),
+    whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
+    calculator: t('الآلة الحاسبة', 'Calculator'),
+    presenter: t('مؤشر العرض', 'Presenter pointer'),
+    files: t('ملفات المكتبة', 'Library files'),
+    fullscreen: t('ملء الشاشة', 'Fullscreen'),
+    'quick-controls': t('التحكم السريع', 'Quick controls'),
+    'scroll-settings': t('إعدادات التمرير', 'Scroll settings'),
+    'pen-settings': t('إعدادات القلم', 'Pen settings'),
+    shortcuts: t('الاختصارات والريموت', 'Shortcuts & remote'),
+    'toolbar-settings': t('إعدادات شريط التعليق العائم', 'Floating annotation toolbar settings'),
+  };
+  const mainToolbarIcons: Record<MainToolbarItem, React.ReactNode> = {
+    library: <ArrowRight className="size-4" />,
+    'page-nav': <FileText className="size-4" />,
+    'zoom-controls': <StretchHorizontal className="size-4" />,
+    whiteboard: <Presentation className="size-4" />,
+    calculator: <CalcIcon className="size-4" />,
+    presenter: <Crosshair className="size-4" />,
+    files: <PanelRight className="size-4" />,
+    fullscreen: <Maximize2 className="size-4" />,
+    'quick-controls': <SlidersHorizontal className="size-4" />,
+    'scroll-settings': <MoveVertical className="size-4" />,
+    'pen-settings': <PenLine className="size-4" />,
+    shortcuts: <Keyboard className="size-4" />,
+    'toolbar-settings': <Settings2 className="size-4" />,
+  };
+  const mainToolbarTestIds: Record<MainToolbarItem, string> = {
+    library: 'button-back',
+    'page-nav': 'workspace-page-navigation',
+    'zoom-controls': 'workspace-zoom-controls',
+    whiteboard: 'button-toggle-whiteboard',
+    calculator: 'button-open-calculator',
+    presenter: 'button-header-presenter',
+    files: 'button-header-toggle-files',
+    fullscreen: 'button-header-fullscreen',
+    'quick-controls': 'button-quick-controls',
+    'scroll-settings': 'button-open-scroll-settings',
+    'toolbar-settings': 'button-open-toolbar-settings',
+    'pen-settings': 'button-open-pen-settings',
+    shortcuts: 'button-open-shortcuts',
+  };
 
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && <header className="shrink-0 h-14 flex items-center gap-2 px-3 border-b border-border bg-[hsl(221_46%_7%)]">
-        <button data-testid="button-back" onClick={back} className="h-9 px-2.5 rounded-lg hover:bg-secondary flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
-          <ArrowRight className="size-4" /><span className="hidden sm:inline"><L ar="المكتبة" en="Library" inline /></span>
-        </button>
-        <div className="w-px h-6 bg-border" />
-        <div className="min-w-0 flex items-center gap-2.5">
-          <span className={cn('size-7 shrink-0 rounded-md grid place-items-center', meta?.kind === 'pdf' ? 'bg-[hsl(41_45%_20%)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_50%_16%)] text-[hsl(184_50%_62%)]')}>
+      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
+        {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
+        <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
+          <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', meta?.kind === 'pdf' ? 'bg-[hsl(41_45%_20%)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_50%_16%)] text-[hsl(184_50%_62%)]')}>
             {meta?.kind === 'note' ? <PenLine className="size-3.5" /> : <FileText className="size-3.5" />}
           </span>
           <div className="min-w-0">
-            <h1 data-testid="text-doc-title" className="text-sm font-semibold truncate max-w-[30vw]">{meta?.title ?? '…'}</h1>
+            <h1 data-testid="text-doc-title" title={meta?.title ?? ''} className="max-w-[22vw] truncate text-xs font-semibold leading-4 sm:text-sm">{meta?.title ?? '…'}</h1>
             <SaveBadge state={saveState} error={saveError} onRetry={() => flush()} />
           </div>
         </div>
 
-        <div className="flex-1" />
-
-        {/* page nav */}
-        <div className="flex items-center gap-1 bg-secondary/60 rounded-lg p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
+        {mainToolbarItems.includes('page-nav') && <div style={{ order: mainToolbarItems.indexOf('page-nav') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
           <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => goPage(page - 1)} disabled={page <= 1}><ChevronRight className="size-4" /></IconBtn>
-          <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
-            <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="w-11 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
-            <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
+          <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-0.5 text-xs font-mono-num">
+            <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="h-7 w-9 rounded-md border border-input bg-background text-center outline-none focus:border-ring sm:w-10" />
+            <span data-testid="text-page-count" className="whitespace-nowrap px-0.5 text-[10px] text-muted-foreground sm:text-xs">/ {pageCount}</span>
           </form>
           <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page') + hint('nextPage')} onClick={() => goPage(page + 1)} disabled={page >= pageCount}><ChevronLeft className="size-4" /></IconBtn>
           {meta?.kind === 'note' && <IconBtn testId="button-add-page" label={t('إضافة صفحة', 'Add page')} onClick={addNotePage}><FilePlus2 className="size-4" /></IconBtn>}
-        </div>
+        </div>}
 
-        <div className="flex items-center gap-0.5 bg-secondary/60 rounded-lg p-0.5">
+        {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
-          <span data-testid="text-zoom" className="w-11 text-center text-xs font-mono-num hidden sm:inline">{Math.round(zoom * 100)}%</span>
+          <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{Math.round(zoom * 100)}%</span>
           <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-          <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
-          <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => setFit('page')}><Maximize className="size-4" /></IconBtn>
-        </div>
+          <div className="hidden items-center gap-0.5 sm:flex">
+            <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
+            <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => setFit('page')}><Maximize className="size-4" /></IconBtn>
+          </div>
+        </div>}
 
-        <div className="flex items-center gap-1">
-          <button
-            data-testid="button-toggle-whiteboard"
-            onClick={() => setLayer((l) => (l === 'page' ? 'board' : 'page'))}
-            aria-pressed={layer === 'board'}
-            className={cn('h-9 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors border', layer === 'board' ? 'bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] border-transparent' : 'border-border hover:bg-secondary')}
-            title={t('السبورة', 'Whiteboard') + hint('toggleBoard')}
-          >
-            <Presentation className="size-4" />
-            <span className="hidden lg:inline">{layer === 'board' ? t('العودة للصفحة', 'Back to page') : t('سبورة بيضاء', 'Whiteboard')}</span>
-          </button>
-          {layer === 'board' && (
-            <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((v) => !v)}><Layers className="size-4" /></IconBtn>
-          )}
-          <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator') + hint('calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-          <IconBtn testId="button-header-presenter" label={t('مؤشر العرض', 'Presenter pointer') + hint('toggleLaser')} active={presenterOn} onClick={togglePresenter}><Crosshair className="size-4" /></IconBtn>
-          <IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => setFilesOpen((v) => !v)}><PanelRight className="size-4" /></IconBtn>
-          <IconBtn testId="button-header-fullscreen" label={(isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')) + hint('fullscreen')} active={isFs} onClick={toggleFullscreen}>{isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</IconBtn>
-          {shortcutOwner && <QuickControlCenter
+        {toolbarActionIds.filter((item) => directActionSet.has(item)).map((item) => {
+            const ordered = (content: React.ReactNode) => <div key={item} style={{ order: mainToolbarItems.indexOf(item) + 1 }} className="shrink-0">{content}</div>;
+            if (item === 'whiteboard') return ordered(<button type="button" data-testid="button-toggle-whiteboard" onClick={() => invokeMainToolbarAction(item)} aria-pressed={layer === 'board'} title={mainToolbarLabels[item] + hint('toggleBoard')} className={cn('grid h-9 shrink-0 place-items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors sm:flex', layer === 'board' ? 'border-transparent bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)]' : 'border-border/80 hover:bg-secondary')}><Presentation className="size-4" /><span className="hidden xl:inline">{mainToolbarLabels[item]}</span></button>);
+            if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
+            if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
+            if (item === 'files') return ordered(<IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => invokeMainToolbarAction(item)}><PanelRight className="size-4" /></IconBtn>);
+            if (item === 'fullscreen') return ordered(<IconBtn testId="button-header-fullscreen" label={mainToolbarLabels[item] + hint('fullscreen')} onClick={() => invokeMainToolbarAction(item)}><Maximize2 className="size-4" /></IconBtn>);
+            return null;
+          })}
+        {mainToolbarItems.includes('quick-controls') && shortcutOwner && <div style={{ order: mainToolbarItems.indexOf('quick-controls') + 1 }} className="shrink-0"><QuickControlCenter
             inputMode={inputMode}
             onInputMode={changeMode}
             scrollPreset={scrollSettings.preset}
@@ -1243,11 +1398,31 @@ function Workspace({
             laserVisible={presenterOn}
             onToggleLaser={togglePresenter}
             onOpenSettings={goSettings}
-          />}
-          <IconBtn testId="button-open-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => goSettings('pdf')}><MoveVertical className="size-4" /></IconBtn>
-          <IconBtn testId="button-open-toolbar-settings" label={t('شكل وموضع الشريط العائم', 'Floating toolbar style & position')} onClick={() => goSettings('radial')}><Settings2 className="size-4" /></IconBtn>
-          <IconBtn testId="button-open-pen-settings" label={t('إعدادات القلم واختبار TACT', 'Pen settings and TACT test')} onClick={() => goSettings('tact')}><PenLine className="size-4" /></IconBtn>
-          <IconBtn testId="button-open-shortcuts" label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={() => goSettings('shortcuts')}><Keyboard className="size-4" /></IconBtn>
+          /></div>}
+        <div style={{ order: 1000 }} className="flex shrink-0 items-center gap-1">
+          {(overflowActionItems.length > 0 || (toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls')) || layer === 'board') && <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" data-testid="button-main-toolbar-overflow" aria-label={t('المزيد من أدوات مساحة العمل', 'More workspace controls')} title={t('المزيد', 'More')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                <MoreHorizontal className="size-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-[75dvh] w-64 overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
+              <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('أدوات وإعدادات أخرى', 'More tools and settings')}</DropdownMenuLabel>
+              {overflowActionItems.map((item) => <DropdownMenuItem key={item} data-testid={mainToolbarTestIds[item]} onSelect={() => invokeMainToolbarAction(item)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+                {mainToolbarIcons[item]}<span>{mainToolbarLabels[item]}</span>
+                {item === 'files' && filesOpen && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
+                {item === 'calculator' && calc.open && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
+              </DropdownMenuItem>)}
+              {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem data-testid="button-fit-width" onSelect={() => setFit('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-fit-page" onSelect={() => setFit('page')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Maximize className="size-4" /><span>{t('ملاءمة الصفحة', 'Fit page')}</span>{fit === 'page' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
+              </>}
+              {layer === 'board' && <><DropdownMenuSeparator /><DropdownMenuItem data-testid="menu-toggle-board-overlay" onSelect={() => setOverlay((value) => !value)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Layers className="size-4" /><span>{t('إظهار الصفحة خلف السبورة', 'Toggle page overlay')}</span>{overlay && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem></>}
+            </DropdownMenuContent>
+          </DropdownMenu>}
+          <button type="button" data-testid="button-customize-main-toolbar" aria-label={t('تخصيص شريط التحكم الرئيسي', 'Customize main toolbar')} title={t('تخصيص شريط التحكم الرئيسي', 'Customize main toolbar')} onClick={() => setMainToolbarCustomizeOpen(true)} className="grid size-9 shrink-0 place-items-center rounded-lg border border-[hsl(var(--gold)/0.35)] bg-[hsl(var(--gold)/0.08)] text-[hsl(var(--gold))] transition-colors hover:bg-[hsl(var(--gold)/0.15)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><SlidersHorizontal className="size-4" /></button>
+          <MainToolbarCustomizer open={mainToolbarCustomizeOpen} onOpenChange={setMainToolbarCustomizeOpen} items={mainToolbarItems} onItemsChange={onMainToolbarItemsChange} t={t} />
         </div>
       </header>}
 
@@ -1332,6 +1507,9 @@ function Workspace({
                 return (
                   <PageSlot
                     key={`${layer}-${n}`}
+                    docId={docId}
+                    renderPriority={n === page ? 0 : live ? 1 : 2}
+                    onPageRendered={onPageRendered}
                     n={n}
                     annK={k}
                     renderMaxDpr={renderMaxDpr}
@@ -1496,6 +1674,7 @@ function Workspace({
 const EMPTY: string[] = [];
 
 interface SlotProps {
+  docId: string; renderPriority: number; onPageRendered: (page: number) => void;
   inputMode: InputMode; presenter: boolean;
   eraserMode: EraserMode;
   boardBackground: BoardBackground;
@@ -1521,7 +1700,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const background = p.kind === 'note'
     ? <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
     : p.live && p.pdf
-      ? <PdfCanvas pdf={p.pdf} pageNumber={p.n} scale={p.zoom} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} />
+      ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
       : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
 
   return (
