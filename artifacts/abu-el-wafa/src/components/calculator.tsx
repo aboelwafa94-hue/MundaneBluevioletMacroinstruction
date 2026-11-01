@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Calculator as CalcIcon, GripHorizontal, History, Minus, Trash2, X } from 'lucide-react';
-import { evaluate, errorMessage, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
+import { ArrowLeft, ArrowRight, Calculator as CalcIcon, GripHorizontal, History, Minus, MoveDiagonal, Plus, Trash2, X } from 'lucide-react';
+import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
+import './calculator.css';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
 const Ctx = createContext<CalcCtx | null>(null);
@@ -34,42 +35,110 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
 
 interface HistItem { expr: string; value: number }
 interface Persist {
-  mode: AngleMode; fraction: boolean; vars: CalcVars; history: HistItem[]; pos: { x: number; y: number } | null;
+  mode: AngleMode; fraction: boolean; vars: CalcVars; history: HistItem[];
+  pos: { x: number; y: number } | null; size: { w: number; h: number } | null;
   expr: string; result: { value: number } | null; error: string | null;
-  shift: boolean; alpha: boolean; sto: boolean; showHist: boolean; justEvaluated: boolean;
+  shift: boolean; alpha: boolean; sto: boolean; hyp: boolean; dms: boolean; engineering: boolean;
+  showHist: boolean; justEvaluated: boolean;
   selection: { start: number; end: number };
 }
 const KEY = 'aew:calculator';
 const defaults: Persist = {
-  mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null,
-  expr: '', result: null, error: null, shift: false, alpha: false, sto: false, showHist: false,
+  mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null, size: null,
+  expr: '', result: null, error: null, shift: false, alpha: false, sto: false, hyp: false,
+  dms: false, engineering: false, showHist: false,
   justEvaluated: false, selection: { start: 0, end: 0 },
 };
 
-type KeyDef = { id: string; label: string; shift?: string; kind?: 'num' | 'op' | 'fn' | 'ctl' | 'eq' | 'mem' };
+type KeyDef = { id: string; label: string; shift?: string; alpha?: string; kind?: 'num' | 'op' | 'fn' | 'ctl' | 'eq' | 'mem' };
 
 const ROWS: KeyDef[][] = [
-  [{ id: 'sin', label: 'sin', shift: 'sin⁻¹', kind: 'fn' }, { id: 'cos', label: 'cos', shift: 'cos⁻¹', kind: 'fn' }, { id: 'tan', label: 'tan', shift: 'tan⁻¹', kind: 'fn' }, { id: '(', label: '(', kind: 'fn' }, { id: ')', label: ')', kind: 'fn' }],
-  [{ id: 'log', label: 'log', shift: '10ˣ', kind: 'fn' }, { id: 'ln', label: 'ln', shift: 'eˣ', kind: 'fn' }, { id: 'pow', label: 'xʸ', shift: 'ʸ√x', kind: 'fn' }, { id: 'sqrt', label: '√', shift: '∛', kind: 'fn' }, { id: 'sq', label: 'x²', shift: 'x³', kind: 'fn' }],
-  [{ id: 'fact', label: 'x!', shift: '|x|', kind: 'fn' }, { id: 'npr', label: 'nPr', kind: 'fn' }, { id: 'ncr', label: 'nCr', kind: 'fn' }, { id: 'pi', label: 'π', kind: 'fn' }, { id: 'e', label: 'e', kind: 'fn' }],
+  [{ id: 'calc', label: 'CALC', shift: 'SOLVE', kind: 'fn' }, { id: 'integral', label: '∫dx', kind: 'fn' }, { id: 'inv', label: 'x⁻¹', kind: 'fn' }, { id: 'logBase', label: 'logᵧ', kind: 'fn' }, { id: 'fraction', label: 'x/y', kind: 'fn' }, { id: 'sqrt', label: '√x', shift: '∛x', kind: 'fn' }],
+  [{ id: 'sq', label: 'x²', shift: 'x³', kind: 'fn' }, { id: 'pow', label: 'xʸ', shift: 'ʸ√x', kind: 'fn' }, { id: 'log', label: 'log', shift: '10ˣ', kind: 'fn' }, { id: 'ln', label: 'ln', shift: 'eˣ', kind: 'fn' }, { id: 'fact', label: 'x!', shift: '|x|', kind: 'fn' }, { id: 'dms', label: 'DMS', kind: 'fn' }],
+  [{ id: 'hyp', label: 'HYP', kind: 'fn' }, { id: 'sin', label: 'sin', shift: 'sin⁻¹', kind: 'fn' }, { id: 'cos', label: 'cos', shift: 'cos⁻¹', kind: 'fn' }, { id: 'tan', label: 'tan', shift: 'tan⁻¹', kind: 'fn' }, { id: 'npr', label: 'nPr', shift: 'GCD', kind: 'fn' }, { id: 'ncr', label: 'nCr', shift: 'LCM', kind: 'fn' }],
+  [{ id: 'pi', label: 'π', shift: 'CONST', kind: 'fn' }, { id: 'e', label: 'e', kind: 'fn' }, { id: '(', label: '(', kind: 'fn' }, { id: ')', label: ')', kind: 'fn' }, { id: 'x', label: 'x', kind: 'fn' }, { id: 'ans', label: 'Ans', shift: 'PreAns', kind: 'fn' }],
 ];
-const MEM_ROW: KeyDef[] = [{ id: 'mc', label: 'MC', kind: 'mem' }, { id: 'mr', label: 'MR', kind: 'mem' }, { id: 'm+', label: 'M+', kind: 'mem' }, { id: 'm-', label: 'M−', kind: 'mem' }, { id: 'inv', label: 'x⁻¹', kind: 'fn' }];
-const ALPHA_ROW: KeyDef[] = [{ id: 'A', label: 'A', kind: 'mem' }, { id: 'B', label: 'B', kind: 'mem' }, { id: 'C', label: 'C', kind: 'mem' }, { id: 'D', label: 'D', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }];
+const MEM_ROW: KeyDef[] = [{ id: 'mc', label: 'MC', kind: 'mem' }, { id: 'mr', label: 'RCL', kind: 'mem' }, { id: 'm+', label: 'M+', kind: 'mem' }, { id: 'm-', label: 'M−', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }, { id: 'eng', label: 'ENG', kind: 'mem' }];
+const ALPHA_ROW: KeyDef[] = [{ id: 'A', label: 'A', kind: 'mem' }, { id: 'B', label: 'B', kind: 'mem' }, { id: 'C', label: 'C', kind: 'mem' }, { id: 'D', label: 'D', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }, { id: 'preAns', label: 'PreAns', kind: 'mem' }];
 const PAD: KeyDef[][] = [
-  [{ id: '7', label: '7', kind: 'num' }, { id: '8', label: '8', kind: 'num' }, { id: '9', label: '9', kind: 'num' }, { id: 'del', label: 'DEL', kind: 'ctl' }, { id: '/', label: '÷', kind: 'op' }],
-  [{ id: '4', label: '4', kind: 'num' }, { id: '5', label: '5', kind: 'num' }, { id: '6', label: '6', kind: 'num' }, { id: '*', label: '×', kind: 'op' }, { id: '-', label: '−', kind: 'op' }],
-  [{ id: '1', label: '1', kind: 'num' }, { id: '2', label: '2', kind: 'num' }, { id: '3', label: '3', kind: 'num' }, { id: '+', label: '+', kind: 'op' }, { id: 'ans', label: 'Ans', kind: 'op' }],
-  [{ id: '0', label: '0', kind: 'num' }, { id: '.', label: '.', kind: 'num' }, { id: ',', label: ',', kind: 'num' }, { id: 'exp', label: '×10ˣ', kind: 'op' }, { id: '=', label: '=', kind: 'eq' }],
+  [{ id: '7', label: '7', shift: 'CONST', alpha: 'MATRIX', kind: 'num' }, { id: '8', label: '8', shift: 'CONV', alpha: 'VECTOR', kind: 'num' }, { id: '9', label: '9', shift: 'SI', alpha: 'FUNC', kind: 'num' }, { id: 'del', label: 'DEL', kind: 'ctl' }, { id: 'ac', label: 'AC', kind: 'ctl' }],
+  [{ id: '4', label: '4', shift: 'MATRIX', kind: 'num' }, { id: '5', label: '5', shift: 'VECTOR', kind: 'num' }, { id: '6', label: '6', shift: 'FUNC', alpha: 'HELP', kind: 'num' }, { id: '*', label: '×', shift: 'nPr', alpha: 'GCD', kind: 'op' }, { id: '/', label: '÷', shift: 'nCr', alpha: 'LCM', kind: 'op' }],
+  [{ id: '1', label: '1', shift: 'STAT', alpha: 'STAT', kind: 'num' }, { id: '2', label: '2', shift: 'CMPLX', alpha: 'CMPLX', kind: 'num' }, { id: '3', label: '3', shift: 'DISTR', alpha: 'DISTR', kind: 'num' }, { id: '+', label: '+', kind: 'op' }, { id: '-', label: '−', kind: 'op' }],
+  [{ id: '0', label: '0', shift: 'COPY', kind: 'num' }, { id: '.', label: '.', shift: 'PASTE', kind: 'num' }, { id: 'exp', label: 'Exp', shift: 'π', kind: 'op' }, { id: 'ans', label: 'Ans', kind: 'op' }, { id: '=', label: '=', shift: 'History', kind: 'eq' }],
 ];
 
 const INSERT: Record<string, string> = {
   sin: 'sin(', cos: 'cos(', tan: 'tan(', asin: 'asin(', acos: 'acos(', atan: 'atan(',
+  sinh: 'sinh(', cosh: 'cosh(', tanh: 'tanh(', asinh: 'asinh(', acosh: 'acosh(', atanh: 'atanh(',
   log: 'log(', ln: 'ln(', '10x': '10^(', ex: 'e^(', pow: '^(', root: 'root(', sqrt: 'sqrt(', cbrt: 'cbrt(',
-  sq: '^2', cube: '^3', fact: '!', abs: 'abs(', npr: 'nPr(', ncr: 'nCr(', pi: 'pi', e: 'e', inv: '^(-1)',
+  sq: '^2', cube: '^3', fact: '!', abs: 'abs(', npr: 'nPr(', ncr: 'nCr(', gcd: 'gcd(', lcm: 'lcm(', pi: 'pi', e: 'e', inv: '^(-1)',
   '(': '(', ')': ')', ',': ',', '.': '.', exp: '*10^(', ans: 'Ans', mr: 'M',
   '/': '/', '*': '*', '-': '-', '+': '+',
 };
-const SHIFT_MAP: Record<string, string> = { sin: 'asin', cos: 'acos', tan: 'atan', log: '10x', ln: 'ex', pow: 'root', sqrt: 'cbrt', sq: 'cube', fact: 'abs' };
+const SHIFT_MAP: Record<string, string> = {
+  sin: 'asin', cos: 'acos', tan: 'atan', sinh: 'asinh', cosh: 'acosh', tanh: 'atanh', calc: 'solve',
+  log: '10x', ln: 'ex', pow: 'root', sqrt: 'cbrt', sq: 'cube', fact: 'abs', npr: 'gcd', ncr: 'lcm',
+  '7': 'constants', '8': 'conversion', '9': 'si', '4': 'matrix', '5': 'vector', '6': 'functions',
+  '1': 'statistics', '2': 'complex', '3': 'distribution', '*': 'npr', '/': 'ncr', exp: 'pi', ans: 'preAns',
+};
+const ALPHA_MAP: Record<string, string> = {
+  '7': 'matrix', '8': 'vector', '9': 'functions', '6': 'help', '*': 'gcd', '/': 'lcm',
+  '1': 'statistics', '2': 'complex', '3': 'distribution',
+};
+const MODE_KEYS: Record<string, Array<{ id: string; label: string; expr: string }>> = {
+  matrix: [
+    { id: 'det', label: 'det · محدد', expr: 'det([[1,2],[3,4]])' },
+    { id: 'trace', label: 'trace · الأثر', expr: 'trace([[1,2],[3,4]])' },
+  ],
+  vector: [
+    { id: 'dot', label: 'dot · ضرب نقطي', expr: 'dot([1,2],[3,4])' },
+    { id: 'norm', label: 'norm · طول المتجه', expr: 'norm([3,4])' },
+  ],
+  statistics: [
+    { id: 'mean', label: 'mean · المتوسط', expr: 'mean([1,2,3,4])' },
+    { id: 'median', label: 'median · الوسيط', expr: 'median([1,2,3,4])' },
+    { id: 'std', label: 'std · الانحراف', expr: 'std([1,2,3,4])' },
+  ],
+  complex: [
+    { id: 'magnitude', label: '|z| · المقدار', expr: 'abs(complex(3,4))' },
+    { id: 'real', label: 'Re · الحقيقي', expr: 're(complex(3,4))' },
+    { id: 'imaginary', label: 'Im · التخيلي', expr: 'im(complex(3,4))' },
+  ],
+  distribution: [
+    { id: 'normalcdf', label: 'Normal CDF', expr: 'normalcdf(1.96,0,1)' },
+    { id: 'binompdf', label: 'Binomial PDF', expr: 'binompdf(10,5,0.5)' },
+  ],
+  conversion: [
+    { id: 'deg-rad', label: '° → rad', expr: 'degToRad(180)' },
+    { id: 'rad-deg', label: 'rad → °', expr: 'radToDeg(pi)' },
+    { id: 'cm-in', label: 'cm → in', expr: 'cmToIn(2.54)' },
+    { id: 'in-cm', label: 'in → cm', expr: 'inToCm(1)' },
+  ],
+  constants: [
+    { id: 'pi-constant', label: 'π', expr: 'pi' },
+    { id: 'e-constant', label: 'e', expr: 'e' },
+  ],
+  functions: [
+    { id: 'gcd', label: 'GCD(24,18)', expr: 'gcd(24,18)' },
+    { id: 'lcm', label: 'LCM(6,8)', expr: 'lcm(6,8)' },
+    { id: 'factorial', label: 'nPr(5,2)', expr: 'nPr(5,2)' },
+    { id: 'combination', label: 'nCr(5,2)', expr: 'nCr(5,2)' },
+  ],
+  si: [
+    { id: 'engineering', label: 'ENG · ترميز هندسي', expr: '12345' },
+  ],
+  help: [
+    { id: 'integral-help', label: '∫dx · مثال', expr: 'integral(x^2,0,1)' },
+    { id: 'fraction-help', label: 'كسر · مثال', expr: '(3)/(4)' },
+  ],
+};
+const MODE_LABELS: Record<string, { ar: string; en: string }> = {
+  matrix: { ar: 'مصفوفات', en: 'Matrix' }, vector: { ar: 'متجهات', en: 'Vector' },
+  statistics: { ar: 'إحصاء', en: 'Statistics' }, complex: { ar: 'أعداد مركبة', en: 'Complex' },
+  distribution: { ar: 'توزيعات', en: 'Distribution' }, conversion: { ar: 'تحويلات', en: 'Conversions' },
+  constants: { ar: 'ثوابت', en: 'Constants' }, functions: { ar: 'دوال', en: 'Functions' },
+  si: { ar: 'ترميز هندسي', en: 'Engineering' }, help: { ar: 'أمثلة', en: 'Examples' },
+};
 
 function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClose: () => void; onMinimize: () => void }) {
   const { t, english } = useSettings();
@@ -85,12 +154,22 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const [alpha, setAlpha] = useState(st.alpha);
   const [sto, setSto] = useState(st.sto);
   const [showHist, setShowHist] = useState(st.showHist);
+  const [showModeMenu, setShowModeMenu] = useState(false);
+  const [modeCategory, setModeCategory] = useState<string | null>(null);
   const [selection, setSelection] = useState(st.selection);
   const [storageError, setStorageError] = useState(false);
   const [flash, setFlash] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const justEval = useRef(st.justEvaluated);
+  const clampSize = useCallback((size: { w: number; h: number }) => {
+    const maxW = Math.max(280, Math.min(760, window.innerWidth - 16));
+    const maxH = Math.max(300, Math.min(850, window.innerHeight - 16));
+    return {
+      w: Math.round(Math.max(Math.min(320, maxW), Math.min(maxW, size.w))),
+      h: Math.round(Math.max(Math.min(360, maxH), Math.min(maxH, size.h))),
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -102,26 +181,58 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       setStorageError(true);
     }
   }, [st, expr, result, error, shift, alpha, sto, showHist, selection]);
+  const pos = st.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 560) };
+  const clamp = useCallback((p: { x: number; y: number }, size?: { w: number; h: number } | null) => {
+    const w = size?.w ?? boxRef.current?.offsetWidth ?? 440, h = size?.h ?? boxRef.current?.offsetHeight ?? 560;
+    return { x: Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - w - 8)), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
+  }, []);
+  const changeSize = (dw: number, dh: number) => {
+    const current = st.size ?? { w: boxRef.current?.offsetWidth ?? 440, h: boxRef.current?.offsetHeight ?? 540 };
+    const size = clampSize({ w: current.w + dw, h: current.h + dh });
+    setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+  };
+  const startResize = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const startX = e.clientX, startY = e.clientY, startW = rect.width, startH = rect.height;
+    const move = (event: PointerEvent) => {
+      const size = clampSize({ w: startW + event.clientX - startX, h: startH + event.clientY - startY });
+      setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
   useEffect(() => {
     if (!visible) return;
     const frame = requestAnimationFrame(() => {
+      const current = st.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 560) };
+      const bounded = clamp(current);
+      if (bounded.x !== current.x || bounded.y !== current.y) setSt((s) => ({ ...s, pos: bounded }));
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(selection.start, selection.end);
     });
     return () => cancelAnimationFrame(frame);
     // Restore the saved caret only when opening, not after every keystroke.
-  }, [visible]);
-
-  const pos = st.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 640) };
-  const clamp = useCallback((p: { x: number; y: number }) => {
-    const w = boxRef.current?.offsetWidth ?? 340, h = boxRef.current?.offsetHeight ?? 560;
-    return { x: Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - w - 8)), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
-  }, []);
+  }, [visible, clamp]);
   useEffect(() => {
-    const onResize = () => setSt((s) => (s.pos ? { ...s, pos: clamp(s.pos) } : s));
+    const onResize = () => setSt((s) => {
+      const size = s.size ? clampSize(s.size) : null;
+      const current = s.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 560) };
+      const bounded = clamp(current, size);
+      if ((!size || (size.w === s.size?.w && size.h === s.size?.h)) && s.pos && bounded.x === s.pos.x && bounded.y === s.pos.y) return s;
+      return { ...s, size, pos: bounded };
+    });
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [clamp]);
+  }, [clamp, clampSize]);
 
   const startDrag = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
@@ -133,7 +244,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     window.addEventListener('pointerup', up);
   };
 
-  const insert = (s: string) => {
+  const insert = (s: string, cursorOffset = s.length) => {
     const el = inputRef.current;
     let base = expr;
     if (justEval.current) {
@@ -148,7 +259,9 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     requestAnimationFrame(() => {
       if (!el) return;
       el.focus();
-      el.setSelectionRange(start + s.length, start + s.length);
+      const cursor = start + Math.max(0, Math.min(s.length, cursorOffset));
+      el.setSelectionRange(cursor, cursor);
+      setSelection({ start: cursor, end: cursor });
     });
   };
 
@@ -178,11 +291,32 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const press = (id: string) => {
     if (id === 'shift') { setShift((v) => !v); setAlpha(false); return; }
     if (id === 'alpha') { setAlpha((v) => !v); setShift(false); setSto(false); return; }
-    const realId = shift && SHIFT_MAP[id] ? SHIFT_MAP[id] : id;
+    if (id === 'mode-menu') { setModeCategory(null); setShowModeMenu((v) => !v); return; }
+    if (id === 'hyp') { setSt((s) => ({ ...s, hyp: !s.hyp })); return; }
+    if (id === 'dms') { setSt((s) => ({ ...s, dms: !s.dms, engineering: false })); return; }
+    const hyperbolicId = st.hyp && ({ sin: 'sinh', cos: 'cosh', tan: 'tanh' } as Record<string, string>)[id]
+      ? ({ sin: 'sinh', cos: 'cosh', tan: 'tanh' } as Record<string, string>)[id]
+      : id;
+    const realId = shift && SHIFT_MAP[hyperbolicId]
+      ? SHIFT_MAP[hyperbolicId]
+      : alpha && ALPHA_MAP[id] ? ALPHA_MAP[id] : hyperbolicId;
     setShift(false);
+    if (alpha && ALPHA_MAP[id]) setAlpha(false);
     switch (realId) {
       case 'mode': setSt((s) => ({ ...s, mode: s.mode === 'deg' ? 'rad' : 'deg' })); return;
-      case 'sd': setSt((s) => ({ ...s, fraction: !s.fraction })); return;
+      case 'sd': setSt((s) => ({ ...s, fraction: !s.fraction, dms: false, engineering: false })); return;
+      case 'eng': setSt((s) => ({ ...s, engineering: !s.engineering, dms: false })); return;
+      case 'calc': case '=': equals(); return;
+      case 'solve': insert('solve(,2)', 6); return;
+      case 'integral': insert('integral(,0,1)', 9); return;
+      case 'fraction': insert('()/()', 1); return;
+      case 'logBase': insert('log(,)', 4); return;
+      case 'preAns': insert('Ans'); return;
+      case 'matrix': case 'vector': case 'statistics': case 'complex': case 'distribution':
+      case 'conversion': case 'constants': case 'functions': case 'si': case 'help':
+        setModeCategory(realId);
+        setShowModeMenu(true);
+        return;
       case 'ac': setExpr(''); setResult(null); setError(null); justEval.current = false; return;
       case 'del': {
         if (justEval.current) { justEval.current = false; }
@@ -197,7 +331,6 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         setError(null);
         return;
       }
-      case '=': equals(); return;
       case 'mc': setSt((s) => ({ ...s, vars: { ...s.vars, M: 0 } })); return;
       case 'm+': case 'm-': {
         const v = memValue();
@@ -207,6 +340,9 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         return;
       }
       case 'sto': setSto((v) => !v); return;
+      case 'copy':
+        void navigator.clipboard?.writeText(expr).catch(() => {});
+        return;
       case 'A': case 'B': case 'C': case 'D':
         if (sto) {
           const v = result?.value ?? st.vars.Ans;
@@ -222,6 +358,17 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     }
   };
 
+  const moveCaret = (direction: -1 | 1) => {
+    const el = inputRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? selection.start;
+    const end = el.selectionEnd ?? selection.end;
+    const caret = start === end ? Math.max(0, Math.min(expr.length, start + direction)) : direction < 0 ? start : end;
+    el.focus();
+    el.setSelectionRange(caret, caret);
+    setSelection({ start: caret, end: caret });
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); return; }
@@ -233,16 +380,13 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     }
   };
 
-  const display = error ?? (result ? formatResult(result.value, st.fraction) : '0');
+  const display = error ?? (result
+    ? st.dms ? formatDms(result.value, st.mode) : formatResult(result.value, st.fraction, st.engineering)
+    : '0');
 
   const keyClass = (k: KeyDef) => cn(
-    'relative h-10 rounded-md text-[13px] font-medium select-none transition-[transform,background-color] duration-100 active:scale-[0.96] outline-none focus-visible:ring-2 focus-visible:ring-ring',
-    k.kind === 'num' && 'bg-[hsl(218_30%_20%)] hover:bg-[hsl(218_30%_24%)] text-foreground text-[15px] font-mono-num',
-    k.kind === 'op' && 'bg-[hsl(218_34%_16%)] hover:bg-[hsl(218_34%_20%)] text-[hsl(var(--gold))] text-[15px]',
-    k.kind === 'fn' && 'bg-[hsl(220_38%_13%)] hover:bg-[hsl(220_38%_17%)] text-foreground/90',
-    k.kind === 'mem' && 'bg-[hsl(220_38%_13%)] hover:bg-[hsl(220_38%_17%)] text-[hsl(184_50%_62%)] text-[12px]',
-    k.kind === 'ctl' && 'bg-[hsl(5_45%_32%)] hover:bg-[hsl(5_45%_37%)] text-[hsl(40_40%_95%)] text-[12px]',
-    k.kind === 'eq' && 'bg-primary hover:bg-[hsl(184_64%_38%)] text-primary-foreground text-lg',
+    'calculator-key relative rounded-md select-none outline-none',
+    `calculator-key--${k.kind}`,
   );
 
   const renderKey = (k: KeyDef) => (
@@ -250,12 +394,22 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       key={k.id}
       type="button"
       data-testid={`calc-key-${k.id}`}
-      className={keyClass(k)}
+      className={cn(
+        keyClass(k),
+        k.id === 'hyp' && st.hyp && 'is-active',
+        k.id === 'dms' && st.dms && 'is-active',
+      )}
+      aria-pressed={k.id === 'hyp' ? st.hyp : k.id === 'dms' ? st.dms : undefined}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => press(k.id)}
     >
-      {k.shift && <span className={cn('absolute top-0.5 inset-x-0 text-[9px] leading-none transition-opacity', shift ? 'text-[hsl(var(--gold))] opacity-100' : 'opacity-40')}>{k.shift}</span>}
-      <span className={cn(k.shift && 'relative top-1', shift && k.shift && 'opacity-50')}>{k.label}</span>
+      {k.shift && <span className={cn('calc-shift-label', shift ? 'is-active' : '')}>
+        {st.hyp && k.id === 'sin' ? 'sinh⁻¹' : st.hyp && k.id === 'cos' ? 'cosh⁻¹' : st.hyp && k.id === 'tan' ? 'tanh⁻¹' : k.shift}
+      </span>}
+      {k.alpha && <span className={cn('calc-alpha-label', alpha ? 'is-active' : '')}>{k.alpha}</span>}
+      <span className="calc-main-label">
+        {st.hyp && k.id === 'sin' ? 'sinh' : st.hyp && k.id === 'cos' ? 'cosh' : st.hyp && k.id === 'tan' ? 'tanh' : k.label}
+      </span>
     </button>
   );
 
@@ -267,27 +421,30 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       role="dialog"
       aria-label={t('الآلة الحاسبة العلمية', 'Scientific calculator')}
       data-testid="calculator"
-      className="fixed z-[60] w-[332px] max-w-[calc(100vw-16px)] rounded-xl border border-[hsl(218_30%_24%)] bg-[hsl(221_44%_9%/0.97)] shadow-2xl rise"
-      style={{ left: pos.x, top: pos.y }}
+      className="calculator-shell fixed z-[60] rounded-xl"
+      style={{ left: pos.x, top: pos.y, width: st.size?.w, height: st.size?.h }}
     >
-      <div onPointerDown={startDrag} className="flex items-center gap-2 px-3 h-10 cursor-grab active:cursor-grabbing border-b border-border touch-none">
+      <div onPointerDown={startDrag} className="calculator-header flex items-center gap-2 px-3 h-9 cursor-grab active:cursor-grabbing border-b border-border touch-none">
         <GripHorizontal className="size-4 text-muted-foreground" />
         <span dir="rtl" className="text-[13px] text-muted-foreground flex-1">{english ? 'الحاسبة · Calculator' : 'الآلة الحاسبة'}</span>
         <button type="button" data-testid="button-calc-history" onClick={() => setShowHist((v) => !v)} className={cn('p-1.5 rounded-md hover:bg-secondary', showHist && 'text-[hsl(var(--gold))]')} title={t('السجل', 'History')}><History className="size-4" /></button>
+        <button type="button" data-testid="button-calc-size-down" aria-label={t('تصغير حجم الحاسبة', 'Reduce calculator size')} onClick={() => changeSize(-32, -24)} className="p-1 rounded-md hover:bg-secondary" title={t('حجم أصغر', 'Smaller')}><Minus className="size-3.5" /></button>
+        <button type="button" data-testid="button-calc-size-up" aria-label={t('تكبير حجم الحاسبة', 'Increase calculator size')} onClick={() => changeSize(32, 24)} className="p-1 rounded-md hover:bg-secondary" title={t('حجم أكبر', 'Larger')}><Plus className="size-3.5" /></button>
         <button type="button" data-testid="button-calc-minimize" aria-label={t('تصغير مع الاحتفاظ بالعمليات', 'Minimize and keep calculations')} onClick={onMinimize} className="p-1.5 rounded-md hover:bg-secondary" title={t('تصغير', 'Minimize')}><Minus className="size-4" /></button>
         <button type="button" data-testid="button-calc-close" aria-label={t('إخفاء الحاسبة دون مسح', 'Hide calculator without clearing')} onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إخفاء دون مسح', 'Hide without clearing')}><X className="size-4" /></button>
       </div>
 
-      <div className="p-3 space-y-2.5">
+      <div className="calculator-body p-2 space-y-2">
         {storageError && <p role="alert" dir="rtl" className="text-xs text-amber-300">{t('تعذر الحفظ المحلي. لا تغلق التطبيق قبل إتاحة مساحة أو السماح بالتخزين.', 'Local save failed. Free storage or allow site storage before closing the app.')}</p>}
-        <div className="rounded-lg bg-[hsl(184_30%_88%)] text-[hsl(220_40%_14%)] px-3 py-2 shadow-inner">
+        <div className="calculator-display rounded-lg px-3 py-2 shadow-inner">
           <div className="flex gap-1.5 text-[10px] font-semibold tracking-wider h-3.5">
             <span className={cn(!shift && 'opacity-0')}>S</span>
             <span className={cn(!alpha && 'opacity-0')}>A</span>
             <span className={cn(!sto && 'opacity-0')}>STO</span>
+            <span className={cn(!st.hyp && 'opacity-0')}>HYP</span>
             <span className={cn(st.vars.M === 0 && 'opacity-0')}>M</span>
             <span className="ms-auto">{st.mode === 'deg' ? 'DEG' : 'RAD'}</span>
-            <span>{st.fraction ? 'a/b' : 'd'}</span>
+            <span>{st.dms ? 'DMS' : st.engineering ? 'ENG' : st.fraction ? 'a/b' : 'DEC'}</span>
           </div>
           <input
             ref={inputRef}
@@ -302,7 +459,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
             spellCheck={false}
             autoComplete="off"
             placeholder="2(3+4)^2 / sin(30)"
-            className="w-full bg-transparent font-mono-num text-[15px] outline-none placeholder:text-[hsl(220_20%_50%)] mt-0.5"
+             className="calculator-expression w-full bg-transparent font-mono-num text-[15px] outline-none mt-0.5"
           />
           <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight truncate', error && 'text-[hsl(5_60%_40%)] text-xl', flash > 0 && !error && 'rise')}>
             {display}
@@ -326,24 +483,59 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
                   requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(h.expr.length, h.expr.length); });
                 }} className="w-full text-start px-3 py-2 border-b border-border/60 hover:bg-secondary/60">
                   <div className="font-mono-num text-xs text-muted-foreground truncate">{h.expr}</div>
-                  <div className="font-mono-num text-sm text-[hsl(var(--gold))]">= {formatResult(h.value, st.fraction)}</div>
+                   <div className="font-mono-num text-sm text-[hsl(var(--gold))]">= {formatResult(h.value, st.fraction, st.engineering)}</div>
                 </button>
               ))}
             </div>
           </div>
         ) : (
-          <div className="space-y-1.5">
-            <div className="grid grid-cols-5 gap-1.5">
-              <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('h-8 rounded-md text-[11px] font-semibold transition-colors', shift ? 'bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)]' : 'bg-secondary text-[hsl(var(--gold))] hover:bg-[hsl(218_32%_21%)]')}>SHIFT</button>
-              <button type="button" data-testid="calc-key-alpha" onMouseDown={(e) => e.preventDefault()} onClick={() => press('alpha')} className={cn('h-8 rounded-md text-[11px] font-semibold transition-colors', alpha ? 'bg-[hsl(184_50%_55%)] text-[hsl(220_45%_10%)]' : 'bg-secondary text-[hsl(184_50%_62%)] hover:bg-[hsl(218_32%_21%)]')}>ALPHA</button>
-              <button type="button" data-testid="calc-key-mode" onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="h-8 rounded-md text-[11px] font-semibold bg-secondary hover:bg-[hsl(218_32%_21%)]">{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
-              <button type="button" data-testid="calc-key-sd" onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')} className="h-8 rounded-md text-[11px] font-semibold bg-secondary hover:bg-[hsl(218_32%_21%)]" title={t('كسر / عشري', 'Fraction / decimal')}>S⇔D</button>
-              <button type="button" data-testid="calc-key-ac" onMouseDown={(e) => e.preventDefault()} onClick={() => press('ac')} className="h-8 rounded-md text-[11px] font-semibold bg-[hsl(5_45%_32%)] hover:bg-[hsl(5_45%_37%)]">AC</button>
+          <div className="calculator-keypad space-y-1.5">
+            <div className="calculator-controls grid grid-cols-7 gap-1.5">
+              <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('calculator-control calculator-shift', shift && 'is-active')}>SHIFT</button>
+              <button type="button" data-testid="calc-key-alpha" onMouseDown={(e) => e.preventDefault()} onClick={() => press('alpha')} className={cn('calculator-control calculator-alpha', alpha && 'is-active')}>ALPHA</button>
+              <button type="button" data-testid="calc-key-left" aria-label={t('تحريك المؤشر لليسار', 'Move cursor left')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(-1)} className="calculator-control calculator-caret"><ArrowLeft className="size-4 mx-auto" /></button>
+              <button type="button" data-testid="calc-key-right" aria-label={t('تحريك المؤشر لليمين', 'Move cursor right')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(1)} className="calculator-control calculator-caret"><ArrowRight className="size-4 mx-auto" /></button>
+              <button type="button" data-testid="calc-key-mode" onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-control">{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
+              <button type="button" data-testid="calc-key-mode-menu" onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode-menu')} className={cn('calculator-control', showModeMenu && 'is-active')}>MODE</button>
+              <button type="button" data-testid="calc-key-sd" onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')} className="calculator-control" title={t('كسر / عشري', 'Fraction / decimal')}>S⇔D</button>
             </div>
-            {ROWS.map((r, i) => <div key={i} className="grid grid-cols-5 gap-1.5">{r.map(renderKey)}</div>)}
-            <div className="grid grid-cols-5 gap-1.5">{(alpha ? ALPHA_ROW : MEM_ROW).map(renderKey)}</div>
-            <div className="h-px bg-border my-1" />
-            {PAD.map((r, i) => <div key={i} className="grid grid-cols-5 gap-1.5">{r.map(renderKey)}</div>)}
+            {showModeMenu ? (
+              <div className="calculator-mode-menu rounded-lg border border-border p-2">
+                <div dir="rtl" className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold">{modeCategory ? english ? MODE_LABELS[modeCategory]?.en ?? modeCategory : MODE_LABELS[modeCategory]?.ar ?? modeCategory : t('اختيارات الآلة', 'Calculator modes')}</span>
+                  {modeCategory && <button type="button" data-testid="calc-mode-back" onClick={() => setModeCategory(null)} className="text-xs text-muted-foreground hover:text-foreground">رجوع · Back</button>}
+                  <button type="button" data-testid="calc-mode-close" onClick={() => { setShowModeMenu(false); setModeCategory(null); }} className="text-xs text-muted-foreground hover:text-foreground">إغلاق · Close</button>
+                </div>
+                {modeCategory ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(MODE_KEYS[modeCategory] ?? []).map((item) => (
+                      <button key={item.id} type="button" data-testid={`calc-mode-${item.id}`} onMouseDown={(e) => e.preventDefault()} onClick={() => { insert(item.expr); setShowModeMenu(false); setModeCategory(null); }} className="calculator-mode-option">
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {Object.keys(MODE_KEYS).map((category) => (
+                      <button key={category} type="button" data-testid={`calc-mode-${category}`} onClick={() => setModeCategory(category)} className="calculator-mode-option">
+                        {english ? MODE_LABELS[category]?.en ?? category : MODE_LABELS[category]?.ar ?? category}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="calculator-science">
+                  {ROWS.map((r, i) => <div key={i} className="calculator-science-row">{r.map(renderKey)}</div>)}
+                </div>
+                <div className="calculator-memory">{(alpha ? ALPHA_ROW : MEM_ROW).map(renderKey)}</div>
+                <div className="calculator-rule" />
+                <div className="calculator-number-pad">
+                  {PAD.map((r, i) => <div key={i} className="calculator-number-row">{r.map(renderKey)}</div>)}
+                </div>
+              </>
+            )}
           </div>
         )}
         <div className="flex justify-between font-mono-num text-[10px] text-muted-foreground px-0.5">
@@ -352,6 +544,9 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
           {alpha && <span>A={formatResult(st.vars.A, false)} B={formatResult(st.vars.B, false)}</span>}
         </div>
       </div>
+      <button type="button" data-testid="button-calc-resize" aria-label={t('اسحب لتغيير حجم الحاسبة', 'Drag to resize calculator')} title={t('اسحب لتغيير الحجم', 'Drag to resize')} onPointerDown={startResize} className="calculator-resize-handle">
+        <MoveDiagonal className="size-3.5" />
+      </button>
     </div>
   );
 }

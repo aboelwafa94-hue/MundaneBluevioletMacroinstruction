@@ -1,0 +1,3 @@
+- [Toolbar docking layout](toolbar-docking-layout.md) — toolbar positions stay as translucent overlays and never reserve PDF reading space.
+- [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
+- [Workspace state lifecycle](workspace-state-lifecycle.md) — keep conditional pane refs separate and save PDF views only after initial layout restoration.

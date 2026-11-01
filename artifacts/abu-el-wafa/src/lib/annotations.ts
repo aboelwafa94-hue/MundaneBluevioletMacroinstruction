@@ -3,10 +3,11 @@
  * scale 1, origin top-left), so zoom only changes the SVG viewBox mapping.
  */
 export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse';
+export type EraserMode = 'stroke' | 'area' | 'object';
 
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
 export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
-export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[] }
+export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number }
 export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
 export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
 export type AnnObj = StrokeObj | ShapeObj | TextObj;
@@ -84,7 +85,11 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
     const r = tol + o.width / 2;
     const p = o.points;
     if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) <= r;
-    for (let i = 0; i + 3 < p.length; i += 2) if (distSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= r) return true;
+    const breaks = new Set(o.breaks ?? []);
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      if (breaks.has(i / 2 + 1)) continue;
+      if (distSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= r) return true;
+    }
     return false;
   }
   const r = tol + o.width / 2;
@@ -125,7 +130,13 @@ export function lassoSelect(objs: AnnObj[], poly: number[]): string[] {
     .map((o) => o.id);
 }
 
-export function strokePath(p: number[]): string {
+function strokeRanges(pointCount: number, breaks: number[] = []) {
+  const starts = [...new Set(breaks.filter((n) => Number.isInteger(n) && n > 0 && n < pointCount))].sort((a, b) => a - b);
+  const bounds = [0, ...starts, pointCount];
+  return bounds.slice(0, -1).map((start, i) => [start, bounds[i + 1]] as const);
+}
+
+function strokePathSegment(p: number[]): string {
   if (p.length < 2) return '';
   if (p.length === 2) return `M${p[0]} ${p[1]}l0.01 0`;
   if (p.length === 4) return `M${p[0]} ${p[1]}L${p[2]} ${p[3]}`;
@@ -136,6 +147,13 @@ export function strokePath(p: number[]): string {
   }
   const n = p.length;
   return `${d}L${p[n - 2]} ${p[n - 1]}`;
+}
+
+export function strokePath(p: number[], breaks: number[] = []): string {
+  if (p.length < 2) return '';
+  return strokeRanges(p.length / 2, breaks)
+    .map(([start, end]) => strokePathSegment(p.slice(start * 2, end * 2)))
+    .join('');
 }
 
 export function arrowHead(o: ShapeObj): string {
@@ -177,7 +195,7 @@ export const SHAPES = ['line', 'arrow', 'rect', 'ellipse'] as const;
 export type ShapeTool = (typeof SHAPES)[number];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */
-export function fountainOutline(p: number[], ws: number[] | undefined, w: number): string {
+function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number): string {
   const n = p.length / 2;
   if (n < 2) {
     const r = Math.max(0.4, w / 2), x = p[0], y = p[1];
@@ -197,8 +215,25 @@ export function fountainOutline(p: number[], ws: number[] | undefined, w: number
   return `M${left.join('L')}L${right.reverse().join('L')}Z`;
 }
 
+export function fountainOutline(p: number[], ws: number[] | undefined, w: number, breaks: number[] = []): string {
+  if (!p.length) return '';
+  return strokeRanges(p.length / 2, breaks)
+    .map(([start, end]) => fountainSegmentOutline(p.slice(start * 2, end * 2), ws?.slice(start, end), w))
+    .join('');
+}
+
 /** Simplify a stroke keeping per-point width factors aligned. */
-export function simplifyStroke(points: number[], widths: number[] | undefined, minDist = 0.6): { points: number[]; widths?: number[] } {
+export function simplifyStroke(points: number[], widths: number[] | undefined, minDist = 0.6, breaks: number[] = []): { points: number[]; widths?: number[]; breaks?: number[] } {
+  if (breaks.length) {
+    const outPoints: number[] = [], outWidths: number[] = [], outBreaks: number[] = [];
+    for (const [start, end] of strokeRanges(points.length / 2, breaks)) {
+      if (outPoints.length) outBreaks.push(outPoints.length / 2);
+      const part = simplifyStroke(points.slice(start * 2, end * 2), widths?.slice(start, end), minDist);
+      outPoints.push(...part.points);
+      if (widths) outWidths.push(...(part.widths ?? []));
+    }
+    return { points: outPoints, ...(widths ? { widths: outWidths } : {}), ...(outBreaks.length ? { breaks: outBreaks } : {}) };
+  }
   if (!widths) return { points: simplify(points, minDist) };
   if (points.length <= 4) return { points, widths };
   const op = [points[0], points[1]], ow = [widths[0]];
