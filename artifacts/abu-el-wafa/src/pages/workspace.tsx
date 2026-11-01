@@ -753,15 +753,11 @@ function Workspace({
     const top = Math.min(Math.max(0, Lo.tops[next - 1] - 12), Math.max(0, Lo.total - (el?.clientHeight ?? 0)));
     setPage(next);
     navTarget.current = next - 1;
-    navLock.current = performance.now() + 700;
     cancelWheelMotion();
-    if (el && scrollSettingsRef.current.smooth) {
-      wheelTargetRef.current = { top, left: el.scrollLeft };
-      animateScrollTarget();
-    } else {
-      el?.scrollTo({ top, behavior: 'auto' });
-    }
-  }, [animateScrollTarget, cancelWheelMotion]);
+    const far = el ? Math.abs(el.scrollTop - top) > el.clientHeight * 3 : true;
+    navLock.current = performance.now() + (far ? 250 : 750);
+    el?.scrollTo({ top, behavior: scrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
+  }, [cancelWheelMotion]);
 
   useEffect(() => { setPageInput(String(page)); }, [page]);
   useEffect(() => {
@@ -1292,7 +1288,6 @@ function Workspace({
               {slots.map((i) => {
                 const n = i + 1;
                 const k = annKey(docId, layer, n);
-                const visible = i >= range.vf && i <= range.vl;
                 const live = i >= rf && i <= rl;
                 const objs = cache.current.get(k);
                 const sz = sizes![i];
@@ -1314,7 +1309,6 @@ function Workspace({
                     paper={meta!.paper ?? 'grid'}
                     pdf={pdf}
                     live={live}
-                    visible={visible}
                     current={n === page}
                     overlay={overlay}
                     objects={objs}
@@ -1419,6 +1413,7 @@ function Workspace({
             fullscreen={isFs}
             onFullscreen={toggleFullscreen}
             onOpenSettings={() => setShortcutsOpen(true)}
+            onOpenPenSettings={() => setPenSettingsOpen(true)}
             onOpenToolbarSettings={() => setToolbarSettingsOpen(true)}
             filesOpen={filesOpen}
             onToggleFiles={() => setFilesOpen((v) => !v)}
@@ -1467,7 +1462,7 @@ interface SlotProps {
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   fullscreen: boolean;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
-  layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; visible: boolean; current: boolean; overlay: boolean;
+  layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
@@ -1486,7 +1481,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const background = p.kind === 'note'
     ? <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
     : p.live && p.pdf
-      ? <PdfCanvas pdf={p.pdf} pageNumber={p.n} scale={p.zoom} priority={p.visible} onError={p.onError} onSize={p.onSize} />
+      ? <PdfCanvas pdf={p.pdf} pageNumber={p.n} scale={p.zoom} onError={p.onError} onSize={p.onSize} />
       : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
 
   return (

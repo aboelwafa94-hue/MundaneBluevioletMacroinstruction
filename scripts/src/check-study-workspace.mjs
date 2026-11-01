@@ -241,9 +241,9 @@ try {
   await el('scroll-settings-dialog').waitFor();
   await el('scroll-preset-turbo').click();
   await page.screenshot({ path: '/tmp/abu-el-wafa-scroll-settings.png' });
-  const sensitivitySlider = el('slider-scroll-sensitivity').getByRole('slider');
-  await sensitivitySlider.focus();
-  await page.keyboard.press('End');
+  const scrollSensitivityThumb = el('slider-scroll-sensitivity').locator('[role="slider"]');
+  await scrollSensitivityThumb.focus();
+  await scrollSensitivityThumb.press('End');
   assert.equal(await el('text-scroll-sensitivity').textContent(), '200%');
   await el('toggle-scroll-acceleration').click();
   await el('toggle-scroll-smooth').click();
@@ -253,11 +253,20 @@ try {
   await el('toggle-scroll-smooth').click();
   await el('toggle-scroll-acceleration').click();
   await el('scroll-preset-fast').click();
-  await sensitivitySlider.focus();
-  await page.keyboard.press('Home');
-  for (let step = 0; step < 13; step++) await page.keyboard.press('ArrowRight');
+  await scrollSensitivityThumb.focus();
+  await scrollSensitivityThumb.press('Home');
+  for (let step = 0; step < 13; step++) await scrollSensitivityThumb.press('ArrowRight');
   assert.equal(await el('text-scroll-sensitivity').textContent(), '115%');
   await page.keyboard.press('Escape');
+  await el('scroll-settings-dialog').waitFor({ state: 'hidden' });
+  const wheelBefore = await el('workspace-scroll').evaluate((node) => node.scrollTop);
+  const workspaceBounds = await el('workspace-scroll').boundingBox();
+  assert.ok(workspaceBounds);
+  await page.mouse.move(workspaceBounds.x + workspaceBounds.width * 0.7, workspaceBounds.y + workspaceBounds.height * 0.7);
+  await page.mouse.wheel(0, 120);
+  await pause(220);
+  const wheelAfter = await el('workspace-scroll').evaluate((node) => node.scrollTop);
+  assert.ok(wheelAfter > wheelBefore + 80, `Fast mouse/trackpad wheel should produce responsive continuous movement (${wheelBefore} → ${wheelAfter})`);
   const emitTouch = async (type, id, x, y, primary) => page.evaluate(({ type, id, x, y, primary }) => {
     const target = document.querySelector('[data-testid="workspace-scroll"]');
     target.dispatchEvent(new PointerEvent(type, {
@@ -274,12 +283,6 @@ try {
   assert.ok(zoomAfterPinch > zoomBeforePinch, `Two-touch pinch should increase zoom (${zoomBeforePinch}% → ${zoomAfterPinch}%)`);
   await emitTouch('pointerup', 52, 730, 360, false);
   await emitTouch('pointerup', 51, 450, 360, true);
-  const wheelBefore = await el('workspace-scroll').evaluate((node) => node.scrollTop);
-  await page.mouse.move(640, 400);
-  await page.mouse.wheel(0, 120);
-  await pause(220);
-  const wheelAfter = await el('workspace-scroll').evaluate((node) => node.scrollTop);
-  assert.ok(wheelAfter > wheelBefore + 80, `Fast mouse/trackpad wheel should produce responsive continuous movement (${wheelBefore} → ${wheelAfter})`);
   const scrollLeftBefore = await el('workspace-scroll').evaluate((node) => node.scrollLeft);
   await emitTouch('pointerdown', 53, 700, 430, true);
   await emitTouch('pointermove', 53, 500, 430, true);

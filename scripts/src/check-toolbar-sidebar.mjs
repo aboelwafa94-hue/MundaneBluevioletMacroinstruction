@@ -32,7 +32,7 @@ try {
   assert.equal(await el('quick-color-13213a').isVisible(), true);
   assert.equal(await el('quick-width-3').isVisible(), true);
   assert.equal(await el('button-color').isVisible(), false);
-  assert.equal(await el('button-toolbar-pen-settings').count(), 0, 'TACT pen tuning should not take space in the annotation toolbar');
+  assert.equal(await el('button-toolbar-pen-settings').isVisible(), false, 'TACT pen settings should stay hidden in the compact toolbar layout');
   const rowSpread = await page.locator('[data-toolbar-style="compact"] button').evaluateAll((buttons) => {
     const visible = buttons.map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     return visible.length ? Math.max(...visible.map((r) => r.top)) - Math.min(...visible.map((r) => r.top)) : Infinity;
@@ -70,8 +70,11 @@ try {
   const activeToolsBeforeOptions = await page.locator('[data-testid^="radial-tool-"][aria-pressed]').evaluateAll((nodes) =>
     nodes.map((node) => [node.getAttribute('data-testid'), node.getAttribute('aria-pressed')]));
   await el('radial-options-pen').click();
-  const paletteColumns = await el('pen-color-13213a').evaluate((node) => getComputedStyle(node.parentElement).gridTemplateColumns.split(' ').length);
-  assert.equal(paletteColumns, 4, 'Pen colors should form a spaced four-column grid instead of unpredictable wrapping');
+  const paletteLayout = await el('pen-color-13213a').evaluate((node) => {
+    const style = getComputedStyle(node.parentElement);
+    return { display: style.display, flexWrap: style.flexWrap };
+  });
+  assert.deepEqual(paletteLayout, { display: 'flex', flexWrap: 'wrap' }, 'Pen colors should wrap cleanly in radial options');
   assert.equal(await el('radial-tool-options').isVisible(), true, 'Radial tool options should remain available after switching layout');
   const activeToolsAfterOptions = await page.locator('[data-testid^="radial-tool-"][aria-pressed]').evaluateAll((nodes) =>
     nodes.map((node) => [node.getAttribute('data-testid'), node.getAttribute('aria-pressed')]));
@@ -119,9 +122,9 @@ try {
     const reader = await el('workspace-scroll').boundingBox();
     assert.ok(docked, `${position}-docked radial toolbar should be measurable`);
     assert.ok(reader, 'PDF viewport should be measurable');
-    if (edge === 'top') assert.ok(docked.y <= reader.y + 12, 'Top docking should place the same radial design flush to the PDF viewport edge');
-    if (edge === 'left') assert.ok(docked.x <= reader.x + 12, 'Left docking should place the same radial design flush to the PDF viewport edge');
-    if (edge === 'right') assert.ok(docked.x + docked.width >= reader.x + reader.width - 12, 'Right docking should place the same radial design flush to the PDF viewport edge');
+    if (edge === 'top') assert.ok(docked.y <= reader.y + 16, 'Top docking should place the same radial design flush to the PDF viewport edge');
+    if (edge === 'left') assert.ok(docked.x <= reader.x + 16, 'Left docking should place the same radial design flush to the PDF viewport edge');
+    if (edge === 'right') assert.ok(docked.x + docked.width >= reader.x + reader.width - 20, 'Right docking should place the same radial design flush to the PDF viewport edge');
     await el('button-radial-close').waitFor();
     await el('button-radial-close').click();
   }

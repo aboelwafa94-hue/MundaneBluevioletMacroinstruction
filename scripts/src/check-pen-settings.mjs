@@ -57,6 +57,22 @@ try {
   await page.mouse.up();
   assert.match(await el('text-pen-test-stats').textContent(), /Samples|العينات/);
   assert.match(await el('text-pen-test-stats').textContent(), /Unavailable|غير متاح/);
+  const dispatchPenEvent = (type, x, y, options = {}) => el('pen-test-canvas').evaluate((canvas, args) => {
+    canvas.dispatchEvent(new PointerEvent(args.type, {
+      bubbles: true, cancelable: true, pointerId: 77, pointerType: 'pen', isPrimary: true,
+      clientX: args.x, clientY: args.y, button: -1, buttons: 32,
+      pressure: 0.35, tangentialPressure: 0.1, tiltX: 21, tiltY: -14, twist: 35, width: 2, height: 3,
+      ...args.options,
+    }));
+  }, { type, x, y, options });
+  await dispatchPenEvent('pointerdown', canvas.x + 400, canvas.y + 140, { button: 5, buttons: 32 });
+  await dispatchPenEvent('pointermove', canvas.x + 420, canvas.y + 150, { button: -1, buttons: 32, pressure: 0.8, tiltX: 24 });
+  await dispatchPenEvent('pointerup', canvas.x + 420, canvas.y + 150, { button: 5, buttons: 0 });
+  const pointerReport = await el('text-pen-test-stats').textContent();
+  assert.match(pointerReport, /pointerId:\s*77/);
+  assert.match(pointerReport, /Eraser signal:\s*detected|إشارة الممحاة:\s*مرصودة/);
+  assert.match(pointerReport, /tiltX:\s*21\.000–24\.000/);
+  assert.match(pointerReport, /tangentialPressure:\s*0\.100–0\.100/);
   await el('button-pen-test-clear').click();
 
   const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('aew:pen-settings')));
