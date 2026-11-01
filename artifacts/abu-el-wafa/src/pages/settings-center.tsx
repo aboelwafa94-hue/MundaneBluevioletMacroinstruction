@@ -23,6 +23,10 @@ import {
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
 } from '@/components/floating-toolbar';
 import {
+  DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_CATALOG, SMART_DOCK_KEY,
+  type SmartDockConfig, type SmartDockEntry,
+} from '@/lib/smart-dock-settings';
+import {
   clearAllData, exportLocalBackup, formatBytes, importLocalBackup, requestPersistence,
   storageEstimate,
 } from '@/lib/db';
@@ -90,7 +94,8 @@ const navGroups: SettingsNavigationSection[] = [
     items: [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
-      { id: 'radial', label: 'الشريط الدائري', description: 'التخطيط والحجم والشفافية والترتيب', icon: SlidersHorizontal },
+      { id: 'radial', label: 'الشريط العائم والراديال', description: 'التخطيط والحجم والشفافية وترتيب الراديال', icon: SlidersHorizontal },
+      { id: 'toolbar-customize', label: 'تخصيص Smart Dock', description: 'تثبيت الحواف وإدارة الأدوات والترتيب', icon: LayoutGrid },
       { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
     ],
   },
@@ -128,9 +133,11 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
   { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
   { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
-  { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
+  { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
+  { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
+  { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
   { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
   { id: 'tact-pressure', categoryId: 'tact', title: 'ضغط القلم', description: 'تلقائي أو إيقاف؛ لا يُفترض وجود الضغط دون بيانات.' },
   { id: 'pen-test', categoryId: 'tact', title: 'اختبار القلم', description: 'خط مستقيم وخط سريع ودائرة وكتابة عربية.' },
@@ -238,6 +245,7 @@ export default function SettingsCenterPage() {
   const returnTo = requestedReturn.startsWith('/') && !requestedReturn.startsWith('/settings') ? requestedReturn : '/';
   const validSections = useMemo(() => new Set(navGroups.flatMap((group) => group.items.map((item) => item.id))), []);
   const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
+  const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [saveAt, setSaveAt] = useState<number | null>(null);
@@ -257,6 +265,8 @@ export default function SettingsCenterPage() {
   const [toolbar, setToolbar] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TOOLBAR_KEY, {}) }));
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() =>
     normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TOOLBAR_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
+  const [smartDock, setSmartDock] = useState<SmartDockConfig>(() =>
+    normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   const [penPresets, setPenPresets] = useState<PenPreset[]>(() => {
     const stored = readJSON<PenPreset[]>(PEN_PRESETS_KEY, DEFAULT_PRESETS);
     return Array.isArray(stored) && stored.length ? stored.slice(0, 3) : DEFAULT_PRESETS;
@@ -311,6 +321,7 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
   useEffect(() => { writeJSON(TOOLBAR_KEY, toolbar); }, [toolbar]);
   useEffect(() => { writeJSON(TOOLBAR_PRESENTATION_KEY, toolbarPresentation); }, [toolbarPresentation]);
+  useEffect(() => { writeJSON(SMART_DOCK_KEY, smartDock); }, [smartDock]);
   useEffect(() => { writeJSON(PEN_PRESETS_KEY, penPresets); }, [penPresets]);
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
   useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort }); }, [librarySort]);
@@ -336,6 +347,33 @@ export default function SettingsCenterPage() {
   const updateToolbar = (patch: Partial<ToolbarState>) => { setToolbar((current) => ({ ...current, ...patch })); markSaved(); };
   const updateToolbarPresentation = (patch: Partial<ToolbarPresentation>) => {
     setToolbarPresentation((current) => normalizeToolbarPresentation({ ...current, ...patch }));
+    markSaved();
+  };
+  const updateSmartDock = (patch: Partial<SmartDockConfig>) => {
+    setSmartDock((current) => normalizeSmartDock({
+      ...current, ...patch, position: { ...current.position, ...patch.position },
+    }));
+    markSaved();
+  };
+  const addSmartDockEntry = (entry: SmartDockEntry) => {
+    setSmartDock((current) => {
+      if (entry !== 'separator' && entry !== 'group' && current.items.includes(entry)) return current;
+      return normalizeSmartDock({ ...current, items: [...current.items, entry] });
+    });
+    markSaved();
+  };
+  const moveSmartDockEntry = (from: number, to: number) => {
+    setSmartDock((current) => {
+      if (from < 0 || from >= current.items.length || to < 0 || to >= current.items.length || from === to) return current;
+      const items = [...current.items];
+      const [entry] = items.splice(from, 1);
+      if (entry) items.splice(to, 0, entry);
+      return normalizeSmartDock({ ...current, items });
+    });
+    markSaved();
+  };
+  const removeSmartDockEntry = (index: number) => {
+    setSmartDock((current) => normalizeSmartDock({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }));
     markSaved();
   };
   const updateToolPrefs = (patch: Partial<ToolPrefs>) => {
@@ -390,6 +428,13 @@ export default function SettingsCenterPage() {
       case 'radial':
         setToolbar({ ...DEFAULT_TOOLBAR });
         setToolbarPresentation({ ...DEFAULT_TOOLBAR_PRESENTATION });
+        break;
+      case 'toolbar-customize':
+        setSmartDock({
+          ...DEFAULT_SMART_DOCK,
+          position: { ...DEFAULT_SMART_DOCK.position },
+          items: [...DEFAULT_SMART_DOCK.items],
+        });
         break;
       case 'tact': setPenSettings({ ...DEFAULT_PEN_SETTINGS }); break;
       case 'shortcuts': remote.resetDefaults(); break;
@@ -497,7 +542,8 @@ export default function SettingsCenterPage() {
     library: 'إعدادات المكتبة لا تغيّر ملفاتك؛ أنشئ المجلدات واستورد PDF من شاشة المكتبة.',
     pdf: docId ? 'إعدادات العرض التالية تخص المستند المفتوح حاليًا فقط؛ رقم الصفحة وموضع التمرير يبقيان محفوظين.' : 'إعدادات موضع الصفحة والتكبير محفوظة لكل PDF على حدة. افتح مستندًا لتعديل عرضه هنا.',
     annotation: docId ? 'إعدادات الأداة لهذه الوثيقة منفصلة عن التعليقات المحفوظة عليها.' : 'الإعدادات العامة للأقلام تحفظ على الجهاز، بينما ألوان وأدوات كل مستند تبقى مرتبطة به.',
-    radial: 'اختر أي تخطيط للشريط؛ ترتيب الأدوات واختصاراتها وإعداداتها تبقى محفوظة عند التبديل.',
+    radial: 'اختر تخطيطًا دائريًا أو أفقيًا. إعدادات Smart Dock وترتيبه مستقلة ولا تتغير عند التبديل.',
+    'toolbar-customize': 'اضبط Smart Dock وحده. موضعه وترتيبه وحجمه محفوظة محليًا، وإعدادات الراديال تبقى منفصلة.',
     tact: 'هذه الإعدادات منفصلة عن وضع SCROLL / WRITE. لا يُستخدم ضغط متغير إلا إذا أرسله الجهاز فعلًا.',
     shortcuts: 'التقط المفاتيح التي يبلغ عنها Windows أو المتصفح فقط. التعيينات والتعارضات تحفظ محليًا.',
     calculator: 'تغيير طريقة العرض لا يمسح التعبير أو Ans أو الذاكرة أو سجل العمليات.',
@@ -629,9 +675,9 @@ export default function SettingsCenterPage() {
       );
       case 'radial': return (
         <div className="space-y-3">
-          <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="التخطيطات الثلاثة تستخدم الأدوات نفسها وتحافظ على ترتيبها وإعداداتها.">
+          <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="Smart Dock والراديال والشريط الأفقي تخطيطات منفصلة، ولكل منها موضعها وإعداداتها.">
             <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
-              options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }]} />
+              options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }, { value: 'smart-dock', label: 'Smart Dock' }]} />
           </SettingCard>
           <SettingCard id="toolbar-opacity" title="الحجم والشفافية والموضع">
             <div className="space-y-4">
@@ -667,8 +713,143 @@ export default function SettingsCenterPage() {
               ))}
             </div>
           </SettingCard>
+          <SettingCard id="radial-layout-note" title="إدارة Smart Dock">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="max-w-xl text-sm text-muted-foreground">تخصيص Dock لا يغيّر تخطيطي Huawei MatePad أو الراديال المقسّم أو Floating Bar.</p>
+              <button type="button" data-testid="button-manage-smart-dock" onClick={() => setActiveSection('toolbar-customize')}
+                className="rounded-lg bg-secondary px-4 py-2 text-sm hover:bg-secondary/80">تخصيص Smart Dock</button>
+            </div>
+          </SettingCard>
         </div>
       );
+      case 'toolbar-customize': {
+        const smartVertical = smartDock.edge === 'left' || smartDock.edge === 'right';
+        const availableSmartItems = SMART_DOCK_CATALOG.filter((item) => !smartDock.items.includes(item.id));
+        const smartEntryName = (entry: SmartDockEntry) => entry === 'separator'
+          ? 'فاصل' : entry === 'group' ? 'بداية مجموعة' : SMART_DOCK_CATALOG.find((item) => item.id === entry)?.ar ?? entry;
+        const dropSmartEntry = (event: React.DragEvent<HTMLDivElement>, index: number) => {
+          event.preventDefault();
+          const data = event.dataTransfer.getData('text/plain');
+          if (data.startsWith('current:')) {
+            moveSmartDockEntry(Number(data.slice('current:'.length)), index);
+          } else if (data.startsWith('available:')) {
+            const id = data.slice('available:'.length) as SmartDockEntry;
+            if (id === 'separator' || id === 'group' || SMART_DOCK_CATALOG.some((item) => item.id === id)) {
+              setSmartDock((current) => {
+                if (id !== 'separator' && id !== 'group' && current.items.includes(id)) return current;
+                const items = [...current.items];
+                items.splice(index, 0, id);
+                return normalizeSmartDock({ ...current, items });
+              });
+              markSaved();
+            }
+          }
+          setDragSmartIndex(null);
+        };
+        return (
+          <div className="space-y-3">
+            <SettingCard id="smart-dock-docking" title="موضع Smart Dock وشكله" description="الشريط طبقة عائمة لا تحجز مساحة من صفحة PDF. يتحول تلقائيًا إلى صف أو عمود حسب الحافة.">
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <SelectField testId="select-smart-dock-edge" label="حافة التثبيت" value={smartDock.edge}
+                    onChange={(edge) => updateSmartDock({ edge: edge as SmartDockConfig['edge'] })}
+                    options={[{ value: 'top', label: 'أعلى الشاشة' }, { value: 'bottom', label: 'أسفل الشاشة' }, { value: 'left', label: 'اليسار' }, { value: 'right', label: 'اليمين' }]} />
+                  <SelectField testId="select-smart-dock-state" label="حالة الشريط" value={smartDock.state}
+                    onChange={(state) => updateSmartDock({ state: state as SmartDockConfig['state'] })}
+                    options={[{ value: 'expanded', label: 'موسع' }, { value: 'compact', label: 'مدمج' }, { value: 'collapsed', label: 'مقبض مطوي' }]} />
+                  <SelectField testId="select-smart-dock-size" label="حجم الشريط" value={smartDock.size}
+                    onChange={(size) => updateSmartDock({ size: size as SmartDockConfig['size'] })}
+                    options={[{ value: 'small', label: 'صغير' }, { value: 'medium', label: 'متوسط' }, { value: 'large', label: 'كبير' }]} />
+                  <ToggleField testId="toggle-smart-dock-auto-hide" label="العودة للوضع المدمج بعد اختيار أداة" checked={smartDock.autoHide}
+                    onChange={(autoHide) => updateSmartDock({ autoHide })} />
+                  <ToggleField testId="toggle-smart-dock-lock" label="قفل موضع الشريط" checked={smartDock.locked}
+                    onChange={(locked) => updateSmartDock({ locked })} />
+                </div>
+                <RangeField testId="range-smart-dock-opacity" label="الشفافية" value={smartDock.opacity} min={10} max={100} onChange={(opacity) => updateSmartDock({ opacity })} />
+                <RangeField testId="range-smart-dock-spacing" label="المسافة بين الأدوات" value={smartDock.spacing} min={0} max={12} suffix=" px" onChange={(spacing) => updateSmartDock({ spacing })} />
+                <RangeField testId="range-smart-dock-icon-size" label="حجم الأيقونات" value={smartDock.iconSize} min={12} max={24} suffix=" px" onChange={(iconSize) => updateSmartDock({ iconSize })} />
+                <div className="flex flex-wrap gap-2">
+                  {(['top', 'bottom', 'left', 'right'] as const).map((edge) => (
+                    <button key={edge} type="button" data-testid={`button-smart-dock-edge-${edge}`} aria-pressed={smartDock.edge === edge}
+                      onClick={() => updateSmartDock({ edge })} className={cn('rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary', smartDock.edge === edge && 'border-[hsl(var(--gold))] bg-[hsl(var(--petrol)/.16)] text-foreground')}>
+                      {({ top: 'تثبيت أعلى', bottom: 'تثبيت أسفل', left: 'تثبيت يسار', right: 'تثبيت يمين' })[edge]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </SettingCard>
+            <SettingCard id="smart-dock-tools" title="إدارة الأدوات والمعاينة" description="اسحب العناصر لإعادة ترتيبها، أو استخدم الأسهم لتحريكها بدقة. تبقى أدوات الراديال محفوظة كما هي.">
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">التغييرات تُحفظ تلقائيًا على هذا الجهاز، ولا تغيّر تخطيط Huawei أو إعدادات الاختصارات.</p>
+                  <button type="button" data-testid="button-smart-dock-shortcuts" onClick={() => setActiveSection('shortcuts')}
+                    className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تخصيص الاختصارات</button>
+                </div>
+                <div className="rounded-xl border border-border bg-[hsl(220_42%_7%)] p-4">
+                  <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground"><span>معاينة مباشرة</span><span>{smartDock.edge === 'top' || smartDock.edge === 'bottom' ? 'أفقي' : 'رأسي'} · {smartDock.opacity}%</span></div>
+                  <div data-testid="smart-dock-live-preview" data-edge={smartDock.edge} className={cn('mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border border-[hsl(190_24%_36%/.6)] bg-[hsl(219_39%_11%)] p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
+                    style={{ opacity: smartDock.opacity / 100, gap: `${Math.max(1, smartDock.spacing)}px` }}>
+                    {smartDock.state === 'collapsed' ? <span className="rounded-full bg-[hsl(var(--gold)/.7)] px-5 py-1 text-[10px] text-background">مقبض إظهار</span> : smartDock.items.map((entry, index) => {
+                      if (entry === 'separator' || entry === 'group') return <span key={`${entry}-preview-${index}`} aria-hidden className={cn('shrink-0 bg-[hsl(var(--gold)/.7)]', smartVertical ? 'h-px w-5' : 'h-5 w-px')} />;
+                      const metadata = SMART_DOCK_CATALOG.find((item) => item.id === entry);
+                      if (!metadata) return null;
+                      return <span key={`${entry}-preview-${index}`} className="grid shrink-0 place-items-center rounded-md border border-white/10 bg-white/5 px-1 text-[9px] text-foreground/85"
+                        style={{ width: smartDock.iconSize + 12, height: smartDock.iconSize + 9 }}>{metadata.ar.split(/[ /]/)[0]}</span>;
+                    })}
+                  </div>
+                </div>
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div data-testid="smart-dock-current-list" onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, smartDock.items.length)}
+                    className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
+                    <h3 className="text-sm font-semibold">على الشريط · {smartDock.items.length}</h3>
+                    {smartDock.items.length === 0 && <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">الشريط فارغ. أضف أدوات من القائمة المجاورة.</p>}
+                    {smartDock.items.map((entry, index) => (
+                      <div key={`${entry}-${index}`} draggable data-testid={`smart-dock-current-${index}`}
+                        onDragStart={(event) => { setDragSmartIndex(index); event.dataTransfer.setData('text/plain', `current:${index}`); event.dataTransfer.effectAllowed = 'move'; }}
+                        onDragEnd={() => setDragSmartIndex(null)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, index)}
+                        className={cn('flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-2', dragSmartIndex === index && 'opacity-50')}>
+                        <span aria-hidden className="cursor-grab text-muted-foreground">⠿</span>
+                        <span className="min-w-0 flex-1 truncate text-xs">{smartEntryName(entry)}</span>
+                        <button type="button" data-testid={`button-smart-dock-up-${index}`} aria-label="تحريك للأعلى" disabled={index === 0}
+                          onClick={() => moveSmartDockEntry(index, index - 1)} className="size-7 rounded border border-border text-xs disabled:opacity-30">↑</button>
+                        <button type="button" data-testid={`button-smart-dock-down-${index}`} aria-label="تحريك للأسفل" disabled={index === smartDock.items.length - 1}
+                          onClick={() => moveSmartDockEntry(index, index + 1)} className="size-7 rounded border border-border text-xs disabled:opacity-30">↓</button>
+                        <button type="button" data-testid={`button-smart-dock-remove-${index}`} aria-label={`إزالة ${smartEntryName(entry)}`} onClick={() => removeSmartDockEntry(index)}
+                          className="size-7 rounded border border-border text-sm text-muted-foreground hover:text-destructive">×</button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
+                    <h3 className="text-sm font-semibold">متاح للإضافة · {availableSmartItems.length + 2}</h3>
+                    <div className="grid max-h-80 gap-2 overflow-y-auto sm:grid-cols-2">
+                      {availableSmartItems.map((item) => (
+                        <button key={item.id} type="button" draggable data-testid={`button-smart-dock-add-${item.id}`}
+                          onDragStart={(event) => { event.dataTransfer.setData('text/plain', `available:${item.id}`); event.dataTransfer.effectAllowed = 'copy'; }}
+                          onClick={() => addSmartDockEntry(item.id)} className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 text-start text-xs hover:border-[hsl(var(--petrol))] hover:bg-secondary">
+                          <span>{item.ar}</span><span aria-hidden className="text-[hsl(var(--gold))]">+</span>
+                        </button>
+                      ))}
+                      {(['separator', 'group'] as const).map((entry) => (
+                        <button key={entry} type="button" data-testid={`button-smart-dock-add-${entry}`} draggable
+                          onDragStart={(event) => event.dataTransfer.setData('text/plain', `available:${entry}`)}
+                          onClick={() => addSmartDockEntry(entry)} className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-dashed border-border px-2.5 text-start text-xs hover:bg-secondary">
+                          <span>{smartEntryName(entry)}</span><span aria-hidden className="text-[hsl(var(--gold))]">+</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                  <button type="button" data-testid="button-smart-dock-reset-arrangement" onClick={() => updateSmartDock({ items: [...DEFAULT_SMART_DOCK.items] })}
+                    className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">استعادة الترتيب الافتراضي</button>
+                  <button type="button" data-testid="button-open-radial-tools-settings" onClick={() => setActiveSection('radial')}
+                    className="rounded-lg bg-secondary px-3 py-2 text-xs hover:bg-secondary/80">تخصيص Huawei والراديال</button>
+                </div>
+              </div>
+            </SettingCard>
+          </div>
+        );
+      }
       case 'tact': return (
         <div className="space-y-3" data-testid="pen-settings-dialog">
           <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">

@@ -1,0 +1,373 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type KeyboardEvent } from 'react';
+import { Grip, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from 'lucide-react';
+import { useSettings } from '@/lib/settings';
+
+export type SmartDockEdge = 'top' | 'bottom' | 'left' | 'right';
+export type SmartDockState = 'expanded' | 'compact' | 'collapsed';
+export type SmartDockSize = 'small' | 'medium' | 'large';
+
+export interface SmartDockFrameProps {
+  edge: SmartDockEdge;
+  position: { x: number; y: number };
+  state: SmartDockState;
+  autoHide: boolean;
+  locked: boolean;
+  opacity: number;
+  size: SmartDockSize;
+  spacing: number;
+  iconSize: number;
+  children: ReactNode;
+  onDock?: (edge: SmartDockEdge, x: number, y: number) => void;
+  onMove?: (x: number, y: number) => void;
+  onState?: (state: SmartDockState) => void;
+  onReveal?: () => void;
+}
+
+type Position = { x: number; y: number };
+type Drag = { pointerId: number; offsetX: number; offsetY: number };
+
+const EDGES: SmartDockEdge[] = ['top', 'right', 'bottom', 'left'];
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+function edgeStyle(edge: SmartDockEdge): CSSProperties {
+  if (edge === 'top') return { top: 0, left: '50%', transform: 'translateX(-50%)' };
+  if (edge === 'bottom') return { bottom: 0, left: '50%', transform: 'translateX(-50%)' };
+  if (edge === 'left') return { left: 0, top: '50%', transform: 'translateY(-50%)' };
+  return { right: 0, top: '50%', transform: 'translateY(-50%)' };
+}
+
+/**
+ * A presentational, overlay-only dock shell. Child controls own their menus and
+ * interaction lifetime; this frame never dismisses or intercepts them.
+ */
+export function SmartDockFrame({
+  edge,
+  position,
+  state,
+  autoHide,
+  locked,
+  opacity,
+  size,
+  spacing,
+  iconSize,
+  children,
+  onDock,
+  onMove,
+  onState,
+  onReveal,
+}: SmartDockFrameProps) {
+  const { t } = useSettings();
+  const frameRef = useRef<HTMLDivElement>(null);
+  const gripRef = useRef<HTMLButtonElement>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const [dragPosition, setDragPosition] = useState<Position | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const isVertical = edge === 'left' || edge === 'right';
+  const alpha = clamp(Number.isFinite(opacity) ? opacity : 100, 10, 100) / 100;
+  const savedEdgeStyle: CSSProperties = edge === 'top' && position.x > 0
+    ? { top: 0, left: `min(${position.x}px, calc(100vw - 100%))`, transform: 'none' }
+    : edge === 'bottom' && position.x > 0
+      ? { bottom: 0, left: `min(${position.x}px, calc(100vw - 100%))`, transform: 'none' }
+      : (edge === 'left' || edge === 'right') && position.y > 0
+        ? { [edge]: 0, top: `min(${position.y}px, calc(100dvh - 100%))`, transform: 'none' }
+        : edgeStyle(edge);
+  const dockStyle: CSSProperties = {
+    '--dock-alpha': alpha,
+    '--dock-gap': `${Math.max(0, spacing)}px`,
+    '--dock-icon-size': `${Math.max(12, iconSize)}px`,
+    '--dock-pad': state === 'compact' ? '2px' : size === 'large' ? '4px' : '3px',
+    '--dock-radius': size === 'large' ? '12px' : '10px',
+    '--dock-control-scale': state === 'compact' ? 0.88 : size === 'small' ? 0.94 : size === 'large' ? 1.08 : 1,
+    ...(dragPosition
+      ? { left: dragPosition.x, top: dragPosition.y, transform: 'none' }
+      : savedEdgeStyle),
+  } as CSSProperties;
+
+  useEffect(() => {
+    // The parent remains the source of truth for docking; clear an intermediate
+    // free-drag position when it accepts a new edge.
+    setDragPosition(null);
+  }, [edge]);
+
+  const currentRect = () => frameRef.current?.getBoundingClientRect();
+
+  const startDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (locked || state === 'collapsed' || event.button !== 0) return;
+    const rect = currentRect();
+    if (!rect) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { pointerId: event.pointerId, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
+    setDragPosition({ x: rect.left, y: rect.top });
+    setDragging(true);
+  };
+
+  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const rect = currentRect();
+    if (!rect) return;
+    const x = clamp(event.clientX - drag.offsetX, 0, window.innerWidth - rect.width);
+    const y = clamp(event.clientY - drag.offsetY, 0, window.innerHeight - rect.height);
+    setDragPosition({ x, y });
+  };
+
+  const finishDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const rect = currentRect();
+    dragRef.current = null;
+    setDragging(false);
+    if (!rect) return;
+
+    const distances = [
+      { edge: 'top' as const, distance: rect.top },
+      { edge: 'right' as const, distance: window.innerWidth - rect.right },
+      { edge: 'bottom' as const, distance: window.innerHeight - rect.bottom },
+      { edge: 'left' as const, distance: rect.left },
+    ];
+    const nearest = distances.reduce((best, item) => item.distance < best.distance ? item : best);
+    const x = nearest.edge === 'left' ? 0 : nearest.edge === 'right' ? window.innerWidth - rect.width : clamp(rect.left, 0, window.innerWidth - rect.width);
+    const y = nearest.edge === 'top' ? 0 : nearest.edge === 'bottom' ? window.innerHeight - rect.height : clamp(rect.top, 0, window.innerHeight - rect.height);
+    setDragPosition({ x, y });
+    onDock?.(nearest.edge, x, y);
+  };
+
+  const cancelDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragging(false);
+    setDragPosition(null);
+  };
+
+  const snapTo = (nextEdge: SmartDockEdge) => {
+    const rect = currentRect();
+    const x = nextEdge === 'left' ? 0 : nextEdge === 'right' ? Math.max(0, window.innerWidth - (rect?.width ?? 0)) : Math.max(0, rect?.left ?? 0);
+    const y = nextEdge === 'top' ? 0 : nextEdge === 'bottom' ? Math.max(0, window.innerHeight - (rect?.height ?? 0)) : Math.max(0, rect?.top ?? 0);
+    setDragPosition({ x, y });
+    onDock?.(nextEdge, x, y);
+  };
+
+  const onGripKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (locked || state === 'collapsed') return;
+    const rect = currentRect();
+    if (!rect) return;
+    const step = event.shiftKey ? 32 : 12;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      const next = EDGES[(EDGES.indexOf(edge) + 1) % EDGES.length];
+      snapTo(next);
+      return;
+    }
+    const deltas: Record<string, Position> = {
+      ArrowLeft: { x: -step, y: 0 },
+      ArrowRight: { x: step, y: 0 },
+      ArrowUp: { x: 0, y: -step },
+      ArrowDown: { x: 0, y: step },
+    };
+    const delta = deltas[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    const x = clamp(rect.left + delta.x, 0, window.innerWidth - rect.width);
+    const y = clamp(rect.top + delta.y, 0, window.innerHeight - rect.height);
+    setDragPosition({ x, y });
+    onMove?.(x, y);
+  };
+
+  const reveal = () => {
+    onReveal?.();
+    onState?.('expanded');
+  };
+
+  const setExpandedState = () => onState?.(state === 'expanded' ? 'compact' : 'expanded');
+
+  const frameContent = state === 'collapsed' ? (
+    <button
+      type="button"
+      className="smart-dock-reveal"
+      data-testid="smart-dock-reveal"
+        aria-label={t('إظهار شريط الأدوات', 'Reveal annotation dock')}
+        title={t('إظهار الشريط', 'Reveal dock')}
+      onClick={reveal}
+    >
+      <PanelTopOpen aria-hidden="true" />
+      <span className="smart-dock-reveal-mark" />
+    </button>
+  ) : (
+    <>
+      <button
+        ref={gripRef}
+        type="button"
+        className="smart-dock-grip"
+        data-testid="smart-dock-grip"
+        aria-label={locked ? t('موضع الشريط مقفول', 'Dock is locked') : t('اسحب لتحريك الشريط أو استخدم الأسهم، ثم Enter للتثبيت على الحافة', 'Move annotation dock with arrows; Enter snaps to the next edge')}
+        aria-disabled={locked}
+        title={locked ? t('موضع الشريط مقفول', 'Dock locked') : t('اسحب للتحريك · Enter للتثبيت', 'Drag to move · Enter to snap')}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={finishDrag}
+        onPointerCancel={cancelDrag}
+        onKeyDown={onGripKeyDown}
+      >
+        <Grip aria-hidden="true" />
+      </button>
+      <div className="smart-dock-children" data-testid="smart-dock-children">
+        {children}
+      </div>
+      <span className="smart-dock-divider" aria-hidden="true" />
+      <div className="smart-dock-frame-actions">
+        <button
+          type="button"
+          className="smart-dock-action"
+          data-testid="smart-dock-toggle-size"
+          aria-label={state === 'expanded' ? t('طي الشريط للوضع المدمج', 'Use compact dock') : t('توسيع الشريط', 'Expand dock')}
+          title={state === 'expanded' ? t('وضع مدمج', 'Compact dock') : t('توسيع', 'Expand dock')}
+          onClick={setExpandedState}
+        >
+          {state === 'expanded' ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          className="smart-dock-action smart-dock-collapse"
+          data-testid="smart-dock-collapse"
+          aria-label={t('إخفاء الشريط وإظهار المقبض', 'Collapse dock')}
+          title={t('طي الشريط', 'Collapse dock')}
+          onClick={() => onState?.('collapsed')}
+        >
+          <PanelTopClose aria-hidden="true" />
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div
+      ref={frameRef}
+      className={`smart-dock-frame${isVertical ? ' is-vertical' : ''}${dragging ? ' is-dragging' : ''}${state === 'compact' ? ' is-compact' : ''}${state === 'collapsed' ? ' is-collapsed' : ''}`}
+      data-testid="smart-dock-frame"
+      data-edge={edge}
+      data-state={state}
+      data-auto-hide={autoHide ? 'true' : 'false'}
+      data-locked={locked ? 'true' : 'false'}
+      data-size={size}
+      dir="rtl"
+      style={dockStyle}
+    >
+      <style>{`
+        .smart-dock-frame {
+          position: fixed;
+          z-index: 1200;
+          display: flex;
+          flex-direction: row;
+          align-items: center;
+          gap: var(--dock-gap);
+          padding: var(--dock-pad);
+          max-width: calc(100vw - 12px);
+          max-height: calc(100vh - 12px);
+          border: 1px solid hsl(190 24% 36% / .72);
+          border-radius: var(--dock-radius);
+          background: hsl(219 39% 11% / var(--dock-alpha));
+          color: hsl(42 28% 92%);
+          box-shadow: 0 8px 24px hsl(220 48% 3% / .4), inset 0 1px 0 hsl(0 0% 100% / .055);
+          backdrop-filter: blur(10px);
+          transform-origin: center;
+          touch-action: auto;
+          transition: opacity 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+        }
+        .smart-dock-frame.is-vertical { flex-direction: column; }
+        .smart-dock-frame.is-dragging { cursor: grabbing; border-color: hsl(41 55% 57% / .85); }
+        .smart-dock-grip, .smart-dock-action, .smart-dock-reveal {
+          display: inline-flex;
+          flex: 0 0 auto;
+          align-items: center;
+          justify-content: center;
+          border: 1px solid transparent;
+          padding: 0;
+          color: hsl(41 44% 70%);
+          background: transparent;
+          cursor: pointer;
+          touch-action: none;
+          transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+        }
+        .smart-dock-grip {
+          width: 15px;
+          height: 27px;
+          border-radius: 5px;
+          cursor: grab;
+        }
+        .smart-dock-frame.is-vertical .smart-dock-grip { width: 27px; height: 15px; }
+        .smart-dock-grip:active { cursor: grabbing; }
+        .smart-dock-grip svg { width: 14px; height: 14px; }
+        .smart-dock-children {
+          display: flex;
+          flex: 0 1 auto;
+          align-items: center;
+          justify-content: center;
+          flex-direction: row;
+          flex-wrap: wrap;
+          gap: var(--dock-gap);
+          min-width: 0;
+          zoom: var(--dock-control-scale);
+          max-width: calc(100vw - 64px);
+          max-height: calc(100dvh - 64px);
+          overflow: visible;
+        }
+        .smart-dock-frame.is-vertical .smart-dock-children { flex-flow: column wrap; }
+        .smart-dock-frame.is-vertical .smart-dock-children { max-height: calc(100dvh - 64px); max-width: calc(100vw - 64px); }
+        .smart-dock-children > * { flex: 0 0 auto; }
+        .smart-dock-frame .toolbar-action { width: var(--dock-icon-size); height: var(--dock-icon-size); }
+        .smart-dock-frame .toolbar-action > svg { width: calc(var(--dock-icon-size) * .78); height: calc(var(--dock-icon-size) * .78); }
+        .smart-dock-divider {
+          display: block;
+          flex: 0 0 auto;
+          width: 1px;
+          height: 20px;
+          margin: 0 1px;
+          background: hsl(190 24% 42% / .62);
+        }
+        .smart-dock-frame.is-vertical .smart-dock-divider { width: 20px; height: 1px; margin: 1px 0; }
+        .smart-dock-frame-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 1px; }
+        .smart-dock-frame.is-vertical .smart-dock-frame-actions { flex-direction: column; }
+        .smart-dock-action { width: 23px; height: 23px; border-radius: 6px; }
+        .smart-dock-action svg { width: 13px; height: 13px; }
+        .smart-dock-reveal {
+          position: relative;
+          width: 34px;
+          height: 10px;
+          border-radius: 0 0 7px 7px;
+          border-color: hsl(190 24% 36% / .72);
+          border-top: 0;
+          background: hsl(219 39% 11% / var(--dock-alpha));
+        }
+        .smart-dock-frame[data-edge="bottom"] .smart-dock-reveal { border-radius: 7px 7px 0 0; border-top: 1px solid hsl(190 24% 36% / .72); border-bottom: 0; }
+        .smart-dock-frame.is-vertical .smart-dock-reveal { width: 10px; height: 34px; border-radius: 0 7px 7px 0; border: 1px solid hsl(190 24% 36% / .72); border-left: 0; }
+        .smart-dock-frame[data-edge="right"].is-vertical .smart-dock-reveal { border-radius: 7px 0 0 7px; border: 1px solid hsl(190 24% 36% / .72); border-right: 0; }
+        .smart-dock-reveal svg { display: none; }
+        .smart-dock-reveal-mark { width: 12px; height: 2px; border-radius: 2px; background: hsl(41 55% 57% / .88); }
+        .smart-dock-frame button:hover { color: hsl(42 54% 82%); background-color: hsl(184 42% 28% / .36); border-color: hsl(41 50% 57% / .36); }
+        .smart-dock-frame button:focus-visible { outline: 2px solid hsl(41 60% 62%); outline-offset: 2px; }
+        .smart-dock-frame button[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
+        .smart-dock-frame.is-compact { --dock-gap: max(1px, calc(var(--dock-gap) * .65)); }
+        .smart-dock-frame.is-compact .smart-dock-divider { height: 16px; }
+        .smart-dock-frame.is-compact.is-vertical .smart-dock-divider { width: 16px; height: 1px; }
+        .smart-dock-frame .smart-dock-config-divider {
+          display: block; flex: 0 0 auto; width: 1px; height: 18px;
+          margin: 0 1px; background: hsl(190 24% 42% / .62);
+        }
+        .smart-dock-frame.is-vertical .smart-dock-config-divider {
+          width: 18px; height: 1px; margin: 1px 0;
+        }
+        .smart-dock-frame .smart-dock-config-divider.is-group {
+          background: hsl(41 55% 57% / .72);
+        }
+        @media (prefers-reduced-motion: reduce) { .smart-dock-frame, .smart-dock-frame button { transition: none; } }
+      `}</style>
+      {frameContent}
+    </div>
+  );
+}
+
+export default SmartDockFrame;

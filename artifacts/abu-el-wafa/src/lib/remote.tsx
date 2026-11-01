@@ -9,7 +9,9 @@ import { isTypingTarget, readJSON, writeJSON } from '@/lib/settings';
 export type ActionId =
   | 'toggleMode' | 'toolPen' | 'toolHighlight' | 'toolEraser' | 'toolSelect'
   | 'undo' | 'redo' | 'nextPage' | 'prevPage' | 'calculator' | 'toolbar'
-  | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen' | 'toggleFiles';
+  | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen' | 'toggleFiles'
+  | 'toolText' | 'shapeLine' | 'shapeArrow' | 'shapeRect' | 'shapeEllipse'
+  | 'clearPage' | 'deleteSelection' | 'openToolbarSettings' | 'openPenSettings' | 'openScrollSettings';
 
 export interface Combo { code: string; key: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
 
@@ -30,6 +32,16 @@ export const ACTIONS: Array<{ id: ActionId; ar: string; en: string; repeat?: boo
   { id: 'toggleBoard', ar: 'تبديل PDF / السبورة', en: 'Switch PDF / whiteboard' },
   { id: 'fullscreen', ar: 'ملء الشاشة', en: 'Fullscreen' },
   { id: 'toggleFiles', ar: 'إظهار / إخفاء ملفات المكتبة', en: 'Show / hide file library' },
+  { id: 'toolText', ar: 'أداة النص', en: 'Text tool' },
+  { id: 'shapeLine', ar: 'أداة الخط', en: 'Line tool' },
+  { id: 'shapeArrow', ar: 'أداة السهم', en: 'Arrow tool' },
+  { id: 'shapeRect', ar: 'أداة المستطيل', en: 'Rectangle tool' },
+  { id: 'shapeEllipse', ar: 'أداة الشكل البيضاوي', en: 'Ellipse tool' },
+  { id: 'clearPage', ar: 'مسح تعليقات الصفحة', en: 'Clear page annotations' },
+  { id: 'deleteSelection', ar: 'حذف التحديد', en: 'Delete selection' },
+  { id: 'openToolbarSettings', ar: 'تخصيص الشريط', en: 'Customize toolbar' },
+  { id: 'openPenSettings', ar: 'إعدادات القلم', en: 'Pen settings' },
+  { id: 'openScrollSettings', ar: 'إعدادات التمرير', en: 'Scroll settings' },
 ];
 
 const c = (code: string, key: string, mods: Partial<Combo> = {}): Combo => ({ code, key, ctrl: false, alt: false, shift: false, meta: false, ...mods });
@@ -51,6 +63,16 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   toggleBoard: c('KeyW', 'w'),
   fullscreen: c('KeyF', 'f'),
   toggleFiles: c('KeyO', 'o', { ctrl: true, shift: true }),
+  toolText: null,
+  shapeLine: null,
+  shapeArrow: null,
+  shapeRect: null,
+  shapeEllipse: null,
+  clearPage: null,
+  deleteSelection: null,
+  openToolbarSettings: null,
+  openPenSettings: null,
+  openScrollSettings: null,
 };
 
 /** Built-in fixed shortcuts. They yield to user bindings; capture warns about them. */
