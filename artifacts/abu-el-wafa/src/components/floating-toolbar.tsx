@@ -427,12 +427,12 @@ export function FloatingToolbar(p: Props) {
             </Flyout>
           )}
         </div>
-        <TBtn side={tipSide} testId="button-toolbar-fullscreen" label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen} className="toolbar-classic-only">
+        <TBtn side={tipSide} testId="button-toolbar-fullscreen" label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen} className="toolbar-classic-only toolbar-classic-essential">
           {p.fullscreen ? <Minimize2 className="size-[17px]" /> : <Maximize2 className="size-[17px]" />}
         </TBtn>
-        <TBtn side={tipSide} testId="button-toggle-files-sidebar" label={t('عرض الملفات الجانبي', 'Show file sidebar')} shortcut={p.keys.toggleFiles} active={p.filesOpen} onClick={p.onToggleFiles} className="toolbar-classic-only">
+        {!p.fullscreen && <TBtn side={tipSide} testId="button-toggle-files-sidebar" label={t('عرض الملفات الجانبي', 'Show file sidebar')} shortcut={p.keys.toggleFiles} active={p.filesOpen} onClick={p.onToggleFiles} className="toolbar-classic-only toolbar-classic-essential">
           <PanelRight className="size-[17px]" />
-        </TBtn>
+        </TBtn>}
         <TBtn side={tipSide} testId="button-toolbar-style" label={t('تغيير تخطيط الشريط', 'Change toolbar layout')} active={p.state.style === 'compact'} onClick={() => { const next = p.state.style === 'matepad' ? 'classic' : p.state.style === 'classic' ? 'compact' : 'matepad'; p.onState({ ...p.state, style: next }); }}>
           <PanelTop className="size-[17px]" />
         </TBtn>
@@ -599,6 +599,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     },
   ];
   const pageEntries = page === 0 ? mainEntries : page === 1 ? shapeEntries : utilityEntries;
+  const visiblePageEntries = p.fullscreen ? pageEntries.filter((entry) => entry.id !== 'calculator' && entry.id !== 'files') : pageEntries;
   const pageLabels = [t('تعليق', 'Annotate'), t('أشكال', 'Shapes'), t('عرض', 'Present')];
   const changePage = (next: number) => { setPage((next + 3) % 3); setFly(null); };
   const colorOptions = (prefix: string) => <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
@@ -636,7 +637,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         isMate ? 'radial-orbit' : 'radial-classic',
         open ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0',
       )} style={{ transitionDuration: `${animationMs}ms` }}>
-        {open && pageEntries.map((entry, index) => {
+        {open && visiblePageEntries.map((entry, index) => {
           const count = pageEntries.length;
           const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
           const radius = orbitRadius;
