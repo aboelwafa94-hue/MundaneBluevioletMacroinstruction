@@ -28,8 +28,8 @@ function acquire(): Promise<() => void> {
  * Renders one page at a bounded resolution. Re-renders are debounced, renders
  * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, pageNumber, scale, onError, onSize }: {
-  pdf: PDFDocumentProxy; pageNumber: number; scale: number;
+export function PdfCanvas({ pdf, pageNumber, scale, priority = true, onError, onSize }: {
+  pdf: PDFDocumentProxy; pageNumber: number; scale: number; priority?: boolean;
   onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -85,13 +85,13 @@ export function PdfCanvas({ pdf, pageNumber, scale, onError, onSize }: {
         page?.cleanup();
         release();
       }
-    }, 90);
+    }, priority ? 0 : 150);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, pageNumber, scale]);
+  }, [pdf, pageNumber, scale, priority]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

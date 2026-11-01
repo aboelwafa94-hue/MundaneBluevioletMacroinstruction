@@ -47,7 +47,7 @@ try {
     }
     await pause();
   };
-  assert.equal(await el('input-mode-scroll').getAttribute('aria-pressed'), 'true');
+  assert.equal(await el('workspace-scroll').getAttribute('data-input-mode'), 'scroll');
   for (const type of ['pen', 'touch', 'mouse']) {
     await resetScroll();
     const start = await scroll();
@@ -57,7 +57,14 @@ try {
   }
   console.log('PASS SCROLL: pen, touch and mouse drag pan without marks');
   await resetScroll();
-  await el('input-mode-write').click();
+  await el('button-radial-open').click();
+  await el('radial-input-mode').click();
+  await el('button-radial-close').click();
+  assert.equal(await el('workspace-scroll').getAttribute('data-input-mode'), 'write');
+  await page.waitForFunction(() => {
+    const surface = document.querySelector('[data-testid="annotation-surface"]');
+    return surface?.getAttribute('data-interactive') === 'true' && surface.getAttribute('data-tool') === 'pen';
+  });
   for (const [i, type] of ['pen', 'touch', 'mouse'].entries()) {
     const start = await scroll();
     await pointerDrag(type, 350 + i * 50, 380 + i * 50);
@@ -70,10 +77,10 @@ try {
   await pause();
   assert.ok(await scroll() > start + 100, 'Wheel must scroll in WRITE mode');
   await page.keyboard.press('v');
-  assert.equal(await el('input-mode-scroll').getAttribute('aria-pressed'), 'true');
+  assert.equal(await el('workspace-scroll').getAttribute('data-input-mode'), 'scroll');
   await page.keyboard.press('v');
   await page.reload({ waitUntil: 'networkidle' });
-  assert.equal(await el('input-mode-write').getAttribute('aria-pressed'), 'true');
+  assert.equal(await el('workspace-scroll').getAttribute('data-input-mode'), 'write');
   assert.equal(await marks(), 3);
   assert.deepEqual(errors, []);
   console.log('PASS WRITE: pen/touch/mouse ink, no drag scroll; wheel, V shortcut and persisted mode/marks');

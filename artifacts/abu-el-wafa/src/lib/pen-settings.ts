@@ -1,0 +1,70 @@
+export type PenSpeedPreset = 'fast' | 'balanced' | 'precise';
+export type PenStabilizer = 'low' | 'medium' | 'high';
+export type PenPressureMode = 'auto' | 'off';
+export type PressureCapability = 'undetected' | 'available' | 'unavailable';
+
+export interface PenSettings {
+  speedPreset: PenSpeedPreset;
+  smoothing: number;
+  stabilizer: PenStabilizer;
+  lowLatency: boolean;
+  handwritingEnhancement: boolean;
+  pressureMode: PenPressureMode;
+  gapRepair: boolean;
+  maxGapPx: number;
+}
+
+export const PEN_SETTINGS_KEY = 'aew:pen-settings';
+
+export const DEFAULT_PEN_SETTINGS: PenSettings = {
+  speedPreset: 'balanced',
+  smoothing: 0,
+  stabilizer: 'low',
+  lowLatency: true,
+  handwritingEnhancement: false,
+  pressureMode: 'auto',
+  gapRepair: false,
+  maxGapPx: 24,
+};
+
+export const TACT_OPTIMIZED_SETTINGS: PenSettings = {
+  speedPreset: 'fast',
+  smoothing: 0,
+  stabilizer: 'low',
+  lowLatency: true,
+  handwritingEnhancement: false,
+  pressureMode: 'auto',
+  gapRepair: false,
+  maxGapPx: 24,
+};
+
+export function normalizePenSettings(value: unknown): PenSettings {
+  const input = value && typeof value === 'object' ? value as Partial<PenSettings> : {};
+  return {
+    speedPreset: ['fast', 'balanced', 'precise'].includes(input.speedPreset ?? '')
+      ? input.speedPreset as PenSpeedPreset : DEFAULT_PEN_SETTINGS.speedPreset,
+    smoothing: Number.isFinite(input.smoothing) ? Math.max(0, Math.min(100, Math.round(input.smoothing!))) : DEFAULT_PEN_SETTINGS.smoothing,
+    stabilizer: ['low', 'medium', 'high'].includes(input.stabilizer ?? '')
+      ? input.stabilizer as PenStabilizer : DEFAULT_PEN_SETTINGS.stabilizer,
+    lowLatency: typeof input.lowLatency === 'boolean' ? input.lowLatency : DEFAULT_PEN_SETTINGS.lowLatency,
+    handwritingEnhancement: typeof input.handwritingEnhancement === 'boolean' ? input.handwritingEnhancement : DEFAULT_PEN_SETTINGS.handwritingEnhancement,
+    pressureMode: input.pressureMode === 'off' ? 'off' : 'auto',
+    gapRepair: typeof input.gapRepair === 'boolean' ? input.gapRepair : DEFAULT_PEN_SETTINGS.gapRepair,
+    maxGapPx: Number.isFinite(input.maxGapPx) ? Math.max(4, Math.min(64, Math.round(input.maxGapPx!))) : DEFAULT_PEN_SETTINGS.maxGapPx,
+  };
+}
+
+/** Point filtering is immediate (no trailing timer or delayed render). */
+export function filterPenPoint(previous: { x: number; y: number }, next: { x: number; y: number }, settings: PenSettings) {
+  const speed = settings.speedPreset === 'balanced' ? 0.06 : settings.speedPreset === 'precise' ? 0.12 : 0;
+  const stabilizer = settings.stabilizer === 'medium' ? 0.07 : settings.stabilizer === 'high' ? 0.16 : 0;
+  const smoothing = (settings.smoothing / 100) * 0.62;
+  const enhancement = settings.handwritingEnhancement ? 0.08 : 0;
+  const latencyTradeoff = settings.lowLatency ? 0 : 0.08;
+  const alpha = Math.max(0.2, 1 - Math.min(0.8, speed + stabilizer + smoothing + enhancement + latencyTradeoff));
+  return { x: previous.x + (next.x - previous.x) * alpha, y: previous.y + (next.y - previous.y) * alpha };
+}
+
+export function penSampleDistance(settings: PenSettings) {
+  return settings.speedPreset === 'fast' ? 1.2 : settings.speedPreset === 'balanced' ? 0.55 : 0.12;
+}

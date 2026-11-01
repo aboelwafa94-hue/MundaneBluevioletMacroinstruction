@@ -20,7 +20,11 @@ try {
   });
   await page.goto(`http://localhost:80/document/${id}`, { waitUntil: 'networkidle' });
   await el('floating-toolbar').waitFor();
-  await el('input-mode-write').click();
+  if (await el('workspace-scroll').getAttribute('data-input-mode') !== 'write') {
+    await el('button-radial-open').click();
+    await el('radial-input-mode').click();
+    await el('button-radial-close').click();
+  }
   const records = () => page.evaluate(async (id) => {
     const db = await import('/src/lib/db.ts');
     return db.getAnnotations(db.annKey(id, 'page', 1));

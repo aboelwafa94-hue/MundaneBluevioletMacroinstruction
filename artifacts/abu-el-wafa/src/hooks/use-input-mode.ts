@@ -1,22 +1,97 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
+import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
 
 export type InputMode = 'scroll' | 'write';
 const KEY = 'aew:input-mode';
+type TouchPoint = { x: number; y: number; target: EventTarget | null };
 
 /** Manual pointer panning also works when a capacitive stylus identifies as a mouse. */
-export function useInputMode() {
+export function useInputMode(onPinchZoom?: (factor: number) => void, scrollSettings: ScrollSettings = DEFAULT_SCROLL_SETTINGS) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
-  const pan = useRef<{ id: number; y: number; top: number } | null>(null);
+  const pan = useRef<{ id: number; lastX: number; lastY: number; lastAt: number; burst: number } | null>(null);
+  const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
+  scrollSettingsRef.current = scrollSettings;
   const pen = useRef<number | null>(null);
+  const touches = useRef(new Map<number, TouchPoint>());
+  const blockedTouches = useRef(new Set<number>());
+  const pinchIds = useRef<[number, number] | null>(null);
+  const pinchDistance = useRef(0);
+  const preserveCancel = useRef<number | null>(null);
+  const zoomCallback = useRef(onPinchZoom);
+  zoomCallback.current = onPinchZoom;
+  const pendingZoom = useRef(1);
+  const zoomTimer = useRef<number | null>(null);
+  const lastZoomAt = useRef(0);
+
+  const flushPinchZoom = useCallback(() => {
+    if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
+    zoomTimer.current = null;
+    const factor = pendingZoom.current;
+    pendingZoom.current = 1;
+    if (factor !== 1) {
+      lastZoomAt.current = performance.now();
+      zoomCallback.current?.(factor);
+    }
+  }, []);
+  const queuePinchZoom = useCallback((factor: number) => {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    pendingZoom.current *= factor;
+    if (zoomTimer.current != null) return;
+    const delay = Math.max(0, 34 - (performance.now() - lastZoomAt.current));
+    zoomTimer.current = window.setTimeout(flushPinchZoom, delay);
+  }, [flushPinchZoom]);
+  useEffect(() => () => {
+    if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
+  }, []);
+
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
   const changeMode = useCallback((next: InputMode) => {
     pan.current = null;
     pen.current = null;
+    touches.current.clear();
+    blockedTouches.current.clear();
+    pinchIds.current = null;
+    pinchDistance.current = 0;
+    flushPinchZoom();
     setMode(next);
-  }, []);
+  }, [flushPinchZoom]);
   const onPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select,[contenteditable="true"]')) return;
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY, target: e.target });
+      if (blockedTouches.current.size) {
+        blockedTouches.current.add(e.pointerId);
+        e.preventDefault();
+        e.stopPropagation();
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
+        return;
+      }
+      if (touches.current.size >= 2) {
+        const pair = [...touches.current.entries()].slice(-2);
+        const [firstId, first] = pair[0];
+        const [secondId, second] = pair[1];
+        pinchIds.current = [firstId, secondId];
+        blockedTouches.current.add(firstId);
+        blockedTouches.current.add(secondId);
+        pinchDistance.current = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
+        pan.current = null;
+        e.preventDefault();
+        e.stopPropagation();
+        if (mode === 'write' && first.target instanceof Element) {
+          preserveCancel.current = firstId;
+          try {
+            first.target.dispatchEvent(new PointerEvent('pointercancel', {
+              bubbles: true, pointerId: firstId, pointerType: 'touch', isPrimary: true,
+            }));
+          } finally {
+            preserveCancel.current = null;
+          }
+        }
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
+        return;
+      }
+    }
     if (mode === 'write') {
       // Suppress concurrent fallback contacts only while a real pen is down.
       // This is not hardware palm rejection; fallback touch remains usable alone.
@@ -29,10 +104,28 @@ export function useInputMode() {
     e.stopPropagation();
     e.preventDefault();
     if (e.button !== 0 || pan.current || (e.pointerType === 'touch' && !e.isPrimary)) return;
-    pan.current = { id: e.pointerId, y: e.clientY, top: e.currentTarget.scrollTop };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    pan.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, lastAt: performance.now(), burst: 0 };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
   };
   const onPointerMoveCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      const point = touches.current.get(e.pointerId);
+      if (point) { point.x = e.clientX; point.y = e.clientY; }
+      if (blockedTouches.current.has(e.pointerId)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const ids = pinchIds.current;
+        if (ids) {
+          const a = touches.current.get(ids[0]), b = touches.current.get(ids[1]);
+          if (a && b) {
+            const distance = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+            if (pinchDistance.current > 0) queuePinchZoom(distance / pinchDistance.current);
+            pinchDistance.current = distance;
+          }
+        }
+        return;
+      }
+    }
     if (mode === 'write') {
       if (pen.current !== null && e.pointerType !== 'pen') { e.preventDefault(); e.stopPropagation(); }
       return;
@@ -41,13 +134,42 @@ export function useInputMode() {
     const drag = pan.current;
     if (!drag || drag.id !== e.pointerId) return;
     e.preventDefault();
-    e.currentTarget.scrollTop = drag.top + drag.y - e.clientY;
+    const now = performance.now();
+    const dx = drag.lastX - e.clientX;
+    const dy = drag.lastY - e.clientY;
+    const elapsed = now - drag.lastAt;
+    const settings = scrollSettingsRef.current;
+    const gain = scrollGain(settings);
+    drag.burst = gestureBurst(drag.burst, Math.hypot(dx, dy), elapsed);
+    e.currentTarget.scrollLeft += dx * gain * gestureBoost(dx, elapsed, settings.acceleration, drag.burst);
+    e.currentTarget.scrollTop += dy * gain * gestureBoost(dy, elapsed, settings.acceleration, drag.burst);
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    drag.lastAt = now;
   };
   const finishPointer = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      const isSyntheticCancel = e.type === 'pointercancel' && preserveCancel.current === e.pointerId;
+      if (!isSyntheticCancel) {
+        touches.current.delete(e.pointerId);
+        blockedTouches.current.delete(e.pointerId);
+      }
+      if (blockedTouches.current.has(e.pointerId) && !isSyntheticCancel) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (pinchIds.current && !pinchIds.current.every((id) => touches.current.has(id))) {
+        pinchIds.current = null;
+        pinchDistance.current = 0;
+        flushPinchZoom();
+      }
+    }
     if (pen.current === e.pointerId) pen.current = null;
     if (pan.current?.id !== e.pointerId) return;
     pan.current = null;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* Pointer capture may already have been released by the browser. */ }
   };
   return { mode, changeMode, pointerHandlers: {
     onPointerDownCapture, onPointerMoveCapture,

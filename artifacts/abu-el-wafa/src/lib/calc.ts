@@ -7,7 +7,7 @@ import { create, all } from 'mathjs';
 const math = create(all, { number: 'number', precision: 14 });
 
 export type AngleMode = 'deg' | 'rad';
-export interface CalcVars { Ans: number; M: number; A: number; B: number; C: number; D: number }
+export interface CalcVars { Ans: number; M: number; A: number; B: number; C: number; D: number; x?: number }
 
 class CalcError extends Error {}
 
@@ -55,6 +55,12 @@ function functions(mode: AngleMode) {
       return Math.pow(x, 1 / n);
     },
     factorial: fact,
+    sinh: (x: number) => Math.sinh(num(x)),
+    cosh: (x: number) => Math.cosh(num(x)),
+    tanh: (x: number) => Math.tanh(num(x)),
+    asinh: (x: number) => Math.asinh(num(x)),
+    acosh: (x: number) => { domain(num(x) >= 1); return Math.acosh(x); },
+    atanh: (x: number) => { domain(Math.abs(num(x)) < 1); return Math.atanh(x); },
     nPr: (n: number, r: number) => { domain(isInt(n) && isInt(r) && r <= n); return clean(fact(n) / fact(n - r)); },
     nCr: (n: number, r: number) => {
       domain(isInt(n) && isInt(r) && r <= n);
@@ -62,8 +68,111 @@ function functions(mode: AngleMode) {
       for (let i = 1; i <= r; i++) res = (res * (n - r + i)) / i;
       return Math.round(res);
     },
-    abs: (x: number) => Math.abs(num(x)),
+    abs: (x: unknown) => {
+      if (typeof x === 'number') return Math.abs(num(x));
+      if (x && typeof x === 'object' && 're' in x && 'im' in x) {
+        const value = x as { re: number; im: number };
+        return Math.hypot(value.re, value.im);
+      }
+      throw new CalcError('Math ERROR');
+    },
+    gcd: (a: number, b: number) => {
+      domain(Number.isInteger(a) && Number.isInteger(b));
+      let x = Math.abs(a), y = Math.abs(b);
+      while (y) [x, y] = [y, x % y];
+      return x;
+    },
+    lcm: (a: number, b: number) => {
+      domain(Number.isInteger(a) && Number.isInteger(b));
+      let x = Math.abs(a), y = Math.abs(b), left = x, right = y;
+      while (right) [left, right] = [right, left % right];
+      return x === 0 || y === 0 ? 0 : (x / left) * y;
+    },
+    normalcdf: (x: number, mean = 0, sd = 1) => {
+      domain(Number.isFinite(sd) && sd > 0);
+      const z = (num(x) - num(mean)) / (sd * Math.SQRT2);
+      const t = 1 / (1 + 0.3275911 * Math.abs(z));
+      const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+      return clean(0.5 * (1 + (z < 0 ? -erf : erf)));
+    },
+    binompdf: (n: number, k: number, p: number) => {
+      domain(isInt(n) && isInt(k) && k <= n && p >= 0 && p <= 1);
+      return clean((fact(n) / (fact(k) * fact(n - k))) * p ** k * (1 - p) ** (n - k));
+    },
+    degToRad: (x: number) => (num(x) * Math.PI) / 180,
+    radToDeg: (x: number) => (num(x) * 180) / Math.PI,
+    cmToIn: (x: number) => num(x) / 2.54,
+    inToCm: (x: number) => num(x) * 2.54,
   };
+}
+
+function splitArguments(src: string): string[] {
+  const args: string[] = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === '(' || src[i] === '[') depth++;
+    else if (src[i] === ')' || src[i] === ']') depth--;
+    else if (src[i] === ',' && depth === 0) { args.push(src.slice(start, i).trim()); start = i + 1; }
+  }
+  args.push(src.slice(start).trim());
+  return args;
+}
+
+function expandIntegrals(src: string, mode: AngleMode, vars: CalcVars, level = 0): string {
+  if (level > 4) throw new CalcError('Math ERROR');
+  const start = src.indexOf('integral(');
+  if (start < 0) return src;
+  const bodyStart = start + 'integral('.length;
+  let depth = 1, end = bodyStart;
+  for (; end < src.length && depth > 0; end++) {
+    if (src[end] === '(') depth++;
+    else if (src[end] === ')') depth--;
+  }
+  if (depth !== 0) throw new CalcError('Syntax ERROR');
+  const args = splitArguments(src.slice(bodyStart, end - 1));
+  if (args.length !== 3 || !args[0] || !args[1] || !args[2]) throw new CalcError('Syntax ERROR');
+  const lower = evaluate(args[1], mode, vars), upper = evaluate(args[2], mode, vars);
+  if (!Number.isFinite(lower) || !Number.isFinite(upper)) throw new CalcError('Math ERROR');
+  const steps = 64;
+  const h = (upper - lower) / steps;
+  let sum = 0;
+  for (let i = 0; i <= steps; i++) {
+    const y = evaluate(args[0], mode, { ...vars, x: lower + h * i });
+    sum += (i === 0 || i === steps ? 1 : i % 2 === 0 ? 2 : 4) * y;
+  }
+  const value = clean((h / 3) * sum);
+  const expanded = `${src.slice(0, start)}(${value})${src.slice(end)}`;
+  return expandIntegrals(expanded, mode, vars, level + 1);
+}
+
+function expandSolves(src: string, mode: AngleMode, vars: CalcVars, level = 0): string {
+  if (level > 4) throw new CalcError('Math ERROR');
+  const start = src.indexOf('solve(');
+  if (start < 0) return src;
+  const bodyStart = start + 'solve('.length;
+  let depth = 1, end = bodyStart;
+  for (; end < src.length && depth > 0; end++) {
+    if (src[end] === '(') depth++;
+    else if (src[end] === ')') depth--;
+  }
+  if (depth !== 0) throw new CalcError('Syntax ERROR');
+  const args = splitArguments(src.slice(bodyStart, end - 1));
+  if (args.length !== 2 || !args[0] || !args[1]) throw new CalcError('Syntax ERROR');
+  let x = evaluate(args[1], mode, vars);
+  for (let i = 0; i < 32; i++) {
+    const y = evaluate(args[0], mode, { ...vars, x });
+    if (Math.abs(y) < 1e-11) break;
+    const step = 1e-5 * Math.max(1, Math.abs(x));
+    const slope = (evaluate(args[0], mode, { ...vars, x: x + step }) - evaluate(args[0], mode, { ...vars, x: x - step })) / (2 * step);
+    if (!Number.isFinite(slope) || Math.abs(slope) < 1e-12) throw new CalcError('Math ERROR');
+    const next = x - y / slope;
+    if (!Number.isFinite(next)) throw new CalcError('Math ERROR');
+    if (Math.abs(next - x) < 1e-12) { x = next; break; }
+    x = next;
+  }
+  if (Math.abs(evaluate(args[0], mode, { ...vars, x })) > 1e-7) throw new CalcError('Math ERROR');
+  const expanded = `${src.slice(0, start)}(${clean(x)})${src.slice(end)}`;
+  return expandSolves(expanded, mode, vars, level + 1);
 }
 
 /** Normalise display glyphs and friendly aliases into parser syntax. */
@@ -93,7 +202,7 @@ function balance(expr: string) {
 }
 
 export function evaluate(expr: string, mode: AngleMode, vars: CalcVars): number {
-  const src = balance(normalize(expr.trim()));
+  const src = expandSolves(expandIntegrals(balance(normalize(expr.trim())), mode, vars), mode, vars);
   if (!src) throw new CalcError('');
   if (src.length > 500) throw new CalcError('Syntax ERROR');
   const scope = new Map<string, unknown>(Object.entries({ ...functions(mode), ...vars }));
@@ -111,7 +220,7 @@ export function evaluate(expr: string, mode: AngleMode, vars: CalcVars): number 
   return clean(value);
 }
 
-export function formatResult(x: number, asFraction: boolean): string {
+export function formatResult(x: number, asFraction: boolean, engineering = false): string {
   if (asFraction && !Number.isInteger(x) && Math.abs(x) < 1e9) {
     try {
       const f = math.fraction(x);
@@ -120,8 +229,24 @@ export function formatResult(x: number, asFraction: boolean): string {
       if (den && Number(den) <= 100000) return s;
     } catch { /* fall through to decimal */ }
   }
+  if (engineering && x !== 0) {
+    const exponent = Math.floor(Math.log10(Math.abs(x)) / 3) * 3;
+    const mantissa = Number((x / 10 ** exponent).toPrecision(9));
+    return `${mantissa}×10^${exponent}`;
+  }
   if (Math.abs(x) >= 1e12 || (x !== 0 && Math.abs(x) < 1e-9)) return x.toExponential(9).replace(/\.?0+e/, 'e');
   return String(Number(x.toPrecision(12)));
+}
+
+export function formatDms(value: number, mode: AngleMode): string {
+  const degrees = Math.abs(mode === 'deg' ? value : (value * 180) / Math.PI);
+  let whole = Math.floor(degrees);
+  let minutes = Math.floor((degrees - whole) * 60);
+  let seconds = Math.round((((degrees - whole) * 60) - minutes) * 60 * 10) / 10;
+  if (seconds >= 60) { seconds = 0; minutes++; }
+  if (minutes >= 60) { minutes = 0; whole++; }
+  const sign = value < 0 ? '−' : '';
+  return `${sign}${whole}°${String(minutes).padStart(2, '0')}′${seconds.toFixed(1).padStart(4, '0')}″`;
 }
 
 export function errorMessage(e: unknown) {

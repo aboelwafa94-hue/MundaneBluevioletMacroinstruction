@@ -288,9 +288,91 @@
 .pulse-dot { animation: pulse-dot 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .rise, .shimmer::after, .pulse-dot { animation: none; } }
 
-/* The compact toolbar keeps the writing essentials visible and replaces
+/* Low-cost radial toolbar surfaces; no blur filters or animated shadows. */
+.radial-orbit {
+  border-color: transparent !important;
+  background: radial-gradient(circle closest-side, transparent 0 68%, hsl(220 24% 11% / .9) 69% 91%, transparent 92% 100%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
+  mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
+}
+.radial-classic {
+  border-color: transparent !important;
+  background:
+    repeating-conic-gradient(from -22.5deg, hsl(220 19% 17% / .84) 0deg 43deg, hsl(218 30% 28% / .66) 43deg 45deg),
+    radial-gradient(circle closest-side, hsl(220 20% 13% / .97), hsl(220 20% 13% / .97));
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
+  mask: radial-gradient(circle closest-side, transparent 0 68%, #000 69% 91%, transparent 92% 100%);
+}
+.radial-tool-surface {
+  border-color: hsl(218 30% 31% / .85);
+  background: hsl(220 27% 13% / .9);
+  color: hsl(0 0% 98%);
+}
+.radial-center-surface {
+  border-color: hsl(0 0% 100% / .16);
+  background: hsl(220 25% 10% / .9);
+}
+.radial-center-button {
+  border: 1px solid hsl(0 0% 100% / .3);
+  background: hsl(220 18% 16%);
+  color: hsl(0 0% 98%);
+}
+.radial-page-control {
+  border-color: hsl(0 0% 100% / .16);
+  background: hsl(220 25% 12% / .88);
+  color: hsl(0 0% 96%);
+}
+.radial-page-indicator {
+  background: hsl(220 25% 10% / .95);
+  color: hsl(0 0% 82%);
+}
+.radial-utility-rail {
+  border-color: hsl(218 28% 28% / .9);
+  background: hsl(220 25% 10% / .96);
+  color: hsl(0 0% 92%);
+}
+[data-toolbar-theme="light"] .radial-orbit {
+  background: radial-gradient(circle closest-side, transparent 0 68%, hsl(0 0% 96% / .92) 69% 91%, transparent 92% 100%);
+}
+[data-toolbar-theme="light"] .radial-classic {
+  background:
+    repeating-conic-gradient(from -22.5deg, hsl(0 0% 97% / .9) 0deg 43deg, hsl(210 16% 80% / .74) 43deg 45deg),
+    radial-gradient(circle closest-side, hsl(0 0% 98% / .98), hsl(0 0% 98% / .98));
+}
+[data-toolbar-theme="light"] .radial-tool-surface,
+[data-toolbar-theme="light"] .radial-center-surface,
+[data-toolbar-theme="light"] .radial-page-control,
+[data-toolbar-theme="light"] .radial-page-indicator,
+[data-toolbar-theme="light"] .radial-utility-rail,
+[data-toolbar-theme="light"] [data-testid="radial-tool-options"] {
+  border-color: hsl(218 20% 72% / .9);
+  background-color: hsl(0 0% 98% / .98);
+  color: hsl(221 38% 15%);
+}
+[data-toolbar-theme="light"] .radial-center-button {
+  border-color: hsl(221 28% 50% / .65);
+  background: hsl(0 0% 98%);
+  color: hsl(221 38% 15%);
+}
+[data-toolbar-theme="light"].toolbar-surface {
+  border-color: hsl(216 20% 78% / .92);
+  background: hsl(0 0% 98% / .94);
+  color: hsl(221 38% 15%);
+}
+[data-toolbar-theme="light"].toolbar-surface .toolbar-action {
+  color: hsl(221 27% 28%);
+}
+[data-toolbar-theme="light"].toolbar-surface .toolbar-action:hover {
+  background: hsl(210 18% 88%);
+  color: hsl(221 38% 15%);
+}
+[data-toolbar-size="small"] .toolbar-action { transform: scale(.9); }
+[data-toolbar-size="large"] .toolbar-action { transform: scale(1.12); }
+
+/* The compact toolbar keeps the annotation essentials visible and replaces
    expanded color/width pickers with a quick palette and three size presets. */
 .toolbar-compact .toolbar-classic-only { display: none; }
+.toolbar-compact .toolbar-classic-only.toolbar-classic-essential { display: inline-flex; }
 .toolbar-compact .toolbar-separator { display: none; }
 .toolbar-compact .toolbar-compact-swatches,
 .toolbar-compact .toolbar-compact-width { display: flex; }
