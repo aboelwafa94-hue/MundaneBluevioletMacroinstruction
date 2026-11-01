@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Calculator as CalcIcon, GripHorizontal, History, Minus, MoveDiagonal, Plus, Trash2, X } from 'lucide-react';
 import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
-import { readJSON, useSettings } from '@/lib/settings';
+import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
 import './calculator.css';
@@ -49,12 +49,20 @@ interface Persist {
   selection: { start: number; end: number };
 }
 const KEY = 'aew:calculator';
+const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
 const defaults: Persist = {
   mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null, size: null,
   expr: '', result: null, error: null, shift: false, alpha: false, sto: false, hyp: false,
   dms: false, engineering: false, showHist: false,
   justEvaluated: false, selection: { start: 0, end: 0 },
 };
+
+export function updateCalculatorPreferences(patch: Partial<Pick<Persist, 'mode' | 'fraction' | 'showHist'>>) {
+  const current = readJSON<Partial<Persist>>(KEY, {});
+  const next = { ...defaults, ...current, ...patch, vars: { ...defaults.vars, ...current.vars } };
+  writeJSON(KEY, next);
+  window.dispatchEvent(new Event(CALCULATOR_SETTINGS_EVENT));
+}
 
 type KeyDef = { id: string; label: string; shift?: string; alpha?: string; kind?: 'num' | 'op' | 'fn' | 'ctl' | 'eq' | 'mem' };
 
@@ -168,6 +176,24 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const inputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const justEval = useRef(st.justEvaluated);
+  useEffect(() => {
+    const syncSettings = () => {
+      const saved = readJSON<Partial<Persist>>(KEY, {});
+      const next = { ...defaults, ...saved, vars: { ...defaults.vars, ...saved.vars } };
+      setSt(next);
+      setExpr(next.expr);
+      setResult(next.result);
+      setError(next.error);
+      setShift(next.shift);
+      setAlpha(next.alpha);
+      setSto(next.sto);
+      setShowHist(next.showHist);
+      setSelection(next.selection);
+      justEval.current = next.justEvaluated;
+    };
+    window.addEventListener(CALCULATOR_SETTINGS_EVENT, syncSettings);
+    return () => window.removeEventListener(CALCULATOR_SETTINGS_EVENT, syncSettings);
+  }, []);
   const clampSize = useCallback((size: { w: number; h: number }) => {
     const maxW = Math.max(280, Math.min(760, window.innerWidth - 16));
     const maxH = Math.max(300, Math.min(850, window.innerHeight - 16));

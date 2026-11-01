@@ -8,10 +8,7 @@ import { PdfCanvas } from '@/components/pdf-canvas';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
-import { ShortcutSettingsDialog } from '@/components/shortcut-settings';
-import { ToolbarSettingsDialog } from '@/components/toolbar-settings-dialog';
-import { PenSettingsDialog } from '@/components/pen-settings-dialog';
-import { ScrollSettingsDialog } from '@/components/scroll-settings-dialog';
+import { QuickControlCenter } from '@/components/quick-control-center';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import { annKey, getAnnotations, getBlob, getDoc, listDocs, onLibraryChange, saveAnnotationBatch, updateDoc, type DocMeta, type Layer } from '@/lib/db';
@@ -260,7 +257,7 @@ export default function WorkspaceRoute() {
   const endFloatingResize = () => { floatingResizeOrigin.current = null; };
 
   const renderPane = (docId: string | null, pane: WorkspacePane) => {
-    if (!docId) return <div key={pane} data-testid={`workspace-empty-${pane}`} className="flex h-full min-h-0 flex-col items-center justify-center gap-3 bg-[hsl(221_40%_8%)] p-5 text-center text-sm text-muted-foreground">
+  if (!docId) return <div key={pane} data-testid={`workspace-empty-${pane}`} className="flex h-full min-h-0 flex-col items-center justify-center gap-3 bg-background p-5 text-center text-sm text-muted-foreground">
       <FileText className="size-8 opacity-50" />
       <p>{t('اختر ملف PDF لإضافته إلى مساحة العمل.', 'Choose a PDF to add to this workspace.')}</p>
       <select aria-label={t('اختيار ملف PDF', 'Choose a PDF')} data-testid={`select-empty-pane-${pane}`} defaultValue="" onChange={(event) => addDocument(event.target.value)} className="h-9 max-w-full rounded-lg border border-border bg-background px-2 text-sm">
@@ -285,7 +282,7 @@ export default function WorkspaceRoute() {
   const closeSecondary = () => { if (layout.secondaryId) closeDocument(layout.secondaryId); };
   const mainTabId = layout.mode === 'single' || layout.activePane === 'primary' ? layout.primaryId : (layout.secondaryId ?? layout.primaryId);
 
-  return <div className="flex h-[100dvh] min-h-0 flex-col bg-[hsl(221_40%_8%)]" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
+  return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
     {!isFullscreen && <header className="z-50 flex h-11 shrink-0 items-center gap-2 border-b border-border bg-[hsl(221_46%_7%)] px-2">
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs">
         {layout.openIds.map((docId) => {
@@ -384,6 +381,15 @@ function Workspace({
 }) {
   const [, navigate] = useLocation();
   const { t, boardBackground } = useSettings();
+  const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
+  const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
+  const renderNeighborPages = performanceSettings.renderNeighbors === true;
+  const goSettings = useCallback((section: string) => {
+    const from = window.location.pathname;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    navigate(`/settings?section=${encodeURIComponent(section)}&from=${encodeURIComponent(from)}&doc=${encodeURIComponent(docId)}`);
+  }, [docId, navigate]);
+  useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
   const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
@@ -397,12 +403,12 @@ function Workspace({
   // Presenter pointer: separate state; overrides ink without touching the saved Scroll/Write choice.
   const [presenterOn, setPresenterOn] = useState(false);
   const dotVisible = remote.presenter.visible;
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [toolbarSettingsOpen, setToolbarSettingsOpen] = useState(false);
-  const [scrollSettingsOpen, setScrollSettingsOpen] = useState(false);
-  const [penSettingsOpen, setPenSettingsOpen] = useState(false);
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
-  const [pressureCapability, setPressureCapability] = useState<PressureCapability>('undetected');
+  const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
+    const saved = readJSON<PressureCapability>('aew:pen-capability', 'undetected');
+    return saved === 'available' || saved === 'unavailable' ? saved : 'undetected';
+  });
+  useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
   const [filesOpen, setFilesOpen] = useState(false);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => ({
     collapsed: false, position: 'top-right', direction: 'left',
@@ -853,8 +859,9 @@ function Workspace({
     }
   }, []);
 
-  const rf = Math.max(0, range.vf - 1);
-  const rl = Math.min(pageCount - 1, range.vl + 1);
+  const renderPadding = renderNeighborPages ? 1 : 0;
+  const rf = Math.max(0, range.vf - renderPadding);
+  const rl = Math.min(pageCount - 1, range.vl + renderPadding);
   useEffect(() => {
     if (!meta) return;
     const keys: string[] = [];
@@ -1141,8 +1148,9 @@ function Workspace({
   }
 
   const innerW = Math.max(box.w, (layout?.maxW ?? 0) + 24);
-  const frameFrom = Math.max(0, range.vf - 3);
-  const frameTo = Math.min(pageCount - 1, range.vl + 3);
+  const framePadding = renderNeighborPages ? 3 : 0;
+  const frameFrom = Math.max(0, range.vf - framePadding);
+  const frameTo = Math.min(pageCount - 1, range.vl + framePadding);
   const slots: number[] = [];
   if (layout) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
   const canUndo = undoStack.current.length > 0;
@@ -1151,7 +1159,7 @@ function Workspace({
   void annTick;
 
   return (
-    <div className={cn('relative flex min-h-0 flex-col bg-[hsl(221_40%_8%)]', embedded ? 'h-full' : 'h-[100dvh]')}>
+      <div className={cn('relative flex min-h-0 flex-col bg-background', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
       {!isFs && <header className="shrink-0 h-14 flex items-center gap-2 px-3 border-b border-border bg-[hsl(221_46%_7%)]">
         <button data-testid="button-back" onClick={back} className="h-9 px-2.5 rounded-lg hover:bg-secondary flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
@@ -1207,10 +1215,25 @@ function Workspace({
           <IconBtn testId="button-header-presenter" label={t('مؤشر العرض', 'Presenter pointer') + hint('toggleLaser')} active={presenterOn} onClick={togglePresenter}><Crosshair className="size-4" /></IconBtn>
           <IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => setFilesOpen((v) => !v)}><PanelRight className="size-4" /></IconBtn>
           <IconBtn testId="button-header-fullscreen" label={(isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')) + hint('fullscreen')} active={isFs} onClick={toggleFullscreen}>{isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</IconBtn>
-          <IconBtn testId="button-open-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => setScrollSettingsOpen(true)}><MoveVertical className="size-4" /></IconBtn>
-          <IconBtn testId="button-open-toolbar-settings" label={t('شكل وموضع الشريط العائم', 'Floating toolbar style & position')} onClick={() => setToolbarSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-          <IconBtn testId="button-open-pen-settings" label={t('إعدادات القلم واختبار TACT', 'Pen settings and TACT test')} onClick={() => setPenSettingsOpen(true)}><PenLine className="size-4" /></IconBtn>
-          <IconBtn testId="button-open-shortcuts" label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={() => setShortcutsOpen(true)}><Keyboard className="size-4" /></IconBtn>
+          {shortcutOwner && <QuickControlCenter
+            inputMode={inputMode}
+            onInputMode={changeMode}
+            scrollPreset={scrollSettings.preset}
+            onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
+            penSize={prefs.level}
+            onPenSize={(level) => setPrefs((current) => ({ ...current, level }))}
+            toolbarOpacity={toolbarPresentation.opacity}
+            onToolbarOpacity={(opacity) => setToolbarPresentation((current) => ({ ...current, opacity }))}
+            calculatorVisible={calc.open}
+            onToggleCalculator={calc.toggle}
+            laserVisible={presenterOn}
+            onToggleLaser={togglePresenter}
+            onOpenSettings={goSettings}
+          />}
+          <IconBtn testId="button-open-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => goSettings('pdf')}><MoveVertical className="size-4" /></IconBtn>
+          <IconBtn testId="button-open-toolbar-settings" label={t('شكل وموضع الشريط العائم', 'Floating toolbar style & position')} onClick={() => goSettings('radial')}><Settings2 className="size-4" /></IconBtn>
+          <IconBtn testId="button-open-pen-settings" label={t('إعدادات القلم واختبار TACT', 'Pen settings and TACT test')} onClick={() => goSettings('tact')}><PenLine className="size-4" /></IconBtn>
+          <IconBtn testId="button-open-shortcuts" label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={() => goSettings('shortcuts')}><Keyboard className="size-4" /></IconBtn>
         </div>
       </header>}
 
@@ -1252,6 +1275,21 @@ function Workspace({
                 <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => setLayer((current) => current === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                 {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+                <QuickControlCenter
+                  inputMode={inputMode}
+                  onInputMode={changeMode}
+                  scrollPreset={scrollSettings.preset}
+                  onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
+                  penSize={prefs.level}
+                  onPenSize={(level) => setPrefs((current) => ({ ...current, level }))}
+                  toolbarOpacity={toolbarPresentation.opacity}
+                  onToolbarOpacity={(opacity) => setToolbarPresentation((current) => ({ ...current, opacity }))}
+                  calculatorVisible={calc.open}
+                  onToggleCalculator={calc.toggle}
+                  laserVisible={presenterOn}
+                  onToggleLaser={togglePresenter}
+                  onOpenSettings={goSettings}
+                />
               </div>
             </div>
           </div>
@@ -1282,6 +1320,7 @@ function Workspace({
                     key={`${layer}-${n}`}
                     n={n}
                     annK={k}
+                    renderMaxDpr={renderMaxDpr}
                     top={layout.tops[i]}
                     left={Math.round((innerW - layout.ws[i]) / 2)}
                     cssW={layout.ws[i]}
@@ -1399,15 +1438,15 @@ function Workspace({
             onToggleDot={() => remote.setPresenter({ visible: !dotVisible })}
             fullscreen={isFs}
             onFullscreen={toggleFullscreen}
-            onOpenSettings={() => setShortcutsOpen(true)}
-            onOpenPenSettings={() => setPenSettingsOpen(true)}
-            onOpenToolbarSettings={() => setToolbarSettingsOpen(true)}
+            onOpenSettings={() => goSettings('shortcuts')}
+            onOpenPenSettings={() => goSettings('tact')}
+            onOpenToolbarSettings={() => goSettings('radial')}
             filesOpen={filesOpen}
             onToggleFiles={() => setFilesOpen((v) => !v)}
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
             onToggleBoard={() => setLayer((current) => current === 'board' ? 'page' : 'board')}
-            onOpenScrollSettings={() => setScrollSettingsOpen(true)}
+            onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
             totalPages={pageCount}
             onNextPage={() => goPage(page + 1)}
@@ -1416,10 +1455,6 @@ function Workspace({
           />
         )}
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
-        <ShortcutSettingsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-        <ToolbarSettingsDialog open={toolbarSettingsOpen} onOpenChange={setToolbarSettingsOpen} state={tb} onState={setTb} presentation={toolbarPresentation} onPresentation={setToolbarPresentation} onOpenPenSettings={() => setPenSettingsOpen(true)} />
-        <ScrollSettingsDialog open={scrollSettingsOpen} onOpenChange={setScrollSettingsOpen} settings={scrollSettings} onSettings={setScrollSettings} />
-        <PenSettingsDialog open={penSettingsOpen} onOpenChange={setPenSettingsOpen} settings={penSettings} onSettings={setPenSettings} pressureCapability={pressureCapability} onPressureCapability={setPressureCapability} />
 
         {layout && !isFs && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
@@ -1448,7 +1483,7 @@ interface SlotProps {
   eraserMode: EraserMode;
   boardBackground: BoardBackground;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
-  fullscreen: boolean;
+  fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
    layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
@@ -1469,7 +1504,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const background = p.kind === 'note'
     ? <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
     : p.live && p.pdf
-      ? <PdfCanvas pdf={p.pdf} pageNumber={p.n} scale={p.zoom} onError={p.onError} onSize={p.onSize} />
+      ? <PdfCanvas pdf={p.pdf} pageNumber={p.n} scale={p.zoom} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} />
       : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
 
   return (

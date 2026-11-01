@@ -11,7 +11,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ConfirmDialog, NameDialog, NewNoteDialog, SettingsDialog } from '@/components/dialogs';
+import { ConfirmDialog, NameDialog, NewNoteDialog } from '@/components/dialogs';
 import { useCalculator } from '@/components/calculator';
 import { BrandMark } from '@/components/brand';
 import {
@@ -50,11 +50,12 @@ function useLibrary() {
 const normAr = (s: string) => s.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 
 const timeAgo = (ts: number) => formatDistanceToNow(ts, { addSuffix: true, locale: arLocale });
+let startupRestoreConsumed = false;
 
 export default function Library() {
   const { docs, folders, loading, error, reload } = useLibrary();
   const [, navigate] = useLocation();
-  const { t } = useSettings();
+  const { t, confirmBeforeDelete, startupBehavior } = useSettings();
   const { toast } = useToast();
   const calc = useCalculator();
 
@@ -71,11 +72,31 @@ export default function Library() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [noteOpen, setNoteOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [folderDialog, setFolderDialog] = useState<{ mode: 'create' | 'rename'; folder?: Folder; assignDoc?: string } | null>(null);
   const [renameDoc, setRenameDoc] = useState<DocMeta | null>(null);
   const [delDoc, setDelDoc] = useState<DocMeta | null>(null);
   const [delFolder, setDelFolder] = useState<Folder | null>(null);
+
+  useEffect(() => {
+    if (loading || startupRestoreConsumed) return;
+    startupRestoreConsumed = true;
+    if (startupBehavior !== 'last-document') return;
+    const lastId = localStorage.getItem('aew:last-document');
+    if (lastId && docs.some((doc) => doc.id === lastId)) navigate(`/document/${lastId}`);
+  }, [docs, loading, navigate, startupBehavior]);
+
+  const requestDeleteDocument = (doc: DocMeta) => {
+    if (confirmBeforeDelete) setDelDoc(doc);
+    else deleteDoc(doc.id).then(() => toast({ title: t('تم الحذف', 'Deleted') })).catch((error) =>
+      toast({ title: (error as Error).message, variant: 'destructive' }));
+  };
+  const requestDeleteFolder = (folder: Folder) => {
+    if (confirmBeforeDelete) setDelFolder(folder);
+    else {
+      if (folderId === folder.id) setFolderId(null);
+      deleteFolder(folder.id).catch((error) => toast({ title: (error as Error).message, variant: 'destructive' }));
+    }
+  };
 
   const activeFolder = folders.find((f) => f.id === folderId) ?? null;
   const folderCounts = useMemo(() => {
@@ -181,7 +202,7 @@ export default function Library() {
 
   return (
     <div
-      className="grain min-h-[100dvh] flex"
+      className="grain min-h-[100dvh] flex bg-background"
       onDragEnter={onDragEnter}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
       onDragLeave={onDragLeave}
@@ -216,13 +237,13 @@ export default function Library() {
                 <span className="truncate">{f.name}</span>
                 <span className="ms-auto text-[11px] text-muted-foreground font-mono-num">{folderCounts.get(f.id) ?? 0}</span>
               </button>
-              <FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => setDelFolder(f)} />
+              <FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} />
             </div>
           ))}
         </div>
         <div className="p-3 border-t border-sidebar-border space-y-2">
           <LocalStatus />
-          <button data-testid="button-open-settings" onClick={() => setSettingsOpen(true)} className="w-full h-9 rounded-lg flex items-center gap-2 px-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors">
+          <button data-testid="button-open-settings" onClick={() => navigate('/settings?section=general&from=%2F')} className="w-full h-9 rounded-lg flex items-center gap-2 px-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors">
             <Settings className="size-4" /><L ar="الإعدادات والبيانات المحلية" en="Settings & local data" inline />
           </button>
         </div>
@@ -236,7 +257,7 @@ export default function Library() {
           <span className="font-display text-lg">استوديو أبو الوفاء</span>
           <div className="ms-auto flex gap-1">
             <button data-testid="button-calculator-mobile" onClick={calc.toggle} className="p-2 rounded-lg hover:bg-secondary"><CalcIcon className="size-5" /></button>
-            <button data-testid="button-settings-mobile" onClick={() => setSettingsOpen(true)} className="p-2 rounded-lg hover:bg-secondary"><Settings className="size-5" /></button>
+            <button data-testid="button-settings-mobile" onClick={() => navigate('/settings?section=general&from=%2F')} className="p-2 rounded-lg hover:bg-secondary"><Settings className="size-5" /></button>
           </div>
         </div>
 
@@ -349,7 +370,7 @@ export default function Library() {
                       <div className="font-semibold truncate">{f.name}</div>
                       <div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</div>
                     </button>
-                    <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => setDelFolder(f)} /></div>
+                    <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} /></div>
                   </div>
                 );
               })}
@@ -392,7 +413,7 @@ export default function Library() {
                       onOpen={() => navigate(`/document/${d.id}`)}
                       onFav={() => toggleFav(d)}
                       onRename={() => setRenameDoc(d)}
-                      onDelete={() => setDelDoc(d)}
+                      onDelete={() => requestDeleteDocument(d)}
                       onMove={(fid) => moveTo(d, fid)}
                       onNewFolder={() => setFolderDialog({ mode: 'create', assignDoc: d.id })}
                     />
@@ -415,7 +436,6 @@ export default function Library() {
       </main>
 
       <NewNoteDialog open={noteOpen} onOpenChange={setNoteOpen} onCreate={createNote} />
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <NameDialog
         open={!!folderDialog}
         onOpenChange={(v) => !v && setFolderDialog(null)}

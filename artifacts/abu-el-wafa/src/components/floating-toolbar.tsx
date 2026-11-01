@@ -23,19 +23,22 @@ export interface ToolbarState { dock: Dock; x: number; y: number; hidden: boolea
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; locked: boolean; autoClose: boolean;
-  theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[];
+  theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[];
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
+  barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
 };
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'];
 export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation> | null | undefined): ToolbarPresentation {
   const rawOrder = Array.isArray(value?.order) ? value.order as unknown as string[] : [];
   const rawRadialTools = Array.isArray(value?.radialTools) ? value.radialTools as unknown as string[] : [];
+  const rawBarTools = Array.isArray(value?.barTools) ? value.barTools as unknown as string[] : [];
   const order: ToolbarItem[] = [];
   const radialTools: ToolbarItem[] = [];
+  const barTools: ToolbarItem[] = [];
   for (const item of rawOrder) {
     const normalized: ToolbarItem | null =
       item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' ? 'shapes'
@@ -48,6 +51,12 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
         : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
     if (normalized && !radialTools.includes(normalized)) radialTools.push(normalized);
   }
+  for (const item of rawBarTools) {
+    const normalized: ToolbarItem | null =
+      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' ? 'shapes'
+        : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
+    if (normalized && !barTools.includes(normalized)) barTools.push(normalized);
+  }
   return {
     opacity: Number.isFinite(value?.opacity) ? Math.max(10, Math.min(100, Number(value!.opacity))) : DEFAULT_TOOLBAR_PRESENTATION.opacity,
     size: value?.size === 'small' || value?.size === 'large' ? value.size : DEFAULT_TOOLBAR_PRESENTATION.size,
@@ -59,6 +68,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     radialTools: radialTools.length >= 3
       ? radialTools
       : [...radialTools, ...TOOLBAR_ITEMS.filter((item) => !radialTools.includes(item))],
+    barTools: barTools.length > 0
+      ? barTools
+      : [...TOOLBAR_ITEMS],
   };
 }
 
@@ -212,6 +224,7 @@ export function FloatingToolbar(p: Props) {
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
+  const barToolVisible = (item: ToolbarItem) => p.presentation.barTools.includes(item);
   const Sep = () => <div aria-hidden className={cn('toolbar-separator bg-[hsl(218_30%_24%)] shrink-0', vertical ? 'h-px w-6 my-1' : 'w-px h-6 mx-1')} />;
   const toggle = (f: Fly) => {
     if (f === 'pen') p.onTool('pen');
@@ -281,11 +294,11 @@ export function FloatingToolbar(p: Props) {
         )}
         <Sep />
 
-        <div className="relative" style={{ order: p.presentation.order.indexOf('select') + 1 }}>
+        <div className={cn('relative', !barToolVisible('select') && 'hidden')} style={{ order: p.presentation.order.indexOf('select') + 1 }}>
           <TBtn side={tipSide} testId="tool-select" label={t('تحديد (لاسو)', 'Select / lasso')} shortcut={p.keys.toolSelect} active={p.tool === 'select'} onClick={() => p.onTool('select')}><MousePointer2 className="size-[18px]" /></TBtn>
         </div>
 
-        <div className="relative flex items-center" style={{ order: p.presentation.order.indexOf('pen') + 1 }}>
+        <div className={cn('relative flex items-center', !barToolVisible('pen') && 'hidden')} style={{ order: p.presentation.order.indexOf('pen') + 1 }}>
           <TBtn side={tipSide} testId="tool-pen" label={`${t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}`} shortcut={p.keys.toolPen}
             active={p.tool === 'pen'} onClick={() => p.onTool('pen')}>
             <BrushI className="size-[18px]" />
@@ -320,18 +333,18 @@ export function FloatingToolbar(p: Props) {
           )}
         </div>
 
-        <div className="relative flex items-center" style={{ order: p.presentation.order.indexOf('highlight') + 1 }}>
+        <div className={cn('relative flex items-center', !barToolVisible('highlight') && 'hidden')} style={{ order: p.presentation.order.indexOf('highlight') + 1 }}>
           <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => p.onTool('highlight')}><Highlighter className="size-[18px]" /></TBtn>
           <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'highlight' && <Flyout style={flyPos} label={t('خيارات التظليل', 'Highlighter options')}><div className="grid grid-cols-4 gap-2 p-1">{HIGHLIGHT_COLORS.map((c) => <button key={c} type="button" data-testid={`highlight-color-${c.slice(1)}`} aria-label={c} aria-pressed={p.color === c} onClick={() => { p.onColor(c); setFly(null); }} className={cn('size-7 rounded-full', p.color === c && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: c }} />)}</div><div className="mt-2 flex gap-1">{p.widths.map((w, i) => <button key={w} type="button" data-testid={`highlight-width-${i}`} aria-label={`${t('السماكة', 'Thickness')} ${w}`} aria-pressed={i === p.level} onClick={() => { p.onLevel(i); setFly(null); }} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + w / 2, height: 3 + w / 2 }} /></button>)}</div></Flyout>}
         </div>
-        <div className="relative flex items-center" style={{ order: p.presentation.order.indexOf('eraser') + 1 }}>
+        <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: p.presentation.order.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}><Eraser className="size-[18px]" /></TBtn>
           <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'eraser' && <Flyout style={flyPos} label={t('خيارات الممحاة', 'Eraser options')}><div className="flex gap-1"><button type="button" data-testid="eraser-type-stroke" aria-pressed={p.eraserMode === 'stroke'} onClick={() => p.onEraserMode('stroke')} className={cn('h-8 rounded-lg px-2 text-xs', p.eraserMode === 'stroke' ? 'bg-primary text-primary-foreground' : 'bg-secondary')}>{t('الحبر فقط', 'Ink strokes')}</button><button type="button" data-testid="eraser-type-object" aria-pressed={p.eraserMode === 'object'} onClick={() => p.onEraserMode('object')} className={cn('h-8 rounded-lg px-2 text-xs', p.eraserMode === 'object' ? 'bg-primary text-primary-foreground' : 'bg-secondary')}>{t('كل العناصر', 'All objects')}</button></div><div className="mt-2 flex gap-1">{p.widths.map((w, i) => <button key={w} type="button" data-testid={`eraser-size-${i}`} aria-pressed={p.level === i} onClick={() => { p.onLevel(i); setFly(null); }} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + w / 2, height: 3 + w / 2 }} /></button>)}</div></Flyout>}
         </div>
 
-        <div className="relative flex items-center" style={{ order: p.presentation.order.indexOf('shapes') + 1 }}>
+        <div className={cn('relative flex items-center', !barToolVisible('shapes') && 'hidden')} style={{ order: p.presentation.order.indexOf('shapes') + 1 }}>
           <TBtn side={tipSide} testId="tool-shape" label={`${t('الأشكال', 'Shapes')}: ${t(SHAPE_META[p.shape].ar, SHAPE_META[p.shape].en)}`} shortcut={SHAPE_META[p.shape].key}
             active={isShape} onClick={() => p.onTool(p.shape)}>
             <ShapeIcon className="size-[18px]" />
@@ -354,7 +367,7 @@ export function FloatingToolbar(p: Props) {
           )}
         </div>
 
-        <div className="relative" style={{ order: p.presentation.order.indexOf('text') + 1 }}>
+        <div className={cn('relative', !barToolVisible('text') && 'hidden')} style={{ order: p.presentation.order.indexOf('text') + 1 }}>
           <TBtn side={tipSide} testId="tool-text" label={t('نص', 'Text')} shortcut="T" active={p.tool === 'text'} onClick={() => p.onTool('text')}><Type className="size-[18px]" /></TBtn>
         </div>
 
