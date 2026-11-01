@@ -29,7 +29,7 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ open, toggle, setOpen }}>
       {children}
-      <Calculator visible={open && !isFullscreen} onClose={() => { setOpen(false); setMinimized(false); }} onMinimize={() => { setOpen(false); setMinimized(true); }} />
+      <Calculator visible={open} onClose={() => { setOpen(false); setMinimized(false); }} onMinimize={() => { setOpen(false); setMinimized(true); }} />
       {minimized && !open && !isFullscreen && (
         <button type="button" data-testid="button-calc-restore" onClick={() => { setOpen(true); setMinimized(false); }} className="fixed bottom-5 left-5 z-[60] flex items-center gap-2 rounded-xl border border-border bg-secondary px-4 py-3 text-sm shadow-xl" title="استعادة الحاسبة · Restore calculator">
           <CalcIcon className="size-4 text-primary" /> الحاسبة — متابعة

@@ -1,10 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
+export type BoardBackground = 'light' | 'dark';
+
 interface Settings {
   english: boolean;
+  boardBackground: BoardBackground;
 }
 interface Ctx extends Settings {
   setEnglish: (v: boolean) => void;
+  setBoardBackground: (v: BoardBackground) => void;
   t: (ar: string, en: string) => string;
 }
 
@@ -27,11 +31,15 @@ export function writeJSON(key: string, v: unknown) {
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [s, setS] = useState<Settings>(() => readJSON(KEY, { english: false }));
+  const [s, setS] = useState<Settings>(() => {
+    const saved = readJSON<Partial<Settings>>(KEY, { english: false, boardBackground: 'light' });
+    return { english: saved.english === true, boardBackground: saved.boardBackground === 'dark' ? 'dark' : 'light' };
+  });
   useEffect(() => writeJSON(KEY, s), [s]);
   const setEnglish = useCallback((english: boolean) => setS((p) => ({ ...p, english })), []);
+  const setBoardBackground = useCallback((boardBackground: BoardBackground) => setS((p) => ({ ...p, boardBackground })), []);
   const t = useCallback((ar: string, en: string) => (s.english ? `${ar} · ${en}` : ar), [s.english]);
-  return <SettingsCtx.Provider value={{ ...s, setEnglish, t }}>{children}</SettingsCtx.Provider>;
+  return <SettingsCtx.Provider value={{ ...s, setEnglish, setBoardBackground, t }}>{children}</SettingsCtx.Provider>;
 }
 
 export function useSettings() {

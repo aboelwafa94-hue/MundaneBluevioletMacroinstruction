@@ -133,7 +133,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
 
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const { english, setEnglish, t } = useSettings();
+  const { english, setEnglish, boardBackground, setBoardBackground, t } = useSettings();
   const { toast } = useToast();
   const [est, setEst] = useState<Awaited<ReturnType<typeof storageEstimate>>>(null);
   const [confirm, setConfirm] = useState(false);
@@ -156,6 +156,25 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <p className="text-sm text-muted-foreground">{t('تبقى الواجهة عربية، مع سطر إنجليزي صغير تحت العناوين والأزرار.', 'Arabic stays primary; English appears as a secondary line.')}</p>
             </div>
             <Switch data-testid="switch-english" checked={english} onCheckedChange={setEnglish} dir="ltr" />
+          </section>
+
+          <section className="rounded-xl border border-border p-4 space-y-3">
+            <div>
+              <h3 className="font-semibold">{t('خلفية السبورة', 'Whiteboard background')}</h3>
+              <p className="text-sm text-muted-foreground">{t('اختار خلفية بيضاء أو سوداء؛ يتغير لون السبورة فورًا في كل المستندات.', 'Choose a light or dark board; the change applies immediately across documents.')}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {(['light', 'dark'] as const).map((choice) => (
+                <button key={choice} type="button" data-testid={`setting-board-background-${choice}`} aria-pressed={boardBackground === choice}
+                  onClick={() => setBoardBackground(choice)}
+                  className={cn('flex items-center gap-3 rounded-xl border p-3 text-start transition-colors', boardBackground === choice ? 'border-[hsl(var(--gold))] bg-[hsl(41_40%_14%)]' : 'border-border hover:bg-secondary/70')}>
+                  <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-border/70" style={{ background: choice === 'light' ? '#fffdf8' : '#111820' }}>
+                    <span className="h-5 w-7 rounded-sm border" style={{ borderColor: choice === 'light' ? '#cbd5e1' : '#526173', background: choice === 'light' ? '#f8fafc' : '#1e293b' }} />
+                  </span>
+                  <span className="font-medium">{choice === 'light' ? t('بيضاء', 'White') : t('سوداء', 'Black')}</span>
+                </button>
+              ))}
+            </div>
           </section>
 
           <section className="rounded-xl border border-border p-4 space-y-3">

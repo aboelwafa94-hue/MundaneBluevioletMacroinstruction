@@ -19,7 +19,7 @@ import { openPdf, friendlyPdfError, type PDFDocumentProxy } from '@/lib/pdf';
 import {
   BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ShapeTool, type Tool,
 } from '@/lib/annotations';
-import { isTypingTarget, L, readJSON, useSettings, writeJSON } from '@/lib/settings';
+import { isTypingTarget, L, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
@@ -373,7 +373,7 @@ function Workspace({
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
 }) {
   const [, navigate] = useLocation();
-  const { t } = useSettings();
+  const { t, boardBackground } = useSettings();
   const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
@@ -990,7 +990,7 @@ function Workspace({
     redo: () => redo(),
     nextPage: () => goPage(page + 1),
     prevPage: () => goPage(page - 1),
-    calculator: () => { if (!isFs) calc.toggle(); },
+    calculator: () => calc.toggle(),
     toolbar: () => setTb((st) => ({ ...st, hidden: !st.hidden })),
     toggleLaser: () => togglePresenter(),
     clearLaser: () => { if (presenterOn) clearPointer(); setSel({ key: '', ids: [] }); },
@@ -1029,7 +1029,7 @@ function Workspace({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [redo, zoomBy, sel, deleteSelected, goPage, page, pageCount, setTool, remote, shortcutOwner, isFs]);
+  }, [redo, zoomBy, sel, deleteSelected, goPage, page, pageCount, setTool, remote, shortcutOwner]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -1213,77 +1213,36 @@ function Workspace({
 
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
-        {isFs && (
-          <div data-testid="fullscreen-reader-controls" aria-hidden="true" className="hidden">
-            <div data-testid="fullscreen-page-controls" className="absolute left-2 bottom-2 pointer-events-auto flex items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.74)] p-0.5 shadow-[var(--shadow-md)] backdrop-blur-md">
-              <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => goPage(page - 1)} disabled={page <= 1}><ChevronRight className="size-4" /></IconBtn>
-              <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
-                <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="w-10 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
-                <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
-              </form>
-              <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => goPage(page + 1)} disabled={page >= pageCount}><ChevronLeft className="size-4" /></IconBtn>
-              <span className="mx-0.5 h-6 w-px bg-border" />
-              <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
-              <span data-testid="text-zoom" className="hidden sm:inline w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
-              <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-              <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
-              <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => setFit('page')}><Maximize className="size-4" /></IconBtn>
-            </div>
-            <div
-              data-testid="reader-controls-anchor"
-              data-reader-controls-position={readerControls.position}
-              data-reader-controls-direction={readerControls.direction}
-              className={cn(
-                'absolute right-2 pointer-events-auto gap-1',
-                readerControls.position === 'bottom-right' ? 'bottom-2' : 'top-2',
-                readerControls.direction === 'left'
-                  ? 'flex flex-row-reverse items-start'
-                  : readerControls.position === 'bottom-right'
-                    ? 'flex flex-col-reverse items-end'
-                    : 'flex flex-col items-end',
-              )}
-              dir={readerControls.direction === 'left' ? 'ltr' : 'rtl'}
-            >
-              <div data-testid="reader-controls-toggle-group" className="flex items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.74)] p-0.5 shadow-[var(--shadow-md)] backdrop-blur-md">
-                <IconBtn
-                  testId="button-reader-controls-toggle"
-                  label={readerControls.collapsed ? t('إظهار أدوات العرض', 'Show reader controls') : t('طي أدوات العرض', 'Collapse reader controls')}
-                  active={!readerControls.collapsed}
-                  expanded={!readerControls.collapsed}
-                  onClick={() => setReaderControls((s) => ({ ...s, collapsed: !s.collapsed }))}
-                >
-                  {readerControls.collapsed
-                    ? readerControls.direction === 'left' ? <ChevronLeft className="size-4" /> : readerControls.position === 'bottom-right' ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />
-                    : readerControls.direction === 'left' ? <ChevronRight className="size-4" /> : readerControls.position === 'bottom-right' ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+        {isFs && shortcutOwner && (
+          <div data-testid="fullscreen-reader-controls" className="absolute bottom-3 left-3 z-[45] pointer-events-auto">
+            <div data-testid="fullscreen-page-controls" className="flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
+              <div className="flex items-center gap-0.5" dir="rtl">
+                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار التحكم بالصفحة والتكبير', 'Show page and zoom controls') : t('طي التحكم بالصفحة والتكبير', 'Collapse page and zoom controls')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
+                  onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}>
+                  {readerControls.collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
                 </IconBtn>
-                <IconBtn
-                  testId="button-reader-controls-position"
-                  label={readerControls.position === 'top-right' ? t('نقل الأدوات إلى أسفل اليمين', 'Move controls to bottom right') : t('نقل الأدوات إلى أعلى اليمين', 'Move controls to top right')}
-                  onClick={() => setReaderControls((s) => ({ ...s, position: s.position === 'top-right' ? 'bottom-right' : 'top-right' }))}
-                >
-                  {readerControls.position === 'top-right' ? <PanelBottom className="size-4" /> : <PanelTop className="size-4" />}
-                </IconBtn>
-                <IconBtn
-                  testId="button-reader-controls-direction"
-                  label={readerControls.direction === 'left' ? t('فتح الأدوات لأسفل', 'Open tools downward') : t('فتح الأدوات لليسار', 'Open tools to the left')}
-                  onClick={() => setReaderControls((s) => ({ ...s, direction: s.direction === 'left' ? 'down' : 'left' }))}
-                >
-                  {readerControls.direction === 'left' ? <PanelBottom className="size-4" /> : <PanelLeft className="size-4" />}
-                </IconBtn>
+                {!readerControls.collapsed && (
+                  <>
+                    <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => goPage(page - 1)} disabled={page <= 1}><ChevronRight className="size-4" /></IconBtn>
+                    <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
+                      <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="w-10 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
+                      <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
+                    </form>
+                    <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => goPage(page + 1)} disabled={page >= pageCount}><ChevronLeft className="size-4" /></IconBtn>
+                    <span className="mx-0.5 h-6 w-px bg-border" />
+                    <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
+                    <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
+                    <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => setFit('page')}><Maximize className="size-4" /></IconBtn>
+                  </>
+                )}
+                <span className="mx-0.5 h-6 w-px bg-border" />
                 <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
-                <IconBtn testId="button-open-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => setScrollSettingsOpen(true)}><MoveVertical className="size-4" /></IconBtn>
+                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => setLayer((current) => current === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
+                <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
               </div>
-              {!readerControls.collapsed && (
-                <div data-testid="reader-controls-actions" className={cn('flex gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.74)] p-0.5 shadow-[var(--shadow-md)] backdrop-blur-md', readerControls.direction === 'left' ? 'flex-row' : 'flex-col')}>
-                  <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : t('السبورة البيضاء', 'Whiteboard')} active={layer === 'board'} onClick={() => setLayer((l) => l === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
-                  <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                  <IconBtn testId="button-header-presenter" label={t('مؤشر العرض', 'Presenter pointer')} active={presenterOn} onClick={togglePresenter}><Crosshair className="size-4" /></IconBtn>
-                  <IconBtn testId="button-header-toggle-files" label={t('ملفات المكتبة', 'Library files')} active={filesOpen} onClick={() => setFilesOpen((v) => !v)}><PanelRight className="size-4" /></IconBtn>
-                  <IconBtn testId="button-open-toolbar-settings" label={t('شكل وموضع الشريط العائم', 'Floating toolbar style & position')} onClick={() => setToolbarSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-                  <IconBtn testId="button-open-pen-settings" label={t('إعدادات القلم واختبار TACT', 'Pen settings and TACT test')} onClick={() => setPenSettingsOpen(true)}><PenLine className="size-4" /></IconBtn>
-                  <IconBtn testId="button-open-shortcuts" label={t('الاختصارات والريموت', 'Shortcuts & remote')} onClick={() => setShortcutsOpen(true)}><Keyboard className="size-4" /></IconBtn>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -1324,6 +1283,7 @@ function Workspace({
                     kind={meta!.kind}
                     fullscreen={isFs}
                     paper={meta!.paper ?? 'grid'}
+                    boardBackground={boardBackground}
                     pdf={pdf}
                     live={live}
                     current={n === page}
@@ -1476,10 +1436,11 @@ const EMPTY: string[] = [];
 interface SlotProps {
   inputMode: InputMode; presenter: boolean;
   eraserMode: EraserMode;
+  boardBackground: BoardBackground;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   fullscreen: boolean;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
-  layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+   layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
@@ -1514,7 +1475,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       <div className="absolute inset-0 overflow-hidden" data-testid={p.current ? 'page-surface' : undefined}>
         {p.layer === 'page' ? background : (
           <>
-            <div className="absolute inset-0 bg-[hsl(40_30%_99%)]" />
+            <div data-testid={p.current ? 'whiteboard-canvas-background' : undefined} data-board-background={p.boardBackground}
+              className="absolute inset-0" style={{ backgroundColor: p.boardBackground === 'dark' ? 'hsl(221 46% 7%)' : 'hsl(40 30% 99%)' }} />
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
                 {background}
