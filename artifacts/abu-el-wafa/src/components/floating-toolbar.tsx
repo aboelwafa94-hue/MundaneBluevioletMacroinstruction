@@ -12,9 +12,13 @@ import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { InputMode } from '@/hooks/use-input-mode';
 import type { ActionId } from '@/lib/remote';
+import { SmartDockFrame } from '@/components/smart-dock-frame';
+import {
+  SMART_DOCK_CATALOG, type SmartDockConfig, type SmartDockEntry, type SmartDockToolId,
+} from '@/lib/smart-dock-settings';
 
 export type Dock = 'top' | 'bottom' | 'left' | 'right' | 'float';
-export type ToolbarStyle = 'matepad' | 'classic' | 'compact';
+export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
 export type ToolbarTheme = 'dark' | 'light';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text';
@@ -94,13 +98,15 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
 const SAMPLE = [4, 22, 14, 12, 26, 8, 38, 14, 50, 22, 62, 16, 74, 8];
 const SAMPLE_W = [0.6, 0.8, 1.1, 1.25, 1, 0.75, 0.6];
 
-interface Props {
+export interface FloatingToolbarProps {
   inputMode: InputMode; onInputMode: (mode: InputMode) => void;
   tool: Tool; brush: Brush; shape: ShapeTool; color: string; palette: string[]; level: number; widths: number[];
   highlightOpacity: number; onHighlightOpacity: (opacity: number) => void;
   selCount: number; canUndo: boolean; canRedo: boolean; canClear: boolean; clearLabel: string;
   state: ToolbarState; onState: (s: ToolbarState) => void;
   presentation: ToolbarPresentation; onPresentation: (s: ToolbarPresentation) => void;
+  smartDock: SmartDockConfig; onSmartDock: (config: SmartDockConfig) => void;
+  onOpenCustomizeToolbar: () => void;
   penPresets: PenPreset[]; activePenPreset: number; onPenPreset: (index: number) => void;
   eraserMode: EraserMode; onEraserMode: (mode: EraserMode) => void;
   onTool: (t: Tool) => void; onBrush: (b: Brush) => void; onShape: (s: ShapeTool) => void;
@@ -119,7 +125,7 @@ interface Props {
 }
 type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | null;
 
-export function FloatingToolbar(p: Props) {
+export function FloatingToolbar(p: FloatingToolbarProps) {
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
   const [fly, setFly] = useState<Fly>(null);
@@ -134,13 +140,22 @@ export function FloatingToolbar(p: Props) {
     const onDown = (e: PointerEvent) => {
       const target = e.target;
       const insideMenu = target instanceof Element && target.closest('[data-testid="radial-tool-options"]');
-      if (!rootRef.current?.contains(target as Node) && !insideMenu) setFly(null);
+      const insideSmartDock = target instanceof Element && target.closest('[data-testid="smart-dock-frame"], [data-toolbar-flyout="smart-dock"]');
+      if (!rootRef.current?.contains(target as Node) && !insideMenu && !insideSmartDock) setFly(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
   }, [fly]);
+  useEffect(() => {
+    if (!p.smartDock.autoHide || p.state.style !== 'smart-dock' || p.state.hidden
+      || p.smartDock.state !== 'compact' || fly) return;
+    const timeout = window.setTimeout(() => {
+      p.onSmartDock({ ...p.smartDock, state: 'collapsed' });
+    }, 2800);
+    return () => window.clearTimeout(timeout);
+  }, [fly, p.onSmartDock, p.smartDock, p.state.hidden, p.state.style]);
 
   const parentBox = () => {
     const par = rootRef.current?.offsetParent as HTMLElement | null;
@@ -205,7 +220,7 @@ export function FloatingToolbar(p: Props) {
       : below ? { top: 'calc(100% + 10px)', left: '50%', transform: 'translateX(-50%)' }
         : { bottom: 'calc(100% + 10px)', left: '50%', transform: 'translateX(-50%)' };
 
-  if (p.state.hidden) {
+  if (p.state.hidden && p.state.style !== 'smart-dock') {
     return (
       <div ref={rootRef} className="absolute z-30" style={pos}>
         <TBtn side={tipSide} testId="button-show-toolbar" label={t('إظهار شريط الأدوات', 'Show toolbar')} shortcut={p.keys.toolbar} onClick={() => p.onState({ ...p.state, hidden: false })}
@@ -214,6 +229,10 @@ export function FloatingToolbar(p: Props) {
         </TBtn>
       </div>
     );
+  }
+
+  if (p.state.style === 'smart-dock') {
+    return <SmartDockToolbar p={p} fly={fly} setFly={setFly} />;
   }
 
   if (p.state.style !== 'compact') {
@@ -494,14 +513,15 @@ export function FloatingToolbar(p: Props) {
   );
 }
 
-function Flyout({ children, style, label }: { children: ReactNode; style: CSSProperties; label: string }) {
-  return (
-    <div role="dialog" aria-label={label} className="absolute z-40" style={style}>
-      <div className="rise p-2 rounded-xl border border-[hsl(218_30%_24%)] bg-[hsl(219_40%_13%/0.98)] shadow-[0_20px_44px_-16px_hsl(222_60%_2%/0.95)]">
+function Flyout({ children, style, label, portal = false }: { children: ReactNode; style: CSSProperties; label: string; portal?: boolean }) {
+  const content = (
+    <div role="dialog" aria-label={label} data-toolbar-flyout={portal ? 'smart-dock' : undefined} className="absolute z-40" style={style}>
+      <div className="rise max-h-[78dvh] max-w-[92vw] overflow-y-auto p-2 rounded-xl border border-[hsl(218_30%_24%)] bg-[hsl(219_40%_13%/0.98)] shadow-[0_20px_44px_-16px_hsl(222_60%_2%/0.95)]">
         {children}
       </div>
     </div>
   );
+  return portal ? createPortal(content, document.body) : content;
 }
 
 const TOOL_META: Record<ToolbarItem, { icon: typeof MousePointer2; ar: string; en: string; key: string }> = {
@@ -513,8 +533,200 @@ const TOOL_META: Record<ToolbarItem, { icon: typeof MousePointer2; ar: string; e
   shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes', key: '' },
 };
 
+function SmartDockToolbar({ p, fly, setFly }: {
+  p: FloatingToolbarProps; fly: Fly; setFly: (f: Fly) => void;
+}) {
+  const { t } = useSettings();
+  const SmartBrushIcon = BRUSH_META[p.brush].icon;
+  const activeShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
+  const tipSide = p.smartDock.edge === 'top' ? 'bottom' : p.smartDock.edge === 'bottom' ? 'top' : p.smartDock.edge === 'left' ? 'right' : 'left';
+  const hidden = p.state.hidden;
+  const dockState = hidden ? 'collapsed' : p.smartDock.state;
+  const flyStyle: CSSProperties = p.smartDock.edge === 'top'
+    ? { position: 'fixed', top: 48, left: '50%', transform: 'translateX(-50%)' }
+    : p.smartDock.edge === 'bottom'
+      ? { position: 'fixed', bottom: 48, left: '50%', transform: 'translateX(-50%)' }
+      : p.smartDock.edge === 'left'
+        ? { position: 'fixed', left: 48, top: '50%', transform: 'translateY(-50%)' }
+        : { position: 'fixed', right: 48, top: '50%', transform: 'translateY(-50%)' };
+  const afterAction = (closeFly = false) => {
+    if (closeFly) setFly(null);
+    if (p.smartDock.autoHide && p.smartDock.state === 'expanded') {
+      p.onSmartDock({ ...p.smartDock, state: 'compact' });
+    }
+  };
+  const toggleFly = (value: Fly) => setFly(fly === value ? null : value);
+
+  const renderFlyout = (kind: Fly) => {
+    if (kind === 'pen') return (
+      <div className="w-56 space-y-2">
+        <div className="grid grid-cols-2 gap-1">
+          {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
+            const Icon = BRUSH_META[brush].icon;
+            return <button key={brush} type="button" data-testid={`smart-dock-brush-${brush}`} aria-pressed={p.brush === brush}
+              onClick={() => { p.onBrush(brush); afterAction(); }}
+              className={cn('flex h-8 items-center gap-2 rounded-md px-2 text-xs hover:bg-secondary', p.brush === brush && 'bg-secondary text-[hsl(var(--gold))]')}>
+              <Icon className="size-3.5" />{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}
+            </button>;
+          })}
+        </div>
+        <div className="flex gap-1">{[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`smart-dock-pen-preset-${index + 1}`}
+          aria-pressed={p.activePenPreset === index} onClick={() => { p.onPenPreset(index); afterAction(); }}
+          className={cn('h-7 flex-1 rounded-md border border-border text-[10px]', p.activePenPreset === index && 'border-[hsl(var(--gold))]')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)}</button>)}</div>
+        <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لون القلم', 'Pen color')}>
+          {p.palette.map((color) => <button key={color} type="button" role="radio" aria-label={color} aria-checked={p.color === color}
+            data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => p.onColor(color)}
+            className={cn('size-6 rounded-full', p.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}
+        </div>
+        <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button" data-testid={`smart-dock-width-${index}`}
+          aria-label={`${t('السماكة', 'Width')} ${width}`} aria-pressed={p.level === index} onClick={() => p.onLevel(index)}
+          className="grid size-7 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full" style={{ width: 3 + width, height: 3 + width, background: p.color }} /></button>)}</div>
+        <button type="button" data-testid="smart-dock-open-pen-settings" onClick={p.onOpenPenSettings}
+          className="w-full rounded-md bg-secondary px-2 py-1.5 text-[10px]">{t('إعدادات تنعيم القلم…', 'Pen smoothing settings…')}</button>
+      </div>
+    );
+    if (kind === 'highlight') return (
+      <div className="w-44 space-y-2">
+        <div className="grid grid-cols-5 gap-1">{HIGHLIGHT_COLORS.map((color) => <button key={color} type="button" aria-label={color}
+          aria-pressed={p.color === color} data-testid={`smart-dock-highlight-color-${color.slice(1)}`} onClick={() => p.onColor(color)}
+          className={cn('size-6 rounded-full', p.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>
+        <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button" aria-label={`${t('السماكة', 'Width')} ${width}`}
+          aria-pressed={p.level === index} data-testid={`smart-dock-highlight-width-${index}`} onClick={() => p.onLevel(index)}
+          className="grid size-7 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + width / 2, height: 3 + width / 2 }} /></button>)}</div>
+        <label className="flex items-center gap-2 text-[10px]">{t('شفافية التظليل', 'Highlight opacity')}
+          <input data-testid="smart-dock-highlight-opacity" type="range" min="20" max="100" value={p.highlightOpacity}
+            onChange={(event) => p.onHighlightOpacity(Number(event.target.value))} className="w-20 accent-[hsl(var(--petrol))]" />
+        </label>
+      </div>
+    );
+    if (kind === 'eraser') return (
+      <div className="w-48 space-y-2">
+        <div className="flex gap-1">
+          <button type="button" data-testid="smart-dock-eraser-stroke" aria-pressed={p.eraserMode === 'stroke'} onClick={() => p.onEraserMode('stroke')} className="h-7 rounded-md bg-secondary px-2 text-[10px]">{t('الحبر فقط', 'Ink')}</button>
+          <button type="button" data-testid="smart-dock-eraser-object" aria-pressed={p.eraserMode === 'object'} onClick={() => p.onEraserMode('object')} className="h-7 rounded-md bg-secondary px-2 text-[10px]">{t('كل العناصر', 'Objects')}</button>
+        </div>
+        <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button" aria-label={`${t('حجم الممحاة', 'Eraser size')} ${width}`}
+          aria-pressed={p.level === index} data-testid={`smart-dock-eraser-size-${index}`} onClick={() => p.onLevel(index)}
+          className="grid size-7 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + width / 2, height: 3 + width / 2 }} /></button>)}</div>
+      </div>
+    );
+    if (kind === 'shape') return (
+      <div className="flex gap-1">
+        {(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => {
+          const Shape = SHAPE_META[shape].icon;
+          return <TBtn key={shape} side={tipSide} testId={`smart-dock-shape-${shape}`} label={t(SHAPE_META[shape].ar, SHAPE_META[shape].en)}
+            active={p.tool === shape} onClick={() => { p.onShape(shape); afterAction(); }} className="!size-8">
+            <Shape className="size-4" />
+          </TBtn>;
+        })}
+      </div>
+    );
+    if (kind === 'color') return <div className="grid w-36 grid-cols-5 gap-1">{p.palette.map((color) => <button key={color} type="button" aria-label={color} aria-pressed={p.color === color}
+      data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => p.onColor(color)}
+      className={cn('size-6 rounded-full', p.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>;
+    if (kind === 'width') return <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button"
+      aria-label={`${t('السماكة', 'Width')} ${width}`} aria-pressed={p.level === index} data-testid={`smart-dock-width-${index}`}
+      onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary">
+      <span className="rounded-full" style={{ width: 3 + width, height: 3 + width, background: p.color }} /></button>)}</div>;
+    if (kind === 'pointer') return (
+      <div className="grid w-40 gap-1">
+        <button type="button" data-testid="smart-dock-pointer-toggle" onClick={() => { p.onTogglePresenter(); afterAction(); }} className="h-8 rounded-md bg-secondary text-xs">{p.presenterOn ? t('إيقاف مؤشر العرض', 'Turn pointer off') : t('تشغيل مؤشر العرض', 'Turn pointer on')}</button>
+        <button type="button" data-testid="smart-dock-pointer-dot" onClick={() => p.onToggleDot()} className="h-8 rounded-md bg-secondary text-xs">{p.dotVisible ? t('إخفاء النقطة', 'Hide dot') : t('إظهار النقطة', 'Show dot')}</button>
+        <button type="button" data-testid="smart-dock-pointer-settings" onClick={p.onOpenSettings} className="h-8 rounded-md bg-secondary text-xs">{t('إعدادات الليزر…', 'Laser settings…')}</button>
+      </div>
+    );
+    return null;
+  };
+
+  const mainButton = (
+    id: string,
+    label: string,
+    icon: ReactNode,
+    onClick: () => void,
+    options?: Fly,
+    active = false,
+    shortcut?: string,
+    disabled = false,
+  ) => (
+    <div className="smart-dock-item relative inline-flex items-center gap-px" key={id} data-dock-item={id}>
+      <TBtn side={tipSide} testId={`smart-dock-tool-${id}`} label={label} shortcut={shortcut}
+        active={active} disabled={disabled} onClick={onClick}
+        className="!size-[var(--dock-icon-size)] !rounded-md">
+        {icon}
+      </TBtn>
+      {options && <button type="button" data-testid={`smart-dock-options-${id}`} aria-label={`${label} · ${t('الخيارات', 'options')}`}
+        aria-expanded={fly === options} onClick={() => toggleFly(options)}
+        className="grid size-3 place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground">
+        <ChevronDown className="size-2.5" />
+      </button>}
+      {fly === options && options && <div data-testid={`smart-dock-submenu-${id}`}><Flyout portal style={flyStyle} label={`${label} · ${t('الخيارات', 'options')}`}>{renderFlyout(options)}</Flyout></div>}
+    </div>
+  );
+
+  const items = p.smartDock.items.map((entry: SmartDockEntry, index) => {
+    if (entry === 'separator' || entry === 'group') return <span key={`${entry}-${index}`} className={`smart-dock-config-divider ${entry === 'group' ? 'is-group' : ''}`} aria-label={entry === 'group' ? t('مجموعة أدوات', 'Tool group') : undefined} />;
+    const metadata = SMART_DOCK_CATALOG.find((item) => item.id === entry);
+    if (!metadata) return null;
+    const shortcutId = metadata.shortcut as ActionId | undefined;
+    const shortcut = shortcutId ? p.keys[shortcutId] : undefined;
+    switch (entry as SmartDockToolId) {
+      case 'mode':
+        return <span key={`${entry}-${index}`} data-dock-item={entry}><TBtn side={tipSide} testId="smart-dock-tool-mode" label={p.inputMode === 'write' ? t('وضع الكتابة', 'Write mode') : t('وضع التمرير', 'Scroll mode')}
+          shortcut={p.keys.toggleMode} active={p.inputMode === 'write'} onClick={() => { p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'); afterAction(true); }} className="!size-[var(--dock-icon-size)] !rounded-md">
+          {p.inputMode === 'write' ? <PenLine className="size-4" /> : <Hand className="size-4" />}</TBtn></span>;
+      case 'select': return mainButton(entry, metadata.ar, <MousePointer2 className="size-4" />, () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
+      case 'pen': return mainButton(entry, metadata.ar, <SmartBrushIcon className="size-4" />, () => { p.onTool('pen'); afterAction(true); }, 'pen', p.tool === 'pen', shortcut);
+      case 'highlight': return mainButton(entry, metadata.ar, <Highlighter className="size-4" />, () => { p.onTool('highlight'); afterAction(true); }, 'highlight', p.tool === 'highlight', shortcut);
+      case 'eraser': return mainButton(entry, metadata.ar, <Eraser className="size-4" />, () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
+      case 'shapes': return mainButton(entry, metadata.ar, <Shapes className="size-4" />, () => { p.onTool(p.shape); afterAction(true); }, 'shape', activeShape, shortcut);
+      case 'text': return mainButton(entry, metadata.ar, <Type className="size-4" />, () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
+      case 'color': return mainButton(entry, metadata.ar, <span className="size-4 rounded-full border border-white/30" style={{ background: p.color }} />, () => toggleFly('color'), 'color');
+      case 'width': return mainButton(entry, metadata.ar, <span className="rounded-full bg-current" style={{ width: 4 + p.level * 2, height: 4 + p.level * 2 }} />, () => toggleFly('width'), 'width');
+      case 'undo': return mainButton(entry, metadata.ar, <Undo2 className="size-4" />, () => { p.onUndo(); afterAction(true); }, undefined, false, shortcut, !p.canUndo);
+      case 'redo': return mainButton(entry, metadata.ar, <Redo2 className="size-4" />, () => { p.onRedo(); afterAction(true); }, undefined, false, shortcut, !p.canRedo);
+      case 'laser': return mainButton(entry, metadata.ar, <Crosshair className="size-4" />, () => { p.onTogglePresenter(); afterAction(true); }, 'pointer', p.presenterOn, shortcut);
+      case 'clearLaser': return mainButton(entry, metadata.ar, <CircleOff className="size-4" />, () => { p.onToggleDot(); afterAction(true); }, undefined, p.dotVisible, shortcut, !p.dotVisible);
+      case 'prevPage': return mainButton(entry, metadata.ar, <ChevronLeft className="size-4" />, () => { p.onPrevPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage <= 1);
+      case 'nextPage': return mainButton(entry, metadata.ar, <ChevronRight className="size-4" />, () => { p.onNextPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage >= p.totalPages);
+      case 'calculator': return mainButton(entry, metadata.ar, <CalcIcon className="size-4" />, () => { p.onToggleCalculator(); afterAction(true); }, undefined, p.calculatorOpen, shortcut);
+      case 'files': return mainButton(entry, metadata.ar, <PanelRight className="size-4" />, () => { p.onToggleFiles(); afterAction(true); }, undefined, p.filesOpen, shortcut);
+      case 'board': return mainButton(entry, metadata.ar, <Presentation className="size-4" />, () => { p.onToggleBoard(); afterAction(true); }, undefined, false, shortcut);
+      case 'fullscreen': return mainButton(entry, metadata.ar, p.fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />, () => { p.onFullscreen(); afterAction(true); }, undefined, p.fullscreen, shortcut);
+      case 'clear': return mainButton(entry, metadata.ar, <ClearIcon className="size-4" />, () => { p.onClear(); afterAction(true); }, undefined, false, shortcut, !p.canClear);
+      case 'delete': return mainButton(entry, metadata.ar, <Trash2 className="size-4" />, () => { p.onDelete(); afterAction(true); }, undefined, false, shortcut, !p.selCount);
+      case 'toggleToolbar': return mainButton(entry, metadata.ar, <EyeOff className="size-4" />, p.onHideToolbar, undefined, false, shortcut);
+      case 'toolbarSettings': return mainButton(entry, metadata.ar, <Move className="size-4" />, p.onOpenCustomizeToolbar);
+      case 'penSettings': return mainButton(entry, metadata.ar, <PenTool className="size-4" />, p.onOpenPenSettings);
+      case 'scrollSettings': return mainButton(entry, metadata.ar, <MoveVertical className="size-4" />, p.onOpenScrollSettings);
+    }
+  });
+
+  return (
+    <SmartDockFrame
+      edge={p.smartDock.edge}
+      position={p.smartDock.position}
+      state={dockState}
+      autoHide={p.smartDock.autoHide}
+      locked={p.smartDock.locked}
+      opacity={p.smartDock.opacity}
+      size={p.smartDock.size}
+      spacing={p.smartDock.spacing}
+      iconSize={p.smartDock.iconSize}
+      onDock={(edge, x, y) => p.onSmartDock({ ...p.smartDock, edge, position: { x, y } })}
+      onMove={(x, y) => p.onSmartDock({ ...p.smartDock, position: { x, y } })}
+      onState={(state) => {
+        p.onSmartDock({ ...p.smartDock, state });
+        if (hidden && state !== 'collapsed') p.onState({ ...p.state, hidden: false });
+      }}
+      onReveal={() => { p.onState({ ...p.state, hidden: false }); setFly(null); }}
+    >
+      {items}
+    </SmartDockFrame>
+  );
+}
+
 function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripMove, onGripUp, onGripKey }: {
-  p: Props; rootRef: React.RefObject<HTMLDivElement | null>; pos: CSSProperties;
+  p: FloatingToolbarProps; rootRef: React.RefObject<HTMLDivElement | null>; pos: CSSProperties;
   drag: { x: number; y: number } | null; fly: Fly; setFly: (f: Fly) => void;
   onGripDown: (e: React.PointerEvent<HTMLButtonElement>) => void; onGripMove: (e: React.PointerEvent) => void;
   onGripUp: (e: React.PointerEvent) => void; onGripKey: (e: React.KeyboardEvent) => void;

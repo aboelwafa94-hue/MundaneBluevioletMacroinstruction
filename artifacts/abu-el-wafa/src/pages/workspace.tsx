@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
+import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 
 const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
@@ -467,6 +468,8 @@ function Workspace({
   }));
   const [tb, setTb] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TB_KEY, {}) }));
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() => normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
+  const [smartDock, setSmartDockState] = useState<SmartDockConfig>(() => normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
+  const setSmartDock = useCallback((next: SmartDockConfig) => setSmartDockState(normalizeSmartDock(next)), []);
   const [penPresets, setPenPresets] = useState<PenPreset[]>(() => {
     const stored = readJSON<Partial<PenPreset>[]>(PEN_PRESETS_KEY, []);
     return DEFAULT_PEN_PRESETS.map((fallback, index) => {
@@ -542,6 +545,7 @@ function Workspace({
   }, [prefs, docId]);
   useEffect(() => writeJSON(TB_KEY, tb), [tb]);
   useEffect(() => writeJSON(TB_PRESENTATION_KEY, toolbarPresentation), [toolbarPresentation]);
+  useEffect(() => writeJSON(SMART_DOCK_KEY, smartDock), [smartDock]);
   useEffect(() => {
     if (isFs) setTb((current) => current.hidden ? { ...current, hidden: false } : current);
   }, [isFs]);
@@ -1014,6 +1018,16 @@ function Workspace({
     toggleBoard: () => setLayer((l) => (l === 'page' ? 'board' : 'page')),
     fullscreen: () => toggleFullscreen(),
     toggleFiles: () => setFilesOpen((open) => !open),
+    toolText: () => setTool('text'),
+    shapeLine: () => setTool('line'),
+    shapeArrow: () => setTool('arrow'),
+    shapeRect: () => setTool('rect'),
+    shapeEllipse: () => setTool('ellipse'),
+    clearPage: () => { commit(currentKey, []); setSel({ key: '', ids: [] }); },
+    deleteSelection: () => deleteSelected(),
+    openToolbarSettings: () => goSettings('toolbar-customize'),
+    openPenSettings: () => goSettings('tact'),
+    openScrollSettings: () => goSettings('pdf'),
   } : {});
 
   /* ---------- keyboard: fixed built-ins (yield to any user binding) ---------- */
@@ -1417,6 +1431,9 @@ function Workspace({
             onState={setTb}
             presentation={toolbarPresentation}
             onPresentation={setToolbarPresentation}
+            smartDock={smartDock}
+            onSmartDock={setSmartDock}
+            onOpenCustomizeToolbar={() => goSettings('toolbar-customize')}
             penPresets={penPresets}
             activePenPreset={activePenPreset}
             onPenPreset={choosePenPreset}
