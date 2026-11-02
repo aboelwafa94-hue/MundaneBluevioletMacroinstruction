@@ -192,6 +192,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     p.onState({ ...p.state, dock: next, x: drag.x, y: drag.y });
     setDrag(null);
   };
+  useEffect(() => {
+    if (!dragInfo.current) return;
+    const move = (event: PointerEvent) => onGripMove(event as unknown as React.PointerEvent);
+    const up = (event: PointerEvent) => onGripUp(event as unknown as React.PointerEvent);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, [drag]);
   const onGripKey = (e: React.KeyboardEvent) => {
     if (p.presentation.locked) return;
     const step = e.shiftKey ? 40 : 12;
