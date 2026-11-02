@@ -7,4 +7,4 @@ Use separate React refs for the persistent workspace body and conditionally moun
 
 **Why:** Unmounting a conditional child clears a shared ref and disabled floating-window dragging; persisting too early stored a zero scroll position. Absolute offsets can also drift when page sizes are discovered lazily and reconstructed on reopen.
 
-**How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact.
+**How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact. With sync enabled, compare normalized progress rather than pixel offsets across PDFs with different zoom or geometry; with sync disabled, verify each document keeps its own anchor.
