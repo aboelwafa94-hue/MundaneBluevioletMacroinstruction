@@ -5,31 +5,33 @@ import {
 } from '@/lib/annotations';
 import { uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
+import { normalizeStoredColor } from '@/lib/color-safety.js';
 
 export const AnnShape = memo(function AnnShape({ o }: { o: AnnObj }) {
+  const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
   switch (o.type) {
     case 'pen':
-      return <PenStroke o={o} />;
+      return <PenStroke o={{ ...o, color }} />;
     case 'highlight':
-      return <path d={strokePath(o.points, o.breaks)} fill="none" stroke={o.color} strokeOpacity={o.opacity ?? 0.4} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" style={{ mixBlendMode: 'multiply' }} />;
+      return <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={o.opacity ?? 0.4} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" style={{ mixBlendMode: 'multiply' }} />;
     case 'line':
-      return <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={o.color} strokeWidth={o.width} strokeLinecap="round" />;
+      return <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeWidth={o.width} strokeLinecap="round" />;
     case 'arrow':
       return (
         <g>
-          <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={o.color} strokeWidth={o.width} strokeLinecap="round" />
-          <path d={arrowHead(o)} fill={o.color} stroke={o.color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />
+          <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeWidth={o.width} strokeLinecap="round" />
+          <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />
         </g>
       );
     case 'rect':
-      return <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)} fill="none" stroke={o.color} strokeWidth={o.width} strokeLinejoin="round" />;
+      return <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)} fill="none" stroke={color} strokeWidth={o.width} strokeLinejoin="round" />;
     case 'ellipse':
-      return <ellipse cx={(o.x1 + o.x2) / 2} cy={(o.y1 + o.y2) / 2} rx={Math.abs(o.x2 - o.x1) / 2} ry={Math.abs(o.y2 - o.y1) / 2} fill="none" stroke={o.color} strokeWidth={o.width} />;
+      return <ellipse cx={(o.x1 + o.x2) / 2} cy={(o.y1 + o.y2) / 2} rx={Math.abs(o.x2 - o.x1) / 2} ry={Math.abs(o.y2 - o.y1) / 2} fill="none" stroke={color} strokeWidth={o.width} />;
     case 'text': {
       const lines = o.text.split('\n');
       const rtl = isRtlText(o.text);
       return (
-        <text fill={o.color} fontSize={o.size} fontFamily={TEXT_FONT} textAnchor={rtl ? 'end' : 'start'} style={{ whiteSpace: 'pre' }}>
+        <text fill={color} fontSize={o.size} fontFamily={TEXT_FONT} textAnchor={rtl ? 'end' : 'start'} style={{ whiteSpace: 'pre' }}>
           {lines.map((l, i) => (
             <tspan key={i} x={rtl ? o.x + o.width : o.x} y={o.y + o.size * (i * LINE_HEIGHT + 1.02)}>{l || ' '}</tspan>
           ))}
@@ -291,7 +293,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
       gesture.current = null;
       const hit = topHit(p.x, p.y);
       if (hit && hit.type === 'text') {
-        setEditing({ id: hit.id, x: hit.x, y: hit.y, value: hit.text, isNew: false, color: hit.color, size: hit.size });
+        setEditing({ id: hit.id, x: hit.x, y: hit.y, value: hit.text, isNew: false, color: normalizeStoredColor(hit.color), size: hit.size });
       } else {
         setEditing({ id: uid(), x: p.x, y: p.y - textSize * 0.7, value: '', isNew: true, color, size: textSize });
       }
@@ -490,7 +492,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
     const hit = topHit(p.x, p.y);
     if (hit && hit.type === 'text') {
       onSelect([]);
-      setEditing({ id: hit.id, x: hit.x, y: hit.y, value: hit.text, isNew: false, color: hit.color, size: hit.size });
+      setEditing({ id: hit.id, x: hit.x, y: hit.y, value: hit.text, isNew: false, color: normalizeStoredColor(hit.color), size: hit.size });
     }
   };
 

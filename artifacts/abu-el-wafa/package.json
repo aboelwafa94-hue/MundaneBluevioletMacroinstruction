@@ -9,7 +9,7 @@
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "desktop:dev": "cross-env PORT=22088 BASE_PATH=/ tauri dev",
     "desktop:windows:build": "cross-env PORT=22088 BASE_PATH=/ tauri build --bundles nsis",
-    "test:pdf-import": "node --test src/lib/pdf-fingerprint-regression.test.mjs",
+    "test:pdf-import": "node --test src/lib/pdf-fingerprint-regression.test.mjs src/lib/color-safety.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

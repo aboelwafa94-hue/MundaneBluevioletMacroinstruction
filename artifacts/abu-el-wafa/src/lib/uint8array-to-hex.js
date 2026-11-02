@@ -1,3 +1,5 @@
+export const nativeUint8ArrayToHexAvailable = typeof Uint8Array.prototype.toHex === 'function';
+
 /**
  * PDF.js 6.4 uses Uint8Array.prototype.toHex() for PDF fingerprints.
  * Older Windows WebView2 runtimes do not implement this newer API.

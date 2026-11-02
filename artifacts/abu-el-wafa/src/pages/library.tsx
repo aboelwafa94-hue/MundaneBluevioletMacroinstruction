@@ -18,7 +18,8 @@ import {
   annKey, createDoc, deleteDoc, deleteFolder, formatBytes, listDocs, listFolders, onLibraryChange, putFolder, uid, updateDoc,
   type DocMeta, type Folder, type PaperStyle,
 } from '@/lib/db';
-import { friendlyPdfError, inspectPdf, isPdfFile } from '@/lib/pdf';
+import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
+import { recordPdfImportFailure } from '@/lib/pdf-runtime-diagnostics';
 import type { AnnObj } from '@/lib/annotations';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
@@ -142,6 +143,7 @@ export default function Library() {
         }, f);
         ok++;
       } catch (e) {
+        recordPdfImportFailure(e, 'library-import', getPdfRuntimeInfo());
         const msg = friendlyPdfError(e);
         toast({ title: `${t('تعذر استيراد', 'Import failed')}: ${f.name}`, description: /quota/i.test(msg) ? t('مساحة التخزين ممتلئة', 'Storage is full') : msg, variant: 'destructive' });
       } finally {
