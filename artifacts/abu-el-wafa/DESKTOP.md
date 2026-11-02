@@ -8,7 +8,23 @@ The desktop build loads Vite's bundled `dist/public` assets. PDF.js, its worker,
 
 ## Build the Windows setup executable
 
-Build on a supported Windows 11 machine. Install Node.js, pnpm, Rust 1.90 or newer, and the Windows C++ build tools required by Tauri. Then, from the workspace root, run:
+### Recommended: GitHub Actions (no local Rust setup)
+
+The project includes `.github/workflows/build-windows-installer.yml`. This workspace currently has no GitHub remote or authorized GitHub connection, so this workflow exists only in the local Replit project until you connect/export it.
+
+One-time setup: connect GitHub to Replit, then link or export this project to a GitHub repository and push the workflow file to that repository's default branch. This does not create a repository automatically.
+
+After that:
+
+1. Open the repository's **Actions** tab.
+2. Select **Build Windows installer**, then choose **Run workflow**.
+3. Open the completed run and download **Abu-El-Wafa-Studio-Windows-Setup** from its Artifacts section.
+
+The downloadable artifact is retained for 14 days. This workflow builds an installer artifact only; it does not create a GitHub Release or publish the installer publicly.
+
+### Build locally on Windows
+
+If GitHub Actions is not connected, build on a supported Windows 11 machine. Install Node.js, pnpm, Rust 1.90 or newer, and the Windows C++ build tools required by Tauri. Then, from the workspace root, run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File artifacts/abu-el-wafa/scripts/build-windows.ps1

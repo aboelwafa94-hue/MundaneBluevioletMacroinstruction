@@ -1,0 +1,46 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build offline-capable NSIS installer
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.1
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # This existing script installs the locked pnpm dependencies and runs
+      # the configured Tauri NSIS build. Tauri's beforeBuildCommand builds the
+      # web assets, so the frontend is not built twice here.
+      - name: Build installer
+        id: build
+        shell: pwsh
+        run: .\artifacts\abu-el-wafa\scripts\build-windows.ps1
+
+      - name: Upload Setup.exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: Abu-El-Wafa-Studio-Windows-Setup
+          path: ${{ steps.build.outputs.installer_path }}
+          if-no-files-found: error
+          retention-days: 14
