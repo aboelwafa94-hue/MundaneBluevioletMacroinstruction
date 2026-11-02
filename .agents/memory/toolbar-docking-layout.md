@@ -7,7 +7,7 @@ The annotation toolbar must remain a floating overlay in every position. Top, bo
 
 **Why:** The user asked for a slimmer, collapsible toolbar and bottom-left page controls, then noticed duplicate fullscreen page numbers and asked to remove the right-side copy.
 
-**How to apply:** Keep the reader viewport at the available content bounds and place all toolbar positions over it. Do not add a gutter or content padding when the toolbar is docked; preserve mode switching in the collapsed handle and expose a page number in one fullscreen control only.
+**How to apply:** Keep the reader viewport at the available content bounds and place all toolbar positions over it. Do not add a gutter or content padding when the toolbar is docked; preserve mode switching in the collapsed handle and expose a page number in one fullscreen control only. For Smart Dock, keep the frame and its menus in the document-level layer: workspace stacking contexts can otherwise leave a bottom dock beneath the calculator even when its own z-index is higher.
 
 ## Huawei-style radial appearance
 

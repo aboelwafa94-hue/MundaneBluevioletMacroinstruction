@@ -204,8 +204,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <h3 className="font-semibold flex items-center gap-2"><Monitor className="size-4 text-[hsl(var(--gold))]" />{t('حالة هذا الإصدار', 'About this build')}</h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
               {t('هذه نسخة ويب تجريبية تعمل داخل المتصفح. ليست تطبيق Windows (EXE) مثبتاً، ولم تُجهَّز بعد للعمل كتطبيق مثبت دون اتصال. الشيفرة منظمة لتغليفها لاحقاً عبر Tauri كتطبيق سطح مكتب.',
-                'Browser prototype. Not an installed Windows EXE and not an installed offline app yet. Structured for a future Tauri desktop wrapper.')}
-            </p>
+                'Browser prototype. Not an installed Windows EXE and not an installed offline app yet. Structured for a future Tauri desktop wrapper.')}</p>
             <p className="text-xs text-muted-foreground">{t('كل الخطوط ومكتبة PDF.js ومحركها مضمّنة داخل التطبيق ولا تُحمَّل من الإنترنت.', 'Fonts, PDF.js and its worker are bundled locally.')}</p>
           </section>
 

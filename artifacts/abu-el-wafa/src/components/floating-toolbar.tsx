@@ -531,7 +531,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
 function Flyout({ children, style, label, portal = false }: { children: ReactNode; style: CSSProperties; label: string; portal?: boolean }) {
   const content = (
-    <div role="dialog" aria-label={label} data-toolbar-flyout={portal ? 'smart-dock' : undefined} className="absolute z-40" style={style}>
+    <div role="dialog" aria-label={label} data-toolbar-flyout={portal ? 'smart-dock' : undefined} className={`absolute ${portal ? 'z-[1300]' : 'z-40'}`} style={style}>
       <div className="rise max-h-[78dvh] max-w-[92vw] overflow-y-auto p-2 rounded-xl border border-[hsl(218_30%_24%)] bg-[hsl(219_40%_13%/0.98)] shadow-[0_20px_44px_-16px_hsl(222_60%_2%/0.95)]">
         {children}
       </div>
@@ -717,7 +717,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
     }
   });
 
-  return (
+  return createPortal(
     <SmartDockFrame
       edge={p.smartDock.edge}
       position={p.smartDock.position}
@@ -737,7 +737,8 @@ function SmartDockToolbar({ p, fly, setFly }: {
       onReveal={() => { p.onState({ ...p.state, hidden: false }); setFly(null); }}
     >
       {items}
-    </SmartDockFrame>
+    </SmartDockFrame>,
+    document.body,
   );
 }
 

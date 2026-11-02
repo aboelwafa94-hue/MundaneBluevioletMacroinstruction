@@ -1,0 +1,18 @@
+[package]
+name = "abu-el-wafa-studio"
+version = "1.0.0"
+description = "Arabic-first local educational PDF annotation workspace"
+edition = "2024"
+rust-version = "1.90"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "abu_el_wafa_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = "2.7.4"
+
+[dependencies]
+tauri = "2.12.5"
