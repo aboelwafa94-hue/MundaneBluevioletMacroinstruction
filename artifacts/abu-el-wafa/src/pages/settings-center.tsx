@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
+import { isTauri } from '@tauri-apps/api/core';
 import {
   Activity, BookOpen, Calculator as CalculatorIcon, Check, Database, FileText, Gauge, HardDrive,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
@@ -240,6 +241,7 @@ function ChoiceButtons<T extends string>({ value, options, onChange, testPrefix 
 }
 
 export default function SettingsCenterPage() {
+  const desktopRuntime = isTauri();
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const { t, setValue, ...settings } = useSettings();
@@ -560,7 +562,9 @@ export default function SettingsCenterPage() {
     workspace: 'ترتيب اللوحات والتبويبات إعداد عام؛ حالة الصفحة والتكبير لكل مستند تبقى مستقلة.',
     performance: 'الأولوية للصفحات الظاهرة. خيارات تقليل الرسم المسبق وجودة العرض تُطبق على PDF عند فتحه.',
     data: 'النسخ الاحتياطية محلية. تضم ملفات PDF الأصلية والإعدادات والتعليقات؛ لا ترفع إلى الإنترنت.',
-    about: 'نموذج ويب للتطوير مع حفظ محلي فقط؛ ليس ملف EXE أصليًا.',
+    about: desktopRuntime
+      ? 'تطبيق سطح مكتب Tauri بملفات محلية فقط؛ لا توجد مزامنة سحابية أو API بعيد.'
+      : 'معاينة ويب للتطوير مع حفظ محلي فقط؛ ليست ملف EXE. يمكن نقل المكتبة عبر نسخة احتياطية.',
   };
 
   const renderPanel = () => {
@@ -1044,13 +1048,20 @@ export default function SettingsCenterPage() {
         <div className="space-y-3">
           <SettingCard id="about-app" title="استوديو أبو الوفاء">
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border border-border bg-background/40 p-3"><span className="text-xs text-muted-foreground">الإصدار</span><p className="mt-1 font-mono-num">0.0.0 · Web prototype</p></div>
+              <div className="rounded-lg border border-border bg-background/40 p-3"><span className="text-xs text-muted-foreground">الإصدار</span><p className="mt-1 font-mono-num">{desktopRuntime ? '1.0.0 · Tauri Desktop' : '0.0.0 · Web prototype'}</p></div>
               <div className="rounded-lg border border-border bg-background/40 p-3"><span className="text-xs text-muted-foreground">حالة البيانات</span><p className="mt-1 flex items-center gap-2"><ShieldCheck className="size-4 text-[hsl(var(--petrol))]" />محلية على هذا الجهاز</p></div>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">لا توجد حسابات أو مزامنة سحابية أو تحليلات أو API بعيد. نسخة الويب هذه ليست ملف Windows EXE أصليًا؛ يمكن تغليفها لاحقًا كتطبيق مكتبي.</p>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{desktopRuntime
+              ? 'تطبيق سطح مكتب Tauri بملفات الواجهة ومحرك PDF المضمّنة محليًا. لا توجد حسابات أو مزامنة سحابية أو تحليلات أو API بعيد.'
+              : 'هذه معاينة ويب وليست ملف Windows EXE. نسخة سطح المكتب تُبنى كتطبيق Tauri منفصل، ولا تتصل بخدمات سحابية.'}</p>
           </SettingCard>
           <SettingCard id="about-storage" title="التخزين">
-            <p className="text-sm text-muted-foreground">{storage ? `${formatBytes(storage.usage)} مستخدمة من ${formatBytes(storage.quota)} متاحة في المتصفح.` : 'المتصفح لا يوفّر تقديرًا لمساحة التخزين.'}</p>
+            <p className="text-sm text-muted-foreground">{storage
+              ? `${formatBytes(storage.usage)} مستخدمة من ${formatBytes(storage.quota)} متاحة ${desktopRuntime ? 'في التطبيق' : 'في المتصفح'}.`
+              : desktopRuntime ? 'تقدير مساحة التخزين غير متاح في هذا الإصدار.' : 'المتصفح لا يوفّر تقديرًا لمساحة التخزين.'}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{desktopRuntime
+              ? 'تخزين نسخة الويب منفصل. لنقل مكتبتك، صدّر نسخة احتياطية من المعاينة ثم استوردها من قسم البيانات والنسخ الاحتياطي.'
+              : 'لنقل مكتبتك إلى نسخة سطح المكتب لاحقًا، صدّر نسخة احتياطية من قسم البيانات والنسخ الاحتياطي.'}</p>
           </SettingCard>
         </div>
       );
