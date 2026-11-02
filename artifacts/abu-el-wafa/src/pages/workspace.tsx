@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
-  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
+  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
@@ -21,6 +21,7 @@ import {
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
+import { useTouchWritingPreference } from '@/hooks/use-touch-writing';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
@@ -428,6 +429,7 @@ function Workspace({
   const scrollSettingsRef = useRef(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
   const { mode: inputMode, changeMode, pointerHandlers } = useInputMode((factor) => pinchZoomRef.current(factor), scrollSettings);
+  const [touchWritingEnabled, setTouchWritingEnabled] = useTouchWritingPreference();
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
   const hint = (a: ActionId) => (keys[a] ? ` (${keys[a]})` : '');
@@ -1522,6 +1524,7 @@ function Workspace({
                     zoom={zoom}
                     layer={layer}
                     kind={meta!.kind}
+                    allowTouchWriting={touchWritingEnabled}
                     fullscreen={isFs}
                     paper={meta!.paper ?? 'grid'}
                     boardBackground={boardBackground}
@@ -1554,6 +1557,32 @@ function Workspace({
             </div>
           )}
         </div>
+
+        {shortcutOwner && meta && (
+          <button
+            type="button"
+            data-testid="button-touch-writing-toggle"
+            data-touch-writing={touchWritingEnabled}
+            aria-pressed={touchWritingEnabled}
+            aria-label={touchWritingEnabled
+              ? t('التبديل إلى القلم فقط', 'Switch to pen only')
+              : t('تفعيل الكتابة باللمس والإصبع', 'Enable finger and touch writing')}
+            title={touchWritingEnabled
+              ? t('اللمس يكتب الآن. اضغط لاستخدام القلم فقط؛ إذا ظهر قلم TACT كلمس، اترك هذا الوضع مفعّلًا.', 'Touch can write now. Tap for pen-only; keep this enabled if TACT is reported as touch.')
+              : t('القلم فقط. اضغط لتفعيل اللمس؛ قد يظهر قلم TACT كلمس حسب ما يرسله Windows.', 'Pen only. Tap to enable touch; Windows may report a TACT stylus as touch.')}
+            onClick={() => setTouchWritingEnabled(!touchWritingEnabled)}
+            className={cn(
+              'absolute left-3 top-[60px] z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              touchWritingEnabled
+                ? 'border-[hsl(var(--petrol)/.65)] bg-[hsl(221_46%_7%/.9)] text-[hsl(184_55%_75%)]'
+                : 'border-border/80 bg-[hsl(221_46%_7%/.88)] text-foreground hover:bg-secondary',
+            )}
+          >
+            {touchWritingEnabled ? <Hand className="size-4" /> : <PenLine className="size-4" />}
+            <span className="text-[11px] font-semibold">{touchWritingEnabled ? t('إصبع + قلم', 'Finger + pen') : t('قلم فقط', 'Pen only')}</span>
+            <span aria-hidden="true" className={cn('size-1.5 rounded-full', touchWritingEnabled ? 'bg-[hsl(var(--petrol))]' : 'bg-[hsl(var(--gold))]')} />
+          </button>
+        )}
 
         {filesOpen && (
           <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')} className="absolute inset-y-0 end-0 z-[35] w-[min(20rem,calc(100vw-1rem))] flex flex-col border-s border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md">
@@ -1681,6 +1710,7 @@ interface SlotProps {
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
+  allowTouchWriting: boolean;
    layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
@@ -1742,6 +1772,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             textSize={p.textSize}
             selected={p.selected}
             interactive={p.inputMode === 'write' && !p.presenter}
+            allowTouchWriting={p.allowTouchWriting}
             onSelect={selectHere}
             onCommit={commitHere}
             penSettings={p.penSettings}

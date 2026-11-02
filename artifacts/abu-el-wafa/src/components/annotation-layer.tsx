@@ -84,6 +84,7 @@ interface Props {
   brush?: Brush;
   selected: string[];
   interactive: boolean;
+  allowTouchWriting?: boolean;
   onSelect: (ids: string[]) => void;
   onCommit: (next: AnnObj[]) => void;
   penSettings: PenSettings;
@@ -172,7 +173,7 @@ function eraseStrokeArea(stroke: StrokeObj, path: Point2[], radius: number): Str
   return runs.map((run) => ({ ...stroke, id: uid(), points: run.points, ...(run.widths ? { widths: run.widths } : {}), breaks: undefined }));
 }
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, allowTouchWriting = true, onSelect, onCommit, penSettings, onPressureCapability }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -231,7 +232,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
-    if (!interactive || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    if (!interactive || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && (!e.isPrimary || !allowTouchWriting))) return;
     const previous = activePointer.current;
     if (previous) {
       // A real pen may replace a fallback contact, but a second touch/mouse

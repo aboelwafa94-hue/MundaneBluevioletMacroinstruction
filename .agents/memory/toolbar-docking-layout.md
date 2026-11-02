@@ -8,3 +8,19 @@ The annotation toolbar must remain a floating overlay in every position. Top, bo
 **Why:** The user asked for a slimmer, collapsible toolbar and bottom-left page controls, then noticed duplicate fullscreen page numbers and asked to remove the right-side copy.
 
 **How to apply:** Keep the reader viewport at the available content bounds and place all toolbar positions over it. Do not add a gutter or content padding when the toolbar is docked; preserve mode switching in the collapsed handle and expose a page number in one fullscreen control only.
+
+## Huawei-style radial appearance
+
+For the preferred radial layout, closely follow the user's reference: a compact dark charcoal C-shaped ring open to the right, evenly spaced light icons, one colored swatch at the upper-right end, and a small circular center control for close/drag. Keep it as real interactive UI, not a static image.
+
+**Why:** The user explicitly asked for a carbon-copy version of the attached radial toolbar rather than a generic radial menu.
+
+**How to apply:** Preserve this geometry and visual hierarchy when refining the radial layout; keep its tools, submenus, navigation, and customization functional.
+
+## Segmented radial appearance
+
+The alternate segmented radial should follow the user's second reference: an eight-sector dark outer ring, a bright circular inner canvas, labeled tools arranged around a small branded center, and left/right page arrows. Keep radial tool order and visibility editable, and provide a compact, continuous custom size control because the preset sizes felt too large.
+
+**Why:** The user asked for this radial option to match the screenshot closely while remaining customizable, then said its preset sizes were still too large.
+
+**How to apply:** Keep the segmented design distinct from the Huawei C-ring and Smart Dock, while reusing the supported tools, submenus, and saved radial preferences.

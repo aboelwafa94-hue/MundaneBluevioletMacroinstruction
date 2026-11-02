@@ -692,8 +692,20 @@ export default function SettingsCenterPage() {
           <SettingCard id="toolbar-opacity" title="الحجم والشفافية والموضع">
             <div className="space-y-4">
               <RangeField testId="input-toolbar-opacity" label="الشفافية" value={toolbarPresentation.opacity} min={10} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
-              <ChoiceButtons value={toolbarPresentation.size} testPrefix="toolbar-size" onChange={(value) => updateToolbarPresentation({ size: value as ToolbarPresentation['size'] })}
+              <p className="text-xs text-muted-foreground">المقاسات الجاهزة بداية سريعة؛ حرّك المنزلق لتحديد الحجم بالبكسل بدقة.</p>
+              <ChoiceButtons value={toolbar.style === 'classic'
+                ? toolbarPresentation.classicRadialSize <= 280 ? 'small' : toolbarPresentation.classicRadialSize <= 380 ? 'medium' : 'large'
+                : toolbarPresentation.size} testPrefix="toolbar-size" onChange={(value) => {
+                const size = value as ToolbarPresentation['size'];
+                updateToolbarPresentation({ size, classicRadialSize: size === 'small' ? 260 : size === 'medium' ? 320 : 440 });
+              }}
                 options={[{ value: 'small', label: 'صغير' }, { value: 'medium', label: 'متوسط' }, { value: 'large', label: 'كبير' }]} />
+              <div className="rounded-xl border border-[hsl(var(--petrol)/0.35)] bg-[hsl(var(--petrol)/0.05)] p-3">
+                <RangeField testId="input-classic-radial-size" label="الحجم الدقيق للراديال المقسّم"
+                  value={toolbarPresentation.classicRadialSize} min={220} max={480} step={1} suffix=" px"
+                  onChange={(classicRadialSize) => updateToolbarPresentation({ classicRadialSize })} />
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">حرك المؤشر لاختيار أي حجم من 220 إلى 480 بكسل. يتقلص تلقائيًا إذا كانت الشاشة أصغر.</p>
+              </div>
               <SelectField testId="select-toolbar-dock" label="موضع التثبيت" value={toolbar.dock} onChange={(dock) => updateToolbar({ dock: dock as ToolbarState['dock'] })}
                 options={[{ value: 'top', label: 'أعلى' }, { value: 'bottom', label: 'أسفل' }, { value: 'left', label: 'يسار' }, { value: 'right', label: 'يمين' }, { value: 'float', label: 'عائم حر' }]} />
               <ToggleField testId="toggle-toolbar-lock" label="قفل الموضع" checked={toolbarPresentation.locked} onChange={(v) => updateToolbarPresentation({ locked: v })} />
