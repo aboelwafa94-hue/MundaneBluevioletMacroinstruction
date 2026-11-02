@@ -300,6 +300,7 @@ export default function WorkspaceRoute() {
     </div>;
     return <div key={`${pane}-${docId}`} data-testid={`workspace-pane-${pane}`} className="relative h-full min-h-0 min-w-0 overflow-hidden" onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+        preserveZoomOnResize={layout.mode !== 'single'}
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
       {layout.mode !== 'single' && !isFullscreen && (
@@ -408,10 +409,10 @@ export default function WorkspaceRoute() {
 }
 
 function Workspace({
-  docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll,
+  docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
   mainToolbarItems, onMainToolbarItemsChange,
 }: {
-  docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane;
+  docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; preserveZoomOnResize?: boolean;
   onScrollContainer?: (pane: WorkspacePane, node: HTMLDivElement | null) => void;
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
@@ -521,6 +522,13 @@ function Workspace({
   const initialZoom = Number.isFinite(initialView.zoom) ? Math.max(0.25, Math.min(4, initialView.zoom!)) : 1;
   const [zoom, setZoom] = useState(initialZoom);
   const [fit, setFit] = useState<'width' | 'page' | null>(initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : 'width');
+  const [fitRequest, setFitRequest] = useState(0);
+  const fitApplied = useRef(false);
+  const lastFitRequest = useRef(-1);
+  const applyFitMode = useCallback((nextFit: 'width' | 'page') => {
+    setFit(nextFit);
+    setFitRequest((request) => request + 1);
+  }, []);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
     readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
@@ -824,13 +832,17 @@ function Workspace({
   const maxPtW = layout?.maxPtW ?? 0;
   useEffect(() => {
     if (!fit || !sizes || !box.w) return;
+    const explicitlyRequested = lastFitRequest.current !== fitRequest;
+    if (preserveZoomOnResize && fitApplied.current && !explicitlyRequested) return;
     if (fit === 'width') {
       setZoom(Math.max(0.25, Math.min(4, (box.w - 24) / maxPtW)));
     } else {
       const s = sizes[pageRef.current - 1] ?? sizes[0];
       setZoom(Math.max(0.2, Math.min(4, Math.min((box.w - 24) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
-  }, [fit, box, maxPtW, pagePad, bottomPad]); // eslint-disable-line react-hooks/exhaustive-deps
+    fitApplied.current = true;
+    lastFitRequest.current = fitRequest;
+  }, [fit, fitRequest, preserveZoomOnResize, sizes, box, maxPtW, pagePad, bottomPad]);
 
   const zoomBy = useCallback((f: number) => { setFit(null); setZoom((z) => Math.max(0.25, Math.min(4, Math.round(z * f * 100) / 100))); }, []);
   pinchZoomRef.current = zoomBy;
@@ -1193,7 +1205,7 @@ function Workspace({
       if (mod && code === 'KeyZ' && e.shiftKey) { e.preventDefault(); redo(); return; }
       if (mod && (code === 'Equal' || code === 'NumpadAdd')) { e.preventDefault(); zoomBy(1.15); return; }
       if (mod && (code === 'Minus' || code === 'NumpadSubtract')) { e.preventDefault(); zoomBy(1 / 1.15); return; }
-      if (mod && code === 'Digit0') { e.preventDefault(); setFit('width'); return; }
+      if (mod && code === 'Digit0') { e.preventDefault(); applyFitMode('width'); return; }
       if (mod && code === 'KeyS') { e.preventDefault(); flushRef.current(); return; }
       if (mod || e.altKey) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel.ids.length) { e.preventDefault(); deleteSelected(); return; }
@@ -1208,7 +1220,7 @@ function Workspace({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [redo, zoomBy, sel, deleteSelected, goPage, page, pageCount, setTool, remote, shortcutOwner]);
+  }, [redo, zoomBy, sel, deleteSelected, goPage, page, pageCount, setTool, remote, shortcutOwner, applyFitMode]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -1419,8 +1431,8 @@ function Workspace({
           <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{Math.round(zoom * 100)}%</span>
           <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
           <div className="hidden items-center gap-0.5 sm:flex">
-            <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
-            <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => setFit('page')}><Maximize className="size-4" /></IconBtn>
+            <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
+            <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
           </div>
         </div>}
 
@@ -1464,8 +1476,8 @@ function Workspace({
               </DropdownMenuItem>)}
               {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem data-testid="button-fit-width" onSelect={() => setFit('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
-                <DropdownMenuItem data-testid="button-fit-page" onSelect={() => setFit('page')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Maximize className="size-4" /><span>{t('ملاءمة الصفحة', 'Fit page')}</span>{fit === 'page' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-fit-width" onSelect={() => applyFitMode('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-fit-page" onSelect={() => applyFitMode('page')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Maximize className="size-4" /><span>{t('ملاءمة الصفحة', 'Fit page')}</span>{fit === 'page' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
               </>}
               {layer === 'board' && <><DropdownMenuSeparator /><DropdownMenuItem data-testid="menu-toggle-board-overlay" onSelect={() => setOverlay((value) => !value)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Layers className="size-4" /><span>{t('إظهار الصفحة خلف السبورة', 'Toggle page overlay')}</span>{overlay && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem></>}
             </DropdownMenuContent>
@@ -1504,8 +1516,8 @@ function Workspace({
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
                     <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => setFit('width')}><StretchHorizontal className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => setFit('page')}><Maximize className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
                   </>
                 )}
                 <span className="mx-0.5 h-6 w-px bg-border" />
