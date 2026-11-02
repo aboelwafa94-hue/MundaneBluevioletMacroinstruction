@@ -2,3 +2,4 @@
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
+- [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js fingerprints need `Uint8Array.toHex`; install the fallback in both app and worker for older Windows WebView2.
