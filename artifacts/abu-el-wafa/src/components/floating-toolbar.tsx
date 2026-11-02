@@ -103,7 +103,7 @@ const SAMPLE_W = [0.6, 0.8, 1.1, 1.25, 1, 0.75, 0.6];
 
 export interface FloatingToolbarProps {
   inputMode: InputMode; onInputMode: (mode: InputMode) => void;
-  tool: Tool; brush: Brush; shape: ShapeTool; color: string; palette: string[]; level: number; widths: number[];
+  tool: Tool; brush: Brush; shape: ShapeTool; color: string; penColor: string; palette: string[]; level: number; widths: number[];
   highlightOpacity: number; onHighlightOpacity: (opacity: number) => void;
   selCount: number; canUndo: boolean; canRedo: boolean; canClear: boolean; clearLabel: string;
   state: ToolbarState; onState: (s: ToolbarState) => void;
@@ -113,7 +113,7 @@ export interface FloatingToolbarProps {
   penPresets: PenPreset[]; activePenPreset: number; onPenPreset: (index: number) => void;
   eraserMode: EraserMode; onEraserMode: (mode: EraserMode) => void;
   onTool: (t: Tool) => void; onBrush: (b: Brush) => void; onShape: (s: ShapeTool) => void;
-  onColor: (c: string) => void; onLevel: (l: number) => void;
+  onColor: (c: string) => void; onPenColor: (c: string) => void; onLevel: (l: number) => void;
   onUndo: () => void; onRedo: () => void; onDelete: () => void; onClear: () => void;
   keys: Record<ActionId, string>;
   presenterOn: boolean; dotVisible: boolean; onTogglePresenter: () => void; onToggleDot: () => void;
@@ -278,7 +278,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       role="toolbar"
       aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
-      className={cn('absolute z-30 select-none', !drag && 'transition-[top,left,right,bottom] duration-200')}
+      className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute z-30 select-none', !drag && 'transition-[top,left,right,bottom] duration-200')}
       style={pos}
     >
       <div className={cn(
@@ -360,9 +360,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
                 {[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`} aria-pressed={p.activePenPreset === index} onClick={() => p.onPenPreset(index)} className={cn('h-8 flex-1 rounded-lg border text-xs', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)} <span className="inline-block size-2 rounded-full align-middle" style={{ background: p.penPresets[index]?.color }} /></button>)}
               </div>
               <div className="mt-2 grid grid-cols-5 gap-1" role="radiogroup" aria-label={t('لون القلم', 'Pen color')}>
-                {INK_COLORS.map((c) => <button key={c} type="button" role="radio" aria-checked={p.color === c} aria-label={c} data-testid={`pen-color-${c.slice(1)}`} onClick={() => p.onColor(c)} className={cn('size-7 rounded-full', p.color === c && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: c }} />)}
+                {INK_COLORS.map((c) => <button key={c} type="button" role="radio" aria-checked={p.penColor === c} aria-label={c} data-testid={`pen-color-${c.slice(1)}`} onClick={() => p.onPenColor(c)} className={cn('size-7 rounded-full', p.penColor === c && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: c }} />)}
               </div>
-              <div className="mt-1 flex gap-1">{p.widths.map((width, index) => <button key={index} type="button" data-testid={`pen-width-${index}`} aria-label={`${t('السماكة', 'Thickness')} ${width}`} aria-pressed={p.level === index} onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full" style={{ width: Math.min(20, 3 + width), height: Math.min(20, 3 + width), background: p.color }} /></button>)}</div>
+              <CustomColorPicker value={p.penColor} onChange={p.onPenColor} testId="custom-pen-color-toolbar" label={t('لون مخصص', 'Custom color')} />
+              <div className="mt-1 flex gap-1">{p.widths.map((width, index) => <button key={index} type="button" data-testid={`pen-width-${index}`} aria-label={`${t('السماكة', 'Thickness')} ${width}`} aria-pressed={p.level === index} onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full" style={{ width: Math.min(20, 3 + width), height: Math.min(20, 3 + width), background: p.penColor }} /></button>)}</div>
               <button type="button" data-testid="button-pen-smoothing-settings" onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="mt-2 w-full rounded-lg bg-secondary px-2 py-2 text-xs hover:bg-secondary/80">{t('إعدادات تنعيم الخطوط…', 'Stroke smoothing settings…')}</button>
             </Flyout>
           )}
@@ -437,6 +438,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
                     style={{ background: c, boxShadow: 'inset 0 0 0 1px hsl(0 0% 100% / .15)' }} />
                 ))}
               </div>
+              {p.tool === 'pen' && <CustomColorPicker value={p.penColor} onChange={(color) => { p.onPenColor(color); setFly(null); }} testId="custom-pen-color-toolbar-palette" label={t('لون مخصص', 'Custom color')} />}
               {p.selCount > 0 && <p className="text-[10.5px] text-[hsl(var(--gold))] mt-2 text-center">{t('يُطبَّق على المحدد', 'Applies to selection')}</p>}
             </Flyout>
           )}
@@ -540,6 +542,29 @@ function Flyout({ children, style, label, portal = false }: { children: ReactNod
   return portal ? createPortal(content, document.body) : content;
 }
 
+function CustomColorPicker({ value, onChange, testId, label }: {
+  value: string;
+  onChange: (color: string) => void;
+  testId: string;
+  label: string;
+}) {
+  const color = /^#[0-9a-f]{6}$/i.test(value) ? value : '#13213a';
+  return (
+    <label className="relative inline-flex h-9 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-dashed border-border px-2 hover:border-[hsl(var(--gold))] hover:bg-secondary" title={label}>
+      <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-white/30 text-sm font-semibold text-white shadow-sm" style={{ background: color }}>+</span>
+      <span className="truncate text-xs">{label}</span>
+      <input
+        type="color"
+        value={color}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={label}
+        data-testid={testId}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      />
+    </label>
+  );
+}
+
 const TOOL_META: Record<ToolbarItem, { icon: typeof MousePointer2; ar: string; en: string; key: string }> = {
   select: { icon: MousePointer2, ar: 'تحديد', en: 'Select', key: 'S' },
   pen: { icon: PenLine, ar: 'قلم', en: 'Pen', key: 'P' },
@@ -590,10 +615,11 @@ function SmartDockToolbar({ p, fly, setFly }: {
           aria-pressed={p.activePenPreset === index} onClick={() => { p.onPenPreset(index); afterAction(); }}
           className={cn('h-7 flex-1 rounded-md border border-border text-[10px]', p.activePenPreset === index && 'border-[hsl(var(--gold))]')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)}</button>)}</div>
         <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لون القلم', 'Pen color')}>
-          {p.palette.map((color) => <button key={color} type="button" role="radio" aria-label={color} aria-checked={p.color === color}
-            data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => p.onColor(color)}
-            className={cn('size-6 rounded-full', p.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}
+          {INK_COLORS.map((color) => <button key={color} type="button" role="radio" aria-label={color} aria-checked={p.penColor === color}
+            data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => p.onPenColor(color)}
+            className={cn('size-6 rounded-full', p.penColor === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}
         </div>
+        <CustomColorPicker value={p.penColor} onChange={p.onPenColor} testId="custom-pen-color-smart-dock" label={t('لون مخصص', 'Custom color')} />
         <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button" data-testid={`smart-dock-width-${index}`}
           aria-label={`${t('السماكة', 'Width')} ${width}`} aria-pressed={p.level === index} onClick={() => p.onLevel(index)}
           className="grid size-7 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full" style={{ width: 3 + width, height: 3 + width, background: p.color }} /></button>)}</div>
@@ -637,9 +663,11 @@ function SmartDockToolbar({ p, fly, setFly }: {
         })}
       </div>
     );
-    if (kind === 'color') return <div className="grid w-36 grid-cols-5 gap-1">{p.palette.map((color) => <button key={color} type="button" aria-label={color} aria-pressed={p.color === color}
-      data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => p.onColor(color)}
-      className={cn('size-6 rounded-full', p.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>;
+    if (kind === 'color') return <div className="space-y-2"><div className="grid w-36 grid-cols-5 gap-1">{(p.tool === 'pen' ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" aria-label={color} aria-pressed={(p.tool === 'pen' ? p.penColor : p.color) === color}
+      data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => (p.tool === 'pen' ? p.onPenColor(color) : p.onColor(color))}
+      className={cn('size-6 rounded-full', (p.tool === 'pen' ? p.penColor : p.color) === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>
+      {p.tool === 'pen' && <CustomColorPicker value={p.penColor} onChange={p.onPenColor} testId="custom-pen-color-smart-dock-palette" label={t('لون مخصص', 'Custom color')} />}
+    </div>;
     if (kind === 'width') return <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button"
       aria-label={`${t('السماكة', 'Width')} ${width}`} aria-pressed={p.level === index} data-testid={`smart-dock-width-${index}`}
       onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary">
@@ -897,12 +925,20 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const visiblePageEntries = p.fullscreen ? pageEntries.filter((entry) => entry.id !== 'calculator' && entry.id !== 'files') : pageEntries;
   const pageLabels = [t('تعليق', 'Annotate'), t('أشكال', 'Shapes'), t('عرض', 'Present')];
   const changePage = (next: number) => { setPage((next + 3) % 3); setFly(null); };
-  const colorOptions = (prefix: string) => <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
-    {p.palette.map((color) => <button key={color} type="button" role="radio" aria-checked={p.color === color} aria-label={color}
-      data-testid={`${prefix}-color-${color.slice(1)}`} onClick={() => { p.onColor(color); if (p.presentation.autoClose) close(); }}
-      className={cn('size-8 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', p.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
-      style={{ background: color }} />)}
-  </div>;
+  const colorOptions = (prefix: string) => {
+    const penPalette = prefix === 'pen' || (prefix === 'radial' && p.tool === 'pen');
+    const selectedColor = penPalette ? p.penColor : p.color;
+    const selectColor = penPalette ? p.onPenColor : p.onColor;
+    return <div className="space-y-2">
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
+        {(penPalette ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" role="radio" aria-checked={selectedColor === color} aria-label={color}
+          data-testid={`${prefix}-color-${color.slice(1)}`} onClick={() => { selectColor(color); if (p.presentation.autoClose) close(); }}
+          className={cn('size-8 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', selectedColor === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
+          style={{ background: color }} />)}
+      </div>
+      {penPalette && <CustomColorPicker value={p.penColor} onChange={(color) => { p.onPenColor(color); if (p.presentation.autoClose) close(); }} testId={`custom-pen-color-${prefix}`} label={t('لون مخصص', 'Custom color')} />}
+    </div>;
+  };
   const widths = <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('السماكة', 'Thickness')}>
     {p.widths.map((width, index) => <button key={index} type="button" role="radio" aria-checked={p.level === index}
       data-testid={`radial-width-${index}`} aria-label={`${t('السماكة', 'Thickness')} ${width}`} onClick={() => setLevelClose(index)}
@@ -986,7 +1022,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   };
 
   return <>
-   <div ref={rootRef} className={cn('absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, opacity: p.presentation.opacity / 100 }}
+    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, opacity: p.presentation.opacity / 100 }}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isClassic ? openSize : undefined} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>
@@ -1088,7 +1124,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    {open && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} dir="rtl"
-       className="fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl border border-[hsl(218_30%_27%)] bg-[hsl(219_40%_12%)] p-3 shadow-xl"
+        className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl border border-[hsl(218_30%_27%)] bg-[hsl(219_40%_12%)] p-3 shadow-xl')}
        style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
         <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : t('المؤشر', 'Pointer')}</strong>
          <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button></div>

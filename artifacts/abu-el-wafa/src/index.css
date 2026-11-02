@@ -164,6 +164,22 @@
   --ring: 184 60% 36%;
 }
 
+/* Fixed navy surfaces remain dark in the light theme, so their text must stay light too. */
+:root[data-aew-theme="light"] .dark-fixed-surface,
+:root[data-aew-theme="light"] .dark-fixed-surface .text-foreground {
+  color: hsl(40 28% 91%);
+}
+:root[data-aew-theme="light"] .dark-fixed-surface .text-muted-foreground {
+  color: hsl(216 16% 70%);
+}
+:root[data-aew-theme="light"] .dark-fixed-surface input.dark-fixed-input {
+  color: hsl(40 28% 91%);
+}
+:root[data-aew-theme="light"] .dark-fixed-surface input.dark-fixed-input::placeholder {
+  color: hsl(216 16% 70%);
+  opacity: 1;
+}
+
 :root[data-aew-accent="blue"] {
   --primary: 210 66% 44%;
   --ring: 210 72% 52%;

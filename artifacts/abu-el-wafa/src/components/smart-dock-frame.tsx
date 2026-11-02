@@ -246,7 +246,7 @@ export function SmartDockFrame({
   return (
     <div
       ref={frameRef}
-      className={`smart-dock-frame${isVertical ? ' is-vertical' : ''}${dragging ? ' is-dragging' : ''}${state === 'compact' ? ' is-compact' : ''}${state === 'collapsed' ? ' is-collapsed' : ''}`}
+      className={`dark-fixed-surface smart-dock-frame${isVertical ? ' is-vertical' : ''}${dragging ? ' is-dragging' : ''}${state === 'compact' ? ' is-compact' : ''}${state === 'collapsed' ? ' is-collapsed' : ''}`}
       data-testid="smart-dock-frame"
       data-edge={edge}
       data-state={state}
