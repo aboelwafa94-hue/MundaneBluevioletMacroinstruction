@@ -4,13 +4,40 @@
  */
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { nativeUint8ArrayToHexAvailable } from './uint8array-to-hex.js';
+import workerUrl from './pdf-worker-entry.ts?worker&url';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 
 export type { PDFDocumentProxy };
+
+export function getPdfRuntimeInfo() {
+  const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const desktop = typeof window !== 'undefined'
+    && '__TAURI_INTERNALS__' in (window as Window & { __TAURI_INTERNALS__?: unknown });
+  const edgeVersion = /Edg\/([\d.]+)/.exec(userAgent)?.[1] ?? null;
+  const chromeVersion = /Chrome\/([\d.]+)/.exec(userAgent)?.[1] ?? null;
+  const firefoxVersion = /Firefox\/([\d.]+)/.exec(userAgent)?.[1] ?? null;
+  const windowsVersion = /Windows NT ([\d.]+)/.exec(userAgent)?.[1];
+  const os = windowsVersion ? `Windows NT ${windowsVersion}`
+    : /Mac OS X/.test(userAgent) ? 'macOS'
+      : /Linux/.test(userAgent) ? 'Linux' : 'Unknown';
+
+  return {
+    appRuntime: desktop ? 'tauri-desktop' as const : 'web-preview' as const,
+    appVersion: desktop ? '1.0.0' : '0.0.0',
+    os,
+    engine: edgeVersion ? (desktop ? 'WebView2 / Edge' : 'Edge')
+      : chromeVersion ? 'Chromium'
+        : firefoxVersion ? 'Firefox' : 'Unknown',
+    engineVersion: edgeVersion ?? chromeVersion ?? firefoxVersion,
+    pdfjsVersion: pdfjs.version,
+    nativeUint8ArrayToHex: nativeUint8ArrayToHexAvailable,
+    effectiveUint8ArrayToHex: typeof (Uint8Array.prototype as unknown as { toHex?: unknown }).toHex === 'function',
+  };
+}
 
 export function openPdf(data: ArrayBuffer): PDFDocumentLoadingTask {
   return pdfjs.getDocument({

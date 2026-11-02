@@ -12,16 +12,23 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import { annKey, getAnnotations, getBlob, getDoc, listDocs, onLibraryChange, saveAnnotationBatch, updateDoc, type DocMeta, type Layer } from '@/lib/db';
-import { friendlyPdfError, type PDFDocumentProxy } from '@/lib/pdf';
+import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
   BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ShapeTool, type Tool,
 } from '@/lib/annotations';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
+import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
+import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
+import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
 import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
+import {
+  DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
+  type SmartShapeSettings,
+} from '@/lib/smart-shape-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, type MainToolbarItem } from '@/components/main-toolbar-customizer';
@@ -34,7 +41,7 @@ const GAP = 30;
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 interface DocumentViewState { page: number; zoom: number; fit: 'width' | 'page' | null; layer: Layer; overlay: boolean; scrollTop: number; anchorPage?: number; anchorOffset?: number; prefs: ToolPrefs }
-interface ToolPrefs { tool: Tool; ink: string; hl: string; level: number; brush: Brush; shape: ShapeTool; eraserMode: EraserMode; highlightOpacity: number }
+type ToolPrefs = ToolPreferences;
 const PREFS_KEY = 'aew:tools';
 const TB_KEY = 'aew:toolbar';
 const TB_PRESENTATION_KEY = 'aew:toolbar-presentation';
@@ -435,6 +442,17 @@ function Workspace({
   const [presenterOn, setPresenterOn] = useState(false);
   const dotVisible = remote.presenter.visible;
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
+  const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
+    normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+  useEffect(() => {
+    const refresh = () => setSmartShapeSettings(normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+    window.addEventListener('aew:smart-shapes-change', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('aew:smart-shapes-change', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
     const saved = readJSON<PressureCapability>('aew:pen-capability', 'undetected');
     return saved === 'available' || saved === 'unavailable' ? saved : 'undetected';
@@ -504,10 +522,10 @@ function Workspace({
   const [zoom, setZoom] = useState(initialZoom);
   const [fit, setFit] = useState<'width' | 'page' | null>(initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : 'width');
   const [renderError, setRenderError] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<ToolPrefs>(() => ({
-    ...DEFAULT_PREFS,
-    ...readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
-  }));
+  const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
+    readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
+    DEFAULT_PREFS,
+  ));
   const [tb, setTb] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TB_KEY, {}) }));
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() => normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
   const [smartDock, setSmartDockState] = useState<SmartDockConfig>(() => normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
@@ -517,7 +535,7 @@ function Workspace({
     return DEFAULT_PEN_PRESETS.map((fallback, index) => {
       const candidate = stored[index];
       const brush = BRUSHES.includes(candidate?.brush as Brush) ? candidate!.brush as Brush : fallback.brush;
-      const color = typeof candidate?.color === 'string' && /^#[0-9a-f]{6}$/i.test(candidate.color) ? candidate.color : fallback.color;
+      const color = normalizeStoredColor(candidate?.color, fallback.color);
       const level = Number.isInteger(candidate?.level) && candidate!.level! >= 0 && candidate!.level! < 4 ? candidate!.level! : fallback.level;
       return { brush, color, level };
     });
@@ -594,6 +612,23 @@ function Workspace({
     }, 280);
   }, [docId]);
 
+  useEffect(() => {
+    const issues = [
+      ...inspectAndPreserveInvalidColors({ storageKey: PREFS_KEY, source: 'global-tool-prefs', fields: ['ink', 'hl'] }),
+      ...inspectAndPreserveInvalidColors({ storageKey: `${PREFS_KEY}:${docId}`, source: 'document-tool-prefs', fields: ['ink', 'hl'] }),
+      ...inspectAndPreserveInvalidColors({ storageKey: viewKey(docId), source: 'document-view-state', fields: ['prefs.ink', 'prefs.hl'] }),
+      ...inspectAndPreserveInvalidColors({ storageKey: PEN_PRESETS_KEY, source: 'pen-presets', fields: ['0.color', '1.color', '2.color'] }),
+    ];
+    for (const issue of issues) {
+      recordPdfRuntimeEvent({
+        source: issue.source === 'pen-presets' ? 'pen-presets' : 'tool-preferences',
+        outcome: 'warning',
+        code: 'stored-color-normalized',
+        valueType: `${issue.field}:${issue.valueType}`,
+        runtime: getPdfRuntimeInfo(),
+      });
+    }
+  }, [docId]);
   useEffect(() => {
     writeJSON(PREFS_KEY, prefs);
     writeJSON(`${PREFS_KEY}:${docId}`, prefs);
@@ -691,6 +726,7 @@ function Workspace({
         if (alive && (e as { name?: string })?.name !== 'AbortError') {
           cancelPdfTiming('open', docId);
           cancelPdfTiming('firstPage', docId);
+          recordPdfImportFailure(e, 'workspace-open', getPdfRuntimeInfo());
           setLoadError(friendlyPdfError(e));
         }
       }
@@ -956,7 +992,16 @@ function Workspace({
       if (cache.current.has(k) || loading.current.has(k)) continue;
       loading.current.add(k);
       getAnnotations(k)
-        .then((o) => { if (!cache.current.has(k)) cache.current.set(k, o); })
+        .then((o) => {
+          const invalidTypes = new Set(o.filter((item) => !isSupportedStoredColor(item.color)).map((item) => colorValueType(item.color)));
+          for (const valueType of invalidTypes) {
+            recordPdfRuntimeEvent({
+              source: 'annotations', outcome: 'warning', code: 'stored-annotation-color-fallback',
+              valueType, runtime: getPdfRuntimeInfo(),
+            });
+          }
+          if (!cache.current.has(k)) cache.current.set(k, o);
+        })
         .catch((e) => setSaveError(`تعذر تحميل التعليقات: ${(e as Error).message}`))
         .finally(() => { loading.current.delete(k); setAnnTick((n) => n + 1); });
     }
@@ -1540,6 +1585,7 @@ function Workspace({
                     eraserMode={prefs.eraserMode}
                     presenter={presenterOn}
                     penSettings={penSettings}
+                    smartShapeSettings={smartShapeSettings}
                     onPressureCapability={setPressureCapability}
                     brush={prefs.brush}
                     color={activeColor}
@@ -1711,6 +1757,7 @@ interface SlotProps {
   eraserMode: EraserMode;
   boardBackground: BoardBackground;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
+  smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
    layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
@@ -1777,6 +1824,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onSelect={selectHere}
             onCommit={commitHere}
             penSettings={p.penSettings}
+            smartShapeSettings={p.smartShapeSettings}
             onPressureCapability={p.onPressureCapability}
           />
         ) : p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}

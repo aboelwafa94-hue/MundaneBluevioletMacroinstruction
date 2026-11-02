@@ -10,16 +10,28 @@ import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearc
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
+import { BRUSHES, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
 import { useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, DEFAULT_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
+import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
+import {
+  pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
+  subscribePdfRuntimeDiagnostics, type PdfRuntimeEvent,
+} from '@/lib/pdf-runtime-diagnostics';
+import { inspectAndPreserveInvalidColors, normalizeStoredColor } from '@/lib/color-safety.js';
+import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
 import {
   DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, TACT_OPTIMIZED_SETTINGS, normalizePenSettings,
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
+import {
+  DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
+  type SmartShapeSettings,
+} from '@/lib/smart-shape-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, normalizeToolbarPresentation,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
@@ -50,13 +62,11 @@ const CALCULATOR_KEY = 'aew:calculator';
 type InputMode = 'scroll' | 'write';
 type ViewState = {
   page: number; zoom: number; fit: 'width' | 'page' | null; layer: 'page' | 'board';
-  overlay: boolean; scrollTop: number; prefs: Record<string, unknown>;
+  overlay: boolean; scrollTop: number; prefs: ToolPreferences;
 };
-type ToolPrefs = {
-  tool: string; ink: string; hl: string; level: number; brush: string; shape: string;
-  eraserMode: string; highlightOpacity: number;
-};
-type PenPreset = { brush: string; color: string; level: number };
+type ToolPrefs = ToolPreferences;
+type PenPreset = { brush: Brush; color: string; level: number };
+type IsolatedPdfTest = { status: 'loading' } | { status: 'success'; pageCount: number } | { status: 'failed'; code: string };
 type WorkspaceState = {
   openIds: string[]; primaryId: string; secondaryId: string | null;
   activePane: 'primary' | 'secondary'; mode: 'single' | 'split' | 'floating' | 'compare';
@@ -141,6 +151,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
   { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
   { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
+  { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.' },
   { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
@@ -157,6 +168,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'workspace-ratio', categoryId: 'workspace', title: 'نسبة تقسيم المستندات', description: 'تحديد اتجاه التقسيم وحجم كل لوحة.' },
   { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
   { id: 'pdf-diagnostics', categoryId: 'performance', title: 'قياسات سرعة PDF', description: 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.' },
+  { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
   { id: 'erase-data', categoryId: 'data', title: 'حذف بيانات المكتبة', description: 'حذف المستندات والتعليقات المحلية بعد التأكيد.' },
@@ -215,7 +227,7 @@ function RangeField({ label, value, min, max, step = 1, onChange, testId, suffix
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
         <label htmlFor={testId} className="text-sm">{label}</label>
-        <output htmlFor={testId} className="font-mono-num text-xs text-[hsl(var(--gold))]">{value}{suffix}</output>
+        <output dir={suffix.includes('ms') ? 'ltr' : undefined} htmlFor={testId} className="font-mono-num text-xs text-[hsl(var(--gold))]">{value}{suffix}</output>
       </div>
       <input id={testId} data-testid={testId} aria-label={label} type="range" min={min} max={max} step={step} value={value}
         onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-[hsl(var(--petrol))]" />
@@ -278,8 +290,16 @@ export default function SettingsCenterPage() {
   const [smartDock, setSmartDock] = useState<SmartDockConfig>(() =>
     normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   const [penPresets, setPenPresets] = useState<PenPreset[]>(() => {
-    const stored = readJSON<PenPreset[]>(PEN_PRESETS_KEY, DEFAULT_PRESETS);
-    return Array.isArray(stored) && stored.length ? stored.slice(0, 3) : DEFAULT_PRESETS;
+    const stored = readJSON<unknown>(PEN_PRESETS_KEY, []);
+    if (!Array.isArray(stored) || !stored.length) return DEFAULT_PRESETS;
+    return DEFAULT_PRESETS.map((fallback, index) => {
+      const candidate = stored[index] && typeof stored[index] === 'object' ? stored[index] as Partial<PenPreset> : {};
+      return {
+        brush: BRUSHES.includes(candidate.brush as Brush) ? candidate.brush! : fallback.brush,
+        color: normalizeStoredColor(candidate.color, fallback.color),
+        level: Number.isInteger(candidate.level) && candidate.level! >= 0 && candidate.level! <= 3 ? candidate.level! : fallback.level,
+      };
+    });
   });
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
   const [librarySort, setLibrarySort] = useState(() => readJSON<{ sort?: string }>(LIBRARY_KEY, { sort: 'opened' }).sort ?? 'opened');
@@ -287,16 +307,24 @@ export default function SettingsCenterPage() {
     ...DEFAULT_PERFORMANCE, ...readJSON<Partial<PerformanceSettings>>(PERFORMANCE_KEY, {}),
   }));
   const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
+  const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
+  const [isolatedPdfTest, setIsolatedPdfTest] = useState<IsolatedPdfTest | null>(null);
   const [inputMode, setInputMode] = useState<InputMode>(() => {
     const saved = readJSON<InputMode | { mode?: InputMode }>(INPUT_MODE_KEY, 'scroll');
     return (typeof saved === 'string' ? saved : saved.mode) === 'write' ? 'write' : 'scroll';
   });
-  const [viewState, setViewState] = useState<ViewState | null>(() => docId
-    ? readJSON<ViewState>(`aew:view:${docId}`, { page: 1, zoom: 1, fit: 'width', layer: 'page', overlay: false, scrollTop: 0, prefs: DEFAULT_TOOL_PREFS })
-    : null);
+  const [viewState, setViewState] = useState<ViewState | null>(() => {
+    if (!docId) return null;
+    const saved = readJSON<ViewState>(`aew:view:${docId}`, {
+      page: 1, zoom: 1, fit: 'width', layer: 'page', overlay: false, scrollTop: 0, prefs: DEFAULT_TOOL_PREFS,
+    });
+    return { ...saved, prefs: normalizeToolPreferences(saved.prefs, DEFAULT_TOOL_PREFS) };
+  });
   const [toolPrefs, setToolPrefs] = useState<ToolPrefs | null>(() => docId
-    ? { ...DEFAULT_TOOL_PREFS, ...readJSON<Partial<ToolPrefs>>(`aew:tools:${docId}`, {}) }
+    ? normalizeToolPreferences(readJSON<Partial<ToolPrefs>>(`aew:tools:${docId}`, {}), DEFAULT_TOOL_PREFS)
     : null);
+  const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
+    normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => ({
     ...DEFAULT_WORKSPACE,
     ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}),
@@ -320,6 +348,23 @@ export default function SettingsCenterPage() {
     if (best.length === 1) setActiveSection(best[0]!.categoryId);
   }, [query]);
   useEffect(() => {
+    const issues = [
+      ...inspectAndPreserveInvalidColors({ storageKey: 'aew:tools', source: 'global-tool-prefs', fields: ['ink', 'hl'] }),
+      ...(docId ? inspectAndPreserveInvalidColors({ storageKey: `aew:tools:${docId}`, source: 'document-tool-prefs', fields: ['ink', 'hl'] }) : []),
+      ...(docId ? inspectAndPreserveInvalidColors({ storageKey: `aew:view:${docId}`, source: 'document-view-state', fields: ['prefs.ink', 'prefs.hl'] }) : []),
+      ...inspectAndPreserveInvalidColors({ storageKey: PEN_PRESETS_KEY, source: 'pen-presets', fields: ['0.color', '1.color', '2.color'] }),
+    ];
+    for (const issue of issues) {
+      recordPdfRuntimeEvent({
+        source: issue.source === 'pen-presets' ? 'pen-presets' : 'tool-preferences',
+        outcome: 'warning',
+        code: 'stored-color-normalized',
+        valueType: `${issue.field}:${issue.valueType}`,
+        runtime: getPdfRuntimeInfo(),
+      });
+    }
+  }, [docId]);
+  useEffect(() => {
     if (!focusTarget) return;
     const frame = window.requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(focusTarget)}"]`);
@@ -329,6 +374,10 @@ export default function SettingsCenterPage() {
     return () => window.cancelAnimationFrame(frame);
   }, [activeSection, focusTarget]);
   useEffect(() => { writeJSON(PEN_SETTINGS_KEY, penSettings); }, [penSettings]);
+  useEffect(() => {
+    writeJSON(SMART_SHAPE_SETTINGS_KEY, smartShapeSettings);
+    window.dispatchEvent(new Event('aew:smart-shapes-change'));
+  }, [smartShapeSettings]);
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
   useEffect(() => { writeJSON(TOOLBAR_KEY, toolbar); }, [toolbar]);
   useEffect(() => { writeJSON(TOOLBAR_PRESENTATION_KEY, toolbarPresentation); }, [toolbarPresentation]);
@@ -337,10 +386,11 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
   useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort }); }, [librarySort]);
   useEffect(() => { writeJSON(PERFORMANCE_KEY, performance); }, [performance]);
-  useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
+  useEffect(() => subscribePdfRuntimeDiagnostics(() => setRuntimeDiagnostics(readPdfRuntimeEvents())), []);
+  useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
 
   const markSaved = () => setSaveAt(Date.now());
@@ -354,6 +404,10 @@ export default function SettingsCenterPage() {
   };
   const updatePen = (patch: Partial<PenSettings>) => {
     setPenSettings((current) => normalizePenSettings({ ...current, ...patch }));
+    markSaved();
+  };
+  const updateSmartShapeSettings = (patch: Partial<SmartShapeSettings>) => {
+    setSmartShapeSettings((current) => normalizeSmartShapeSettings({ ...current, ...patch }));
     markSaved();
   };
   const updateToolbar = (patch: Partial<ToolbarState>) => { setToolbar((current) => ({ ...current, ...patch })); markSaved(); };
@@ -389,7 +443,7 @@ export default function SettingsCenterPage() {
     markSaved();
   };
   const updateToolPrefs = (patch: Partial<ToolPrefs>) => {
-    setToolPrefs((current) => current ? { ...current, ...patch } : current);
+    setToolPrefs((current) => current ? normalizeToolPreferences({ ...current, ...patch }, DEFAULT_TOOL_PREFS) : current);
     markSaved();
   };
   const updateView = (patch: Partial<ViewState>) => {
@@ -410,6 +464,32 @@ export default function SettingsCenterPage() {
   const estimate = () => {
     setStorageBusy(true);
     storageEstimate().then(setStorage).catch(() => setStorage(null)).finally(() => setStorageBusy(false));
+  };
+  const runIsolatedPdfTest = async (file: File) => {
+    setIsolatedPdfTest({ status: 'loading' });
+    try {
+      if (!(await isPdfFile(file))) throw new Error('Selected file is not a PDF');
+      const result = await inspectPdf(file);
+      recordPdfRuntimeEvent({
+        source: 'isolated-test', outcome: 'success', code: 'isolated-pdf-open-ok',
+        valueType: 'Uint8Array PDF fingerprint bytes', runtime: getPdfRuntimeInfo(),
+      });
+      setIsolatedPdfTest({ status: 'success', pageCount: result.pageCount });
+    } catch (error) {
+      recordPdfImportFailure(error, 'isolated-test', getPdfRuntimeInfo());
+      const latest = readPdfRuntimeEvents().at(-1);
+      setIsolatedPdfTest({ status: 'failed', code: latest?.code ?? 'pdf-import-failed' });
+    }
+  };
+  const downloadPdfRuntimeReport = () => {
+    const report = pdfRuntimeReport(getPdfRuntimeInfo());
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'abu-el-wafa-pdf-runtime-diagnostics.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast({ title: 'تم تنزيل تقرير التشخيص محليًا', description: 'لا يتضمن اسم الملف أو محتوى PDF.' });
   };
   useEffect(() => { if (activeSection === 'data' || activeSection === 'about') estimate(); }, [activeSection]);
 
@@ -436,6 +516,7 @@ export default function SettingsCenterPage() {
         setPenPresets(DEFAULT_PRESETS);
         setActivePenPreset(0);
         if (toolPrefs) setToolPrefs({ ...DEFAULT_TOOL_PREFS });
+        setSmartShapeSettings({ ...DEFAULT_SMART_SHAPE_SETTINGS });
         break;
       case 'radial':
         setToolbar({ ...DEFAULT_TOOLBAR });
@@ -650,13 +731,35 @@ export default function SettingsCenterPage() {
       );
       case 'annotation': return (
         <div className="space-y-3">
+          <SettingCard id="smart-shape-recognition" title="التعرّف الذكي على الأشكال" description="ارسم بالقلم مع بقائه ملامسًا للصفحة، ثم توقف قليلًا. لا يتحول الخط إلا عند ثقة عالية. يعمل بالطريقة نفسها في PDF والسبورة.">
+            <div className="space-y-3">
+              <ToggleField
+                testId="toggle-smart-shape-recognition"
+                label="تفعيل التعرّف بعد التوقف"
+                description="عند الإيقاف، يظل الرسم الحر كما هو دون تغيير."
+                checked={smartShapeSettings.enabled}
+                onChange={(enabled) => updateSmartShapeSettings({ enabled })}
+              />
+              <RangeField
+                testId="slider-smart-shape-hold-delay"
+                label="مدة التوقف قبل التعرّف"
+                value={smartShapeSettings.holdDelayMs}
+                min={300}
+                max={1500}
+                step={50}
+                onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
+                suffix=" ms"
+              />
+              <p className="text-xs text-muted-foreground">يدعم الخطوط والأسهم والمثلثات والمستطيلات والدوائر والخطوط المتصلة البسيطة. يمكنك استعادة آخر تحويل إلى الخط الحر من زر الرجوع الذي يظهر بعد الرسم.</p>
+            </div>
+          </SettingCard>
           <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">
             <div className="space-y-2">
               {penPresets.map((preset, index) => (
                 <div key={index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(7rem,0.8fr)] items-center gap-2 rounded-lg border border-border p-2">
                   <button type="button" data-testid={`button-active-pen-preset-${index}`} aria-pressed={activePenPreset === index} onClick={() => { setActivePenPreset(index); if (toolPrefs) updateToolPrefs({ brush: preset.brush, ink: preset.color, level: preset.level }); markSaved(); }}
                     className={cn('size-8 rounded-full border-2', activePenPreset === index ? 'border-[hsl(var(--gold))]' : 'border-border')} style={{ backgroundColor: preset.color }} aria-label={`القلم ${index + 1}`} />
-                  <SelectField testId={`select-pen-brush-${index}`} label={`القلم ${index + 1}`} value={preset.brush} onChange={(brush) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, brush } : item))}
+                  <SelectField testId={`select-pen-brush-${index}`} label={`القلم ${index + 1}`} value={preset.brush} onChange={(brush) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, brush: brush as Brush } : item))}
                     options={[{ value: 'pen', label: 'قلم عادي' }, { value: 'pencil', label: 'رصاص' }, { value: 'fountain', label: 'حبر' }]} />
                   <div className="flex items-center gap-2">
                     <input data-testid={`input-pen-color-${index}`} type="color" value={preset.color} onChange={(event) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, color: event.target.value } : item))}
@@ -679,9 +782,9 @@ export default function SettingsCenterPage() {
                 <input data-testid="input-document-highlight" type="color" value={toolPrefs.hl} onChange={(event) => updateToolPrefs({ hl: event.target.value })} className="size-9 rounded border border-border bg-background p-1" />
               </label>
               <RangeField testId="slider-highlight-opacity" label="شفافية التظليل" value={toolPrefs.highlightOpacity} min={10} max={100} onChange={(v) => updateToolPrefs({ highlightOpacity: v })} />
-              <SelectField testId="select-eraser-mode" label="نوع الممحاة الافتراضي" value={toolPrefs.eraserMode} onChange={(eraserMode) => updateToolPrefs({ eraserMode })}
+              <SelectField testId="select-eraser-mode" label="نوع الممحاة الافتراضي" value={toolPrefs.eraserMode} onChange={(eraserMode) => updateToolPrefs({ eraserMode: eraserMode as EraserMode })}
                 options={[{ value: 'stroke', label: 'مسح المسار' }, { value: 'area', label: 'مسح مساحة' }, { value: 'object', label: 'مسح عنصر' }]} />
-              <SelectField testId="select-default-shape" label="الشكل الافتراضي" value={toolPrefs.shape} onChange={(shape) => updateToolPrefs({ shape })}
+              <SelectField testId="select-default-shape" label="الشكل الافتراضي" value={toolPrefs.shape} onChange={(shape) => updateToolPrefs({ shape: shape as ShapeTool })}
                 options={[{ value: 'line', label: 'خط' }, { value: 'arrow', label: 'سهم' }, { value: 'rect', label: 'مستطيل' }, { value: 'ellipse', label: 'دائرة' }]} />
             </div> : <p className="text-sm text-muted-foreground">هذه التفضيلات خاصة بكل مستند. افتح PDF لتعديلها.</p>}
           </SettingCard>
@@ -1006,6 +1109,61 @@ export default function SettingsCenterPage() {
               <span className="text-xs text-muted-foreground">محلي على هذا الجهاز فقط؛ آخر ٢٠ عينة لكل قياس.</span>
               <button type="button" data-testid="button-clear-pdf-diagnostics" onClick={clearPdfDiagnostics} className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">مسح القياسات</button>
             </div>
+          </SettingCard>
+          <SettingCard id="pdf-runtime-check" title="تشخيص واستيراد PDF محلي" description="اعزل اختبار القراءة عن المكتبة والإعدادات المحفوظة، ثم صدّر معلومات المتصفح والتوافق عند الحاجة. كل شيء يبقى على هذا الجهاز.">
+            <div className="grid gap-2 sm:grid-cols-2">
+              {[
+                ['التطبيق', getPdfRuntimeInfo().appRuntime === 'tauri-desktop' ? 'Windows Desktop / Tauri' : 'معاينة الويب'],
+                ['إصدار التطبيق', getPdfRuntimeInfo().appVersion],
+                ['النظام', getPdfRuntimeInfo().os],
+                ['محرك العرض', `${getPdfRuntimeInfo().engine}${getPdfRuntimeInfo().engineVersion ? ` ${getPdfRuntimeInfo().engineVersion}` : ''}`],
+                ['PDF.js', getPdfRuntimeInfo().pdfjsVersion],
+                ['toHex الأصلي', getPdfRuntimeInfo().nativeUint8ArrayToHex ? 'متاح' : 'غير متاح'],
+                ['toHex بعد التوافق', getPdfRuntimeInfo().effectiveUint8ArrayToHex ? 'متاح' : 'غير متاح'],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg border border-border bg-background/50 p-2.5 text-xs">
+                  <span className="text-muted-foreground">{label}</span>
+                  <strong className="ms-2 font-mono-num">{value}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 rounded-lg border border-border bg-background/50 p-3">
+              <div className="mb-2 text-sm font-medium">اختبار PDF دون إضافته للمكتبة</div>
+              <p className="mb-3 text-xs leading-5 text-muted-foreground">
+                يُقرأ الملف في الذاكرة لاختبار مسار PDF.js نفسه؛ لا يُحفظ في المكتبة ولا تتغير المستندات أو التعليقات أو تفضيلاتك. يُسجل الاختبار حدثًا تشخيصيًا محليًا فقط.
+              </p>
+              <input
+                data-testid="input-isolated-pdf-test"
+                type="file"
+                accept=".pdf,application/pdf"
+                disabled={isolatedPdfTest?.status === 'loading'}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void runIsolatedPdfTest(file);
+                }}
+                className="max-w-full text-xs file:me-3 file:min-h-9 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground"
+              />
+              {isolatedPdfTest?.status === 'loading' && <p role="status" className="mt-2 text-xs text-muted-foreground">جارٍ اختبار القراءة محليًا…</p>}
+              {isolatedPdfTest?.status === 'success' && <p role="status" className="mt-2 text-xs text-[hsl(var(--petrol))]">نجح الاختبار: تم التعرف على {isolatedPdfTest.pageCount} صفحة. لم تتم إضافة الملف للمكتبة.</p>}
+              {isolatedPdfTest?.status === 'failed' && <p role="alert" className="mt-2 text-xs text-destructive">فشل الاختبار. رمز التشخيص: <span className="font-mono-num">{isolatedPdfTest.code}</span>.</p>}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">آخر أحداث محلية: {runtimeDiagnostics.length} · لا تُسجل أسماء الملفات أو محتواها.</span>
+              <button type="button" data-testid="button-export-pdf-runtime-report" onClick={downloadPdfRuntimeReport} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs hover:bg-secondary">
+                <HardDrive className="size-4" />تنزيل تقرير التشخيص
+              </button>
+            </div>
+            {runtimeDiagnostics.length > 0 && (
+              <ul className="mt-3 space-y-1.5 border-t border-border pt-3 text-xs">
+                {runtimeDiagnostics.slice(-4).reverse().map((event, index) => (
+                  <li key={`${event.occurredAt}-${index}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
+                    <span>{event.outcome === 'error' ? 'خطأ' : event.outcome === 'warning' ? 'تنبيه إعداد محلي' : 'نجاح'} · <span className="font-mono-num">{event.code}</span>{event.valueType ? ` · النوع: ${event.valueType}` : ''}</span>
+                    <span className="font-mono-num">{event.runtime.engine} {event.runtime.engineVersion ?? ''} · PDF.js {event.runtime.pdfjsVersion} · تكرار {event.count}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </SettingCard>
         </div>
       );

@@ -9,8 +9,9 @@ export type EraserMode = 'stroke' | 'area' | 'object';
 export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
 export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number }
 export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
+export interface PolygonObj { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[] }
 export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
-export type AnnObj = StrokeObj | ShapeObj | TextObj;
+export type AnnObj = StrokeObj | ShapeObj | PolygonObj | TextObj;
 
 export const isStroke = (o: AnnObj): o is StrokeObj => o.type === 'pen' || o.type === 'highlight';
 
@@ -44,9 +45,21 @@ export function bbox(o: AnnObj): Box {
     const lines = o.text.split('\n').length;
     return { x: o.x, y: o.y, w: o.width, h: lines * o.size * LINE_HEIGHT };
   }
-  const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2);
-  const p = o.width / 2 + (o.type === 'arrow' ? o.width * 3 : 0);
-  return { x: x - p, y: y - p, w: Math.abs(o.x2 - o.x1) + p * 2, h: Math.abs(o.y2 - o.y1) + p * 2 };
+  if (o.type === 'triangle' || o.type === 'polyline') {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < o.points.length; i += 2) {
+      minX = Math.min(minX, o.points[i]); maxX = Math.max(maxX, o.points[i]);
+      minY = Math.min(minY, o.points[i + 1]); maxY = Math.max(maxY, o.points[i + 1]);
+    }
+    const pad = o.width / 2;
+    return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+  }
+  if ('x1' in o) {
+    const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2);
+    const p = o.width / 2 + (o.type === 'arrow' ? o.width * 3 : 0);
+    return { x: x - p, y: y - p, w: Math.abs(o.x2 - o.x1) + p * 2, h: Math.abs(o.y2 - o.y1) + p * 2 };
+  }
+  return { x: 0, y: 0, w: 0, h: 0 };
 }
 
 export function unionBox(objs: AnnObj[]): Box | null {
@@ -65,7 +78,11 @@ export function translate(o: AnnObj, dx: number, dy: number): AnnObj {
     return { ...o, points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)) };
   }
   if (o.type === 'text') return { ...o, x: o.x + dx, y: o.y + dy };
-  return { ...o, x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy };
+  if (o.type === 'triangle' || o.type === 'polyline') {
+    return { ...o, points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)) };
+  }
+  if ('x1' in o) return { ...o, x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy };
+  return o;
 }
 
 function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -93,6 +110,16 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
     return false;
   }
   const r = tol + o.width / 2;
+  if (o.type === 'triangle' || o.type === 'polyline') {
+    const count = Math.floor(o.points.length / 2);
+    const edgeCount = o.type === 'triangle' ? count : count - 1;
+    for (let i = 0; i < edgeCount; i++) {
+      const j = (i + 1) % count;
+      if (distSeg(x, y, o.points[i * 2], o.points[i * 2 + 1], o.points[j * 2], o.points[j * 2 + 1]) <= r) return true;
+    }
+    return false;
+  }
+  if (!('x1' in o)) return false;
   if (o.type === 'line' || o.type === 'arrow') return distSeg(x, y, o.x1, o.y1, o.x2, o.y2) <= r;
   if (o.type === 'rect') {
     const { x1, y1, x2, y2 } = o;
