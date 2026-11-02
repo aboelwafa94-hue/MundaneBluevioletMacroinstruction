@@ -43,6 +43,7 @@ const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
 const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
+const LIGHT_SURFACE_INK = '#13213a';
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' };
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspacePane = 'primary' | 'secondary';
@@ -64,6 +65,17 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
 });
 const DEFAULT_PREFS: ToolPrefs = { tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke', highlightOpacity: 40 };
+function inkContrastOnPaper(color: string) {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return 0;
+  const channels = [0, 2, 4].map((offset) => parseInt(match[1]!.slice(offset, offset + 2), 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  const luminance = channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
+  return 1.05 / (luminance + 0.05);
+}
+function readableInk(color: string, lightSurface: boolean) {
+  return lightSurface && inkContrastOnPaper(color) < 3 ? LIGHT_SURFACE_INK : color;
+}
 const DEFAULT_PEN_PRESETS: PenPreset[] = [
   { brush: 'pen', color: INK_COLORS[0], level: 1 },
   { brush: 'pencil', color: INK_COLORS[1], level: 0 },
@@ -411,7 +423,7 @@ function Workspace({
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
 }) {
   const [, navigate] = useLocation();
-  const { t, boardBackground } = useSettings();
+  const { t, boardBackground, theme } = useSettings();
   const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
   const renderNeighborPages = performanceSettings.renderNeighbors === true;
@@ -499,30 +511,49 @@ function Workspace({
   const [pageInput, setPageInput] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   const [layer, setLayer] = useState<Layer>(initialView.layer === 'board' ? 'board' : 'page');
+  const lightWritingSurface = theme === 'light' || (layer === 'board' && boardBackground === 'light');
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const initialZoom = Number.isFinite(initialView.zoom) ? Math.max(0.25, Math.min(4, initialView.zoom!)) : 1;
   const [zoom, setZoom] = useState(initialZoom);
   const [fit, setFit] = useState<'width' | 'page' | null>(initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : 'width');
   const [renderError, setRenderError] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<ToolPrefs>(() => ({
-    ...DEFAULT_PREFS,
-    ...readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
-  }));
+  const [prefs, setPrefs] = useState<ToolPrefs>(() => {
+    const saved = {
+      ...DEFAULT_PREFS,
+      ...readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
+    };
+    return { ...saved, ink: readableInk(saved.ink, lightWritingSurface) };
+  });
   const [tb, setTb] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TB_KEY, {}) }));
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() => normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
   const [smartDock, setSmartDockState] = useState<SmartDockConfig>(() => normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   const setSmartDock = useCallback((next: SmartDockConfig) => setSmartDockState(normalizeSmartDock(next)), []);
   const [penPresets, setPenPresets] = useState<PenPreset[]>(() => {
     const stored = readJSON<Partial<PenPreset>[]>(PEN_PRESETS_KEY, []);
-    return DEFAULT_PEN_PRESETS.map((fallback, index) => {
+    const presets = DEFAULT_PEN_PRESETS.map((fallback, index) => {
       const candidate = stored[index];
       const brush = BRUSHES.includes(candidate?.brush as Brush) ? candidate!.brush as Brush : fallback.brush;
       const color = typeof candidate?.color === 'string' && /^#[0-9a-f]{6}$/i.test(candidate.color) ? candidate.color : fallback.color;
       const level = Number.isInteger(candidate?.level) && candidate!.level! >= 0 && candidate!.level! < 4 ? candidate!.level! : fallback.level;
       return { brush, color, level };
     });
+    const selected = Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0));
+    presets[selected] = { ...presets[selected]!, color: readableInk(presets[selected]!.color, lightWritingSurface) };
+    return presets;
   });
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
+  const previousLightSurface = useRef(lightWritingSurface);
+  useEffect(() => {
+    const becameLight = !previousLightSurface.current && lightWritingSurface;
+    previousLightSurface.current = lightWritingSurface;
+    if (!becameLight) return;
+    const visibleInk = readableInk(prefs.ink, true);
+    if (visibleInk === prefs.ink) return;
+    setPrefs((current) => ({ ...current, ink: visibleInk }));
+    setPenPresets((current) => current.map((preset, index) => index === activePenPreset
+      ? { ...preset, color: readableInk(preset.color, true) }
+      : preset));
+  }, [activePenPreset, lightWritingSurface, prefs.ink]);
   const pagePad = 12;
   const bottomPad = 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
@@ -1060,12 +1091,13 @@ function Workspace({
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, []);
   const pickColor = (c: string) => {
+    const selectedColor = prefs.tool === 'highlight' ? c : readableInk(c, lightWritingSurface);
     if (sel.ids.length) {
       const s = new Set(sel.ids);
-      commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
+      commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: selectedColor } : o)));
     }
-    setPrefs((p) => (p.tool === 'highlight' ? { ...p, hl: c } : { ...p, ink: c }));
-    if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
+    setPrefs((p) => (p.tool === 'highlight' ? { ...p, hl: selectedColor } : { ...p, ink: selectedColor }));
+    if (prefs.tool === 'pen') updateActivePenPreset({ color: selectedColor });
   };
   const pickLevel = (lv: number) => {
     if (sel.ids.length) {
@@ -1088,8 +1120,10 @@ function Workspace({
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
     if (!preset) return;
+    const color = readableInk(preset.color, lightWritingSurface);
+    if (color !== preset.color) setPenPresets((current) => current.map((item, i) => i === index ? { ...item, color } : item));
     setActivePenPreset(index);
-    setPrefs((p) => ({ ...p, tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level }));
+    setPrefs((p) => ({ ...p, tool: 'pen', brush: preset.brush, ink: color, level: preset.level }));
     setSel({ key: '', ids: [] });
   };
 
