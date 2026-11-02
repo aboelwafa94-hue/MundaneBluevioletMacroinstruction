@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
-  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
+  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
@@ -1554,6 +1554,32 @@ function Workspace({
             </div>
           )}
         </div>
+
+        {shortcutOwner && meta && (
+          <button
+            type="button"
+            data-testid="button-pen-scroll-write-toggle"
+            data-input-mode={inputMode}
+            aria-pressed={inputMode === 'write'}
+            aria-label={inputMode === 'write'
+              ? t('التبديل إلى تمرير الصفحة بالقلم', 'Switch to scroll the page with the pen')
+              : t('التبديل إلى الكتابة بالقلم', 'Switch to writing with the pen')}
+            title={inputMode === 'write'
+              ? t('وضع الكتابة بالقلم نشط — اضغط لتحريك الصفحة بالقلم', 'Pen writing is active — tap to scroll with the pen')
+              : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
+            onClick={() => changeMode(inputMode === 'write' ? 'scroll' : 'write')}
+            className={cn(
+              'absolute left-3 top-[60px] z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              inputMode === 'write'
+                ? 'border-[hsl(var(--petrol)/.65)] bg-[hsl(221_46%_7%/.9)] text-[hsl(184_55%_75%)]'
+                : 'border-border/80 bg-[hsl(221_46%_7%/.88)] text-foreground hover:bg-secondary',
+            )}
+          >
+            {inputMode === 'write' ? <PenLine className="size-4" /> : <Hand className="size-4" />}
+            <span className="text-[11px] font-semibold">{inputMode === 'write' ? 'WRITE · كتابة' : 'SCROLL · تمرير'}</span>
+            <span aria-hidden="true" className={cn('size-1.5 rounded-full', inputMode === 'write' ? 'bg-[hsl(var(--petrol))]' : 'bg-[hsl(var(--gold))]')} />
+          </button>
+        )}
 
         {filesOpen && (
           <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')} className="absolute inset-y-0 end-0 z-[35] w-[min(20rem,calc(100vw-1rem))] flex flex-col border-s border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md">

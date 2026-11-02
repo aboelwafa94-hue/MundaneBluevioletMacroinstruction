@@ -26,11 +26,11 @@ export interface PenPreset { brush: Brush; color: string; level: number }
 export interface ToolbarState { dock: Dock; x: number; y: number; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
-  opacity: number; size: 'small' | 'medium' | 'large'; locked: boolean; autoClose: boolean;
+  opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; locked: boolean; autoClose: boolean;
   theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[];
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
-  opacity: 90, size: 'small', locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
+  opacity: 90, size: 'small', classicRadialSize: 260, locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
@@ -64,6 +64,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
   return {
     opacity: Number.isFinite(value?.opacity) ? Math.max(10, Math.min(100, Number(value!.opacity))) : DEFAULT_TOOLBAR_PRESENTATION.opacity,
     size: value?.size === 'small' || value?.size === 'large' ? value.size : DEFAULT_TOOLBAR_PRESENTATION.size,
+    classicRadialSize: Number.isFinite(value?.classicRadialSize)
+      ? Math.max(220, Math.min(480, Math.round(Number(value!.classicRadialSize))))
+      : DEFAULT_TOOLBAR_PRESENTATION.classicRadialSize,
     locked: typeof value?.locked === 'boolean' ? value.locked : DEFAULT_TOOLBAR_PRESENTATION.locked,
     autoClose: typeof value?.autoClose === 'boolean' ? value.autoClose : DEFAULT_TOOLBAR_PRESENTATION.autoClose,
     theme: value?.theme === 'light' ? 'light' : 'dark',
@@ -753,9 +756,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const flyRef = useRef<HTMLDivElement>(null);
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
-  const preferredOpenSize = p.presentation.size === 'small' ? 176 : p.presentation.size === 'large' ? 208 : 192;
-  const openSize = Math.max(144, Math.min(preferredOpenSize, viewport.width - 24, viewport.height - 60));
-  const orbitRadius = Math.round(openSize * (isMate ? 0.38 : 0.42));
+  const isClassic = p.state.style === 'classic';
+  const preferredOpenSize = isClassic
+    ? p.presentation.classicRadialSize
+    : p.presentation.size === 'small' ? 176 : p.presentation.size === 'large' ? 208 : 192;
+  const openLimit = Math.max(144, Math.min(viewport.width - 24, viewport.height - 60));
+  const openSize = Math.min(preferredOpenSize, openLimit);
+  const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
   const radialWidth = open ? openSize : 56;
   const radialHeight = open ? openSize + 42 : 56;
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
@@ -915,10 +922,72 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         }
       : pos;
 
+  const renderRadialEntry = (entry: RadialEntry, index: number) => {
+    const count = visiblePageEntries.length;
+    const angle = isMate
+      ? (-25 + (index / Math.max(1, count - 1)) * -215) * Math.PI / 180
+      : isClassic
+        ? -Math.PI / 2 + (index / count) * Math.PI * 2
+        : (index / count) * Math.PI * 2 + Math.PI / count;
+    const x = Math.cos(angle) * orbitRadius, y = Math.sin(angle) * orbitRadius;
+    const Icon = entry.icon;
+    const isPalette = entry.id === 'palette';
+    const classicLabel = entry.id === 'pen'
+      ? t(`قلم ${p.activePenPreset + 1}`, `Pen ${p.activePenPreset + 1}`)
+      : entry.label;
+    const classicIconSize = Math.max(14, Math.min(19, Math.round(openSize * 0.05)));
+    const classicIconRow = Math.max(16, Math.min(21, Math.round(openSize * 0.05)));
+    const classicLabelRow = Math.max(10, Math.min(13, Math.round(openSize * 0.034)));
+    const classicDetailRow = Math.max(8, Math.min(10, Math.round(openSize * 0.026)));
+    const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
+    return <div key={entry.id} className="absolute"
+      data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
+      <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
+        aria-expanded={isPalette ? fly === 'color' : undefined}
+        data-active={entry.active ? 'true' : 'false'}
+        title={entry.label}
+        disabled={entry.disabled} onClick={(event) => {
+          if (isPalette) toggleFly('color', event);
+          else { entry.onClick(); closeAfterSelection(); }
+        }}
+        className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-35 disabled:pointer-events-none',
+          isMate && 'radial-c-tool-button',
+          isClassic && 'radial-classic-tool',
+          entry.active && 'radial-tool-active')}
+        style={{ width: isClassic ? Math.max(42, openSize * 0.20) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
+          height: isClassic ? Math.max(40, openSize * 0.16) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
+          ...(isClassic ? {
+            '--classic-tool-icon-size': `${classicIconSize}px`,
+            '--classic-tool-icon-row': `${classicIconRow}px`,
+            '--classic-tool-label-row': `${classicLabelRow}px`,
+            '--classic-tool-detail-row': `${classicDetailRow}px`,
+            '--classic-tool-label-size': `${classicLabelSize}px`,
+          } as CSSProperties : {}) }}>
+        {isClassic
+          ? <><Icon className="radial-classic-tool-icon" strokeWidth={entry.active ? 2.4 : 2} />
+              <span className="radial-classic-tool-label">{classicLabel}</span>
+              {entry.id === 'pen' && <span className="radial-classic-tool-detail">
+                <i style={{ background: p.color }} />{p.widths[p.level]}
+              </span>}
+            </>
+          : isPalette
+            ? <span className="radial-c-color-swatch" style={{ background: p.color }} />
+            : <Icon className="size-4" strokeWidth={entry.active ? 2.4 : 2} />}
+      </button>
+      {entry.option && <button type="button" data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
+        aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
+        title={`${entry.label} ${t('خيارات', 'options')}`}
+        className={cn('radial-option-badge absolute z-10 grid size-4 place-items-center rounded-full border shadow-sm',
+          isClassic ? 'radial-classic-option-badge -top-0.5 -end-0.5' : '-bottom-0.5 -end-0.5',
+          isMate && 'radial-c-option-badge')}>
+        <ChevronDown className="size-2.5" /></button>}
+    </div>;
+  };
+
   return <>
    <div ref={rootRef} className={cn('absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, opacity: p.presentation.opacity / 100 }}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
-    data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
+     data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isClassic ? openSize : undefined} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>
       <div aria-hidden={!open} className={cn(
         'absolute inset-0 rounded-full border shadow-[0_14px_34px_-16px_hsl(222_60%_2%/0.9)] transition-[opacity,transform] ease-out',
@@ -929,41 +998,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           <path className="radial-matepad-c-track" d="M84.4 34 A38 38 0 1 0 31 83" />
           <path className="radial-matepad-c-face" d="M84.4 34 A38 38 0 1 0 31 83" />
         </svg>}
-        {open && visiblePageEntries.map((entry, index) => {
-          const count = visiblePageEntries.length;
-          const angle = isMate
-            ? (-25 + (index / Math.max(1, count - 1)) * -215) * Math.PI / 180
-            : (index / count) * Math.PI * 2 + Math.PI / count;
-          const radius = orbitRadius;
-          const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
-          const Icon = entry.icon;
-          const isPalette = entry.id === 'palette';
-          return <div key={entry.id} className="absolute"
-            data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
-            <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
-              aria-expanded={isPalette ? fly === 'color' : undefined}
-              data-active={entry.active ? 'true' : 'false'}
-              title={entry.label}
-              disabled={entry.disabled} onClick={(event) => {
-                if (isPalette) toggleFly('color', event);
-                else { entry.onClick(); closeAfterSelection(); }
-              }}
-              className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-35 disabled:pointer-events-none',
-                isMate && 'radial-c-tool-button',
-                entry.active ? 'radial-tool-active' : 'text-foreground')}
-              style={{ width: isMate ? Math.max(32, itemSize + 4) : itemSize + 2, height: isMate ? Math.max(32, itemSize + 4) : itemSize + 2 }}>
-              {isPalette
-                ? <span className="radial-c-color-swatch" style={{ background: p.color }} />
-                : <Icon className="size-4" strokeWidth={entry.active ? 2.4 : 2} />}
-            </button>
-            {entry.option && <button type="button" data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
-              aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
-              title={`${entry.label} ${t('خيارات', 'options')}`}
-              className={cn('radial-option-badge absolute -bottom-0.5 -end-0.5 z-10 grid size-4 place-items-center rounded-full border shadow-sm', isMate && 'radial-c-option-badge')}>
-              <ChevronDown className="size-2.5" /></button>}
-          </div>;
-        })}
+        {open && isMate && visiblePageEntries.map(renderRadialEntry)}
       </div>
+      {open && isClassic && <>
+        <div aria-hidden="true" className="radial-classic-inner"
+          style={{ width: openSize * 0.76, height: openSize * 0.76 }} />
+        <div data-testid="radial-classic-entry-layer" className="absolute inset-0 z-[2]">
+          {visiblePageEntries.map(renderRadialEntry)}
+        </div>
+      </>}
       {open && <>
         {!isMate && <>
           <button type="button" data-testid="radial-page-prev" aria-label={t('مجموعة الأدوات السابقة', 'Previous tool group')} onClick={() => changePage(page - 1)}
@@ -973,15 +1016,32 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         </>}
         {isMate
           ? <div data-testid="button-radial-grip" role="group" aria-label={t('مقبض تحريك الشريط', 'Toolbar drag handle')} tabIndex={p.presentation.locked ? -1 : 0}
-              onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+              onPointerDown={(event) => {
+                if ((event.target as HTMLElement).closest('[data-testid="button-radial-close"]')) return;
+                onGripDown(event);
+              }} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
               className="radial-center-surface radial-c-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
               title={t('اسحب لتحريك الشريط؛ اضغط الدائرة للإغلاق', 'Drag to move; click the center to close')}>
               <button type="button" data-testid="button-radial-close" aria-label={t('إغلاق الأدوات', 'Close tools')} onClick={close}
-                className="radial-c-center-button grid size-full place-items-center rounded-full">
+                className="radial-c-center-button grid size-7 place-items-center rounded-full">
                 <span aria-hidden="true" className="radial-c-center-ring" />
                 <X aria-hidden="true" className="radial-c-center-x absolute size-4" />
               </button>
             </div>
+          : isClassic
+            ? <div data-testid="button-radial-grip" role="group" aria-label={t('مقبض تحريك الشريط', 'Toolbar drag handle')} tabIndex={p.presentation.locked ? -1 : 0}
+                onPointerDown={(event) => {
+                  if ((event.target as HTMLElement).closest('[data-testid="button-radial-close"]')) return;
+                  onGripDown(event);
+                }} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+                className="radial-center-surface radial-classic-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
+                title={t('اسحب لتحريك الشريط؛ اضغط الوسط للإغلاق', 'Drag to move; click the center to close')}>
+                <button type="button" data-testid="button-radial-close" aria-label={t('إغلاق الأدوات', 'Close tools')} onClick={close}
+                  className="radial-classic-center-button grid size-9 place-items-center rounded-full">
+                  <span aria-hidden="true" className="radial-classic-center-mark"><i /><i /></span>
+                  <X aria-hidden="true" className="radial-classic-center-x absolute size-4" />
+                </button>
+              </div>
           : <div className="radial-center-surface absolute z-10 flex flex-row items-center justify-center gap-0.5 rounded-full border p-1 shadow-[0_5px_12px_-8px_hsl(222_60%_2%/0.8)]">
               <button type="button" data-testid="button-radial-close" aria-label={t('إغلاق الأدوات', 'Close tools')}
                 onClick={close}

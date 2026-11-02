@@ -76,7 +76,14 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
               ] as const).map((item) => <button key={item.id} type="button" role="radio" aria-checked={state.style === item.id}
                 data-testid={`toolbar-style-${item.id}`} onClick={() => patch({ style: item.id })}
                 className={cn('rounded-xl border p-3 text-start transition-colors', state.style === item.id ? 'border-[hsl(var(--gold))] bg-[hsl(41_55%_57%/0.10)]' : 'border-border bg-background/40 hover:bg-secondary/70')}>
-                <span aria-hidden className="mb-2 grid h-12 place-items-center rounded-md border"><i className="relative block size-9 rounded-full border border-[hsl(var(--gold)/.6)]"><b className="absolute left-1/2 top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--gold))]" /><b className="absolute left-1/2 top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]" /></i></span>
+                 <span aria-hidden className="mb-2 grid h-12 place-items-center rounded-md border">
+                   <i className={cn('relative block size-9 rounded-full border border-[hsl(var(--gold)/.6)]', item.id === 'classic' && 'radial-segmented-preview')}>
+                     {item.id === 'classic'
+                       ? <b className="radial-segmented-preview-core" />
+                       : <b className="absolute left-1/2 top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--gold))]" />}
+                     {item.id === 'matepad' && <b className="absolute left-1/2 top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]" />}
+                   </i>
+                 </span>
                 <span className="block text-sm font-semibold">{item.label}</span><span className="block text-xs text-muted-foreground">{item.note}</span>
               </button>)}
             </div>
@@ -91,7 +98,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
             <output data-testid="text-toolbar-opacity" className="w-10 text-end font-mono-num text-xs">{presentation.opacity}%</output>
           </label>
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('حجم الشريط', 'Toolbar size')}>
-            {(['small', 'medium', 'large'] as const).map((size) => <button key={size} type="button" role="radio" aria-checked={presentation.size === size} data-testid={`toolbar-size-${size}`} onClick={() => patchPresentation({ size })} className={cn('h-8 rounded-lg border px-3 text-xs', presentation.size === size ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border hover:bg-secondary')}>{t(size === 'small' ? 'صغير' : size === 'large' ? 'كبير' : 'متوسط', size)}</button>)}
+            {(['small', 'medium', 'large'] as const).map((size) => <button key={size} type="button" role="radio" aria-checked={presentation.size === size} data-testid={`toolbar-size-${size}`} onClick={() => patchPresentation({ size, classicRadialSize: size === 'small' ? 260 : size === 'medium' ? 320 : 440 })} className={cn('h-8 rounded-lg border px-3 text-xs', presentation.size === size ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border hover:bg-secondary')}>{t(size === 'small' ? 'صغير' : size === 'large' ? 'كبير' : 'متوسط', size)}</button>)}
           </div>
           <label className="flex items-center gap-2 text-sm"><input data-testid="checkbox-toolbar-lock" type="checkbox" checked={presentation.locked} onChange={(e) => patchPresentation({ locked: e.target.checked })} className="accent-[hsl(var(--gold))]" />{t('قفل موضع الشريط', 'Lock toolbar position')}</label>
           <label className="flex items-center gap-2 text-sm"><input data-testid="checkbox-toolbar-autoclose" type="checkbox" checked={presentation.autoClose} onChange={(e) => patchPresentation({ autoClose: e.target.checked })} className="accent-[hsl(var(--gold))]" />{t('إغلاق الدائرة بعد اختيار الأداة', 'Close radial after choosing a tool')}</label>
