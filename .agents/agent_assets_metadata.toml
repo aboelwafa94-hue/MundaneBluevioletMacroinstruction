@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "jeAAzH5vabIZn0S_VgA09"
+uri = "file://generated-artifacts/long-pdf-scroll-test-120-pages.pdf"
+type = "pdf"
+title = "ملف اختبار التمرير — 120 صفحة"
+description = "PDF محلي دون خدمات خارجية، مناسب لاختبار سرعة التمرير وظهور الصفحات على جهاز Windows المستهدف."
+logical_id = "5eda79a3-825d-4823-af18-703be0e3d385"
+content_hash = "sha256:636e6fc95e292911103f9efabe66d6f23bf55a8743f0694891376378ca149ae3"
+size = 334573
+mtime_ms = 1793604637557
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/5eda79a3-825d-4823-af18-703be0e3d385/c945663e-a687-44ec-b04b-b98461bc1c1b"
+storage_version_token = "1793604669181936"
+content_type = "application/pdf"
