@@ -340,6 +340,27 @@
   -webkit-mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
   mask: radial-gradient(circle closest-side, transparent 0 77%, #000 78% 89%, transparent 90% 100%);
 }
+.radial-matepad-c-ring {
+  border: 0 !important;
+  background: none;
+  box-shadow: none !important;
+  overflow: visible;
+}
+.radial-matepad-c-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.radial-matepad-c-track,
+.radial-matepad-c-face {
+  fill: none;
+  stroke-linecap: round;
+}
+.radial-matepad-c-track { stroke: hsl(0 0% 7% / .98); stroke-width: 21; }
+.radial-matepad-c-face { stroke: hsl(0 0% 12% / .99); stroke-width: 18; }
 .radial-classic {
   border-color: transparent !important;
   background:
@@ -366,6 +387,38 @@
   color: white;
   box-shadow: 0 0 0 2px hsl(41 62% 60% / .2), inset 0 -2px 0 hsl(41 68% 63% / .8);
 }
+.radial-c-tool-button {
+  border-color: transparent;
+  background: transparent;
+  color: hsl(0 0% 96%);
+  box-shadow: none;
+}
+.radial-c-tool-button:hover {
+  border-color: hsl(0 0% 100% / .18);
+  background: hsl(0 0% 100% / .1);
+  box-shadow: none;
+}
+.radial-c-tool-button[data-active="true"] {
+  border-color: hsl(0 0% 100% / .86);
+  background: hsl(0 0% 100% / .14);
+  color: hsl(0 0% 100%);
+  box-shadow: 0 0 0 2px hsl(0 0% 100% / .08);
+}
+.radial-c-color-swatch {
+  width: 24px;
+  height: 24px;
+  border: 1px solid hsl(0 0% 100% / .72);
+  border-radius: 9999px;
+  box-shadow: 0 1px 3px hsl(0 0% 0% / .4);
+}
+.radial-c-option-badge {
+  width: 13px;
+  height: 13px;
+  border-color: hsl(0 0% 100% / .25);
+  background: hsl(0 0% 9% / .98);
+  color: hsl(0 0% 94%);
+  box-shadow: none;
+}
 .radial-option-badge {
   border-color: hsl(41 58% 60% / .9);
   background: hsl(220 25% 10% / .98);
@@ -382,6 +435,38 @@
   background: hsl(220 18% 16% / .9);
   color: hsl(0 0% 98%);
 }
+.radial-c-center-surface {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-color: hsl(0 0% 100% / .05);
+  background: hsl(0 0% 8% / .99);
+  box-shadow: 0 4px 14px hsl(0 0% 0% / .2);
+  cursor: grab;
+}
+.radial-c-center-surface:active { cursor: grabbing; }
+.radial-c-center-button {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: hsl(0 0% 96%);
+  cursor: pointer;
+}
+.radial-c-center-ring {
+  width: 23px;
+  height: 23px;
+  border: 1px solid hsl(0 0% 100% / .86);
+  border-radius: 9999px;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.radial-c-center-x {
+  opacity: 0;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.radial-c-center-button:hover .radial-c-center-ring,
+.radial-c-center-button:focus-visible .radial-c-center-ring { opacity: .18; transform: scale(.8); }
+.radial-c-center-button:hover .radial-c-center-x,
+.radial-c-center-button:focus-visible .radial-c-center-x { opacity: 1; }
 .radial-page-control {
   border-color: hsl(0 0% 100% / .2);
   background: hsl(220 25% 10% / .94);
@@ -409,6 +494,8 @@
 [data-toolbar-theme="light"] .radial-orbit {
   background: radial-gradient(circle closest-side, transparent 0 77%, hsl(0 0% 96% / .93) 78% 89%, transparent 90% 100%);
 }
+[data-toolbar-theme="light"] .radial-matepad-c-track { stroke: hsl(0 0% 83% / .98); }
+[data-toolbar-theme="light"] .radial-matepad-c-face { stroke: hsl(0 0% 96% / .99); }
 [data-toolbar-theme="light"] .radial-classic {
   background:
     repeating-conic-gradient(from -22.5deg, hsl(0 0% 97% / .9) 0deg 43deg, hsl(210 16% 80% / .74) 43deg 45deg),
@@ -459,6 +546,24 @@
   border-color: hsl(221 28% 50% / .65);
   background: hsl(0 0% 98%);
   color: hsl(221 38% 15%);
+}
+[data-toolbar-theme="light"] .radial-c-center-surface {
+  border-color: hsl(221 20% 65% / .45);
+  background: hsl(0 0% 97% / .98);
+}
+[data-toolbar-theme="light"] .radial-c-center-button { color: hsl(221 38% 15%); }
+[data-toolbar-theme="light"] .radial-c-center-ring { border-color: hsl(221 38% 15% / .76); }
+[data-toolbar-theme="light"] .radial-c-color-swatch { border-color: hsl(221 20% 40% / .6); }
+[data-toolbar-theme="light"] .radial-c-tool-button { color: hsl(221 38% 15%); }
+[data-toolbar-theme="light"] .radial-c-tool-button[data-active="true"] {
+  border-color: hsl(41 54% 48%);
+  background: hsl(174 58% 35%);
+  color: white;
+}
+[data-toolbar-theme="light"] .radial-c-option-badge {
+  border-color: hsl(0 0% 100% / .35);
+  background: hsl(0 0% 9% / .98);
+  color: hsl(0 0% 94%);
 }
 [data-toolbar-theme="light"].toolbar-surface {
   border-color: hsl(216 20% 78% / .92);
