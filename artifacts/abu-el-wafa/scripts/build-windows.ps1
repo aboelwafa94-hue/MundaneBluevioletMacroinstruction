@@ -41,3 +41,7 @@ if (-not $installer) {
 Write-Host "Installer created:"
 Write-Host $installer.FullName
 Write-Host "The installer is unsigned; Windows may show a SmartScreen warning."
+
+if ($env:GITHUB_OUTPUT) {
+  Add-Content -Path $env:GITHUB_OUTPUT -Value "installer_path=$($installer.FullName)" -Encoding utf8
+}
