@@ -43,7 +43,6 @@ const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
 const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
-const LIGHT_SURFACE_INK = '#13213a';
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' };
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspacePane = 'primary' | 'secondary';
@@ -65,17 +64,6 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
 });
 const DEFAULT_PREFS: ToolPrefs = { tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke', highlightOpacity: 40 };
-function inkContrastOnPaper(color: string) {
-  const match = /^#([0-9a-f]{6})$/i.exec(color);
-  if (!match) return 0;
-  const channels = [0, 2, 4].map((offset) => parseInt(match[1]!.slice(offset, offset + 2), 16) / 255)
-    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-  const luminance = channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
-  return 1.05 / (luminance + 0.05);
-}
-function readableInk(color: string, lightSurface: boolean) {
-  return lightSurface && inkContrastOnPaper(color) < 3 ? LIGHT_SURFACE_INK : color;
-}
 const DEFAULT_PEN_PRESETS: PenPreset[] = [
   { brush: 'pen', color: INK_COLORS[0], level: 1 },
   { brush: 'pencil', color: INK_COLORS[1], level: 0 },
@@ -308,7 +296,7 @@ export default function WorkspaceRoute() {
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
       {layout.mode !== 'single' && !isFullscreen && (
-        <div className="absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
+        <div className="dark-fixed-surface absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
           <span className="px-1 text-[10px] text-muted-foreground">{pane === 'primary' ? t('أساسي', 'Primary') : t('ثانوي', 'Secondary')}</span>
           <button type="button" data-testid={`button-maximize-${pane}`} aria-label={layout.maximizedPane === pane ? t('استعادة التقسيم', 'Restore split') : t('تكبير اللوحة مؤقتًا', 'Maximize pane temporarily')} onClick={() => patchLayout({ maximizedPane: layout.maximizedPane === pane ? null : pane })} className="grid size-7 place-items-center rounded-md hover:bg-secondary">
             {layout.maximizedPane === pane ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
@@ -322,7 +310,7 @@ export default function WorkspaceRoute() {
   const mainTabId = layout.mode === 'single' || layout.activePane === 'primary' ? layout.primaryId : (layout.secondaryId ?? layout.primaryId);
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
-    {!isFullscreen && <header className="z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
+    {!isFullscreen && <header className="dark-fixed-surface z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs">
         {layout.openIds.map((docId) => {
           const doc = docsById.get(docId);
@@ -377,7 +365,7 @@ export default function WorkspaceRoute() {
       {(layout.mode === 'split' || layout.mode === 'compare') && (
         layout.maximizedPane
           ? <>{renderPane(layout.maximizedPane === 'primary' ? layout.primaryId : layout.secondaryId, layout.maximizedPane)}
-            {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
+            {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="dark-fixed-surface absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
             <div style={{ flex: `0 0 ${layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
             <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
@@ -392,7 +380,7 @@ export default function WorkspaceRoute() {
       {layout.mode === 'floating' && <>
         {renderPane(layout.primaryId || null, 'primary')}
         {!layout.floating.hidden && layout.secondaryId && (
-          <div data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} className="absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl"
+          <div data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} className="dark-fixed-surface absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl"
             style={{ left: layout.floating.x, top: layout.floating.y, width: layout.floating.width, height: layout.floating.height, zIndex: layout.floating.pinned ? 50 : 40 }}>
             {!isFullscreen && <div data-testid="floating-pdf-titlebar" onMouseDown={startFloatingDrag} onMouseMove={moveFloatingDrag} onMouseUp={endFloatingDrag}
               className="flex h-9 shrink-0 touch-none items-center gap-1 border-b border-border bg-[hsl(221_46%_7%)] px-2 cursor-move">
@@ -406,7 +394,7 @@ export default function WorkspaceRoute() {
             {!isFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onMouseDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 end-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
           </div>
         )}
-        {!isFullscreen && layout.floating.hidden && layout.secondaryId && <button type="button" data-testid="button-show-floating" onClick={() => patchLayout({ floating: { ...layout.floating, hidden: false } })} className="absolute bottom-4 end-4 z-40 rounded-full border border-border bg-[hsl(221_46%_7%/0.9)] px-3 py-2 text-xs shadow-lg">{t('إظهار الملف العائم', 'Show floating PDF')}</button>}
+        {!isFullscreen && layout.floating.hidden && layout.secondaryId && <button type="button" data-testid="button-show-floating" onClick={() => patchLayout({ floating: { ...layout.floating, hidden: false } })} className="dark-fixed-surface absolute bottom-4 end-4 z-40 rounded-full border border-border bg-[hsl(221_46%_7%/0.9)] px-3 py-2 text-xs shadow-lg">{t('إظهار الملف العائم', 'Show floating PDF')}</button>}
       </>}
     </div>
   </div>;
@@ -423,7 +411,7 @@ function Workspace({
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
 }) {
   const [, navigate] = useLocation();
-  const { t, boardBackground, theme } = useSettings();
+  const { t, boardBackground } = useSettings();
   const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
   const renderNeighborPages = performanceSettings.renderNeighbors === true;
@@ -511,49 +499,30 @@ function Workspace({
   const [pageInput, setPageInput] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   const [layer, setLayer] = useState<Layer>(initialView.layer === 'board' ? 'board' : 'page');
-  const lightWritingSurface = theme === 'light' || (layer === 'board' && boardBackground === 'light');
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const initialZoom = Number.isFinite(initialView.zoom) ? Math.max(0.25, Math.min(4, initialView.zoom!)) : 1;
   const [zoom, setZoom] = useState(initialZoom);
   const [fit, setFit] = useState<'width' | 'page' | null>(initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : 'width');
   const [renderError, setRenderError] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<ToolPrefs>(() => {
-    const saved = {
-      ...DEFAULT_PREFS,
-      ...readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
-    };
-    return { ...saved, ink: readableInk(saved.ink, lightWritingSurface) };
-  });
+  const [prefs, setPrefs] = useState<ToolPrefs>(() => ({
+    ...DEFAULT_PREFS,
+    ...readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
+  }));
   const [tb, setTb] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TB_KEY, {}) }));
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() => normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
   const [smartDock, setSmartDockState] = useState<SmartDockConfig>(() => normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   const setSmartDock = useCallback((next: SmartDockConfig) => setSmartDockState(normalizeSmartDock(next)), []);
   const [penPresets, setPenPresets] = useState<PenPreset[]>(() => {
     const stored = readJSON<Partial<PenPreset>[]>(PEN_PRESETS_KEY, []);
-    const presets = DEFAULT_PEN_PRESETS.map((fallback, index) => {
+    return DEFAULT_PEN_PRESETS.map((fallback, index) => {
       const candidate = stored[index];
       const brush = BRUSHES.includes(candidate?.brush as Brush) ? candidate!.brush as Brush : fallback.brush;
       const color = typeof candidate?.color === 'string' && /^#[0-9a-f]{6}$/i.test(candidate.color) ? candidate.color : fallback.color;
       const level = Number.isInteger(candidate?.level) && candidate!.level! >= 0 && candidate!.level! < 4 ? candidate!.level! : fallback.level;
       return { brush, color, level };
     });
-    const selected = Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0));
-    presets[selected] = { ...presets[selected]!, color: readableInk(presets[selected]!.color, lightWritingSurface) };
-    return presets;
   });
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
-  const previousLightSurface = useRef(lightWritingSurface);
-  useEffect(() => {
-    const becameLight = !previousLightSurface.current && lightWritingSurface;
-    previousLightSurface.current = lightWritingSurface;
-    if (!becameLight) return;
-    const visibleInk = readableInk(prefs.ink, true);
-    if (visibleInk === prefs.ink) return;
-    setPrefs((current) => ({ ...current, ink: visibleInk }));
-    setPenPresets((current) => current.map((preset, index) => index === activePenPreset
-      ? { ...preset, color: readableInk(preset.color, true) }
-      : preset));
-  }, [activePenPreset, lightWritingSurface, prefs.ink]);
   const pagePad = 12;
   const bottomPad = 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
@@ -1091,13 +1060,16 @@ function Workspace({
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, []);
   const pickColor = (c: string) => {
-    const selectedColor = prefs.tool === 'highlight' ? c : readableInk(c, lightWritingSurface);
     if (sel.ids.length) {
       const s = new Set(sel.ids);
-      commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: selectedColor } : o)));
+      commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
     }
-    setPrefs((p) => (p.tool === 'highlight' ? { ...p, hl: selectedColor } : { ...p, ink: selectedColor }));
-    if (prefs.tool === 'pen') updateActivePenPreset({ color: selectedColor });
+    setPrefs((p) => (p.tool === 'highlight' ? { ...p, hl: c } : { ...p, ink: c }));
+    if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
+  };
+  const pickPenColor = (c: string) => {
+    setPrefs((current) => ({ ...current, ink: c }));
+    updateActivePenPreset({ color: c });
   };
   const pickLevel = (lv: number) => {
     if (sel.ids.length) {
@@ -1120,10 +1092,8 @@ function Workspace({
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
     if (!preset) return;
-    const color = readableInk(preset.color, lightWritingSurface);
-    if (color !== preset.color) setPenPresets((current) => current.map((item, i) => i === index ? { ...item, color } : item));
     setActivePenPreset(index);
-    setPrefs((p) => ({ ...p, tool: 'pen', brush: preset.brush, ink: color, level: preset.level }));
+    setPrefs((p) => ({ ...p, tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level }));
     setSel({ key: '', ids: [] });
   };
 
@@ -1377,7 +1347,7 @@ function Workspace({
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
+      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="dark-fixed-surface z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
         {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
           <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', meta?.kind === 'pdf' ? 'bg-[hsl(41_45%_20%)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_50%_16%)] text-[hsl(184_50%_62%)]')}>
@@ -1440,7 +1410,7 @@ function Workspace({
                 <MoreHorizontal className="size-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="max-h-[75dvh] w-64 overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
+            <DropdownMenuContent align="end" className="dark-fixed-surface max-h-[75dvh] w-64 overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
               <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('أدوات وإعدادات أخرى', 'More tools and settings')}</DropdownMenuLabel>
               {overflowActionItems.map((item) => <DropdownMenuItem key={item} data-testid={mainToolbarTestIds[item]} onSelect={() => invokeMainToolbarAction(item)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 {mainToolbarIcons[item]}<span>{mainToolbarLabels[item]}</span>
@@ -1471,7 +1441,7 @@ function Workspace({
       <div className="relative flex-1 min-h-0">
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-reader-controls" className="absolute bottom-3 left-3 z-[45] pointer-events-auto">
-            <div data-testid="fullscreen-page-controls" className="flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
+            <div data-testid="fullscreen-page-controls" className="dark-fixed-surface flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
               <div className="flex items-center gap-0.5" dir="rtl">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار التحكم بالصفحة والتكبير', 'Show page and zoom controls') : t('طي التحكم بالصفحة والتكبير', 'Collapse page and zoom controls')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
                   onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}>
@@ -1603,7 +1573,7 @@ function Workspace({
               : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
             onClick={() => changeMode(inputMode === 'write' ? 'scroll' : 'write')}
             className={cn(
-              'absolute left-3 top-[60px] z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              'dark-fixed-surface absolute left-3 top-[60px] z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
               inputMode === 'write'
                 ? 'border-[hsl(var(--petrol)/.65)] bg-[hsl(221_46%_7%/.9)] text-[hsl(184_55%_75%)]'
                 : 'border-border/80 bg-[hsl(221_46%_7%/.88)] text-foreground hover:bg-secondary',
@@ -1616,7 +1586,7 @@ function Workspace({
         )}
 
         {filesOpen && (
-          <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')} className="absolute inset-y-0 end-0 z-[35] w-[min(20rem,calc(100vw-1rem))] flex flex-col border-s border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md">
+          <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')} className="dark-fixed-surface absolute inset-y-0 end-0 z-[35] w-[min(20rem,calc(100vw-1rem))] flex flex-col border-s border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md">
             <div className="flex items-center gap-2 p-3 border-b border-border">
               <FolderOpen className="size-4 text-[hsl(var(--gold))]" />
               <h2 className="font-semibold text-sm flex-1">{t('ملفات المكتبة', 'Library files')}</h2>
@@ -1674,6 +1644,7 @@ function Workspace({
             onOpenCustomizeToolbar={() => goSettings('toolbar-customize')}
             penPresets={penPresets}
             activePenPreset={activePenPreset}
+            penColor={prefs.ink}
             onPenPreset={choosePenPreset}
             eraserMode={prefs.eraserMode}
             onEraserMode={(mode) => setPrefs((current) => ({ ...current, eraserMode: mode }))}
@@ -1681,6 +1652,7 @@ function Workspace({
             onBrush={pickBrush}
             onShape={(s) => setTool(s)}
             onColor={pickColor}
+            onPenColor={pickPenColor}
             onLevel={pickLevel}
             onUndo={undo}
             onRedo={redo}
@@ -1712,7 +1684,7 @@ function Workspace({
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
 
         {layout && !isFs && (
-          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
+          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="dark-fixed-surface pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
             <span data-testid="status-input-mode" className="border-s border-border ps-2 font-semibold text-[hsl(var(--gold))]">

@@ -289,7 +289,7 @@ export default function Library() {
 
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-2 mb-7">
-            <div className="flex p-1 rounded-xl bg-[hsl(219_38%_12%)] border border-border">
+            <div className="dark-fixed-surface flex p-1 rounded-xl bg-[hsl(219_38%_12%)] border border-border">
               {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
                 <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'folders') { setFolderId(null); setScope('library'); } }}
                   className={cn('h-8 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-[hsl(218_32%_20%)] text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
@@ -297,10 +297,10 @@ export default function Library() {
                 </button>
               ))}
             </div>
-            <div className="relative flex-1 min-w-[200px] max-w-md">
+            <div className="dark-fixed-surface relative flex-1 min-w-[200px] max-w-md">
               <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <input data-testid="input-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث بعنوان الملف…', 'Search by title…')}
-                className="w-full h-10 rounded-xl bg-[hsl(219_38%_12%)] border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors" />
+                className="dark-fixed-input w-full h-10 rounded-xl bg-[hsl(219_38%_12%)] border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors" />
               {query && <button data-testid="button-clear-search" onClick={() => setQuery('')} className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-secondary"><X className="size-3.5" /></button>}
             </div>
             {scope !== 'recent' && !showFolderGrid && (
@@ -602,7 +602,7 @@ function EmptyLibrary({ onImport, onNote, onSample }: { onImport: () => void; on
   const { t } = useSettings();
   return (
     <div className="grid lg:grid-cols-[1.15fr_1fr] gap-6 items-stretch rise" data-testid="empty-library">
-      <button data-testid="dropzone-empty" onClick={onImport} className="group relative overflow-hidden rounded-2xl border-2 border-dashed border-[hsl(218_30%_26%)] hover:border-[hsl(var(--gold))] bg-[hsl(219_40%_10%)] min-h-[340px] p-8 text-start transition-colors">
+      <button data-testid="dropzone-empty" onClick={onImport} className="dark-fixed-surface group relative overflow-hidden rounded-2xl border-2 border-dashed border-[hsl(218_30%_26%)] hover:border-[hsl(var(--gold))] bg-[hsl(219_40%_10%)] min-h-[340px] p-8 text-start transition-colors">
         <ConstructionArt className="absolute -bottom-10 -start-10 w-[360px] text-[hsl(var(--gold))] opacity-[0.16] group-hover:opacity-25 transition-opacity duration-500" />
         <div className="relative">
           <span className="inline-flex items-center gap-1.5 text-xs text-[hsl(var(--gold))] mb-5"><Sparkles className="size-3.5" />{t('ابدأ دفترك', 'Start your notebook')}</span>
@@ -626,7 +626,7 @@ function EmptyLibrary({ onImport, onNote, onSample }: { onImport: () => void; on
             <p className="text-sm text-muted-foreground leading-relaxed">{t('صفحة جاهزة بأمثلة للأدوات، مُعلَّمة بوضوح كعينة ويمكنك حذفها متى شئت.', 'A labelled sample page you can delete anytime.')}</p>
           </div>
         </button>
-        <div className="rounded-2xl border border-[hsl(184_40%_18%)] bg-[hsl(184_45%_9%)] p-5 text-sm flex gap-3">
+        <div className="dark-fixed-surface rounded-2xl border border-[hsl(184_40%_18%)] bg-[hsl(184_45%_9%)] p-5 text-sm flex gap-3">
           <HardDrive className="size-5 shrink-0 text-[hsl(184_50%_62%)]" />
           <p className="text-muted-foreground leading-relaxed">{t('لا حسابات ولا رفع. المكتبة موجودة في هذا المتصفح فقط — احتفظ بنسخة من ملفاتك الأصلية.', 'No accounts, no upload. Keep copies of your original files.')}</p>
         </div>
