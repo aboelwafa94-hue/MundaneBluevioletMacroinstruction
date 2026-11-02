@@ -4,7 +4,8 @@
  */
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import './uint8array-to-hex.js';
+import workerUrl from './pdf-worker-entry.ts?worker&url';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 

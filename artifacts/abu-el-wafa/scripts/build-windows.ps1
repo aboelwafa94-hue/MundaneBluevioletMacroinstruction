@@ -25,6 +25,10 @@ Write-Host "Installing the locked workspace dependencies..."
 pnpm install --frozen-lockfile
 if ($LASTEXITCODE -ne 0) { throw "pnpm install failed with exit code $LASTEXITCODE" }
 
+Write-Host "Checking PDF import compatibility with older WebView runtimes..."
+pnpm --filter @workspace/abu-el-wafa run test:pdf-import
+if ($LASTEXITCODE -ne 0) { throw "PDF import regression test failed with exit code $LASTEXITCODE" }
+
 Write-Host "Building the offline-capable NSIS installer..."
 pnpm --filter @workspace/abu-el-wafa run desktop:windows:build
 if ($LASTEXITCODE -ne 0) { throw "Tauri build failed with exit code $LASTEXITCODE" }
