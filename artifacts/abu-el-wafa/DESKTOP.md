@@ -10,9 +10,9 @@ The desktop build loads Vite's bundled `dist/public` assets. PDF.js, its worker,
 
 ### Recommended: GitHub Actions (no local Rust setup)
 
-The project includes `.github/workflows/build-windows-installer.yml`. This workspace currently has no GitHub remote or authorized GitHub connection, so this workflow exists only in the local Replit project until you connect/export it.
+The project includes `.github/workflows/build-windows-installer.yml`. This workspace still has no GitHub remote, so the workflow exists only in Replit until you link/export the project.
 
-One-time setup: connect GitHub to Replit, then link or export this project to a GitHub repository and push the workflow file to that repository's default branch. This does not create a repository automatically.
+One-time setup: in Replit, open **Tools → Git** under **Setup**, connect GitHub if needed, and link this workspace to an existing repository (or initialize a repository yourself). Push the workflow file to that repository's default branch. This workflow does not create a repository or push code automatically.
 
 After that:
 
