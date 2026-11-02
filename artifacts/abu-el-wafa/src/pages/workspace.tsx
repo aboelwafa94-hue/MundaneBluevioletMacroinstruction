@@ -25,6 +25,10 @@ import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime
 import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
+import {
+  DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
+  type SmartShapeSettings,
+} from '@/lib/smart-shape-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, type MainToolbarItem } from '@/components/main-toolbar-customizer';
@@ -438,6 +442,17 @@ function Workspace({
   const [presenterOn, setPresenterOn] = useState(false);
   const dotVisible = remote.presenter.visible;
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
+  const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
+    normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+  useEffect(() => {
+    const refresh = () => setSmartShapeSettings(normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+    window.addEventListener('aew:smart-shapes-change', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('aew:smart-shapes-change', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
     const saved = readJSON<PressureCapability>('aew:pen-capability', 'undetected');
     return saved === 'available' || saved === 'unavailable' ? saved : 'undetected';
@@ -1570,6 +1585,7 @@ function Workspace({
                     eraserMode={prefs.eraserMode}
                     presenter={presenterOn}
                     penSettings={penSettings}
+                    smartShapeSettings={smartShapeSettings}
                     onPressureCapability={setPressureCapability}
                     brush={prefs.brush}
                     color={activeColor}
@@ -1741,6 +1757,7 @@ interface SlotProps {
   eraserMode: EraserMode;
   boardBackground: BoardBackground;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
+  smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
    layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
@@ -1807,6 +1824,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onSelect={selectHere}
             onCommit={commitHere}
             penSettings={p.penSettings}
+            smartShapeSettings={p.smartShapeSettings}
             onPressureCapability={p.onPressureCapability}
           />
         ) : p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}

@@ -29,6 +29,10 @@ import {
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
 import {
+  DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
+  type SmartShapeSettings,
+} from '@/lib/smart-shape-settings';
+import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, normalizeToolbarPresentation,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
 } from '@/components/floating-toolbar';
@@ -147,6 +151,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
   { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
   { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
+  { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.' },
   { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
@@ -222,7 +227,7 @@ function RangeField({ label, value, min, max, step = 1, onChange, testId, suffix
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
         <label htmlFor={testId} className="text-sm">{label}</label>
-        <output htmlFor={testId} className="font-mono-num text-xs text-[hsl(var(--gold))]">{value}{suffix}</output>
+        <output dir={suffix.includes('ms') ? 'ltr' : undefined} htmlFor={testId} className="font-mono-num text-xs text-[hsl(var(--gold))]">{value}{suffix}</output>
       </div>
       <input id={testId} data-testid={testId} aria-label={label} type="range" min={min} max={max} step={step} value={value}
         onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-[hsl(var(--petrol))]" />
@@ -318,6 +323,8 @@ export default function SettingsCenterPage() {
   const [toolPrefs, setToolPrefs] = useState<ToolPrefs | null>(() => docId
     ? normalizeToolPreferences(readJSON<Partial<ToolPrefs>>(`aew:tools:${docId}`, {}), DEFAULT_TOOL_PREFS)
     : null);
+  const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
+    normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => ({
     ...DEFAULT_WORKSPACE,
     ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}),
@@ -367,6 +374,10 @@ export default function SettingsCenterPage() {
     return () => window.cancelAnimationFrame(frame);
   }, [activeSection, focusTarget]);
   useEffect(() => { writeJSON(PEN_SETTINGS_KEY, penSettings); }, [penSettings]);
+  useEffect(() => {
+    writeJSON(SMART_SHAPE_SETTINGS_KEY, smartShapeSettings);
+    window.dispatchEvent(new Event('aew:smart-shapes-change'));
+  }, [smartShapeSettings]);
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
   useEffect(() => { writeJSON(TOOLBAR_KEY, toolbar); }, [toolbar]);
   useEffect(() => { writeJSON(TOOLBAR_PRESENTATION_KEY, toolbarPresentation); }, [toolbarPresentation]);
@@ -393,6 +404,10 @@ export default function SettingsCenterPage() {
   };
   const updatePen = (patch: Partial<PenSettings>) => {
     setPenSettings((current) => normalizePenSettings({ ...current, ...patch }));
+    markSaved();
+  };
+  const updateSmartShapeSettings = (patch: Partial<SmartShapeSettings>) => {
+    setSmartShapeSettings((current) => normalizeSmartShapeSettings({ ...current, ...patch }));
     markSaved();
   };
   const updateToolbar = (patch: Partial<ToolbarState>) => { setToolbar((current) => ({ ...current, ...patch })); markSaved(); };
@@ -501,6 +516,7 @@ export default function SettingsCenterPage() {
         setPenPresets(DEFAULT_PRESETS);
         setActivePenPreset(0);
         if (toolPrefs) setToolPrefs({ ...DEFAULT_TOOL_PREFS });
+        setSmartShapeSettings({ ...DEFAULT_SMART_SHAPE_SETTINGS });
         break;
       case 'radial':
         setToolbar({ ...DEFAULT_TOOLBAR });
@@ -715,6 +731,28 @@ export default function SettingsCenterPage() {
       );
       case 'annotation': return (
         <div className="space-y-3">
+          <SettingCard id="smart-shape-recognition" title="التعرّف الذكي على الأشكال" description="ارسم بالقلم مع بقائه ملامسًا للصفحة، ثم توقف قليلًا. لا يتحول الخط إلا عند ثقة عالية. يعمل بالطريقة نفسها في PDF والسبورة.">
+            <div className="space-y-3">
+              <ToggleField
+                testId="toggle-smart-shape-recognition"
+                label="تفعيل التعرّف بعد التوقف"
+                description="عند الإيقاف، يظل الرسم الحر كما هو دون تغيير."
+                checked={smartShapeSettings.enabled}
+                onChange={(enabled) => updateSmartShapeSettings({ enabled })}
+              />
+              <RangeField
+                testId="slider-smart-shape-hold-delay"
+                label="مدة التوقف قبل التعرّف"
+                value={smartShapeSettings.holdDelayMs}
+                min={300}
+                max={1500}
+                step={50}
+                onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
+                suffix=" ms"
+              />
+              <p className="text-xs text-muted-foreground">يدعم الخطوط والأسهم والمثلثات والمستطيلات والدوائر والخطوط المتصلة البسيطة. يمكنك استعادة آخر تحويل إلى الخط الحر من زر الرجوع الذي يظهر بعد الرسم.</p>
+            </div>
+          </SettingCard>
           <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">
             <div className="space-y-2">
               {penPresets.map((preset, index) => (

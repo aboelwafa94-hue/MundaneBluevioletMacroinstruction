@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { recognizeSmartShape } from './smart-shape-recognition.mjs';
+
+const line = (x1, y1, x2, y2, count = 12) => Array.from({ length: count }, (_, i) => {
+  const t = i / (count - 1);
+  return { x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t };
+});
+const flat = (points) => points.flatMap(({ x, y }) => [x, y]);
+
+test('recognizes a slightly uneven straight stroke', () => {
+  const points = Array.from({ length: 40 }, (_, i) => ({ x: i * 3, y: Math.sin(i * 0.7) * 0.45 }));
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'line');
+});
+
+test('recognizes a back-and-forth correction that still follows a straight path', () => {
+  const points = [
+    ...line(0, 0, 100, 0, 18),
+    { x: 97, y: 0.3 }, { x: 101, y: -0.2 }, { x: 99, y: 0.1 },
+  ];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'line');
+});
+
+test('recognizes a connected shaft and two-sided arrowhead', () => {
+  const points = [
+    ...line(0, 0, 100, 0, 18),
+    { x: 80, y: 15 }, { x: 100, y: 0 }, { x: 80, y: -15 },
+  ];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'arrow');
+});
+
+test('recognizes a closed rough rectangle as a clean rectangle', () => {
+  const points = [
+    ...line(0, 0, 90, 2, 10),
+    ...line(90, 2, 92, 55, 8).slice(1),
+    ...line(92, 55, 1, 53, 10).slice(1),
+    ...line(1, 53, 0, 0, 8).slice(1),
+  ];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'rect');
+});
+
+test('recognizes a closed triangle', () => {
+  const corners = [{ x: 0, y: 60 }, { x: 48, y: 0 }, { x: 100, y: 60 }];
+  const points = [
+    ...line(corners[0].x, corners[0].y, corners[1].x, corners[1].y, 10),
+    ...line(corners[1].x, corners[1].y, corners[2].x, corners[2].y, 10).slice(1),
+    ...line(corners[2].x, corners[2].y, corners[0].x, corners[0].y, 12).slice(1),
+  ];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'triangle');
+});
+
+test('recognizes a closed ellipse', () => {
+  const points = Array.from({ length: 48 }, (_, i) => {
+    const angle = (Math.PI * 2 * i) / 47;
+    return { x: 50 + Math.cos(angle) * 42, y: 30 + Math.sin(angle) * 24 };
+  });
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'ellipse');
+});
+
+test('recognizes a simple open connected line-segment path', () => {
+  const points = [...line(0, 0, 48, 0), ...line(48, 0, 48, 38).slice(1)];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'polyline');
+});
+
+test('leaves handwriting-like zigzags, open loops, and tiny marks unchanged', () => {
+  const scribble = Array.from({ length: 35 }, (_, i) => ({
+    x: i * 2.5,
+    y: (i % 2 ? 1 : -1) * (12 + (i % 5) * 3) + Math.sin(i * 1.7) * 4,
+  }));
+  const openLoop = Array.from({ length: 24 }, (_, i) => {
+    const angle = (Math.PI * 1.65 * i) / 23;
+    return { x: Math.cos(angle) * 24, y: Math.sin(angle) * 24 };
+  });
+  assert.equal(recognizeSmartShape(flat(scribble)), null);
+  assert.equal(recognizeSmartShape(flat(openLoop)), null);
+  assert.equal(recognizeSmartShape([0, 0, 2, 1, 3, 2, 4, 2]), null);
+});
+
+test('rejects invalid coordinates and respects the confidence threshold', () => {
+  assert.equal(recognizeSmartShape([0, 0, NaN, 2, 3, 4]), null);
+  const points = flat(line(0, 0, 80, 0, 20));
+  assert.equal(recognizeSmartShape(points, { minConfidence: 1 }), null);
+});

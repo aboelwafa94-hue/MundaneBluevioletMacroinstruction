@@ -6,6 +6,8 @@ import {
 import { uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
+import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
+import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 
 export const AnnShape = memo(function AnnShape({ o }: { o: AnnObj }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
@@ -27,6 +29,10 @@ export const AnnShape = memo(function AnnShape({ o }: { o: AnnObj }) {
       return <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)} fill="none" stroke={color} strokeWidth={o.width} strokeLinejoin="round" />;
     case 'ellipse':
       return <ellipse cx={(o.x1 + o.x2) / 2} cy={(o.y1 + o.y2) / 2} rx={Math.abs(o.x2 - o.x1) / 2} ry={Math.abs(o.y2 - o.y1) / 2} fill="none" stroke={color} strokeWidth={o.width} />;
+    case 'triangle':
+      return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill="none" stroke={color} strokeWidth={o.width} strokeLinejoin="round" />;
+    case 'polyline':
+      return <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill="none" stroke={color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
     case 'text': {
       const lines = o.text.split('\n');
       const rtl = isRtlText(o.text);
@@ -90,6 +96,7 @@ interface Props {
   onCommit: (next: AnnObj[]) => void;
   penSettings: PenSettings;
   onPressureCapability: (capability: PressureCapability) => void;
+  smartShapeSettings: SmartShapeSettings;
 }
 
 interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number }
@@ -174,7 +181,7 @@ function eraseStrokeArea(stroke: StrokeObj, path: Point2[], radius: number): Str
   return runs.map((run) => ({ ...stroke, id: uid(), points: run.points, ...(run.widths ? { widths: run.widths } : {}), breaks: undefined }));
 }
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -190,17 +197,62 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
   const draftRef = useRef<AnnObj | null>(null);
+  const smartShapeTimer = useRef<number | null>(null);
+  const originalStrokeRef = useRef<StrokeObj | null>(null);
+  const restoreTimer = useRef<number | null>(null);
+  const [restoreStroke, setRestoreStroke] = useState<{ id: string; stroke: StrokeObj } | null>(null);
   const erasingRef = useRef<Set<string>>(new Set());
   const areaErasePathRef = useRef<Point2[]>([]);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const editingRef = useRef<Editing | null>(null);
   editingRef.current = editing;
 
+  const clearSmartShapeTimer = () => {
+    if (smartShapeTimer.current !== null) window.clearTimeout(smartShapeTimer.current);
+    smartShapeTimer.current = null;
+  };
+  const clearRestoreTimer = () => {
+    if (restoreTimer.current !== null) window.clearTimeout(restoreTimer.current);
+    restoreTimer.current = null;
+  };
+  const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape): AnnObj => {
+    if (shape.type === 'triangle' || shape.type === 'polyline') {
+      return { id: stroke.id, type: shape.type, color: stroke.color, width: stroke.width, points: shape.points ?? [] };
+    }
+    return {
+      id: stroke.id, type: shape.type, color: stroke.color, width: stroke.width,
+      x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
+    };
+  };
+  const scheduleSmartRecognition = () => {
+    clearSmartShapeTimer();
+    const currentGesture = gesture.current;
+    const currentDraft = draftRef.current;
+    if (!smartShapeSettings.enabled || currentGesture?.kind !== 'pen' || !currentGesture.moved || currentDraft?.type !== 'pen') return;
+    smartShapeTimer.current = window.setTimeout(() => {
+      smartShapeTimer.current = null;
+      const activeGesture = gesture.current;
+      const stroke = draftRef.current;
+      if (!smartShapeSettings.enabled || activeGesture?.kind !== 'pen' || !activeGesture.moved || stroke?.type !== 'pen') return;
+      const shape = recognizeSmartShape(stroke.points);
+      if (!shape || shape.confidence < 0.92) return;
+      originalStrokeRef.current = stroke;
+      const converted = makeRecognizedAnnotation(stroke, shape);
+      draftRef.current = converted;
+      setDraft(converted);
+    }, smartShapeSettings.holdDelayMs);
+  };
+
   const selSet = useMemo(() => new Set(selected), [selected]);
   const selBox = useMemo(() => unionBox(objects.filter((o) => selSet.has(o.id))), [objects, selSet]);
 
   // Tool switch closes any transient gesture state.
-  useEffect(() => { setLasso(null); setDraft(null); }, [tool]);
+  useEffect(() => {
+    clearSmartShapeTimer();
+    originalStrokeRef.current = null;
+    setLasso(null);
+    setDraft(null);
+  }, [tool]);
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toPage = (e: { clientX: number; clientY: number }) => {
@@ -234,6 +286,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
     if (!interactive || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    clearSmartShapeTimer();
+    originalStrokeRef.current = null;
     const previous = activePointer.current;
     if (previous) {
       // A real pen may replace a fallback contact, but a second touch/mouse
@@ -265,6 +319,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
         : { id: uid(), type: pointerTool, color, width, points: [p.x, p.y], opacity: Math.max(0.1, Math.min(1, highlightOpacity / 100)) };
       draftRef.current = d;
       setDraft(d);
+      if (pointerTool === 'pen') scheduleSmartRecognition();
     } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse') {
       const d: AnnObj = { id: uid(), type: pointerTool, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
       draftRef.current = d;
@@ -325,6 +380,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
     const g = gesture.current;
     if (!g) return;
     e.preventDefault();
+    clearSmartShapeTimer();
+    if (originalStrokeRef.current) {
+      draftRef.current = originalStrokeRef.current;
+      setDraft(originalStrokeRef.current);
+      originalStrokeRef.current = null;
+    }
     const events = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
     const list = [...events];
     if (!list.length || list[list.length - 1].clientX !== e.clientX || list[list.length - 1].clientY !== e.clientY) list.push(e.nativeEvent);
@@ -377,6 +438,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
         const nd: StrokeObj = { ...d, points: pts, ...(ws ? { widths: ws } : {}), ...(breaks.length ? { breaks } : {}) };
         draftRef.current = nd;
         setDraft(nd);
+        if (g.kind === 'pen') scheduleSmartRecognition();
       }
     } else if (['line', 'arrow', 'rect', 'ellipse'].includes(g.kind)) {
       const d = draftRef.current;
@@ -408,6 +470,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
     if (activePointer.current?.id !== e.pointerId) return;
     activePointer.current = null;
+    clearSmartShapeTimer();
     const g = gesture.current;
     gesture.current = null;
     if (!g) return;
@@ -418,7 +481,20 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
       if (penSettings.pressureMode === 'auto') {
         onPressureCapability(g.pointerType !== 'pen' ? 'unavailable' : hasVariablePressure(g) ? 'available' : 'undetected');
       }
-      if (d && (d.type === 'pen' || d.type === 'highlight')) commitObjects([...objectsRef.current, finalizeStroke(d, g, scale, penSettings)]);
+      const original = originalStrokeRef.current;
+      originalStrokeRef.current = null;
+      if (original && d && d.type !== 'pen' && d.type !== 'highlight') {
+        const restore = finalizeStroke(original, g, scale, penSettings);
+        commitObjects([...objectsRef.current, d]);
+        clearRestoreTimer();
+        setRestoreStroke({ id: d.id, stroke: restore });
+        restoreTimer.current = window.setTimeout(() => {
+          restoreTimer.current = null;
+          setRestoreStroke(null);
+        }, 8000);
+      } else if (d && (d.type === 'pen' || d.type === 'highlight')) {
+        commitObjects([...objectsRef.current, finalizeStroke(d, g, scale, penSettings)]);
+      }
     } else if (['line', 'arrow', 'rect', 'ellipse'].includes(g.kind)) {
       const d = draftRef.current;
       draftRef.current = null;
@@ -456,8 +532,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
   const cancelPointer = (e: React.PointerEvent<SVGSVGElement>) => {
     if (activePointer.current?.id !== e.pointerId) return;
     activePointer.current = null;
+    clearSmartShapeTimer();
     gesture.current = null;
     draftRef.current = null;
+    originalStrokeRef.current = null;
     erasingRef.current = new Set();
     setDraft(null);
     setErasing(new Set());
@@ -470,10 +548,15 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
   const latest = useRef({ objects, onCommit, scale, commitText, penSettings, onPressureCapability });
   latest.current = { objects, onCommit, scale, commitText, penSettings, onPressureCapability };
   useEffect(() => () => {
+    clearSmartShapeTimer();
+    clearRestoreTimer();
     const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, onPressureCapability: reportPressure } = latest.current;
     const d = draftRef.current;
     if (d && gesture.current) {
-      if (d.type === 'pen' || d.type === 'highlight') {
+      if (originalStrokeRef.current) {
+        if (settings.pressureMode === 'auto') reportPressure(gesture.current.pointerType !== 'pen' ? 'unavailable' : hasVariablePressure(gesture.current) ? 'available' : 'undetected');
+        commitFn([...objs, finalizeStroke(originalStrokeRef.current, gesture.current, sc, settings)]);
+      } else if (d.type === 'pen' || d.type === 'highlight') {
         if (settings.pressureMode === 'auto') reportPressure(gesture.current.pointerType !== 'pen' ? 'unavailable' : hasVariablePressure(gesture.current) ? 'available' : 'undetected');
         commitFn([...objs, finalizeStroke(d, gesture.current, sc, settings)]);
       }
@@ -539,6 +622,26 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
           <polygon points={lasso.join(' ')} fill="hsl(41 55% 57% / 0.08)" stroke="#c9a03f" strokeWidth={1.2 / scale} strokeDasharray={`${4 / scale} ${3 / scale}`} />
         )}
       </svg>
+
+      {restoreStroke && (
+        <button
+          type="button"
+          data-testid="button-revert-smart-shape"
+          aria-label="استعادة الخط الأصلي"
+          title="إرجاع الشكل المتعرّف عليه إلى الخط الأصلي"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => {
+            const candidate = restoreStroke;
+            const next = objectsRef.current.map((object) => object.id === candidate.id ? candidate.stroke : object);
+            if (next.some((object, index) => object !== objectsRef.current[index])) commitObjects(next);
+            setRestoreStroke(null);
+            clearRestoreTimer();
+          }}
+          className="absolute bottom-2 start-2 z-20 rounded-full border border-[hsl(var(--gold)/.6)] bg-[hsl(221_46%_8%/.94)] px-3 py-1.5 text-xs font-medium text-[hsl(var(--gold))] shadow-lg hover:bg-[hsl(221_46%_14%/.98)]"
+        >
+          ↶ استعادة الخط الحر
+        </button>
+      )}
 
       {editing && (
         <textarea
