@@ -578,6 +578,7 @@ function Workspace({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pptxRenderer, setPptxRenderer] = useState<PptxRenderer | null>(null);
+  const [imageNoteUrl, setImageNoteUrl] = useState<string | null>(null);
   const [sizes, setSizes] = useState<Size[] | null>(null);
   const pptxAnnotationsKey = `aew:pptx-annotations-visible:${docId}`;
   const [pptxAnnotationsVisible, setPptxAnnotationsVisible] = useState(() =>
@@ -755,8 +756,10 @@ function Workspace({
     let alive = true;
     let lease: PdfDocumentLease | null = null;
     let loadedPptx: PptxRenderer | null = null;
+    let loadedImageUrl: string | null = null;
     let documentKind: DocMeta['kind'] | 'unknown' = 'unknown';
     const controller = new AbortController();
+    setImageNoteUrl(null);
     (async () => {
       try {
         const m = await getDoc(docId);
@@ -780,9 +783,24 @@ function Workspace({
           cancelPdfTiming('open', docId);
           setPptxRenderer(null);
           setPdf(null);
-          setSizes(Array.from({ length: m.pageCount }, () => NOTE_SIZE));
+          if (m.imageNote) {
+            const imageBlob = await getBlob(docId);
+            if (!imageBlob) throw new Error('بيانات الصورة غير موجودة في التخزين المحلي');
+            if (!alive) return;
+            loadedImageUrl = URL.createObjectURL(imageBlob);
+            setImageNoteUrl(loadedImageUrl);
+            const imageSize = Number.isFinite(m.pageWidth) && Number.isFinite(m.pageHeight)
+              && m.pageWidth! > 0 && m.pageHeight! > 0
+              ? { w: m.pageWidth!, h: m.pageHeight! }
+              : NOTE_SIZE;
+            setSizes(Array.from({ length: m.pageCount }, () => imageSize));
+          } else {
+            setImageNoteUrl(null);
+            setSizes(Array.from({ length: m.pageCount }, () => NOTE_SIZE));
+          }
           return;
         }
+        setImageNoteUrl(null);
         const blob = await getBlob(docId);
         if (!blob) throw new Error(m.kind === 'pptx' ? 'بيانات ملف PPTX مفقودة من التخزين المحلي' : 'بيانات ملف PDF مفقودة من التخزين المحلي');
         if (!alive) return;
@@ -872,6 +890,7 @@ function Workspace({
       controller.abort();
       lease?.release();
       loadedPptx?.destroy();
+      if (loadedImageUrl) URL.revokeObjectURL(loadedImageUrl);
       cancelPdfTiming('open', docId);
       cancelPdfTiming('firstPage', docId);
     };
@@ -1903,6 +1922,7 @@ function Workspace({
                     zoom={zoom}
                     layer={layer}
                     kind={meta!.kind}
+                    imageNoteUrl={meta!.imageNote ? imageNoteUrl : null}
                     fullscreen={isFs}
                     paper={meta!.paper ?? 'grid'}
                     boardBackground={boardBackground}
@@ -2125,7 +2145,7 @@ interface SlotProps {
   smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
-  layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+  layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
@@ -2142,7 +2162,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const selectHere = useCallback((ids: string[]) => onSelect(annK, ids), [annK, onSelect]);
 
   const background = p.kind === 'note'
-    ? <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
+    ? p.imageNoteUrl
+      ? <img src={p.imageNoteUrl} alt="" draggable={false} className="absolute inset-0 size-full object-fill" />
+      : <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
     : p.live && p.pdf
       ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
       : p.live && p.pptxRenderer

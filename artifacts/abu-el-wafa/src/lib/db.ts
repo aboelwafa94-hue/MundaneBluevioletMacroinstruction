@@ -24,6 +24,8 @@ export interface DocMeta {
   lastPage: number;
   paper?: PaperStyle;
   sample?: boolean;
+  /** A local image imported as a single-page annotation workspace. */
+  imageNote?: boolean;
   /** Stored PPTX page geometry in the viewer's logical coordinate space. */
   pageWidth?: number;
   pageHeight?: number;

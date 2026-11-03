@@ -5,7 +5,7 @@ import { ar as arLocale } from 'date-fns/locale';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
-  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation,
+  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -142,6 +142,10 @@ export default function Library() {
   const draggedDocId = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLInputElement>(null);
+  const pptxRef = useRef<HTMLInputElement>(null);
+  const imageRef = useRef<HTMLInputElement>(null);
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
 
   const [noteOpen, setNoteOpen] = useState(false);
   const [folderDialog, setFolderDialog] = useState<{ mode: 'create' | 'rename'; folder?: Folder; assignDoc?: string } | null>(null);
@@ -289,6 +293,57 @@ export default function Library() {
     if (ok) toast({ title: ok === 1 ? t('تمت إضافة الملف إلى مكتبتك', 'File added') : t(`تمت إضافة ${ok} ملفات`, `${ok} files added`), description: t('محفوظ على هذا الجهاز فقط', 'Stored on this device only') });
   };
 
+  const importImages = async (files: File[]) => {
+    if (!files.length) return;
+    let imported = 0;
+    for (const file of files) {
+      setImporting((current) => [...current, file.name]);
+      let bitmap: ImageBitmap | null = null;
+      try {
+        if (!file.type.startsWith('image/')) throw new Error(t('اختر صورة بصيغة مدعومة', 'Choose a supported image file'));
+        if (file.size > 40 * 1024 * 1024) throw new Error(t('حجم الصورة أكبر من الحد الآمن (40 ميجابايت)', 'Image exceeds the safe 40 MB limit'));
+        bitmap = await createImageBitmap(file);
+        if (!bitmap.width || !bitmap.height) throw new Error(t('تعذر قراءة أبعاد الصورة', 'Could not read image dimensions'));
+        const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+        const pageWidth = Math.max(1, Math.round(bitmap.width * scale));
+        const pageHeight = Math.max(1, Math.round(bitmap.height * scale));
+        const thumbScale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * thumbScale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * thumbScale));
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error(t('تعذر تجهيز معاينة الصورة', 'Could not prepare an image preview'));
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const thumbnail = canvas.toDataURL('image/jpeg', 0.78);
+        const id = uid();
+        const now = Date.now();
+        const title = file.name.replace(/\.[^.]+$/, '') || t('صورة', 'Image');
+        await createDoc({
+          id, kind: 'note', title, createdAt: now, updatedAt: now, openedAt: null,
+          favorite: false, folderId: scope === 'library' ? folderId : null, pageCount: 1,
+          size: file.size, thumbnail, lastPage: 1, paper: 'plain', imageNote: true, pageWidth, pageHeight,
+        }, file);
+        imported++;
+      } catch (error) {
+        toast({
+          title: `${t('تعذر استيراد الصورة', 'Could not import image')}: ${file.name}`,
+          description: (error as Error).message || t('الصيغة غير مدعومة', 'Unsupported image format'),
+          variant: 'destructive',
+        });
+      } finally {
+        bitmap?.close();
+        setImporting((current) => {
+          const index = current.indexOf(file.name);
+          return index < 0 ? current : [...current.slice(0, index), ...current.slice(index + 1)];
+        });
+      }
+    }
+    if (imported) toast({
+      title: imported === 1 ? t('تم استيراد الصورة', 'Image imported') : t(`تم استيراد ${imported} صور`, `${imported} images imported`),
+      description: t('أصبحت دفترًا محليًا مستقلًا ويمكنك الكتابة فوقها.', 'Saved locally as an independent annotation page.'),
+    });
+  };
+
   const createNote = async (title: string, paper: PaperStyle) => {
     const now = Date.now();
     const id = uid();
@@ -376,6 +431,9 @@ export default function Library() {
       onDrop={onDrop}
     >
       <input ref={fileRef} data-testid="input-file" type="file" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,.pptx" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+      <input ref={pdfRef} data-testid="input-pdf-only" type="file" accept="application/pdf,.pdf" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+      <input ref={pptxRef} data-testid="input-pptx-only" type="file" accept="application/vnd.openxmlformats-officedocument.presentationml.presentation,.pptx" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+      <input ref={imageRef} data-testid="input-image-only" type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void importImages(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
 
       {/* Sidebar */}
       <aside className="hidden md:flex w-[268px] shrink-0 flex-col bg-sidebar border-e border-sidebar-border sticky top-0 h-[100dvh] z-10">
@@ -649,6 +707,20 @@ export default function Library() {
         )}
       </main>
 
+      <LibraryQuickActions
+        open={quickActionsOpen}
+        onOpenChange={setQuickActionsOpen}
+        onImportPdf={() => pdfRef.current?.click()}
+        onImportPptx={() => pptxRef.current?.click()}
+        onCreateFolder={() => setFolderDialog({ mode: 'create' })}
+        onCreateNote={() => setNoteOpen(true)}
+        onImportImage={() => imageRef.current?.click()}
+        onOcr={() => toast({
+          title: t('استخراج النص غير متاح حاليًا', 'Text extraction is not available yet'),
+          description: t('لا توجد أداة OCR مدمجة تعمل دون اتصال في هذا الإصدار.', 'This version has no built-in offline OCR engine.'),
+        })}
+      />
+
       <NewNoteDialog open={noteOpen} onOpenChange={setNoteOpen} onCreate={createNote} />
       <NameDialog
         open={!!folderDialog}
@@ -691,6 +763,90 @@ export default function Library() {
         confirmLabel={t('حذف المجلد', 'Delete folder')}
         onConfirm={() => { if (delFolder) { if (folderId === delFolder.id) setFolderId(delFolder.parentId ?? null); deleteFolder(delFolder.id).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' })); } }}
       />
+    </div>
+  );
+}
+
+function LibraryQuickActions({
+  open, onOpenChange, onImportPdf, onImportPptx, onCreateFolder, onCreateNote, onImportImage, onOcr,
+}: {
+  open: boolean; onOpenChange: (open: boolean) => void;
+  onImportPdf: () => void; onImportPptx: () => void; onCreateFolder: () => void;
+  onCreateNote: () => void; onImportImage: () => void; onOcr: () => void;
+}) {
+  const { t } = useSettings();
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) onOpenChange(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onOpenChange(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onOpenChange]);
+
+  const actions = [
+    { id: 'pdf', icon: FileText, label: t('استيراد PDF', 'Import PDF'), run: onImportPdf },
+    { id: 'pptx', icon: Presentation, label: t('استيراد PowerPoint', 'Import PowerPoint'), run: onImportPptx },
+    { id: 'folder', icon: FolderPlus, label: t('إنشاء مجلد', 'Create Folder'), run: onCreateFolder },
+    { id: 'note', icon: PenLine, label: t('إنشاء ملاحظة', 'Create Note'), run: onCreateNote },
+    { id: 'image', icon: ImageIcon, label: t('استيراد صورة / صورة فوتوغرافية', 'Import Image / Photo'), run: onImportImage },
+    { id: 'ocr', icon: ScanText, label: t('استخراج النص OCR', 'OCR / Text Extraction'), run: onOcr, hint: t('غير متاح دون اتصال بعد', 'Not available offline yet') },
+  ];
+
+  return (
+    <div ref={rootRef} className="fixed end-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40" dir="rtl">
+      {open && (
+        <div
+          data-testid="library-quick-actions-menu"
+          role="menu"
+          aria-label={t('إجراءات المكتبة السريعة', 'Library quick actions')}
+          className="absolute bottom-[calc(100%+0.75rem)] end-0 max-h-[min(70dvh,26rem)] w-[min(19rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-border/80 bg-card/95 p-2 shadow-[0_18px_60px_-18px_hsl(222_60%_2%/0.78)] backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 duration-150"
+        >
+          <div className="px-3 pb-2 pt-1 text-[11px] font-medium text-muted-foreground">
+            {t('إضافة إلى المكتبة', 'Add to your library')}
+          </div>
+          {actions.map(({ id, icon: Icon, label, run, hint }) => (
+            <button
+              key={id}
+              type="button"
+              role="menuitem"
+              data-testid={`library-quick-action-${id}`}
+              onClick={() => { onOpenChange(false); run(); }}
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-start text-sm transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[hsl(var(--petrol)/.10)] text-[hsl(var(--petrol))]">
+                <Icon className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{label}</span>
+                {hint && <span className="block truncate text-[10px] text-muted-foreground">{hint}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        data-testid="button-library-fab"
+        aria-label={open ? t('إغلاق قائمة الإضافة', 'Close add menu') : t('إضافة إلى المكتبة', 'Add to library')}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => onOpenChange(!open)}
+        className="grid size-14 place-items-center rounded-full border border-white/15 bg-primary text-primary-foreground shadow-[0_10px_30px_-8px_hsl(184_70%_20%/.75)] transition-all duration-200 hover:scale-105 hover:bg-[hsl(184_64%_37%)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[hsl(var(--gold)/.35)] active:scale-95"
+      >
+        <Plus className={cn('size-7 transition-transform duration-200', open && 'rotate-45')} />
+      </button>
     </div>
   );
 }
