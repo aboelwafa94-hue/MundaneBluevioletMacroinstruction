@@ -30,7 +30,7 @@ export function PenSettingsDialog({ open, onOpenChange, settings, onSettings, pr
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="pen-settings-dialog" dir="rtl" className="max-w-5xl w-[min(960px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-[hsl(219_38%_11%)] p-4 sm:p-6">
+      <DialogContent data-testid="pen-settings-dialog" dir="rtl" className="max-w-5xl w-[min(960px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-card text-card-foreground p-4 sm:p-6">
         <DialogHeader>
           <div className="flex items-start justify-between gap-3">
             <DialogTitle className="flex items-center gap-2 font-display text-xl">
@@ -153,7 +153,7 @@ function ToggleRow({ id, testId, checked, onChange, title, detail }: { id: strin
         <span className="block text-sm font-medium">{title}</span>
         <span className="mt-0.5 block text-xs text-muted-foreground">{detail}</span>
       </span>
-      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px]', checked ? 'bg-[hsl(var(--petrol)/0.18)] text-[hsl(184_55%_70%)]' : 'bg-secondary text-muted-foreground')}>{checked ? t('مفعل', 'On') : t('متوقف', 'Off')}</span>
+      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px]', checked ? 'bg-[hsl(var(--petrol)/0.18)] text-foreground' : 'bg-secondary text-muted-foreground')}>{checked ? t('مفعل', 'On') : t('متوقف', 'Off')}</span>
     </label>
   );
 }

@@ -104,7 +104,7 @@ export function SettingsCenterShell({
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-[hsl(var(--gold)/.28)] bg-[hsl(41_40%_14%)] text-[hsl(var(--gold))]">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-[hsl(var(--gold)/.28)] bg-[hsl(var(--gold)/.10)] text-gold-contrast">
                 <SlidersHorizontal aria-hidden="true" className="size-4" />
               </span>
               <div className="min-w-0">
@@ -162,7 +162,7 @@ export function SettingsCenterShell({
                           buttonBase,
                           'group flex min-h-10 items-center gap-2.5 whitespace-nowrap rounded-lg border px-3 text-start text-sm md:w-full md:whitespace-normal md:border-transparent md:px-3',
                           active
-                            ? 'border-[hsl(var(--petrol)/.42)] bg-[hsl(184_44%_15%)] text-[hsl(184_50%_78%)] md:border-s-[3px] md:border-s-[hsl(var(--gold))] md:bg-[hsl(184_44%_13%)]'
+                            ? 'border-[hsl(var(--petrol)/.42)] bg-[hsl(var(--petrol)/.12)] text-foreground md:border-s-[3px] md:border-s-[hsl(var(--gold))] md:bg-[hsl(var(--petrol)/.10)]'
                             : 'border-border/70 text-muted-foreground hover:border-[hsl(var(--petrol)/.35)] hover:bg-secondary/70 hover:text-foreground md:hover:border-transparent',
                         )}
                       >
@@ -243,7 +243,7 @@ export function SettingsCenterShell({
                               'group flex min-h-[5.25rem] w-full items-start gap-3 rounded-xl border border-border bg-card/80 p-3.5 text-start hover:border-[hsl(var(--petrol)/.58)] hover:bg-secondary',
                             )}
                           >
-                            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-[hsl(184_44%_15%)] text-[hsl(184_50%_67%)]">
+                            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-[hsl(var(--petrol)/.10)] text-[hsl(var(--petrol))]">
                               <Search aria-hidden="true" className="size-3.5" />
                             </span>
                             <span className="min-w-0 flex-1">

@@ -25,7 +25,7 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="scroll-settings-dialog" dir="rtl" className="max-w-xl max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-[hsl(219_38%_11%)]">
+      <DialogContent data-testid="scroll-settings-dialog" dir="rtl" className="max-w-xl max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-card text-card-foreground">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-display text-xl">
             <MoveVertical className="size-5 text-[hsl(var(--petrol))]" />

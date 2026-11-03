@@ -276,7 +276,7 @@ export function MainToolbarCustomizer({
         data-testid={`${inCurrent ? 'row-toolbar-current' : 'row-toolbar-available'}-${item}`}
         className="flex items-center gap-3 rounded-xl border border-border/80 bg-background/55 px-3 py-3 transition-colors hover:bg-secondary/45"
       >
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-[hsl(var(--petrol)/0.35)] bg-[hsl(var(--petrol)/0.12)] text-[hsl(184_55%_66%)]">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-[hsl(var(--petrol)/0.35)] bg-[hsl(var(--petrol)/0.12)] text-[hsl(var(--petrol))]">
           <Icon className="size-4" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
@@ -354,9 +354,9 @@ export function MainToolbarCustomizer({
       <DialogContent
         dir={isArabic ? 'rtl' : 'ltr'}
         data-testid="dialog-main-toolbar-customizer"
-        className="max-h-[min(88dvh,900px)] w-[calc(100%-1.25rem)] max-w-3xl gap-0 overflow-hidden rounded-2xl border-[hsl(218_30%_24%)] bg-[hsl(220_38%_10%)] p-0 text-foreground shadow-2xl [&>button]:hidden"
+        className="flex max-h-[min(88dvh,900px)] w-[calc(100%-1.25rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl border-border bg-card p-0 text-card-foreground shadow-2xl [&>button]:hidden"
       >
-        <DialogHeader className="relative border-b border-border/80 bg-[linear-gradient(115deg,hsl(220_42%_12%),hsl(184_48%_13%/0.55))] px-5 py-5 text-start sm:px-7">
+        <DialogHeader className="relative shrink-0 border-b border-border/80 bg-[linear-gradient(115deg,hsl(var(--sidebar)),hsl(var(--petrol)/.10))] px-5 py-5 text-start sm:px-7">
           <div className="flex items-start gap-3 pe-10">
             <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl border border-[hsl(var(--gold)/0.3)] bg-[hsl(var(--gold)/0.1)] text-[hsl(var(--gold))]">
               <SlidersHorizontal className="size-5" aria-hidden="true" />
@@ -367,8 +367,8 @@ export function MainToolbarCustomizer({
               </DialogTitle>
               <DialogDescription data-testid="text-main-toolbar-description" className="mt-1.5 max-w-xl text-start text-sm leading-6 text-muted-foreground">
                 {t(
-                  'اختر الأدوات التي تظهر في شريط مساحة العمل ورتّبها كما يناسب أسلوب الشرح. تُحفظ التغييرات فورًا.',
-                  'Choose which controls appear in the document workspace and arrange them for your teaching flow. Changes save immediately.',
+                  'اختر الأدوات التي تظهر في شريط مساحة العمل ورتّبها كما يناسب أسلوب الشرح. تُحفظ التغييرات فورًا. مرّر القائمة لرؤية بقية الأدوات.',
+                  'Choose and arrange the controls shown in the workspace toolbar. Changes save immediately. Scroll the list to see every control.',
                 )}
               </DialogDescription>
             </div>
@@ -386,7 +386,12 @@ export function MainToolbarCustomizer({
           </Button>
         </DialogHeader>
 
-        <div className="min-h-0 overflow-y-auto px-4 py-4 sm:px-7 sm:py-5">
+        <div
+          className="min-h-0 flex-1 touch-pan-y overscroll-contain overflow-y-auto px-4 py-4 [-webkit-overflow-scrolling:touch] sm:px-7 sm:py-5"
+          data-testid="main-toolbar-customizer-scroll-area"
+          tabIndex={0}
+          aria-label={t('قائمة أدوات الشريط، قابلة للتمرير', 'Toolbar controls list, scrollable')}
+        >
           <section aria-labelledby="current-toolbar-heading">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
@@ -468,7 +473,7 @@ export function MainToolbarCustomizer({
           </section>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border/80 bg-background/40 px-5 py-3.5 sm:px-7">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/80 bg-background/40 px-5 py-3.5 sm:px-7">
           <span data-testid="text-toolbar-save-state" className="text-xs text-muted-foreground">
             {t('يُحفظ تلقائيًا على هذا الجهاز', 'Saved locally as you make changes')}
           </span>

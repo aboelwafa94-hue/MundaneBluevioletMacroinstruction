@@ -935,15 +935,15 @@ export default function SettingsCenterPage() {
                   <button type="button" data-testid="button-smart-dock-shortcuts" onClick={() => setActiveSection('shortcuts')}
                     className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تخصيص الاختصارات</button>
                 </div>
-                <div className="rounded-xl border border-border bg-[hsl(220_42%_7%)] p-4">
+                <div className="rounded-xl border border-border bg-secondary p-4">
                   <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground"><span>معاينة مباشرة</span><span>{smartDock.edge === 'top' || smartDock.edge === 'bottom' ? 'أفقي' : 'رأسي'} · {smartDock.opacity}%</span></div>
-                  <div data-testid="smart-dock-live-preview" data-edge={smartDock.edge} className={cn('mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border border-[hsl(190_24%_36%/.6)] bg-[hsl(219_39%_11%)] p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
+                  <div data-testid="smart-dock-live-preview" data-toolbar-theme={toolbarPresentation.theme} data-edge={smartDock.edge} className={cn('dock-preview mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
                     style={{ opacity: smartDock.opacity / 100, gap: `${Math.max(1, smartDock.spacing)}px` }}>
                     {smartDock.state === 'collapsed' ? <span className="rounded-full bg-[hsl(var(--gold)/.7)] px-5 py-1 text-[10px] text-background">مقبض إظهار</span> : smartDock.items.map((entry, index) => {
                       if (entry === 'separator' || entry === 'group') return <span key={`${entry}-preview-${index}`} aria-hidden className={cn('shrink-0 bg-[hsl(var(--gold)/.7)]', smartVertical ? 'h-px w-5' : 'h-5 w-px')} />;
                       const metadata = SMART_DOCK_CATALOG.find((item) => item.id === entry);
                       if (!metadata) return null;
-                      return <span key={`${entry}-preview-${index}`} className="grid shrink-0 place-items-center rounded-md border border-white/10 bg-white/5 px-1 text-[9px] text-foreground/85"
+                      return <span key={`${entry}-preview-${index}`} className="dock-preview-item grid shrink-0 place-items-center rounded-md border px-1 text-[9px]"
                         style={{ width: smartDock.iconSize + 12, height: smartDock.iconSize + 9 }}>{metadata.ar.split(/[ /]/)[0]}</span>;
                     })}
                   </div>
