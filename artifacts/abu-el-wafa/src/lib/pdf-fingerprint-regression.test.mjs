@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { installUint8ArrayToHex } from './uint8array-to-hex.js';
 
-function createMinimalPdf() {
+function createMinimalPdf(width = 300, height = 400) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> /Contents 4 0 R >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << >> /Contents 4 0 R >>`,
     '<< /Length 0 >>\nstream\n\nendstream',
   ];
   let source = '%PDF-1.4\n';
@@ -24,26 +25,61 @@ function createMinimalPdf() {
   return new Uint8Array(Buffer.from(source, 'binary'));
 }
 
-test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => {
-  delete Uint8Array.prototype.toHex;
-  installUint8ArrayToHex();
-
-  assert.equal(new Uint8Array([0, 15, 16, 255]).toHex(), '000f10ff');
-
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = import.meta.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs');
-
-  const filename = 'امتحان علوم ع 1 ترم أول 2027.pdf';
-  const file = new File([createMinimalPdf()], filename, { type: 'application/pdf' });
-  assert.equal(file.name, filename);
-
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+test('toHex compatibility replaces a malformed truthy runtime value', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
   try {
-    const pdf = await task.promise;
-    assert.equal(pdf.numPages, 1);
-    const page = await pdf.getPage(1);
-    assert.equal(page.getViewport({ scale: 1 }).width, 300);
+    Object.defineProperty(Uint8Array.prototype, 'toHex', {
+      configurable: true,
+      writable: true,
+      value: { stale: true },
+    });
+    assert.equal(installUint8ArrayToHex(), true);
+    assert.equal(new Uint8Array([0, 15, 16, 255]).toHex(), '000f10ff');
   } finally {
-    await task.destroy();
+    if (descriptor) Object.defineProperty(Uint8Array.prototype, 'toHex', descriptor);
+    else delete Uint8Array.prototype.toHex;
   }
+});
+
+test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
+  try {
+    delete Uint8Array.prototype.toHex;
+    assert.equal(installUint8ArrayToHex(), true);
+    assert.equal(new Uint8Array([0, 15, 16, 255]).toHex(), '000f10ff');
+
+    const pdfjs = await import('pdfjs-dist');
+    pdfjs.GlobalWorkerOptions.workerSrc = import.meta.resolve('pdfjs-dist/build/pdf.worker.mjs');
+
+    for (const testPdf of [
+      { filename: 'امتحان علوم ع 1 ترم أول 2027.pdf', width: 300, height: 400 },
+      { filename: 'ordinary-school-test.pdf', width: 480, height: 640 },
+    ]) {
+      const file = new File([createMinimalPdf(testPdf.width, testPdf.height)], testPdf.filename, { type: 'application/pdf' });
+      assert.equal(file.name, testPdf.filename);
+      const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+      try {
+        const pdf = await task.promise;
+        assert.equal(pdf.numPages, 1);
+        const page = await pdf.getPage(1);
+        assert.equal(page.getViewport({ scale: 1 }).width, testPdf.width);
+      } finally {
+        await task.destroy();
+      }
+    }
+  } finally {
+    if (descriptor) Object.defineProperty(Uint8Array.prototype, 'toHex', descriptor);
+    else delete Uint8Array.prototype.toHex;
+  }
+});
+
+test('PDF.js compatibility prelude is evaluated before either PDF.js entry point', () => {
+  const pdfSource = readFileSync(new URL('./pdf.ts', import.meta.url), 'utf8');
+  const workerSource = readFileSync(new URL('./pdf-worker-entry.ts', import.meta.url), 'utf8');
+  const mainPrelude = pdfSource.indexOf("from './uint8array-to-hex.js'");
+  const mainPdfJs = pdfSource.indexOf("from 'pdfjs-dist'");
+  const workerPrelude = workerSource.indexOf("import './uint8array-to-hex.js'");
+  const pdfWorker = workerSource.indexOf("import 'pdfjs-dist/build/pdf.worker.min.mjs'");
+  assert.ok(mainPrelude >= 0 && mainPdfJs > mainPrelude);
+  assert.ok(workerPrelude >= 0 && pdfWorker > workerPrelude);
 });

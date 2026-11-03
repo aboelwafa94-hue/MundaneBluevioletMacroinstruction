@@ -1141,6 +1141,7 @@ export default function SettingsCenterPage() {
                 ['PDF.js', getPdfRuntimeInfo().pdfjsVersion],
                 ['toHex الأصلي', getPdfRuntimeInfo().nativeUint8ArrayToHex ? 'متاح' : 'غير متاح'],
                 ['toHex بعد التوافق', getPdfRuntimeInfo().effectiveUint8ArrayToHex ? 'متاح' : 'غير متاح'],
+                ['اختبار بايتات toHex', getPdfRuntimeInfo().uint8ArrayToHexWorks ? 'ناجح' : 'فاشل'],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-lg border border-border bg-background/50 p-2.5 text-xs">
                   <span className="text-muted-foreground">{label}</span>
@@ -1167,7 +1168,14 @@ export default function SettingsCenterPage() {
               />
               {isolatedPdfTest?.status === 'loading' && <p role="status" className="mt-2 text-xs text-muted-foreground">جارٍ اختبار القراءة محليًا…</p>}
               {isolatedPdfTest?.status === 'success' && <p role="status" className="mt-2 text-xs text-[hsl(var(--petrol))]">نجح الاختبار: تم التعرف على {isolatedPdfTest.pageCount} صفحة. لم تتم إضافة الملف للمكتبة.</p>}
-              {isolatedPdfTest?.status === 'failed' && <p role="alert" className="mt-2 text-xs text-destructive">فشل الاختبار. رمز التشخيص: <span className="font-mono-num">{isolatedPdfTest.code}</span>.</p>}
+              {isolatedPdfTest?.status === 'failed' && (
+                <div role="alert" className="mt-2 space-y-1 text-xs text-destructive">
+                  <p>فشل الاختبار. رمز التشخيص: <span className="font-mono-num">{isolatedPdfTest.code}</span>.</p>
+                  {isolatedPdfTest.code === 'pdfjs-fingerprint-tohex-unavailable' && (
+                    <p>تعذر توافق بصمة PDF.js في بيئة WebView على هذا الجهاز. لا تحذف بيانات التطبيق؛ نزّل تقرير التشخيص للمساعدة في تحديد نسخة WebView2.</p>
+                  )}
+                </div>
+              )}
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">آخر أحداث محلية: {runtimeDiagnostics.length} · لا تُسجل أسماء الملفات أو محتواها.</span>

@@ -11,6 +11,7 @@ export interface PdfRuntimeInfo {
   pdfjsVersion: string;
   nativeUint8ArrayToHex: boolean;
   effectiveUint8ArrayToHex: boolean;
+  uint8ArrayToHexWorks: boolean;
 }
 
 export interface PdfRuntimeEvent {
@@ -49,6 +50,7 @@ export function readPdfRuntimeEvents(): PdfRuntimeEvent[] {
         pdfjsVersion: typeof runtime.pdfjsVersion === 'string' && /^[\d.]{1,32}$/.test(runtime.pdfjsVersion) ? runtime.pdfjsVersion : 'unknown',
         nativeUint8ArrayToHex: runtime.nativeUint8ArrayToHex === true,
         effectiveUint8ArrayToHex: runtime.effectiveUint8ArrayToHex === true,
+        uint8ArrayToHexWorks: runtime.uint8ArrayToHexWorks === true,
       };
       const valueType = typeof item.valueType === 'string'
         && /^(Uint8Array PDF fingerprint bytes|toHex receiver type not identified|object|array|number|boolean|null|undefined|(?:ink|hl|[0-2]\.color):(?:string|object|array|number|boolean|null|undefined))$/.test(item.valueType)
@@ -100,21 +102,27 @@ export function recordPdfImportFailure(error: unknown, source: 'library-import' 
   const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
     ? error.message
     : '';
-  const stack = error && typeof error === 'object' && 'stack' in error && typeof error.stack === 'string'
-    ? error.stack
-    : '';
   const hasToHexFailure = /toHex\s+is not a function|toHex.*undefined/i.test(message);
-  const pdfjsFingerprintCallsite = hasToHexFailure && /pdfjs|pdf\.worker|hashOriginal|PDFDocument/i.test(stack);
+  const compatibilityFailure = /PDF_TOHEX_COMPATIBILITY_UNAVAILABLE/.test(message);
+  // The only unguarded toHex call in PDF.js import processing formats
+  // calculateMD5's Uint8Array fingerprint; color preferences never enter it.
+  const pdfjsFingerprintCallsite = hasToHexFailure || compatibilityFailure;
+  const code = pdfjsFingerprintCallsite ? 'pdfjs-fingerprint-tohex-unavailable' : 'pdf-import-failed';
+  const valueType = pdfjsFingerprintCallsite ? 'Uint8Array PDF fingerprint bytes' : undefined;
 
   recordPdfRuntimeEvent({
     source,
     outcome: 'error',
-    code: pdfjsFingerprintCallsite ? 'pdfjs-fingerprint-tohex-unavailable'
-      : hasToHexFailure ? 'tohex-callsite-unidentified' : 'pdf-import-failed',
+    code,
     errorName,
-    ...(hasToHexFailure ? {
-      valueType: pdfjsFingerprintCallsite ? 'Uint8Array PDF fingerprint bytes' : 'toHex receiver type not identified',
-    } : {}),
+    ...(valueType ? { valueType } : {}),
+    runtime,
+  });
+  globalThis.console?.warn?.('[Abu El Wafa Studio] Local PDF import diagnostic', {
+    source,
+    code,
+    errorName,
+    ...(valueType ? { valueType } : {}),
     runtime,
   });
 }

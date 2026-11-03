@@ -2,9 +2,9 @@
  * PDF.js wrapper. Worker, CMaps, standard fonts and wasm decoders are all
  * served from this app's own bundle (public/pdfjs + Vite ?url import).
  */
+import { installUint8ArrayToHex, nativeUint8ArrayToHexAvailable, uint8ArrayToHexWorks } from './uint8array-to-hex.js';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
-import { nativeUint8ArrayToHexAvailable } from './uint8array-to-hex.js';
 import workerUrl from './pdf-worker-entry.ts?worker&url';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -36,10 +36,14 @@ export function getPdfRuntimeInfo() {
     pdfjsVersion: pdfjs.version,
     nativeUint8ArrayToHex: nativeUint8ArrayToHexAvailable,
     effectiveUint8ArrayToHex: typeof (Uint8Array.prototype as unknown as { toHex?: unknown }).toHex === 'function',
+    uint8ArrayToHexWorks: uint8ArrayToHexWorks(),
   };
 }
 
 export function openPdf(data: ArrayBuffer): PDFDocumentLoadingTask {
+  if (!installUint8ArrayToHex()) {
+    throw new Error('PDF_TOHEX_COMPATIBILITY_UNAVAILABLE');
+  }
   return pdfjs.getDocument({
     data,
     disableAutoFetch: true,
