@@ -111,13 +111,30 @@ export function ShortcutSettingsPanel() {
         <section data-testid="air-keyboard-controls" className="grid gap-3 rounded-lg border border-border bg-background/40 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
           <div>
             <h4 className="text-sm font-semibold">{t('لوحة مفاتيح Air Keyboard والريموت', 'Air Keyboard & remote control')}</h4>
-            <p className="mt-1 text-xs text-muted-foreground">{t('الأسهم للتمرير الرأسي/الأفقي، PageUp وPageDown للتنقل بين الصفحات. الاختصارات قابلة للتعديل من القائمة أدناه.', 'Arrows scroll vertically/horizontally; PageUp and PageDown navigate pages. Remap them in the list below.')}</p>
+            <p data-testid="text-arrow-navigation-help" className="mt-1 text-xs text-muted-foreground">
+              {r.arrowNavigationMode === 'smart'
+                ? t('ذكي: يتبع اتجاه العرض المختار؛ رأسيًا ↑↓ للتمرير، وأفقيًا ←→ لتقليب الصفحات. PageUp/Down للتنقل دائمًا.', 'Smart: follows the selected viewer flow; vertical uses ↑↓ to scroll, horizontal uses ←→ to turn pages. PageUp/Down always navigate.')
+                : r.arrowNavigationMode === 'page'
+                  ? t('تقليب الصفحات: ←↑ للسابق و→↓ للتالي. PageUp/Down يظلان يعملان.', 'Page navigation: ←↑ previous, →↓ next. PageUp/Down remain available.')
+                  : t('تحريك المستند: الأسهم تحرك الصفحة فعليًا أفقيًا ورأسيًا. PageUp/Down للتنقل بين الصفحات.', 'Pan: arrows move the document on the corresponding physical axis. PageUp/Down navigate pages.')}
+              {' '}{t('وتظل الأسهم للتحرير عند التركيز داخل حقل كتابة.', 'Arrows remain available to edit text when an input has focus.')}
+            </p>
             <p data-testid="text-live-key-test" aria-live="polite" className="mt-2 text-xs font-mono-num text-[hsl(var(--petrol))]">
               {lastKey
                 ? `${t('آخر مفتاح وصل', 'Last key received')}: ${comboLabel(lastKey)} · key="${lastKey.key}" · code="${lastKey.code || '-'}"`
                 : t('اضغط أي مفتاح من الريموت لاختبار ما يصل فعليًا.', 'Press a remote key to see what the app actually receives.')}
             </p>
           </div>
+          <label className="grid gap-1.5 text-xs sm:min-w-52">
+            <span className="font-medium">{t('سلوك الأسهم', 'Arrow-key behavior')}</span>
+            <select data-testid="select-arrow-navigation-mode" aria-label={t('سلوك الأسهم', 'Arrow-key behavior')}
+              value={r.arrowNavigationMode} onChange={(event) => r.setArrowNavigationMode(event.target.value as 'smart' | 'page' | 'pan')}
+              className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus:border-ring">
+              <option value="smart">{t('ذكي حسب اتجاه العرض', 'Smart by viewer flow')}</option>
+              <option value="page">{t('تقليب الصفحات', 'Page navigation')}</option>
+              <option value="pan">{t('تحريك المستند', 'Pan document')}</option>
+            </select>
+          </label>
           <button type="button" data-testid="button-presentation-remote-mode" aria-pressed={p.presentationMode}
             onClick={() => r.setPresenter({ presentationMode: !p.presentationMode })}
             className={cn('min-h-10 rounded-lg border px-3 text-xs font-semibold', p.presentationMode ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.16)] text-foreground' : 'border-border hover:bg-secondary')}>
