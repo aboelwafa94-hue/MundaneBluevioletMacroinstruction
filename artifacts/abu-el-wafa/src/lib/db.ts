@@ -30,6 +30,8 @@ export interface Folder {
   id: string;
   name: string;
   createdAt: number;
+  /** Missing on older records; normalized to null when loaded. */
+  parentId?: string | null;
 }
 
 export type Layer = 'page' | 'board';
@@ -159,20 +161,72 @@ export async function getBlob(id: string): Promise<Blob | undefined> {
 }
 
 /* ---------- folders ---------- */
+function normalizeFolder(folder: Folder): Folder {
+  const normalized = { ...folder, name: folder.name.trim(), parentId: folder.parentId ?? null };
+  if (!normalized.name) throw new Error('اسم المجلد مطلوب');
+  return normalized;
+}
+
+async function validateFolderParent(store: IDBObjectStore, folder: Folder) {
+  const all = (await req(store.getAll())) as Folder[];
+  if (folder.parentId === folder.id) throw new Error('لا يمكن وضع المجلد داخل نفسه');
+  let parentId = folder.parentId ?? null;
+  const visited = new Set([folder.id]);
+  while (parentId) {
+    if (visited.has(parentId)) throw new Error('لا يمكن إنشاء حلقة في ترتيب المجلدات');
+    visited.add(parentId);
+    const parent = all.find((entry) => entry.id === parentId);
+    if (!parent) throw new Error('المجلد الأب غير موجود');
+    parentId = parent.parentId ?? null;
+  }
+}
+
 export async function listFolders(): Promise<Folder[]> {
-  return run(['folders'], 'readonly', (tx) => req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>));
+  const folders = await run(['folders'], 'readonly', (tx) => req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>));
+  return folders.map((folder) => ({ ...folder, parentId: folder.parentId ?? null }));
 }
 export async function putFolder(f: Folder) {
-  await run(['folders'], 'readwrite', (tx) => req(tx.objectStore('folders').put(f)));
+  const folder = normalizeFolder(f);
+  await run(['folders'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('folders');
+    await validateFolderParent(store, folder);
+    await req(store.put(folder));
+  });
   emit();
 }
-/** Removes the folder; its files return to the library root (never deleted). */
+
+/** Creates a virtual folder and assigns documents atomically; blobs and annotations are untouched. */
+export async function createFolderWithDocs(folderInput: Folder, docIds: string[]) {
+  const folder = normalizeFolder(folderInput);
+  await run(['folders', 'docs'], 'readwrite', async (tx) => {
+    const folders = tx.objectStore('folders');
+    const docs = tx.objectStore('docs');
+    await validateFolderParent(folders, folder);
+    const ids = [...new Set(docIds)];
+    const records = await Promise.all(ids.map((id) => req(docs.get(id) as IDBRequest<DocMeta | undefined>)));
+    if (records.some((doc) => !doc)) throw new Error('أحد الملفات لم يعد موجوداً في المكتبة');
+    await req(folders.put(folder));
+    for (const doc of records) {
+      if (doc) await req(docs.put({ ...doc, folderId: folder.id }));
+    }
+  });
+  emit();
+  return folder;
+}
+/** Removes only the folder and reparents its contents one level up. */
 export async function deleteFolder(id: string) {
   await run(['folders', 'docs'], 'readwrite', async (tx) => {
-    await req(tx.objectStore('folders').delete(id));
+    const folders = tx.objectStore('folders');
+    const current = (await req(folders.get(id))) as Folder | undefined;
+    const parentId = current?.parentId ?? null;
+    await req(folders.delete(id));
+    const allFolders = (await req(folders.getAll())) as Folder[];
+    for (const folder of allFolders) {
+      if (folder.parentId === id) await req(folders.put({ ...folder, parentId }));
+    }
     const docs = tx.objectStore('docs');
     const all = (await req(docs.getAll())) as DocMeta[];
-    for (const d of all) if (d.folderId === id) await req(docs.put({ ...d, folderId: null }));
+    for (const d of all) if (d.folderId === id) await req(docs.put({ ...d, folderId: parentId }));
   });
   emit();
 }
