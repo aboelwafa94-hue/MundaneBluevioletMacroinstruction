@@ -6,3 +6,4 @@
 - [Smart shape recognition](smart-shape-recognition.md) — keep recognition opt-in, high-confidence, hold-triggered, and reversible to the original freehand stroke.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
+- [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.

@@ -14,7 +14,14 @@ function svgForAnnotations(objects: AnnObj[], width: number, height: number) {
 
 async function bitmapFromSvg(svg: string): Promise<ImageBitmap | HTMLImageElement> {
   const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-  if (typeof createImageBitmap === 'function') return createImageBitmap(blob);
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob);
+    } catch {
+      // Some WebView/Chromium builds expose createImageBitmap but cannot decode SVG blobs.
+      // Fall through to the broadly supported HTMLImageElement decoder.
+    }
+  }
   const image = new Image();
   const url = URL.createObjectURL(blob);
   try {
