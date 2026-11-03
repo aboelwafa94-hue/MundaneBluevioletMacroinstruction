@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
@@ -25,6 +25,7 @@ import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime
 import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { resolveArrowNavigation } from '@/lib/air-keyboard-navigation.mjs';
+import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
@@ -137,9 +138,11 @@ export default function WorkspaceRoute() {
   const [draggingDivider, setDraggingDivider] = useState(false);
   const [draggingFloating, setDraggingFloating] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const floatingWindowRef = useRef<HTMLDivElement>(null);
   const dividerDrag = useRef(false);
   const floatingDragOrigin = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
   const floatingResizeOrigin = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const floatingPreview = useRef<WorkspaceLayoutState['floating'] | null>(null);
   const scrollContainers = useRef(new Map<WorkspacePane, HTMLDivElement>());
   const syncGuard = useRef(false);
 
@@ -249,46 +252,80 @@ export default function WorkspaceRoute() {
   const moveDivider = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dividerDrag.current || !splitRef.current) return;
     const rect = splitRef.current.getBoundingClientRect();
-    const ratio = layout.orientation === 'vertical'
+    const axisRatio = layout.orientation === 'vertical'
       ? (event.clientX - rect.left) / Math.max(rect.width, 1)
       : (event.clientY - rect.top) / Math.max(rect.height, 1);
-    patchLayout({ ratio: Math.max(0.2, Math.min(0.8, ratio)) });
+    // In an RTL row, the primary pane is laid out from the right edge. Convert
+    // the pointer's left-to-right coordinate back to the primary-pane ratio so
+    // the divider follows the pointer instead of moving in the opposite way.
+    const direction = getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl';
+    patchLayout({ ratio: splitRatioFromPointer(axisRatio, layout.orientation, direction) });
   };
   const endDividerDrag = () => { dividerDrag.current = false; setDraggingDivider(false); };
-  const startFloatingDrag = (event: ReactMouseEvent<HTMLDivElement>) => {
+  const startFloatingDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (layout.floating.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button,input')) return;
     event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    floatingPreview.current = null;
     floatingDragOrigin.current = { x: layout.floating.x, y: layout.floating.y, startX: event.clientX, startY: event.clientY };
     setDraggingFloating(true);
   };
-  const moveFloatingDrag = (event: ReactMouseEvent<HTMLElement>) => {
+  const moveFloatingDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const start = floatingDragOrigin.current;
+    if (!start) return;
     const box = bodyRef.current?.getBoundingClientRect();
-    if (!start || !box) return;
+    if (!box) return;
     const x = Math.max(0, Math.min(box.width - layout.floating.width, start.x + event.clientX - start.startX));
     const y = Math.max(0, Math.min(box.height - layout.floating.height, start.y + event.clientY - start.startY));
-    setLayout((current) => ({ ...current, floating: { ...current.floating, x, y } }));
+    floatingPreview.current = { ...layout.floating, x, y };
+    const floating = floatingWindowRef.current;
+    if (floating) {
+      floating.style.left = `${x}px`;
+      floating.style.top = `${y}px`;
+    }
   };
-  const endFloatingDrag = () => {
-    floatingDragOrigin.current = null;
-    setDraggingFloating(false);
-  };
-  const startFloatingResize = (event: ReactMouseEvent<HTMLButtonElement>) => {
+  const startFloatingResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (layout.floating.pinned) return;
     event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    floatingPreview.current = null;
     floatingResizeOrigin.current = { x: event.clientX, y: event.clientY, width: layout.floating.width, height: layout.floating.height };
   };
-  const moveFloatingResize = (event: ReactMouseEvent<HTMLElement>) => {
+  const moveFloatingResize = (event: ReactPointerEvent<HTMLElement>) => {
     const start = floatingResizeOrigin.current;
+    if (!start) return;
     const box = bodyRef.current?.getBoundingClientRect();
-    if (!start || !box) return;
-    setLayout((current) => ({ ...current, floating: {
-      ...current.floating,
-      width: Math.max(320, Math.min(box.width - current.floating.x, start.width + event.clientX - start.x)),
-      height: Math.max(300, Math.min(box.height - current.floating.y, start.height + event.clientY - start.y)),
-    } }));
+    if (!box) return;
+    const x = layout.floating.x;
+    const y = layout.floating.y;
+    const minWidth = Math.min(320, box.width);
+    const minHeight = Math.min(300, box.height);
+    const width = Math.max(minWidth, Math.min(Math.max(minWidth, box.width - x), start.width + event.clientX - start.x));
+    const height = Math.max(minHeight, Math.min(Math.max(minHeight, box.height - y), start.height + event.clientY - start.y));
+    floatingPreview.current = { ...layout.floating, width, height };
+    const floating = floatingWindowRef.current;
+    if (floating) {
+      floating.style.width = `${width}px`;
+      floating.style.height = `${height}px`;
+    }
   };
-  const endFloatingResize = () => { floatingResizeOrigin.current = null; };
+  const finishFloatingGesture = () => {
+    const finalGeometry = floatingPreview.current;
+    if (finalGeometry) setLayout((current) => ({
+      ...current,
+      floating: {
+        ...current.floating,
+        x: finalGeometry.x,
+        y: finalGeometry.y,
+        width: finalGeometry.width,
+        height: finalGeometry.height,
+      },
+    }));
+    floatingPreview.current = null;
+    floatingDragOrigin.current = null;
+    floatingResizeOrigin.current = null;
+    setDraggingFloating(false);
+  };
 
   const renderPane = (docId: string | null, pane: WorkspacePane) => {
   if (!docId) return <div key={pane} data-testid={`workspace-empty-${pane}`} className="flex h-full min-h-0 flex-col items-center justify-center gap-3 bg-background p-5 text-center text-sm text-muted-foreground">
@@ -359,7 +396,13 @@ export default function WorkspaceRoute() {
         {layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
       </button>}
     </header>}
-    <div ref={bodyRef} onMouseMove={(event) => { moveFloatingDrag(event); moveFloatingResize(event); }} onMouseUp={() => { endFloatingDrag(); endFloatingResize(); }} className="relative min-h-0 flex-1 overflow-hidden">
+    <div
+      ref={bodyRef}
+      onPointerMove={(event) => { moveFloatingDrag(event); moveFloatingResize(event); }}
+      onPointerUp={finishFloatingGesture}
+      onPointerCancel={finishFloatingGesture}
+      className="relative min-h-0 flex-1 overflow-hidden"
+    >
       {isFullscreen && layout.mode === 'floating' && layout.secondaryId && (
         <button type="button" data-testid="button-fullscreen-floating-toggle"
           aria-label={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
@@ -389,9 +432,9 @@ export default function WorkspaceRoute() {
       {layout.mode === 'floating' && <>
         {renderPane(layout.primaryId || null, 'primary')}
         {!layout.floating.hidden && layout.secondaryId && (
-          <div data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} className="theme-chrome absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl"
+          <div ref={floatingWindowRef} data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} className="theme-chrome absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl"
             style={{ left: layout.floating.x, top: layout.floating.y, width: layout.floating.width, height: layout.floating.height, zIndex: layout.floating.pinned ? 50 : 40 }}>
-            {!isFullscreen && <div data-testid="floating-pdf-titlebar" onMouseDown={startFloatingDrag} onMouseMove={moveFloatingDrag} onMouseUp={endFloatingDrag}
+            {!isFullscreen && <div data-testid="floating-pdf-titlebar" onPointerDown={startFloatingDrag}
               className="theme-chrome flex h-9 shrink-0 touch-none items-center gap-1 border-b border-border bg-[hsl(221_46%_7%)] px-2 cursor-move">
               <Move className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-xs">{docsById.get(layout.secondaryId)?.title ?? t('ملف عائم', 'Floating PDF')}</span>
               <label className="flex items-center gap-1 text-[9px] text-muted-foreground"><span>%</span><input type="range" min="10" max="100" value={layout.floating.opacity} aria-label={t('شفافية الملف العائم', 'Floating PDF opacity')} data-testid="input-floating-opacity" onChange={(event) => patchLayout({ floating: { ...layout.floating, opacity: Number(event.target.value) } })} className="w-16 accent-[hsl(var(--gold))]" /></label>
@@ -400,7 +443,7 @@ export default function WorkspaceRoute() {
               <button type="button" data-testid="button-close-floating" aria-label={t('إغلاق الملف العائم', 'Close floating PDF')} onMouseDown={(event) => event.stopPropagation()} onClick={closeSecondary} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button>
             </div>}
             <div className="min-h-0 flex-1" style={{ opacity: layout.floating.opacity / 100 }}>{renderPane(layout.secondaryId, 'secondary')}</div>
-            {!isFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onMouseDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 end-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
+            {!isFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onPointerDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 right-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
           </div>
         )}
         {!isFullscreen && layout.floating.hidden && layout.secondaryId && <button type="button" data-testid="button-show-floating" onClick={() => patchLayout({ floating: { ...layout.floating, hidden: false } })} className="theme-chrome absolute bottom-4 end-4 z-40 rounded-full border border-border bg-[hsl(221_46%_7%/0.9)] px-3 py-2 text-xs shadow-lg">{t('إظهار الملف العائم', 'Show floating PDF')}</button>}

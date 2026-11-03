@@ -5,3 +5,4 @@
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js fingerprints need `Uint8Array.toHex`; install the fallback in both app and worker for older Windows WebView2.
 - [Smart shape recognition](smart-shape-recognition.md) — keep recognition opt-in, high-confidence, hold-triggered, and reversible to the original freehand stroke.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
+- [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
