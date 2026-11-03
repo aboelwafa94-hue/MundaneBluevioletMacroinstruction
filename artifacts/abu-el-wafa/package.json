@@ -14,6 +14,7 @@
     "test:smart-shapes": "node --test src/lib/smart-shape-recognition.test.mjs",
     "test:branding": "node --test src/lib/branding-regression.test.mjs",
     "test:calculator": "node --test src/lib/calculator-fraction.test.mjs",
+    "test:geometry-tools": "node --test src/lib/geometry-tools.test.mjs",
     "test:split-divider": "node --test src/lib/split-divider-ratio.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

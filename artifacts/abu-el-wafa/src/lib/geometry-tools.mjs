@@ -1,0 +1,39 @@
+export function normalizeDegrees(angle) {
+  const value = Number.isFinite(angle) ? angle : 0;
+  return ((value % 360) + 360) % 360;
+}
+
+export function snapDegrees(angle, step = 15) {
+  const increment = Number.isFinite(step) && step > 0 ? step : 15;
+  return normalizeDegrees(Math.round(angle / increment) * increment);
+}
+
+export function projectToGuide(point, origin, angleRadians) {
+  const dx = point.x - origin.x;
+  const dy = point.y - origin.y;
+  const distance = dx * Math.cos(angleRadians) + dy * Math.sin(angleRadians);
+  return {
+    x: origin.x + distance * Math.cos(angleRadians),
+    y: origin.y + distance * Math.sin(angleRadians),
+  };
+}
+
+export function pointOnCircle(center, radius, angleRadians) {
+  return {
+    x: center.x + radius * Math.cos(angleRadians),
+    y: center.y + radius * Math.sin(angleRadians),
+  };
+}
+
+export function compassPoints(center, radius, startAngle, sweep, segments = 48) {
+  const count = Math.max(2, Math.min(240, Math.floor(segments)));
+  return Array.from({ length: count + 1 }, (_, index) => {
+    const angle = startAngle + (sweep * index) / count;
+    const point = pointOnCircle(center, radius, angle);
+    return [point.x, point.y];
+  }).flat();
+}
+
+export function shortestAngleDelta(from, to) {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
