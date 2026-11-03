@@ -24,6 +24,7 @@ import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-prefe
 import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
 import { cn } from '@/lib/utils';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
+import { resolveArrowNavigation } from '@/lib/air-keyboard-navigation.mjs';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
@@ -1155,13 +1156,13 @@ function Workspace({
     setSel({ key: '', ids: [] });
   };
 
-  const scrollByRemote = (axis: 'vertical' | 'horizontal', direction: -1 | 1, event?: KeyboardEvent) => {
+  const scrollByRemote = (axis: 'vertical' | 'horizontal', direction: -1 | 1, event?: KeyboardEvent, followSelectedAxis = true) => {
     const el = containerRef.current;
     if (!el) return;
     const settings = scrollSettingsRef.current;
-    // The bottom-right axis switch also controls up/down remote keys, so the
-    // remote follows the same chosen scrolling direction as the TACT drag.
-    const resolvedAxis = axis === 'vertical' ? scrollAxis : axis;
+    // Remapped scroll actions retain the selected-axis behavior. Smart arrow
+    // navigation passes false so arrows move on their physical screen axis.
+    const resolvedAxis = followSelectedAxis && axis === 'vertical' ? scrollAxis : axis;
     const extent = resolvedAxis === 'vertical' ? el.clientHeight : el.clientWidth;
     const presentationBoost = remote.presenter.presentationMode ? 1.2 : 1;
     const repeatBoost = event?.repeat ? 1.12 : 1;
@@ -1187,6 +1188,19 @@ function Workspace({
   };
 
   /* ---------- keyboard: mapped actions via the unified dispatcher ---------- */
+  const handleArrowNavigation = (event: KeyboardEvent, fallbackAxis: 'vertical' | 'horizontal', fallbackDirection: -1 | 1) => {
+    const flow = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
+    const action = resolveArrowNavigation(event.key, remote.arrowNavigationMode, flow);
+    if (!action) {
+      scrollByRemote(fallbackAxis, fallbackDirection, event);
+      return;
+    }
+    if (action === 'previousPage') { goPage(page - 1); return; }
+    if (action === 'nextPage') { goPage(page + 1); return; }
+    const axis = action === 'scrollUp' || action === 'scrollDown' ? 'vertical' : 'horizontal';
+    const direction = action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1;
+    scrollByRemote(axis, direction, event, false);
+  };
   useActionHandlers(shortcutOwner ? {
     toggleMode: () => changeMode(inputMode === 'write' ? 'scroll' : 'write'),
     toolPen: () => {
@@ -1203,10 +1217,10 @@ function Workspace({
     redo: () => redo(),
     nextPage: () => goPage(page + 1),
     prevPage: () => goPage(page - 1),
-    scrollUp: (event) => scrollByRemote('vertical', -1, event),
-    scrollDown: (event) => scrollByRemote('vertical', 1, event),
-    scrollLeft: (event) => scrollByRemote('horizontal', -1, event),
-    scrollRight: (event) => scrollByRemote('horizontal', 1, event),
+    scrollUp: (event) => handleArrowNavigation(event, 'vertical', -1),
+    scrollDown: (event) => handleArrowNavigation(event, 'vertical', 1),
+    scrollLeft: (event) => handleArrowNavigation(event, 'horizontal', -1),
+    scrollRight: (event) => handleArrowNavigation(event, 'horizontal', 1),
     firstPage: () => goPage(1),
     lastPage: () => goPage(pageCount),
     presentationMode: () => remote.setPresenter({ presentationMode: !remote.presenter.presentationMode }),

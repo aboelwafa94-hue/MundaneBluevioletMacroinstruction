@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isTypingTarget, readJSON, writeJSON } from '@/lib/settings';
+import type { ArrowNavigationMode } from './air-keyboard-navigation.mjs';
 
 /* ============================================================
  * Shortcut + remote bindings, presenter pointer settings and a
@@ -161,8 +162,13 @@ export const POINTER_COLORS = ['#ff2a2a', '#e8b04a', '#2fc6c0', '#7cf06a', '#ff5
 
 /* ---------- persistence + migration ---------- */
 const KEY = 'aew:remote';
-const VERSION = 1;
-interface Stored { v: number; bindings: Partial<Record<ActionId, Combo | null>>; presenter: Partial<PresenterCfg> }
+const VERSION = 2;
+interface Stored {
+  v: number;
+  bindings: Partial<Record<ActionId, Combo | null>>;
+  presenter: Partial<PresenterCfg>;
+  arrowNavigationMode?: ArrowNavigationMode;
+}
 
 function validCombo(x: unknown): Combo | null | undefined {
   if (x === null) return null;
@@ -172,7 +178,7 @@ function validCombo(x: unknown): Combo | null | undefined {
   const k: Combo = { code: o.code, key: o.key, ctrl: !!o.ctrl, alt: !!o.alt, shift: !!o.shift, meta: !!o.meta };
   return comboId(k) ? k : undefined;
 }
-function load(): { bindings: Record<ActionId, Combo | null>; presenter: PresenterCfg } {
+function load(): { bindings: Record<ActionId, Combo | null>; presenter: PresenterCfg; arrowNavigationMode: ArrowNavigationMode } {
   const raw = readJSON<Partial<Stored>>(KEY, {});
   const bindings = { ...DEFAULT_BINDINGS };
   const saved = raw.bindings && typeof raw.bindings === 'object' ? raw.bindings : {};
@@ -187,7 +193,10 @@ function load(): { bindings: Record<ActionId, Combo | null>; presenter: Presente
   if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) p.color = DEFAULT_PRESENTER.color;
   p.visible = p.visible !== false;
   p.presentationMode = p.presentationMode === true;
-  return { bindings, presenter: p };
+  const arrowNavigationMode = raw.arrowNavigationMode === 'page' || raw.arrowNavigationMode === 'pan'
+    ? raw.arrowNavigationMode
+    : 'smart';
+  return { bindings, presenter: p, arrowNavigationMode };
 }
 
 /** Map of comboId -> actions bound to it (length > 1 means conflict). */
@@ -206,7 +215,9 @@ export const builtinFor = (k: Combo) => BUILTINS.find((x) => comboId(x.combo) ==
 type Handler = (e: KeyboardEvent) => void;
 interface RemoteCtx {
   bindings: Record<ActionId, Combo | null>;
+  arrowNavigationMode: ArrowNavigationMode;
   setBinding: (a: ActionId, k: Combo | null) => void;
+  setArrowNavigationMode: (mode: ArrowNavigationMode) => void;
   resetDefaults: () => void;
   conflicts: Map<string, ActionId[]>;
   label: (a: ActionId) => string;
@@ -244,7 +255,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   indexRef.current = conflicts;
 
   const setBinding = useCallback((a: ActionId, k: Combo | null) => setState((s) => ({ ...s, bindings: { ...s.bindings, [a]: k } })), []);
-  const resetDefaults = useCallback(() => setState((s) => ({ ...s, bindings: { ...DEFAULT_BINDINGS } })), []);
+  const setArrowNavigationMode = useCallback((arrowNavigationMode: ArrowNavigationMode) => setState((s) => ({ ...s, arrowNavigationMode })), []);
+  const resetDefaults = useCallback(() => setState((s) => ({ ...s, bindings: { ...DEFAULT_BINDINGS }, arrowNavigationMode: 'smart' })), []);
   const setPresenter = useCallback((p: Partial<PresenterCfg>) => setState((s) => ({ ...s, presenter: { ...s.presenter, ...p } })), []);
   const setCapturing = useCallback((v: boolean) => { capturingRef.current = v; }, []);
   const label = useCallback((a: ActionId) => comboLabel(state.bindings[a]), [state.bindings]);
@@ -293,9 +305,10 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   }, [state.presenter.presentationMode]);
 
   const value = useMemo<RemoteCtx>(() => ({
-    bindings: state.bindings, setBinding, resetDefaults, conflicts, label, presenter: state.presenter, setPresenter,
+    bindings: state.bindings, arrowNavigationMode: state.arrowNavigationMode, setBinding, setArrowNavigationMode,
+    resetDefaults, conflicts, label, presenter: state.presenter, setPresenter,
     setCapturing, capturingRef, register, isBound,
-  }), [state, setBinding, resetDefaults, conflicts, label, setPresenter, setCapturing, register, isBound]);
+  }), [state, setBinding, setArrowNavigationMode, resetDefaults, conflicts, label, setPresenter, setCapturing, register, isBound]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
