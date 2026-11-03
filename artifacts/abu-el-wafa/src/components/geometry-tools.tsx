@@ -1,0 +1,454 @@
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Circle, Compass, Eye, EyeOff, Lock, Move, Ruler, Unlock, X } from 'lucide-react';
+import type { AnnObj } from '@/lib/annotations';
+import { compassPoints, projectToGuide, shortestAngleDelta, snapDegrees } from '@/lib/geometry-tools.mjs';
+
+export type GeometryToolName = 'ruler' | 'protractor' | 'compass';
+export type GeometryMode = 'adjust' | 'draw';
+export type GeometryPlacement = 'vertex' | 'center' | 'radius' | null;
+type Point = { x: number; y: number };
+
+export interface GeometryToolState {
+  tool: GeometryToolName | null;
+  mode: GeometryMode;
+  locked: boolean;
+  visible: boolean;
+  opacity: number;
+  snap: boolean;
+  snapStep: 5 | 15 | 30 | 45 | 90;
+  showAngle: boolean;
+  placement: GeometryPlacement;
+  ruler: { x: number; y: number; length: number; angle: number };
+  protractor: { x: number; y: number; angle: number; vertexReady: boolean; rays: number[] };
+  compass: { x: number; y: number; radius: number; centerReady: boolean; radiusReady: boolean; drawType: 'circle' | 'arc' };
+}
+
+export function createGeometryToolState(tool: GeometryToolName, pageW: number, pageH: number): GeometryToolState {
+  const center = { x: pageW / 2, y: pageH / 2 };
+  return {
+    tool, mode: 'adjust', locked: false, visible: true, opacity: 68, snap: true, snapStep: 15, showAngle: true, placement: null,
+    ruler: { ...center, length: pageW * 0.46, angle: 0 },
+    protractor: { ...center, angle: 0, vertexReady: false, rays: [] },
+    compass: { ...center, radius: Math.min(pageW, pageH) * 0.18, centerReady: false, radiusReady: false, drawType: 'circle' },
+  };
+}
+
+type PanelProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  state: GeometryToolState | null;
+  onChange: (state: GeometryToolState | null) => void;
+  pageW: number;
+  pageH: number;
+  t: (ar: string, en: string) => string;
+};
+
+export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, pageH, t }: PanelProps) {
+  if (!open) return null;
+  const choose = (tool: GeometryToolName) => {
+    onChange(state?.tool === tool ? state : createGeometryToolState(tool, pageW, pageH));
+  };
+  const update = (patch: Partial<GeometryToolState>) => state && onChange({ ...state, ...patch });
+  const canLock = !!state && (
+    state.tool === 'ruler' ||
+    (state.tool === 'protractor' && state.protractor.vertexReady) ||
+    (state.tool === 'compass' && state.compass.centerReady && state.compass.radiusReady)
+  );
+  const mode = (value: GeometryMode) => update({ mode: value, placement: null });
+
+  return (
+    <section data-testid="geometry-tools-panel" dir="rtl"
+      className="theme-chrome absolute end-3 top-3 z-[48] max-h-[min(78vh,42rem)] w-[min(92vw,23rem)] overflow-y-auto rounded-2xl border border-[hsl(var(--gold)/.35)] bg-[hsl(40_30%_99%/.97)] p-3 text-[hsl(221_46%_10%)] shadow-2xl backdrop-blur-xl">
+      <header className="mb-3 flex items-center justify-between gap-2 border-b border-[hsl(220_20%_85%)] pb-2">
+        <div className="flex items-center gap-2">
+          <span className="grid size-9 place-items-center rounded-xl bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]"><Ruler className="size-5" /></span>
+          <div>
+            <h2 className="text-sm font-bold">{t('أدوات القياس بالقلم', 'Pen Geometry Tools')}</h2>
+            <p className="text-[11px] text-slate-600">{t('قلم أو ماوس واحد، دون إيماءات متعددة اللمس', 'One stylus or mouse pointer; no multi-touch')}</p>
+          </div>
+        </div>
+        <button type="button" data-testid="button-geometry-panel-close" onClick={() => onOpenChange(false)} aria-label={t('إغلاق أدوات القياس', 'Close geometry tools')}
+          className="grid size-8 shrink-0 place-items-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100"><X className="size-4" /></button>
+      </header>
+
+      <div className="grid grid-cols-3 gap-1.5">
+        {([
+          ['ruler', Ruler, 'المسطرة', 'Ruler'],
+          ['protractor', Compass, 'المنقلة', 'Protractor'],
+          ['compass', Circle, 'الفرجار', 'Compass'],
+        ] as const).map(([tool, Icon, ar, en]) => (
+          <button key={tool} type="button" data-testid={`button-geometry-${tool}`} aria-pressed={state?.tool === tool}
+            onClick={() => choose(tool)}
+            className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors ${state?.tool === tool ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]' : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
+            <Icon className="size-4" />{t(ar, en)}
+          </button>
+        ))}
+      </div>
+
+      {state && (
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-testid="button-geometry-adjust-mode" aria-pressed={state.mode === 'adjust'} onClick={() => mode('adjust')}
+              className={`min-h-10 rounded-lg border px-3 text-xs font-semibold ${state.mode === 'adjust' ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]' : 'border-slate-300 bg-white'}`}>
+              <Move className="me-1 inline size-3.5" />{t('تحريك وضبط', 'Move / Adjust')}
+            </button>
+            <button type="button" data-testid="button-geometry-draw-mode" aria-pressed={state.mode === 'draw'} disabled={!state.locked} onClick={() => mode('draw')}
+              className={`min-h-10 rounded-lg border px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${state.mode === 'draw' ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.18)] text-slate-900' : 'border-slate-300 bg-white'}`}>
+              <Ruler className="me-1 inline size-3.5" />{t('رسم', 'Draw')}
+            </button>
+            <button type="button" data-testid="button-geometry-lock" disabled={!state.locked && !canLock} aria-pressed={state.locked}
+              onClick={() => update({ locked: !state.locked, mode: state.locked ? 'adjust' : 'draw', placement: null })}
+              className={`ms-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40 ${state.locked ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white'}`}>
+              {state.locked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+              {state.locked ? t('مقفل', 'Locked') : t('اقفل قبل الرسم', 'Lock to draw')}
+            </button>
+          </div>
+          <p data-testid="geometry-mode-hint" className="rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] leading-relaxed text-slate-700">
+            {state.locked
+              ? t('الأداة ثابتة. اسحب القلم مرة واحدة للرسم؛ افتح القفل قبل تحريكها.', 'The guide is fixed. Draw with one pen drag; unlock before moving it.')
+              : t('حرّك الجسم أو مقابضه الآن. لن يبدأ الرسم حتى تقفل الأداة ثم تختار وضع الرسم.', 'Move the body or its handles. Drawing is disabled until you lock the guide and choose Draw.')}
+          </p>
+
+          {state.tool === 'protractor' && (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" data-testid="button-geometry-place-vertex" onClick={() => update({ locked: false, mode: 'adjust', placement: 'vertex' })}
+                  className={`min-h-10 rounded-lg border px-2 text-xs font-semibold ${state.placement === 'vertex' ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.16)]' : 'border-slate-300 bg-white'}`}>
+                  {t('ضع رأس الزاوية', 'Place angle vertex')}
+                </button>
+                <div data-testid="geometry-angle-readout" className="flex min-h-10 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-[hsl(var(--petrol))]">
+                  <Compass className="size-3.5" />{angleReadout(state.protractor.rays, state.showAngle) ?? t('لا توجد زاوية', 'No angle yet')}
+                </div>
+              </div>
+              <label className="flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold">
+                <input data-testid="toggle-geometry-angle-readout" type="checkbox" checked={state.showAngle}
+                  onChange={(event) => update({ showAngle: event.target.checked })} className="size-4 accent-[hsl(var(--petrol))]" />
+                {t('إظهار قراءة الزاوية', 'Show angle readout')}
+              </label>
+            </div>
+          )}
+
+          {state.tool === 'compass' && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button type="button" data-testid="button-geometry-set-center" disabled={state.locked}
+                onClick={() => update({ compass: { ...state.compass, centerReady: false, radiusReady: false }, placement: 'center', mode: 'adjust' })}
+                className="min-h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold disabled:opacity-40">
+                {state.compass.centerReady ? t('إعادة تحديد المركز', 'Reset center') : t('1 · حدد المركز', '1 · Set center')}
+              </button>
+              <button type="button" data-testid="button-geometry-set-radius" disabled={state.locked || !state.compass.centerReady}
+                onClick={() => update({ compass: { ...state.compass, radiusReady: false }, placement: 'radius', mode: 'adjust' })}
+                className="min-h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold disabled:opacity-40">
+                {state.compass.radiusReady ? t('إعادة تحديد نصف القطر', 'Reset radius') : t('2 · حدد نصف القطر', '2 · Set radius')}
+              </button>
+              <label className="col-span-2 flex min-h-10 items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold">
+                <span>{t('طريقة الرسم', 'Draw')}</span>
+                <select data-testid="select-geometry-compass-shape" value={state.compass.drawType}
+                  onChange={(event) => update({ compass: { ...state.compass, drawType: event.target.value as 'circle' | 'arc' } })}
+                  className="h-8 rounded-md border border-slate-300 bg-white px-2">
+                  <option value="circle">{t('دائرة كاملة', 'Full circle')}</option>
+                  <option value="arc">{t('قوس يتبع حركة القلم', 'Pen-traced arc')}</option>
+                </select>
+              </label>
+            </div>
+          )}
+
+          {(state.tool === 'ruler' || state.tool === 'protractor') && (
+            <label className="flex min-h-10 items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold">
+              <span>{t('التقاط الزوايا', 'Snap angles')}</span>
+              <div className="flex items-center gap-2">
+                <input data-testid="toggle-geometry-snap" type="checkbox" checked={state.snap} onChange={(event) => update({ snap: event.target.checked })} className="size-4 accent-[hsl(var(--petrol))]" />
+                <select data-testid="select-geometry-snap-step" disabled={!state.snap} value={state.snapStep}
+                  onChange={(event) => update({ snapStep: Number(event.target.value) as GeometryToolState['snapStep'] })}
+                  className="h-8 rounded-md border border-slate-300 bg-white px-2 disabled:opacity-40">
+                  {[5, 15, 30, 45, 90].map((step) => <option key={step} value={step}>{step}°</option>)}
+                </select>
+              </div>
+            </label>
+          )}
+
+          <label className="block rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
+            <span className="flex justify-between"><span>{t('شفافية الأداة', 'Tool transparency')}</span><span>{state.opacity}%</span></span>
+            <input data-testid="range-geometry-opacity" type="range" min="10" max="100" value={state.opacity}
+              onChange={(event) => update({ opacity: Number(event.target.value) })} className="mt-2 w-full accent-[hsl(var(--petrol))]" />
+          </label>
+
+          <div className="flex items-center gap-1.5">
+            <button type="button" data-testid="button-geometry-visibility" onClick={() => update({ visible: !state.visible })}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold">
+              {state.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              {state.visible ? t('إخفاء سريع', 'Hide guide') : t('إظهار الأداة', 'Show guide')}
+            </button>
+            <button type="button" data-testid="button-geometry-finish" onClick={() => onChange(null)}
+              className="ms-auto min-h-10 rounded-lg border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-800">
+              {t('إنهاء الأداة', 'Finish tool')}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+type Gesture =
+  | { kind: 'place'; start: Point }
+  | { kind: 'move-ruler'; start: Point; x: number; y: number }
+  | { kind: 'rotate-ruler'; origin: Point }
+  | { kind: 'length-ruler'; origin: Point; angle: number }
+  | { kind: 'move-protractor'; start: Point; x: number; y: number }
+  | { kind: 'rotate-protractor'; origin: Point }
+  | { kind: 'move-compass'; start: Point; x: number; y: number }
+  | { kind: 'radius-compass'; origin: Point }
+  | { kind: 'draw-ruler'; start: Point; end: Point }
+  | { kind: 'draw-protractor'; start: Point; end: Point }
+  | { kind: 'draw-compass'; startAngle: number; lastAngle: number; sweep: number; points: number[] };
+
+type OverlayProps = {
+  state: GeometryToolState | null;
+  onChange: (state: GeometryToolState) => void;
+  pageW: number;
+  pageH: number;
+  scale: number;
+  color: string;
+  width: number;
+  onCommit: (object: AnnObj) => void;
+};
+
+function rulerGuide(ruler: GeometryToolState['ruler'], scale: number): Point {
+  const angle = ruler.angle * Math.PI / 180;
+  const offset = 12 / Math.max(scale, 0.25);
+  return { x: ruler.x - Math.sin(angle) * offset, y: ruler.y + Math.cos(angle) * offset };
+}
+
+export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, color, width, onCommit }: OverlayProps) {
+  const gesture = useRef<Gesture | null>(null);
+  const pointerId = useRef<number | null>(null);
+  const [draft, setDraft] = useState<AnnObj | null>(null);
+  if (!state?.tool || !state.visible) return null;
+  const drawing = state.locked && state.mode === 'draw';
+  const placement = !!state.placement;
+  const handleRadius = 16 / Math.max(scale, 0.25);
+  const lineWidth = 1.5 / Math.max(scale, 0.25);
+  const toPage = (event: ReactPointerEvent<SVGSVGElement>): Point => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: ((event.clientX - rect.left) / Math.max(1, rect.width)) * pageW, y: ((event.clientY - rect.top) / Math.max(1, rect.height)) * pageH };
+  };
+  const capture = (event: ReactPointerEvent<SVGSVGElement>) => {
+    pointerId.current = event.pointerId;
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Browser may not support capture on a synthetic event. */ }
+  };
+  const start = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'touch' || event.button !== 0 || pointerId.current != null) return;
+    const point = toPage(event);
+    const handle = (event.target as Element).closest?.('[data-geometry-handle]')?.getAttribute('data-geometry-handle') ?? '';
+
+    if (placement) {
+      event.preventDefault(); event.stopPropagation(); capture(event);
+      gesture.current = { kind: 'place', start: point };
+      return;
+    }
+
+    if (drawing) {
+      event.preventDefault(); event.stopPropagation(); capture(event);
+      if (state.tool === 'ruler') {
+        const guide = rulerGuide(state.ruler, scale);
+        const projected = projectToGuide(point, guide, state.ruler.angle * Math.PI / 180);
+        gesture.current = { kind: 'draw-ruler', start: projected, end: projected };
+        setDraft({ id: 'geometry-preview', type: 'line', color, width, x1: projected.x, y1: projected.y, x2: projected.x, y2: projected.y });
+      } else if (state.tool === 'protractor' && state.protractor.vertexReady) {
+        gesture.current = { kind: 'draw-protractor', start: { x: state.protractor.x, y: state.protractor.y }, end: point };
+      } else if (state.tool === 'compass' && state.compass.centerReady && state.compass.radiusReady) {
+        const startAngle = Math.atan2(point.y - state.compass.y, point.x - state.compass.x);
+        gesture.current = { kind: 'draw-compass', startAngle, lastAngle: startAngle, sweep: 0, points: [point.x, point.y] };
+      }
+      return;
+    }
+
+    if (state.locked || state.mode !== 'adjust' || !handle) return;
+    event.preventDefault(); event.stopPropagation(); capture(event);
+    const angle = (state.tool === 'ruler' ? state.ruler.angle : state.tool === 'protractor' ? state.protractor.angle : 0) * Math.PI / 180;
+    if (state.tool === 'ruler') {
+      if (handle === 'ruler-body') gesture.current = { kind: 'move-ruler', start: point, x: state.ruler.x, y: state.ruler.y };
+      if (handle === 'ruler-rotate') gesture.current = { kind: 'rotate-ruler', origin: { x: state.ruler.x, y: state.ruler.y } };
+      if (handle === 'ruler-length') gesture.current = { kind: 'length-ruler', origin: { x: state.ruler.x, y: state.ruler.y }, angle };
+    } else if (state.tool === 'protractor') {
+      if (handle === 'protractor-body') gesture.current = { kind: 'move-protractor', start: point, x: state.protractor.x, y: state.protractor.y };
+      if (handle === 'protractor-rotate') gesture.current = { kind: 'rotate-protractor', origin: { x: state.protractor.x, y: state.protractor.y } };
+      if (handle === 'protractor-vertex') gesture.current = { kind: 'move-protractor', start: point, x: state.protractor.x, y: state.protractor.y };
+    } else if (state.tool === 'compass') {
+      if (handle === 'compass-body' || handle === 'compass-center') gesture.current = { kind: 'move-compass', start: point, x: state.compass.x, y: state.compass.y };
+      if (handle === 'compass-radius') gesture.current = { kind: 'radius-compass', origin: { x: state.compass.x, y: state.compass.y } };
+    }
+  };
+
+  const move = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (pointerId.current !== event.pointerId) return;
+    const active = gesture.current;
+    if (!active) return;
+    event.preventDefault(); event.stopPropagation();
+    const point = toPage(event);
+    if (active.kind === 'place') return;
+    if (active.kind === 'move-ruler') onChange({ ...state, ruler: { ...state.ruler, x: active.x + point.x - active.start.x, y: active.y + point.y - active.start.y } });
+    else if (active.kind === 'rotate-ruler') {
+      const degree = Math.atan2(point.y - active.origin.y, point.x - active.origin.x) * 180 / Math.PI;
+      onChange({ ...state, ruler: { ...state.ruler, angle: state.snap ? snapDegrees(degree, state.snapStep) : degree } });
+    } else if (active.kind === 'length-ruler') {
+      const axis = { x: Math.cos(active.angle), y: Math.sin(active.angle) };
+      const length = Math.max(70 / Math.max(scale, 0.25), 2 * ((point.x - active.origin.x) * axis.x + (point.y - active.origin.y) * axis.y));
+      onChange({ ...state, ruler: { ...state.ruler, length } });
+    } else if (active.kind === 'move-protractor') {
+      const x = active.x + point.x - active.start.x, y = active.y + point.y - active.start.y;
+      onChange({ ...state, protractor: { ...state.protractor, x, y } });
+    } else if (active.kind === 'rotate-protractor') {
+      const degree = Math.atan2(point.y - active.origin.y, point.x - active.origin.x) * 180 / Math.PI + 90;
+      onChange({ ...state, protractor: { ...state.protractor, angle: state.snap ? snapDegrees(degree, state.snapStep) : degree } });
+    } else if (active.kind === 'move-compass') {
+      onChange({ ...state, compass: { ...state.compass, x: active.x + point.x - active.start.x, y: active.y + point.y - active.start.y } });
+    } else if (active.kind === 'radius-compass') {
+      onChange({ ...state, compass: { ...state.compass, radius: Math.max(12 / Math.max(scale, 0.25), Math.hypot(point.x - active.origin.x, point.y - active.origin.y)), radiusReady: true } });
+    } else if (active.kind === 'draw-ruler') {
+      const end = projectToGuide(point, rulerGuide(state.ruler, scale), state.ruler.angle * Math.PI / 180);
+      active.end = end;
+      setDraft({ id: 'geometry-preview', type: 'line', color, width, x1: active.start.x, y1: active.start.y, x2: end.x, y2: end.y });
+    } else if (active.kind === 'draw-protractor') {
+      const dx = point.x - active.start.x, dy = point.y - active.start.y;
+      const distance = Math.hypot(dx, dy);
+      let angle = Math.atan2(dy, dx) - state.protractor.angle * Math.PI / 180;
+      let degrees = ((-angle * 180 / Math.PI) % 360 + 360) % 360;
+      if (degrees > 180) degrees = 360 - degrees;
+      if (state.snap) degrees = snapDegrees(degrees, state.snapStep);
+      angle = state.protractor.angle * Math.PI / 180 - degrees * Math.PI / 180;
+      const end = { x: active.start.x + Math.cos(angle) * distance, y: active.start.y + Math.sin(angle) * distance };
+      active.end = end;
+      setDraft({ id: 'geometry-preview', type: 'line', color, width, x1: active.start.x, y1: active.start.y, x2: end.x, y2: end.y });
+    } else if (active.kind === 'draw-compass') {
+      const current = Math.atan2(point.y - state.compass.y, point.x - state.compass.x);
+      active.sweep += shortestAngleDelta(active.lastAngle, current);
+      active.lastAngle = current;
+      const path = compassPoints({ x: state.compass.x, y: state.compass.y }, state.compass.radius, active.startAngle, active.sweep, Math.max(12, Math.ceil(Math.abs(active.sweep) * 20)));
+      active.points = path;
+      setDraft({ id: 'geometry-preview', type: 'polyline', color, width, points: path });
+    }
+  };
+
+  const finish = (event: ReactPointerEvent<SVGSVGElement>, cancelled = false) => {
+    if (pointerId.current !== event.pointerId) return;
+    pointerId.current = null;
+    const active = gesture.current;
+    gesture.current = null;
+    event.stopPropagation();
+    if (!active) return;
+    if (cancelled) { setDraft(null); return; }
+    const point = toPage(event);
+    if (active.kind === 'place') {
+      if (state.placement === 'vertex') onChange({ ...state, placement: null, protractor: { ...state.protractor, x: point.x, y: point.y, vertexReady: true, rays: [] } });
+      else if (state.placement === 'center') onChange({ ...state, placement: null, compass: { ...state.compass, x: point.x, y: point.y, centerReady: true, radiusReady: false } });
+      else if (state.placement === 'radius') onChange({ ...state, placement: null, compass: { ...state.compass, radius: Math.max(12 / Math.max(scale, 0.25), Math.hypot(point.x - state.compass.x, point.y - state.compass.y)), radiusReady: true } });
+      return;
+    }
+    if (active.kind === 'draw-ruler') {
+      const end = projectToGuide(point, rulerGuide(state.ruler, scale), state.ruler.angle * Math.PI / 180);
+      if (Math.hypot(end.x - active.start.x, end.y - active.start.y) > 2 / scale) onCommit({ id: crypto.randomUUID(), type: 'line', color, width, x1: active.start.x, y1: active.start.y, x2: end.x, y2: end.y });
+    } else if (active.kind === 'draw-protractor') {
+      const preview = draft;
+      if (preview && 'x1' in preview && Math.hypot(preview.x2 - preview.x1, preview.y2 - preview.y1) > 2 / scale) {
+        const degrees = Math.atan2(preview.y2 - preview.y1, preview.x2 - preview.x1) * 180 / Math.PI;
+        const nextRays = [...state.protractor.rays.slice(-1), Math.round(degrees)];
+        onChange({ ...state, protractor: { ...state.protractor, rays: nextRays } });
+        onCommit({ id: crypto.randomUUID(), type: 'line', color, width, x1: preview.x1, y1: preview.y1, x2: preview.x2, y2: preview.y2 });
+      }
+    } else if (active.kind === 'draw-compass' && Math.abs(active.sweep) > 0.08) {
+      if (state.compass.drawType === 'circle') {
+        const r = state.compass.radius;
+        onCommit({ id: crypto.randomUUID(), type: 'ellipse', color, width, x1: state.compass.x - r, y1: state.compass.y - r, x2: state.compass.x + r, y2: state.compass.y + r });
+      } else if (active.points.length >= 4) {
+        onCommit({ id: crypto.randomUUID(), type: 'polyline', color, width, points: active.points });
+      }
+    }
+    setDraft(null);
+  };
+
+  const stop = (event: ReactPointerEvent<SVGSVGElement>) => finish(event, true);
+  const center = (x: number, y: number) => `${x},${y}`;
+  const protractorRadius = Math.min(pageW, pageH) * 0.23;
+  const protractorTicks = Array.from({ length: 37 }, (_, index) => index * 5);
+  const rulerMarks = Array.from({ length: Math.min(101, Math.floor(state.ruler.length * scale / 25) + 1) }, (_, index) => index);
+  const compassPreview = state.tool === 'compass' && gesture.current?.kind === 'draw-compass' ? gesture.current : null;
+  const visibleDraft = draft;
+  const instrumentPointerEvents = drawing || placement ? 'all' : 'none';
+
+  return (
+    <svg data-testid="geometry-overlay" data-geometry-tool={state.tool} data-geometry-locked={state.locked ? 'true' : 'false'}
+      className="absolute inset-0 z-10 h-full w-full touch-none select-none" viewBox={`0 0 ${pageW} ${pageH}`} preserveAspectRatio="none"
+      style={{ opacity: state.opacity / 100, pointerEvents: instrumentPointerEvents, cursor: drawing || placement ? 'crosshair' : 'default' }}
+      onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event)} onPointerCancel={stop} onLostPointerCapture={stop}>
+      {state.tool === 'ruler' && (
+        <g transform={`translate(${state.ruler.x} ${state.ruler.y}) rotate(${state.ruler.angle})`} data-geometry-handle="ruler-body" pointerEvents={!state.locked && state.mode === 'adjust' ? 'all' : 'none'}>
+          <rect x={-state.ruler.length / 2} y={-23 / scale} width={state.ruler.length} height={46 / scale} rx={7 / scale} fill="hsl(43 75% 93% / .82)" stroke="#0f6e73" strokeWidth={lineWidth} />
+          <line x1={-state.ruler.length / 2} y1={12 / scale} x2={state.ruler.length / 2} y2={12 / scale} stroke="#0f6e73" strokeWidth={lineWidth} />
+          {rulerMarks.map((index) => {
+            const x = -state.ruler.length / 2 + index * 25 / scale;
+            const major = index % 4 === 0;
+            return <g key={index} pointerEvents="none"><line x1={x} y1={-20 / scale} x2={x} y2={(major ? 8 : -4) / scale} stroke="#315c61" strokeWidth={lineWidth} />{major && <text x={x + 2 / scale} y={-7 / scale} fill="#315c61" fontSize={9 / scale}>{index / 4}</text>}</g>;
+          })}
+          <rect data-geometry-handle="ruler-body" x={-state.ruler.length / 2} y={-23 / scale} width={state.ruler.length} height={46 / scale} fill="transparent" />
+          {!state.locked && state.mode === 'adjust' && <>
+            <circle data-geometry-handle="ruler-length" cx={state.ruler.length / 2} cy="0" r={handleRadius} fill="#0f6e73" stroke="white" strokeWidth={lineWidth} />
+            <g data-geometry-handle="ruler-rotate" transform={`translate(0 ${-42 / scale})`}><circle r={handleRadius} fill="#c9a03f" stroke="white" strokeWidth={lineWidth} /><path d={`M${-5 / scale} 0 A${5 / scale} ${5 / scale} 0 1 1 ${4 / scale} ${-3 / scale}`} fill="none" stroke="white" strokeWidth={lineWidth} /></g>
+          </>}
+        </g>
+      )}
+
+      {state.tool === 'protractor' && (
+        <g transform={`translate(${state.protractor.x} ${state.protractor.y}) rotate(${state.protractor.angle})`}>
+          <path data-geometry-handle="protractor-body" pointerEvents={!state.locked && state.mode === 'adjust' ? 'all' : 'none'}
+            d={`M${-protractorRadius} 0 A${protractorRadius} ${protractorRadius} 0 0 0 ${protractorRadius} 0 L${-protractorRadius} 0 Z`}
+            fill="hsl(185 35% 95% / .76)" stroke="#0f6e73" strokeWidth={lineWidth} />
+          <line x1={-protractorRadius} y1="0" x2={protractorRadius} y2="0" stroke="#0f6e73" strokeWidth={lineWidth} />
+          {protractorTicks.map((degrees) => {
+            const angle = degrees * Math.PI / 180;
+            const outerX = protractorRadius * Math.cos(angle), outerY = -protractorRadius * Math.sin(angle);
+            const inner = protractorRadius - (degrees % 30 === 0 ? 15 : degrees % 10 === 0 ? 10 : 6) / scale;
+            return <g key={degrees} pointerEvents="none">
+              <line x1={inner * Math.cos(angle)} y1={-inner * Math.sin(angle)} x2={outerX} y2={outerY} stroke="#315c61" strokeWidth={lineWidth} />
+              {degrees % 30 === 0 && <text x={(protractorRadius - 29 / scale) * Math.cos(angle)} y={-(protractorRadius - 29 / scale) * Math.sin(angle) + 3 / scale} textAnchor="middle" fill="#24484c" fontSize={10 / scale}>{degrees}</text>}
+            </g>;
+          })}
+          {!state.locked && state.mode === 'adjust' && <>
+            <circle data-geometry-handle="protractor-vertex" cx="0" cy="0" r={handleRadius} fill="#c9a03f" stroke="white" strokeWidth={lineWidth} />
+            <circle data-geometry-handle="protractor-body" cx="0" cy={-protractorRadius * 0.52} r={handleRadius} fill="transparent" stroke="none" />
+            <circle data-geometry-handle="protractor-rotate" cx="0" cy={-protractorRadius - 24 / scale} r={handleRadius} fill="#0f6e73" stroke="white" strokeWidth={lineWidth} />
+          </>}
+          {state.protractor.rays.length > 0 && state.showAngle && (
+            <text x="0" y={-protractorRadius * 0.45} textAnchor="middle" fill="#9a6a00" fontSize={16 / scale} fontWeight="700">
+              {angleReadout(state.protractor.rays, true)}
+            </text>
+          )}
+        </g>
+      )}
+
+      {state.tool === 'compass' && (
+        <g>
+          <circle data-geometry-handle="compass-body" cx={state.compass.x} cy={state.compass.y} r={state.compass.radius}
+            fill="hsl(185 35% 95% / .12)" stroke="#0f6e73" strokeWidth={lineWidth} strokeDasharray={`${5 / scale} ${4 / scale}`}
+            pointerEvents={!state.locked && state.mode === 'adjust' ? 'stroke' : 'none'} />
+          <line x1={state.compass.x - 14 / scale} y1={state.compass.y} x2={state.compass.x + 14 / scale} y2={state.compass.y} stroke="#0f6e73" strokeWidth={lineWidth} pointerEvents="none" />
+          <line x1={state.compass.x} y1={state.compass.y - 14 / scale} x2={state.compass.x} y2={state.compass.y + 14 / scale} stroke="#0f6e73" strokeWidth={lineWidth} pointerEvents="none" />
+          {!state.locked && state.mode === 'adjust' && <>
+            <circle data-geometry-handle="compass-center" cx={state.compass.x} cy={state.compass.y} r={handleRadius} fill="#c9a03f" stroke="white" strokeWidth={lineWidth} />
+            <circle data-geometry-handle="compass-radius" cx={state.compass.x + state.compass.radius} cy={state.compass.y} r={handleRadius} fill="#0f6e73" stroke="white" strokeWidth={lineWidth} />
+          </>}
+          {state.compass.centerReady && <circle cx={state.compass.x} cy={state.compass.y} r={3 / scale} fill="#0f6e73" pointerEvents="none" />}
+          {state.compass.radiusReady && <circle cx={state.compass.x} cy={state.compass.y} r={state.compass.radius} fill="none" stroke="#0f6e73" strokeWidth={lineWidth} opacity=".45" pointerEvents="none" />}
+          {compassPreview && state.compass.drawType === 'circle' && <circle cx={state.compass.x} cy={state.compass.y} r={state.compass.radius} fill="none" stroke={color} strokeWidth={width} />}
+        </g>
+      )}
+      {visibleDraft && <g opacity=".85">{visibleDraft.type === 'line' ? <line x1={visibleDraft.x1} y1={visibleDraft.y1} x2={visibleDraft.x2} y2={visibleDraft.y2} stroke={visibleDraft.color} strokeWidth={visibleDraft.width} strokeDasharray={`${5 / scale} ${4 / scale}`} /> : visibleDraft.type === 'polyline' ? <polyline points={Array.from({ length: visibleDraft.points.length / 2 }, (_, index) => `${visibleDraft.points[index * 2]},${visibleDraft.points[index * 2 + 1]}`).join(' ')} fill="none" stroke={visibleDraft.color} strokeWidth={visibleDraft.width} /> : null}</g>}
+    </svg>
+  );
+}
+
+function angleReadout(rays: number[], enabled: boolean) {
+  if (!enabled || rays.length < 2) return null;
+  const difference = Math.abs(((rays[rays.length - 1] - rays[rays.length - 2] + 540) % 360) - 180);
+  return `${Math.round(difference)}°`;
+}

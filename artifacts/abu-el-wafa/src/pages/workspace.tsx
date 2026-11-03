@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
-  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, FilePlus2,
+  Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -12,6 +12,8 @@ import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-laye
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { QuickControlCenter } from '@/components/quick-control-center';
+import { PageSettingsPanel } from '@/components/page-settings-panel';
+import { GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import {
@@ -43,6 +45,10 @@ import {
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
+import {
+  DEFAULT_PAGE_SETTINGS, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
+  type PageSettings,
+} from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import {
@@ -53,7 +59,7 @@ const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
-interface DocumentViewState { page: number; zoom: number; fit: 'width' | 'page' | null; layer: Layer; overlay: boolean; scrollTop: number; anchorPage?: number; anchorOffset?: number; prefs: ToolPrefs }
+interface DocumentViewState { page: number; zoom: number; fit: 'width' | 'page' | null; layer: Layer; overlay: boolean; scrollTop: number; scrollLeft?: number; anchorPage?: number; anchorOffset?: number; prefs: ToolPrefs }
 type ToolPrefs = ToolPreferences;
 const PREFS_KEY = 'aew:tools';
 const TB_KEY = 'aew:toolbar';
@@ -100,7 +106,7 @@ const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
   );
 };
 
-interface Layout { tops: number[]; hs: number[]; ws: number[]; total: number; maxW: number; maxPtW: number }
+interface Layout { tops: number[]; lefts: number[]; hs: number[]; ws: number[]; total: number; totalWidth: number; maxW: number; maxPtW: number; horizontal: boolean }
 interface HistEntry { key: string; before: AnnObj[]; after: AnnObj[] }
 
 /** Largest index whose top <= y (0 if none). */
@@ -109,10 +115,13 @@ function lastStart(tops: number[], y: number) {
   while (lo <= hi) { const m = (lo + hi) >> 1; if (tops[m] <= y) { ans = m; lo = m + 1; } else hi = m - 1; }
   return ans;
 }
-function viewAnchor(layout: Layout, scrollTop: number) {
-  let index = lastStart(layout.tops, scrollTop);
-  if (layout.tops[index] + layout.hs[index] <= scrollTop && index < layout.tops.length - 1) index++;
-  const offset = Math.max(0, Math.min(1, (scrollTop - layout.tops[index]) / Math.max(1, layout.hs[index])));
+function viewAnchor(layout: Layout, scrollTop: number, scrollLeft = 0) {
+  const starts = layout.horizontal ? layout.lefts : layout.tops;
+  const extents = layout.horizontal ? layout.ws : layout.hs;
+  const position = layout.horizontal ? scrollLeft : scrollTop;
+  let index = lastStart(starts, position);
+  if (starts[index] + extents[index] <= position && index < starts.length - 1) index++;
+  const offset = Math.max(0, Math.min(1, (position - starts[index]) / Math.max(1, extents[index])));
   return { anchorPage: index + 1, anchorOffset: offset };
 }
 export default function WorkspaceRoute() {
@@ -495,12 +504,25 @@ function Workspace({
   }, [docId, navigate]);
   useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
   const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
+  const [pageSettingsState, setPageSettingsState] = useState(() => ({ docId, value: readDocumentPageSettings(docId) }));
+  const pageSettings = useMemo(
+    () => pageSettingsState.docId === docId ? pageSettingsState.value : readDocumentPageSettings(docId),
+    [pageSettingsState, docId],
+  );
+  const setPageSettings = (value: PageSettings) => {
+    const normalized = { ...DEFAULT_PAGE_SETTINGS, ...value };
+    setPageSettingsState({ docId, value: normalized });
+    saveDocumentPageSettings(docId, normalized);
+  };
+  const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const scrollSettingsRef = useRef(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
-  const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, pointerHandlers } = useInputMode((factor) => pinchZoomRef.current(factor), scrollSettings);
+  const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, pointerHandlers } = useInputMode(
+    (factor) => pinchZoomRef.current(factor), scrollSettings, pageSettings.dragResistance, pageSettings.freeMoving,
+  );
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
   const hint = (a: ActionId) => (keys[a] ? ` (${keys[a]})` : '');
@@ -545,6 +567,7 @@ function Workspace({
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [fileQuery, setFileQuery] = useState('');
   const [isFs, setIsFs] = useState(() => !!document.fullscreenElement);
+  const previousFullscreen = useRef(isFs);
   useEffect(() => {
     const on = () => setIsFs(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', on);
@@ -588,13 +611,18 @@ function Workspace({
   const [pptxExportBusy, setPptxExportBusy] = useState<null | 'pdf' | 'pptx'>(null);
   const initialPage = Number.isFinite(initialView.page) ? Math.max(1, Math.floor(initialView.page!)) : 1;
   const [page, setPage] = useState(initialPage);
+  const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
+  const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
   const [pageInput, setPageInput] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   const [layer, setLayer] = useState<Layer>(initialView.layer === 'board' ? 'board' : 'page');
+  useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const initialZoom = Number.isFinite(initialView.zoom) ? Math.max(0.25, Math.min(4, initialView.zoom!)) : 1;
   const [zoom, setZoom] = useState(initialZoom);
-  const [fit, setFit] = useState<'width' | 'page' | null>(initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : 'width');
+  const [fit, setFit] = useState<'width' | 'page' | null>(
+    initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : pageSettings.fitMode,
+  );
   const [fitRequest, setFitRequest] = useState(0);
   const fitApplied = useRef(false);
   const lastFitRequest = useRef(-1);
@@ -665,6 +693,7 @@ function Workspace({
   const viewDataRef = useRef<DocumentViewState>({
     page, zoom, fit, layer, overlay,
     scrollTop: Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0,
+    scrollLeft: Number.isFinite(initialView.scrollLeft) ? Math.max(0, initialView.scrollLeft!) : 0,
     anchorPage: Number.isFinite(initialView.anchorPage) ? Math.max(1, Math.floor(initialView.anchorPage!)) : undefined,
     anchorOffset: Number.isFinite(initialView.anchorOffset) ? Math.max(0, Math.min(1, initialView.anchorOffset!)) : undefined,
     prefs,
@@ -672,6 +701,7 @@ function Workspace({
   viewDataRef.current = {
     ...viewDataRef.current, page, zoom, fit, layer, overlay, prefs,
     scrollTop: viewDataRef.current.scrollTop,
+    scrollLeft: viewDataRef.current.scrollLeft,
   };
   const viewSaveTimer = useRef<number | null>(null);
   const viewReadyRef = useRef(false);
@@ -687,7 +717,8 @@ function Workspace({
     viewSaveTimer.current = window.setTimeout(() => {
       viewSaveTimer.current = null;
       const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
-      const saved = { ...viewDataRef.current, scrollTop, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop) : {}) };
+      const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
+      const saved = { ...viewDataRef.current, scrollTop, scrollLeft, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}) };
       viewDataRef.current = saved;
       writeJSON(viewKey(docId), saved);
     }, 280);
@@ -720,6 +751,12 @@ function Workspace({
   useEffect(() => {
     if (isFs) setTb((current) => current.hidden ? { ...current, hidden: false } : current);
   }, [isFs]);
+  useEffect(() => {
+    if (isFs && !previousFullscreen.current && pageSettings.fitOnFullscreen) {
+      applyFitMode(pageSettings.fitMode);
+    }
+    previousFullscreen.current = isFs;
+  }, [isFs, pageSettings.fitOnFullscreen, pageSettings.fitMode, applyFitMode]);
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
@@ -744,7 +781,8 @@ function Workspace({
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
     if (!viewReadyRef.current) return;
     const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
-    writeJSON(viewKey(docId), { ...viewDataRef.current, scrollTop, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop) : {}) });
+    const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
+    writeJSON(viewKey(docId), { ...viewDataRef.current, scrollTop, scrollLeft, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}) });
   }, [docId]);
 
   const startPage = useRef(initialPage);
@@ -953,19 +991,87 @@ function Workspace({
   /* ---------- layout ---------- */
   const layout = useMemo<Layout | null>(() => {
     if (!sizes) return null;
-    const tops: number[] = [], hs: number[] = [], ws: number[] = [];
-    let y = pagePad, maxW = 0, maxPtW = 0;
-    for (const s of sizes) {
-      const w = Math.round(s.w * zoom), h = Math.round(s.h * zoom);
-      tops.push(y); hs.push(h); ws.push(w);
-      y += h + GAP;
-      if (w > maxW) maxW = w;
-      if (s.w > maxPtW) maxPtW = s.w;
+    const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
+    const pages = sizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
+    const ws = pages.map((size) => Math.round(size.w * zoom));
+    const hs = pages.map((size) => Math.round(size.h * zoom));
+    const tops = Array.from({ length: sizes.length }, () => 0);
+    const lefts = Array.from({ length: sizes.length }, () => 0);
+    const spread = pageSettings.turnMode === 'spread';
+    const horizontal = !spread && (
+      pageSettings.scrollDirection === 'horizontal' ||
+      (pageSettings.scrollDirection === 'auto' && pages[0].w > pages[0].h)
+    );
+    let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
+    if (horizontal) {
+      const maxH = Math.max(...hs, 1);
+      let x = 12;
+      for (let i = 0; i < sizes.length; i++) {
+        lefts[i] = x;
+        tops[i] = pagePad + Math.round((maxH - hs[i]) / 2);
+        x += ws[i] + GAP;
+        maxPtW = Math.max(maxPtW, pages[i].w);
+      }
+      maxW = x - GAP - 12;
+      totalWidth = maxW + 24;
+      total = maxH + pagePad + bottomPad;
+    } else if (spread) {
+      let y = pagePad;
+      const rows: Array<{ start: number; end: number; width: number; height: number }> = [];
+      for (let start = 0; start < sizes.length; start += 2) {
+        const end = Math.min(start + 1, sizes.length - 1);
+        const width = ws[start] + (end !== start ? GAP + ws[end] : 0);
+        const height = Math.max(hs[start], hs[end]);
+        rows.push({ start, end, width, height });
+        maxW = Math.max(maxW, width);
+        maxPtW = Math.max(maxPtW, pages[start].w + (end !== start ? pages[end].w : 0));
+      }
+      for (const row of rows) {
+        let x = 12 + Math.round((maxW - row.width) / 2);
+        for (let i = row.start; i <= row.end; i++) {
+          tops[i] = y;
+          lefts[i] = x;
+          x += ws[i] + GAP;
+        }
+        y += row.height + GAP;
+      }
+      total = y - GAP + bottomPad;
+      maxW += 24;
+      totalWidth = maxW;
+    } else {
+      let y = pagePad;
+      for (let i = 0; i < sizes.length; i++) {
+        tops[i] = y;
+        y += hs[i] + GAP;
+        maxW = Math.max(maxW, ws[i]);
+        maxPtW = Math.max(maxPtW, pages[i].w);
+      }
+      total = y - GAP + bottomPad;
+      totalWidth = maxW + 24;
     }
-    return { tops, hs, ws, total: y - GAP + bottomPad, maxW, maxPtW };
-  }, [sizes, zoom, pagePad, bottomPad]);
+    return { tops, lefts, hs, ws, total, totalWidth, maxW, maxPtW, horizontal };
+  }, [sizes, zoom, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection]);
   layoutRef.current = layout;
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
+  const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
+  const canGoPrevious = pageSettings.turnMode === 'spread' ? spreadStartPage > 1 : page > 1;
+  const canGoNext = pageSettings.turnMode === 'spread' ? spreadStartPage + 2 <= pageCount : page < pageCount;
+  useEffect(() => {
+    if (pageSettings.turnMode === 'spread') {
+      setScrollAxis('vertical');
+      return;
+    }
+    if (pageSettings.scrollDirection !== 'auto') {
+      setScrollAxis(pageSettings.scrollDirection);
+      return;
+    }
+    const size = sizes?.[0];
+    if (!size) { setScrollAxis('vertical'); return; }
+    const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
+    const width = rotated ? size.h : size.w;
+    const height = rotated ? size.w : size.h;
+    setScrollAxis(width > height ? 'horizontal' : 'vertical');
+  }, [pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis]);
 
   /* ---------- container size + fit ---------- */
   useEffect(() => {
@@ -982,7 +1088,7 @@ function Workspace({
     if (!fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
-    if (preserveZoomOnResize && fitApplied.current && !explicitlyRequested) return;
+    if (pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
     if (fit === 'width') {
       setZoom(Math.max(0.25, Math.min(4, (box.w - 24) / maxPtW)));
     } else {
@@ -991,13 +1097,14 @@ function Workspace({
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
-  }, [fit, fitRequest, preserveZoomOnResize, sizes, box, maxPtW, pagePad, bottomPad]);
+  }, [fit, fitRequest, preserveZoomOnResize, pageSettings.preserveViewOnResize, sizes, box, maxPtW, pagePad, bottomPad]);
 
   const zoomBy = useCallback((f: number) => { setFit(null); setZoom((z) => Math.max(0.25, Math.min(4, Math.round(z * f * 100) / 100))); }, []);
   pinchZoomRef.current = zoomBy;
 
   /* ---------- scroll tracking: visible range + active page ---------- */
   const anchor = useRef({ i: 0, off: 0 });
+  const pendingLayoutPage = useRef<number | null>(null);
   const navLock = useRef(0);
   const navTarget = useRef<number | null>(null);
   const didInit = useRef(false);
@@ -1006,17 +1113,33 @@ function Workspace({
   const measure = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
-    const st = el.scrollTop, vh = el.clientHeight || 1;
-    let vf = lastStart(Lo.tops, st);
-    if (Lo.tops[vf] + Lo.hs[vf] < st && vf < Lo.tops.length - 1) vf++;
-    const vl = Math.max(vf, lastStart(Lo.tops, st + vh));
-    const cur = Math.max(vf, Math.min(vl, lastStart(Lo.tops, st + vh * 0.38)));
-    anchor.current = { i: vf, off: (st - Lo.tops[vf]) / Math.max(1, Lo.hs[vf]) };
+    const position = Lo.horizontal ? el.scrollLeft : el.scrollTop;
+    const viewport = Lo.horizontal ? el.clientWidth || 1 : el.clientHeight || 1;
+    const starts = Lo.horizontal ? Lo.lefts : Lo.tops;
+    const extents = Lo.horizontal ? Lo.ws : Lo.hs;
+    const last = starts.length - 1;
+    let vf = lastStart(starts, position);
+    if (starts[vf] + extents[vf] <= position && vf < last) vf++;
+    if (pageSettings.turnMode === 'spread') while (vf > 0 && starts[vf - 1] === starts[vf]) vf--;
+    let vl = lastStart(starts, position + viewport);
+    while (vl < last && starts[vl] + extents[vl] < position + viewport) vl++;
+    const target = position + viewport * 0.38;
+    let cur = lastStart(starts, target);
+    if (starts[cur] + extents[cur] < target && cur < last) cur++;
+    if (pageSettings.turnMode === 'spread') {
+      const rowStart = Math.floor(cur / 2) * 2;
+      const currentRowStart = Math.floor((page - 1) / 2) * 2;
+      cur = rowStart === currentRowStart ? page - 1 : rowStart;
+    }
+    anchor.current = { i: vf, off: (position - starts[vf]) / Math.max(1, extents[vf]) };
     setRange((r) => (r.vf === vf && r.vl === vl ? r : { vf, vl }));
     if (performance.now() > navLock.current) { navTarget.current = null; setPage(cur + 1); }
-  }, []);
+  }, [pageSettings.turnMode, page]);
   const onScroll = useCallback(() => {
-    if (containerRef.current) viewDataRef.current.scrollTop = containerRef.current.scrollTop;
+    if (containerRef.current) {
+      viewDataRef.current.scrollTop = containerRef.current.scrollTop;
+      viewDataRef.current.scrollLeft = containerRef.current.scrollLeft;
+    }
     scheduleViewSave();
     if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
@@ -1025,7 +1148,7 @@ function Workspace({
       const el = containerRef.current;
       const currentLayout = layoutRef.current;
       if (el && currentLayout) {
-        viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, ...viewAnchor(currentLayout, el.scrollTop) };
+        viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft, ...viewAnchor(currentLayout, el.scrollTop, el.scrollLeft) };
       }
     });
   }, [measure, scheduleViewSave]);
@@ -1044,45 +1167,74 @@ function Workspace({
       const savedAnchorOffset = Number.isFinite(initialView.anchorOffset)
         ? Math.max(0, Math.min(1, initialView.anchorOffset!))
         : 0;
-      const target = savedAnchorPage >= 0
-        ? layout.tops[savedAnchorPage] + savedAnchorOffset * layout.hs[savedAnchorPage]
-        : initialScrollTop.current > 0 ? initialScrollTop.current : Math.max(0, layout.tops[startPage.current - 1] - 12);
+      const starts = layout.horizontal ? layout.lefts : layout.tops;
+      const extents = layout.horizontal ? layout.ws : layout.hs;
+      const savedPosition = savedAnchorPage >= 0
+        ? starts[savedAnchorPage] + savedAnchorOffset * extents[savedAnchorPage]
+        : layout.horizontal
+          ? initialView.scrollLeft ?? Math.max(0, layout.lefts[startPage.current - 1] - 12)
+          : initialScrollTop.current > 0 ? initialScrollTop.current : Math.max(0, layout.tops[startPage.current - 1] - 12);
       if (savedAnchorPage >= 0) anchor.current = { i: savedAnchorPage, off: savedAnchorOffset };
-      el.scrollTop = Math.max(0, Math.min(target, layout.total - el.clientHeight));
+      if (layout.horizontal) el.scrollLeft = Math.max(0, Math.min(savedPosition, layout.totalWidth - el.clientWidth));
+      else el.scrollTop = Math.max(0, Math.min(savedPosition, layout.total - el.clientHeight));
       viewReadyRef.current = true;
       viewDataRef.current.scrollTop = el.scrollTop;
+      viewDataRef.current.scrollLeft = el.scrollLeft;
       setViewReady(true);
     } else if (navTarget.current != null && performance.now() < navLock.current) {
-      el.scrollTop = Math.max(0, layout.tops[navTarget.current] - 12);
+      if (layout.horizontal) el.scrollLeft = Math.max(0, layout.lefts[navTarget.current] - 12);
+      else el.scrollTop = Math.max(0, layout.tops[navTarget.current] - 12);
     } else {
       const a = anchor.current;
-      const i = Math.min(a.i, layout.tops.length - 1);
-      el.scrollTop = layout.tops[i] + a.off * layout.hs[i];
+      const pending = pendingLayoutPage.current;
+      const i = pending == null ? Math.min(a.i, layout.tops.length - 1) : Math.min(Math.max(0, pending), layout.tops.length - 1);
+      const offset = pending == null ? a.off : 0;
+      pendingLayoutPage.current = null;
+      const starts = layout.horizontal ? layout.lefts : layout.tops;
+      const extents = layout.horizontal ? layout.ws : layout.hs;
+      const position = starts[i] + offset * extents[i];
+      if (layout.horizontal) el.scrollLeft = position;
+      else el.scrollTop = position;
     }
     measure();
-    const position = viewAnchor(layout, el.scrollTop);
-    viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, ...position };
-  }, [layout, box.h, measure, initialView.anchorPage, initialView.anchorOffset]);
+    const position = viewAnchor(layout, el.scrollTop, el.scrollLeft);
+    viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft, ...position };
+  }, [layout, box.h, box.w, measure, initialView.anchorPage, initialView.anchorOffset, initialView.scrollLeft]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!Lo) return;
-    const next = Math.min(Math.max(1, n), Lo.tops.length);
+    const next = Math.min(Math.max(1, Math.floor(n)), Lo.tops.length);
     if (meta?.kind === 'pdf') beginPdfTiming('pageJump', docId, next);
-    const top = Math.min(Math.max(0, Lo.tops[next - 1] - 12), Math.max(0, Lo.total - (el?.clientHeight ?? 0)));
+    const horizontal = Lo.horizontal;
+    const position = horizontal ? Lo.lefts[next - 1] : Lo.tops[next - 1];
+    const extent = horizontal ? Lo.totalWidth : Lo.total;
+    const viewport = horizontal ? el?.clientWidth ?? 0 : el?.clientHeight ?? 0;
+    const target = Math.min(Math.max(0, position - 12), Math.max(0, extent - viewport));
     setPage(next);
     navTarget.current = next - 1;
     cancelWheelMotion();
-    const far = el ? Math.abs(el.scrollTop - top) > el.clientHeight * 3 : true;
+    const currentPosition = horizontal ? el?.scrollLeft ?? 0 : el?.scrollTop ?? 0;
+    const far = el ? Math.abs(currentPosition - target) > viewport * 3 : true;
     navLock.current = performance.now() + (far ? 250 : 750);
-    el?.scrollTo({ top, behavior: scrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
+    el?.scrollTo({ [horizontal ? 'left' : 'top']: target, behavior: scrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
     anchor.current = { i: next - 1, off: 0 };
-    viewDataRef.current = { ...viewDataRef.current, page: next, scrollTop: top, anchorPage: next, anchorOffset: 0 };
+    viewDataRef.current = { ...viewDataRef.current, page: next, scrollTop: horizontal ? el?.scrollTop ?? 0 : target, scrollLeft: horizontal ? target : el?.scrollLeft ?? 0, anchorPage: next, anchorOffset: 0 };
     requestAnimationFrame(() => {
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
   }, [cancelWheelMotion, docId, meta?.kind]);
+  const stepPage = useCallback((direction: -1 | 1) => {
+    if (pageSettings.turnMode === 'spread') {
+      const groupStart = Math.floor((page - 1) / 2) * 2 + 1;
+      const target = groupStart + direction * 2;
+      if (target < 1 || target > pageCount) return;
+      goPage(target);
+      return;
+    }
+    goPage(page + direction * (pageSettings.navigationStep || 1));
+  }, [goPage, page, pageCount, pageSettings.navigationStep, pageSettings.turnMode]);
 
   useEffect(() => { setPageInput(String(page)); }, [page]);
   useEffect(() => {
@@ -1227,6 +1379,11 @@ function Workspace({
     setAnnTick((n) => n + 1);
     return objects;
   }, []);
+  const commitGeometryObject = useCallback((object: AnnObj) => {
+    const key = annKey(docId, 'page', page);
+    void loadAnnotationRecord(key).then((objects) => commit(key, [...objects, object]))
+      .catch((error) => setSaveError(`تعذر حفظ الشكل: ${(error as Error).message}`));
+  }, [commit, docId, loadAnnotationRecord, page]);
 
   const clearPptxSlideAnnotations = useCallback(async () => {
     if (meta?.kind !== 'pptx') return;
@@ -1337,14 +1494,38 @@ function Workspace({
   /* ---------- note pages ---------- */
   const addNotePage = async () => {
     if (!meta || meta.kind !== 'note') return;
-    const n = meta.pageCount + 1;
+    const n = pageSettings.insertPage === 'after-current' ? Math.min(meta.pageCount + 1, page + 1) : meta.pageCount + 1;
     try {
+      await flush();
+      if (n <= meta.pageCount) {
+        const moved: Array<{ layer: Layer; page: number; objects: AnnObj[] }> = [];
+        for (const annotationLayer of ['page', 'board'] as Layer[]) {
+          for (let oldPage = n; oldPage <= meta.pageCount; oldPage++) {
+            moved.push({ layer: annotationLayer, page: oldPage, objects: await getAnnotations(annKey(docId, annotationLayer, oldPage)) });
+          }
+        }
+        const final = new Map<string, AnnObj[]>();
+        for (const item of moved) {
+          final.set(annKey(docId, item.layer, item.page), []);
+          final.set(annKey(docId, item.layer, item.page + 1), item.objects);
+        }
+        await saveAnnotationBatch(docId, [...final.entries()]);
+        for (const key of final.keys()) cache.current.delete(key);
+        undoStack.current = [];
+        redoStack.current = [];
+        setAnnTick((tick) => tick + 1);
+      }
       await updateDoc(docId, { pageCount: n });
       setMeta({ ...meta, pageCount: n });
       navTarget.current = n - 1;
       navLock.current = performance.now() + 700;
       setPage(n);
-      setSizes((s) => (s ? [...s, NOTE_SIZE] : s));
+      setSizes((s) => {
+        if (!s) return s;
+        const next = [...s];
+        next.splice(n - 1, 0, NOTE_SIZE);
+        return next;
+      });
     } catch (e) {
       setSaveError((e as Error).message);
     }
@@ -1367,6 +1548,10 @@ function Workspace({
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, []);
+  const updateGeometryTools = (next: GeometryToolState | null) => {
+    if (next?.tool && inputMode !== 'write') changeMode('write');
+    setGeometryTools(next);
+  };
   const pickColor = (c: string) => {
     if (sel.ids.length) {
       const s = new Set(sel.ids);
@@ -1438,14 +1623,14 @@ function Workspace({
 
   /* ---------- keyboard: mapped actions via the unified dispatcher ---------- */
   const handleArrowNavigation = (event: KeyboardEvent, fallbackAxis: 'vertical' | 'horizontal', fallbackDirection: -1 | 1) => {
-    const flow = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
+    const flow = layoutRef.current?.horizontal ? 'horizontal' : 'vertical';
     const action = resolveArrowNavigation(event.key, remote.arrowNavigationMode, flow);
     if (!action) {
       scrollByRemote(fallbackAxis, fallbackDirection, event);
       return;
     }
-    if (action === 'previousPage') { goPage(page - 1); return; }
-    if (action === 'nextPage') { goPage(page + 1); return; }
+    if (action === 'previousPage') { stepPage(-1); return; }
+    if (action === 'nextPage') { stepPage(1); return; }
     const axis = action === 'scrollUp' || action === 'scrollDown' ? 'vertical' : 'horizontal';
     const direction = action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1;
     scrollByRemote(axis, direction, event, false);
@@ -1464,8 +1649,8 @@ function Workspace({
     toolSelect: () => setTool('select'),
     undo: () => undo(),
     redo: () => redo(),
-    nextPage: () => goPage(page + 1),
-    prevPage: () => goPage(page - 1),
+    nextPage: () => stepPage(1),
+    prevPage: () => stepPage(-1),
     scrollUp: (event) => handleArrowNavigation(event, 'vertical', -1),
     scrollDown: (event) => handleArrowNavigation(event, 'vertical', 1),
     scrollLeft: (event) => handleArrowNavigation(event, 'horizontal', -1),
@@ -1621,7 +1806,7 @@ function Workspace({
     );
   }
 
-  const innerW = Math.max(box.w, (layout?.maxW ?? 0) + 24);
+  const innerW = Math.max(box.w, layout?.totalWidth ?? 0);
   const framePadding = renderNeighborPages ? 3 : 0;
   const frameFrom = Math.max(0, range.vf - framePadding);
   const frameTo = Math.min(pageCount - 1, range.vl + framePadding);
@@ -1718,13 +1903,30 @@ function Workspace({
         </div>
 
         {mainToolbarItems.includes('page-nav') && <div style={{ order: mainToolbarItems.indexOf('page-nav') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
-          <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => goPage(page - 1)} disabled={page <= 1}><ChevronRight className="size-4" /></IconBtn>
+          <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
           <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-0.5 text-xs font-mono-num">
             <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="h-7 w-9 rounded-md border border-input bg-background text-center outline-none focus:border-ring sm:w-10" />
             <span data-testid="text-page-count" className="whitespace-nowrap px-0.5 text-[10px] text-muted-foreground sm:text-xs">/ {pageCount}</span>
           </form>
-          <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page') + hint('nextPage')} onClick={() => goPage(page + 1)} disabled={page >= pageCount}><ChevronLeft className="size-4" /></IconBtn>
+          <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page') + hint('nextPage')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
           {meta?.kind === 'note' && <IconBtn testId="button-add-page" label={t('إضافة صفحة', 'Add page')} onClick={addNotePage}><FilePlus2 className="size-4" /></IconBtn>}
+        </div>}
+        <div className="shrink-0">
+          <IconBtn testId="button-open-page-settings" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}>
+            <Settings2 className="size-4" />
+          </IconBtn>
+        </div>
+        {meta?.kind === 'pdf' && <div className="shrink-0">
+          <IconBtn testId="button-geometry-tools" label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
+            active={geometryPanelOpen || !!geometryTools?.tool} onClick={() => setGeometryPanelOpen((open) => !open)}>
+            <Ruler className="size-4" />
+          </IconBtn>
+        </div>}
+        {meta?.kind === 'pdf' && geometryTools?.tool && <div className="shrink-0">
+          <IconBtn testId="button-geometry-toggle-visible" label={geometryTools.visible ? t('إخفاء أداة القياس', 'Hide geometry guide') : t('إظهار أداة القياس', 'Show geometry guide')}
+            active={geometryTools.visible} onClick={() => setGeometryTools((current) => current ? { ...current, visible: !current.visible } : current)}>
+            {geometryTools.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </IconBtn>
         </div>}
 
         {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
@@ -1775,6 +1977,9 @@ function Workspace({
                 {item === 'files' && filesOpen && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
                 {item === 'calculator' && calc.open && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
               </DropdownMenuItem>)}
+              <DropdownMenuItem data-testid="menu-open-page-settings" onSelect={() => setPageSettingsOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+                <Settings2 className="size-4" /><span>{t('إعدادات الصفحة', 'Page settings')}</span>
+              </DropdownMenuItem>
               {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="button-fit-width" onSelect={() => applyFitMode('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
@@ -1807,12 +2012,12 @@ function Workspace({
                 </IconBtn>
                 {!readerControls.collapsed && (
                   <>
-                    <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => goPage(page - 1)} disabled={page <= 1}><ChevronRight className="size-4" /></IconBtn>
+                    <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
                     <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
                       <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="w-10 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
                       <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
                     </form>
-                    <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => goPage(page + 1)} disabled={page >= pageCount}><ChevronLeft className="size-4" /></IconBtn>
+                    <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
                     <span className="mx-0.5 h-6 w-px bg-border" />
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
                     <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
@@ -1823,6 +2028,7 @@ function Workspace({
                 )}
                 <span className="mx-0.5 h-6 w-px bg-border" />
                 <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
+                  <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
                 <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => setLayer((current) => current === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                 {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
@@ -1861,6 +2067,14 @@ function Workspace({
             <ArrowLeft className="size-4 rtl:rotate-180" />
           </button>
         )}
+        {isFs && shortcutOwner && meta?.kind === 'pdf' && (
+          <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
+            aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
+            className="theme-chrome absolute end-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
+            title={t('أدوات القياس الهندسية', 'Geometry tools')}>
+            <Ruler className="size-4" />
+          </button>
+        )}
         {meta?.kind === 'pptx' && pptxRenderer && (
           <Dialog open={pptxActionsOpen} onOpenChange={setPptxActionsOpen}>
             <DialogTrigger asChild>
@@ -1891,7 +2105,21 @@ function Workspace({
             </DialogContent>
           </Dialog>
         )}
-        <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers} style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor }} className={cn('absolute overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')} data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
+        {shortcutOwner && meta?.kind === 'pdf' && (
+          <GeometryToolPanel
+            open={geometryPanelOpen}
+            onOpenChange={setGeometryPanelOpen}
+            state={geometryTools}
+            onChange={updateGeometryTools}
+            pageW={sizes?.[page - 1]?.w ?? NOTE_SIZE.w}
+            pageH={sizes?.[page - 1]?.h ?? NOTE_SIZE.h}
+            t={t}
+          />
+        )}
+        <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers}
+          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: pageSettings.turnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
+          className={cn('absolute overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
+          data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout ? (
             <div className="p-7 flex flex-col items-center gap-7">
               {[0, 1].map((i) => <div key={i} className="w-[min(640px,90%)] aspect-[1/1.414] rounded-sm shimmer bg-[hsl(218_30%_14%)]" />)}
@@ -1914,9 +2142,13 @@ function Workspace({
                     annK={k}
                     renderMaxDpr={renderMaxDpr}
                     top={layout.tops[i]}
-                    left={Math.round((innerW - layout.ws[i]) / 2)}
+                    left={Math.round(layout.horizontal || pageSettings.turnMode === 'spread'
+                      ? (innerW - layout.maxW) / 2 + layout.lefts[i]
+                      : (innerW - layout.ws[i]) / 2)}
                     cssW={layout.ws[i]}
                     cssH={layout.hs[i]}
+                    rotation={pageSettings.rotation}
+                    snap={pageSettings.turnMode !== 'continuous'}
                     pageW={sz.w}
                     pageH={sz.h}
                     zoom={zoom}
@@ -1952,6 +2184,9 @@ function Workspace({
                     onError={setRenderError}
                     onSize={reportSize}
                     boardLabel={t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
+                    geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' ? geometryTools : null}
+                    onGeometryChange={updateGeometryTools}
+                    onGeometryCommit={commitGeometryObject}
                   />
                 );
               })}
@@ -2077,12 +2312,67 @@ function Workspace({
             onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
             totalPages={pageCount}
-            onNextPage={() => goPage(page + 1)}
-            onPrevPage={() => goPage(page - 1)}
+            onNextPage={() => stepPage(1)}
+            onPrevPage={() => stepPage(-1)}
             onHideToolbar={() => setTb((current) => ({ ...current, hidden: true }))}
           />
         )}
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
+
+        {pageSettings.pageNumberPosition !== 'hidden' && layout && (
+          <div data-testid="page-number-indicator" aria-live="polite"
+            className={cn('pointer-events-none absolute start-4 z-20 rounded-full border border-border/70 bg-[hsl(221_46%_8%/0.82)] px-3 py-1.5 text-xs font-mono-num text-foreground shadow-md backdrop-blur-sm',
+              pageSettings.pageNumberPosition === 'top' ? 'top-14' : 'bottom-14')}>
+            {page} / {pageCount}
+          </div>
+        )}
+
+        {shortcutOwner && <PageSettingsPanel
+          open={pageSettingsOpen}
+          onOpenChange={setPageSettingsOpen}
+          settings={pageSettings}
+          onChange={(next) => {
+            const effective = next.turnMode === 'spread' && next.scrollDirection === 'horizontal'
+              ? { ...next, scrollDirection: 'vertical' as const }
+              : next;
+            if (
+              effective.scrollDirection !== pageSettings.scrollDirection ||
+              effective.turnMode !== pageSettings.turnMode ||
+              effective.rotation !== pageSettings.rotation
+            ) pendingLayoutPage.current = page - 1;
+            setPageSettings(effective);
+            if (effective.fitMode !== pageSettings.fitMode) applyFitMode(effective.fitMode);
+            if (effective.turnMode !== pageSettings.turnMode) {
+              if (effective.turnMode === 'single') applyFitMode('page');
+              else if (effective.turnMode === 'spread') applyFitMode('width');
+            }
+          }}
+          onQuickAction={(action) => {
+            if (action === 'single') {
+              pendingLayoutPage.current = page - 1;
+              setPageSettings({ ...pageSettings, turnMode: 'single' });
+              applyFitMode('page');
+            } else if (action === 'spread') {
+              pendingLayoutPage.current = page - 1;
+              setPageSettings({ ...pageSettings, turnMode: 'spread' });
+              applyFitMode('width');
+            }
+            else if (action === 'rotate') {
+              pendingLayoutPage.current = page - 1;
+              setPageSettings({ ...pageSettings, rotation: ((pageSettings.rotation + 90) % 360) as PageSettings['rotation'] });
+            }
+            else if (action === 'fit') applyFitMode(pageSettings.fitMode);
+          }}
+          onReset={() => {
+            pendingLayoutPage.current = page - 1;
+            setPageSettings({ ...DEFAULT_PAGE_SETTINGS });
+            applyFitMode(DEFAULT_PAGE_SETTINGS.fitMode);
+          }}
+          onSaveDefault={() => {
+            saveDefaultPageSettings(pageSettings);
+            toast({ title: t('تم حفظ الإعدادات الافتراضية للمستندات الجديدة', 'Saved as defaults for new documents') });
+          }}
+        />}
 
         {layout && !isFs && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
@@ -2145,8 +2435,10 @@ interface SlotProps {
   smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
+  rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
+  geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj) => void;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
@@ -2180,9 +2472,16 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
         p.current && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
-      style={{ top: p.top, left: p.left, width: p.cssW, height: p.cssH, contain: 'layout' }}
+      style={{ top: p.top, left: p.left, width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined, scrollSnapStop: p.snap && p.kind !== 'note' ? 'always' : undefined }}
     >
-      <div className="absolute inset-0 overflow-hidden" data-testid={p.current ? 'page-surface' : undefined}>
+      <div
+        className={cn('absolute overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
+        style={p.rotation === 0 ? undefined : {
+          width: p.rotation === 90 || p.rotation === 270 ? p.cssH : p.cssW,
+          height: p.rotation === 90 || p.rotation === 270 ? p.cssW : p.cssH,
+          left: '50%', top: '50%', transform: `translate(-50%, -50%) rotate(${p.rotation}deg)`,
+        }}
+        data-testid={p.current ? 'page-surface' : undefined}>
         {p.layer === 'page' ? background : (
           <>
             <div data-testid={p.current ? 'whiteboard-canvas-background' : undefined} data-board-background={p.boardBackground}
@@ -2210,7 +2509,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             highlightOpacity={p.highlightOpacity}
             textSize={p.textSize}
             selected={p.selected}
-            interactive={p.inputMode === 'write' && !p.presenter}
+            interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
             onSelect={selectHere}
             onCommit={commitHere}
             penSettings={p.penSettings}
@@ -2218,6 +2517,18 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onPressureCapability={p.onPressureCapability}
           />
         ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}
+        {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.geometryTools?.tool && (
+          <GeometryToolOverlay
+            state={p.geometryTools}
+            onChange={p.onGeometryChange}
+            pageW={p.pageW}
+            pageH={p.pageH}
+            scale={p.zoom}
+            color={p.color}
+            width={p.width}
+            onCommit={p.onGeometryCommit}
+          />
+        )}
         {showPptxAnnotations && p.live && !p.objects && (
           <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-card/95 text-foreground border border-border flex items-center gap-1"><Loader2 className="size-3 animate-spin" />تحميل التعليقات</div>
         )}
