@@ -5,15 +5,25 @@ import {
   Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
+import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
+import { PptxDocumentActions } from '@/components/pptx-document-actions';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
-import { annKey, getAnnotations, getBlob, getDoc, listDocs, onLibraryChange, saveAnnotationBatch, updateDoc, type DocMeta, type Layer } from '@/lib/db';
+import {
+  annKey, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPresentationAnnotationRecovery,
+  listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
+} from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
+import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
+import { downloadLocalFile } from '@/lib/local-file-download';
+import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
+import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
   BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ShapeTool, type Tool,
@@ -23,6 +33,7 @@ import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
 import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
 import { cn } from '@/lib/utils';
+import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { resolveArrowNavigation } from '@/lib/air-keyboard-navigation.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
@@ -473,6 +484,7 @@ function Workspace({
     navigate('/');
   };
   const { t, boardBackground } = useSettings();
+  const { toast } = useToast();
   const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
   const renderNeighborPages = performanceSettings.renderNeighbors === true;
@@ -565,7 +577,14 @@ function Workspace({
   const [viewReady, setViewReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [pptxRenderer, setPptxRenderer] = useState<PptxRenderer | null>(null);
   const [sizes, setSizes] = useState<Size[] | null>(null);
+  const pptxAnnotationsKey = `aew:pptx-annotations-visible:${docId}`;
+  const [pptxAnnotationsVisible, setPptxAnnotationsVisible] = useState(() =>
+    readJSON<unknown>(pptxAnnotationsKey, true) !== false);
+  const [hasPptxRecovery, setHasPptxRecovery] = useState(false);
+  const [pptxActionsOpen, setPptxActionsOpen] = useState(false);
+  const [pptxExportBusy, setPptxExportBusy] = useState<null | 'pdf' | 'pptx'>(null);
   const initialPage = Number.isFinite(initialView.page) ? Math.max(1, Math.floor(initialView.page!)) : 1;
   const [page, setPage] = useState(initialPage);
   const [pageInput, setPageInput] = useState(String(initialPage));
@@ -703,6 +722,18 @@ function Workspace({
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
+  useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);
+  useEffect(() => {
+    let active = true;
+    setHasPptxRecovery(false);
+    if (meta?.kind !== 'pptx') return () => { active = false; };
+    void hasPresentationAnnotationRecovery(docId).then((available) => {
+      if (active) setHasPptxRecovery(available);
+    }).catch(() => {
+      if (active) setHasPptxRecovery(false);
+    });
+    return () => { active = false; };
+  }, [docId, meta?.kind]);
   useEffect(() => { scheduleViewSave(); }, [page, zoom, fit, layer, overlay, prefs, scheduleViewSave]);
   useEffect(() => {
     onScrollContainerRef.current?.(pane, containerRef.current);
@@ -723,8 +754,9 @@ function Workspace({
   useEffect(() => {
     let alive = true;
     let lease: PdfDocumentLease | null = null;
+    let loadedPptx: PptxRenderer | null = null;
+    let documentKind: DocMeta['kind'] | 'unknown' = 'unknown';
     const controller = new AbortController();
-    beginPdfTiming('open', docId);
     (async () => {
       try {
         const m = await getDoc(docId);
@@ -734,7 +766,10 @@ function Workspace({
           setLoadError('لم يتم العثور على هذا الملف في المكتبة المحلية');
           return;
         }
+        documentKind = m.kind;
+        if (m.kind === 'pdf') beginPdfTiming('open', docId);
         setMeta(m);
+        setLoadError(null);
         const savedPage = Number.isFinite(initialView.page) ? initialView.page! : (m.lastPage || 1);
         const sp = Math.min(Math.max(1, savedPage), m.pageCount);
         startPage.current = sp;
@@ -743,12 +778,47 @@ function Workspace({
         updateDoc(docId, { openedAt: Date.now() }, true).catch(() => undefined);
         if (m.kind === 'note') {
           cancelPdfTiming('open', docId);
+          setPptxRenderer(null);
+          setPdf(null);
           setSizes(Array.from({ length: m.pageCount }, () => NOTE_SIZE));
           return;
         }
         const blob = await getBlob(docId);
-        if (!blob) throw new Error('بيانات ملف PDF مفقودة من التخزين المحلي');
+        if (!blob) throw new Error(m.kind === 'pptx' ? 'بيانات ملف PPTX مفقودة من التخزين المحلي' : 'بيانات ملف PDF مفقودة من التخزين المحلي');
         if (!alive) return;
+        if (m.kind === 'pptx') {
+          cancelPdfTiming('open', docId);
+          loadedPptx = await openPptxRenderer(blob);
+          if (!alive) {
+            loadedPptx.destroy();
+            loadedPptx = null;
+            return;
+          }
+          const info = loadedPptx.getInfo();
+          const dimensions = pptxPageDimensions(info.widthEmu, info.heightEmu);
+          const count = loadedPptx.slideCount;
+          const pptxPage = Math.min(Math.max(1, savedPage), count);
+          const pptxMeta = {
+            ...m,
+            pageCount: count,
+            pageWidth: dimensions.width,
+            pageHeight: dimensions.height,
+          };
+          known.current = new Uint8Array(count).fill(1);
+          startPage.current = pptxPage;
+          setMeta(pptxMeta);
+          setPage(pptxPage);
+          setPageInput(String(pptxPage));
+          setPptxRenderer(loadedPptx);
+          setPdf(null);
+          setSizes(Array.from({ length: count }, () => ({ w: dimensions.width, h: dimensions.height })));
+          updateDoc(docId, {
+            pageCount: count,
+            pageWidth: dimensions.width,
+            pageHeight: dimensions.height,
+          }, true).catch(() => undefined);
+          return;
+        }
         lease = await acquirePdfDocument(docId, blob, controller.signal);
         if (!alive) { lease.release(); lease = null; return; }
         const doc = lease.pdf;
@@ -779,6 +849,7 @@ function Workspace({
         }
         if (!alive) return;
         setMeta(meta2);
+        setPptxRenderer(null);
         setPdf(doc);
         setSizes(initial);
         beginPdfTiming('firstPage', docId, startPage.current);
@@ -787,8 +858,12 @@ function Workspace({
         if (alive && (e as { name?: string })?.name !== 'AbortError') {
           cancelPdfTiming('open', docId);
           cancelPdfTiming('firstPage', docId);
-          recordPdfImportFailure(e, 'workspace-open', getPdfRuntimeInfo());
-          setLoadError(friendlyPdfError(e));
+          if (documentKind === 'pdf') {
+            recordPdfImportFailure(e, 'workspace-open', getPdfRuntimeInfo());
+            setLoadError(friendlyPdfError(e));
+          } else {
+            setLoadError(documentKind === 'pptx' ? friendlyPptxError(e) : (e as Error)?.message || 'تعذر فتح المستند');
+          }
         }
       }
     })();
@@ -796,6 +871,7 @@ function Workspace({
       alive = false;
       controller.abort();
       lease?.release();
+      loadedPptx?.destroy();
       cancelPdfTiming('open', docId);
       cancelPdfTiming('firstPage', docId);
     };
@@ -1123,6 +1199,108 @@ function Workspace({
     setSel({ key: '', ids: [] });
     revealKey(e.key);
   }, [apply, revealKey]);
+
+  const loadAnnotationRecord = useCallback(async (key: string) => {
+    if (cache.current.has(key)) return cache.current.get(key) ?? [];
+    const objects = await getAnnotations(key);
+    cache.current.set(key, objects);
+    loading.current.delete(key);
+    setAnnTick((n) => n + 1);
+    return objects;
+  }, []);
+
+  const clearPptxSlideAnnotations = useCallback(async () => {
+    if (meta?.kind !== 'pptx') return;
+    await flush();
+    const keys = [annKey(docId, 'page', page), annKey(docId, 'board', page)];
+    for (const key of keys) {
+      const current = await loadAnnotationRecord(key);
+      if (current.length) commit(key, []);
+    }
+    toast({ title: t('تم مسح تعليقات الشريحة الحالية', 'Current slide annotations cleared') });
+  }, [commit, docId, flush, loadAnnotationRecord, meta?.kind, page, t, toast]);
+
+  const clearAllPptxAnnotations = useCallback(async () => {
+    if (meta?.kind !== 'pptx') return;
+    await flush();
+    try {
+      const result = await clearPresentationAnnotations(docId);
+      const keySet = new Set(result.clearedKeys);
+      for (const key of result.clearedKeys) {
+        cache.current.set(key, []);
+        pending.current.delete(key);
+        loading.current.delete(key);
+      }
+      undoStack.current = undoStack.current.filter((entry) => !keySet.has(entry.key));
+      redoStack.current = redoStack.current.filter((entry) => !keySet.has(entry.key));
+      setHasPptxRecovery(result.recoveryCount > 0);
+      setSaveState('saved');
+      setSaveError(null);
+      setAnnTick((n) => n + 1);
+      setHistTick((n) => n + 1);
+      toast({
+        title: t('تم مسح تعليقات العرض', 'Presentation annotations cleared'),
+        description: result.clearedCount
+          ? t('يمكن استعادتها من لوحة العرض.', 'You can restore them from presentation actions.')
+          : t('لم تكن هناك تعليقات محفوظة.', 'There were no saved annotations.'),
+      });
+    } catch (error) {
+      toast({ title: t('تعذر مسح التعليقات', 'Could not clear annotations'), description: (error as Error)?.message, variant: 'destructive' });
+    }
+  }, [docId, flush, meta?.kind, t, toast]);
+
+  const restorePptxAnnotations = useCallback(async () => {
+    if (meta?.kind !== 'pptx') return;
+    await flush();
+    try {
+      const result = await restorePresentationAnnotations(docId);
+      for (const [key, objects] of result.entries) {
+        const before = cache.current.get(key) ?? [];
+        if (before !== objects) {
+          undoStack.current.push({ key, before, after: objects });
+          if (undoStack.current.length > 200) undoStack.current.shift();
+          cache.current.set(key, objects);
+        }
+      }
+      redoStack.current = [];
+      setHasPptxRecovery(result.recoveryCount > 0);
+      setAnnTick((n) => n + 1);
+      setHistTick((n) => n + 1);
+      toast({
+        title: t('تمت استعادة التعليقات', 'Annotations restored'),
+        description: t(`استُعيدت بيانات ${result.restoredCount} شريحة.`, `Restored annotation data for ${result.restoredCount} slide(s).`),
+      });
+    } catch (error) {
+      toast({ title: t('تعذرت استعادة التعليقات', 'Could not restore annotations'), description: (error as Error)?.message, variant: 'destructive' });
+    }
+  }, [docId, flush, meta?.kind, t, toast]);
+
+  const exportPptxDocument = useCallback(async (format: 'pdf' | 'pptx') => {
+    if (meta?.kind !== 'pptx' || !pptxRenderer) return;
+    setPptxExportBusy(format);
+    try {
+      await flush();
+      const { exportPresentationPdf, exportPresentationPptx } = await import('@/lib/pptx-export');
+      const readPageAnnotations = (slide: number) => getAnnotations(annKey(docId, 'page', slide));
+      const bytes = format === 'pdf'
+        ? await exportPresentationPdf(pptxRenderer, readPageAnnotations)
+        : await exportPresentationPptx(pptxRenderer, readPageAnnotations);
+      const ext = format === 'pdf' ? 'pdf' : 'pptx';
+      const stableBytes = new Uint8Array(bytes.length);
+      stableBytes.set(bytes);
+      downloadLocalFile(stableBytes.buffer, format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation', safePptxDownloadName(meta.title, ext));
+      toast({
+        title: t('اكتمل التصدير المحلي', 'Local export complete'),
+        description: format === 'pdf'
+          ? t('تم إنشاء PDF مع التعليقات دون تعديل العرض الأصلي.', 'Annotated PDF created; the original presentation was not changed.')
+          : t('تم إنشاء نسخة PPTX بالتعليقات دون تعديل العرض الأصلي.', 'Annotated PPTX copy created; the original presentation was not changed.'),
+      });
+    } catch (error) {
+      toast({ title: t('تعذر التصدير', 'Export failed'), description: friendlyPptxError(error), variant: 'destructive' });
+    } finally {
+      setPptxExportBusy(null);
+    }
+  }, [docId, flush, meta, pptxRenderer, t, toast]);
 
   const deleteSelected = useCallback(() => {
     if (!sel.ids.length) return;
@@ -1510,8 +1688,9 @@ function Workspace({
       {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="theme-chrome z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
         {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
-          <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', meta?.kind === 'pdf' ? 'document-kind-pdf' : 'document-kind-note')}>
-            {meta?.kind === 'note' ? <PenLine className="size-3.5" /> : <FileText className="size-3.5" />}
+          <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg',
+            meta?.kind === 'pdf' ? 'document-kind-pdf' : meta?.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.16)] text-[hsl(var(--petrol))]' : 'document-kind-note')}>
+            {meta?.kind === 'note' ? <PenLine className="size-3.5" /> : meta?.kind === 'pptx' ? <Presentation className="size-3.5" /> : <FileText className="size-3.5" />}
           </span>
           <div className="min-w-0">
             <h1 data-testid="text-doc-title" title={meta?.title ?? ''} className="max-w-[22vw] truncate text-xs font-semibold leading-4 sm:text-sm">{meta?.title ?? '…'}</h1>
@@ -1663,6 +1842,36 @@ function Workspace({
             <ArrowLeft className="size-4 rtl:rotate-180" />
           </button>
         )}
+        {meta?.kind === 'pptx' && pptxRenderer && (
+          <Dialog open={pptxActionsOpen} onOpenChange={setPptxActionsOpen}>
+            <DialogTrigger asChild>
+              <button type="button" data-testid="button-pptx-actions" aria-label={t('إجراءات العرض التقديمي', 'Presentation actions')}
+                title={t('إجراءات العرض والتعليقات', 'Presentation and annotation actions')}
+                className="theme-chrome absolute right-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
+                <Presentation className="size-4" />
+              </button>
+            </DialogTrigger>
+            <DialogContent dir="rtl" className="max-h-[90vh] w-[min(94vw,30rem)] overflow-y-auto p-4">
+              <DialogHeader className="sr-only">
+                <DialogTitle>{t('إجراءات العرض التقديمي', 'Presentation actions')}</DialogTitle>
+              </DialogHeader>
+              <PptxDocumentActions
+                t={t}
+                currentSlide={page}
+                slideCount={pageCount}
+                annotationsVisible={pptxAnnotationsVisible}
+                onToggleAnnotations={() => setPptxAnnotationsVisible((visible) => !visible)}
+                hasRecoverySnapshot={hasPptxRecovery}
+                onRestoreAnnotations={() => { void restorePptxAnnotations(); }}
+                exportBusy={pptxExportBusy}
+                onExportPdf={() => { void exportPptxDocument('pdf'); }}
+                onExportPptx={() => { void exportPptxDocument('pptx'); }}
+                onClearSlide={() => { void clearPptxSlideAnnotations(); }}
+                onClearAll={() => { void clearAllPptxAnnotations(); }}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
         <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers} style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor }} className={cn('absolute overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')} data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout ? (
             <div className="p-7 flex flex-col items-center gap-7">
@@ -1698,6 +1907,8 @@ function Workspace({
                     paper={meta!.paper ?? 'grid'}
                     boardBackground={boardBackground}
                     pdf={pdf}
+                    pptxRenderer={pptxRenderer}
+                    pptxAnnotationsVisible={pptxAnnotationsVisible}
                     live={live}
                     current={n === page}
                     overlay={overlay}
@@ -1769,12 +1980,13 @@ function Workspace({
               {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).map((d) => (
                 <button key={d.id} type="button" data-testid={`sidebar-file-${d.id}`} onClick={() => navigate(`/document/${encodeURIComponent(d.id)}`)}
                   className={cn('w-full min-h-12 flex items-center gap-2 rounded-lg p-2 text-start hover:bg-secondary transition-colors', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
-                  <span className={cn('size-8 shrink-0 grid place-items-center rounded-md', d.kind === 'pdf' ? 'document-kind-pdf' : 'document-kind-note')}>
-                    {d.kind === 'pdf' ? <FileText className="size-4" /> : <PenLine className="size-4" />}
+                  <span className={cn('size-8 shrink-0 grid place-items-center rounded-md',
+                    d.kind === 'pdf' ? 'document-kind-pdf' : d.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.16)] text-[hsl(var(--petrol))]' : 'document-kind-note')}>
+                    {d.kind === 'pdf' ? <FileText className="size-4" /> : d.kind === 'pptx' ? <Presentation className="size-4" /> : <PenLine className="size-4" />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{d.title}</span>
-                    <span className="block text-[11px] text-muted-foreground">{d.kind === 'pdf' ? 'PDF' : t('ملاحظة', 'Note')} · {d.pageCount} {t('صفحات', 'pages')}</span>
+                    <span className="block text-[11px] text-muted-foreground">{d.kind === 'pdf' ? 'PDF' : d.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')} · {d.pageCount} {t('صفحات', 'pages')}</span>
                   </span>
                 </button>
               ))}
@@ -1908,11 +2120,12 @@ interface SlotProps {
   inputMode: InputMode; presenter: boolean;
   eraserMode: EraserMode;
   boardBackground: BoardBackground;
+  pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
-   layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+  layer: Layer; kind: DocMeta['kind']; paper: string; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
@@ -1932,7 +2145,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     ? <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
     : p.live && p.pdf
       ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
+      : p.live && p.pptxRenderer
+        ? <PptxSlideCanvas renderer={p.pptxRenderer} pageNumber={p.n} pageWidth={p.pageW} zoom={p.zoom} maxDpr={p.renderMaxDpr} onError={p.onError} onRendered={p.onPageRendered} />
       : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
+  const showPptxAnnotations = p.kind !== 'pptx' || p.pptxAnnotationsVisible;
 
   return (
     <div
@@ -1952,12 +2168,12 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
                 {background}
-                {p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.pageW} h={p.pageH} />}
+                {showPptxAnnotations && p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.pageW} h={p.pageH} />}
               </div>
             )}
           </>
         )}
-      {p.live && p.objects ? (
+      {showPptxAnnotations && p.live && p.objects ? (
           <AnnotationLayer
             key={`${annK}-${p.inputMode}-${p.presenter ? 'ptr' : 'ink'}`}
             objects={p.objects}
@@ -1979,8 +2195,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             smartShapeSettings={p.smartShapeSettings}
             onPressureCapability={p.onPressureCapability}
           />
-        ) : p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}
-        {p.live && !p.objects && (
+        ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}
+        {showPptxAnnotations && p.live && !p.objects && (
           <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-card/95 text-foreground border border-border flex items-center gap-1"><Loader2 className="size-3 animate-spin" />تحميل التعليقات</div>
         )}
       </div>

@@ -5,7 +5,7 @@ import { ar as arLocale } from 'date-fns/locale';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
-  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw,
+  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -20,12 +20,13 @@ import {
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import { recordPdfImportFailure } from '@/lib/pdf-runtime-diagnostics';
+import { friendlyPptxError, inspectPptx, isPptxFilename } from '@/lib/pptx';
 import type { AnnObj } from '@/lib/annotations';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
-type Kind = 'all' | 'pdf' | 'note' | 'folders';
+type Kind = 'all' | 'pdf' | 'pptx' | 'note' | 'folders';
 type Scope = 'library' | 'favorites' | 'recent';
 type Sort = 'opened' | 'updated' | 'created' | 'name' | 'size';
 type LibraryNavigation = { kind: Kind; scope: Scope; folderId: string | null; query: string };
@@ -33,7 +34,7 @@ const LIBRARY_NAVIGATION_KEY = 'aew:library-navigation';
 
 function readLibraryNavigation(): LibraryNavigation {
   const saved = readJSON<Partial<LibraryNavigation>>(LIBRARY_NAVIGATION_KEY, {});
-  const kind = ['all', 'pdf', 'note', 'folders'].includes(saved.kind ?? '') ? saved.kind as Kind : 'all';
+  const kind = ['all', 'pdf', 'pptx', 'note', 'folders'].includes(saved.kind ?? '') ? saved.kind as Kind : 'all';
   const scope = ['library', 'favorites', 'recent'].includes(saved.scope ?? '') ? saved.scope as Scope : 'library';
   return {
     kind,
@@ -231,7 +232,7 @@ export default function Library() {
     if (scope === 'favorites') list = list.filter((d) => d.favorite);
     if (scope === 'recent') list = list.filter((d) => d.openedAt);
     if (scope === 'library' && folderId && !query.trim()) list = list.filter((d) => d.folderId === folderId);
-    if (kind === 'pdf' || kind === 'note') list = list.filter((d) => d.kind === kind);
+    if (kind === 'pdf' || kind === 'pptx' || kind === 'note') list = list.filter((d) => d.kind === kind);
     const q = normAr(query.trim());
     if (q) list = list.filter((d) => normAr(d.title).includes(q));
     if (scope === 'recent') return list.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 24);
@@ -254,17 +255,32 @@ export default function Library() {
     for (const f of files) {
       setImporting((l) => [...l, f.name]);
       try {
-        if (!(await isPdfFile(f))) throw new Error(t('ليس ملف PDF', 'Not a PDF file'));
-        const { pageCount, thumbnail } = await inspectPdf(f);
+        let kind: DocMeta['kind'];
+        let pageCount: number;
+        let thumbnail: string | null;
+        let pageWidth: number | undefined;
+        let pageHeight: number | undefined;
+        if (await isPdfFile(f)) {
+          kind = 'pdf';
+          ({ pageCount, thumbnail } = await inspectPdf(f));
+        } else if (isPptxFilename(f.name)) {
+          kind = 'pptx';
+          const info = await inspectPptx(f);
+          ({ pageCount, thumbnail, pageWidth, pageHeight } = info);
+        } else {
+          throw new Error(t('اختر ملف PDF أو PowerPoint بصيغة PPTX', 'Choose a PDF or PowerPoint PPTX file'));
+        }
         const now = Date.now();
         await createDoc({
-          id: uid(), kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), createdAt: now, updatedAt: now, openedAt: null,
+          id: uid(), kind, title: f.name.replace(/\.(pdf|pptx)$/i, ''), createdAt: now, updatedAt: now, openedAt: null,
           favorite: false, folderId: scope === 'library' ? folderId : null, pageCount, size: f.size, thumbnail, lastPage: 1,
+          ...(kind === 'pptx' ? { pageWidth, pageHeight } : {}),
         }, f);
         ok++;
       } catch (e) {
-        recordPdfImportFailure(e, 'library-import', getPdfRuntimeInfo());
-        const msg = friendlyPdfError(e);
+        const pptxFile = isPptxFilename(f.name);
+        if (!pptxFile) recordPdfImportFailure(e, 'library-import', getPdfRuntimeInfo());
+        const msg = pptxFile ? friendlyPptxError(e) : friendlyPdfError(e);
         toast({ title: `${t('تعذر استيراد', 'Import failed')}: ${f.name}`, description: /quota/i.test(msg) ? t('مساحة التخزين ممتلئة', 'Storage is full') : msg, variant: 'destructive' });
       } finally {
         setImporting((l) => { const i = l.indexOf(f.name); return i < 0 ? l : [...l.slice(0, i), ...l.slice(i + 1)]; });
@@ -310,9 +326,9 @@ export default function Library() {
   const toggleFav = (d: DocMeta) => updateDoc(d.id, { favorite: !d.favorite }).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' }));
   const moveTo = (d: DocMeta, fid: string | null) => updateDoc(d.id, { folderId: fid }).then(() => toast({ title: fid ? t('نُقل الملف إلى المجلد', 'Moved to folder') : t('نُقل إلى المكتبة الرئيسية', 'Moved to library root') })).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' }));
   const createFolderFromDrop = async (first: DocMeta, second: DocMeta) => {
-    if (first.kind !== 'pdf' || second.kind !== 'pdf' || first.id === second.id) return;
+    if ((first.kind !== 'pdf' && first.kind !== 'pptx') || (second.kind !== 'pdf' && second.kind !== 'pptx') || first.id === second.id) return;
     const parentId = second.folderId;
-    const baseName = second.title.replace(/\.pdf$/i, '').trim().slice(0, 48) || t('ملفات مجمّعة', 'Grouped PDFs');
+    const baseName = second.title.replace(/\.(pdf|pptx)$/i, '').trim().slice(0, 48) || t('ملفات مجمّعة', 'Grouped documents');
     let name = baseName;
     let suffix = 2;
     while (folders.some((folder) => (folder.parentId ?? null) === parentId && normAr(folder.name) === normAr(name))) {
@@ -321,7 +337,7 @@ export default function Library() {
     const folder: Folder = { id: uid(), name, createdAt: Date.now(), parentId };
     try {
       await createFolderWithDocs(folder, [first.id, second.id]);
-      toast({ title: t('تم إنشاء مجلد ونقل الملفين', 'Folder created with both PDFs'), description: name });
+      toast({ title: t('تم إنشاء مجلد ونقل الملفين', 'Folder created with both documents'), description: name });
     } catch (e) { toast({ title: (e as Error).message, variant: 'destructive' }); }
   };
   const handleDocDrop = (e: React.DragEvent, target: DocMeta) => {
@@ -336,7 +352,7 @@ export default function Library() {
     if (!sourceId) return;
     e.preventDefault(); e.stopPropagation(); setDropTarget(null); draggedDocId.current = null;
     const source = docs.find((d) => d.id === sourceId);
-    if (source?.kind === 'pdf') moveTo(source, target.id);
+    if (source && (source.kind === 'pdf' || source.kind === 'pptx')) moveTo(source, target.id);
   };
 
   /* ---------- drag & drop ---------- */
@@ -359,7 +375,7 @@ export default function Library() {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <input ref={fileRef} data-testid="input-file" type="file" accept="application/pdf,.pdf" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+      <input ref={fileRef} data-testid="input-file" type="file" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,.pptx" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
 
       {/* Sidebar */}
       <aside className="hidden md:flex w-[268px] shrink-0 flex-col bg-sidebar border-e border-sidebar-border sticky top-0 h-[100dvh] z-10">
@@ -446,7 +462,7 @@ export default function Library() {
                 <PenLine className="size-4" /><L ar="ملاحظة جديدة" en="New note" inline />
               </button>
               <button data-testid="button-import-pdf" onClick={() => fileRef.current?.click()} className="h-10 px-4 rounded-lg flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:bg-[hsl(184_64%_37%)] shadow-[0_6px_20px_-8px_hsl(184_64%_33%)] transition-colors">
-                <Upload className="size-4" /><L ar="استيراد PDF" en="Import PDF" inline />
+                <Upload className="size-4" /><L ar="استيراد PDF أو PPTX" en="Import PDF or PPTX" inline />
               </button>
               {activeFolder && !query.trim() && <button data-testid="button-new-child-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-border hover:bg-secondary"><FolderPlus className="size-4" /><L ar="مجلد فرعي" en="Subfolder" inline /></button>}
             </div>
@@ -455,7 +471,7 @@ export default function Library() {
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-2 mb-7">
             <div className="flex p-1 rounded-xl bg-card border border-border">
-              {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
+              {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['pptx', 'عروض PPTX', 'PPTX', Presentation], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
                 <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'folders' || id === 'pdf') { setFolderId(null); setScope('library'); } }}
                   className={cn('h-8 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70')}>
                   <Icon className="size-3.5" /><L ar={a} en={e} inline />
@@ -510,7 +526,7 @@ export default function Library() {
           {scope === 'library' && (kind === 'folders' || folderId) && (
             <p className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
               <HardDrive className="size-3.5 shrink-0" />
-              <L ar="المجلدات تنظيم افتراضي؛ ملفات PDF الأصلية وتعليقاتها لا تُنسخ ولا تُحذف عند النقل." en="Folders are virtual; moving a PDF never copies or deletes its original data or annotations." inline />
+              <L ar="المجلدات تنظيم افتراضي؛ الملفات الأصلية وتعليقاتها لا تُنسخ ولا تُحذف عند النقل." en="Folders are virtual; moving a document never copies or deletes its original data or annotations." inline />
             </p>
           )}
 
@@ -590,7 +606,7 @@ export default function Library() {
                   <Search className="mx-auto size-7 text-muted-foreground mb-3" />
                   <p className="font-medium">{query ? t('لا توجد نتائج لهذا البحث', 'No matches') : scope === 'favorites' ? t('لم تضف شيئاً للمفضلة بعد', 'No favorites yet') : scope === 'recent' ? t('لم تفتح أي ملف بعد', 'Nothing opened yet') : folderId ? t('هذا المجلد فارغ', 'This folder is empty') : t('لا توجد ملفات من هذا النوع', 'No files of this type')}</p>
                   <p className="text-sm text-muted-foreground mt-1">
-                    {scope === 'favorites' ? t('اضغط النجمة على أي ملف لتجده هنا بسرعة.', 'Tap the star on any file.') : folderId ? t('استورد PDF هنا أو انقل ملفات من قائمة أي ملف.', 'Import here or move files via the file menu.') : t('جرّب كلمة أخرى أو غيّر الفلتر.', 'Try another word or filter.')}
+                    {scope === 'favorites' ? t('اضغط النجمة على أي ملف لتجده هنا بسرعة.', 'Tap the star on any file.') : folderId ? t('استورد PDF أو PPTX هنا أو انقل ملفات من قائمة أي ملف.', 'Import PDFs or PPTX here, or move files via the file menu.') : t('جرّب كلمة أخرى أو غيّر الفلتر.', 'Try another word or filter.')}
                   </p>
                 </div>
               ) : visible.length > 0 ? (
@@ -607,8 +623,8 @@ export default function Library() {
                       onDelete={() => requestDeleteDocument(d)}
                       onMove={(fid) => moveTo(d, fid)}
                       onNewFolder={() => setFolderDialog({ mode: 'create', assignDoc: d.id })}
-                      draggable={d.kind === 'pdf'}
-                      onDragStart={(e) => { if (d.kind !== 'pdf') return; draggedDocId.current = d.id; e.dataTransfer.setData('application/x-aew-document', d.id); e.dataTransfer.effectAllowed = 'move'; }}
+                      draggable={d.kind === 'pdf' || d.kind === 'pptx'}
+                      onDragStart={(e) => { if (d.kind !== 'pdf' && d.kind !== 'pptx') return; draggedDocId.current = d.id; e.dataTransfer.setData('application/x-aew-document', d.id); e.dataTransfer.effectAllowed = 'move'; }}
                       onDragEnd={() => { draggedDocId.current = null; setDropTarget(null); }}
                       onDrop={(e) => handleDocDrop(e, d)}
                       onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`doc-${d.id}`); } }}
@@ -626,7 +642,7 @@ export default function Library() {
           <div className="fixed inset-0 z-40 bg-[hsl(221_46%_6%/0.82)] grid place-items-center pointer-events-none">
             <div className="rounded-3xl border-2 border-dashed border-[hsl(var(--gold))] px-16 py-14 text-center rise">
               <Upload className="mx-auto size-10 text-[hsl(var(--gold))] mb-4" />
-              <p className="font-display text-2xl">{t('أفلت ملفات PDF هنا', 'Drop PDF files here')}</p>
+              <p className="font-display text-2xl">{t('أفلت ملفات PDF أو PPTX هنا', 'Drop PDF or PPTX files here')}</p>
               <p className="text-sm text-muted-foreground mt-2">{t('ستبقى على هذا الجهاز فقط', 'They stay on this device')}</p>
             </div>
           </div>
@@ -748,6 +764,10 @@ function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMov
         <button data-testid={`button-open-${doc.id}`} onClick={onOpen} className="block w-full aspect-[3/4] rounded-lg overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring">
           {doc.thumbnail ? (
             <img src={doc.thumbnail} alt={doc.title} loading="lazy" className="w-full h-full object-cover object-top" />
+          ) : doc.kind === 'pptx' ? (
+            <div className="grid h-full w-full place-items-center bg-[hsl(var(--petrol)/0.08)] text-[hsl(var(--petrol))]">
+              <Presentation className="size-10" />
+            </div>
           ) : doc.kind === 'note' ? (
             <div className={cn('w-full h-full relative', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '12px' }}>
               <div className="absolute inset-x-4 top-5 text-[hsl(var(--ink))] text-start">
@@ -759,8 +779,11 @@ function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMov
           ) : (
             <div className="w-full h-full grid place-items-center text-[hsl(220_20%_60%)]"><FileText className="size-8" /></div>
           )}
-          <span className={cn('absolute bottom-2 end-2 text-[10px] font-semibold px-1.5 py-0.5 rounded', doc.kind === 'pdf' ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_64%_25%/0.9)] text-[hsl(40_40%_95%)]')}>
-            {doc.kind === 'pdf' ? 'PDF' : t('ملاحظة', 'Note')}
+          <span className={cn('absolute bottom-2 end-2 text-[10px] font-semibold px-1.5 py-0.5 rounded',
+            doc.kind === 'pdf' ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))]' :
+              doc.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.92)] text-[hsl(40_40%_95%)]' :
+                'bg-[hsl(184_64%_25%/0.9)] text-[hsl(40_40%_95%)]')}>
+            {doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
           </span>
           {doc.sample && <span className="absolute top-2 start-2 text-[10px] px-1.5 py-0.5 rounded bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] font-semibold">{t('عينة مدمجة', 'Built-in sample')}</span>}
         </button>
@@ -815,8 +838,8 @@ function EmptyLibrary({ onImport, onNote, onSample }: { onImport: () => void; on
         <div className="relative">
           <span className="inline-flex items-center gap-1.5 text-xs text-[hsl(var(--gold))] mb-5"><Sparkles className="size-3.5" />{t('ابدأ دفترك', 'Start your notebook')}</span>
           <h2 className="font-display text-3xl md:text-4xl leading-snug max-w-md">{t('اسحب كتابك المدرسي إلى هنا', 'Drag your textbook here')}</h2>
-          <p className="text-muted-foreground mt-3 max-w-sm leading-relaxed">{t('أفلت ملف PDF أو اضغط لاختياره. يُفتح ويُحفظ على هذا الجهاز فقط، ثم اكتب فوق صفحاته وحلّ المسائل بجانبها.', 'Drop a PDF or click to choose. It stays on this device.')}</p>
-          <span className="mt-7 inline-flex h-11 px-5 rounded-xl items-center gap-2 bg-primary text-primary-foreground font-medium group-hover:bg-[hsl(184_64%_37%)] transition-colors"><Upload className="size-4" />{t('اختيار ملف PDF', 'Choose a PDF')}</span>
+          <p className="text-muted-foreground mt-3 max-w-sm leading-relaxed">{t('أفلت ملف PDF أو PPTX أو اضغط لاختياره. يُحفظ على هذا الجهاز، ويمكنك الكتابة فوق صفحات PDF وشرائح العرض.', 'Drop a PDF or PPTX, or click to choose. Files stay on this device; annotate PDF pages and static presentation slides.')}</p>
+          <span className="mt-7 inline-flex h-11 px-5 rounded-xl items-center gap-2 bg-primary text-primary-foreground font-medium group-hover:bg-[hsl(184_64%_37%)] transition-colors"><Upload className="size-4" />{t('اختيار PDF أو PPTX', 'Choose PDF or PPTX')}</span>
         </div>
       </button>
       <div className="grid gap-4">
