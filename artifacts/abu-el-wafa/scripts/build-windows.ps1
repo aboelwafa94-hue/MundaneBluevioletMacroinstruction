@@ -33,6 +33,10 @@ Write-Host "Building the offline-capable NSIS installer..."
 pnpm --filter @workspace/abu-el-wafa run desktop:windows:build
 if ($LASTEXITCODE -ne 0) { throw "Tauri build failed with exit code $LASTEXITCODE" }
 
+Write-Host "Verifying the bundled PDF worker compatibility prelude..."
+pnpm --filter @workspace/abu-el-wafa run test:pdf-worker-bundle
+if ($LASTEXITCODE -ne 0) { throw "PDF worker compatibility bundle verification failed with exit code $LASTEXITCODE" }
+
 $targetRoot = Join-Path $workspaceRoot "artifacts/abu-el-wafa/src-tauri/target"
 $installer = Get-ChildItem -Path $targetRoot -Filter "*-setup.exe" -Recurse -ErrorAction SilentlyContinue |
   Sort-Object LastWriteTime -Descending |

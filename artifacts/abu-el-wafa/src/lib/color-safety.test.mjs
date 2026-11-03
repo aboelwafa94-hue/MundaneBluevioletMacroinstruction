@@ -20,6 +20,18 @@ test('stored colors normalize known hex strings and safely reject unknown repres
   assert.equal(colorValueType({ toHex: () => '#123456' }), 'object');
 });
 
+test('a persisted color object with a toHex member is never invoked', () => {
+  let called = false;
+  const staleColor = {
+    toHex() {
+      called = true;
+      throw new TypeError('toHex is not a function');
+    },
+  };
+  assert.equal(normalizeStoredColor(staleColor, '#abcdef'), '#abcdef');
+  assert.equal(called, false);
+});
+
 test('invalid persisted colors keep a bounded local recovery snapshot without duplicating it', () => {
   const values = new Map();
   const storage = {
