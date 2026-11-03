@@ -3,7 +3,7 @@ import { useLocation } from 'wouter';
 import { formatDistanceToNow } from 'date-fns';
 import { ar as arLocale } from 'date-fns/locale';
 import {
-  ArrowDownUp, BookOpen, Calculator as CalcIcon, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
+  ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
   Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw,
 } from 'lucide-react';
@@ -28,6 +28,20 @@ import { cn } from '@/lib/utils';
 type Kind = 'all' | 'pdf' | 'note' | 'folders';
 type Scope = 'library' | 'favorites' | 'recent';
 type Sort = 'opened' | 'updated' | 'created' | 'name' | 'size';
+type LibraryNavigation = { kind: Kind; scope: Scope; folderId: string | null; query: string };
+const LIBRARY_NAVIGATION_KEY = 'aew:library-navigation';
+
+function readLibraryNavigation(): LibraryNavigation {
+  const saved = readJSON<Partial<LibraryNavigation>>(LIBRARY_NAVIGATION_KEY, {});
+  const kind = ['all', 'pdf', 'note', 'folders'].includes(saved.kind ?? '') ? saved.kind as Kind : 'all';
+  const scope = ['library', 'favorites', 'recent'].includes(saved.scope ?? '') ? saved.scope as Scope : 'library';
+  return {
+    kind,
+    scope,
+    folderId: typeof saved.folderId === 'string' ? saved.folderId : null,
+    query: typeof saved.query === 'string' ? saved.query : '',
+  };
+}
 
 function sortFoldersByHierarchy(folders: Folder[]) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
@@ -105,12 +119,21 @@ export default function Library() {
   const { toast } = useToast();
   const calc = useCalculator();
 
-  const [kind, setKind] = useState<Kind>('all');
-  const [scope, setScope] = useState<Scope>('library');
-  const [folderId, setFolderId] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
+  const [initialNavigation] = useState(readLibraryNavigation);
+  const [kind, setKind] = useState<Kind>(initialNavigation.kind);
+  const [scope, setScope] = useState<Scope>(initialNavigation.scope);
+  const [folderId, setFolderId] = useState<string | null>(initialNavigation.folderId);
+  const [query, setQuery] = useState(initialNavigation.query);
   const [sort, setSort] = useState<Sort>(() => readJSON('aew:library', { sort: 'opened' as Sort }).sort);
   useEffect(() => writeJSON('aew:library', { sort }), [sort]);
+  useEffect(() => writeJSON(LIBRARY_NAVIGATION_KEY, { kind, scope, folderId, query }), [kind, scope, folderId, query]);
+  useEffect(() => {
+    if (loading || !folderId || folders.some((folder) => folder.id === folderId)) return;
+    setFolderId(null);
+    setScope('library');
+    setKind('folders');
+    setQuery('');
+  }, [loading, folderId, folders]);
 
   const [importing, setImporting] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -147,6 +170,10 @@ export default function Library() {
     setKind(view);
     setQuery('');
   };
+  const openDocument = (docId: string) => {
+    writeJSON(LIBRARY_NAVIGATION_KEY, { kind, scope, folderId, query });
+    navigate(`/document/${encodeURIComponent(docId)}`);
+  };
 
   const activeFolder = folders.find((f) => f.id === folderId) ?? null;
   const folderPath = useMemo(() => {
@@ -160,6 +187,20 @@ export default function Library() {
     }
     return path;
   }, [activeFolder, folders]);
+  const canGoBack = !!folderId || scope !== 'library' || kind !== 'all' || !!query.trim();
+  const goBack = () => {
+    if (folderId) {
+      const parentId = activeFolder?.parentId ?? null;
+      openFolder(parentId, parentId ? 'all' : 'folders');
+    } else if (query.trim()) {
+      setQuery('');
+    } else if (scope !== 'library') {
+      setScope('library');
+      setKind('all');
+    } else if (kind !== 'all') {
+      setKind('all');
+    }
+  };
   const folderDepth = (folder: Folder) => {
     let depth = 0, parentId = folder.parentId ?? null;
     const seen = new Set<string>([folder.id]);
@@ -236,7 +277,7 @@ export default function Library() {
     const now = Date.now();
     const id = uid();
     await createDoc({ id, kind: 'note', title, createdAt: now, updatedAt: now, openedAt: null, favorite: false, folderId: scope === 'library' ? folderId : null, pageCount: 1, size: 0, thumbnail: null, lastPage: 1, paper });
-    navigate(`/document/${id}`);
+    openDocument(id);
   };
 
   const createSample = async () => {
@@ -263,7 +304,7 @@ export default function Library() {
       undefined,
       [[annKey(id, 'page', 1), page1]],
     );
-    navigate(`/document/${id}`);
+    openDocument(id);
   };
 
   const toggleFav = (d: DocMeta) => updateDoc(d.id, { favorite: !d.favorite }).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' }));
@@ -344,7 +385,7 @@ export default function Library() {
             <div key={f.id} onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
               onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}
               className={cn('group flex items-center rounded-lg transition-colors', folderId === f.id ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60', dropTarget === `folder-${f.id}` && 'ring-2 ring-[hsl(var(--gold))]')}>
-              <button data-testid={`nav-folder-${f.id}`} onClick={() => { setFolderId(f.id); setScope('library'); setKind('all'); }} style={{ paddingInlineStart: `${10 + folderDepth(f) * 14}px` }} className="flex-1 min-w-0 flex items-center gap-2.5 pe-2.5 h-9 text-sm">
+              <button data-testid={`nav-folder-${f.id}`} onClick={() => openFolder(f.id)} style={{ paddingInlineStart: `${10 + folderDepth(f) * 14}px` }} className="flex-1 min-w-0 flex items-center gap-2.5 pe-2.5 h-9 text-sm">
                 {folderId === f.id ? <FolderOpen className="size-4 text-[hsl(var(--gold))]" /> : <FolderIcon className="size-4 text-muted-foreground" />}
                 <span className="truncate">{f.name}</span>
                 <span className="ms-auto text-[11px] text-muted-foreground font-mono-num">{folderCounts.get(f.id) ?? 0}</span>
@@ -376,13 +417,22 @@ export default function Library() {
         <div className="px-4 md:px-10 pt-6 md:pt-9 pb-16 max-w-[1500px]">
           <header className="flex flex-wrap items-end gap-4 mb-6">
             <div className="min-w-0 flex-1">
-              {activeFolder && !query.trim() && <nav aria-label={t('مسار المجلد', 'Folder path')} className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1 overflow-x-auto">
-                <button data-testid="button-breadcrumb-library" onClick={() => openFolder(null, 'folders')} className="shrink-0 hover:text-foreground">{t('المكتبة', 'Library')}</button>
-                {folderPath.map((part, index) => <span key={part.id} className="inline-flex shrink-0 items-center gap-1.5">
-                  <span aria-hidden>/</span>
-                  <button onClick={() => openFolder(part.id)} className={cn('hover:text-foreground', index === folderPath.length - 1 && 'text-foreground font-medium')}>{part.name}</button>
-                </span>)}
-              </nav>}
+              {(canGoBack || activeFolder) && <div className="mb-1 flex min-w-0 items-center gap-2">
+                {canGoBack && <button type="button" data-testid="button-library-back" onClick={goBack}
+                  aria-label={t('رجوع', 'Back')} title={t('رجوع', 'Back')}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/70 px-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
+                  <ArrowLeft className="size-3.5 rtl:rotate-180" /><L ar="رجوع" en="Back" inline />
+                </button>}
+                {activeFolder && <nav aria-label={t('مسار المجلد', 'Folder path')} className="flex min-w-0 items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground">
+                  <button type="button" data-testid="button-breadcrumb-library" onClick={() => openFolder(null, 'folders')} className="shrink-0 hover:text-foreground">{t('المكتبة', 'Library')}</button>
+                  {folderPath.map((part, index) => <span key={part.id} className="inline-flex shrink-0 items-center gap-1.5">
+                    <ChevronRight aria-hidden="true" className="size-3 rtl:rotate-180" />
+                    <button type="button" data-testid={`button-breadcrumb-folder-${part.id}`} onClick={() => openFolder(part.id)}
+                      aria-current={index === folderPath.length - 1 ? 'page' : undefined}
+                      className={cn('hover:text-foreground', index === folderPath.length - 1 && 'text-foreground font-medium')}>{part.name}</button>
+                  </span>)}
+                </nav>}
+              </div>}
               <h1 data-testid="text-view-title" className="font-display text-3xl md:text-[40px] leading-[1.15] truncate">{heading}</h1>
               <p className="text-sm text-muted-foreground mt-1">
               {showFolderGrid ? t(`${folders.filter((f) => (f.parentId ?? null) === folderId).length} مجلدات`, `${folders.filter((f) => (f.parentId ?? null) === folderId).length} folders`) : t(`${visible.length} من ${docs.length} ملفات`, `${visible.length} of ${docs.length} files`)}
@@ -505,7 +555,7 @@ export default function Library() {
                   <h2 className="text-sm text-muted-foreground mb-3 flex items-center gap-2"><BookOpen className="size-4 text-[hsl(var(--gold))]" /><L ar="تابع من حيث توقفت" en="Continue where you left off" inline /></h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                     {recent.map((d) => (
-                      <button key={d.id} data-testid={`card-recent-${d.id}`} onClick={() => navigate(`/document/${d.id}`)} className="group flex items-center gap-3 p-2.5 rounded-xl bg-card border border-border hover:border-[hsl(184_40%_35%)] text-start transition-colors">
+                      <button key={d.id} data-testid={`card-recent-${d.id}`} onClick={() => openDocument(d.id)} className="group flex items-center gap-3 p-2.5 rounded-xl bg-card border border-border hover:border-[hsl(184_40%_35%)] text-start transition-colors">
                         <MiniThumb doc={d} />
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-medium truncate">{d.title}</div>
@@ -551,7 +601,7 @@ export default function Library() {
                       doc={d}
                       index={i}
                       folders={folders}
-                      onOpen={() => navigate(`/document/${d.id}`)}
+                      onOpen={() => openDocument(d.id)}
                       onFav={() => toggleFav(d)}
                       onRename={() => setRenameDoc(d)}
                       onDelete={() => requestDeleteDocument(d)}
