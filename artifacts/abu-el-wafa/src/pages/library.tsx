@@ -280,7 +280,7 @@ export default function Library() {
               <button data-testid="button-calculator" onClick={calc.toggle} className={cn('hidden md:flex h-10 px-3 rounded-lg items-center gap-2 text-sm border transition-colors', calc.open ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border hover:bg-secondary')} title="Alt+C">
                 <CalcIcon className="size-4" /><L ar="الحاسبة" en="Calculator" inline />
               </button>
-              <button data-testid="button-new-note" onClick={() => setNoteOpen(true)} className="h-10 px-3.5 rounded-lg flex items-center gap-2 text-sm bg-secondary hover:bg-[hsl(218_32%_21%)] transition-colors">
+              <button data-testid="button-new-note" onClick={() => setNoteOpen(true)} className="h-10 px-3.5 rounded-lg flex items-center gap-2 text-sm bg-secondary hover:bg-secondary/75 transition-colors">
                 <PenLine className="size-4" /><L ar="ملاحظة جديدة" en="New note" inline />
               </button>
               <button data-testid="button-import-pdf" onClick={() => fileRef.current?.click()} className="h-10 px-4 rounded-lg flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:bg-[hsl(184_64%_37%)] shadow-[0_6px_20px_-8px_hsl(184_64%_33%)] transition-colors">
@@ -291,18 +291,18 @@ export default function Library() {
 
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-2 mb-7">
-            <div className="dark-fixed-surface flex p-1 rounded-xl bg-[hsl(219_38%_12%)] border border-border">
+            <div className="flex p-1 rounded-xl bg-card border border-border">
               {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
                 <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'folders') { setFolderId(null); setScope('library'); } }}
-                  className={cn('h-8 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-[hsl(218_32%_20%)] text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                  className={cn('h-8 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70')}>
                   <Icon className="size-3.5" /><L ar={a} en={e} inline />
                 </button>
               ))}
             </div>
-            <div className="dark-fixed-surface relative flex-1 min-w-[200px] max-w-md">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
               <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <input data-testid="input-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث بعنوان الملف…', 'Search by title…')}
-                className="dark-fixed-input w-full h-10 rounded-xl bg-[hsl(219_38%_12%)] border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors" />
+                className="w-full h-10 rounded-xl bg-card border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors placeholder:text-muted-foreground" />
               {query && <button data-testid="button-clear-search" onClick={() => setQuery('')} className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-secondary"><X className="size-3.5" /></button>}
             </div>
             {scope !== 'recent' && !showFolderGrid && (
@@ -338,8 +338,8 @@ export default function Library() {
           </div>
 
           {importing.length > 0 && (
-            <div data-testid="status-importing" className="mb-6 rounded-xl border border-[hsl(184_40%_25%)] bg-[hsl(184_40%_10%)] px-4 py-3 flex items-center gap-3 text-sm rise">
-              <Loader2 className="size-4 animate-spin text-[hsl(184_50%_60%)]" />
+            <div data-testid="status-importing" className="mb-6 rounded-xl border border-[hsl(var(--petrol)/.28)] bg-[hsl(var(--petrol)/.08)] px-4 py-3 flex items-center gap-3 text-sm rise">
+              <Loader2 className="size-4 animate-spin theme-accent-icon" />
               <span>{t('جارٍ قراءة الملف وتجهيز الصورة المصغّرة…', 'Reading file & rendering thumbnail…')}</span>
               <span className="text-muted-foreground truncate">{importing[0]}{importing.length > 1 ? ` (+${importing.length - 1})` : ''}</span>
             </div>
@@ -347,13 +347,13 @@ export default function Library() {
 
           {error ? (
             <div className="rounded-2xl border border-[hsl(5_45%_30%)] p-8 text-center max-w-lg mx-auto">
-              <AlertTriangle className="mx-auto size-8 text-[hsl(5_70%_65%)] mb-3" />
+              <AlertTriangle className="mx-auto size-8 text-destructive mb-3" />
               <p className="font-semibold mb-1">{t('تعذر فتح المكتبة المحلية', 'Could not open local library')}</p>
               <p data-testid="text-library-error" className="text-sm text-muted-foreground mb-5">{error}</p>
               <button data-testid="button-retry-library" onClick={reload} className="h-9 px-4 rounded-lg bg-secondary inline-flex items-center gap-2 text-sm"><RotateCcw className="size-4" />{t('إعادة المحاولة', 'Retry')}</button>
             </div>
           ) : loading ? (
-            <Grid>{Array.from({ length: 8 }).map((_, i) => <div key={i} className="rounded-xl bg-card border border-border overflow-hidden"><div className="aspect-[3/4] shimmer bg-[hsl(218_30%_15%)]" /><div className="p-3 space-y-2"><div className="h-3 w-3/4 rounded bg-secondary" /><div className="h-2.5 w-1/2 rounded bg-secondary" /></div></div>)}</Grid>
+            <Grid>{Array.from({ length: 8 }).map((_, i) => <div key={i} className="rounded-xl bg-card border border-border overflow-hidden"><div className="aspect-[3/4] shimmer bg-muted" /><div className="p-3 space-y-2"><div className="h-3 w-3/4 rounded bg-secondary" /><div className="h-2.5 w-1/2 rounded bg-secondary" /></div></div>)}</Grid>
           ) : isEmptyLibrary ? (
             <EmptyLibrary onImport={() => fileRef.current?.click()} onNote={() => setNoteOpen(true)} onSample={createSample} />
           ) : showFolderGrid ? (
@@ -500,8 +500,8 @@ function NavItem({ icon: Icon, ar, en, active, count, onClick, testId }: { icon:
 function LocalStatus() {
   const { t } = useSettings();
   return (
-    <div data-testid="status-local" className="rounded-lg bg-[hsl(184_45%_10%)] border border-[hsl(184_40%_18%)] p-3 text-xs space-y-1.5">
-      <div className="flex items-center gap-2 text-[hsl(184_50%_68%)] font-medium"><HardDrive className="size-3.5" />{t('محفوظ على هذا الجهاز', 'Stored on this device')}</div>
+    <div data-testid="status-local" className="status-local-surface rounded-lg p-3 text-xs space-y-1.5">
+      <div className="flex items-center gap-2 theme-accent-icon font-medium"><HardDrive className="size-3.5" />{t('محفوظ على هذا الجهاز', 'Stored on this device')}</div>
       <p className="text-muted-foreground leading-relaxed">{t('لا رفع، لا حسابات، لا تتبع.', 'No upload, no accounts, no tracking.')}</p>
       <div className="flex items-center gap-1.5 text-[10.5px] text-[hsl(var(--gold))]"><Sparkles className="size-3" />{t('نسخة ويب تجريبية — ليست EXE', 'Web prototype — not an EXE')}</div>
     </div>
@@ -548,7 +548,7 @@ function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMov
                 <div className="font-display text-[15px] leading-snug line-clamp-3">{doc.title}</div>
                 <div className="mt-2 h-[2px] w-10 bg-[hsl(184_64%_33%)]" />
               </div>
-              <PenLine className="absolute bottom-3 start-3 size-4 text-[hsl(184_64%_33%/0.6)]" />
+              <PenLine className="absolute bottom-3 start-3 size-4 theme-accent-icon opacity-70" />
             </div>
           ) : (
             <div className="w-full h-full grid place-items-center text-[hsl(220_20%_60%)]"><FileText className="size-8" /></div>
@@ -604,7 +604,7 @@ function EmptyLibrary({ onImport, onNote, onSample }: { onImport: () => void; on
   const { t } = useSettings();
   return (
     <div className="grid lg:grid-cols-[1.15fr_1fr] gap-6 items-stretch rise" data-testid="empty-library">
-      <button data-testid="dropzone-empty" onClick={onImport} className="dark-fixed-surface group relative overflow-hidden rounded-2xl border-2 border-dashed border-[hsl(218_30%_26%)] hover:border-[hsl(var(--gold))] bg-[hsl(219_40%_10%)] min-h-[340px] p-8 text-start transition-colors">
+      <button data-testid="dropzone-empty" onClick={onImport} className="group relative overflow-hidden rounded-2xl border-2 border-dashed border-border hover:border-[hsl(var(--gold))] bg-card min-h-[340px] p-8 text-start transition-colors">
         <ConstructionArt className="absolute -bottom-10 -start-10 w-[360px] text-[hsl(var(--gold))] opacity-[0.16] group-hover:opacity-25 transition-opacity duration-500" />
         <div className="relative">
           <span className="inline-flex items-center gap-1.5 text-xs text-[hsl(var(--gold))] mb-5"><Sparkles className="size-3.5" />{t('ابدأ دفترك', 'Start your notebook')}</span>
@@ -622,14 +622,14 @@ function EmptyLibrary({ onImport, onNote, onSample }: { onImport: () => void; on
           </div>
         </button>
         <button data-testid="button-empty-sample" onClick={onSample} className="group rounded-2xl border border-border bg-card p-6 text-start hover:border-[hsl(41_45%_40%)] transition-colors flex gap-4">
-          <div className="size-12 shrink-0 rounded-xl grid place-items-center bg-[hsl(41_40%_14%)] text-[hsl(var(--gold))]"><BookOpen className="size-5" /></div>
+          <div className="size-12 shrink-0 rounded-xl grid place-items-center bg-[hsl(var(--gold)/.12)] text-gold-contrast"><BookOpen className="size-5" /></div>
           <div>
             <h3 className="font-semibold mb-1">{t('افتح الدفتر التجريبي المدمج', 'Open the built-in sample')}</h3>
             <p className="text-sm text-muted-foreground leading-relaxed">{t('صفحة جاهزة بأمثلة للأدوات، مُعلَّمة بوضوح كعينة ويمكنك حذفها متى شئت.', 'A labelled sample page you can delete anytime.')}</p>
           </div>
         </button>
-        <div className="dark-fixed-surface rounded-2xl border border-[hsl(184_40%_18%)] bg-[hsl(184_45%_9%)] p-5 text-sm flex gap-3">
-          <HardDrive className="size-5 shrink-0 text-[hsl(184_50%_62%)]" />
+        <div className="status-local-surface rounded-2xl p-5 text-sm flex gap-3">
+          <HardDrive className="size-5 shrink-0 theme-accent-icon" />
           <p className="text-muted-foreground leading-relaxed">{t('لا حسابات ولا رفع. المكتبة موجودة في هذا المتصفح فقط — احتفظ بنسخة من ملفاتك الأصلية.', 'No accounts, no upload. Keep copies of your original files.')}</p>
         </div>
       </div>

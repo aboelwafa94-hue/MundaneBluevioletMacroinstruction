@@ -37,7 +37,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent dir="rtl" data-testid="dialog-toolbar-settings" className="max-h-[88dvh] max-w-md overflow-y-auto border-border bg-[hsl(219_38%_11%)]">
+      <DialogContent dir="rtl" data-testid="dialog-toolbar-settings" className="max-h-[88dvh] max-w-md overflow-y-auto border-border bg-card text-card-foreground">
         <DialogHeader>
           <DialogTitle className="font-display text-xl">{t('شكل وموضع الشريط العائم', 'Floating toolbar style & position')}</DialogTitle>
           <DialogDescription>{t('اختار شكل الأدوات ومكان ظهورها. تتطبق تغييرات العرض فوراً.', 'Choose the toolbar layout and placement. Presentation changes apply immediately.')}</DialogDescription>

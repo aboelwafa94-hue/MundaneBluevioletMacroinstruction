@@ -223,6 +223,62 @@
   letter-spacing: .14em;
 }
 
+:root[data-aew-theme="light"] .startup-splash {
+  background:
+    radial-gradient(ellipse at 18% 82%, hsl(var(--petrol) / .1), transparent 40%),
+    hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+
+:root[data-aew-theme="light"] .startup-splash::before {
+  border-color: hsl(var(--gold) / .22);
+}
+
+:root[data-aew-theme="light"] .startup-splash__panel {
+  border-color: hsl(var(--border));
+  background: linear-gradient(116deg, hsl(var(--card)), hsl(var(--background)) 62%, hsl(var(--petrol) / .07));
+  box-shadow: 0 32px 80px hsl(222 38% 18% / .12), inset 0 1px hsl(0 0% 100% / .88);
+}
+
+:root[data-aew-theme="light"] .startup-splash__arabic {
+  color: hsl(var(--foreground));
+}
+
+:root[data-aew-theme="light"] .startup-splash__eyebrow,
+:root[data-aew-theme="light"] .startup-splash__local-mark {
+  color: hsl(var(--gold));
+}
+
+:root[data-aew-theme="light"] .startup-splash__product {
+  color: hsl(var(--petrol));
+}
+
+:root[data-aew-theme="light"] .startup-splash__description,
+:root[data-aew-theme="light"] .startup-splash__local,
+:root[data-aew-theme="light"] .startup-splash__index {
+  color: hsl(var(--muted-foreground));
+}
+
+:root[data-aew-theme="light"] .startup-splash__enter {
+  border-color: hsl(var(--petrol) / .4);
+  background: hsl(var(--petrol));
+  color: hsl(var(--primary-foreground));
+}
+
+:root[data-aew-theme="light"] .startup-splash__enter:hover {
+  border-color: hsl(var(--petrol));
+  background: hsl(var(--petrol));
+  filter: brightness(.94);
+}
+
+:root[data-aew-theme="light"] .startup-splash__enter:focus-visible {
+  outline-color: hsl(var(--petrol));
+}
+
+:root[data-aew-theme="light"] .startup-splash__arrow {
+  color: hsl(var(--primary-foreground));
+}
+
 @keyframes startup-arrive {
   from { opacity: 0; transform: translateY(9px); }
   to { opacity: 1; transform: translateY(0); }

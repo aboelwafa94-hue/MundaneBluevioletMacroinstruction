@@ -305,7 +305,7 @@ export default function WorkspaceRoute() {
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
       {layout.mode !== 'single' && !isFullscreen && (
-        <div className="dark-fixed-surface absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
+        <div className="theme-chrome absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
           <span className="px-1 text-[10px] text-muted-foreground">{pane === 'primary' ? t('أساسي', 'Primary') : t('ثانوي', 'Secondary')}</span>
           <button type="button" data-testid={`button-maximize-${pane}`} aria-label={layout.maximizedPane === pane ? t('استعادة التقسيم', 'Restore split') : t('تكبير اللوحة مؤقتًا', 'Maximize pane temporarily')} onClick={() => patchLayout({ maximizedPane: layout.maximizedPane === pane ? null : pane })} className="grid size-7 place-items-center rounded-md hover:bg-secondary">
             {layout.maximizedPane === pane ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
@@ -319,7 +319,7 @@ export default function WorkspaceRoute() {
   const mainTabId = layout.mode === 'single' || layout.activePane === 'primary' ? layout.primaryId : (layout.secondaryId ?? layout.primaryId);
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
-    {!isFullscreen && <header className="dark-fixed-surface z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
+    {!isFullscreen && <header className="theme-chrome z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs">
         {layout.openIds.map((docId) => {
           const doc = docsById.get(docId);
@@ -366,7 +366,7 @@ export default function WorkspaceRoute() {
           aria-pressed={!layout.floating.hidden}
           title={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
           onClick={() => patchLayout({ floating: { ...layout.floating, hidden: !layout.floating.hidden } })}
-          className="absolute right-3 top-3 z-[60] grid size-10 place-items-center rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] text-[hsl(var(--gold))] shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
+          className="theme-chrome absolute right-3 top-3 z-[60] grid size-10 place-items-center rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] text-gold-contrast shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
           <PictureInPicture2 className="size-[18px]" />
         </button>
       )}
@@ -374,7 +374,7 @@ export default function WorkspaceRoute() {
       {(layout.mode === 'split' || layout.mode === 'compare') && (
         layout.maximizedPane
           ? <>{renderPane(layout.maximizedPane === 'primary' ? layout.primaryId : layout.secondaryId, layout.maximizedPane)}
-            {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="dark-fixed-surface absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
+            {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="theme-chrome absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
             <div style={{ flex: `0 0 ${layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
             <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
@@ -389,10 +389,10 @@ export default function WorkspaceRoute() {
       {layout.mode === 'floating' && <>
         {renderPane(layout.primaryId || null, 'primary')}
         {!layout.floating.hidden && layout.secondaryId && (
-          <div data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} className="dark-fixed-surface absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl"
+          <div data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} className="theme-chrome absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl"
             style={{ left: layout.floating.x, top: layout.floating.y, width: layout.floating.width, height: layout.floating.height, zIndex: layout.floating.pinned ? 50 : 40 }}>
             {!isFullscreen && <div data-testid="floating-pdf-titlebar" onMouseDown={startFloatingDrag} onMouseMove={moveFloatingDrag} onMouseUp={endFloatingDrag}
-              className="flex h-9 shrink-0 touch-none items-center gap-1 border-b border-border bg-[hsl(221_46%_7%)] px-2 cursor-move">
+              className="theme-chrome flex h-9 shrink-0 touch-none items-center gap-1 border-b border-border bg-[hsl(221_46%_7%)] px-2 cursor-move">
               <Move className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-xs">{docsById.get(layout.secondaryId)?.title ?? t('ملف عائم', 'Floating PDF')}</span>
               <label className="flex items-center gap-1 text-[9px] text-muted-foreground"><span>%</span><input type="range" min="10" max="100" value={layout.floating.opacity} aria-label={t('شفافية الملف العائم', 'Floating PDF opacity')} data-testid="input-floating-opacity" onChange={(event) => patchLayout({ floating: { ...layout.floating, opacity: Number(event.target.value) } })} className="w-16 accent-[hsl(var(--gold))]" /></label>
               <button type="button" data-testid="button-pin-floating" aria-pressed={layout.floating.pinned} aria-label={layout.floating.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')} onMouseDown={(event) => event.stopPropagation()} onClick={() => patchLayout({ floating: { ...layout.floating, pinned: !layout.floating.pinned } })} className={cn('grid size-7 place-items-center rounded-md hover:bg-secondary', layout.floating.pinned && 'text-[hsl(var(--gold))]')}><PanelTop className="size-3.5" /></button>
@@ -403,7 +403,7 @@ export default function WorkspaceRoute() {
             {!isFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onMouseDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 end-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
           </div>
         )}
-        {!isFullscreen && layout.floating.hidden && layout.secondaryId && <button type="button" data-testid="button-show-floating" onClick={() => patchLayout({ floating: { ...layout.floating, hidden: false } })} className="dark-fixed-surface absolute bottom-4 end-4 z-40 rounded-full border border-border bg-[hsl(221_46%_7%/0.9)] px-3 py-2 text-xs shadow-lg">{t('إظهار الملف العائم', 'Show floating PDF')}</button>}
+        {!isFullscreen && layout.floating.hidden && layout.secondaryId && <button type="button" data-testid="button-show-floating" onClick={() => patchLayout({ floating: { ...layout.floating, hidden: false } })} className="theme-chrome absolute bottom-4 end-4 z-40 rounded-full border border-border bg-[hsl(221_46%_7%/0.9)] px-3 py-2 text-xs shadow-lg">{t('إظهار الملف العائم', 'Show floating PDF')}</button>}
       </>}
     </div>
   </div>;
@@ -1455,10 +1455,10 @@ function Workspace({
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="dark-fixed-surface z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
+      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="theme-chrome z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
         {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
-          <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', meta?.kind === 'pdf' ? 'bg-[hsl(41_45%_20%)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_50%_16%)] text-[hsl(184_50%_62%)]')}>
+          <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', meta?.kind === 'pdf' ? 'document-kind-pdf' : 'document-kind-note')}>
             {meta?.kind === 'note' ? <PenLine className="size-3.5" /> : <FileText className="size-3.5" />}
           </span>
           <div className="min-w-0">
@@ -1518,7 +1518,7 @@ function Workspace({
                 <MoreHorizontal className="size-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="dark-fixed-surface max-h-[75dvh] w-64 overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
+            <DropdownMenuContent align="end" className="theme-chrome max-h-[75dvh] w-64 overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
               <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('أدوات وإعدادات أخرى', 'More tools and settings')}</DropdownMenuLabel>
               {overflowActionItems.map((item) => <DropdownMenuItem key={item} data-testid={mainToolbarTestIds[item]} onSelect={() => invokeMainToolbarAction(item)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 {mainToolbarIcons[item]}<span>{mainToolbarLabels[item]}</span>
@@ -1549,7 +1549,7 @@ function Workspace({
       <div className="relative flex-1 min-h-0">
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-reader-controls" className="absolute bottom-3 left-3 z-[45] pointer-events-auto">
-            <div data-testid="fullscreen-page-controls" className="dark-fixed-surface flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
+            <div data-testid="fullscreen-page-controls" className="theme-chrome flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
               <div className="flex items-center gap-0.5" dir="rtl">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار التحكم بالصفحة والتكبير', 'Show page and zoom controls') : t('طي التحكم بالصفحة والتكبير', 'Collapse page and zoom controls')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
                   onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}>
@@ -1598,7 +1598,7 @@ function Workspace({
         {isFs && shortcutOwner && (
           <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
             aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
-            className="absolute left-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
+            className="theme-chrome absolute left-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
             title={t('الملفات السابقة', 'Previous files')}>
             <FolderOpen className="size-4" />
           </button>
@@ -1682,7 +1682,7 @@ function Workspace({
               : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
             onClick={() => changeMode(inputMode === 'write' ? 'scroll' : 'write')}
             className={cn(
-              'dark-fixed-surface absolute left-3 top-[60px] z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              'theme-chrome workspace-mode absolute left-3 top-[60px] z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
               inputMode === 'write'
                 ? 'border-[hsl(var(--petrol)/.65)] bg-[hsl(221_46%_7%/.9)] text-[hsl(184_55%_75%)]'
                 : 'border-border/80 bg-[hsl(221_46%_7%/.88)] text-foreground hover:bg-secondary',
@@ -1695,7 +1695,7 @@ function Workspace({
         )}
 
         {filesOpen && (
-          <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')} className="dark-fixed-surface absolute inset-y-0 end-0 z-[35] w-[min(20rem,calc(100vw-1rem))] flex flex-col border-s border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md">
+          <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')} className="theme-chrome absolute inset-y-0 end-0 z-[35] w-[min(20rem,calc(100vw-1rem))] flex flex-col border-s border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md">
             <div className="flex items-center gap-2 p-3 border-b border-border">
               <FolderOpen className="size-4 text-[hsl(var(--gold))]" />
               <h2 className="font-semibold text-sm flex-1">{t('ملفات المكتبة', 'Library files')}</h2>
@@ -1709,7 +1709,7 @@ function Workspace({
               {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).map((d) => (
                 <button key={d.id} type="button" data-testid={`sidebar-file-${d.id}`} onClick={() => navigate(`/document/${encodeURIComponent(d.id)}`)}
                   className={cn('w-full min-h-12 flex items-center gap-2 rounded-lg p-2 text-start hover:bg-secondary transition-colors', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
-                  <span className={cn('size-8 shrink-0 grid place-items-center rounded-md', d.kind === 'pdf' ? 'bg-[hsl(41_45%_20%)] text-[hsl(var(--gold))]' : 'bg-[hsl(184_50%_16%)] text-[hsl(184_50%_62%)]')}>
+                  <span className={cn('size-8 shrink-0 grid place-items-center rounded-md', d.kind === 'pdf' ? 'document-kind-pdf' : 'document-kind-note')}>
                     {d.kind === 'pdf' ? <FileText className="size-4" /> : <PenLine className="size-4" />}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -1793,7 +1793,7 @@ function Workspace({
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
 
         {layout && !isFs && (
-          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="dark-fixed-surface pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
+          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
             <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
@@ -1921,7 +1921,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
           />
         ) : p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}
         {p.live && !p.objects && (
-          <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-[hsl(220_40%_14%/0.8)] text-muted-foreground flex items-center gap-1"><Loader2 className="size-3 animate-spin" />تحميل التعليقات</div>
+          <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-card/95 text-foreground border border-border flex items-center gap-1"><Loader2 className="size-3 animate-spin" />تحميل التعليقات</div>
         )}
       </div>
       <div data-testid="page-footer-indicator" dir="rtl" className={cn('absolute -bottom-6 inset-x-0 flex justify-center text-[11px] font-mono-num pointer-events-none', p.fullscreen && 'hidden', p.current ? 'text-[hsl(var(--gold))]' : 'text-[hsl(216_16%_45%)]')}>
@@ -1955,7 +1955,7 @@ function SaveBadge({ state, error, onRetry }: { state: SaveState; error: string 
     <div data-testid="status-save" className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
       {state === 'saving' || state === 'dirty'
         ? <><span className="size-1.5 rounded-full bg-[hsl(var(--gold))] pulse-dot" />{t('جارٍ الحفظ محلياً…', 'Saving locally…')}</>
-        : <><Check className="size-3 text-[hsl(184_50%_55%)]" />{state === 'saved' ? t('حُفظ على هذا الجهاز', 'Saved on this device') : t('محفوظ محلياً', 'Stored locally')}</>}
+        : <><Check className="size-3 theme-accent-icon" />{state === 'saved' ? t('حُفظ على هذا الجهاز', 'Saved on this device') : t('محفوظ محلياً', 'Stored locally')}</>}
     </div>
   );
 }

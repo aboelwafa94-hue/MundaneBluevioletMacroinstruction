@@ -637,7 +637,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
             setRestoreStroke(null);
             clearRestoreTimer();
           }}
-          className="absolute bottom-2 start-2 z-20 rounded-full border border-[hsl(var(--gold)/.6)] bg-[hsl(221_46%_8%/.94)] px-3 py-1.5 text-xs font-medium text-[hsl(var(--gold))] shadow-lg hover:bg-[hsl(221_46%_14%/.98)]"
+          className="absolute bottom-2 start-2 z-20 rounded-full border border-[hsl(var(--gold)/.6)] bg-card px-3 py-1.5 text-xs font-medium text-gold-contrast shadow-lg hover:bg-secondary"
         >
           ↶ استعادة الخط الحر
         </button>

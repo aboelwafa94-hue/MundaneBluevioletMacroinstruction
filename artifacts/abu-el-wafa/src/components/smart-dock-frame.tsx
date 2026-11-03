@@ -7,6 +7,7 @@ export type SmartDockState = 'expanded' | 'compact' | 'collapsed';
 export type SmartDockSize = 'small' | 'medium' | 'large';
 
 export interface SmartDockFrameProps {
+  theme: 'dark' | 'light';
   edge: SmartDockEdge;
   position: { x: number; y: number };
   state: SmartDockState;
@@ -44,6 +45,7 @@ function edgeStyle(edge: SmartDockEdge): CSSProperties {
  * interaction lifetime; this frame never dismisses or intercepts them.
  */
 export function SmartDockFrame({
+  theme,
   edge,
   position,
   state,
@@ -248,6 +250,7 @@ export function SmartDockFrame({
       ref={frameRef}
       className={`dark-fixed-surface smart-dock-frame${isVertical ? ' is-vertical' : ''}${dragging ? ' is-dragging' : ''}${state === 'compact' ? ' is-compact' : ''}${state === 'collapsed' ? ' is-collapsed' : ''}`}
       data-testid="smart-dock-frame"
+      data-toolbar-theme={theme}
       data-edge={edge}
       data-state={state}
       data-auto-hide={autoHide ? 'true' : 'false'}
@@ -362,6 +365,33 @@ export function SmartDockFrame({
         }
         .smart-dock-frame .smart-dock-config-divider.is-group {
           background: hsl(41 55% 57% / .72);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] {
+          border-color: hsl(218 20% 70% / .92);
+          background: hsl(42 33% 98% / var(--dock-alpha));
+          color: hsl(220 40% 14%);
+          box-shadow: 0 8px 24px hsl(220 40% 14% / .14), inset 0 1px 0 hsl(0 0% 100% / .82);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-grip,
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-action {
+          color: hsl(220 35% 30%);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-divider,
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-config-divider {
+          background: hsl(218 18% 72% / .82);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-config-divider.is-group {
+          background: hsl(41 52% 48% / .78);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-reveal {
+          border-color: hsl(218 20% 70% / .92);
+          background: hsl(42 33% 98% / var(--dock-alpha));
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-frame-actions button:hover,
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-grip:hover {
+          color: hsl(184 64% 26%);
+          background-color: hsl(184 45% 91%);
+          border-color: hsl(184 45% 70%);
         }
         @media (prefers-reduced-motion: reduce) { .smart-dock-frame, .smart-dock-frame button { transition: none; } }
       `}</style>

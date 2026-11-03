@@ -12,10 +12,10 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 
-export const dialogRtl = 'border-[hsl(218_30%_22%)] bg-[hsl(219_40%_11%)] [&>button]:left-4 [&>button]:right-auto';
+export const dialogRtl = 'border-border bg-card text-card-foreground [&>button]:left-4 [&>button]:right-auto';
 const inputCls = 'w-full h-11 rounded-lg bg-background border border-input px-3 outline-none focus:border-ring focus:ring-2 focus:ring-ring/30 transition-shadow';
-const btnPrimary = 'h-10 px-4 rounded-lg bg-primary text-primary-foreground font-medium hover:bg-[hsl(184_64%_37%)] disabled:opacity-50 transition-colors';
-const btnGhost = 'h-10 px-4 rounded-lg bg-secondary hover:bg-[hsl(218_32%_21%)] transition-colors';
+const btnPrimary = 'h-10 px-4 rounded-lg bg-primary text-primary-foreground font-medium hover:brightness-95 disabled:opacity-50 transition-colors';
+const btnGhost = 'h-10 px-4 rounded-lg bg-secondary hover:bg-secondary/75 transition-colors';
 
 export function NameDialog({ open, onOpenChange, title, label, initial, confirmLabel, onSubmit }: {
   open: boolean; onOpenChange: (v: boolean) => void; title: string; label: string; initial: string; confirmLabel: string; onSubmit: (name: string) => Promise<void> | void;
@@ -43,7 +43,7 @@ export function NameDialog({ open, onOpenChange, title, label, initial, confirmL
             <span className="text-sm text-muted-foreground">{label}</span>
             <input data-testid="input-name" autoFocus value={value} maxLength={120} onChange={(e) => setValue(e.target.value)} className={inputCls} />
           </label>
-          {err && <p className="text-sm text-[hsl(5_70%_68%)]">{err}</p>}
+          {err && <p className="text-sm text-destructive">{err}</p>}
           <DialogFooter className="gap-2 sm:justify-start">
             <button data-testid="button-confirm-name" type="submit" disabled={busy} className={btnPrimary}>{confirmLabel}</button>
             <button type="button" onClick={() => onOpenChange(false)} className={btnGhost}>{t('إلغاء', 'Cancel')}</button>
@@ -93,14 +93,14 @@ export function NewNoteDialog({ open, onOpenChange, onCreate }: { open: boolean;
             <div className="grid grid-cols-3 gap-3">
               {PAPERS.map((p) => (
                 <button key={p.id} type="button" data-testid={`paper-${p.id}`} onClick={() => setPaper(p.id)}
-                  className={cn('rounded-lg p-2 border transition-all text-sm', paper === p.id ? 'border-[hsl(var(--gold))] bg-[hsl(41_40%_14%)]' : 'border-border hover:border-input')}>
+                  className={cn('rounded-lg p-2 border transition-all text-sm', paper === p.id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.10)]' : 'border-border hover:border-input')}>
                   <div className={cn('h-16 rounded-sm mb-2', `paper-${p.id}`)} style={{ ['--rule' as string]: '10px' }} />
                   <L ar={p.ar} en={p.en} />
                 </button>
               ))}
             </div>
           </div>
-          {err && <p className="text-sm text-[hsl(5_70%_68%)]">{err}</p>}
+          {err && <p className="text-sm text-destructive">{err}</p>}
           <DialogFooter className="gap-2 sm:justify-start">
             <button data-testid="button-create-note" type="submit" disabled={busy} className={btnPrimary}>{t('إنشاء وفتح', 'Create & open')}</button>
             <button type="button" onClick={() => onOpenChange(false)} className={btnGhost}>{t('إلغاء', 'Cancel')}</button>
@@ -167,7 +167,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               {(['light', 'dark'] as const).map((choice) => (
                 <button key={choice} type="button" data-testid={`setting-board-background-${choice}`} aria-pressed={boardBackground === choice}
                   onClick={() => setBoardBackground(choice)}
-                  className={cn('flex items-center gap-3 rounded-xl border p-3 text-start transition-colors', boardBackground === choice ? 'border-[hsl(var(--gold))] bg-[hsl(41_40%_14%)]' : 'border-border hover:bg-secondary/70')}>
+                  className={cn('flex items-center gap-3 rounded-xl border p-3 text-start transition-colors', boardBackground === choice ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.10)]' : 'border-border hover:bg-secondary/70')}>
                   <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-border/70" style={{ background: choice === 'light' ? '#fffdf8' : '#111820' }}>
                     <span className="h-5 w-7 rounded-sm border" style={{ borderColor: choice === 'light' ? '#cbd5e1' : '#526173', background: choice === 'light' ? '#f8fafc' : '#1e293b' }} />
                   </span>
@@ -194,7 +194,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <div className="flex items-center justify-between gap-3 text-sm pt-1">
                 <span className="flex items-center gap-1.5 text-muted-foreground"><ShieldCheck className="size-4" />{est?.persisted ? t('التخزين الدائم مفعّل: لن يحذفه المتصفح تلقائياً', 'Persistent storage granted') : t('التخزين غير دائم: قد يحذفه المتصفح عند امتلاء القرص', 'Storage is best-effort')}</span>
                 {!est?.persisted && (
-                  <button data-testid="button-persist" onClick={async () => { const ok = await requestPersistence(); toast({ title: ok ? t('تم تفعيل التخزين الدائم', 'Persistence granted') : t('رفض المتصفح الطلب', 'Browser declined'), description: ok ? undefined : t('قد يقبل المتصفح لاحقاً بعد استخدام التطبيق أكثر.', 'Browsers may grant it after more use.') }); refresh(); }} className="shrink-0 h-8 px-3 rounded-md bg-secondary text-xs hover:bg-[hsl(218_32%_21%)]">{t('طلب تخزين دائم', 'Request')}</button>
+                  <button data-testid="button-persist" onClick={async () => { const ok = await requestPersistence(); toast({ title: ok ? t('تم تفعيل التخزين الدائم', 'Persistence granted') : t('رفض المتصفح الطلب', 'Browser declined'), description: ok ? undefined : t('قد يقبل المتصفح لاحقاً بعد استخدام التطبيق أكثر.', 'Browsers may grant it after more use.') }); refresh(); }} className="shrink-0 h-8 px-3 rounded-md bg-secondary text-xs hover:bg-secondary/75">{t('طلب تخزين دائم', 'Request')}</button>
                 )}
               </div>
             </div>

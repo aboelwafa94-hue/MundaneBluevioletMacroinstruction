@@ -747,6 +747,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
 
   return createPortal(
     <SmartDockFrame
+      theme={p.presentation.theme}
       edge={p.smartDock.edge}
       position={p.smartDock.position}
       state={dockState}

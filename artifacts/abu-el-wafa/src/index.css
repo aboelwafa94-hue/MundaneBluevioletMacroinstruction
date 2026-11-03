@@ -145,7 +145,7 @@
   --background: 42 33% 97%;
   --foreground: 220 40% 14%;
   --border: 218 22% 83%;
-  --card: 0 0% 100%;
+  --card: 42 36% 99%;
   --card-foreground: 220 40% 14%;
   --card-border: 218 22% 83%;
   --sidebar: 38 30% 94%;
@@ -153,7 +153,7 @@
   --sidebar-border: 218 22% 82%;
   --sidebar-accent: 38 25% 89%;
   --sidebar-accent-foreground: 220 40% 14%;
-  --popover: 0 0% 100%;
+  --popover: 42 36% 99%;
   --popover-foreground: 220 40% 14%;
   --popover-border: 218 22% 80%;
   --secondary: 38 22% 91%;
@@ -162,15 +162,51 @@
   --muted-foreground: 218 15% 42%;
   --input: 218 22% 78%;
   --ring: 184 60% 36%;
+  --primary: 184 64% 30%;
+  --primary-foreground: 42 33% 98%;
+  --accent: 41 58% 48%;
+  --accent-foreground: 220 45% 10%;
+  --destructive: 5 64% 43%;
+  --destructive-foreground: 42 33% 98%;
+  --gold: 41 62% 39%;
+  --petrol: 184 64% 30%;
+  --paper: 42 33% 97%;
+  --ink: 220 40% 14%;
+  --sidebar-primary: 184 64% 30%;
+  --sidebar-primary-foreground: 42 33% 98%;
+  --sidebar-accent-foreground: 220 40% 14%;
+  --card-border: 218 22% 83%;
+  --primary-border: hsl(184 64% 26%);
+  --secondary-border: hsl(218 22% 78%);
+  --muted-border: hsl(218 22% 80%);
+  --accent-border: hsl(41 55% 40%);
+  --destructive-border: hsl(5 60% 38%);
+  --sidebar-primary-border: hsl(184 64% 26%);
+  --sidebar-accent-border: hsl(218 22% 80%);
+  --button-outline: hsl(220 40% 14% / 0.08);
+  --badge-outline: hsl(220 40% 14% / 0.06);
+  --elevate-1: hsl(220 40% 14% / 0.035);
+  --elevate-2: hsl(220 40% 14% / 0.07);
+  --shadow-2xs: 0 1px 0 0 hsl(220 40% 14% / 0.05);
+  --shadow-xs: 0 1px 2px 0 hsl(220 40% 14% / 0.08);
+  --shadow-sm: 0 1px 2px 0 hsl(220 40% 14% / 0.08), 0 1px 3px -1px hsl(220 40% 14% / 0.06);
+  --shadow: 0 2px 6px -1px hsl(220 40% 14% / 0.1);
+  --shadow-md: 0 6px 14px -4px hsl(220 40% 14% / 0.13);
+  --shadow-lg: 0 14px 30px -10px hsl(220 40% 14% / 0.16);
+  --shadow-xl: 0 24px 50px -16px hsl(220 40% 14% / 0.18);
+  --shadow-2xl: 0 30px 70px -20px hsl(220 40% 14% / 0.2);
 }
 
-/* Fixed navy surfaces remain dark in the light theme, so their text must stay light too. */
-:root[data-aew-theme="light"] .dark-fixed-surface,
-:root[data-aew-theme="light"] .dark-fixed-surface .text-foreground {
+/* Explicitly fixed dark surfaces (notably a user-dark floating toolbar) retain
+   readable ink even when the surrounding application is in light mode. */
+:root[data-aew-theme="light"] .dark-fixed-surface {
   color: hsl(40 28% 91%);
 }
 :root[data-aew-theme="light"] .dark-fixed-surface .text-muted-foreground {
   color: hsl(216 16% 70%);
+}
+:root[data-aew-theme="light"] .dark-fixed-surface .text-foreground {
+  color: hsl(40 28% 91%);
 }
 :root[data-aew-theme="light"] .dark-fixed-surface input.dark-fixed-input {
   color: hsl(40 28% 91%);
@@ -179,6 +215,71 @@
   color: hsl(216 16% 70%);
   opacity: 1;
 }
+
+/* Theme-aware application chrome used by reader tabs and library controls. */
+.surface-raised { background: hsl(var(--card)); color: hsl(var(--card-foreground)); }
+.surface-inset { background: hsl(var(--secondary)); color: hsl(var(--secondary-foreground)); }
+:root[data-aew-theme="light"] .surface-inset { border-color: hsl(var(--border)); }
+.status-local-surface {
+  border: 1px solid hsl(var(--petrol) / .22);
+  background: hsl(var(--petrol) / .07);
+  color: hsl(var(--foreground));
+}
+.theme-accent-icon { color: hsl(184 50% 62%); }
+:root[data-aew-theme="light"] .theme-accent-icon { color: hsl(var(--petrol)); }
+.document-kind-pdf {
+  background-color: hsl(41 45% 20%);
+  color: hsl(var(--gold));
+}
+:root[data-aew-theme="light"] .document-kind-pdf {
+  background-color: hsl(var(--gold) / .12);
+  color: hsl(41 58% 31%);
+}
+.document-kind-note {
+  background-color: hsl(184 50% 16%);
+  color: hsl(184 50% 66%);
+}
+:root[data-aew-theme="light"] .document-kind-note {
+  background-color: hsl(var(--petrol) / .12);
+  color: hsl(var(--petrol));
+}
+:root[data-aew-theme="light"] .theme-chrome {
+  background-color: hsl(var(--sidebar)) !important;
+  color: hsl(var(--foreground));
+  border-color: hsl(var(--border));
+}
+:root[data-aew-theme="light"] .theme-chrome .text-muted-foreground { color: hsl(var(--muted-foreground)); }
+:root[data-aew-theme="light"] .theme-chrome button:hover { background-color: hsl(var(--secondary)); }
+:root[data-aew-theme="light"] .theme-chrome.workspace-mode[data-input-mode="write"] {
+  background-color: hsl(var(--petrol) / .12) !important;
+  color: hsl(var(--petrol)) !important;
+}
+:root[data-aew-theme="light"] .theme-chrome.workspace-mode[data-input-mode="scroll"] {
+  background-color: hsl(var(--sidebar)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+.dock-preview[data-toolbar-theme="dark"] {
+  border-color: hsl(218 28% 28%);
+  background: hsl(220 42% 9%);
+  color: hsl(40 28% 91%);
+}
+.dock-preview[data-toolbar-theme="dark"] .dock-preview-item {
+  border-color: hsl(218 24% 40%);
+  background: hsl(220 26% 15%);
+  color: hsl(40 28% 91%);
+}
+.dock-preview[data-toolbar-theme="light"] {
+  border-color: hsl(218 20% 72%);
+  background: hsl(0 0% 99%);
+  color: hsl(220 40% 14%);
+}
+.dock-preview[data-toolbar-theme="light"] .dock-preview-item {
+  border-color: hsl(218 20% 76%);
+  background: hsl(184 38% 94%);
+  color: hsl(220 40% 18%);
+}
+:root[data-aew-theme="light"] .text-gold-contrast { color: hsl(41 58% 31%); }
+:root:not([data-aew-theme="light"]) .text-gold-contrast { color: hsl(var(--gold)); }
 
 :root[data-aew-accent="blue"] {
   --primary: 210 66% 44%;
@@ -217,6 +318,7 @@
   *::-webkit-scrollbar-thumb { background: hsl(218 28% 22%); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
   *::-webkit-scrollbar-track { background: transparent; }
 }
+:root[data-aew-theme="light"] *::-webkit-scrollbar-thumb { background: hsl(218 18% 67%); }
 
 /**
  * Using the elevate system.
@@ -732,6 +834,23 @@
   background: hsl(210 18% 88%);
   color: hsl(221 38% 15%);
 }
+[data-toolbar-theme="light"].smart-dock-frame .toolbar-action {
+  border-color: hsl(218 20% 74% / .8);
+  background: hsl(0 0% 100% / .92);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 1px 3px hsl(222 20% 8% / .12);
+}
+[data-toolbar-theme="light"].smart-dock-frame .toolbar-action:hover {
+  background: hsl(184 44% 92%);
+  color: hsl(184 65% 24%);
+}
+[data-toolbar-theme="light"].smart-dock-frame .toolbar-action[data-active="true"] {
+  background: hsl(174 58% 35%);
+  border-color: hsl(41 54% 48%);
+  color: white;
+}
+[data-toolbar-theme="light"].smart-dock-frame .text-foreground { color: hsl(221 38% 15%); }
+[data-toolbar-theme="light"].smart-dock-frame .text-muted-foreground { color: hsl(221 20% 42%); }
 [data-toolbar-size="small"] .toolbar-action { transform: scale(.9); }
 [data-toolbar-size="large"] .toolbar-action { transform: scale(1.12); }
 

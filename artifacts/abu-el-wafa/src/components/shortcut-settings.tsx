@@ -105,7 +105,7 @@ export function ShortcutSettingsPanel() {
       <section className="rounded-xl border border-border p-4 space-y-3">
         <div className="flex items-center gap-2">
           <h3 className="font-semibold flex items-center gap-2 flex-1"><Keyboard className="size-4 text-[hsl(184_50%_60%)]" />{t('الاختصارات وجهاز التحكم', 'Shortcuts & remote')}</h3>
-          <button type="button" data-testid="button-reset-shortcuts" onClick={() => { stop(); r.resetDefaults(); }} className="h-8 px-3 rounded-lg bg-secondary text-xs flex items-center gap-1.5 hover:bg-[hsl(218_32%_21%)]"><RotateCcw className="size-3.5" />{t('استعادة الافتراضي', 'Reset defaults')}</button>
+          <button type="button" data-testid="button-reset-shortcuts" onClick={() => { stop(); r.resetDefaults(); }} className="h-8 px-3 rounded-lg bg-secondary text-xs flex items-center gap-1.5 hover:bg-secondary/75"><RotateCcw className="size-3.5" />{t('استعادة الافتراضي', 'Reset defaults')}</button>
         </div>
         <p className="text-xs text-muted-foreground leading-relaxed">{t('اضغط «التقاط» ثم زر الريموت أو المفتاح. يسجّل التطبيق ما يبلّغ عنه المتصفح فقط؛ بعض أزرار الريموت (الطاقة، الصوت، الرئيسية، أزرار النظام) قد يلتقطها Windows أو المتصفح ولا تصل للتطبيق أبداً، ولا يمكن ربطها. أزرار الريموت التي ترسل حركة ماوس فقط لا تظهر كمفاتيح.', 'Press Capture, then the remote button. Only keys the browser reports can be recorded; some remote buttons (power, volume, home, system keys) may be consumed by Windows or the browser and never arrive. Buttons that only move the mouse are not keys.')}</p>
         <section data-testid="air-keyboard-controls" className="grid gap-3 rounded-lg border border-border bg-background/40 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
