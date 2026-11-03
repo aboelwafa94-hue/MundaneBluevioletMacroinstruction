@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
 
@@ -8,11 +8,43 @@ const AXIS_KEY = 'aew:scroll-axis';
 export type ScrollAxis = 'vertical' | 'horizontal';
 type TouchPoint = { x: number; y: number; target: EventTarget | null };
 
+let axisSnapshot: ScrollAxis | null = null;
+const axisSubscribers = new Set<() => void>();
+
+function normalizeAxis(axis: unknown): ScrollAxis {
+  return axis === 'horizontal' ? 'horizontal' : 'vertical';
+}
+
+function getScrollAxisSnapshot(): ScrollAxis {
+  if (axisSnapshot === null) {
+    axisSnapshot = normalizeAxis(readJSON<{ axis?: unknown }>(AXIS_KEY, { axis: 'vertical' }).axis);
+  }
+  return axisSnapshot;
+}
+
+function subscribeScrollAxis(subscriber: () => void) {
+  if (axisSubscribers.size === 0 && typeof window !== 'undefined') {
+    window.addEventListener('storage', onScrollAxisStorage);
+  }
+  axisSubscribers.add(subscriber);
+  return () => {
+    axisSubscribers.delete(subscriber);
+    if (axisSubscribers.size === 0 && typeof window !== 'undefined') {
+      window.removeEventListener('storage', onScrollAxisStorage);
+    }
+  };
+}
+
+function onScrollAxisStorage(event: StorageEvent) {
+  if (event.key !== AXIS_KEY) return;
+  axisSnapshot = normalizeAxis(readJSON<{ axis?: unknown }>(AXIS_KEY, { axis: 'vertical' }).axis);
+  axisSubscribers.forEach((subscriber) => subscriber());
+}
+
 /** Manual pointer panning also works when a capacitive stylus identifies as a mouse. */
 export function useInputMode(onPinchZoom?: (factor: number) => void, scrollSettings: ScrollSettings = DEFAULT_SCROLL_SETTINGS) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
-  const [scrollAxis, setScrollAxisState] = useState<ScrollAxis>(() =>
-    readJSON<{ axis?: string }>(AXIS_KEY, { axis: 'vertical' }).axis === 'horizontal' ? 'horizontal' : 'vertical');
+  const scrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
   const pan = useRef<{ id: number; lastX: number; lastY: number; lastAt: number; burst: number } | null>(null);
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
@@ -52,11 +84,15 @@ export function useInputMode(onPinchZoom?: (factor: number) => void, scrollSetti
   }, []);
 
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
-  useEffect(() => { writeJSON(AXIS_KEY, { axis: scrollAxis }); }, [scrollAxis]);
   const setScrollAxis = useCallback((next: ScrollAxis) => {
     pan.current = null;
-    setScrollAxisState(next);
+    const normalized = normalizeAxis(next);
+    if (normalized === getScrollAxisSnapshot()) return;
+    axisSnapshot = normalized;
+    writeJSON(AXIS_KEY, { axis: normalized });
+    axisSubscribers.forEach((subscriber) => subscriber());
   }, []);
+  useEffect(() => { pan.current = null; }, [scrollAxis]);
   const changeMode = useCallback((next: InputMode) => {
     pan.current = null;
     pen.current = null;

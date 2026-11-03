@@ -1155,16 +1155,35 @@ function Workspace({
     setSel({ key: '', ids: [] });
   };
 
-  const scrollByRemote = (axis: 'vertical' | 'horizontal', direction: -1 | 1) => {
+  const scrollByRemote = (axis: 'vertical' | 'horizontal', direction: -1 | 1, event?: KeyboardEvent) => {
     const el = containerRef.current;
     if (!el) return;
     const settings = scrollSettingsRef.current;
-    const extent = axis === 'vertical' ? el.clientHeight : el.clientWidth;
+    // The bottom-right axis switch also controls up/down remote keys, so the
+    // remote follows the same chosen scrolling direction as the TACT drag.
+    const resolvedAxis = axis === 'vertical' ? scrollAxis : axis;
+    const extent = resolvedAxis === 'vertical' ? el.clientHeight : el.clientWidth;
     const presentationBoost = remote.presenter.presentationMode ? 1.2 : 1;
-    const distance = Math.max(64, Math.min(240, extent * 0.14)) * scrollGain(settings) * presentationBoost;
-    const top = axis === 'vertical' ? direction * distance : 0;
-    const left = axis === 'horizontal' ? direction * distance : 0;
-    el.scrollBy({ top, left, behavior: settings.smooth ? 'smooth' : 'auto' });
+    const repeatBoost = event?.repeat ? 1.12 : 1;
+    const distance = Math.max(90, Math.min(320, extent * 0.18)) * scrollGain(settings) * presentationBoost * repeatBoost;
+    const top = resolvedAxis === 'vertical' ? direction * distance : 0;
+    const left = resolvedAxis === 'horizontal' ? direction * distance : 0;
+    const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (!settings.smooth || event?.repeat) {
+      // Native smooth-scroll restarts on every key-repeat and feels like the
+      // remote is lagging. Repeats advance immediately instead.
+      cancelWheelMotion();
+      el.scrollTop = Math.max(0, Math.min(maxTop, el.scrollTop + top));
+      el.scrollLeft = Math.max(0, Math.min(maxLeft, el.scrollLeft + left));
+      return;
+    }
+    const current = wheelTargetRef.current ?? { top: el.scrollTop, left: el.scrollLeft };
+    wheelTargetRef.current = {
+      top: Math.max(0, Math.min(maxTop, current.top + top)),
+      left: Math.max(0, Math.min(maxLeft, current.left + left)),
+    };
+    animateScrollTarget();
   };
 
   /* ---------- keyboard: mapped actions via the unified dispatcher ---------- */
@@ -1184,10 +1203,10 @@ function Workspace({
     redo: () => redo(),
     nextPage: () => goPage(page + 1),
     prevPage: () => goPage(page - 1),
-    scrollUp: () => scrollByRemote('vertical', -1),
-    scrollDown: () => scrollByRemote('vertical', 1),
-    scrollLeft: () => scrollByRemote('horizontal', -1),
-    scrollRight: () => scrollByRemote('horizontal', 1),
+    scrollUp: (event) => scrollByRemote('vertical', -1, event),
+    scrollDown: (event) => scrollByRemote('vertical', 1, event),
+    scrollLeft: (event) => scrollByRemote('horizontal', -1, event),
+    scrollRight: (event) => scrollByRemote('horizontal', 1, event),
     firstPage: () => goPage(1),
     lastPage: () => goPage(pageCount),
     presentationMode: () => remote.setPresenter({ presentationMode: !remote.presenter.presentationMode }),
@@ -1258,6 +1277,7 @@ function Workspace({
       let dx = event.deltaX * unit;
       let dy = event.deltaY * unit;
       if (event.shiftKey && dx === 0) { dx = dy; dy = 0; }
+      else if (scrollAxis === 'horizontal' && dy !== 0) { dx += dy; dy = 0; }
       if (!dx && !dy) return;
       event.preventDefault();
 
@@ -1290,7 +1310,7 @@ function Workspace({
       el.removeEventListener('wheel', onWheel);
       cancelWheelMotion();
     };
-  }, [animateScrollTarget, cancelWheelMotion, meta, zoomBy]);
+  }, [animateScrollTarget, cancelWheelMotion, meta, scrollAxis, zoomBy]);
 
   useEffect(() => {
     if (scrollSettings.smooth || !wheelTargetRef.current) return;
@@ -1764,7 +1784,10 @@ function Workspace({
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
             <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
               aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
-              onClick={() => changeMode(inputMode === 'write' ? 'scroll' : 'write')}
+              onClick={(event) => {
+                changeMode(inputMode === 'write' ? 'scroll' : 'write');
+                event.currentTarget.blur();
+              }}
               className="pointer-events-auto inline-flex items-center gap-1.5 border-s border-border ps-2 font-semibold text-[hsl(var(--gold))] hover:text-[hsl(var(--petrol))]">
               {inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
               <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
@@ -1772,8 +1795,14 @@ function Workspace({
             <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
               scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
               scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
-            )} title={scrollAxis === 'vertical' ? t('تمرير القلم رأسي', 'Pen scroll: vertical') : t('تمرير القلم أفقي', 'Pen scroll: horizontal')}
-              onClick={() => setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical')}
+            )} title={scrollAxis === 'vertical'
+              ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
+              : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
+              onClick={(event) => {
+                if (inputMode !== 'scroll') changeMode('scroll');
+                setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
+                event.currentTarget.blur();
+              }}
               className="pointer-events-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-foreground hover:bg-secondary">
               {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
               {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
