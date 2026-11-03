@@ -4,14 +4,20 @@ import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type S
 
 export type InputMode = 'scroll' | 'write';
 const KEY = 'aew:input-mode';
+const AXIS_KEY = 'aew:scroll-axis';
+export type ScrollAxis = 'vertical' | 'horizontal';
 type TouchPoint = { x: number; y: number; target: EventTarget | null };
 
 /** Manual pointer panning also works when a capacitive stylus identifies as a mouse. */
 export function useInputMode(onPinchZoom?: (factor: number) => void, scrollSettings: ScrollSettings = DEFAULT_SCROLL_SETTINGS) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
+  const [scrollAxis, setScrollAxisState] = useState<ScrollAxis>(() =>
+    readJSON<{ axis?: string }>(AXIS_KEY, { axis: 'vertical' }).axis === 'horizontal' ? 'horizontal' : 'vertical');
   const pan = useRef<{ id: number; lastX: number; lastY: number; lastAt: number; burst: number } | null>(null);
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
+  const scrollAxisRef = useRef(scrollAxis);
+  scrollAxisRef.current = scrollAxis;
   const pen = useRef<number | null>(null);
   const touches = useRef(new Map<number, TouchPoint>());
   const blockedTouches = useRef(new Set<number>());
@@ -46,6 +52,11 @@ export function useInputMode(onPinchZoom?: (factor: number) => void, scrollSetti
   }, []);
 
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
+  useEffect(() => { writeJSON(AXIS_KEY, { axis: scrollAxis }); }, [scrollAxis]);
+  const setScrollAxis = useCallback((next: ScrollAxis) => {
+    pan.current = null;
+    setScrollAxisState(next);
+  }, []);
   const changeMode = useCallback((next: InputMode) => {
     pan.current = null;
     pen.current = null;
@@ -141,8 +152,11 @@ export function useInputMode(onPinchZoom?: (factor: number) => void, scrollSetti
     const settings = scrollSettingsRef.current;
     const gain = scrollGain(settings);
     drag.burst = gestureBurst(drag.burst, Math.hypot(dx, dy), elapsed);
-    e.currentTarget.scrollLeft += dx * gain * gestureBoost(dx, elapsed, settings.acceleration, drag.burst);
-    e.currentTarget.scrollTop += dy * gain * gestureBoost(dy, elapsed, settings.acceleration, drag.burst);
+    if (scrollAxisRef.current === 'horizontal') {
+      e.currentTarget.scrollLeft += dx * gain * gestureBoost(dx, elapsed, settings.acceleration, drag.burst);
+    } else {
+      e.currentTarget.scrollTop += dy * gain * gestureBoost(dy, elapsed, settings.acceleration, drag.burst);
+    }
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     drag.lastAt = now;
@@ -171,7 +185,7 @@ export function useInputMode(onPinchZoom?: (factor: number) => void, scrollSetti
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     } catch { /* Pointer capture may already have been released by the browser. */ }
   };
-  return { mode, changeMode, pointerHandlers: {
+  return { mode, changeMode, scrollAxis, setScrollAxis, pointerHandlers: {
     onPointerDownCapture, onPointerMoveCapture,
     onPointerUpCapture: finishPointer, onPointerCancelCapture: finishPointer,
     onLostPointerCapture: finishPointer,

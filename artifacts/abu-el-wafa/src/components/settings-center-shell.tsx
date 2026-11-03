@@ -109,7 +109,7 @@ export function SettingsCenterShell({
               </span>
               <div className="min-w-0">
                 <h1 className="truncate font-display text-xl leading-tight sm:text-2xl">{title}</h1>
-                <p className="hidden text-xs text-muted-foreground sm:block">استوديو أبو الوفاء · إعدادات هذا الجهاز</p>
+                <p className="hidden text-xs text-muted-foreground sm:block">استوديو ابوالوفا · إعدادات هذا الجهاز</p>
               </div>
             </div>
           </div>

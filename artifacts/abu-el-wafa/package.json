@@ -11,6 +11,8 @@
     "desktop:windows:build": "cross-env PORT=22088 BASE_PATH=/ tauri build --bundles nsis",
     "test:pdf-import": "node --test src/lib/pdf-fingerprint-regression.test.mjs src/lib/color-safety.test.mjs",
     "test:smart-shapes": "node --test src/lib/smart-shape-recognition.test.mjs",
+    "test:branding": "node --test src/lib/branding-regression.test.mjs",
+    "test:calculator": "node --test src/lib/calculator-fraction.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

@@ -10,6 +10,7 @@ import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
+import { StartupSplash } from '@/components/startup-splash';
 
 function Router() {
   return (
@@ -41,6 +42,7 @@ function App() {
           </RemoteProvider>
         </WouterRouter>
         <Toaster />
+        <StartupSplash />
       </TooltipProvider>
     </SettingsProvider>
   );

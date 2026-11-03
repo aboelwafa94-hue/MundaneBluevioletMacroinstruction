@@ -217,7 +217,7 @@ export default function Library() {
         <div className="px-5 pt-6 pb-5 flex items-center gap-3">
           <BrandMark className="size-10" />
           <div>
-            <div className="font-display text-[19px] leading-tight">استوديو أبو الوفاء</div>
+            <div className="font-display text-[19px] leading-tight">استوديو ابوالوفا</div>
             <div dir="ltr" className="text-[10.5px] tracking-[0.18em] uppercase text-muted-foreground text-end">Abu El Wafa Studio</div>
           </div>
         </div>
@@ -256,7 +256,7 @@ export default function Library() {
         {/* mobile brand bar */}
         <div className="md:hidden flex items-center gap-2 px-4 h-14 border-b border-border bg-sidebar">
           <BrandMark className="size-8" />
-          <span className="font-display text-lg">استوديو أبو الوفاء</span>
+          <span className="font-display text-lg">استوديو ابوالوفا</span>
           <div className="ms-auto flex gap-1">
             <button data-testid="button-calculator-mobile" onClick={calc.toggle} className="p-2 rounded-lg hover:bg-secondary"><CalcIcon className="size-5" /></button>
             <button data-testid="button-settings-mobile" onClick={() => navigate('/settings?section=general&from=%2F')} className="p-2 rounded-lg hover:bg-secondary"><Settings className="size-5" /></button>
