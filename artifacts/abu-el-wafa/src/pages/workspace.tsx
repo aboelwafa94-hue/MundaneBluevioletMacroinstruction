@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
   Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -357,6 +357,11 @@ export default function WorkspaceRoute() {
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
     {!isFullscreen && <header className="theme-chrome z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
+      <button type="button" data-testid="button-workspace-back-library" onClick={() => navigate('/')}
+        aria-label={t('العودة إلى المكتبة', 'Back to library')} title={t('العودة إلى المكتبة', 'Back to library')}
+        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+        <ArrowLeft className="size-4 rtl:rotate-180" />
+      </button>
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs">
         {layout.openIds.map((docId) => {
           const doc = docsById.get(docId);
@@ -463,6 +468,10 @@ function Workspace({
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
 }) {
   const [, navigate] = useLocation();
+  const backToLibrary = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    navigate('/');
+  };
   const { t, boardBackground } = useSettings();
   const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
@@ -1644,6 +1653,14 @@ function Workspace({
             className="theme-chrome absolute left-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
             title={t('الملفات السابقة', 'Previous files')}>
             <FolderOpen className="size-4" />
+          </button>
+        )}
+        {isFs && shortcutOwner && (
+          <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
+            onClick={backToLibrary}
+            className="theme-chrome absolute left-14 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
+            title={t('العودة إلى المكتبة', 'Back to library')}>
+            <ArrowLeft className="size-4 rtl:rotate-180" />
           </button>
         )}
         <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers} style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor }} className={cn('absolute overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')} data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
