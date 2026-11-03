@@ -88,5 +88,8 @@
     "vite": "catalog:",
     "wouter": "^3.3.5",
     "zod": "catalog:"
+  },
+  "dependencies": {
+    "pptx-browser": "^4.1.5"
   }
 }

@@ -6,7 +6,7 @@
 import type { AnnObj } from './annotations';
 import { invalidatePdfCaches } from './pdf-cache-events';
 
-export type DocKind = 'pdf' | 'note';
+export type DocKind = 'pdf' | 'note' | 'pptx';
 export type PaperStyle = 'plain' | 'lined' | 'grid';
 
 export interface DocMeta {
@@ -24,6 +24,9 @@ export interface DocMeta {
   lastPage: number;
   paper?: PaperStyle;
   sample?: boolean;
+  /** Stored PPTX page geometry in the viewer's logical coordinate space. */
+  pageWidth?: number;
+  pageHeight?: number;
 }
 
 export interface Folder {
@@ -254,6 +257,104 @@ export async function saveAnnotationBatch(docId: string, entries: Array<[string,
     const cur = (await req(docs.get(docId))) as DocMeta | undefined;
     if (cur) await req(docs.put({ ...cur, updatedAt: now }));
   });
+}
+
+const pptxRecoveryKey = (docId: string) => `${docId}::recycle::pptx-annotations`;
+type StoredAnnotation = { objects: AnnObj[]; updatedAt: number };
+type RecoverySnapshot = {
+  createdAt: number;
+  entries: Array<[string, StoredAnnotation]>;
+};
+type PptxAnnotationRecovery = {
+  kind: 'pptx-annotation-recovery';
+  snapshots: RecoverySnapshot[];
+};
+const PRESENTATION_RECOVERY_LIMIT = 3;
+
+export async function hasPresentationAnnotationRecovery(docId: string): Promise<boolean> {
+  const record = await run(['annotations'], 'readonly', (tx) =>
+    req(tx.objectStore('annotations').get(pptxRecoveryKey(docId)) as IDBRequest<PptxAnnotationRecovery | undefined>));
+  return Array.isArray(record?.snapshots) && record.snapshots.length > 0;
+}
+
+/**
+ * Move all slide and whiteboard annotation pages into a bounded local recycle
+ * record before clearing them. The original presentation blob is never changed.
+ */
+export async function clearPresentationAnnotations(docId: string): Promise<{ clearedCount: number; recoveryCount: number; clearedKeys: string[] }> {
+  const result = await run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('annotations');
+    const range = IDBKeyRange.bound(`${docId}::`, `${docId}::\uffff`);
+    const [keys, values] = await Promise.all([
+      req(store.getAllKeys(range)),
+      req(store.getAll(range)),
+    ]);
+    const entries = keys.flatMap((key, index) => {
+      if (typeof key !== 'string' || !(key.startsWith(`${docId}::page::`) || key.startsWith(`${docId}::board::`))) return [];
+      const value = values[index] as StoredAnnotation | undefined;
+      return value && Array.isArray(value.objects) ? [[key, value] as [string, StoredAnnotation]] : [];
+    });
+    if (!entries.length) {
+      const current = await req(store.get(pptxRecoveryKey(docId)) as IDBRequest<PptxAnnotationRecovery | undefined>);
+      return { clearedCount: 0, recoveryCount: current?.snapshots?.length ?? 0, clearedKeys: [] };
+    }
+
+    const current = await req(store.get(pptxRecoveryKey(docId)) as IDBRequest<PptxAnnotationRecovery | undefined>);
+    const snapshots = [
+      ...(Array.isArray(current?.snapshots) ? current.snapshots : []),
+      { createdAt: Date.now(), entries },
+    ].slice(-PRESENTATION_RECOVERY_LIMIT);
+    await req(store.put({ kind: 'pptx-annotation-recovery', snapshots } satisfies PptxAnnotationRecovery, pptxRecoveryKey(docId)));
+    for (const [key] of entries) await req(store.delete(key));
+
+    const docs = tx.objectStore('docs');
+    const meta = await req(docs.get(docId) as IDBRequest<DocMeta | undefined>);
+    if (meta) await req(docs.put({ ...meta, updatedAt: Date.now() }));
+    return { clearedCount: entries.length, recoveryCount: snapshots.length, clearedKeys: entries.map(([key]) => key) };
+  });
+  return result;
+}
+
+export async function restorePresentationAnnotations(docId: string): Promise<{
+  restoredCount: number;
+  recoveryCount: number;
+  entries: Array<[string, AnnObj[]]>;
+}> {
+  const result = await run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('annotations');
+    const key = pptxRecoveryKey(docId);
+    const record = await req(store.get(key) as IDBRequest<PptxAnnotationRecovery | undefined>);
+    const snapshots = Array.isArray(record?.snapshots) ? record.snapshots.slice() : [];
+    const latest = snapshots.pop();
+    if (!latest) return { restoredCount: 0, recoveryCount: 0, entries: [] as Array<[string, AnnObj[]]> };
+
+    const restoredEntries: Array<[string, AnnObj[]]> = [];
+    for (const [annotationKey, value] of latest.entries) {
+      if (
+        typeof annotationKey === 'string' &&
+        (annotationKey.startsWith(`${docId}::page::`) || annotationKey.startsWith(`${docId}::board::`)) &&
+        value && Array.isArray(value.objects)
+      ) {
+        const current = await req(store.get(annotationKey) as IDBRequest<StoredAnnotation | undefined>);
+        const currentObjects = Array.isArray(current?.objects) ? current.objects : [];
+        const currentIds = new Set(currentObjects.map((item) => item.id));
+        const restoredObjects = value.objects.filter((item) => !currentIds.has(item.id));
+        const merged = [...currentObjects, ...restoredObjects];
+        await req(store.put({
+          objects: merged,
+          updatedAt: Date.now(),
+        } satisfies StoredAnnotation, annotationKey));
+        restoredEntries.push([annotationKey, merged]);
+      }
+    }
+    if (snapshots.length) await req(store.put({ kind: 'pptx-annotation-recovery', snapshots } satisfies PptxAnnotationRecovery, key));
+    else await req(store.delete(key));
+    const docs = tx.objectStore('docs');
+    const meta = await req(docs.get(docId) as IDBRequest<DocMeta | undefined>);
+    if (meta) await req(docs.put({ ...meta, updatedAt: Date.now() }));
+    return { restoredCount: restoredEntries.length, recoveryCount: snapshots.length, entries: restoredEntries };
+  });
+  return result;
 }
 
 export async function clearAllData() {
