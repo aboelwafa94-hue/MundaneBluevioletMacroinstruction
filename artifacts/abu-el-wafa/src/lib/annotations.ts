@@ -202,7 +202,7 @@ export function simplify(points: number[], minDist = 0.6): number[] {
   return out.map((v) => Math.round(v * 100) / 100);
 }
 
-export const INK_COLORS = ['#13213a', '#0f6e73', '#b5462e', '#c9a03f', '#2a5aa8', '#3f7d3a', '#7a3f8f'];
+export const INK_COLORS = ['#13213a', '#0f6e73', '#b5462e', '#8a5b00', '#2a5aa8', '#3f7d3a', '#7a3f8f'];
 export const HIGHLIGHT_COLORS = ['#f2d43b', '#7fd6c2', '#f5a3b8', '#9cc4ff', '#f7b267'];
 export const SIZE_LEVELS: Record<'pen' | 'highlight' | 'shape' | 'text', number[]> = {
   pen: [1.2, 2.2, 3.6, 6],

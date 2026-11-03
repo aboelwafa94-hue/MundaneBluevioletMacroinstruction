@@ -17,6 +17,7 @@ export function ShortcutSettingsPanel() {
   const r = useRemote();
   const [capturing, setCap] = useState<ActionId | null>(null);
   const [detected, setDetected] = useState<Combo | null>(null);
+  const [lastKey, setLastKey] = useState<Combo | null>(null);
   const [left, setLeft] = useState(0);
   const timer = useRef<number | null>(null);
 
@@ -35,6 +36,15 @@ export function ShortcutSettingsPanel() {
     }, 250);
   };
   useEffect(() => () => { r.setCapturing(false); if (timer.current) window.clearInterval(timer.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onTestKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229 || isModifierOnly(event)) return;
+      setLastKey(comboFromEvent(event));
+    };
+    window.addEventListener('keydown', onTestKey, true);
+    return () => window.removeEventListener('keydown', onTestKey, true);
+  }, []);
 
   useEffect(() => {
     if (!capturing || detected) return;
@@ -65,7 +75,7 @@ export function ShortcutSettingsPanel() {
   return (
     <div className="space-y-4" data-testid="panel-shortcut-settings">
       <section className="rounded-xl border border-border p-4 space-y-3">
-        <h3 className="font-semibold flex items-center gap-2"><Crosshair className="size-4 text-[hsl(var(--gold))]" />{t('مؤشر العرض', 'Presenter pointer')}</h3>
+          <h3 className="font-semibold flex items-center gap-2"><Crosshair className="size-4 text-[hsl(var(--gold))]" />{t('مؤشر العرض', 'Presenter pointer')}</h3>
         <p className="text-xs text-muted-foreground leading-relaxed">{t('عند التشغيل يحل محل مؤشر الماوس فوق الصفحة والسبورة، ولا يكتب أي علامة حتى في وضع الكتابة. «إخفاء النقطة» يخفيها فوراً حتى تضغط زر المؤشر مرة أخرى.', 'Replaces the mouse cursor over page and board and never writes, even in Write mode. Dismiss hides the dot until you press the pointer key again.')}</p>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('شكل المؤشر', 'Pointer style')}>
           {([['laser', 'ليزر أحمر', 'Red laser'], ['dot', 'نقطة ملونة', 'Colored dot'], ['ring', 'حلقة', 'Ring'], ['spotlight', 'بقعة ضوء', 'Spotlight']] as Array<[PointerStyle, string, string]>).map(([s, ar, en]) => (
@@ -98,6 +108,22 @@ export function ShortcutSettingsPanel() {
           <button type="button" data-testid="button-reset-shortcuts" onClick={() => { stop(); r.resetDefaults(); }} className="h-8 px-3 rounded-lg bg-secondary text-xs flex items-center gap-1.5 hover:bg-[hsl(218_32%_21%)]"><RotateCcw className="size-3.5" />{t('استعادة الافتراضي', 'Reset defaults')}</button>
         </div>
         <p className="text-xs text-muted-foreground leading-relaxed">{t('اضغط «التقاط» ثم زر الريموت أو المفتاح. يسجّل التطبيق ما يبلّغ عنه المتصفح فقط؛ بعض أزرار الريموت (الطاقة، الصوت، الرئيسية، أزرار النظام) قد يلتقطها Windows أو المتصفح ولا تصل للتطبيق أبداً، ولا يمكن ربطها. أزرار الريموت التي ترسل حركة ماوس فقط لا تظهر كمفاتيح.', 'Press Capture, then the remote button. Only keys the browser reports can be recorded; some remote buttons (power, volume, home, system keys) may be consumed by Windows or the browser and never arrive. Buttons that only move the mouse are not keys.')}</p>
+        <section data-testid="air-keyboard-controls" className="grid gap-3 rounded-lg border border-border bg-background/40 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
+          <div>
+            <h4 className="text-sm font-semibold">{t('لوحة مفاتيح Air Keyboard والريموت', 'Air Keyboard & remote control')}</h4>
+            <p className="mt-1 text-xs text-muted-foreground">{t('الأسهم للتمرير الرأسي/الأفقي، PageUp وPageDown للتنقل بين الصفحات. الاختصارات قابلة للتعديل من القائمة أدناه.', 'Arrows scroll vertically/horizontally; PageUp and PageDown navigate pages. Remap them in the list below.')}</p>
+            <p data-testid="text-live-key-test" aria-live="polite" className="mt-2 text-xs font-mono-num text-[hsl(var(--petrol))]">
+              {lastKey
+                ? `${t('آخر مفتاح وصل', 'Last key received')}: ${comboLabel(lastKey)} · key="${lastKey.key}" · code="${lastKey.code || '-'}"`
+                : t('اضغط أي مفتاح من الريموت لاختبار ما يصل فعليًا.', 'Press a remote key to see what the app actually receives.')}
+            </p>
+          </div>
+          <button type="button" data-testid="button-presentation-remote-mode" aria-pressed={p.presentationMode}
+            onClick={() => r.setPresenter({ presentationMode: !p.presentationMode })}
+            className={cn('min-h-10 rounded-lg border px-3 text-xs font-semibold', p.presentationMode ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.16)] text-foreground' : 'border-border hover:bg-secondary')}>
+            {p.presentationMode ? t('وضع العرض مفعل', 'Presentation mode on') : t('تفعيل وضع العرض', 'Enable presentation mode')}
+          </button>
+        </section>
         {anyConflict && (
           <p role="alert" data-testid="text-shortcut-conflict" className="text-xs rounded-lg px-3 py-2 bg-[hsl(5_45%_16%)] text-[hsl(5_70%_80%)] flex items-center gap-2"><AlertTriangle className="size-4 shrink-0" />{t('يوجد مفتاح مربوط بأكثر من إجراء؛ لن يعمل أي منهما حتى تزيل التعارض.', 'A key is bound to several actions; none of them will run until resolved.')}</p>
         )}
@@ -143,7 +169,7 @@ export function ShortcutSettingsPanel() {
             );
           })}
         </ul>
-        <p className="text-[11px] text-muted-foreground">{t('اختصارات ثابتة: Ctrl+= / Ctrl+- تكبير، Ctrl+0 ملاءمة، Ctrl+S حفظ، Delete حذف المحدد، Home / End، الأسهم ← → للصفحات (فقط إن لم تُربط)، T/L/A/R/O للنص والأشكال. في ملء الشاشة قد يستهلك المتصفح Esc للخروج.', 'Fixed: Ctrl+= / Ctrl+- zoom, Ctrl+0 fit, Ctrl+S save, Delete, Home / End, arrows for pages (when unbound), T/L/A/R/O text & shapes. In fullscreen the browser may consume Esc to exit.')}</p>
+        <p className="text-[11px] text-muted-foreground">{t('اختصارات ثابتة: Ctrl+= / Ctrl+- تكبير، Ctrl+0 ملاءمة، Ctrl+S حفظ، Delete حذف المحدد، T/L/A/R/O للنص والأشكال. الأسهم للتمرير، PageUp / PageDown للصفحات، وHome / End للبداية والنهاية. في وضع العرض تعمل الأسهم حتى مع تركيز زر غير قابل للتحرير. في ملء الشاشة قد يستهلك المتصفح Esc للخروج.', 'Fixed: Ctrl+= / Ctrl+- zoom, Ctrl+0 fit, Ctrl+S save, Delete, T/L/A/R/O text & shapes. Arrows scroll, PageUp/PageDown change pages, Home/End go to the start/end. Presentation mode keeps navigation working when a non-editable button has focus. In fullscreen the browser may consume Esc to exit.')}</p>
       </section>
     </div>
   );

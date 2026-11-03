@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowRight, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
+  AlertTriangle, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FilePlus2,
   Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -435,7 +435,7 @@ function Workspace({
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const scrollSettingsRef = useRef(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
-  const { mode: inputMode, changeMode, pointerHandlers } = useInputMode((factor) => pinchZoomRef.current(factor), scrollSettings);
+  const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, pointerHandlers } = useInputMode((factor) => pinchZoomRef.current(factor), scrollSettings);
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
   const hint = (a: ActionId) => (keys[a] ? ` (${keys[a]})` : '');
@@ -833,6 +833,7 @@ function Workspace({
   useEffect(() => {
     if (!fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
+    // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
     if (preserveZoomOnResize && fitApplied.current && !explicitlyRequested) return;
     if (fit === 'width') {
       setZoom(Math.max(0.25, Math.min(4, (box.w - 24) / maxPtW)));
@@ -1154,6 +1155,18 @@ function Workspace({
     setSel({ key: '', ids: [] });
   };
 
+  const scrollByRemote = (axis: 'vertical' | 'horizontal', direction: -1 | 1) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const settings = scrollSettingsRef.current;
+    const extent = axis === 'vertical' ? el.clientHeight : el.clientWidth;
+    const presentationBoost = remote.presenter.presentationMode ? 1.2 : 1;
+    const distance = Math.max(64, Math.min(240, extent * 0.14)) * scrollGain(settings) * presentationBoost;
+    const top = axis === 'vertical' ? direction * distance : 0;
+    const left = axis === 'horizontal' ? direction * distance : 0;
+    el.scrollBy({ top, left, behavior: settings.smooth ? 'smooth' : 'auto' });
+  };
+
   /* ---------- keyboard: mapped actions via the unified dispatcher ---------- */
   useActionHandlers(shortcutOwner ? {
     toggleMode: () => changeMode(inputMode === 'write' ? 'scroll' : 'write'),
@@ -1171,6 +1184,13 @@ function Workspace({
     redo: () => redo(),
     nextPage: () => goPage(page + 1),
     prevPage: () => goPage(page - 1),
+    scrollUp: () => scrollByRemote('vertical', -1),
+    scrollDown: () => scrollByRemote('vertical', 1),
+    scrollLeft: () => scrollByRemote('horizontal', -1),
+    scrollRight: () => scrollByRemote('horizontal', 1),
+    firstPage: () => goPage(1),
+    lastPage: () => goPage(pageCount),
+    presentationMode: () => remote.setPresenter({ presentationMode: !remote.presenter.presentationMode }),
     calculator: () => calc.toggle(),
     toolbar: () => setTb((st) => ({ ...st, hidden: !st.hidden })),
     toggleLaser: () => togglePresenter(),
@@ -1197,6 +1217,7 @@ function Workspace({
       if (!shortcutOwner) return;
       if (e.defaultPrevented || remote.capturingRef.current || e.isComposing) return;
       if (isTypingTarget(e.target)) return;
+      if ((e.target as HTMLElement)?.closest?.('button,a,input,textarea,select,[contenteditable="true"],[role="button"],[role="menuitem"],[role="slider"],[tabindex]:not([tabindex="-1"])')) return;
       if ((e.target as HTMLElement)?.closest?.('[data-testid="calculator"]')) return;
       if (document.querySelector('[role="dialog"][data-state="open"]')) return;
       if (remote.isBound(e)) return;
@@ -1210,10 +1231,6 @@ function Workspace({
       if (mod || e.altKey) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel.ids.length) { e.preventDefault(); deleteSelected(); return; }
       if (e.key === 'Escape') { setSel({ key: '', ids: [] }); return; }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); goPage(page + 1); return; }
-      if (e.key === 'ArrowRight') { e.preventDefault(); goPage(page - 1); return; }
-      if (e.key === 'Home') { e.preventDefault(); goPage(1); return; }
-      if (e.key === 'End') { e.preventDefault(); goPage(pageCount); return; }
       if (e.repeat || e.shiftKey) return;
       const tl = SHAPE_CODES[code];
       if (tl) setTool(tl);
@@ -1745,9 +1762,29 @@ function Workspace({
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="dark-fixed-surface pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
-            <span data-testid="status-input-mode" className="border-s border-border ps-2 font-semibold text-[hsl(var(--gold))]">
-              {inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}
-            </span>
+            <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
+              aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
+              onClick={() => changeMode(inputMode === 'write' ? 'scroll' : 'write')}
+              className="pointer-events-auto inline-flex items-center gap-1.5 border-s border-border ps-2 font-semibold text-[hsl(var(--gold))] hover:text-[hsl(var(--petrol))]">
+              {inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
+              <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
+            </button>
+            <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
+              scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
+              scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
+            )} title={scrollAxis === 'vertical' ? t('تمرير القلم رأسي', 'Pen scroll: vertical') : t('تمرير القلم أفقي', 'Pen scroll: horizontal')}
+              onClick={() => setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical')}
+              className="pointer-events-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-foreground hover:bg-secondary">
+              {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
+              {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
+            </button>
+            <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
+              aria-label={remote.presenter.presentationMode ? t('إيقاف وضع العرض بالريموت', 'Turn off presentation remote mode') : t('تشغيل وضع العرض بالريموت', 'Turn on presentation remote mode')}
+              title={remote.presenter.presentationMode ? t('وضع العرض بالريموت مفعل', 'Presentation remote mode is on') : t('تفعيل وضع العرض بالريموت', 'Enable presentation remote mode')}
+              onClick={() => remote.setPresenter({ presentationMode: !remote.presenter.presentationMode })}
+              className={cn('pointer-events-auto grid size-6 place-items-center rounded-md hover:bg-secondary', remote.presenter.presentationMode && 'text-[hsl(var(--petrol))]')}>
+              <Presentation className="size-3.5" />
+            </button>
             {presenterOn && (
               <span data-testid="status-presenter" className="border-s border-border ps-2 font-semibold text-[hsl(5_75%_68%)] flex items-center gap-1">
                 <Crosshair className="size-3" />{dotVisible ? t('مؤشر العرض', 'Pointer') : t('المؤشر مخفي', 'Pointer hidden')}

@@ -8,7 +8,8 @@ import { isTypingTarget, readJSON, writeJSON } from '@/lib/settings';
 
 export type ActionId =
   | 'toggleMode' | 'toolPen' | 'toolHighlight' | 'toolEraser' | 'toolSelect'
-  | 'undo' | 'redo' | 'nextPage' | 'prevPage' | 'calculator' | 'toolbar'
+  | 'undo' | 'redo' | 'nextPage' | 'prevPage' | 'scrollUp' | 'scrollDown' | 'scrollLeft' | 'scrollRight'
+  | 'firstPage' | 'lastPage' | 'presentationMode' | 'calculator' | 'toolbar'
   | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen' | 'toggleFiles'
   | 'toolText' | 'shapeLine' | 'shapeArrow' | 'shapeRect' | 'shapeEllipse'
   | 'clearPage' | 'deleteSelection' | 'openToolbarSettings' | 'openPenSettings' | 'openScrollSettings';
@@ -25,6 +26,13 @@ export const ACTIONS: Array<{ id: ActionId; ar: string; en: string; repeat?: boo
   { id: 'redo', ar: 'إعادة', en: 'Redo', repeat: true },
   { id: 'nextPage', ar: 'الصفحة التالية', en: 'Next page', repeat: true },
   { id: 'prevPage', ar: 'الصفحة السابقة', en: 'Previous page', repeat: true },
+  { id: 'scrollUp', ar: 'تمرير لأعلى', en: 'Scroll up', repeat: true },
+  { id: 'scrollDown', ar: 'تمرير لأسفل', en: 'Scroll down', repeat: true },
+  { id: 'scrollLeft', ar: 'تمرير لليسار', en: 'Scroll left', repeat: true },
+  { id: 'scrollRight', ar: 'تمرير لليمين', en: 'Scroll right', repeat: true },
+  { id: 'firstPage', ar: 'الصفحة الأولى', en: 'First page' },
+  { id: 'lastPage', ar: 'الصفحة الأخيرة', en: 'Last page' },
+  { id: 'presentationMode', ar: 'وضع العرض بالريموت', en: 'Presentation remote mode' },
   { id: 'calculator', ar: 'الآلة الحاسبة', en: 'Calculator' },
   { id: 'toolbar', ar: 'إظهار / إخفاء الشريط', en: 'Show / hide toolbar' },
   { id: 'toggleLaser', ar: 'مؤشر العرض (تشغيل / إيقاف)', en: 'Presenter pointer on / off' },
@@ -56,6 +64,13 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   redo: c('KeyY', 'y', { ctrl: true }),
   nextPage: c('PageDown', 'PageDown'),
   prevPage: c('PageUp', 'PageUp'),
+  scrollUp: c('ArrowUp', 'ArrowUp'),
+  scrollDown: c('ArrowDown', 'ArrowDown'),
+  scrollLeft: c('ArrowLeft', 'ArrowLeft'),
+  scrollRight: c('ArrowRight', 'ArrowRight'),
+  firstPage: c('Home', 'Home'),
+  lastPage: c('End', 'End'),
+  presentationMode: c('KeyM', 'm'),
   calculator: c('KeyC', 'c', { alt: true }),
   toolbar: c('Period', '.', { ctrl: true }),
   toggleLaser: c('KeyB', 'b'),
@@ -84,10 +99,6 @@ export const BUILTINS: Array<{ combo: Combo; ar: string; en: string }> = [
   { combo: c('KeyZ', 'z', { ctrl: true, shift: true }), ar: 'إعادة (بديل)', en: 'Redo (alias)' },
   { combo: c('Delete', 'Delete'), ar: 'حذف المحدد', en: 'Delete selection' },
   { combo: c('Backspace', 'Backspace'), ar: 'حذف المحدد', en: 'Delete selection' },
-  { combo: c('Home', 'Home'), ar: 'أول صفحة', en: 'First page' },
-  { combo: c('End', 'End'), ar: 'آخر صفحة', en: 'Last page' },
-  { combo: c('ArrowLeft', 'ArrowLeft'), ar: 'الصفحة التالية (بديل)', en: 'Next page (alias)' },
-  { combo: c('ArrowRight', 'ArrowRight'), ar: 'الصفحة السابقة (بديل)', en: 'Previous page (alias)' },
   { combo: c('KeyT', 't'), ar: 'أداة النص', en: 'Text tool' },
   { combo: c('KeyL', 'l'), ar: 'خط', en: 'Line' },
   { combo: c('KeyA', 'a'), ar: 'سهم', en: 'Arrow' },
@@ -144,8 +155,8 @@ export function comboLabel(k: Combo | null | undefined) {
 
 /* ---------- presenter pointer ---------- */
 export type PointerStyle = 'laser' | 'dot' | 'ring' | 'spotlight';
-export interface PresenterCfg { style: PointerStyle; size: number; color: string; visible: boolean }
-export const DEFAULT_PRESENTER: PresenterCfg = { style: 'laser', size: 18, color: '#e8b04a', visible: true };
+export interface PresenterCfg { style: PointerStyle; size: number; color: string; visible: boolean; presentationMode: boolean }
+export const DEFAULT_PRESENTER: PresenterCfg = { style: 'laser', size: 18, color: '#e8b04a', visible: true, presentationMode: false };
 export const POINTER_COLORS = ['#ff2a2a', '#e8b04a', '#2fc6c0', '#7cf06a', '#ff5fb0', '#f4f1e8'];
 
 /* ---------- persistence + migration ---------- */
@@ -175,6 +186,7 @@ function load(): { bindings: Record<ActionId, Combo | null>; presenter: Presente
   p.size = Math.min(48, Math.max(8, Number(p.size) || DEFAULT_PRESENTER.size));
   if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) p.color = DEFAULT_PRESENTER.color;
   p.visible = p.visible !== false;
+  p.presentationMode = p.presentationMode === true;
   return { bindings, presenter: p };
 }
 
@@ -217,6 +229,11 @@ function modalOpen() {
   return !!document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]');
 }
 
+function interactiveTarget(target: EventTarget | null) {
+  const element = target as HTMLElement | null;
+  return !!element?.closest?.('button,a,input,textarea,select,[contenteditable="true"],[role="button"],[role="menuitem"],[role="slider"],[tabindex]:not([tabindex="-1"])');
+}
+
 export function RemoteProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(load);
   useEffect(() => writeJSON(KEY, { v: VERSION, ...state }), [state]);
@@ -256,6 +273,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       const calculatorToggle = inCalculator && actions.length === 1 && actions[0] === 'calculator'
         && (e.ctrlKey || e.altKey || e.metaKey || e.key.length > 1);
       if ((isTypingTarget(e.target) || inCalculator) && !calculatorToggle) return;
+      if (interactiveTarget(e.target) && !state.presenter.presentationMode && !calculatorToggle) return;
       // Ambiguous: two actions on one key -> never dispatch either.
       if (actions.length > 1) { e.preventDefault(); return; }
       const a = actions[0];
@@ -272,7 +290,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [state.presenter.presentationMode]);
 
   const value = useMemo<RemoteCtx>(() => ({
     bindings: state.bindings, setBinding, resetDefaults, conflicts, label, presenter: state.presenter, setPresenter,

@@ -69,19 +69,72 @@
   font-size: 10px;
   letter-spacing: .08em;
 }
-.calculator-expression {
-  min-height: 25px;
+.calculator-expression-preview {
+  display: flex;
+  align-items: center;
+  min-height: 31px;
+  max-height: 48px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
   color: #394746;
   font-size: 14px;
-  caret-color: #477a72;
 }
-.calculator-expression::placeholder { color: #748a87; opacity: .85; }
+.calculator-expression-placeholder,
+.calc-expression-empty { color: #748a87; opacity: .85; }
+.calc-expression-term,
+.calc-expression-group { display: inline-flex; align-items: center; white-space: nowrap; }
+.calc-expression-operator { padding: 0 .24em; color: #536968; }
+.calc-expression-fraction {
+  display: inline-grid;
+  grid-template-rows: auto 1px auto;
+  align-items: center;
+  justify-items: stretch;
+  min-width: .8em;
+  margin: 0 .12em;
+  vertical-align: middle;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+.calc-fraction-numerator,
+.calc-fraction-denominator {
+  min-height: 1em;
+  padding: 0 .18em;
+  text-align: center;
+  line-height: 1.05;
+}
+.calc-fraction-rule {
+  width: 100%;
+  min-width: .8em;
+  height: 1px;
+  background: currentColor;
+  opacity: .82;
+}
+.calculator-expression-caret {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 1.1em;
+  margin-inline-start: 2px;
+  background: #477a72;
+  animation: calculator-caret-blink 1s steps(2, start) infinite;
+}
+@keyframes calculator-caret-blink { to { visibility: hidden; } }
 .calculator-display [data-testid="text-calc-result"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 30px;
+  overflow-x: auto;
+  overflow-y: visible;
   margin-top: 2px;
   color: #283a38;
   font-size: clamp(22px, 3.4vw, 28px);
   line-height: 1.05;
+  white-space: nowrap;
 }
+.calculator-history-expression,
+.calculator-history-result { overflow-x: auto; white-space: nowrap; }
+.calculator-history-expression { max-height: 36px; }
 .calculator-display [data-testid="text-calc-result"].text-xl { color: #9b4037; }
 .calculator-keypad { display: flex; flex-direction: column; gap: 4px; }
 .calculator-controls { gap: 4px; }

@@ -51,6 +51,7 @@ import { cn } from '@/lib/utils';
 
 const TOOLBAR_KEY = 'aew:toolbar';
 const TOOLBAR_PRESENTATION_KEY = 'aew:toolbar-presentation';
+const TOOL_PREFS_KEY = 'aew:tools';
 const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const LIBRARY_KEY = 'aew:library';
@@ -446,6 +447,26 @@ export default function SettingsCenterPage() {
     setToolPrefs((current) => current ? normalizeToolPreferences({ ...current, ...patch }, DEFAULT_TOOL_PREFS) : current);
     markSaved();
   };
+  const updateGlobalToolPrefs = (patch: Partial<ToolPrefs>) => {
+    const current = normalizeToolPreferences(readJSON<Partial<ToolPrefs>>(TOOL_PREFS_KEY, {}), DEFAULT_TOOL_PREFS);
+    writeJSON(TOOL_PREFS_KEY, normalizeToolPreferences({ ...current, ...patch }, DEFAULT_TOOL_PREFS));
+  };
+  const updatePenPresetColor = (index: number, value: string) => {
+    const color = normalizeStoredColor(value, penPresets[index]?.color ?? DEFAULT_PRESETS[index]?.color);
+    setPenPresets((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, color } : item));
+    if (index === activePenPreset) {
+      updateGlobalToolPrefs({ ink: color });
+      if (toolPrefs) updateToolPrefs({ ink: color });
+    }
+    markSaved();
+  };
+  const activatePenPreset = (preset: PenPreset, index: number) => {
+    setActivePenPreset(index);
+    const patch: Partial<ToolPrefs> = { tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level };
+    updateGlobalToolPrefs(patch);
+    if (toolPrefs) updateToolPrefs(patch);
+    markSaved();
+  };
   const updateView = (patch: Partial<ViewState>) => {
     setViewState((current) => current ? { ...current, ...patch } : current);
     markSaved();
@@ -757,12 +778,12 @@ export default function SettingsCenterPage() {
             <div className="space-y-2">
               {penPresets.map((preset, index) => (
                 <div key={index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(7rem,0.8fr)] items-center gap-2 rounded-lg border border-border p-2">
-                  <button type="button" data-testid={`button-active-pen-preset-${index}`} aria-pressed={activePenPreset === index} onClick={() => { setActivePenPreset(index); if (toolPrefs) updateToolPrefs({ brush: preset.brush, ink: preset.color, level: preset.level }); markSaved(); }}
+                  <button type="button" data-testid={`button-active-pen-preset-${index}`} aria-pressed={activePenPreset === index} onClick={() => activatePenPreset(preset, index)}
                     className={cn('size-8 rounded-full border-2', activePenPreset === index ? 'border-[hsl(var(--gold))]' : 'border-border')} style={{ backgroundColor: preset.color }} aria-label={`القلم ${index + 1}`} />
                   <SelectField testId={`select-pen-brush-${index}`} label={`القلم ${index + 1}`} value={preset.brush} onChange={(brush) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, brush: brush as Brush } : item))}
                     options={[{ value: 'pen', label: 'قلم عادي' }, { value: 'pencil', label: 'رصاص' }, { value: 'fountain', label: 'حبر' }]} />
                   <div className="flex items-center gap-2">
-                    <input data-testid={`input-pen-color-${index}`} type="color" value={preset.color} onChange={(event) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, color: event.target.value } : item))}
+                    <input data-testid={`input-pen-color-${index}`} type="color" value={preset.color} onChange={(event) => updatePenPresetColor(index, event.target.value)}
                       className="size-9 cursor-pointer rounded-md border border-border bg-background p-1" aria-label={`لون القلم ${index + 1}`} />
                     <select data-testid={`select-pen-thickness-${index}`} value={preset.level} onChange={(event) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, level: Number(event.target.value) } : item))}
                       className="h-9 min-w-16 rounded-md border border-input bg-background px-2 text-xs" aria-label={`سماكة القلم ${index + 1}`}>
@@ -1011,7 +1032,7 @@ export default function SettingsCenterPage() {
       );
       case 'shortcuts': return (
         <div className="space-y-3">
-          <SettingCard id="remote-shortcuts" title="اختصارات لوحة المفاتيح وAir Mouse" description="استخدم «التقاط» ثم اضغط المفتاح الفعلي في الريموت. لن تُسجل إلا المفاتيح التي يبلغ عنها النظام.">
+          <SettingCard id="remote-shortcuts" title="Air Keyboard والريموت" description="اختبر المفاتيح الفعلية، وخصص أسهم التمرير والصفحات ووضع العرض. تُسجل فقط المفاتيح التي يبلغ عنها النظام.">
             <ShortcutSettingsPanel />
           </SettingCard>
           <SettingCard id="laser" title="مؤشر العرض">
@@ -1204,7 +1225,11 @@ export default function SettingsCenterPage() {
       );
       case 'about': return (
         <div className="space-y-3">
-          <SettingCard id="about-app" title="استوديو أبو الوفاء">
+          <SettingCard id="about-app" title="استوديو ابوالوفا">
+            <div className="mb-3 rounded-lg border border-[hsl(var(--gold)/.3)] bg-[hsl(var(--gold)/.05)] p-3">
+              <span className="text-xs text-muted-foreground">إعداد وتطوير</span>
+              <p dir="rtl" className="mt-1 font-display text-base font-semibold text-foreground">دكتور عبدالرحمن ابوالوفا</p>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-border bg-background/40 p-3"><span className="text-xs text-muted-foreground">الإصدار</span><p className="mt-1 font-mono-num">{desktopRuntime ? '1.0.0 · Tauri Desktop' : '0.0.0 · Web prototype'}</p></div>
               <div className="rounded-lg border border-border bg-background/40 p-3"><span className="text-xs text-muted-foreground">حالة البيانات</span><p className="mt-1 flex items-center gap-2"><ShieldCheck className="size-4 text-[hsl(var(--petrol))]" />محلية على هذا الجهاز</p></div>

@@ -143,7 +143,7 @@ const MODE_KEYS: Record<string, Array<{ id: string; label: string; expr: string 
   ],
   help: [
     { id: 'integral-help', label: '∫dx · مثال', expr: 'integral(x^2,0,1)' },
-    { id: 'fraction-help', label: 'كسر · مثال', expr: '(3)/(4)' },
+    { id: 'fraction-help', label: 'كسر · مثال', expr: '3/4' },
   ],
 };
 const MODE_LABELS: Record<string, { ar: string; en: string }> = {
@@ -153,6 +153,110 @@ const MODE_LABELS: Record<string, { ar: string; en: string }> = {
   constants: { ar: 'ثوابت', en: 'Constants' }, functions: { ar: 'دوال', en: 'Functions' },
   si: { ar: 'ترميز هندسي', en: 'Engineering' }, help: { ar: 'أمثلة', en: 'Examples' },
 };
+
+function outerGroupEnd(source: string) {
+  if (source[0] !== '(') return -1;
+  let depth = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === '(') depth++;
+    else if (source[i] === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function lastTopLevelOperator(source: string, operators: string) {
+  let depth = 0;
+  let found = -1;
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (char === '(') { depth++; continue; }
+    if (char === ')') { depth--; continue; }
+    if (depth !== 0 || !operators.includes(char) || i === 0) continue;
+    const previous = source[i - 1];
+    if ('+-'.includes(char) && /[+\-*/^(,eE]/.test(previous)) continue;
+    found = i;
+  }
+  return found;
+}
+
+function renderFractionPart(raw: string): ReactNode {
+  let source = raw.trim();
+  let end = outerGroupEnd(source);
+  while (end === source.length - 1) {
+    source = source.slice(1, -1).trim();
+    end = outerGroupEnd(source);
+  }
+  return renderMathExpression(source);
+}
+
+function renderMathExpression(raw: string): ReactNode {
+  const source = raw.trim();
+  if (!source) return <span className="calc-expression-empty">&nbsp;</span>;
+
+  const groupEnd = outerGroupEnd(source);
+  if (groupEnd === source.length - 1) {
+    return <span className="calc-expression-group">(<span>{renderMathExpression(source.slice(1, -1))}</span>)</span>;
+  }
+
+  const addIndex = lastTopLevelOperator(source, '+-');
+  if (addIndex > 0) {
+    return (
+      <span className="calc-expression-term">
+        {renderMathExpression(source.slice(0, addIndex))}
+        <span className="calc-expression-operator">{source[addIndex]}</span>
+        {renderMathExpression(source.slice(addIndex + 1))}
+      </span>
+    );
+  }
+
+  const multiplyIndex = lastTopLevelOperator(source, '*/÷');
+  if (multiplyIndex > 0) {
+    const operator = source[multiplyIndex];
+    if (operator === '/' || operator === '÷') {
+      return (
+        <span className="calc-expression-fraction" role="presentation">
+          <span className="calc-fraction-numerator">{renderFractionPart(source.slice(0, multiplyIndex))}</span>
+          <span className="calc-fraction-rule" />
+          <span className="calc-fraction-denominator">{renderFractionPart(source.slice(multiplyIndex + 1))}</span>
+        </span>
+      );
+    }
+    return (
+      <span className="calc-expression-term">
+        {renderMathExpression(source.slice(0, multiplyIndex))}
+        <span className="calc-expression-operator">×</span>
+        {renderMathExpression(source.slice(multiplyIndex + 1))}
+      </span>
+    );
+  }
+
+  const pieces: ReactNode[] = [];
+  let plainStart = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] !== '(') continue;
+    let depth = 1;
+    let end = i + 1;
+    for (; end < source.length && depth > 0; end++) {
+      if (source[end] === '(') depth++;
+      else if (source[end] === ')') depth--;
+    }
+    if (depth !== 0) return source;
+    if (i > plainStart) pieces.push(<span key={`text-${plainStart}`}>{source.slice(plainStart, i)}</span>);
+    pieces.push(
+      <span key={`group-${i}`} className="calc-expression-group">
+        (<span>{renderMathExpression(source.slice(i + 1, end - 1))}</span>)
+      </span>,
+    );
+    i = end - 1;
+    plainStart = end;
+  }
+  if (plainStart === 0) return source;
+  if (plainStart < source.length) pieces.push(<span key={`text-${plainStart}`}>{source.slice(plainStart)}</span>);
+  return <>{pieces}</>;
+}
 
 function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClose: () => void; onMinimize: () => void }) {
   const { t, english } = useSettings();
@@ -170,6 +274,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const [showHist, setShowHist] = useState(st.showHist);
   const [showModeMenu, setShowModeMenu] = useState(false);
   const [modeCategory, setModeCategory] = useState<string | null>(null);
+  const [inputFocused, setInputFocused] = useState(false);
   const [selection, setSelection] = useState(st.selection);
   const [storageError, setStorageError] = useState(false);
   const [flash, setFlash] = useState(0);
@@ -243,12 +348,14 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     window.addEventListener('pointercancel', up);
   };
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      setInputFocused(false);
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       const current = st.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 560) };
       const bounded = clamp(current);
       if (bounded.x !== current.x || bounded.y !== current.y) setSt((s) => ({ ...s, pos: bounded }));
-      inputRef.current?.focus();
       inputRef.current?.setSelectionRange(selection.start, selection.end);
     });
     return () => cancelAnimationFrame(frame);
@@ -290,7 +397,6 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     setError(null);
     requestAnimationFrame(() => {
       if (!el) return;
-      el.focus();
       const cursor = start + Math.max(0, Math.min(s.length, cursorOffset));
       el.setSelectionRange(cursor, cursor);
       setSelection({ start: cursor, end: cursor });
@@ -354,12 +460,19 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         if (justEval.current) { justEval.current = false; }
         const el = inputRef.current;
         const a = el?.selectionStart ?? expr.length, b = el?.selectionEnd ?? expr.length;
-        if (a !== b) { setExpr(expr.slice(0, a) + expr.slice(b)); return; }
+        if (a !== b) {
+          setExpr(expr.slice(0, a) + expr.slice(b));
+          setSelection({ start: a, end: a });
+          return;
+        }
         if (a === 0) return;
         const m = expr.slice(0, a).match(/(asin\(|acos\(|atan\(|sin\(|cos\(|tan\(|log\(|ln\(|sqrt\(|cbrt\(|root\(|abs\(|nPr\(|nCr\(|Ans|pi|.)$/);
         const n = m ? m[0].length : 1;
         setExpr(expr.slice(0, a - n) + expr.slice(a));
-        requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a - n, a - n); });
+        requestAnimationFrame(() => {
+          el?.setSelectionRange(a - n, a - n);
+          setSelection({ start: a - n, end: a - n });
+        });
         setError(null);
         return;
       }
@@ -393,10 +506,10 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const moveCaret = (direction: -1 | 1) => {
     const el = inputRef.current;
     if (!el) return;
-    const start = el.selectionStart ?? selection.start;
-    const end = el.selectionEnd ?? selection.end;
+    const hasFocus = document.activeElement === el;
+    const start = hasFocus ? el.selectionStart ?? selection.start : selection.start;
+    const end = hasFocus ? el.selectionEnd ?? selection.end : selection.end;
     const caret = start === end ? Math.max(0, Math.min(expr.length, start + direction)) : direction < 0 ? start : end;
-    el.focus();
     el.setSelectionRange(caret, caret);
     setSelection({ start: caret, end: caret });
   };
@@ -478,23 +591,44 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
             <span className="ms-auto">{st.mode === 'deg' ? 'DEG' : 'RAD'}</span>
             <span>{st.dms ? 'DMS' : st.engineering ? 'ENG' : st.fraction ? 'a/b' : 'DEC'}</span>
           </div>
-          <input
-            ref={inputRef}
-            data-testid="input-calc-expression"
-            value={expr}
-            onChange={(e) => { setExpr(e.target.value); setError(null); justEval.current = false; }}
-            onSelect={(e) => {
-              const el = e.currentTarget;
-              setSelection({ start: el.selectionStart ?? expr.length, end: el.selectionEnd ?? expr.length });
-            }}
-            onKeyDown={onKeyDown}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="2(3+4)^2 / sin(30)"
-             className="calculator-expression w-full bg-transparent font-mono-num text-[15px] outline-none mt-0.5"
-          />
-          <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight truncate', error && 'text-[hsl(5_60%_40%)] text-xl', flash > 0 && !error && 'rise')}>
-            {display}
+           <div
+             className="calculator-expression-preview"
+             aria-hidden="true"
+             onClick={() => {
+               const input = inputRef.current;
+               if (!input) return;
+               input.focus();
+               input.setSelectionRange(expr.length, expr.length);
+               setSelection({ start: expr.length, end: expr.length });
+             }}
+           >
+             {expr
+               ? renderMathExpression(expr)
+               : <span className="calculator-expression-placeholder">2(3+4)² · sin(30)</span>}
+             {inputFocused && selection.start === expr.length && selection.end === expr.length && (
+               <span className="calculator-expression-caret" />
+             )}
+           </div>
+           <input
+             ref={inputRef}
+             data-testid="input-calc-expression"
+             aria-label={t('التعبير الحسابي', 'Calculator expression')}
+             inputMode="none"
+             value={expr}
+             onFocus={() => setInputFocused(true)}
+             onBlur={() => setInputFocused(false)}
+             onChange={(e) => { setExpr(e.target.value); setError(null); justEval.current = false; }}
+             onSelect={(e) => {
+               const el = e.currentTarget;
+               setSelection({ start: el.selectionStart ?? expr.length, end: el.selectionEnd ?? expr.length });
+             }}
+             onKeyDown={onKeyDown}
+             spellCheck={false}
+             autoComplete="off"
+             className="calculator-expression-input sr-only"
+           />
+           <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight', error && 'text-[hsl(5_60%_40%)] text-xl', flash > 0 && !error && 'rise')}>
+             {renderMathExpression(display)}
           </div>
         </div>
 
@@ -512,10 +646,10 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
                   setSt((s) => ({ ...s, vars: { ...s.vars, Ans: h.value } }));
                   justEval.current = true; setShowHist(false);
                   setSelection({ start: h.expr.length, end: h.expr.length });
-                  requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(h.expr.length, h.expr.length); });
+                   requestAnimationFrame(() => inputRef.current?.setSelectionRange(h.expr.length, h.expr.length));
                 }} className="w-full text-start px-3 py-2 border-b border-border/60 hover:bg-secondary/60">
-                  <div className="font-mono-num text-xs text-muted-foreground truncate">{h.expr}</div>
-                   <div className="font-mono-num text-sm text-[hsl(var(--gold))]">= {formatResult(h.value, st.fraction, st.engineering)}</div>
+                   <div className="calculator-history-expression font-mono-num text-xs text-muted-foreground">{renderMathExpression(h.expr)}</div>
+                    <div className="calculator-history-result font-mono-num text-sm text-[hsl(var(--gold))]"><span>= </span>{renderMathExpression(formatResult(h.value, st.fraction, st.engineering))}</div>
                 </button>
               ))}
             </div>
