@@ -2114,6 +2114,10 @@ function Workspace({
             pageW={sizes?.[page - 1]?.w ?? NOTE_SIZE.w}
             pageH={sizes?.[page - 1]?.h ?? NOTE_SIZE.h}
             t={t}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={undo}
+            onRedo={redo}
           />
         )}
         <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers}

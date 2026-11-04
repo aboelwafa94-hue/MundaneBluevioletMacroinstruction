@@ -1,5 +1,5 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Circle, Compass, Eye, EyeOff, Lock, Move, Ruler, Unlock, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Circle, Compass, Eye, EyeOff, Lock, Move, Redo2, Ruler, Undo2, Unlock, X } from 'lucide-react';
 import type { AnnObj } from '@/lib/annotations';
 import { compassPoints, projectToGuide, shortestAngleDelta, snapDegrees } from '@/lib/geometry-tools.mjs';
 
@@ -41,9 +41,13 @@ type PanelProps = {
   pageW: number;
   pageH: number;
   t: (ar: string, en: string) => string;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 };
 
-export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, pageH, t }: PanelProps) {
+export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, pageH, t, canUndo, canRedo, onUndo, onRedo }: PanelProps) {
   if (!open) return null;
   const choose = (tool: GeometryToolName) => {
     onChange(state?.tool === tool ? state : createGeometryToolState(tool, pageW, pageH));
@@ -99,7 +103,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
             <button type="button" data-testid="button-geometry-lock" disabled={!state.locked && !canLock} aria-pressed={state.locked}
               onClick={() => update({ locked: !state.locked, mode: state.locked ? 'adjust' : 'draw', placement: null })}
               className={`ms-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40 ${state.locked ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white'}`}>
-              {state.locked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+              {state.locked ? <Unlock className="size-4" /> : <Lock className="size-4" />}
               {state.locked ? t('مقفل', 'Locked') : t('اقفل قبل الرسم', 'Lock to draw')}
             </button>
           </div>
@@ -108,6 +112,16 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
               ? t('الأداة ثابتة. اسحب القلم مرة واحدة للرسم؛ افتح القفل قبل تحريكها.', 'The guide is fixed. Draw with one pen drag; unlock before moving it.')
               : t('حرّك الجسم أو مقابضه الآن. لن يبدأ الرسم حتى تقفل الأداة ثم تختار وضع الرسم.', 'Move the body or its handles. Drawing is disabled until you lock the guide and choose Draw.')}
           </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button type="button" data-testid="button-geometry-undo" onClick={onUndo} disabled={!canUndo}
+              className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40">
+              <Undo2 className="size-4" />{t('تراجع', 'Undo')}
+            </button>
+            <button type="button" data-testid="button-geometry-redo" onClick={onRedo} disabled={!canRedo}
+              className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40">
+              <Redo2 className="size-4" />{t('إعادة', 'Redo')}
+            </button>
+          </div>
 
           {state.tool === 'protractor' && (
             <div className="space-y-1.5">
@@ -222,7 +236,32 @@ function rulerGuide(ruler: GeometryToolState['ruler'], scale: number): Point {
 export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, color, width, onCommit }: OverlayProps) {
   const gesture = useRef<Gesture | null>(null);
   const pointerId = useRef<number | null>(null);
+  const positionedTool = useRef<GeometryToolName | null>(null);
   const [draft, setDraft] = useState<AnnObj | null>(null);
+  useLayoutEffect(() => {
+    if (!state?.tool || positionedTool.current === state.tool) return;
+    positionedTool.current = state.tool;
+    const svg = document.querySelector<SVGSVGElement>('[data-testid="geometry-overlay"]');
+    const scroll = document.querySelector<HTMLElement>('[data-testid="workspace-scroll"]');
+    if (!svg) return;
+    const page = svg.getBoundingClientRect();
+    const viewport = scroll?.getBoundingClientRect();
+    const left = Math.max(page.left, viewport?.left ?? page.left);
+    const right = Math.min(page.right, viewport?.right ?? page.right);
+    const top = Math.max(page.top, viewport?.top ?? page.top);
+    const bottom = Math.min(page.bottom, viewport?.bottom ?? page.bottom);
+    const clientX = left < right ? (left + right) / 2 : page.left + page.width / 2;
+    const clientY = top < bottom ? (top + bottom) / 2 : page.top + page.height / 2;
+    const x = Math.max(0, Math.min(pageW, ((clientX - page.left) / Math.max(1, page.width)) * pageW));
+    const y = Math.max(0, Math.min(pageH, ((clientY - page.top) / Math.max(1, page.height)) * pageH));
+    const positioned = {
+      ...state,
+      ruler: { ...state.ruler, x, y },
+      protractor: { ...state.protractor, x, y },
+      compass: { ...state.compass, x, y },
+    };
+    onChange(positioned);
+  }, [state?.tool, pageW, pageH, onChange]);
   if (!state?.tool || !state.visible) return null;
   const drawing = state.locked && state.mode === 'draw';
   const placement = !!state.placement;
@@ -401,7 +440,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
       {state.tool === 'protractor' && (
         <g transform={`translate(${state.protractor.x} ${state.protractor.y}) rotate(${state.protractor.angle})`}>
           <path data-geometry-handle="protractor-body" pointerEvents={!state.locked && state.mode === 'adjust' ? 'all' : 'none'}
-            d={`M${-protractorRadius} 0 A${protractorRadius} ${protractorRadius} 0 0 0 ${protractorRadius} 0 L${-protractorRadius} 0 Z`}
+            d={`M${-protractorRadius} 0 A${protractorRadius} ${protractorRadius} 0 0 1 ${protractorRadius} 0 L${-protractorRadius} 0 Z`}
             fill="hsl(185 35% 95% / .76)" stroke="#0f6e73" strokeWidth={lineWidth} />
           <line x1={-protractorRadius} y1="0" x2={protractorRadius} y2="0" stroke="#0f6e73" strokeWidth={lineWidth} />
           {protractorTicks.map((degrees) => {
