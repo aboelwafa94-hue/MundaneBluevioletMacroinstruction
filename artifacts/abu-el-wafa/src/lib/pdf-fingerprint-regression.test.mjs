@@ -2,14 +2,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { installUint8ArrayToHex } from './uint8array-to-hex.js';
+import { installMapGetOrInsertComputed } from './map-get-or-insert-computed.js';
 
-function createMinimalPdf(width = 300, height = 400) {
+function createMinimalPdf(width = 300, height = 400, pageCount = 1) {
+  const pageRefs = Array.from({ length: pageCount }, (_, index) => `${3 + index * 2} 0 R`).join(' ');
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << >> /Contents 4 0 R >>`,
-    '<< /Length 0 >>\nstream\n\nendstream',
+    `<< /Type /Pages /Kids [${pageRefs}] /Count ${pageCount} >>`,
   ];
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+    const pageObjectNumber = 3 + pageIndex * 2;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << >> /Contents ${pageObjectNumber + 1} 0 R >>`,
+      '<< /Length 0 >>\nstream\n\nendstream',
+    );
+  }
   let source = '%PDF-1.4\n';
   const offsets = [0];
 
@@ -58,8 +65,11 @@ test('toHex compatibility recovers from a throwing prototype accessor', () => {
 
 test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => {
   const descriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
+  const mapDescriptor = Object.getOwnPropertyDescriptor(Map.prototype, 'getOrInsertComputed');
   try {
     delete Uint8Array.prototype.toHex;
+    delete Map.prototype.getOrInsertComputed;
+    assert.equal(installMapGetOrInsertComputed(), true);
     assert.equal(installUint8ArrayToHex(), true);
     assert.equal(new Uint8Array([0, 15, 16, 255]).toHex(), '000f10ff');
 
@@ -68,16 +78,20 @@ test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => 
 
     for (const testPdf of [
       { filename: 'امتحان علوم ع 1 ترم أول 2027.pdf', width: 300, height: 400 },
-      { filename: 'ordinary-school-test.pdf', width: 480, height: 640 },
+      { filename: 'ordinary-school-test.pdf', width: 480, height: 640, pages: 3 },
     ]) {
-      const file = new File([createMinimalPdf(testPdf.width, testPdf.height)], testPdf.filename, { type: 'application/pdf' });
+      const file = new File([createMinimalPdf(testPdf.width, testPdf.height, testPdf.pages ?? 1)], testPdf.filename, { type: 'application/pdf' });
       assert.equal(file.name, testPdf.filename);
       const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
       try {
         const pdf = await task.promise;
-        assert.equal(pdf.numPages, 1);
-        const page = await pdf.getPage(1);
-        assert.equal(page.getViewport({ scale: 1 }).width, testPdf.width);
+        assert.equal(pdf.numPages, testPdf.pages ?? 1);
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+          const page = await pdf.getPage(pageNumber);
+          assert.equal(page.getViewport({ scale: 1 }).width, testPdf.width);
+          assert.equal(page.getViewport({ scale: 1 }).height, testPdf.height);
+          await page.getOperatorList();
+        }
       } finally {
         await task.destroy();
       }
@@ -85,16 +99,22 @@ test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => 
   } finally {
     if (descriptor) Object.defineProperty(Uint8Array.prototype, 'toHex', descriptor);
     else delete Uint8Array.prototype.toHex;
+    if (mapDescriptor) Object.defineProperty(Map.prototype, 'getOrInsertComputed', mapDescriptor);
+    else delete Map.prototype.getOrInsertComputed;
   }
 });
 
 test('PDF.js compatibility prelude is evaluated before either PDF.js entry point', () => {
   const pdfSource = readFileSync(new URL('./pdf.ts', import.meta.url), 'utf8');
   const workerSource = readFileSync(new URL('./pdf-worker-entry.ts', import.meta.url), 'utf8');
+  const mainMapPrelude = pdfSource.indexOf("from './map-get-or-insert-computed.js'");
   const mainPrelude = pdfSource.indexOf("from './uint8array-to-hex.js'");
   const mainPdfJs = pdfSource.indexOf("from 'pdfjs-dist'");
+  const workerMapPrelude = workerSource.indexOf("import './map-get-or-insert-computed.js'");
   const workerPrelude = workerSource.indexOf("import './uint8array-to-hex.js'");
   const pdfWorker = workerSource.indexOf("import 'pdfjs-dist/build/pdf.worker.min.mjs'");
+  assert.ok(mainMapPrelude >= 0 && mainPdfJs > mainMapPrelude);
   assert.ok(mainPrelude >= 0 && mainPdfJs > mainPrelude);
+  assert.ok(workerMapPrelude >= 0 && pdfWorker > workerMapPrelude);
   assert.ok(workerPrelude >= 0 && pdfWorker > workerPrelude);
 });

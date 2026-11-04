@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PDFDocumentProxy } from '@/lib/pdf';
+import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
+import { recordPdfRenderFailure } from '@/lib/pdf-runtime-diagnostics';
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
@@ -193,7 +194,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       } catch (error) {
         const name = (error as { name?: string })?.name;
         if (!controller.signal.aborted && name !== 'AbortError' && name !== 'RenderingCancelledException') {
-          onErrorRef.current((error as Error)?.message || 'تعذر عرض الصفحة');
+          recordPdfRenderFailure(error, getPdfRuntimeInfo());
+          onErrorRef.current(friendlyPdfError(error) || 'تعذر عرض الصفحة');
         }
       } finally {
         page?.cleanup();

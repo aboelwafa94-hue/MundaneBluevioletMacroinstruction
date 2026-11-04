@@ -2,7 +2,7 @@
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
-- [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js fingerprints need `Uint8Array.toHex`; install the fallback in both app and worker for older Windows WebView2.
+- [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 also needs `Map.getOrInsertComputed`; install both compatibility methods in app and worker realms.
 - [Smart shape recognition](smart-shape-recognition.md) — keep recognition opt-in, high-confidence, hold-triggered, and reversible to the original freehand stroke.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.

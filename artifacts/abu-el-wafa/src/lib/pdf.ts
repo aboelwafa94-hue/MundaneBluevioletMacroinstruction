@@ -3,6 +3,7 @@
  * served from this app's own bundle (public/pdfjs + Vite ?url import).
  */
 import { installUint8ArrayToHex, nativeUint8ArrayToHexAvailable, uint8ArrayToHexWorks } from './uint8array-to-hex.js';
+import { installMapGetOrInsertComputed, mapGetOrInsertComputedWorks, nativeMapGetOrInsertComputedAvailable } from './map-get-or-insert-computed.js';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from './pdf-worker-entry.ts?worker&url';
@@ -37,10 +38,16 @@ export function getPdfRuntimeInfo() {
     nativeUint8ArrayToHex: nativeUint8ArrayToHexAvailable,
     effectiveUint8ArrayToHex: typeof (Uint8Array.prototype as unknown as { toHex?: unknown }).toHex === 'function',
     uint8ArrayToHexWorks: uint8ArrayToHexWorks(),
+    nativeMapGetOrInsertComputed: nativeMapGetOrInsertComputedAvailable,
+    effectiveMapGetOrInsertComputed: typeof (Map.prototype as unknown as { getOrInsertComputed?: unknown }).getOrInsertComputed === 'function',
+    mapGetOrInsertComputedWorks: mapGetOrInsertComputedWorks(),
   };
 }
 
 export function openPdf(data: ArrayBuffer): PDFDocumentLoadingTask {
+  if (!installMapGetOrInsertComputed()) {
+    throw new Error('PDF_MAP_GET_OR_INSERT_COMPUTED_COMPATIBILITY_UNAVAILABLE');
+  }
   if (!installUint8ArrayToHex()) {
     throw new Error('PDF_TOHEX_COMPATIBILITY_UNAVAILABLE');
   }
@@ -89,6 +96,10 @@ export async function inspectPdf(file: Blob): Promise<{ pageCount: number; thumb
 }
 
 export function friendlyPdfError(e: unknown): string {
+  const message = (e as { message?: unknown })?.message;
+  if (typeof message === 'string' && /getOrInsertComputed\s+is not a function|PDF_MAP_GET_OR_INSERT_COMPUTED_COMPATIBILITY_UNAVAILABLE/i.test(message)) {
+    return 'تعذر توافق عرض PDF.js مع محرك WebView2 على هذا الجهاز. حدّث Microsoft Edge WebView2 Runtime ثم أعد فتح التطبيق؛ لم تتغير ملفاتك أو إعداداتك.';
+  }
   const name = (e as { name?: string })?.name;
   if (name === 'PasswordException') return 'الملف محمي بكلمة مرور ولا يمكن فتحه حالياً';
   if (name === 'InvalidPDFException') return 'الملف تالف أو ليس PDF صالحاً';

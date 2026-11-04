@@ -1142,6 +1142,9 @@ export default function SettingsCenterPage() {
                 ['toHex الأصلي', getPdfRuntimeInfo().nativeUint8ArrayToHex ? 'متاح' : 'غير متاح'],
                 ['toHex بعد التوافق', getPdfRuntimeInfo().effectiveUint8ArrayToHex ? 'متاح' : 'غير متاح'],
                 ['اختبار بايتات toHex', getPdfRuntimeInfo().uint8ArrayToHexWorks ? 'ناجح' : 'فاشل'],
+                ['Map.getOrInsertComputed الأصلي', getPdfRuntimeInfo().nativeMapGetOrInsertComputed ? 'متاح' : 'غير متاح'],
+                ['Map.getOrInsertComputed بعد التوافق', getPdfRuntimeInfo().effectiveMapGetOrInsertComputed ? 'متاح' : 'غير متاح'],
+                ['اختبار توافق Map', getPdfRuntimeInfo().mapGetOrInsertComputedWorks ? 'ناجح' : 'فاشل'],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-lg border border-border bg-background/50 p-2.5 text-xs">
                   <span className="text-muted-foreground">{label}</span>
@@ -1173,6 +1176,9 @@ export default function SettingsCenterPage() {
                   <p>فشل الاختبار. رمز التشخيص: <span className="font-mono-num">{isolatedPdfTest.code}</span>.</p>
                   {isolatedPdfTest.code === 'pdfjs-fingerprint-tohex-unavailable' && (
                     <p>تعذر توافق بصمة PDF.js في بيئة WebView على هذا الجهاز. لا تحذف بيانات التطبيق؛ نزّل تقرير التشخيص للمساعدة في تحديد نسخة WebView2.</p>
+                  )}
+                  {isolatedPdfTest.code === 'pdfjs-map-get-or-insert-computed-unavailable' && (
+                    <p>تعذر توافق عرض PDF.js مع محرك WebView2. حدّث Microsoft Edge WebView2 Runtime وأعد فتح التطبيق؛ لا تحذف بياناتك.</p>
                   )}
                 </div>
               )}
