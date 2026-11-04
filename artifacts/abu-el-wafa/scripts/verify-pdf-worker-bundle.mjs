@@ -29,6 +29,16 @@ function verifyCompatibilityPrelude(source, assetName, { worker = false } = {}) 
 
 verifyCompatibilityPrelude(workerSource, workerAssets[0], { worker: true });
 
+function verifyMapCompatibilityPrelude(source, assetName) {
+  const install = source.indexOf('Object.defineProperty(Map.prototype,"getOrInsertComputed"');
+  const fallback = source.indexOf('Map.prototype.getOrInsertComputed=');
+  const pdfjsUsage = source.indexOf('.getOrInsertComputed(', Math.max(install, fallback));
+  assert.ok(install >= 0 || fallback >= 0, `${assetName} is missing Map.getOrInsertComputed compatibility`);
+  const implementation = install >= 0 ? install : fallback;
+  assert.ok(pdfjsUsage > implementation, `${assetName} Map compatibility is not evaluated before PDF.js usage`);
+}
+verifyMapCompatibilityPrelude(workerSource, workerAssets[0]);
+
 const mainAssets = readdirSync(assetsDirectory).filter((name) => /^index-.+\.js$/.test(name));
 const mainCompatibilityAssets = mainAssets.filter((name) => {
   const source = readFileSync(join(assetsDirectory, name), 'utf8');
@@ -36,6 +46,8 @@ const mainCompatibilityAssets = mainAssets.filter((name) => {
 });
 assert.ok(mainCompatibilityAssets.length > 0, 'No built PDF.js main bundle contains the compatibility initializer');
 for (const assetName of mainCompatibilityAssets) {
-  verifyCompatibilityPrelude(readFileSync(join(assetsDirectory, assetName), 'utf8'), assetName);
+  const source = readFileSync(join(assetsDirectory, assetName), 'utf8');
+  verifyCompatibilityPrelude(source, assetName);
+  verifyMapCompatibilityPrelude(source, assetName);
 }
-console.log(`Verified Uint8Array.toHex compatibility precedes PDF.js initialization in ${mainCompatibilityAssets.join(', ')} and ${workerAssets[0]}`);
+console.log(`Verified Uint8Array.toHex and Map.getOrInsertComputed compatibility in ${mainCompatibilityAssets.join(', ')} and ${workerAssets[0]}`);

@@ -12,11 +12,14 @@ export interface PdfRuntimeInfo {
   nativeUint8ArrayToHex: boolean;
   effectiveUint8ArrayToHex: boolean;
   uint8ArrayToHexWorks: boolean;
+  nativeMapGetOrInsertComputed: boolean;
+  effectiveMapGetOrInsertComputed: boolean;
+  mapGetOrInsertComputedWorks: boolean;
 }
 
 export interface PdfRuntimeEvent {
   occurredAt: string;
-  source: 'library-import' | 'isolated-test' | 'workspace-open' | 'tool-preferences' | 'pen-presets' | 'annotations';
+  source: 'library-import' | 'isolated-test' | 'workspace-open' | 'page-render' | 'tool-preferences' | 'pen-presets' | 'annotations';
   outcome: 'success' | 'error' | 'warning';
   code: string;
   errorName?: string;
@@ -29,7 +32,7 @@ export function readPdfRuntimeEvents(): PdfRuntimeEvent[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(PDF_RUNTIME_DIAGNOSTICS_KEY) ?? '[]');
     if (!Array.isArray(parsed)) return [];
-    const sources = new Set(['library-import', 'isolated-test', 'workspace-open', 'tool-preferences', 'pen-presets', 'annotations']);
+    const sources = new Set(['library-import', 'isolated-test', 'workspace-open', 'page-render', 'tool-preferences', 'pen-presets', 'annotations']);
     const outcomes = new Set(['success', 'error', 'warning']);
     return parsed.flatMap((item): PdfRuntimeEvent[] => {
       if (!item || typeof item !== 'object'
@@ -51,9 +54,12 @@ export function readPdfRuntimeEvents(): PdfRuntimeEvent[] {
         nativeUint8ArrayToHex: runtime.nativeUint8ArrayToHex === true,
         effectiveUint8ArrayToHex: runtime.effectiveUint8ArrayToHex === true,
         uint8ArrayToHexWorks: runtime.uint8ArrayToHexWorks === true,
+        nativeMapGetOrInsertComputed: runtime.nativeMapGetOrInsertComputed === true,
+        effectiveMapGetOrInsertComputed: runtime.effectiveMapGetOrInsertComputed === true,
+        mapGetOrInsertComputedWorks: runtime.mapGetOrInsertComputedWorks === true,
       };
       const valueType = typeof item.valueType === 'string'
-        && /^(Uint8Array PDF fingerprint bytes|toHex receiver type not identified|object|array|number|boolean|null|undefined|(?:ink|hl|[0-2]\.color):(?:string|object|array|number|boolean|null|undefined))$/.test(item.valueType)
+        && /^(Uint8Array PDF fingerprint bytes|Map PDF.js cache|toHex receiver type not identified|object|array|number|boolean|null|undefined|(?:ink|hl|[0-2]\.color):(?:string|object|array|number|boolean|null|undefined))$/.test(item.valueType)
         ? item.valueType : undefined;
       const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName) ? item.errorName : undefined;
       return [{
@@ -120,6 +126,34 @@ export function recordPdfImportFailure(error: unknown, source: 'library-import' 
   });
   globalThis.console?.warn?.('[Abu El Wafa Studio] Local PDF import diagnostic', {
     source,
+    code,
+    errorName,
+    ...(valueType ? { valueType } : {}),
+    runtime,
+  });
+}
+
+export function recordPdfRenderFailure(error: unknown, runtime: PdfRuntimeInfo) {
+  const errorName = error && typeof error === 'object' && 'name' in error && typeof error.name === 'string'
+    ? error.name.slice(0, 60)
+    : 'Error';
+  const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+    ? error.message
+    : '';
+  const missingMapApi = /getOrInsertComputed\s+is not a function|PDF_MAP_GET_OR_INSERT_COMPUTED_COMPATIBILITY_UNAVAILABLE/i.test(message);
+  const code = missingMapApi ? 'pdfjs-map-get-or-insert-computed-unavailable' : 'pdf-page-render-failed';
+  const valueType = missingMapApi ? 'Map PDF.js cache' : undefined;
+
+  recordPdfRuntimeEvent({
+    source: 'page-render',
+    outcome: 'error',
+    code,
+    errorName,
+    ...(valueType ? { valueType } : {}),
+    runtime,
+  });
+  globalThis.console?.warn?.('[Abu El Wafa Studio] Local PDF page-render diagnostic', {
+    source: 'page-render',
     code,
     errorName,
     ...(valueType ? { valueType } : {}),
