@@ -37,7 +37,7 @@ import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
-import { resolveArrowNavigation } from '@/lib/air-keyboard-navigation.mjs';
+import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import {
@@ -46,7 +46,7 @@ import {
 } from '@/lib/smart-shape-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
 import {
-  DEFAULT_PAGE_SETTINGS, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
+  DEFAULT_PAGE_SETTINGS, normalizePageSettings, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
   type PageSettings,
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
@@ -510,9 +510,19 @@ function Workspace({
     [pageSettingsState, docId],
   );
   const setPageSettings = (value: PageSettings) => {
-    const normalized = { ...DEFAULT_PAGE_SETTINGS, ...value };
+    const requested = { ...DEFAULT_PAGE_SETTINGS, ...value };
+    const normalized = normalizePageSettings(requested);
     setPageSettingsState({ docId, value: normalized });
     saveDocumentPageSettings(docId, normalized);
+    if (requested.turnMode === 'spread' && requested.scrollDirection === 'horizontal') {
+      toast({
+        title: t('تم ضبط اتجاه التمرير', 'Scroll direction adjusted'),
+        description: t(
+          'وضع الصفحتين يعمل بصفوف رأسية؛ تم اختيار التمرير الرأسي بدلًا من الأفقي.',
+          'Two-page spread uses vertical rows, so vertical scrolling was selected instead of horizontal.',
+        ),
+      });
+    }
   };
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
   const calc = useCalculator();
@@ -1682,12 +1692,17 @@ function Workspace({
     const SHAPE_CODES: Record<string, Tool> = { KeyT: 'text', KeyL: 'line', KeyA: 'arrow', KeyR: 'rect', KeyO: 'ellipse' };
     const onKey = (e: KeyboardEvent) => {
       if (!shortcutOwner) return;
-      if (e.defaultPrevented || remote.capturingRef.current || e.isComposing) return;
-      if (isTypingTarget(e.target)) return;
-      if ((e.target as HTMLElement)?.closest?.('button,a,input,textarea,select,[contenteditable="true"],[role="button"],[role="menuitem"],[role="slider"],[tabindex]:not([tabindex="-1"])')) return;
-      if ((e.target as HTMLElement)?.closest?.('[data-testid="calculator"]')) return;
-      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
-      if (remote.isBound(e)) return;
+      const target = e.target as HTMLElement | null;
+      if (shouldIgnoreGlobalDocumentKeys({
+        defaultPrevented: e.defaultPrevented,
+        isComposing: e.isComposing,
+        editableTarget: isTypingTarget(e.target),
+        interactiveTarget: !!target?.closest?.('button,a,input,textarea,select,[contenteditable="true"],[role="button"],[role="menuitem"],[role="slider"],[tabindex]:not([tabindex="-1"])'),
+        calculatorTarget: !!target?.closest?.('[data-testid="calculator"]'),
+        dialogOpen: !!document.querySelector('[role="dialog"][data-state="open"]'),
+        capturingShortcut: remote.capturingRef.current,
+        userShortcutMatches: remote.isBound(e),
+      })) return;
       const mod = e.ctrlKey || e.metaKey;
       const code = e.code;
       if (mod && code === 'KeyZ' && e.shiftKey) { e.preventDefault(); redo(); return; }
@@ -2336,15 +2351,13 @@ function Workspace({
           onOpenChange={setPageSettingsOpen}
           settings={pageSettings}
           onChange={(next) => {
-            const effective = next.turnMode === 'spread' && next.scrollDirection === 'horizontal'
-              ? { ...next, scrollDirection: 'vertical' as const }
-              : next;
+            const effective = normalizePageSettings(next);
             if (
               effective.scrollDirection !== pageSettings.scrollDirection ||
               effective.turnMode !== pageSettings.turnMode ||
               effective.rotation !== pageSettings.rotation
             ) pendingLayoutPage.current = page - 1;
-            setPageSettings(effective);
+            setPageSettings(next);
             if (effective.fitMode !== pageSettings.fitMode) applyFitMode(effective.fitMode);
             if (effective.turnMode !== pageSettings.turnMode) {
               if (effective.turnMode === 'single') applyFitMode('page');

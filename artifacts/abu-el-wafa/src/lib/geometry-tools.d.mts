@@ -15,3 +15,10 @@ export function clientToPagePoint(
 export function pointOnCircle(center: { x: number; y: number }, radius: number, angleRadians: number): { x: number; y: number };
 export function compassPoints(center: { x: number; y: number }, radius: number, startAngle: number, sweep: number, segments?: number): number[];
 export function shortestAngleDelta(from: number, to: number): number;
+export function canStartGeometryPointer(pointerType: string, button: number, activePointerId: number | null): boolean;
+export function isGeometryDrawEnabled(state: { locked?: boolean; mode?: string } | null | undefined): boolean;
+export function geometryLockChange(locked: boolean, canLock: boolean): {
+  locked: boolean;
+  mode: 'adjust' | 'draw';
+  placement: null;
+} | null;

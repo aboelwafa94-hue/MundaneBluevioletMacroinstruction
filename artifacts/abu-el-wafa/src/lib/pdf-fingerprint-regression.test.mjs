@@ -41,6 +41,21 @@ test('toHex compatibility replaces a malformed truthy runtime value', () => {
   }
 });
 
+test('toHex compatibility recovers from a throwing prototype accessor', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
+  try {
+    Object.defineProperty(Uint8Array.prototype, 'toHex', {
+      configurable: true,
+      get() { throw new Error('stale WebView prototype accessor'); },
+    });
+    assert.equal(installUint8ArrayToHex(), true);
+    assert.equal(new Uint8Array([1, 35, 255]).toHex(), '0123ff');
+  } finally {
+    if (descriptor) Object.defineProperty(Uint8Array.prototype, 'toHex', descriptor);
+    else delete Uint8Array.prototype.toHex;
+  }
+});
+
 test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => {
   const descriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
   try {

@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ConfirmDialog } from '@/components/dialogs';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/lib/settings';
-import type { PageSettings } from '@/lib/page-settings';
+import { isHorizontalPageScrollDisabled, type PageSettings } from '@/lib/page-settings';
 
 type Section = 'display' | 'navigation' | 'touch' | 'advanced';
 type QuickAction = 'single' | 'spread' | 'rotate' | 'fit' | 'reset';
@@ -31,12 +31,12 @@ export function PageSettingsPanel({
     { id: 'advanced', title: t('إعدادات متقدمة', 'Advanced Settings'), hint: t('التكبير والدوران ومساحة العمل', 'Zoom, rotation and workspace'), icon: SlidersHorizontal },
   ];
   const label = (ar: string, en: string) => t(ar, en);
-  const select = (title: string, value: string, onValue: (value: string) => void, options: Array<[string, string, string]>, testId: string) => (
+  const select = (title: string, value: string, onValue: (value: string) => void, options: Array<[string, string, string, boolean?]>, testId: string) => (
     <label className="flex min-h-[58px] items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
       <span className="text-sm font-medium">{title}</span>
       <select data-testid={testId} value={value} onChange={(event) => onValue(event.target.value)}
         className="min-h-10 min-w-36 max-w-[58%] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[hsl(var(--petrol))] focus:ring-2 focus:ring-[hsl(var(--petrol)/.18)]">
-        {options.map(([id, ar, en]) => <option key={id} value={id}>{label(ar, en)}</option>)}
+        {options.map(([id, ar, en, disabled]) => <option key={id} value={id} disabled={disabled}>{label(ar, en)}</option>)}
       </select>
     </label>
   );
@@ -105,10 +105,14 @@ export function PageSettingsPanel({
                 {section === 'display' && <div className="space-y-3">
                   {select(t('اتجاه التمرير', 'Scroll direction'), settings.scrollDirection,
                     (value) => patch('scrollDirection', value as PageSettings['scrollDirection']),
-                    [['vertical', 'رأسي', 'Vertical'], ['horizontal', 'أفقي', 'Horizontal'], ['auto', 'تلقائي حسب شكل الصفحة', 'Automatic by page shape']], 'select-page-scroll-direction')}
+                    [['vertical', 'رأسي', 'Vertical'], ['horizontal', 'أفقي', 'Horizontal', isHorizontalPageScrollDisabled(settings.turnMode)], ['auto', 'تلقائي حسب شكل الصفحة', 'Automatic by page shape']], 'select-page-scroll-direction')}
                   {select(t('طريقة تقليب الصفحات', 'Page turn mode'), settings.turnMode,
                     (value) => patch('turnMode', value as PageSettings['turnMode']),
                     [['continuous', 'تمرير متصل', 'Continuous'], ['single', 'صفحة واحدة', 'Single page'], ['page', 'صفحة بصفحة', 'Page by page'], ['spread', 'صفحتان متقابلتان', 'Two-page spread']], 'select-page-turn-mode')}
+                  {settings.turnMode === 'spread' && <p role="note" data-testid="page-settings-spread-scroll-note"
+                    className="rounded-xl border border-[hsl(var(--gold)/.45)] bg-[hsl(var(--gold)/.12)] px-4 py-3 text-xs leading-relaxed text-slate-700">
+                    {t('وضع الصفحتين يرتب الأزواج في صفوف رأسية؛ لذلك التمرير الأفقي غير متاح هنا.', 'Two-page spread is arranged in vertical rows, so horizontal scrolling is unavailable in this mode.')}
+                  </p>}
                   {select(t('موضع رقم الصفحة', 'Page number position'), settings.pageNumberPosition,
                     (value) => patch('pageNumberPosition', value as PageSettings['pageNumberPosition']),
                     [['top', 'أعلى مساحة العرض', 'Top of viewer'], ['bottom', 'أسفل مساحة العرض', 'Bottom of viewer'], ['hidden', 'إخفاء', 'Hidden']], 'select-page-number-position')}

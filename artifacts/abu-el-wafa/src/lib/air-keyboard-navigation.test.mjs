@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveArrowNavigation } from './air-keyboard-navigation.mjs';
+import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from './air-keyboard-navigation.mjs';
 
 test('smart vertical flow scrolls with vertical arrows and keeps horizontal panning available', () => {
   assert.equal(resolveArrowNavigation('ArrowUp', 'smart', 'vertical'), 'scrollUp');
@@ -37,4 +37,20 @@ test('pan mode overrides flow and pans in the physical arrow direction', () => {
 test('non-arrow keys are not intercepted by smart navigation', () => {
   assert.equal(resolveArrowNavigation('PageDown', 'smart', 'horizontal'), null);
   assert.equal(resolveArrowNavigation('a', 'page', 'vertical'), null);
+});
+
+test('document navigation yields to editable controls, dialogs, calculator, and captured shortcuts', () => {
+  assert.equal(shouldIgnoreGlobalDocumentKeys(), false);
+  for (const option of [
+    'defaultPrevented',
+    'isComposing',
+    'editableTarget',
+    'interactiveTarget',
+    'calculatorTarget',
+    'dialogOpen',
+    'capturingShortcut',
+    'userShortcutMatches',
+  ]) {
+    assert.equal(shouldIgnoreGlobalDocumentKeys({ [option]: true }), true, `${option} should keep normal UI behavior`);
+  }
 });

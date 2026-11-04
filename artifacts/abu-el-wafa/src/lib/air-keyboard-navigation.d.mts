@@ -8,6 +8,17 @@ export type ArrowNavigationAction =
   | 'scrollUp'
   | 'scrollDown';
 
+export function shouldIgnoreGlobalDocumentKeys(options?: {
+  defaultPrevented?: boolean;
+  isComposing?: boolean;
+  editableTarget?: boolean;
+  interactiveTarget?: boolean;
+  calculatorTarget?: boolean;
+  dialogOpen?: boolean;
+  capturingShortcut?: boolean;
+  userShortcutMatches?: boolean;
+}): boolean;
+
 export function resolveArrowNavigation(
   key: string,
   mode?: ArrowNavigationMode,
