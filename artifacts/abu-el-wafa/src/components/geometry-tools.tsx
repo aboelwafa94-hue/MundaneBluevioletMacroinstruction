@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Circle, Compass, Eye, EyeOff, Lock, Move, Redo2, Ruler, Undo2, Unlock, X } from 'lucide-react';
 import type { AnnObj } from '@/lib/annotations';
-import { compassPoints, projectToGuide, shortestAngleDelta, snapDegrees } from '@/lib/geometry-tools.mjs';
+import { clientToPagePoint, compassPoints, projectToGuide, shortestAngleDelta, snapDegrees } from '@/lib/geometry-tools.mjs';
 
 export type GeometryToolName = 'ruler' | 'protractor' | 'compass';
 export type GeometryMode = 'adjust' | 'draw';
@@ -269,7 +269,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
   const lineWidth = 1.5 / Math.max(scale, 0.25);
   const toPage = (event: ReactPointerEvent<SVGSVGElement>): Point => {
     const rect = event.currentTarget.getBoundingClientRect();
-    return { x: ((event.clientX - rect.left) / Math.max(1, rect.width)) * pageW, y: ((event.clientY - rect.top) / Math.max(1, rect.height)) * pageH };
+    return clientToPagePoint(event.clientX, event.clientY, rect, pageW, pageH);
   };
   const capture = (event: ReactPointerEvent<SVGSVGElement>) => {
     pointerId.current = event.pointerId;
