@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  compassPoints, normalizeDegrees, pointOnCircle, projectToGuide, shortestAngleDelta, snapDegrees,
+  clientToPagePoint, compassPoints, normalizeDegrees, pointOnCircle, projectToGuide, shortestAngleDelta, snapDegrees,
 } from './geometry-tools.mjs';
 
 test('snaps guide angles to the configured increment and wraps at 360', () => {
@@ -13,6 +13,23 @@ test('snaps guide angles to the configured increment and wraps at 360', () => {
 test('projects a pen point onto the ruler axis without changing the guide', () => {
   const projected = projectToGuide({ x: 6, y: 9 }, { x: 1, y: 2 }, 0);
   assert.deepEqual(projected, { x: 6, y: 2 });
+});
+
+test('maps pointer coordinates consistently through zoom and scroll offsets', () => {
+  const pageWidth = 1200;
+  const pageHeight = 1600;
+  const pagePoint = { x: 420, y: 960 };
+
+  for (const [zoom, left, top] of [[0.5, 180, 40], [1.25, -220, -480], [2.4, -860, -1320]]) {
+    const rect = { left, top, width: pageWidth * zoom, height: pageHeight * zoom };
+    const pointer = {
+      x: rect.left + (pagePoint.x / pageWidth) * rect.width,
+      y: rect.top + (pagePoint.y / pageHeight) * rect.height,
+    };
+    const mapped = clientToPagePoint(pointer.x, pointer.y, rect, pageWidth, pageHeight);
+    assert.ok(Math.abs(mapped.x - pagePoint.x) < 1e-9, `x coordinate at zoom ${zoom}`);
+    assert.ok(Math.abs(mapped.y - pagePoint.y) < 1e-9, `y coordinate at zoom ${zoom}`);
+  }
 });
 
 test('compass points remain on the locked radius for a circle and an arc', () => {
