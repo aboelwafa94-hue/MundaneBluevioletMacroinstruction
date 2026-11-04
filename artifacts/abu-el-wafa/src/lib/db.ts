@@ -447,45 +447,130 @@ function isLocalBackup(value: unknown): value is LocalBackup {
     && Array.isArray(backup.blobs);
 }
 
+function validateLocalBackup(value: unknown): asserts value is LocalBackup {
+  if (!isLocalBackup(value)) throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم');
+
+  const documentIds = new Set<string>();
+  for (const doc of value.docs) {
+    if (!doc || typeof doc.id !== 'string' || !doc.id || typeof doc.title !== 'string'
+      || (doc.kind !== undefined && !['pdf', 'pptx', 'note'].includes(doc.kind))) {
+      throw new Error('بيانات مستند غير صالحة في النسخة الاحتياطية');
+    }
+    if (documentIds.has(doc.id)) throw new Error('تحتوي النسخة الاحتياطية على معرّف مستند مكرر');
+    documentIds.add(doc.id);
+  }
+
+  const foldersById = new Map<string, Folder>();
+  for (const folder of value.folders) {
+    if (!folder || typeof folder.id !== 'string' || !folder.id || typeof folder.name !== 'string' || !folder.name.trim()) {
+      throw new Error('بيانات مجلد غير صالحة في النسخة الاحتياطية');
+    }
+    if (foldersById.has(folder.id)) throw new Error('تحتوي النسخة الاحتياطية على معرّف مجلد مكرر');
+    foldersById.set(folder.id, folder);
+  }
+  for (const folder of foldersById.values()) {
+    if (folder.parentId != null && !foldersById.has(folder.parentId)) {
+      throw new Error('مسار مجلد غير صالح في النسخة الاحتياطية');
+    }
+    const visited = new Set([folder.id]);
+    let parentId = folder.parentId ?? null;
+    while (parentId) {
+      if (visited.has(parentId)) throw new Error('تحتوي النسخة الاحتياطية على دورة بين المجلدات');
+      visited.add(parentId);
+      parentId = foldersById.get(parentId)?.parentId ?? null;
+    }
+  }
+  for (const doc of value.docs) {
+    if (doc.folderId != null && !foldersById.has(doc.folderId)) {
+      throw new Error('يشير مستند إلى مجلد غير موجود في النسخة الاحتياطية');
+    }
+  }
+
+  const preferenceKeys = new Set<string>();
+  for (const pair of value.preferences) {
+    if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string'
+      || !pair[0].startsWith('aew:') || typeof pair[1] !== 'string') {
+      throw new Error('تفضيل غير صالح في النسخة الاحتياطية');
+    }
+    if (preferenceKeys.has(pair[0])) throw new Error('تحتوي النسخة الاحتياطية على تفضيل مكرر');
+    preferenceKeys.add(pair[0]);
+  }
+
+  const blobKeys = new Set<string>();
+  const base64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+  for (const blob of value.blobs) {
+    if (!blob || typeof blob.key !== 'string' || typeof blob.type !== 'string'
+      || typeof blob.data !== 'string' || !base64Pattern.test(blob.data)) {
+      throw new Error('بيانات ملف داخل النسخة الاحتياطية غير صالحة');
+    }
+    if (blobKeys.has(blob.key)) throw new Error('تحتوي النسخة الاحتياطية على ملف مكرر');
+    blobKeys.add(blob.key);
+  }
+
+  const annotationKeys = new Set<string>();
+  for (const annotation of value.annotations) {
+    const key = annotation?.key;
+    if (typeof key !== 'string' || !key.includes('::')) {
+      throw new Error('بيانات تعليق غير صالحة في النسخة الاحتياطية');
+    }
+    if (annotationKeys.has(key)) throw new Error('تحتوي النسخة الاحتياطية على تعليق مكرر');
+    annotationKeys.add(key);
+    const ownerId = [...documentIds].find((id) => key.startsWith(`${id}::`));
+    if (!ownerId) throw new Error('تعليق مرتبط بمستند غير موجود في النسخة الاحتياطية');
+  }
+}
+
+function readLocalPreferences(): Array<[string, string]> {
+  const values: Array<[string, string]> = [];
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith('aew:')) continue;
+    const value = localStorage.getItem(key);
+    if (value !== null) values.push([key, value]);
+  }
+  return values;
+}
+
+function replaceLocalPreferences(preferences: Array<[string, string]>) {
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const key = localStorage.key(index);
+    if (key?.startsWith('aew:')) localStorage.removeItem(key);
+  }
+  for (const [key, value] of preferences) localStorage.setItem(key, value);
+}
+
 /** Restores a validated local backup. The caller must get explicit user confirmation first. */
 export async function importLocalBackup(file: File): Promise<void> {
   const parsed: unknown = JSON.parse(await file.text());
-  if (!isLocalBackup(parsed)) throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم');
+  validateLocalBackup(parsed);
   const backup = parsed;
+  // Backups from before document kinds were added contained PDFs only.
+  const documents = backup.docs.map((item) => ({ ...item, kind: item.kind ?? 'pdf' }));
   const blobs = backup.blobs.map((entry) => {
-    if (typeof entry.data !== 'string' || typeof entry.type !== 'string') throw new Error('بيانات ملف داخل النسخة الاحتياطية غير صالحة');
     const binary = atob(entry.data);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
     return { key: entry.key, value: new Blob([bytes], { type: entry.type }) };
   });
-  await run(['docs', 'folders', 'blobs', 'annotations'], 'readwrite', async (tx) => {
-    for (const name of ['docs', 'folders', 'blobs', 'annotations']) await req(tx.objectStore(name).clear());
-    const docs = tx.objectStore('docs');
-    for (const item of backup.docs) {
-      if (!item || typeof item.id !== 'string' || typeof item.title !== 'string') throw new Error('بيانات مستند غير صالحة في النسخة الاحتياطية');
-      await req(docs.put(item));
-    }
-    const folders = tx.objectStore('folders');
-    for (const item of backup.folders) {
-      if (!item || typeof item.id !== 'string' || typeof item.name !== 'string') throw new Error('بيانات مجلد غير صالحة في النسخة الاحتياطية');
-      await req(folders.put(item));
-    }
-    const blobStore = tx.objectStore('blobs');
-    for (const item of blobs) await req(blobStore.put(item.value, item.key));
-    const annotationStore = tx.objectStore('annotations');
-    for (const item of backup.annotations) await req(annotationStore.put(item.value, item.key));
-  });
+  const previousPreferences = readLocalPreferences();
+  try {
+    replaceLocalPreferences(backup.preferences);
+    await run(['docs', 'folders', 'blobs', 'annotations'], 'readwrite', async (tx) => {
+      for (const name of ['docs', 'folders', 'blobs', 'annotations']) await req(tx.objectStore(name).clear());
+      const docs = tx.objectStore('docs');
+      for (const item of documents) await req(docs.put(item));
+      const folders = tx.objectStore('folders');
+      for (const item of backup.folders) await req(folders.put(item));
+      const blobStore = tx.objectStore('blobs');
+      for (const item of blobs) await req(blobStore.put(item.value, item.key));
+      const annotationStore = tx.objectStore('annotations');
+      for (const item of backup.annotations) await req(annotationStore.put(item.value, item.key));
+    });
+  } catch (error) {
+    try { replaceLocalPreferences(previousPreferences); } catch { /* Existing preferences were captured before restore. */ }
+    throw error;
+  }
   invalidatePdfCaches();
-  for (let index = localStorage.length - 1; index >= 0; index--) {
-    const key = localStorage.key(index);
-    if (key?.startsWith('aew:')) localStorage.removeItem(key);
-  }
-  for (const pair of backup.preferences) {
-    if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[0].startsWith('aew:') && typeof pair[1] === 'string') {
-      localStorage.setItem(pair[0], pair[1]);
-    }
-  }
   emit();
 }
 

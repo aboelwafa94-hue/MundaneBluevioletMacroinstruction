@@ -48,3 +48,20 @@ export function compassPoints(center, radius, startAngle, sweep, segments = 48) 
 export function shortestAngleDelta(from, to) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
+
+export function canStartGeometryPointer(pointerType, button, activePointerId) {
+  return pointerType !== 'touch' && button === 0 && activePointerId == null;
+}
+
+export function isGeometryDrawEnabled(state) {
+  return state?.locked === true && state?.mode === 'draw';
+}
+
+export function geometryLockChange(locked, canLock) {
+  if (!locked && !canLock) return null;
+  return {
+    locked: !locked,
+    mode: locked ? 'adjust' : 'draw',
+    placement: null,
+  };
+}

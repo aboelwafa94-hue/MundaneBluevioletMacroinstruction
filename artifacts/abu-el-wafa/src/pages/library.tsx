@@ -21,6 +21,7 @@ import {
 import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import { recordPdfImportFailure } from '@/lib/pdf-runtime-diagnostics';
 import { friendlyPptxError, inspectPptx, isPptxFilename } from '@/lib/pptx';
+import { isLibraryQuickActionAvailable, runLibraryQuickAction } from '@/lib/library-quick-actions.mjs';
 import type { AnnObj } from '@/lib/annotations';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
@@ -801,8 +802,9 @@ function LibraryQuickActions({
     { id: 'folder', icon: FolderPlus, label: t('إنشاء مجلد', 'Create Folder'), run: onCreateFolder },
     { id: 'note', icon: PenLine, label: t('إنشاء ملاحظة', 'Create Note'), run: onCreateNote },
     { id: 'image', icon: ImageIcon, label: t('استيراد صورة / صورة فوتوغرافية', 'Import Image / Photo'), run: onImportImage },
-    { id: 'ocr', icon: ScanText, label: t('استخراج النص OCR', 'OCR / Text Extraction'), run: onOcr, hint: t('غير متاح دون اتصال بعد', 'Not available offline yet') },
+    { id: 'ocr', icon: ScanText, label: t('استخراج النص OCR', 'OCR / Text Extraction'), run: onOcr, disabled: true, hint: t('غير متاح: لا توجد أداة OCR محلية مضمّنة', 'Unavailable: no bundled offline OCR engine') },
   ];
+  const handlers = { pdf: onImportPdf, pptx: onImportPptx, folder: onCreateFolder, note: onCreateNote, image: onImportImage };
 
   return (
     <div ref={rootRef} className="fixed end-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40" dir="rtl">
@@ -816,14 +818,21 @@ function LibraryQuickActions({
           <div className="px-3 pb-2 pt-1 text-[11px] font-medium text-muted-foreground">
             {t('إضافة إلى المكتبة', 'Add to your library')}
           </div>
-          {actions.map(({ id, icon: Icon, label, run, hint }) => (
+          {actions.map(({ id, icon: Icon, label, hint, disabled }) => (
             <button
               key={id}
               type="button"
               role="menuitem"
               data-testid={`library-quick-action-${id}`}
-              onClick={() => { onOpenChange(false); run(); }}
-              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-start text-sm transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={disabled}
+              aria-disabled={disabled || undefined}
+              title={hint}
+              onClick={() => {
+                if (disabled || !isLibraryQuickActionAvailable(id)) return;
+                onOpenChange(false);
+                runLibraryQuickAction(id, handlers);
+              }}
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-start text-sm transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55"
             >
               <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[hsl(var(--petrol)/.10)] text-[hsl(var(--petrol))]">
                 <Icon className="size-4" />

@@ -4,6 +4,7 @@ import { StaticAnnotations } from '@/components/annotation-layer';
 import type { PptxRenderer } from 'pptx-browser';
 import type { AnnObj } from '@/lib/annotations';
 import { pptxPageDimensions } from './pptx-file-policy.mjs';
+import { createAnnotatedPptxRenderer, visitPptxSlideAnnotations } from './pptx-rendering';
 
 type AnnotationReader = (page: number) => Promise<AnnObj[]>;
 
@@ -75,15 +76,13 @@ export async function exportPresentationPdf(
 ) {
   const { exportToPdf } = await import('pptx-browser');
   const logical = pptxPageDimensions(renderer.slideSize.cx, renderer.slideSize.cy);
-  const withAnnotations = {
-    slideCount: renderer.slideCount,
-    slideSize: renderer.slideSize,
-    renderSlide: async (slideIndex: number, canvas: HTMLCanvasElement | OffscreenCanvas, width?: number) => {
-      await renderer.renderSlide(slideIndex, canvas, width);
-      const annotations = await readAnnotations(slideIndex + 1);
-      await drawAnnotations(canvas, annotations, logical.width, logical.height);
-    },
-  };
+  const withAnnotations = createAnnotatedPptxRenderer(
+    renderer,
+    readAnnotations,
+    (canvas, annotations, width, height) => drawAnnotations(canvas, annotations as AnnObj[], width, height),
+    logical.width,
+    logical.height,
+  );
   return exportToPdf(withAnnotations, { width: 1600, quality: 0.88, onProgress });
 }
 
@@ -94,19 +93,15 @@ export async function exportPresentationPptx(
 ) {
   const writer = renderer.edit();
   const logical = pptxPageDimensions(renderer.slideSize.cx, renderer.slideSize.cy);
-  for (let slide = 0; slide < renderer.slideCount; slide++) {
-    const annotations = await readAnnotations(slide + 1);
-    if (annotations.length) {
-      const overlay = await annotationPng(annotations, logical.width, logical.height);
-      await writer.addImage(slide, overlay, 'image/png', {
+  await visitPptxSlideAnnotations(renderer.slideCount, readAnnotations, async (slide, annotations) => {
+    const overlay = await annotationPng(annotations as AnnObj[], logical.width, logical.height);
+    await writer.addImage(slide, overlay, 'image/png', {
         x: 0,
         y: 0,
         w: renderer.slideSize.cx,
         h: renderer.slideSize.cy,
       });
-    }
-    onProgress?.(slide + 1, renderer.slideCount);
-  }
+  }, onProgress);
   return writer.save();
 }
 

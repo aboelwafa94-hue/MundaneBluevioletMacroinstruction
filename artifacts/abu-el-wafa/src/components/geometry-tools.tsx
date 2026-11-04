@@ -1,7 +1,10 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Circle, Compass, Eye, EyeOff, Lock, Move, Redo2, Ruler, Undo2, Unlock, X } from 'lucide-react';
 import type { AnnObj } from '@/lib/annotations';
-import { clientToPagePoint, compassPoints, projectToGuide, shortestAngleDelta, snapDegrees } from '@/lib/geometry-tools.mjs';
+import {
+  canStartGeometryPointer, clientToPagePoint, compassPoints, geometryLockChange, isGeometryDrawEnabled,
+  projectToGuide, shortestAngleDelta, snapDegrees,
+} from '@/lib/geometry-tools.mjs';
 
 export type GeometryToolName = 'ruler' | 'protractor' | 'compass';
 export type GeometryMode = 'adjust' | 'draw';
@@ -101,7 +104,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
               <Ruler className="me-1 inline size-3.5" />{t('رسم', 'Draw')}
             </button>
             <button type="button" data-testid="button-geometry-lock" disabled={!state.locked && !canLock} aria-pressed={state.locked}
-              onClick={() => update({ locked: !state.locked, mode: state.locked ? 'adjust' : 'draw', placement: null })}
+              onClick={() => { const change = geometryLockChange(state.locked, canLock); if (change) update(change); }}
               className={`ms-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40 ${state.locked ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white'}`}>
               {state.locked ? <Unlock className="size-4" /> : <Lock className="size-4" />}
               {state.locked ? t('مقفل', 'Locked') : t('اقفل قبل الرسم', 'Lock to draw')}
@@ -263,7 +266,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
     onChange(positioned);
   }, [state?.tool, pageW, pageH, onChange]);
   if (!state?.tool || !state.visible) return null;
-  const drawing = state.locked && state.mode === 'draw';
+  const drawing = isGeometryDrawEnabled(state);
   const placement = !!state.placement;
   const handleRadius = 16 / Math.max(scale, 0.25);
   const lineWidth = 1.5 / Math.max(scale, 0.25);
@@ -276,7 +279,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Browser may not support capture on a synthetic event. */ }
   };
   const start = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (event.pointerType === 'touch' || event.button !== 0 || pointerId.current != null) return;
+    if (!canStartGeometryPointer(event.pointerType, event.button, pointerId.current)) return;
     const point = toPage(event);
     const handle = (event.target as Element).closest?.('[data-geometry-handle]')?.getAttribute('data-geometry-handle') ?? '';
 

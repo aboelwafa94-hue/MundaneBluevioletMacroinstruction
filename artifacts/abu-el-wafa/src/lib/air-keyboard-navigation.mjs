@@ -1,5 +1,19 @@
 const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
+export function shouldIgnoreGlobalDocumentKeys({
+  defaultPrevented = false,
+  isComposing = false,
+  editableTarget = false,
+  interactiveTarget = false,
+  calculatorTarget = false,
+  dialogOpen = false,
+  capturingShortcut = false,
+  userShortcutMatches = false,
+} = {}) {
+  return defaultPrevented || isComposing || editableTarget || interactiveTarget
+    || calculatorTarget || dialogOpen || capturingShortcut || userShortcutMatches;
+}
+
 /**
  * Resolve an arrow key from the user's selected viewer flow, not from the
  * physical dimensions of a PDF page. In smart horizontal flow, side arrows

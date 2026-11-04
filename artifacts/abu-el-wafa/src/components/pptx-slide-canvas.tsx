@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
 import type { PptxRenderer } from 'pptx-browser';
+import { renderStaticPptxSlide } from '@/lib/pptx-rendering';
 
 interface Props {
   renderer: PptxRenderer;
@@ -25,9 +26,9 @@ export const PptxSlideCanvas = memo(function PptxSlideCanvas({
     const deviceDpr = Math.max(1, Math.min(window.devicePixelRatio || 1, maxDpr));
     const width = Math.max(600, Math.min(2560, Math.round(pageWidth * zoom * deviceDpr)));
 
-    void renderer.renderSlide(pageNumber - 1, canvas, width).then(() => {
+    void renderStaticPptxSlide(renderer, pageNumber, canvas, width).then((renderedPage) => {
       if (!active || currentRender !== renderId.current) return;
-      onRendered(pageNumber);
+      onRendered(renderedPage);
     }).catch((error: unknown) => {
       if (active && currentRender === renderId.current) {
         onError(error instanceof Error ? error.message : 'تعذر عرض الشريحة');

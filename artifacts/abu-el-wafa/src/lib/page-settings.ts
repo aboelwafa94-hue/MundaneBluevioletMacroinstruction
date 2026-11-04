@@ -32,15 +32,29 @@ export const DEFAULT_PAGE_SETTINGS: PageSettings = {
 
 export const PAGE_SETTINGS_DEFAULTS_KEY = 'aew:page-settings:defaults';
 export const pageSettingsKey = (docId: string) => `aew:page-settings:${docId}`;
+export const TWO_PAGE_SPREAD_SCROLL_NOTICE =
+  'Two-page spread is arranged as vertical rows in this viewer. Horizontal scrolling is unavailable in that mode.';
+export const isHorizontalPageScrollDisabled = (turnMode: PageSettings['turnMode']) => turnMode === 'spread';
 
 const rotations = new Set([0, 90, 180, 270]);
 
 export function normalizePageSettings(value: unknown): PageSettings {
   const saved = value && typeof value === 'object' ? value as Partial<PageSettings> : {};
   const rotation = Number(saved.rotation);
+  const turnMode = saved.turnMode === 'single' || saved.turnMode === 'page' || saved.turnMode === 'spread'
+    ? saved.turnMode
+    : 'continuous';
+  const requestedScrollDirection = saved.scrollDirection === 'vertical' || saved.scrollDirection === 'horizontal'
+    ? saved.scrollDirection
+    : 'auto';
   return {
-    scrollDirection: saved.scrollDirection === 'vertical' || saved.scrollDirection === 'horizontal' ? saved.scrollDirection : 'auto',
-    turnMode: saved.turnMode === 'single' || saved.turnMode === 'page' || saved.turnMode === 'spread' ? saved.turnMode : 'continuous',
+    // Spread mode lays each pair across one row, with rows stacked vertically.
+    // Persist a supported value rather than silently letting viewer and control
+    // state disagree about the active scroll axis.
+    scrollDirection: turnMode === 'spread' && requestedScrollDirection === 'horizontal'
+      ? 'vertical'
+      : requestedScrollDirection,
+    turnMode,
     pageNumberPosition: saved.pageNumberPosition === 'top' || saved.pageNumberPosition === 'hidden' ? saved.pageNumberPosition : 'bottom',
     pageSelection: saved.pageSelection === true,
     insertPage: saved.insertPage === 'after-current' ? 'after-current' : 'end',
