@@ -66,6 +66,16 @@ export function fractionPartCursor(raw: string, offset: number, part: FractionPa
   return part === 'numerator' ? start + source.length : start;
 }
 
+export function fractionNavigationCursor(expression: string, slashIndex: number, part: FractionPart) {
+  if (!Number.isInteger(slashIndex) || slashIndex < 0 || slashIndex >= expression.length || expression[slashIndex] !== '/') {
+    return null;
+  }
+  if (part === 'numerator') {
+    return fractionPartCursor(expression.slice(0, slashIndex), 0, 'numerator');
+  }
+  return fractionPartCursor(expression.slice(slashIndex + 1), slashIndex + 1, 'denominator');
+}
+
 function renderExpression(source: string, depth: number, offset: number, options: ExpressionRenderOptions): ReactNode {
   if (!source) return <span className="calc-expression-empty">&nbsp;</span>;
   // Keep malformed/very complex input visible as text instead of letting a
