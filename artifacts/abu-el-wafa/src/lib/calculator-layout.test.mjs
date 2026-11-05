@@ -38,6 +38,12 @@ test('calculator exposes a separate width range for precise narrowing', async ()
   assert.match(source, /localStorage\.setItem\(KEY, JSON\.stringify\(\{\s+\.\.\.st/);
 });
 
+test('narrow scientific calculators keep the keypad in a tall single-column layout', async () => {
+  const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
+  assert.match(styles, /@container \(min-width: 500px\)/);
+  assert.match(styles, /@container \(max-width: 499px\)\s*\{\s*\.calculator-scientific-layout\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
+});
+
 test('small screens constrain the keypad minimum to the available viewport', () => {
   const viewport = { width: 390, height: 480 };
   assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 374, h: 420 });
