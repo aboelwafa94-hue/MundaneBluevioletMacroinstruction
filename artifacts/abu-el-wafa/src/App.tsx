@@ -9,6 +9,7 @@ import { RemoteProvider } from '@/lib/remote';
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import Workspace from '@/pages/workspace';
+import WhiteboardRoute from '@/pages/whiteboard';
 import SettingsCenterPage from '@/pages/settings-center';
 import { StartupSplash } from '@/components/startup-splash';
 
@@ -17,6 +18,7 @@ function Router() {
     <RoutedErrorBoundary>
       <Switch>
         <Route path="/" component={Library} />
+        <Route path="/board/:id" component={WhiteboardRoute} />
         <Route path="/document/:id" component={Workspace} />
         <Route path="/settings" component={SettingsCenterPage} />
         <Route component={NotFound} />
