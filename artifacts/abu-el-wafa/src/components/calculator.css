@@ -13,9 +13,9 @@
   --calc-key-border: #c7d4d4;
   --calc-key-face: #fbfcfc;
   --calc-key-low: #e5edeb;
-  width: min(440px, calc(100vw - 16px));
+  width: min(520px, calc(100vw - 16px));
   min-width: min(320px, calc(100vw - 16px));
-  min-height: min(360px, calc(100dvh - 16px));
+  min-height: min(340px, calc(100dvh - 16px));
   max-width: min(760px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: hidden;
@@ -196,38 +196,7 @@
 .calculator-display [data-testid="text-calc-result"].text-xl { color: var(--calc-red); }
 .calculator-keypad { display: flex; flex-direction: column; gap: 6px; }
 .calculator-keypad > * { flex: 0 0 auto; }
-.calculator-keypad-tabs { flex: 0 0 auto; }
 .calculator-controls { gap: 5px; }
-.calculator-keypad-tabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 2px;
-  border: 1px solid #cad8d6;
-  border-radius: 9px;
-  background: #e9f0ee;
-}
-.calculator-keypad-tab {
-  min-width: 0;
-  min-height: 30px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: #526a70;
-  font-size: 11px;
-  font-weight: 700;
-}
-.calculator-keypad-tab:hover { background: #f7faf9; color: var(--calc-petrol-dark); }
-.calculator-keypad-tab.is-active {
-  border-color: #a5c8c3;
-  background: #fff;
-  color: var(--calc-petrol-dark);
-  box-shadow: 0 1px 3px rgb(24 54 62 / 10%);
-}
-.calculator-keypad-tab:focus-visible {
-  outline: 2px solid var(--calc-petrol);
-  outline-offset: 1px;
-}
 .calculator-scientific-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -356,6 +325,27 @@
   color: #684e1a;
 }
 .calculator-settings-menu button { justify-content: center; }
+.calculator-keypad-mode-setting {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: #526a70;
+  font-size: 10px;
+  font-weight: 700;
+}
+.calculator-keypad-mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.calculator-keypad-mode-options button {
+  min-height: 30px;
+  padding: 4px 6px;
+  font-size: 10px;
+  font-weight: 700;
+}
 .calculator-controls button:disabled {
   cursor: not-allowed;
   opacity: .38;
@@ -907,12 +897,41 @@
   .calculator-key--num,
   .calculator-key--op { height: 39px; }
 }
-@container (min-width: 620px) {
+@container (min-width: 500px) {
   .calculator-scientific-layout {
     grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
     align-items: start;
   }
   .calculator-fit-hint { display: none; }
+}
+@container (max-width: 499px) {
+  .calculator-science { gap: 4px; }
+  .calculator-science-row { gap: 3px; padding-top: 4px; }
+  .calculator-scientific-layout .calculator-key { height: 30px; font-size: 11px; }
+  .calculator-scientific-side .calculator-memory { gap: 3px; }
+  .calculator-scientific-side .calculator-key--mem { height: 28px; font-size: 10px; }
+  .calculator-scientific-side .calculator-number-pad { gap: 3px; }
+  .calculator-scientific-side .calculator-number-row { gap: 3px; padding-top: 4px; }
+  .calculator-scientific-side .calculator-key--num,
+  .calculator-scientific-side .calculator-key--op { height: 37px; }
+}
+@media (max-height: 520px) {
+  .calculator-header { height: 32px; flex-basis: 32px; }
+  .calculator-body { gap: 4px; padding: 4px 6px 10px; }
+  .calculator-display { min-height: 72px; padding: 4px 7px; }
+  .calculator-expression-preview { font-size: 14px; }
+  .calculator-top-tools { gap: 3px; padding-bottom: 0; }
+  .calculator-top-tool { height: 28px; }
+  .calculator-control { height: 28px; }
+  .calculator-science { gap: 3px; }
+  .calculator-science-row { gap: 3px; padding-top: 2px; }
+  .calculator-scientific-layout .calculator-key { height: 25px; font-size: 10px; }
+  .calculator-scientific-side .calculator-memory { gap: 2px; }
+  .calculator-scientific-side .calculator-key--mem { height: 24px; font-size: 9px; }
+  .calculator-scientific-side .calculator-number-pad { gap: 2px; }
+  .calculator-scientific-side .calculator-number-row { gap: 3px; padding-top: 2px; }
+  .calculator-scientific-side .calculator-key--num,
+  .calculator-scientific-side .calculator-key--op { height: 31px; font-size: 16px; }
 }
 @media (max-width: 760px) {
   .calculator-scan-overlay { padding: 0; }

@@ -1,28 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { fittedCalculatorSize } from './calculator-layout.ts';
+import {
+  constrainCalculatorSize,
+  fittedCalculatorSize,
+  minimumCalculatorSize,
+  resolveCalculatorKeypadMode,
+} from './calculator-layout.ts';
 
-test('fit keeps the basic calculator compact and fully on a short desktop viewport', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'basic'), { w: 420, h: 560 });
+test('scientific mode is the compact full-keypad default size', () => {
+  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 520, h: 450 });
 });
 
-test('fit widens scientific mode for the side-by-side keypad layout', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 680, h: 560 });
+test('basic mode remains a smaller optional keypad layout', () => {
+  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'basic'), { w: 380, h: 380 });
 });
 
 test('fit remains bounded by a smaller viewport', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 390, height: 480 }, 'scientific'), { w: 374, h: 464 });
+  assert.deepEqual(fittedCalculatorSize({ width: 390, height: 480 }, 'scientific'), { w: 374, h: 450 });
 });
 
-test('layout tabs and fit control keep saved position, size, and calculations intact', async () => {
+test('scientific keypad cannot be resized below the full-layout minimum on desktop', () => {
+  const viewport = { width: 1024, height: 576 };
+  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 500, h: 420 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 500, h: 420 });
+});
+
+test('small screens constrain the keypad minimum to the available viewport', () => {
+  const viewport = { width: 390, height: 480 };
+  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 374, h: 420 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 374, h: 420 });
+});
+
+test('legacy default-basic storage migrates to full scientific, but an explicit basic choice persists', () => {
+  assert.equal(resolveCalculatorKeypadMode('basic', false), 'scientific');
+  assert.equal(resolveCalculatorKeypadMode('basic', true), 'basic');
+  assert.equal(resolveCalculatorKeypadMode('scientific', true), 'scientific');
+});
+
+test('keypad layout choices live in calculator settings and preserve saved calculations', async () => {
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
-  assert.match(source, /keypadMode: 'basic'/);
-  assert.match(source, /data-testid="calculator-tab-basic"/);
-  assert.match(source, /data-testid="calculator-tab-scientific"/);
+  assert.match(source, /keypadMode: 'scientific'/);
+  assert.match(source, /keypadModeExplicit: false/);
+  assert.doesNotMatch(source, /data-testid="calculator-tab-(basic|scientific)"/);
+  assert.match(source, /data-testid="calc-setting-keypad-basic"/);
+  assert.match(source, /data-testid="calc-setting-keypad-scientific"/);
   assert.match(source, /data-testid="button-calc-fit"/);
   assert.match(source, /const merged = \{ \.\.\.defaults, \.\.\.saved, \.\.\.patch \}/);
-  assert.match(source, /keypadMode: merged\.keypadMode === 'scientific' \? 'scientific' : 'basic'/);
+  assert.match(source, /keypadMode: resolveCalculatorKeypadMode\(merged\.keypadMode, merged\.keypadModeExplicit\)/);
   assert.match(source, /\.\.\.st, expr, result, error, shift, alpha, sto, showHist, selection/);
-  assert.match(source, /left: pos\.x, top: pos\.y, width: st\.size\?\.w, height: st\.size\?\.h/);
+  assert.match(source, /left: pos\.x, top: pos\.y, width: st\.size\?\.w \?\? defaultSize\.w, height: st\.size\?\.h \?\? defaultSize\.h/);
 });

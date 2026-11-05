@@ -6,7 +6,12 @@ import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { toggleExpressionSign } from '@/lib/calculator-controls';
-import { fittedCalculatorSize, type CalculatorKeypadMode } from '@/lib/calculator-layout';
+import {
+  constrainCalculatorSize,
+  fittedCalculatorSize,
+  resolveCalculatorKeypadMode,
+  type CalculatorKeypadMode,
+} from '@/lib/calculator-layout';
 import { CalculatorScanWorkflow, requestCalculatorScreenCapture } from './calculator-scan-workflow';
 import type { DocumentScanSource } from '@/lib/calculator-scan';
 import './calculator.css';
@@ -70,6 +75,7 @@ interface Persist {
   showHist: boolean; justEvaluated: boolean;
   selection: { start: number; end: number };
   keypadMode: CalculatorKeypadMode;
+  keypadModeExplicit: boolean;
 }
 const KEY = 'aew:calculator';
 const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
@@ -78,14 +84,16 @@ const defaults: Persist = {
   expr: '', result: null, error: null, shift: false, alpha: false, sto: false, hyp: false,
   dms: false, engineering: false, showHist: false,
   justEvaluated: false, selection: { start: 0, end: 0 },
-  keypadMode: 'basic',
+  keypadMode: 'scientific',
+  keypadModeExplicit: false,
 };
 
 function mergePersistedCalculator(saved: Partial<Persist>, patch: Partial<Persist> = {}): Persist {
   const merged = { ...defaults, ...saved, ...patch };
   return {
     ...merged,
-    keypadMode: merged.keypadMode === 'scientific' ? 'scientific' : 'basic',
+    keypadMode: resolveCalculatorKeypadMode(merged.keypadMode, merged.keypadModeExplicit),
+    keypadModeExplicit: merged.keypadModeExplicit === true,
     vars: { ...defaults.vars, ...saved.vars, ...patch.vars },
   };
 }
@@ -241,14 +249,16 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     window.addEventListener(CALCULATOR_SETTINGS_EVENT, syncSettings);
     return () => window.removeEventListener(CALCULATOR_SETTINGS_EVENT, syncSettings);
   }, []);
-  const clampSize = useCallback((size: { w: number; h: number }) => {
-    const maxW = Math.max(280, Math.min(760, window.innerWidth - 16));
-    const maxH = Math.max(300, Math.min(850, window.innerHeight - 16));
-    return {
-      w: Math.round(Math.max(Math.min(320, maxW), Math.min(maxW, size.w))),
-      h: Math.round(Math.max(Math.min(360, maxH), Math.min(maxH, size.h))),
-    };
-  }, []);
+  const viewportSize = { width: window.innerWidth, height: window.innerHeight };
+  const defaultSize = fittedCalculatorSize(viewportSize, st.keypadMode);
+  const defaultPos = { x: 24, y: Math.max(8, window.innerHeight - defaultSize.h - 8) };
+  const clampSize = useCallback((size: { w: number; h: number }) => (
+    constrainCalculatorSize(
+      { width: window.innerWidth, height: window.innerHeight },
+      st.keypadMode,
+      size,
+    )
+  ), [st.keypadMode]);
 
   useEffect(() => {
     try {
@@ -260,19 +270,35 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       setStorageError(true);
     }
   }, [st, expr, result, error, shift, alpha, sto, showHist, selection]);
-  const pos = st.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 560) };
+  const pos = st.pos ?? defaultPos;
   const clamp = useCallback((p: { x: number; y: number }, size?: { w: number; h: number } | null) => {
-    const w = size?.w ?? boxRef.current?.offsetWidth ?? 440, h = size?.h ?? boxRef.current?.offsetHeight ?? 560;
+    const w = size?.w ?? boxRef.current?.offsetWidth ?? defaultSize.w;
+    const h = size?.h ?? boxRef.current?.offsetHeight ?? defaultSize.h;
     return { x: Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - w - 8)), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
-  }, []);
+  }, [defaultSize.w, defaultSize.h]);
   const changeSize = (dw: number, dh: number) => {
-    const current = st.size ?? { w: boxRef.current?.offsetWidth ?? 440, h: boxRef.current?.offsetHeight ?? 540 };
+    const current = st.size ?? defaultSize;
     const size = clampSize({ w: current.w + dw, h: current.h + dh });
     setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
   };
   const fitToScreen = () => {
-    const size = fittedCalculatorSize({ width: window.innerWidth, height: window.innerHeight }, st.keypadMode);
+    const size = fittedCalculatorSize(viewportSize, st.keypadMode);
     setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+  };
+  const changeKeypadMode = (keypadMode: CalculatorKeypadMode) => {
+    setSt((current) => {
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const requested = current.size ?? fittedCalculatorSize(viewport, keypadMode);
+      const size = constrainCalculatorSize(viewport, keypadMode, requested);
+      const position = current.pos ?? { x: 24, y: Math.max(8, window.innerHeight - size.h - 8) };
+      return {
+        ...current,
+        keypadMode,
+        keypadModeExplicit: true,
+        size,
+        pos: clamp(position, size),
+      };
+    });
   };
   const startResize = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -299,7 +325,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       return;
     }
     const frame = requestAnimationFrame(() => {
-      const current = st.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 560) };
+      const current = st.pos ?? defaultPos;
       const bounded = clamp(current);
       if (bounded.x !== current.x || bounded.y !== current.y) setSt((s) => ({ ...s, pos: bounded }));
       inputRef.current?.setSelectionRange(selection.start, selection.end);
@@ -310,11 +336,17 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   useEffect(() => {
     const onResize = () => setSt((s) => {
       const size = s.size ? clampSize(s.size) : null;
-      const current = s.pos ?? { x: 24, y: Math.max(16, window.innerHeight - 560) };
-      const bounded = clamp(current, size);
+      if (!s.size && !s.pos) return s;
+      const nextDefaultSize = fittedCalculatorSize(
+        { width: window.innerWidth, height: window.innerHeight },
+        s.keypadMode,
+      );
+      const current = s.pos ?? { x: 24, y: Math.max(8, window.innerHeight - (size ?? nextDefaultSize).h - 8) };
+      const bounded = clamp(current, size ?? nextDefaultSize);
       if ((!size || (size.w === s.size?.w && size.h === s.size?.h)) && s.pos && bounded.x === s.pos.x && bounded.y === s.pos.y) return s;
       return { ...s, size, pos: bounded };
     });
+    onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [clamp, clampSize]);
@@ -625,7 +657,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         data-testid="calculator"
         data-keypad-mode={st.keypadMode}
         className="calculator-shell fixed z-[60] rounded-xl"
-        style={{ left: pos.x, top: pos.y, width: st.size?.w, height: st.size?.h }}
+        style={{ left: pos.x, top: pos.y, width: st.size?.w ?? defaultSize.w, height: st.size?.h ?? defaultSize.h }}
       >
       <div onPointerDown={startDrag} className="calculator-header flex items-center gap-1 px-2 h-9 cursor-grab active:cursor-grabbing border-b border-border touch-none">
         <GripHorizontal className="size-4 text-muted-foreground" />
@@ -768,30 +800,6 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
               <button type="button" data-testid="calc-tool-more" aria-label={t('المزيد من الوظائف', 'More functions')} aria-expanded={showModeMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setModeCategory(null); setShowModeMenu((value) => !value); setShowQuickMenu(false); setShowQuickSettings(false); }} className={cn('calculator-top-tool calculator-more-tool', showModeMenu && 'is-active')} title={t('وظائف ومجموعات علمية', 'Scientific functions and groups')}><MoreHorizontal className="size-4" /><span>MORE</span></button>
               <button type="button" data-testid="calc-tool-scan" aria-label={t('التعرف من الملف المفتوح', 'Recognize from the open document')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('حدد منطقة من صفحة PDF أو PowerPoint المفتوحة مباشرةً', 'Select a region directly from the open PDF or PowerPoint page')}><ScanLine className="size-4" /><span>SCAN</span></button>
             </div>
-            <div className="calculator-keypad-tabs" role="tablist" aria-label={t('لوحة أزرار الآلة الحاسبة', 'Calculator keypad layout')}>
-              <button
-                type="button"
-                role="tab"
-                id="calculator-basic-tab"
-                aria-selected={st.keypadMode === 'basic'}
-                aria-controls="calculator-basic-panel"
-                data-testid="calculator-tab-basic"
-                className={cn('calculator-keypad-tab', st.keypadMode === 'basic' && 'is-active')}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setSt((s) => ({ ...s, keypadMode: 'basic' }))}
-              >{t('أساسي', 'Basic')}</button>
-              <button
-                type="button"
-                role="tab"
-                id="calculator-scientific-tab"
-                aria-selected={st.keypadMode === 'scientific'}
-                aria-controls="calculator-scientific-panel"
-                data-testid="calculator-tab-scientific"
-                className={cn('calculator-keypad-tab', st.keypadMode === 'scientific' && 'is-active')}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setSt((s) => ({ ...s, keypadMode: 'scientific' }))}
-              >{t('علمي', 'Scientific')}</button>
-            </div>
             {showQuickMenu && (
               <div className="calculator-utility-menu" role="menu" aria-label={t('القائمة السريعة', 'Quick menu')}>
                 <button type="button" role="menuitem" data-testid="calc-quick-history" onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowHist(true); setShowQuickMenu(false); }}><History className="size-4" />{t('سجل العمليات', 'Calculation history')}</button>
@@ -800,6 +808,13 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
             )}
             {showQuickSettings && (
               <div className="calculator-utility-menu calculator-settings-menu" role="group" aria-label={t('إعدادات الآلة الحاسبة', 'Calculator settings')}>
+                <div className="calculator-keypad-mode-setting">
+                  <span>{t('لوحة الأزرار', 'Keypad layout')}</span>
+                  <div className="calculator-keypad-mode-options" role="group" aria-label={t('اختيار لوحة الآلة الحاسبة', 'Choose calculator keypad')}>
+                    <button type="button" data-testid="calc-setting-keypad-basic" aria-pressed={st.keypadMode === 'basic'} onMouseDown={(e) => e.preventDefault()} onClick={() => changeKeypadMode('basic')}>{t('مختصرة', 'Basic')}</button>
+                    <button type="button" data-testid="calc-setting-keypad-scientific" aria-pressed={st.keypadMode === 'scientific'} onMouseDown={(e) => e.preventDefault()} onClick={() => changeKeypadMode('scientific')}>{t('كاملة · علمي', 'Full · Scientific')}</button>
+                  </div>
+                </div>
                 <button type="button" data-testid="calc-setting-angle" aria-pressed={st.mode === 'rad'} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')}>{st.mode === 'deg' ? 'DEG · ' : 'RAD · '}{t('وحدة الزوايا', 'Angle unit')}</button>
                 <button type="button" data-testid="calc-setting-fraction" aria-pressed={st.fraction} onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')}>{st.fraction ? t('عرض النتيجة ككسر', 'Show result as fraction') : t('عرض النتيجة كعدد عشري', 'Show result as decimal')}</button>
                 <button type="button" data-testid="calc-setting-engineering" aria-pressed={st.engineering} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')}>{st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering format off') : t('الترميز الهندسي', 'Engineering format')}</button>
@@ -842,11 +857,11 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
               </div>
             ) : (
               st.keypadMode === 'basic' ? (
-                <div id="calculator-basic-panel" role="tabpanel" aria-labelledby="calculator-basic-tab" data-testid="calculator-basic-panel">
+                <div id="calculator-basic-panel" role="group" aria-label={t('لوحة الأرقام الأساسية', 'Basic keypad')} data-testid="calculator-basic-panel">
                   {renderNumberPad()}
                 </div>
               ) : (
-                <div id="calculator-scientific-panel" role="tabpanel" aria-labelledby="calculator-scientific-tab" data-testid="calculator-scientific-panel" className="calculator-scientific-layout">
+                <div id="calculator-scientific-panel" role="group" aria-label={t('لوحة الأزرار العلمية الكاملة', 'Full scientific keypad')} data-testid="calculator-scientific-panel" className="calculator-scientific-layout">
                   <div className="calculator-fit-hint">
                     <span>{t('لوحة العلمي تحتاج عرضًا أكبر لتظهر كاملة.', 'Scientific keys need more width to fit without scrolling.')}</span>
                     <button type="button" onClick={fitToScreen} data-testid="calculator-scientific-fit">{t('ملاءمة', 'Fit')}</button>
