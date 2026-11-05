@@ -65,6 +65,37 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     await db.createDoc(meta('pdf-one', 'pdf', 'Arabic exam', 7, 'biology'), new Blob([pdfBytes], { type: 'application/pdf' }));
     await db.createDoc(meta('presentation-one', 'pptx', 'Biology lesson', 4, 'biology'), new Blob([pptxBytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
 
+    const whiteboardStorage = await import('./whiteboard-storage');
+    const whiteboardModel = await import('./whiteboard-model');
+    const sourceDoc = await db.getDoc('pdf-one');
+    assert.ok(sourceDoc);
+    const legacyBoardKey = db.annKey('pdf-one', 'board', 7);
+    await db.saveAnnotationBatch('pdf-one', [[legacyBoardKey, annotation('legacy-board-mark')]]);
+    const sourceSizes = Array.from({ length: 12 }, () => ({ width: 595, height: 842 }));
+    const { project: linkedBoard } = await whiteboardStorage.openOrCreatePdfWhiteboard(sourceDoc, 7, sourceSizes);
+    const firstBoardPage = (await db.getWhiteboardPages(linkedBoard.id))[0];
+    assert.ok(firstBoardPage);
+    assert.deepEqual((await db.getWhiteboardAnnotations(linkedBoard.id, firstBoardPage.id)).map((item) => item.id), ['legacy-board-mark']);
+    assert.deepEqual((await db.getAnnotations(legacyBoardKey)).map((item) => item.id), ['legacy-board-mark'], 'migration keeps the original annotation data intact');
+    const secondBoardPage = whiteboardModel.createWhiteboardPage(
+      linkedBoard.id, whiteboardModel.WHITEBOARD_TEMPLATES.find((item) => item.id === 'cornell')!,
+      'board-page-two', { docId: 'pdf-one', page: 8 },
+    );
+    firstBoardPage.images = [{ id: 'board-image-one', assetId: 'board-asset-one', x: 24, y: 36, width: 180, height: 120 }];
+    const boardProject = {
+      ...linkedBoard,
+      pageIds: [...linkedBoard.pageIds, secondBoardPage.id],
+      activePageId: secondBoardPage.id,
+      scrollTop: 432,
+      scrollLeft: 19,
+      swipeToAdd: false,
+      customTemplates: [{ ...whiteboardModel.WHITEBOARD_TEMPLATES[0], id: 'custom-board', title: 'Custom lesson', userCreated: true }],
+    };
+    await db.saveWhiteboardProject(boardProject, [firstBoardPage, secondBoardPage]);
+    await db.saveWhiteboardAsset(linkedBoard.id, 'board-asset-one', new Blob([new Uint8Array([137, 80, 78, 71, 1])], { type: 'image/png' }));
+    await db.saveWhiteboardAnnotations(linkedBoard.id, firstBoardPage.id, [...annotation('legacy-board-mark'), ...annotation('board-page-one-mark')]);
+    await db.saveWhiteboardAnnotations(linkedBoard.id, secondBoardPage.id, annotation('board-page-two-mark'));
+
     const slide1 = db.annKey('presentation-one', 'page', 1);
     const slide4 = db.annKey('presentation-one', 'page', 4);
     await db.saveAnnotationBatch('presentation-one', [[slide1, annotation('slide-1-mark')], [slide4, annotation('slide-4-mark')]]);
@@ -113,6 +144,23 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     assert.deepEqual(new Uint8Array(await (await db.getBlob('presentation-one'))!.arrayBuffer()), pptxBytes);
     assert.deepEqual((await db.getAnnotations(slide1)).map((item) => item.id), ['slide-1-mark']);
     assert.deepEqual((await db.getAnnotations(slide4)).map((item) => item.id), ['slide-4-mark']);
+    const restoredBoard = await db.getWhiteboardProject(linkedBoard.id);
+    assert.equal(restoredBoard?.activePageId, 'board-page-two');
+    assert.equal(restoredBoard?.scrollTop, 432);
+    assert.equal(restoredBoard?.scrollLeft, 19);
+    assert.equal(restoredBoard?.swipeToAdd, false);
+    assert.equal(restoredBoard?.sourceDocId, 'pdf-one');
+    assert.deepEqual(restoredBoard?.pageIds, [firstBoardPage.id, 'board-page-two']);
+    assert.equal((await db.getDoc('pdf-one'))?.whiteboardProjectId, linkedBoard.id);
+    const restoredBoardPages = await db.getWhiteboardPages(linkedBoard.id);
+    const restoredFirstPage = restoredBoardPages.find((item) => item.id === firstBoardPage.id);
+    assert.equal(restoredFirstPage?.width, 595);
+    assert.equal(restoredFirstPage?.sourcePage, 7);
+    assert.equal(restoredFirstPage?.images[0].assetId, 'board-asset-one');
+    assert.deepEqual((await db.getWhiteboardAnnotations(linkedBoard.id, firstBoardPage.id)).map((item) => item.id), ['legacy-board-mark', 'board-page-one-mark']);
+    assert.deepEqual((await db.getAnnotations(legacyBoardKey)).map((item) => item.id), ['legacy-board-mark']);
+    assert.deepEqual((await db.getWhiteboardAnnotations(linkedBoard.id, 'board-page-two')).map((item) => item.id), ['board-page-two-mark']);
+    assert.deepEqual(new Uint8Array(await (await db.getWhiteboardAsset(linkedBoard.id, 'board-asset-one'))!.arrayBuffer()), new Uint8Array([137, 80, 78, 71, 1]));
     assert.equal(await db.hasPresentationAnnotationRecovery('presentation-one'), false);
     assert.equal(storage.getItem('aew:toolbar'), JSON.stringify({ size: 0.8 }));
     assert.equal(storage.getItem('aew:page-settings:presentation-one'), JSON.stringify({ turnMode: 'spread' }));
@@ -123,6 +171,46 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     await db.importLocalBackup(new File([JSON.stringify(legacyBackup)], 'older-local-backup.json', { type: 'application/json' }));
     assert.equal((await db.getDoc('pdf-one'))?.kind, 'pdf', 'older v1 backups without a document kind still restore as PDFs');
     assert.deepEqual(new Uint8Array(await (await db.getBlob('pdf-one'))!.arrayBuffer()), pdfBytes);
+
+    let editableFile: Blob | null = null;
+    const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const previousCreateObjectUrl = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const previousRevokeObjectUrl = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { createElement: () => ({ click: () => undefined, href: '', download: '' }) },
+    });
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { setTimeout: () => 0 } });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: (blob: Blob) => { editableFile = blob; return 'blob:whiteboard-test'; } });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => undefined });
+    try {
+      const whiteboardExport = await import('./whiteboard-export');
+      await whiteboardExport.exportEditableWhiteboard(linkedBoard.id);
+      assert.ok(editableFile, 'editable board export should produce a downloadable archive');
+      const importedBoard = await whiteboardExport.importEditableWhiteboard(new File([editableFile!], 'lesson.aewboard'));
+      const importedProject = await db.getWhiteboardProject(importedBoard.id);
+      assert.equal(importedProject?.sourceDocId, 'pdf-one');
+      assert.equal(importedProject?.pageIds.length, 2);
+      const importedPages = await db.getWhiteboardPages(importedBoard.id);
+      const importedFirst = importedPages.find((page) => page.sourcePage === 7);
+      assert.ok(importedFirst);
+      assert.equal(importedFirst.images.length, 1);
+      assert.deepEqual((await db.getWhiteboardAnnotations(importedBoard.id, importedFirst.id)).map((item) => item.id), ['legacy-board-mark', 'board-page-one-mark']);
+      const importedAsset = await db.getWhiteboardAsset(importedBoard.id, importedFirst.images[0].assetId);
+      assert.equal(importedAsset?.type, 'image/png');
+      assert.deepEqual(new Uint8Array(await importedAsset!.arrayBuffer()), new Uint8Array([137, 80, 78, 71, 1]));
+      await db.deleteDoc(importedBoard.id);
+    } finally {
+      if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+      else Reflect.deleteProperty(globalThis, 'document');
+      if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+      else Reflect.deleteProperty(globalThis, 'window');
+      if (previousCreateObjectUrl) Object.defineProperty(URL, 'createObjectURL', previousCreateObjectUrl);
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (previousRevokeObjectUrl) Object.defineProperty(URL, 'revokeObjectURL', previousRevokeObjectUrl);
+      else Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
   } finally {
     if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
     else Reflect.deleteProperty(globalThis, 'localStorage');
