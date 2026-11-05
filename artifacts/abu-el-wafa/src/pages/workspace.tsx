@@ -2496,6 +2496,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     <div
       data-testid={`page-slot-${p.n}`}
       data-page={p.n}
+      data-current-page={p.current ? 'true' : undefined}
+      data-document-id={p.docId}
+      data-document-kind={p.kind}
+      data-page-rotation={p.rotation}
       aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
       className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',

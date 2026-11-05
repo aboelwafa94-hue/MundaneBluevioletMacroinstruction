@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   cropVideoSelection,
+  cropCanvasSelection,
+  rotateDocumentCanvas,
   enhanceGrayscalePixels,
   estimateDeskewDegrees,
   fitVideoRect,
@@ -59,6 +61,43 @@ test('capture draws only the selected screen-video crop, not DOM selection contr
   assert.equal(drawCalls.length, 1);
 });
 
+test('document scan crops the active rendered page canvas directly', () => {
+  const pageCanvas = { width: 2400, height: 3200 };
+  const drawCalls = [];
+  const output = {
+    width: 0,
+    height: 0,
+    getContext: () => ({ drawImage: (...args) => drawCalls.push(args) }),
+  };
+  const result = cropCanvasSelection(pageCanvas, { x: 0.25, y: 0.125, width: 0.5, height: 0.25 }, () => output);
+  assert.equal(result, output);
+  assert.equal(output.width, 1200);
+  assert.equal(output.height, 800);
+  assert.deepEqual(drawCalls[0], [pageCanvas, 600, 400, 1200, 800, 0, 0, 1200, 800]);
+});
+
+test('document scan selection follows the visible 90-degree page rotation', () => {
+  const source = { width: 800, height: 600 };
+  const transforms = [];
+  const rotated = {
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      translate: (...args) => transforms.push(['translate', ...args]),
+      rotate: (angle) => transforms.push(['rotate', angle]),
+      drawImage: (...args) => transforms.push(['drawImage', ...args]),
+    }),
+  };
+  rotateDocumentCanvas(source, 90, () => rotated);
+  assert.equal(rotated.width, 600);
+  assert.equal(rotated.height, 800);
+  assert.deepEqual(transforms, [
+    ['translate', 300, 400],
+    ['rotate', Math.PI / 2],
+    ['drawImage', source, -400, -300],
+  ]);
+});
+
 test('Arabic and Western mathematical characters normalize to the calculator format', () => {
   const expression = normalizeOcrMathText('٢ × ٣ + √(٩) + x² + π');
   assert.equal(expression, '2 * 3 + sqrt(9) + x^2 + pi');
@@ -101,18 +140,36 @@ test('local recognition history stores expression text only and supports safe re
 
 test('scan workflow is explicitly cancelable and calculator handoff requires confirmation', async () => {
   const { readFile } = await import('node:fs/promises');
-  const [component, calculator] = await Promise.all([
+  const [component, calculator, workspace] = await Promise.all([
     readFile(new URL('../components/calculator-scan-workflow.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
   ]);
   assert.match(component, /event\.key === 'Escape'/);
   assert.match(component, /data-testid="scan-cancel"/);
   assert.match(component, /data-testid="scan-use-expression"/);
   assert.match(component, /onUseExpression\(cleaned\)/);
   assert.match(component, /data-testid="scan-recapture"/);
+  assert.match(component, /data-testid="scan-mode-equation"/);
+  assert.match(component, /data-testid="scan-mode-question"/);
+  assert.match(component, /tesseract\.PSM\.SINGLE_LINE/);
+  assert.match(component, /tesseract\.PSM\.AUTO/);
   assert.match(component, /calculator-scan-capture-pass/);
-  assert.ok(component.indexOf('await waitForPaint()') < component.indexOf('cropVideoSelection(video, selection)'));
+  assert.match(component, /data-testid="scan-source-document"/);
+  assert.match(component, /data-testid="scan-source-screen"/);
+  assert.match(component, /cropCanvasSelection\(pageCanvas, selection\)/);
+  assert.ok(component.indexOf('await waitForPaint()') < component.indexOf('cropVideoSelection(video!, selection)'));
   assert.match(calculator, /const calculateScannedExpression = \(source: string\)/);
   assert.match(calculator, /const value = compute\(scanned\)/);
+  assert.match(calculator, /getCurrentDocumentScanSource/);
+  assert.match(calculator, /data-current-page="true"/);
+  assert.match(calculator, /canvas-pdf-page-/);
+  assert.match(calculator, /pptx-slide-canvas-/);
+  assert.match(workspace, /data-current-page=\{p\.current \? 'true' : undefined\}/);
+  assert.match(workspace, /data-document-kind=\{p\.kind\}/);
+  assert.match(workspace, /data-page-rotation=\{p\.rotation\}/);
+  const openScanner = calculator.match(/const openScanner = useCallback\(\(\) => \{[\s\S]*?\}, \[\]\);/)?.[0] ?? '';
+  assert.ok(openScanner.includes('setScanOpen(true)'));
+  assert.ok(!openScanner.includes('requestScreenCapture'), 'opening SCAN must not request screen capture automatically');
   assert.match(calculator, /onUseExpression=\{calculateScannedExpression\}/);
 });

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { fractionNavigationCursor, fractionPartCursor, moveAcrossFractionBoundary, renderMathExpression } from '../components/calculator-expression';
+import { readFile } from 'node:fs/promises';
+import { expressionCursorAtClick, fractionNavigationCursor, fractionPartCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection } from '../components/calculator-expression';
 
 const markup = (expression: string, options: Parameters<typeof renderMathExpression>[1] = {}) =>
   renderToStaticMarkup(createElement('div', null, renderMathExpression(expression, options)));
@@ -10,9 +11,9 @@ const markup = (expression: string, options: Parameters<typeof renderMathExpress
 test('division renders numerator and denominator as a stacked fraction', () => {
   const html = markup('3/4');
   assert.match(html, /calc-expression-fraction/);
-  assert.match(html, /calc-fraction-numerator[^>]*>3<\/span>/);
+  assert.match(html, /calc-fraction-numerator[^>]*><span[^>]*data-calc-expression-index="0"[^>]*>3<\/span><\/span>/);
   assert.match(html, /calc-fraction-rule/);
-  assert.match(html, /calc-fraction-denominator[^>]*>4<\/span>/);
+  assert.match(html, /calc-fraction-denominator[^>]*><span[^>]*data-calc-expression-index="2"[^>]*>4<\/span><\/span>/);
   assert.doesNotMatch(html, /3\/4/);
 });
 
@@ -49,6 +50,34 @@ test('fraction up and down navigation targets numerator and denominator position
   assert.equal(fractionNavigationCursor('()/()', 2, 'numerator'), 1);
   assert.equal(fractionNavigationCursor('()/()', 2, 'denominator'), 4);
   assert.equal(fractionNavigationCursor('3+4', 1, 'numerator'), null);
+});
+
+test('expression digits expose precise click-to-caret targets and selected text', () => {
+  const html = markup('12+3', {
+    selection: { start: 1, end: 2 },
+    onCharacterSelect: () => undefined,
+  });
+  assert.match(html, /data-calc-expression-index="0"/);
+  assert.match(html, /data-calc-expression-index="1"[^>]*class="calc-expression-char-selected"/);
+  assert.match(html, /data-calc-expression-index="3"/);
+  assert.equal(expressionCursorAtClick(1, 1, 9.9, 0, 20), 1);
+  assert.equal(expressionCursorAtClick(1, 1, 10.1, 0, 20.01), 2);
+  assert.equal(expressionCursorAtClick(2, 1, 99, 0, 0), 2);
+});
+
+test('keypad replacement and delete edit a selected earlier digit in place', () => {
+  assert.deepEqual(replaceExpressionSelection('12+3', 1, 2, '9'), { expression: '19+3', cursor: 2 });
+  assert.deepEqual(replaceExpressionSelection('12+3', 1, 2, ''), { expression: '1+3', cursor: 1 });
+  assert.deepEqual(replaceExpressionSelection('12+3', -5, 99, '7'), { expression: '7', cursor: 1 });
+});
+
+test('calculator connects visible character clicks to the hidden expression input selection', async () => {
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /onCharacterSelect: \(cursor, fraction\)/);
+  assert.match(source, /input\.setSelectionRange\(cursor, cursor\)/);
+  assert.match(source, /replaceExpressionSelection\(base, start, end, s\)/);
+  assert.match(source, /replaceExpressionSelection\(expr, a, b, ''\)/);
+  assert.match(source, /dir="ltr"\s+className="calculator-expression-preview"/);
 });
 
 test('malformed or excessively complex input falls back to text instead of recursive rendering', () => {

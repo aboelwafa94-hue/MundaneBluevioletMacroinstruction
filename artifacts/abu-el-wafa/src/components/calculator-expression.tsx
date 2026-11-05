@@ -7,8 +7,61 @@ export type ActiveFractionPart = { slashIndex: number; part: FractionPart } | nu
 export type ExpressionRenderOptions = {
   offset?: number;
   activeFraction?: ActiveFractionPart;
+  selection?: { start: number; end: number };
+  inputFocused?: boolean;
+  characterFraction?: ActiveFractionPart;
+  onCharacterSelect?: (position: number, fraction: ActiveFractionPart) => void;
   onFractionPartSelect?: (position: number, slashIndex: number, part: FractionPart) => void;
 };
+
+export function expressionCursorAtClick(index: number, length: number, clientX: number, left: number, width: number) {
+  const safeIndex = Math.max(0, Math.trunc(index));
+  const safeLength = Math.max(0, Math.trunc(length));
+  if (![clientX, left, width].every(Number.isFinite) || width <= 0) return safeIndex;
+  return safeIndex + (clientX >= left + width / 2 ? safeLength : 0);
+}
+
+export function replaceExpressionSelection(source: string, start: number, end: number, replacement: string) {
+  const left = Math.max(0, Math.min(source.length, Math.trunc(start)));
+  const right = Math.max(left, Math.min(source.length, Math.trunc(end)));
+  return {
+    expression: source.slice(0, left) + replacement + source.slice(right),
+    cursor: left + replacement.length,
+  };
+}
+
+function renderPlainText(source: string, offset: number, options: ExpressionRenderOptions, displayText = source, className?: string): ReactNode {
+  // Keep Arabic runs together so contextual Arabic shaping stays intact, while
+  // digits and math symbols remain individually clickable for precise editing.
+  const tokens = source.match(/[\p{Script=Arabic}\p{M}]+|[A-Za-z]|[\t ]+|./gu) ?? [];
+  let index = offset;
+  const parts = tokens.map((token, tokenIndex) => {
+    const start = index;
+    index += token.length;
+    const selected = !!options.selection && start < options.selection.end && index > options.selection.start;
+    const caretBefore = !!options.inputFocused && !!options.selection
+      && options.selection.start === options.selection.end && options.selection.start === start;
+    const shown = displayText === source ? token : displayText;
+    return (
+      <React.Fragment key={`${start}-${tokenIndex}`}>
+        {caretBefore && <span className="calculator-expression-caret" aria-hidden="true" />}
+        <span
+          data-calc-expression-index={start}
+          data-calc-expression-length={token.length}
+          className={[className, selected ? 'calc-expression-char-selected' : ''].filter(Boolean).join(' ') || undefined}
+          onMouseDown={options.onCharacterSelect ? (event) => event.preventDefault() : undefined}
+          onClick={options.onCharacterSelect ? (event) => {
+            event.stopPropagation();
+            const rect = event.currentTarget.getBoundingClientRect();
+            const cursor = expressionCursorAtClick(start, token.length, event.clientX, rect.left, rect.width);
+            options.onCharacterSelect?.(cursor, options.characterFraction ?? null);
+          } : undefined}
+        >{shown}</span>
+      </React.Fragment>
+    );
+  });
+  return <>{parts}</>;
+}
 
 function outerGroupEnd(source: string) {
   if (source[0] !== '(') return -1;
@@ -84,7 +137,7 @@ function renderExpression(source: string, depth: number, offset: number, options
 
   const groupEnd = outerGroupEnd(source);
   if (groupEnd === source.length - 1) {
-    return <span className="calc-expression-group">(<span>{renderExpression(source.slice(1, -1), depth + 1, offset + 1, options)}</span>)</span>;
+    return <span className="calc-expression-group">{renderPlainText('(', offset, options)}<span>{renderExpression(source.slice(1, -1), depth + 1, offset + 1, options)}</span>{renderPlainText(')', offset + source.length - 1, options)}</span>;
   }
 
   const addIndex = lastTopLevelOperator(source, '+-');
@@ -92,7 +145,7 @@ function renderExpression(source: string, depth: number, offset: number, options
     return (
       <span className="calc-expression-term">
         {renderExpression(source.slice(0, addIndex), depth + 1, offset, options)}
-        <span className="calc-expression-operator">{source[addIndex]}</span>
+        {renderPlainText(source[addIndex], offset + addIndex, options, source[addIndex], 'calc-expression-operator')}
         {renderExpression(source.slice(addIndex + 1), depth + 1, offset + addIndex + 1, options)}
       </span>
     );
@@ -107,6 +160,8 @@ function renderExpression(source: string, depth: number, offset: number, options
       const denominatorRaw = source.slice(multiplyIndex + 1);
       const numerator = renderFractionPart(numeratorRaw, depth, offset);
       const denominator = renderFractionPart(denominatorRaw, depth, slashIndex + 1);
+      const numeratorOptions = { ...options, characterFraction: { slashIndex, part: 'numerator' as const } };
+      const denominatorOptions = { ...options, characterFraction: { slashIndex, part: 'denominator' as const } };
       const numeratorCursor = fractionPartCursor(numeratorRaw, offset, 'numerator');
       const denominatorCursor = fractionPartCursor(denominatorRaw, slashIndex + 1, 'denominator');
       const selectPart = (part: FractionPart, position: number) => (event: React.MouseEvent | React.KeyboardEvent) => {
@@ -126,7 +181,7 @@ function renderExpression(source: string, depth: number, offset: number, options
             onKeyDown={options.onFractionPartSelect ? (event) => {
               if (event.key === 'Enter' || event.key === ' ') selectPart('numerator', numeratorCursor)(event);
             } : undefined}
-          >{renderExpression(numerator.source, numerator.depth, numerator.sourceOffset, options)}</span>
+          >{renderExpression(numerator.source, numerator.depth, numerator.sourceOffset, numeratorOptions)}</span>
           <span className="calc-fraction-rule" />
           <span
             className={`calc-fraction-denominator calc-fraction-part${options.activeFraction?.slashIndex === slashIndex && options.activeFraction.part === 'denominator' ? ' is-active' : ''}`}
@@ -138,14 +193,14 @@ function renderExpression(source: string, depth: number, offset: number, options
             onKeyDown={options.onFractionPartSelect ? (event) => {
               if (event.key === 'Enter' || event.key === ' ') selectPart('denominator', denominatorCursor)(event);
             } : undefined}
-          >{renderExpression(denominator.source, denominator.depth, denominator.sourceOffset, options)}</span>
+          >{renderExpression(denominator.source, denominator.depth, denominator.sourceOffset, denominatorOptions)}</span>
         </span>
       );
     }
     return (
       <span className="calc-expression-term">
         {renderExpression(source.slice(0, multiplyIndex), depth + 1, offset, options)}
-        <span className="calc-expression-operator">×</span>
+        {renderPlainText(source[multiplyIndex], offset + multiplyIndex, options, '×', 'calc-expression-operator')}
         {renderExpression(source.slice(multiplyIndex + 1), depth + 1, offset + multiplyIndex + 1, options)}
       </span>
     );
@@ -161,18 +216,18 @@ function renderExpression(source: string, depth: number, offset: number, options
       if (source[end] === '(') nestedDepth++;
       else if (source[end] === ')') nestedDepth--;
     }
-    if (nestedDepth !== 0) return source;
-    if (i > plainStart) pieces.push(<span key={`text-${plainStart}`}>{source.slice(plainStart, i)}</span>);
+    if (nestedDepth !== 0) return renderPlainText(source, offset, options);
+    if (i > plainStart) pieces.push(<span key={`text-${plainStart}`}>{renderPlainText(source.slice(plainStart, i), offset + plainStart, options)}</span>);
     pieces.push(
       <span key={`group-${i}`} className="calc-expression-group">
-        (<span>{renderExpression(source.slice(i + 1, end - 1), depth + 1, offset + i + 1, options)}</span>)
+        {renderPlainText('(', offset + i, options)}<span>{renderExpression(source.slice(i + 1, end - 1), depth + 1, offset + i + 1, options)}</span>{renderPlainText(')', offset + end - 1, options)}
       </span>,
     );
     i = end - 1;
     plainStart = end;
   }
-  if (plainStart === 0) return source;
-  if (plainStart < source.length) pieces.push(<span key={`text-${plainStart}`}>{source.slice(plainStart)}</span>);
+  if (plainStart === 0) return renderPlainText(source, offset, options);
+  if (plainStart < source.length) pieces.push(<span key={`text-${plainStart}`}>{renderPlainText(source.slice(plainStart), offset + plainStart, options)}</span>);
   return <>{pieces}</>;
 }
 
