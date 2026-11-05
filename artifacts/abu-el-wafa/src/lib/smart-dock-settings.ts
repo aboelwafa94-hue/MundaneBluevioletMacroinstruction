@@ -89,7 +89,7 @@ export function normalizeSmartDock(value: Partial<SmartDockConfig> | null | unde
     opacity: Number.isFinite(value?.opacity) ? Math.max(10, Math.min(100, Number(value?.opacity))) : DEFAULT_SMART_DOCK.opacity,
     size: value?.size === 'medium' || value?.size === 'large' ? value.size : 'small',
     spacing: Number.isFinite(value?.spacing) ? Math.max(0, Math.min(12, Number(value?.spacing))) : DEFAULT_SMART_DOCK.spacing,
-    iconSize: Number.isFinite(value?.iconSize) ? Math.max(12, Math.min(24, Number(value?.iconSize))) : DEFAULT_SMART_DOCK.iconSize,
+    iconSize: Number.isFinite(value?.iconSize) ? Math.max(12, Math.min(32, Number(value?.iconSize))) : DEFAULT_SMART_DOCK.iconSize,
     position: {
       x: Number.isFinite(position?.x) ? Math.max(0, Number(position!.x)) : DEFAULT_SMART_DOCK.position.x,
       y: Number.isFinite(position?.y) ? Math.max(0, Number(position!.y)) : DEFAULT_SMART_DOCK.position.y,

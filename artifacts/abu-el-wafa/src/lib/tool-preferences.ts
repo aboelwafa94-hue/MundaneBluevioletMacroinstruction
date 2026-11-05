@@ -13,14 +13,43 @@ export interface ToolPreferences {
   shape: ShapeTool;
   eraserMode: EraserMode;
   highlightOpacity: number;
+  toolSizes: {
+    highlight: number;
+    eraser: number;
+    shape: number;
+    text: number;
+  };
+  toolColors: {
+    highlight: string;
+    shape: string;
+    text: string;
+  };
 }
 
 const TOOLS: Tool[] = ['pen', 'highlight', 'eraser', 'select', 'text', 'line', 'arrow', 'rect', 'ellipse'];
 const ERASER_MODES: EraserMode[] = ['stroke', 'area', 'object'];
+const SIZE_LIMITS = {
+  highlight: [1, 80],
+  eraser: [2, 128],
+  shape: [0.25, 24],
+  text: [6, 96],
+} as const;
+
+function normalizedSize(value: unknown, fallback: number, min: number, max: number) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.max(min, Math.min(max, value)) * 10) / 10
+    : fallback;
+}
 
 export function normalizeToolPreferences(value: unknown, fallback: ToolPreferences): ToolPreferences {
   const candidate = value && typeof value === 'object' && !Array.isArray(value)
     ? value as Partial<ToolPreferences>
+    : {};
+  const candidateSizes: Partial<ToolPreferences['toolSizes']> = candidate.toolSizes && typeof candidate.toolSizes === 'object'
+    ? candidate.toolSizes
+    : {};
+  const candidateColors: Partial<ToolPreferences['toolColors']> = candidate.toolColors && typeof candidate.toolColors === 'object'
+    ? candidate.toolColors
     : {};
   const level = candidate.level;
   const opacity = candidate.highlightOpacity;
@@ -36,5 +65,16 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     highlightOpacity: typeof opacity === 'number' && Number.isFinite(opacity)
       ? Math.max(0, Math.min(100, opacity))
       : fallback.highlightOpacity,
+    toolSizes: {
+      highlight: normalizedSize(candidateSizes.highlight, fallback.toolSizes.highlight, ...SIZE_LIMITS.highlight),
+      eraser: normalizedSize(candidateSizes.eraser, fallback.toolSizes.eraser, ...SIZE_LIMITS.eraser),
+      shape: normalizedSize(candidateSizes.shape, fallback.toolSizes.shape, ...SIZE_LIMITS.shape),
+      text: normalizedSize(candidateSizes.text, fallback.toolSizes.text, ...SIZE_LIMITS.text),
+    },
+    toolColors: {
+      highlight: normalizeStoredColor(candidateColors.highlight, normalizeStoredColor(candidate.hl, fallback.toolColors.highlight)),
+      shape: normalizeStoredColor(candidateColors.shape, normalizeStoredColor(candidate.ink, fallback.toolColors.shape)),
+      text: normalizeStoredColor(candidateColors.text, normalizeStoredColor(candidate.ink, fallback.toolColors.text)),
+    },
   };
 }

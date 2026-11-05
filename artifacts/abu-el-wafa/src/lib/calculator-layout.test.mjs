@@ -4,12 +4,13 @@ import { readFile } from 'node:fs/promises';
 import {
   constrainCalculatorSize,
   fittedCalculatorSize,
+  maximumCalculatorSize,
   minimumCalculatorSize,
   resolveCalculatorKeypadMode,
 } from './calculator-layout.ts';
 
 test('scientific mode is the compact full-keypad default size', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 520, h: 450 });
+  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 440, h: 450 });
 });
 
 test('basic mode remains a smaller optional keypad layout', () => {
@@ -22,8 +23,19 @@ test('fit remains bounded by a smaller viewport', () => {
 
 test('scientific keypad cannot be resized below the full-layout minimum on desktop', () => {
   const viewport = { width: 1024, height: 576 };
-  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 500, h: 420 });
-  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 500, h: 420 });
+  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 390, h: 420 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 390, h: 420 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 410, h: 470 }), { w: 410, h: 470 });
+});
+
+test('calculator exposes a separate width range for precise narrowing', async () => {
+  const viewport = { width: 1024, height: 576 };
+  assert.deepEqual(maximumCalculatorSize(viewport), { w: 760, h: 560 });
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /data-testid="calculator-width-setting"/);
+  assert.match(source, /setCalculatorDimension\('w', Number\(event\.currentTarget\.value\)\)/);
+  assert.match(source, /const current = st\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
+  assert.match(source, /localStorage\.setItem\(KEY, JSON\.stringify\(\{\s+\.\.\.st/);
 });
 
 test('small screens constrain the keypad minimum to the available viewport', () => {

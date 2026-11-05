@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
+import {
+  canStartTactGesture,
+  DEFAULT_TACT_INPUT_SHORTCUTS,
+  shouldRecognizeDoubleClick,
+  shouldRecognizeLongPress,
+  type GestureTap,
+  type TactGestureAction,
+  type TactInputShortcutSettings,
+} from '@/lib/tact-input-shortcuts';
 
 export type InputMode = 'scroll' | 'write';
 const KEY = 'aew:input-mode';
@@ -47,8 +56,13 @@ export function useInputMode(
   scrollSettings: ScrollSettings = DEFAULT_SCROLL_SETTINGS,
   dragResistance = 0,
   freeMoving = true,
+  tactGestureSettings: TactInputShortcutSettings = DEFAULT_TACT_INPUT_SHORTCUTS,
+  onTactGestureAction?: (action: TactGestureAction) => void,
+  tactGesturesAvailable = true,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
+  const modeRef = useRef<InputMode>(mode);
+  modeRef.current = mode;
   const scrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
   const pan = useRef<{ id: number; lastX: number; lastY: number; lastAt: number; burst: number } | null>(null);
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
@@ -70,6 +84,31 @@ export function useInputMode(
   const pendingZoom = useRef(1);
   const zoomTimer = useRef<number | null>(null);
   const lastZoomAt = useRef(0);
+  const gestureCandidate = useRef<{
+    id: number;
+    pointerType: 'mouse' | 'pen';
+    x: number;
+    y: number;
+    lastX: number;
+    lastY: number;
+    startedAt: number;
+    timer: number | null;
+    fired: boolean;
+  } | null>(null);
+  const previousTap = useRef<GestureTap | null>(null);
+  const gestureSettingsRef = useRef(tactGestureSettings);
+  gestureSettingsRef.current = tactGestureSettings;
+  const gestureActionRef = useRef(onTactGestureAction);
+  gestureActionRef.current = onTactGestureAction;
+  const gestureAvailableRef = useRef(tactGesturesAvailable);
+  gestureAvailableRef.current = tactGesturesAvailable;
+
+  const clearGestureState = useCallback((clearPreviousTap = true) => {
+    const candidate = gestureCandidate.current;
+    if (candidate?.timer != null) window.clearTimeout(candidate.timer);
+    gestureCandidate.current = null;
+    if (clearPreviousTap) previousTap.current = null;
+  }, []);
 
   const flushPinchZoom = useCallback(() => {
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
@@ -90,7 +129,11 @@ export function useInputMode(
   }, [flushPinchZoom]);
   useEffect(() => () => {
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
-  }, []);
+    clearGestureState();
+  }, [clearGestureState]);
+  useEffect(() => {
+    clearGestureState();
+  }, [mode, tactGestureSettings, tactGesturesAvailable, clearGestureState]);
 
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
   const setScrollAxis = useCallback((next: ScrollAxis) => {
@@ -103,6 +146,7 @@ export function useInputMode(
   }, []);
   useEffect(() => { pan.current = null; }, [scrollAxis]);
   const changeMode = useCallback((next: InputMode) => {
+    clearGestureState();
     pan.current = null;
     pen.current = null;
     touches.current.clear();
@@ -111,9 +155,10 @@ export function useInputMode(
     pinchDistance.current = 0;
     flushPinchZoom();
     setMode(next);
-  }, [flushPinchZoom]);
+  }, [clearGestureState, flushPinchZoom]);
   const onPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select,[contenteditable="true"]')) return;
+    if (gestureCandidate.current && gestureCandidate.current.id !== e.pointerId) clearGestureState();
     if (e.pointerType === 'touch') {
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY, target: e.target });
       if (blockedTouches.current.size) {
@@ -149,6 +194,7 @@ export function useInputMode(
       }
     }
     if (mode === 'write') {
+      clearGestureState();
       // Suppress concurrent fallback contacts only while a real pen is down.
       // This is not hardware palm rejection; fallback touch remains usable alone.
       if (pen.current !== null && e.pointerType !== 'pen') {
@@ -157,7 +203,56 @@ export function useInputMode(
       if (e.pointerType === 'pen') pen.current = e.pointerId;
       return;
     }
-    if (!freeMovingRef.current) return;
+    const primaryButton = e.button === 0 && e.isPrimary;
+    const supportsGesture = gestureAvailableRef.current
+      && !pan.current
+      && canStartTactGesture(mode, e.pointerType, primaryButton, gestureSettingsRef.current);
+    if (supportsGesture && (e.pointerType === 'pen' || e.pointerType === 'mouse')) {
+      clearGestureState(false);
+      const startedAt = performance.now();
+      const settings = gestureSettingsRef.current;
+      const candidate = {
+        id: e.pointerId,
+        pointerType: e.pointerType,
+        x: e.clientX,
+        y: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        startedAt,
+        timer: null as number | null,
+        fired: false,
+      };
+      gestureCandidate.current = candidate;
+      if (settings.longPress.enabled) {
+        candidate.timer = window.setTimeout(() => {
+          const active = gestureCandidate.current;
+          if (!active || active.id !== e.pointerId || active.fired) return;
+          const distance = Math.hypot(active.lastX - active.x, active.lastY - active.y);
+          if (!shouldRecognizeLongPress(
+            gestureSettingsRef.current,
+            modeRef.current,
+            active.pointerType,
+            performance.now() - active.startedAt,
+            distance,
+          )) return;
+          active.fired = true;
+          active.timer = null;
+          previousTap.current = null;
+          // Cancel panning before dispatching a hold action. Gestures are
+          // intentionally disabled in WRITE mode so a stroke cannot switch tools.
+          if (pan.current?.id === active.id) pan.current = null;
+          gestureActionRef.current?.(gestureSettingsRef.current.longPress.action);
+        }, settings.longPressMs);
+      }
+    } else if (mode === 'scroll') {
+      previousTap.current = null;
+    }
+    if (!freeMovingRef.current) {
+      if (supportsGesture) {
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Some synthetic input cannot be captured. */ }
+      }
+      return;
+    }
     e.stopPropagation();
     e.preventDefault();
     if (e.button !== 0 || pan.current || (e.pointerType === 'touch' && !e.isPrimary)) return;
@@ -181,6 +276,14 @@ export function useInputMode(
           }
         }
         return;
+      }
+    }
+    const candidate = gestureCandidate.current;
+    if (candidate?.id === e.pointerId) {
+      candidate.lastX = e.clientX;
+      candidate.lastY = e.clientY;
+      if (!candidate.fired && Math.hypot(e.clientX - candidate.x, e.clientY - candidate.y) > 8) {
+        clearGestureState();
       }
     }
     if (mode === 'write') {
@@ -209,6 +312,34 @@ export function useInputMode(
     drag.lastAt = now;
   };
   const finishPointer = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const candidate = gestureCandidate.current;
+    if (candidate?.id === e.pointerId) {
+      if (candidate.timer != null) window.clearTimeout(candidate.timer);
+      gestureCandidate.current = null;
+      if (candidate.fired || e.type === 'pointercancel' || e.type === 'lostpointercapture') {
+        previousTap.current = null;
+      } else {
+        const endedAt = performance.now();
+        const currentTap: GestureTap = {
+          pointerType: candidate.pointerType,
+          x: e.clientX,
+          y: e.clientY,
+          startedAt: candidate.startedAt,
+          endedAt,
+        };
+        const settings = gestureSettingsRef.current;
+        if (shouldRecognizeDoubleClick(settings, modeRef.current, previousTap.current, currentTap)) {
+          previousTap.current = null;
+          gestureActionRef.current?.(settings.doubleClick.action);
+        } else if (settings.doubleClick.enabled && endedAt - candidate.startedAt < settings.longPressMs) {
+          previousTap.current = currentTap;
+        } else {
+          previousTap.current = null;
+        }
+      }
+    } else if (e.type === 'pointercancel' || e.type === 'lostpointercapture') {
+      previousTap.current = null;
+    }
     if (e.pointerType === 'touch') {
       const isSyntheticCancel = e.type === 'pointercancel' && preserveCancel.current === e.pointerId;
       if (!isSyntheticCancel) {

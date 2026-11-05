@@ -18,12 +18,16 @@ function availableCalculatorSize(viewport: { width: number; height: number }): C
   return { w: maxWidth, h: maxHeight };
 }
 
+export function maximumCalculatorSize(viewport: { width: number; height: number }): CalculatorSize {
+  return availableCalculatorSize(viewport);
+}
+
 export function minimumCalculatorSize(
   viewport: { width: number; height: number },
   mode: CalculatorKeypadMode,
 ): CalculatorSize {
   const available = availableCalculatorSize(viewport);
-  const minimum = mode === 'scientific' ? { w: 500, h: 420 } : { w: 320, h: 340 };
+  const minimum = mode === 'scientific' ? { w: 390, h: 420 } : { w: 320, h: 340 };
   return {
     w: Math.min(available.w, minimum.w),
     h: Math.min(available.h, minimum.h),
@@ -49,6 +53,6 @@ export function fittedCalculatorSize(
   viewport: { width: number; height: number },
   mode: CalculatorKeypadMode,
 ): CalculatorSize {
-  const preferred = mode === 'scientific' ? { w: 520, h: 450 } : { w: 380, h: 380 };
+  const preferred = mode === 'scientific' ? { w: 440, h: 450 } : { w: 380, h: 380 };
   return constrainCalculatorSize(viewport, mode, preferred);
 }

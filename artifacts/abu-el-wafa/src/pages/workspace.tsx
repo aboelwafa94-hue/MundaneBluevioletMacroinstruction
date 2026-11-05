@@ -33,6 +33,7 @@ import {
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
+import { DEFAULT_QUICK_COLORS, normalizeQuickColors, QUICK_COLORS_KEY } from '@/lib/quick-colors';
 import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -45,6 +46,11 @@ import {
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
 import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
+import {
+  clampInputModeButtonPosition, INPUT_MODE_BUTTON_POSITION_KEY, readInputModeButtonPosition,
+  writeInputModeButtonPosition, type InputModeButtonPosition, type TactGestureAction,
+} from '@/lib/tact-input-shortcuts';
+import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import {
   DEFAULT_PAGE_SETTINGS, normalizePageSettings, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
   type PageSettings,
@@ -89,11 +95,16 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
   mode: 'single', orientation: 'vertical', ratio: 0.5, syncScroll: false, maximizedPane: null,
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
 });
-const DEFAULT_PREFS: ToolPrefs = { tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke', highlightOpacity: 40 };
+const DEFAULT_PREFS: ToolPrefs = {
+  tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line',
+  eraserMode: 'stroke', highlightOpacity: 40,
+  toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
+  toolColors: { highlight: HIGHLIGHT_COLORS[0], shape: INK_COLORS[0], text: INK_COLORS[0] },
+};
 const DEFAULT_PEN_PRESETS: PenPreset[] = [
-  { brush: 'pen', color: INK_COLORS[0], level: 1 },
-  { brush: 'pencil', color: INK_COLORS[1], level: 0 },
-  { brush: 'fountain', color: INK_COLORS[0], level: 2 },
+  { brush: 'pen', color: INK_COLORS[0], level: 1, width: BRUSH_WIDTHS.pen[1] },
+  { brush: 'pencil', color: INK_COLORS[1], level: 0, width: BRUSH_WIDTHS.pencil[0] },
+  { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
 ];
 const sizeKey = (docId: string) => `aew:psz:${docId}`;
 const viewKey = (docId: string) => `aew:view:${docId}`;
@@ -530,8 +541,48 @@ function Workspace({
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const scrollSettingsRef = useRef(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
+  const [tactInputShortcuts] = useTactInputShortcutSettings();
+  const tactGestureActionRef = useRef<(action: TactGestureAction) => void>(() => undefined);
+  const [modeButtonPosition, setModeButtonPosition] = useState(() => readInputModeButtonPosition(
+    typeof window === 'undefined' ? null : window.localStorage,
+  ));
+  const clampModeButtonPosition = useCallback((position: InputModeButtonPosition) => {
+    const button = modeButtonRef.current;
+    return clampInputModeButtonPosition(
+      position,
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: button?.offsetWidth ?? 176, height: button?.offsetHeight ?? 40 },
+    );
+  }, []);
+  const modeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const modeButtonDragRef = useRef<{ pointerId: number; startX: number; startY: number; origin: InputModeButtonPosition; moved: boolean } | null>(null);
+  const suppressModeButtonClickRef = useRef(false);
+  const clearModeButtonClickTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const onResize = () => setModeButtonPosition((position) => clampModeButtonPosition(position));
+    const onPositionChange = () => setModeButtonPosition(readInputModeButtonPosition(window.localStorage));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === INPUT_MODE_BUTTON_POSITION_KEY) onPositionChange();
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('aew:input-mode-button-position-change', onPositionChange);
+    window.addEventListener('storage', onStorage);
+    onResize();
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('aew:input-mode-button-position-change', onPositionChange);
+      window.removeEventListener('storage', onStorage);
+      if (clearModeButtonClickTimerRef.current != null) window.clearTimeout(clearModeButtonClickTimerRef.current);
+    };
+  }, [clampModeButtonPosition]);
   const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, pointerHandlers } = useInputMode(
-    (factor) => pinchZoomRef.current(factor), scrollSettings, pageSettings.dragResistance, pageSettings.freeMoving,
+    (factor) => pinchZoomRef.current(factor),
+    scrollSettings,
+    pageSettings.dragResistance,
+    pageSettings.freeMoving,
+    tactInputShortcuts,
+    (action) => tactGestureActionRef.current(action),
+    shortcutOwner,
   );
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
@@ -657,10 +708,16 @@ function Workspace({
       const brush = BRUSHES.includes(candidate?.brush as Brush) ? candidate!.brush as Brush : fallback.brush;
       const color = normalizeStoredColor(candidate?.color, fallback.color);
       const level = Number.isInteger(candidate?.level) && candidate!.level! >= 0 && candidate!.level! < 4 ? candidate!.level! : fallback.level;
-      return { brush, color, level };
+      const legacyWidth = BRUSH_WIDTHS[brush][level];
+      const width = typeof candidate?.width === 'number' && Number.isFinite(candidate.width)
+        ? Math.max(0.3, Math.min(48, candidate.width))
+        : legacyWidth;
+      return { brush, color, level, width };
     });
   });
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
+  const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
+    normalizeQuickColors(readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS)));
   const pagePad = 12;
   const bottomPad = 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
@@ -779,6 +836,7 @@ function Workspace({
   }, [isFs, applyFitMode]);
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
+  useEffect(() => writeJSON(QUICK_COLORS_KEY, quickColors), [quickColors]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
   useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);
   useEffect(() => {
@@ -1554,14 +1612,27 @@ function Workspace({
 
   /* ---------- tool props ---------- */
   const isShape = SHAPE_TOOLS.includes(prefs.tool);
-  const activeColor = prefs.tool === 'highlight' ? prefs.hl : prefs.ink;
+  const activeColor = prefs.tool === 'highlight' ? prefs.toolColors.highlight
+    : isShape ? prefs.toolColors.shape
+      : prefs.tool === 'text' ? prefs.toolColors.text
+        : prefs.ink;
   const widths = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight
     : prefs.tool === 'text' ? SIZE_LEVELS.text
       : isShape ? SIZE_LEVELS.shape
         : prefs.tool === 'eraser' ? [6, 12, 20, 32]
           : BRUSH_WIDTHS[prefs.brush];
-  const strokeWidth = widths[prefs.level];
-  const textSize = SIZE_LEVELS.text[prefs.level];
+  const preciseWidth = prefs.tool === 'highlight' ? prefs.toolSizes.highlight
+    : prefs.tool === 'eraser' ? prefs.toolSizes.eraser
+      : isShape ? prefs.toolSizes.shape
+        : prefs.tool === 'text' ? prefs.toolSizes.text
+          : penPresets[activePenPreset]?.width ?? BRUSH_WIDTHS[prefs.brush][prefs.level];
+  const [widthMin, widthMax] = prefs.tool === 'highlight' ? [1, 80]
+    : prefs.tool === 'eraser' ? [2, 128]
+      : prefs.tool === 'text' ? [6, 96]
+        : isShape ? [0.25, 24]
+          : prefs.brush === 'marker' ? [1, 48] : [0.3, 24];
+  const strokeWidth = preciseWidth;
+  const textSize = prefs.toolSizes.text;
   const palette = prefs.tool === 'highlight' ? HIGHLIGHT_COLORS : INK_COLORS;
   const updateActivePenPreset = (patch: Partial<PenPreset>) => setPenPresets((current) => current.map((preset, index) => index === activePenPreset ? { ...preset, ...patch } : preset));
 
@@ -1569,6 +1640,17 @@ function Workspace({
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, []);
+  tactGestureActionRef.current = (action) => {
+    if (!shortcutOwner) return;
+    switch (action) {
+      case 'toggleMode': changeMode(inputMode === 'write' ? 'scroll' : 'write'); break;
+      case 'eraser': setTool('eraser'); break;
+      case 'togglePenEraser': setTool(prefs.tool === 'eraser' ? 'pen' : 'eraser'); break;
+      case 'undo': undo(); break;
+      case 'redo': redo(); break;
+      case 'calculator': calc.toggle(); break;
+    }
+  };
   const updateGeometryTools = (next: GeometryToolState | null) => {
     if (next?.tool && inputMode !== 'write') changeMode('write');
     setGeometryTools(next);
@@ -1578,7 +1660,23 @@ function Workspace({
       const s = new Set(sel.ids);
       commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
     }
-    setPrefs((p) => (p.tool === 'highlight' ? { ...p, hl: c } : { ...p, ink: c }));
+    setPrefs((p) => p.tool === 'highlight'
+      ? { ...p, hl: c, toolColors: { ...p.toolColors, highlight: c } }
+      : SHAPE_TOOLS.includes(p.tool)
+        ? { ...p, ink: c, toolColors: { ...p.toolColors, shape: c } }
+        : p.tool === 'text'
+          ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
+          : { ...p, ink: c });
+    if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
+  };
+  const pickQuickColor = (c: string) => {
+    setPrefs((p) => p.tool === 'highlight'
+      ? { ...p, hl: c, toolColors: { ...p.toolColors, highlight: c } }
+      : SHAPE_TOOLS.includes(p.tool)
+        ? { ...p, ink: c, toolColors: { ...p.toolColors, shape: c } }
+        : p.tool === 'text'
+          ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
+          : { ...p, ink: c });
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
   const pickPenColor = (c: string) => {
@@ -1596,12 +1694,60 @@ function Workspace({
         return { ...o, width: SIZE_LEVELS.shape[lv] };
       }));
     }
-    setPrefs((p) => ({ ...p, level: lv }));
-    if (prefs.tool === 'pen') updateActivePenPreset({ level: lv });
+    setPrefs((p) => {
+      const toolSizes = { ...p.toolSizes };
+      if (p.tool === 'highlight') toolSizes.highlight = SIZE_LEVELS.highlight[lv]!;
+      else if (p.tool === 'eraser') toolSizes.eraser = [6, 12, 20, 32][lv]!;
+      else if (SHAPE_TOOLS.includes(p.tool)) toolSizes.shape = SIZE_LEVELS.shape[lv]!;
+      else if (p.tool === 'text') toolSizes.text = SIZE_LEVELS.text[lv]!;
+      return { ...p, level: lv, toolSizes };
+    });
+    if (prefs.tool === 'pen') updateActivePenPreset({ level: lv, width: BRUSH_WIDTHS[prefs.brush][lv] });
+  };
+  const pickPreciseWidth = (rawWidth: number) => {
+    const nextWidth = Math.round(Math.max(widthMin, Math.min(widthMax, rawWidth)) * 10) / 10;
+    if (sel.ids.length && (prefs.tool === 'pen' || prefs.tool === 'highlight' || isShape || prefs.tool === 'text')) {
+      const selected = new Set(sel.ids);
+      commit(sel.key, (cache.current.get(sel.key) ?? []).map((object) => {
+        if (!selected.has(object.id)) return object;
+        if (prefs.tool === 'pen' && object.type === 'pen') return { ...object, width: nextWidth };
+        if (prefs.tool === 'highlight' && object.type === 'highlight') return { ...object, width: nextWidth };
+        if (isShape && ['line', 'arrow', 'rect', 'ellipse', 'polyline'].includes(object.type)) return { ...object, width: nextWidth };
+        if (prefs.tool === 'text' && object.type === 'text') return { ...object, size: nextWidth };
+        return object;
+      }));
+    }
+    if (prefs.tool === 'pen') {
+      const level = BRUSH_WIDTHS[prefs.brush].reduce((best, width, index, list) =>
+        Math.abs(width - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
+      setPrefs((current) => ({ ...current, level }));
+      updateActivePenPreset({ width: nextWidth, level });
+      return;
+    }
+    const sizeLevels = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight
+      : prefs.tool === 'eraser' ? [6, 12, 20, 32]
+        : prefs.tool === 'text' ? SIZE_LEVELS.text
+          : SIZE_LEVELS.shape;
+    const level = sizeLevels.reduce((best, width, index, list) =>
+      Math.abs(width - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
+    setPrefs((current) => ({
+      ...current,
+      level,
+      toolSizes: {
+        ...current.toolSizes,
+        ...(current.tool === 'highlight' ? { highlight: nextWidth }
+          : current.tool === 'eraser' ? { eraser: nextWidth }
+            : current.tool === 'text' ? { text: nextWidth }
+              : { shape: nextWidth }),
+      },
+    }));
   };
   const pickBrush = (b: Brush) => {
-    setPrefs((p) => ({ ...p, brush: b, tool: 'pen' }));
-    updateActivePenPreset({ brush: b });
+    const nextWidth = penPresets[activePenPreset]?.width ?? BRUSH_WIDTHS[b][prefs.level];
+    const level = BRUSH_WIDTHS[b].reduce((best, width, index, list) =>
+      Math.abs(width - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
+    setPrefs((p) => ({ ...p, brush: b, tool: 'pen', level }));
+    updateActivePenPreset({ brush: b, level, width: nextWidth });
   };
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
@@ -1802,6 +1948,50 @@ function Workspace({
   const stopPress = (e: React.SyntheticEvent) => {
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select')) return;
     e.preventDefault(); e.stopPropagation();
+  };
+  const onModeButtonPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    modeButtonDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin: modeButtonPosition,
+      moved: false,
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic devices may not support capture. */ }
+  };
+  const onModeButtonPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = modeButtonDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    drag.moved = true;
+    event.preventDefault();
+    setModeButtonPosition(clampModeButtonPosition({ x: drag.origin.x + dx, y: drag.origin.y + dy }));
+  };
+  const finishModeButtonPointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = modeButtonDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    modeButtonDragRef.current = null;
+    if (drag.moved) {
+      const position = clampModeButtonPosition({
+        x: drag.origin.x + event.clientX - drag.startX,
+        y: drag.origin.y + event.clientY - drag.startY,
+      });
+      setModeButtonPosition(position);
+      writeInputModeButtonPosition(window.localStorage, position);
+      window.dispatchEvent(new Event('aew:input-mode-button-position-change'));
+      suppressModeButtonClickRef.current = true;
+      if (clearModeButtonClickTimerRef.current != null) window.clearTimeout(clearModeButtonClickTimerRef.current);
+      clearModeButtonClickTimerRef.current = window.setTimeout(() => {
+        suppressModeButtonClickRef.current = false;
+        clearModeButtonClickTimerRef.current = null;
+      }, 500);
+    }
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch { /* The browser may already have released this pointer. */ }
   };
   const surfaceHandlers = presenterOn ? {
     onPointerDownCapture: stopPress, onPointerUpCapture: stopPress, onClickCapture: stopPress,
@@ -2226,6 +2416,7 @@ function Workspace({
 
         {shortcutOwner && meta && (
           <button
+            ref={modeButtonRef}
             type="button"
             data-testid="button-pen-scroll-write-toggle"
             data-input-mode={inputMode}
@@ -2236,13 +2427,27 @@ function Workspace({
             title={inputMode === 'write'
               ? t('وضع الكتابة بالقلم نشط — اضغط لتحريك الصفحة بالقلم', 'Pen writing is active — tap to scroll with the pen')
               : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
-            onClick={() => changeMode(inputMode === 'write' ? 'scroll' : 'write')}
+            onPointerDown={onModeButtonPointerDown}
+            onPointerMove={onModeButtonPointerMove}
+            onPointerUp={finishModeButtonPointer}
+            onPointerCancel={finishModeButtonPointer}
+            onLostPointerCapture={finishModeButtonPointer}
+            onClick={() => {
+              if (suppressModeButtonClickRef.current) {
+                suppressModeButtonClickRef.current = false;
+                if (clearModeButtonClickTimerRef.current != null) window.clearTimeout(clearModeButtonClickTimerRef.current);
+                clearModeButtonClickTimerRef.current = null;
+                return;
+              }
+              changeMode(inputMode === 'write' ? 'scroll' : 'write');
+            }}
             className={cn(
-              'theme-chrome workspace-mode absolute left-3 top-[60px] z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              'theme-chrome workspace-mode fixed z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
               inputMode === 'write'
                 ? 'border-[hsl(var(--petrol)/.65)] bg-[hsl(221_46%_7%/.9)] text-[hsl(184_55%_75%)]'
                 : 'border-border/80 bg-[hsl(221_46%_7%/.88)] text-foreground hover:bg-secondary',
             )}
+            style={{ left: modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
           >
             {inputMode === 'write' ? <PenLine className="size-4" /> : <Hand className="size-4" />}
             <span className="text-[11px] font-semibold">{inputMode === 'write' ? 'WRITE · كتابة' : 'SCROLL · تمرير'}</span>
@@ -2294,6 +2499,13 @@ function Workspace({
             palette={palette}
             level={prefs.level}
             widths={widths}
+            preciseWidth={preciseWidth}
+            widthMin={widthMin}
+            widthMax={widthMax}
+            onPreciseWidth={pickPreciseWidth}
+            quickColors={quickColors}
+            onQuickColors={setQuickColors}
+            onQuickColor={pickQuickColor}
             highlightOpacity={prefs.highlightOpacity}
             onHighlightOpacity={(highlightOpacity) => setPrefs((current) => ({ ...current, highlightOpacity }))}
             selCount={sel.ids.length}

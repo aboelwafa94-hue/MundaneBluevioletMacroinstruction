@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeToolPreferences, type ToolPreferences } from './tool-preferences';
+import { DEFAULT_QUICK_COLORS, normalizeQuickColors } from './quick-colors';
+import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes } from './toolbar-icon-sizes';
+
+const defaults: ToolPreferences = {
+  tool: 'pen',
+  ink: '#111827',
+  hl: '#facc15',
+  level: 1,
+  brush: 'pen',
+  shape: 'line',
+  eraserMode: 'stroke',
+  highlightOpacity: 40,
+  toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
+  toolColors: { highlight: '#facc15', shape: '#111827', text: '#111827' },
+};
+
+test('tool preference migration preserves legacy colors while adding independent sizes and colors', () => {
+  const normalized = normalizeToolPreferences({ ink: '#123456', hl: '#ffcc00', level: 2 }, defaults);
+  assert.equal(normalized.ink, '#123456');
+  assert.equal(normalized.hl, '#ffcc00');
+  assert.deepEqual(normalized.toolSizes, defaults.toolSizes);
+  assert.equal(normalized.toolColors.highlight, '#ffcc00');
+});
+
+test('precise sizes are finite and clamped to safe per-tool ranges', () => {
+  const normalized = normalizeToolPreferences({
+    toolSizes: { highlight: 120, eraser: -1, shape: 1.37, text: Number.NaN },
+  }, defaults);
+  assert.deepEqual(normalized.toolSizes, { highlight: 80, eraser: 2, shape: 1.4, text: 16 });
+});
+
+test('per-tool colors are independently normalized without changing other tools', () => {
+  const normalized = normalizeToolPreferences({
+    toolColors: { highlight: '#00aa88', shape: '#cc3311', text: 'not-a-color' },
+  }, defaults);
+  assert.deepEqual(normalized.toolColors, {
+    highlight: '#00aa88',
+    shape: '#cc3311',
+    text: '#111827',
+  });
+});
+
+test('quick-color slots always normalize to three local hex colors', () => {
+  assert.deepEqual(normalizeQuickColors(null), [...DEFAULT_QUICK_COLORS]);
+  assert.deepEqual(normalizeQuickColors(['#00ff00', '#fff', '#0000ff']), ['#00ff00', '#ffffff', '#0000ff']);
+});
+
+test('toolbar icon sizes stay independent and clamp invalid saved values', () => {
+  assert.deepEqual(normalizeToolbarIconSizes({ matepad: 22, radial: 14, dock: 29 }), { matepad: 22, radial: 14, dock: 29 });
+  assert.deepEqual(normalizeToolbarIconSizes({ matepad: 100, radial: Number.NaN }), {
+    matepad: 32,
+    radial: DEFAULT_TOOLBAR_ICON_SIZES.radial,
+    dock: DEFAULT_TOOLBAR_ICON_SIZES.dock,
+  });
+});

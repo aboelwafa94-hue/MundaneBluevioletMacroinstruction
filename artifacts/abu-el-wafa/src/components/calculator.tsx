@@ -9,6 +9,8 @@ import { toggleExpressionSign } from '@/lib/calculator-controls';
 import {
   constrainCalculatorSize,
   fittedCalculatorSize,
+  maximumCalculatorSize,
+  minimumCalculatorSize,
   resolveCalculatorKeypadMode,
   type CalculatorKeypadMode,
 } from '@/lib/calculator-layout';
@@ -251,6 +253,8 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   }, []);
   const viewportSize = { width: window.innerWidth, height: window.innerHeight };
   const defaultSize = fittedCalculatorSize(viewportSize, st.keypadMode);
+  const minimumSize = minimumCalculatorSize(viewportSize, st.keypadMode);
+  const maximumSize = maximumCalculatorSize(viewportSize);
   const defaultPos = { x: 24, y: Math.max(8, window.innerHeight - defaultSize.h - 8) };
   const clampSize = useCallback((size: { w: number; h: number }) => (
     constrainCalculatorSize(
@@ -276,6 +280,11 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     const h = size?.h ?? boxRef.current?.offsetHeight ?? defaultSize.h;
     return { x: Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - w - 8)), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
   }, [defaultSize.w, defaultSize.h]);
+  const setCalculatorDimension = (dimension: 'w' | 'h', value: number) => {
+    const current = st.size ?? defaultSize;
+    const size = clampSize({ ...current, [dimension]: value });
+    setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+  };
   const changeSize = (dw: number, dh: number) => {
     const current = st.size ?? defaultSize;
     const size = clampSize({ w: current.w + dw, h: current.h + dh });
@@ -815,6 +824,26 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
                     <button type="button" data-testid="calc-setting-keypad-scientific" aria-pressed={st.keypadMode === 'scientific'} onMouseDown={(e) => e.preventDefault()} onClick={() => changeKeypadMode('scientific')}>{t('كاملة · علمي', 'Full · Scientific')}</button>
                   </div>
                 </div>
+                <div className="calculator-dimension-setting" dir="ltr">
+                  <label htmlFor="calculator-width-setting" dir="rtl">
+                    <span>{t('عرض الآلة', 'Calculator width')}</span>
+                    <output data-testid="calculator-width-value">{st.size?.w ?? defaultSize.w} px</output>
+                  </label>
+                  <input id="calculator-width-setting" type="range" data-testid="calculator-width-setting"
+                    aria-label={t('تضييق أو توسيع الآلة الحاسبة', 'Adjust calculator width')}
+                    min={minimumSize.w} max={maximumSize.w} step={2} value={st.size?.w ?? defaultSize.w}
+                    onChange={(event) => setCalculatorDimension('w', Number(event.currentTarget.value))} />
+                </div>
+                <div className="calculator-dimension-setting" dir="ltr">
+                  <label htmlFor="calculator-height-setting" dir="rtl">
+                    <span>{t('ارتفاع الآلة', 'Calculator height')}</span>
+                    <output data-testid="calculator-height-value">{st.size?.h ?? defaultSize.h} px</output>
+                  </label>
+                  <input id="calculator-height-setting" type="range" data-testid="calculator-height-setting"
+                    aria-label={t('تعديل ارتفاع الآلة الحاسبة', 'Adjust calculator height')}
+                    min={minimumSize.h} max={maximumSize.h} step={2} value={st.size?.h ?? defaultSize.h}
+                    onChange={(event) => setCalculatorDimension('h', Number(event.currentTarget.value))} />
+                </div>
                 <button type="button" data-testid="calc-setting-angle" aria-pressed={st.mode === 'rad'} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')}>{st.mode === 'deg' ? 'DEG · ' : 'RAD · '}{t('وحدة الزوايا', 'Angle unit')}</button>
                 <button type="button" data-testid="calc-setting-fraction" aria-pressed={st.fraction} onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')}>{st.fraction ? t('عرض النتيجة ككسر', 'Show result as fraction') : t('عرض النتيجة كعدد عشري', 'Show result as decimal')}</button>
                 <button type="button" data-testid="calc-setting-engineering" aria-pressed={st.engineering} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')}>{st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering format off') : t('الترميز الهندسي', 'Engineering format')}</button>
@@ -863,7 +892,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
               ) : (
                 <div id="calculator-scientific-panel" role="group" aria-label={t('لوحة الأزرار العلمية الكاملة', 'Full scientific keypad')} data-testid="calculator-scientific-panel" className="calculator-scientific-layout">
                   <div className="calculator-fit-hint">
-                    <span>{t('لوحة العلمي تحتاج عرضًا أكبر لتظهر كاملة.', 'Scientific keys need more width to fit without scrolling.')}</span>
+                    <span>{t('يمكنك ضبط عرض الآلة من الإعدادات لتناسب الشاشة.', 'Adjust the calculator width in settings to fit your screen.')}</span>
                     <button type="button" onClick={fitToScreen} data-testid="calculator-scientific-fit">{t('ملاءمة', 'Fit')}</button>
                   </div>
                   <div className="calculator-science">
