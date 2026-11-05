@@ -929,17 +929,15 @@
   .calculator-key--num,
   .calculator-key--op { height: 39px; }
 }
-@container (min-width: 370px) {
+@container (min-width: 500px) {
   .calculator-scientific-layout {
     grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
     align-items: start;
   }
   .calculator-fit-hint { display: none; }
 }
-@container (max-width: 369px) {
-  .calculator-scientific-layout { grid-template-columns: minmax(0, 1fr); }
-}
 @container (max-width: 499px) {
+  .calculator-scientific-layout { grid-template-columns: minmax(0, 1fr); }
   .calculator-science { gap: 4px; }
   .calculator-science-row { gap: 3px; padding-top: 4px; }
   .calculator-scientific-layout .calculator-key { height: 30px; font-size: 11px; }
