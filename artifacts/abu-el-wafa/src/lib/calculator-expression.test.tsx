@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { fractionPartCursor, moveAcrossFractionBoundary, renderMathExpression } from '../components/calculator-expression';
+import { fractionNavigationCursor, fractionPartCursor, moveAcrossFractionBoundary, renderMathExpression } from '../components/calculator-expression';
 
 const markup = (expression: string, options: Parameters<typeof renderMathExpression>[1] = {}) =>
   renderToStaticMarkup(createElement('div', null, renderMathExpression(expression, options)));
@@ -41,6 +41,14 @@ test('click targets inside fraction templates provide caret positions for numera
   assert.equal(fractionPartCursor('(5+6)', 6, 'denominator'), 7);
   assert.deepEqual(moveAcrossFractionBoundary('(3+4)/(5+6)', 4, 1), { position: 7, slashIndex: 5, part: 'denominator' });
   assert.deepEqual(moveAcrossFractionBoundary('(3+4)/(5+6)', 7, -1), { position: 4, slashIndex: 5, part: 'numerator' });
+});
+
+test('fraction up and down navigation targets numerator and denominator positions', () => {
+  assert.equal(fractionNavigationCursor('3/4', 1, 'numerator'), 1);
+  assert.equal(fractionNavigationCursor('3/4', 1, 'denominator'), 2);
+  assert.equal(fractionNavigationCursor('()/()', 2, 'numerator'), 1);
+  assert.equal(fractionNavigationCursor('()/()', 2, 'denominator'), 4);
+  assert.equal(fractionNavigationCursor('3+4', 1, 'numerator'), null);
 });
 
 test('malformed or excessively complex input falls back to text instead of recursive rendering', () => {

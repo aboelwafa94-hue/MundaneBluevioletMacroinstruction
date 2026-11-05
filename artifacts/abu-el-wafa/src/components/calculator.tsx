@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Calculator as CalcIcon, GripHorizontal, History, Minus, MoveDiagonal, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, History, Minus, MoveDiagonal, Plus, Trash2, X } from 'lucide-react';
 import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
-import { moveAcrossFractionBoundary, renderMathExpression, type ActiveFractionPart, type FractionPart } from './calculator-expression';
+import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import './calculator.css';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
@@ -423,6 +423,31 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     return !!acrossFraction;
   };
 
+  const moveFractionPart = (part: FractionPart) => {
+    const input = inputRef.current;
+    if (!input) return;
+    let slashIndex = activeFraction && expr[activeFraction.slashIndex] === '/'
+      ? activeFraction.slashIndex
+      : -1;
+    if (slashIndex < 0) {
+      let distance = Number.POSITIVE_INFINITY;
+      for (let index = 0; index < expr.length; index++) {
+        if (expr[index] !== '/') continue;
+        const nextDistance = Math.abs(index - selection.start);
+        if (nextDistance < distance) {
+          distance = nextDistance;
+          slashIndex = index;
+        }
+      }
+    }
+    const cursor = fractionNavigationCursor(expr, slashIndex, part);
+    if (cursor === null) return;
+    input.focus();
+    input.setSelectionRange(cursor, cursor);
+    setSelection({ start: cursor, end: cursor });
+    setActiveFraction({ slashIndex, part });
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); return; }
@@ -496,14 +521,21 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       <div className="calculator-body p-2 space-y-2">
         {storageError && <p role="alert" dir="rtl" className="text-xs text-amber-300">{t('تعذر الحفظ المحلي. لا تغلق التطبيق قبل إتاحة مساحة أو السماح بالتخزين.', 'Local save failed. Free storage or allow site storage before closing the app.')}</p>}
         <div className="calculator-display rounded-lg px-3 py-2 shadow-inner">
-          <div className="flex gap-1.5 text-[10px] font-semibold tracking-wider h-3.5">
-            <span className={cn(!shift && 'opacity-0')}>S</span>
-            <span className={cn(!alpha && 'opacity-0')}>A</span>
-            <span className={cn(!sto && 'opacity-0')}>STO</span>
-            <span className={cn(!st.hyp && 'opacity-0')}>HYP</span>
-            <span className={cn(st.vars.M === 0 && 'opacity-0')}>M</span>
-            <span className="ms-auto">{st.mode === 'deg' ? 'DEG' : 'RAD'}</span>
-            <span>{st.dms ? 'DMS' : st.engineering ? 'ENG' : st.fraction ? 'a/b' : 'DEC'}</span>
+          <div className="calculator-status-line" aria-label={t('حالة الآلة الحاسبة', 'Calculator status')}>
+            <span className="calculator-status-chip">NORM</span>
+            <span className="calculator-status-chip">MATH</span>
+            <span className={cn('calculator-status-chip', st.fraction && 'is-active')}>FRAC</span>
+            <span className={cn('calculator-status-chip', !st.fraction && !st.engineering && !st.dms && 'is-active')}>
+              {st.dms ? 'DMS' : st.engineering ? 'ENG' : 'DEC'}
+            </span>
+            <span className="calculator-status-indicators">
+              {shift && <span>S</span>}
+              {alpha && <span>A</span>}
+              {sto && <span>STO</span>}
+              {st.hyp && <span>HYP</span>}
+              {st.vars.M !== 0 && <span>M</span>}
+            </span>
+            <span className="calculator-status-angle">{st.mode === 'deg' ? 'DEG' : 'RAD'}</span>
           </div>
            <div
              className="calculator-expression-preview"
@@ -591,11 +623,13 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
           </div>
         ) : (
           <div className="calculator-keypad space-y-1.5">
-            <div className="calculator-controls grid grid-cols-7 gap-1.5">
+            <div className="calculator-controls grid grid-cols-9 gap-1.5">
               <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('calculator-control calculator-shift', shift && 'is-active')}>SHIFT</button>
               <button type="button" data-testid="calc-key-alpha" onMouseDown={(e) => e.preventDefault()} onClick={() => press('alpha')} className={cn('calculator-control calculator-alpha', alpha && 'is-active')}>ALPHA</button>
               <button type="button" data-testid="calc-key-left" aria-label={t('تحريك المؤشر لليسار', 'Move cursor left')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(-1)} className="calculator-control calculator-caret"><ArrowLeft className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-right" aria-label={t('تحريك المؤشر لليمين', 'Move cursor right')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(1)} className="calculator-control calculator-caret"><ArrowRight className="size-4 mx-auto" /></button>
+              <button type="button" data-testid="calc-key-fraction-up" aria-label={t('الانتقال إلى البسط', 'Move to numerator')} title={t('البسط', 'Numerator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('numerator')} className="calculator-control calculator-caret"><ArrowUp className="size-4 mx-auto" /></button>
+              <button type="button" data-testid="calc-key-fraction-down" aria-label={t('الانتقال إلى المقام', 'Move to denominator')} title={t('المقام', 'Denominator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('denominator')} className="calculator-control calculator-caret"><ArrowDown className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-mode" onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-control">{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
               <button type="button" data-testid="calc-key-mode-menu" onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode-menu')} className={cn('calculator-control', showModeMenu && 'is-active')}>MODE</button>
               <button type="button" data-testid="calc-key-sd" onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')} className="calculator-control" title={t('كسر / عشري', 'Fraction / decimal')}>S⇔D</button>
