@@ -12,7 +12,6 @@ export type PageSettings = {
   fitMode: 'width' | 'page';
   rotation: 0 | 90 | 180 | 270;
   preserveViewOnResize: boolean;
-  fitOnFullscreen: boolean;
 };
 
 export const DEFAULT_PAGE_SETTINGS: PageSettings = {
@@ -27,7 +26,6 @@ export const DEFAULT_PAGE_SETTINGS: PageSettings = {
   fitMode: 'width',
   rotation: 0,
   preserveViewOnResize: true,
-  fitOnFullscreen: false,
 };
 
 export const PAGE_SETTINGS_DEFAULTS_KEY = 'aew:page-settings:defaults';
@@ -64,7 +62,6 @@ export function normalizePageSettings(value: unknown): PageSettings {
     fitMode: saved.fitMode === 'page' ? 'page' : 'width',
     rotation: rotations.has(rotation) ? rotation as PageSettings['rotation'] : 0,
     preserveViewOnResize: saved.preserveViewOnResize !== false,
-    fitOnFullscreen: saved.fitOnFullscreen === true,
   };
 }
 
