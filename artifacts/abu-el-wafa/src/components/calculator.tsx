@@ -4,6 +4,7 @@ import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type C
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
+import { renderMathExpression } from './calculator-expression';
 import './calculator.css';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
@@ -153,110 +154,6 @@ const MODE_LABELS: Record<string, { ar: string; en: string }> = {
   constants: { ar: 'ثوابت', en: 'Constants' }, functions: { ar: 'دوال', en: 'Functions' },
   si: { ar: 'ترميز هندسي', en: 'Engineering' }, help: { ar: 'أمثلة', en: 'Examples' },
 };
-
-function outerGroupEnd(source: string) {
-  if (source[0] !== '(') return -1;
-  let depth = 0;
-  for (let i = 0; i < source.length; i++) {
-    if (source[i] === '(') depth++;
-    else if (source[i] === ')') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
-function lastTopLevelOperator(source: string, operators: string) {
-  let depth = 0;
-  let found = -1;
-  for (let i = 0; i < source.length; i++) {
-    const char = source[i];
-    if (char === '(') { depth++; continue; }
-    if (char === ')') { depth--; continue; }
-    if (depth !== 0 || !operators.includes(char) || i === 0) continue;
-    const previous = source[i - 1];
-    if ('+-'.includes(char) && /[+\-*/^(,eE]/.test(previous)) continue;
-    found = i;
-  }
-  return found;
-}
-
-function renderFractionPart(raw: string): ReactNode {
-  let source = raw.trim();
-  let end = outerGroupEnd(source);
-  while (end === source.length - 1) {
-    source = source.slice(1, -1).trim();
-    end = outerGroupEnd(source);
-  }
-  return renderMathExpression(source);
-}
-
-function renderMathExpression(raw: string): ReactNode {
-  const source = raw.trim();
-  if (!source) return <span className="calc-expression-empty">&nbsp;</span>;
-
-  const groupEnd = outerGroupEnd(source);
-  if (groupEnd === source.length - 1) {
-    return <span className="calc-expression-group">(<span>{renderMathExpression(source.slice(1, -1))}</span>)</span>;
-  }
-
-  const addIndex = lastTopLevelOperator(source, '+-');
-  if (addIndex > 0) {
-    return (
-      <span className="calc-expression-term">
-        {renderMathExpression(source.slice(0, addIndex))}
-        <span className="calc-expression-operator">{source[addIndex]}</span>
-        {renderMathExpression(source.slice(addIndex + 1))}
-      </span>
-    );
-  }
-
-  const multiplyIndex = lastTopLevelOperator(source, '*/÷');
-  if (multiplyIndex > 0) {
-    const operator = source[multiplyIndex];
-    if (operator === '/' || operator === '÷') {
-      return (
-        <span className="calc-expression-fraction" role="presentation">
-          <span className="calc-fraction-numerator">{renderFractionPart(source.slice(0, multiplyIndex))}</span>
-          <span className="calc-fraction-rule" />
-          <span className="calc-fraction-denominator">{renderFractionPart(source.slice(multiplyIndex + 1))}</span>
-        </span>
-      );
-    }
-    return (
-      <span className="calc-expression-term">
-        {renderMathExpression(source.slice(0, multiplyIndex))}
-        <span className="calc-expression-operator">×</span>
-        {renderMathExpression(source.slice(multiplyIndex + 1))}
-      </span>
-    );
-  }
-
-  const pieces: ReactNode[] = [];
-  let plainStart = 0;
-  for (let i = 0; i < source.length; i++) {
-    if (source[i] !== '(') continue;
-    let depth = 1;
-    let end = i + 1;
-    for (; end < source.length && depth > 0; end++) {
-      if (source[end] === '(') depth++;
-      else if (source[end] === ')') depth--;
-    }
-    if (depth !== 0) return source;
-    if (i > plainStart) pieces.push(<span key={`text-${plainStart}`}>{source.slice(plainStart, i)}</span>);
-    pieces.push(
-      <span key={`group-${i}`} className="calc-expression-group">
-        (<span>{renderMathExpression(source.slice(i + 1, end - 1))}</span>)
-      </span>,
-    );
-    i = end - 1;
-    plainStart = end;
-  }
-  if (plainStart === 0) return source;
-  if (plainStart < source.length) pieces.push(<span key={`text-${plainStart}`}>{source.slice(plainStart)}</span>);
-  return <>{pieces}</>;
-}
 
 function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClose: () => void; onMinimize: () => void }) {
   const { t, english } = useSettings();
