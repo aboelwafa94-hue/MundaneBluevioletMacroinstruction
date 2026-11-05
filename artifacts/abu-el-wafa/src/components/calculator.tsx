@@ -6,6 +6,7 @@ import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { toggleExpressionSign } from '@/lib/calculator-controls';
+import { CalculatorScanWorkflow, requestCalculatorScreenCapture, screenCaptureError } from './calculator-scan-workflow';
 import './calculator.css';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
@@ -174,6 +175,9 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const [showQuickMenu, setShowQuickMenu] = useState(false);
   const [showQuickSettings, setShowQuickSettings] = useState(false);
   const [modeCategory, setModeCategory] = useState<string | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanStream, setScanStream] = useState<MediaStream | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
   const [selection, setSelection] = useState(st.selection);
   const [activeFraction, setActiveFraction] = useState<ActiveFractionPart>(null);
@@ -182,6 +186,18 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const inputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const justEval = useRef(st.justEvaluated);
+  const requestScreenCapture = useCallback(() => requestCalculatorScreenCapture(), []);
+  const openScanner = useCallback(() => {
+    setScanOpen(true);
+    setScanError(null);
+    setScanStream(null);
+    // Invoke in the original button gesture so the browser's native screen
+    // picker can appear without an extra permission prompt step.
+    void requestScreenCapture()
+      .then((nextStream) => setScanStream(nextStream))
+      .catch((reason) => setScanError(screenCaptureError(reason, english)));
+  }, [english, requestScreenCapture]);
+
   useEffect(() => {
     const syncSettings = () => {
       const saved = readJSON<Partial<Persist>>(KEY, {});
@@ -329,6 +345,31 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     setFlash((f) => f + 1);
     justEval.current = true;
     setSt((s) => ({ ...s, vars: { ...s.vars, Ans: v }, history: [{ expr, value: v }, ...s.history.filter((h) => h.expr !== expr)].slice(0, 40) }));
+  };
+
+  const calculateScannedExpression = (source: string) => {
+    const scanned = source.trim();
+    if (!scanned) return;
+    setExpr(scanned);
+    setActiveFraction(null);
+    setError(null);
+    setResult(null);
+    justEval.current = false;
+    requestAnimationFrame(() => {
+      const cursor = scanned.length;
+      inputRef.current?.setSelectionRange(cursor, cursor);
+      setSelection({ start: cursor, end: cursor });
+    });
+    const value = compute(scanned);
+    if (value === null) return;
+    setResult({ value });
+    setFlash((current) => current + 1);
+    justEval.current = true;
+    setSt((current) => ({
+      ...current,
+      vars: { ...current.vars, Ans: value },
+      history: [{ expr: scanned, value }, ...current.history.filter((item) => item.expr !== scanned)].slice(0, 40),
+    }));
   };
 
   const memValue = () => (expr.trim() && !justEval.current ? compute(expr) : result?.value ?? st.vars.Ans);
@@ -532,16 +573,17 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   );
 
   return (
-    <div
-      ref={boxRef}
-      hidden={!visible}
-      dir="ltr"
-      role="dialog"
-      aria-label={t('الآلة الحاسبة العلمية', 'Scientific calculator')}
-      data-testid="calculator"
-      className="calculator-shell fixed z-[60] rounded-xl"
-      style={{ left: pos.x, top: pos.y, width: st.size?.w, height: st.size?.h }}
-    >
+    <>
+      <div
+        ref={boxRef}
+        hidden={!visible}
+        dir="ltr"
+        role="dialog"
+        aria-label={t('الآلة الحاسبة العلمية', 'Scientific calculator')}
+        data-testid="calculator"
+        className="calculator-shell fixed z-[60] rounded-xl"
+        style={{ left: pos.x, top: pos.y, width: st.size?.w, height: st.size?.h }}
+      >
       <div onPointerDown={startDrag} className="calculator-header flex items-center gap-2 px-3 h-9 cursor-grab active:cursor-grabbing border-b border-border touch-none">
         <GripHorizontal className="size-4 text-muted-foreground" />
         <span dir="rtl" className="text-[13px] text-muted-foreground flex-1">{english ? 'الحاسبة · Calculator' : 'الآلة الحاسبة'}</span>
@@ -664,7 +706,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
               <button type="button" data-testid="calc-tool-sign" aria-label={t('تغيير إشارة التعبير', 'Toggle expression sign')} onMouseDown={(e) => e.preventDefault()} onClick={toggleSign} className="calculator-top-tool calculator-sign-tool" title={t('موجب / سالب', 'Positive / negative')}><span>±</span></button>
               <button type="button" data-testid="calc-tool-angle" aria-label={t('تغيير وحدة الزوايا', 'Toggle angle unit')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-top-tool calculator-angle-tool" title={t('تبديل الدرجات والراديان', 'Switch degrees and radians')}>{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
               <button type="button" data-testid="calc-tool-more" aria-label={t('المزيد من الوظائف', 'More functions')} aria-expanded={showModeMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setModeCategory(null); setShowModeMenu((value) => !value); setShowQuickMenu(false); setShowQuickSettings(false); }} className={cn('calculator-top-tool calculator-more-tool', showModeMenu && 'is-active')} title={t('وظائف ومجموعات علمية', 'Scientific functions and groups')}><MoreHorizontal className="size-4" /><span>MORE</span></button>
-              <button type="button" data-testid="calc-tool-scan-unavailable" aria-label={t('المسح غير متاح دون محرك OCR محلي', 'Scanning unavailable without a local OCR engine')} disabled className="calculator-top-tool calculator-scan-tool" title={t('المسح النصي غير متاح دون محرك OCR محلي.', 'Text scanning is unavailable because no offline OCR engine is installed.')}><ScanLine className="size-4" /><span>SCAN</span></button>
+              <button type="button" data-testid="calc-tool-scan" aria-label={t('تحديد سؤال أو معادلة من الشاشة', 'Select a question or equation from the screen')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('التقاط منطقة من الشاشة والتعرّف المحلي على نص عربي أو إنجليزي مطبوع', 'Capture a screen region and locally recognize printed Arabic or English text')}><ScanLine className="size-4" /><span>SCAN</span></button>
             </div>
             {showQuickMenu && (
               <div className="calculator-utility-menu" role="menu" aria-label={t('القائمة السريعة', 'Quick menu')}>
@@ -737,6 +779,16 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       <button type="button" data-testid="button-calc-resize" aria-label={t('اسحب لتغيير حجم الحاسبة', 'Drag to resize calculator')} title={t('اسحب لتغيير الحجم', 'Drag to resize')} onPointerDown={startResize} className="calculator-resize-handle">
         <MoveDiagonal className="size-3.5" />
       </button>
-    </div>
+      </div>
+      <CalculatorScanWorkflow
+        open={scanOpen}
+        initialStream={scanStream}
+        initialError={scanError}
+        requestScreenCapture={requestScreenCapture}
+        onStreamChange={setScanStream}
+        onClose={() => { setScanOpen(false); setScanStream(null); setScanError(null); }}
+        onUseExpression={calculateScannedExpression}
+      />
+    </>
   );
 }
