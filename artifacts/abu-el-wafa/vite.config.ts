@@ -63,6 +63,22 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const moduleId = id.replaceAll('\\', '/');
+          if (
+            moduleId.includes('/node_modules/.pnpm/tesseract.js@')
+            || moduleId.includes('/node_modules/.pnpm/idb-keyval@')
+            || moduleId.includes('/node_modules/.pnpm/wasm-feature-detect@')
+            || moduleId.includes('/node_modules/.pnpm/zlibjs@')
+          ) {
+            return 'calculator-scan-ocr';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     port,

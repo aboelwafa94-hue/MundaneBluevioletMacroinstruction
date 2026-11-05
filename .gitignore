@@ -54,3 +54,6 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Bundled offline calculator OCR runtime/models are regenerated from the lockfile.
+/artifacts/abu-el-wafa/public/ocr/

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/prepare-ocr-assets.mjs",
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
+    "prebuild": "node scripts/prepare-ocr-assets.mjs",
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "desktop:dev": "cross-env PORT=22088 BASE_PATH=/ tauri dev",
@@ -94,6 +96,9 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "pptx-browser": "^4.1.5"
+    "@tesseract.js-data/ara": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "pptx-browser": "^4.1.5",
+    "tesseract.js": "7.0.0"
   }
 }
