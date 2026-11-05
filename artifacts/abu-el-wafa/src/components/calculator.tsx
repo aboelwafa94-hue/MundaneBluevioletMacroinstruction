@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, History, Minus, MoveDiagonal, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, History, Menu, Minus, MoveDiagonal, MoreHorizontal, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
 import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, type ActiveFractionPart, type FractionPart } from './calculator-expression';
+import { toggleExpressionSign } from '@/lib/calculator-controls';
 import './calculator.css';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
@@ -170,6 +171,8 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const [sto, setSto] = useState(st.sto);
   const [showHist, setShowHist] = useState(st.showHist);
   const [showModeMenu, setShowModeMenu] = useState(false);
+  const [showQuickMenu, setShowQuickMenu] = useState(false);
+  const [showQuickSettings, setShowQuickSettings] = useState(false);
   const [modeCategory, setModeCategory] = useState<string | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
   const [selection, setSelection] = useState(st.selection);
@@ -359,7 +362,14 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         setModeCategory(realId);
         setShowModeMenu(true);
         return;
-      case 'ac': setExpr(''); setResult(null); setError(null); justEval.current = false; return;
+      case 'ac':
+        setExpr('');
+        setResult(null);
+        setError(null);
+        setActiveFraction(null);
+        setSelection({ start: 0, end: 0 });
+        justEval.current = false;
+        return;
       case 'del': {
         if (justEval.current) { justEval.current = false; }
         const el = inputRef.current;
@@ -405,6 +415,28 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         if (/^[0-9]$/.test(realId)) { insert(realId); return; }
         if (INSERT[realId] !== undefined) insert(INSERT[realId]);
     }
+  };
+
+  const toggleSign = () => {
+    const next = toggleExpressionSign(expr);
+    setExpr(next);
+    setResult(null);
+    setError(null);
+    setActiveFraction(null);
+    justEval.current = false;
+    const cursor = next.length;
+    setSelection({ start: cursor, end: cursor });
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const openModeCategory = (category: string | null) => {
+    setModeCategory(category);
+    setShowQuickMenu(false);
+    setShowQuickSettings(false);
+    setShowModeMenu(true);
   };
 
   const moveCaret = (direction: -1 | 1, onlyAcrossFraction = false) => {
@@ -623,16 +655,37 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
           </div>
         ) : (
           <div className="calculator-keypad space-y-1.5">
-            <div className="calculator-controls grid grid-cols-9 gap-1.5">
+            <div className="calculator-top-tools" role="toolbar" aria-label={t('أدوات الآلة الحاسبة', 'Calculator tools')}>
+              <button type="button" data-testid="calc-tool-menu" aria-label={t('القائمة السريعة', 'Quick menu')} aria-expanded={showQuickMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickMenu((value) => !value); setShowQuickSettings(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickMenu && 'is-active')} title={t('السجل ومسح الإدخال الحالي', 'History and clear current input')}><Menu className="size-4" /></button>
+              <button type="button" data-testid="calc-tool-sigma" aria-label={t('العمليات الإحصائية', 'Statistical functions')} onMouseDown={(e) => e.preventDefault()} onClick={() => openModeCategory('statistics')} className="calculator-top-tool" title={t('المتوسط والوسيط والانحراف المعياري', 'Mean, median, and standard deviation')}><Sigma className="size-4" /></button>
+              <button type="button" data-testid="calc-tool-settings" aria-label={t('إعدادات العرض', 'Display settings')} aria-expanded={showQuickSettings} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickSettings((value) => !value); setShowQuickMenu(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickSettings && 'is-active')} title={t('إعدادات الزوايا والنتائج', 'Angle and result settings')}><Settings2 className="size-4" /></button>
+              <button type="button" data-testid="calc-tool-sign" aria-label={t('تغيير إشارة التعبير', 'Toggle expression sign')} onMouseDown={(e) => e.preventDefault()} onClick={toggleSign} className="calculator-top-tool calculator-sign-tool" title={t('موجب / سالب', 'Positive / negative')}><span>±</span></button>
+              <button type="button" data-testid="calc-tool-angle" aria-label={t('تغيير وحدة الزوايا', 'Toggle angle unit')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-top-tool calculator-angle-tool" title={t('تبديل الدرجات والراديان', 'Switch degrees and radians')}>{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
+              <button type="button" data-testid="calc-tool-more" aria-label={t('المزيد من الوظائف', 'More functions')} aria-expanded={showModeMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setModeCategory(null); setShowModeMenu((value) => !value); setShowQuickMenu(false); setShowQuickSettings(false); }} className={cn('calculator-top-tool calculator-more-tool', showModeMenu && 'is-active')} title={t('وظائف ومجموعات علمية', 'Scientific functions and groups')}><MoreHorizontal className="size-4" /><span>MORE</span></button>
+              <button type="button" data-testid="calc-tool-scan-unavailable" aria-label={t('المسح غير متاح دون محرك OCR محلي', 'Scanning unavailable without a local OCR engine')} disabled className="calculator-top-tool calculator-scan-tool" title={t('المسح النصي غير متاح دون محرك OCR محلي.', 'Text scanning is unavailable because no offline OCR engine is installed.')}><ScanLine className="size-4" /><span>SCAN</span></button>
+            </div>
+            {showQuickMenu && (
+              <div className="calculator-utility-menu" role="menu" aria-label={t('القائمة السريعة', 'Quick menu')}>
+                <button type="button" role="menuitem" data-testid="calc-quick-history" onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowHist(true); setShowQuickMenu(false); }}><History className="size-4" />{t('سجل العمليات', 'Calculation history')}</button>
+                <button type="button" role="menuitem" data-testid="calc-quick-clear" onMouseDown={(e) => e.preventDefault()} onClick={() => { press('ac'); setShowQuickMenu(false); }}><Trash2 className="size-4" />{t('مسح الإدخال الحالي فقط', 'Clear current input only')}</button>
+              </div>
+            )}
+            {showQuickSettings && (
+              <div className="calculator-utility-menu calculator-settings-menu" role="group" aria-label={t('إعدادات الآلة الحاسبة', 'Calculator settings')}>
+                <button type="button" data-testid="calc-setting-angle" aria-pressed={st.mode === 'rad'} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')}>{st.mode === 'deg' ? 'DEG · ' : 'RAD · '}{t('وحدة الزوايا', 'Angle unit')}</button>
+                <button type="button" data-testid="calc-setting-fraction" aria-pressed={st.fraction} onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')}>{st.fraction ? t('عرض النتيجة ككسر', 'Show result as fraction') : t('عرض النتيجة كعدد عشري', 'Show result as decimal')}</button>
+                <button type="button" data-testid="calc-setting-engineering" aria-pressed={st.engineering} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')}>{st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering format off') : t('الترميز الهندسي', 'Engineering format')}</button>
+                <button type="button" data-testid="calc-setting-dms" aria-pressed={st.dms} onMouseDown={(e) => e.preventDefault()} onClick={() => press('dms')}>{st.dms ? t('إيقاف صيغة درجات/دقائق/ثوانٍ', 'Turn DMS format off') : t('صيغة درجات/دقائق/ثوانٍ', 'Degrees/minutes/seconds format')}</button>
+              </div>
+            )}
+            <div className="calculator-controls grid grid-cols-7 gap-1.5">
               <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('calculator-control calculator-shift', shift && 'is-active')}>SHIFT</button>
               <button type="button" data-testid="calc-key-alpha" onMouseDown={(e) => e.preventDefault()} onClick={() => press('alpha')} className={cn('calculator-control calculator-alpha', alpha && 'is-active')}>ALPHA</button>
               <button type="button" data-testid="calc-key-left" aria-label={t('تحريك المؤشر لليسار', 'Move cursor left')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(-1)} className="calculator-control calculator-caret"><ArrowLeft className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-right" aria-label={t('تحريك المؤشر لليمين', 'Move cursor right')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(1)} className="calculator-control calculator-caret"><ArrowRight className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-fraction-up" aria-label={t('الانتقال إلى البسط', 'Move to numerator')} title={t('البسط', 'Numerator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('numerator')} className="calculator-control calculator-caret"><ArrowUp className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-fraction-down" aria-label={t('الانتقال إلى المقام', 'Move to denominator')} title={t('المقام', 'Denominator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('denominator')} className="calculator-control calculator-caret"><ArrowDown className="size-4 mx-auto" /></button>
-              <button type="button" data-testid="calc-key-mode" onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-control">{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
-              <button type="button" data-testid="calc-key-mode-menu" onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode-menu')} className={cn('calculator-control', showModeMenu && 'is-active')}>MODE</button>
-              <button type="button" data-testid="calc-key-sd" onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')} className="calculator-control" title={t('كسر / عشري', 'Fraction / decimal')}>S⇔D</button>
+              <button type="button" data-testid="calc-key-sd" aria-pressed={st.fraction} onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')} className={cn('calculator-control calculator-sd-control', st.fraction && 'is-active')} title={st.fraction ? t('تغيير النتيجة إلى عدد عشري', 'Convert result to decimal') : t('تغيير النتيجة إلى كسر', 'Convert result to fraction')}>S⇔D</button>
             </div>
             {showModeMenu ? (
               <div className="calculator-mode-menu rounded-lg border border-border p-2">
