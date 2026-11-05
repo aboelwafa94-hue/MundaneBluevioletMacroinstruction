@@ -524,6 +524,10 @@
   box-shadow: 0 0 0 2px hsl(174 48% 40% / .12);
 }
 .radial-classic-tool-icon { width: var(--classic-tool-icon-size, 19px); height: var(--classic-tool-icon-size, 19px); }
+.toolbar-surface[data-toolbar-style="compact"] .toolbar-scalable-icon {
+  width: var(--toolbar-icon-size, 18px);
+  height: var(--toolbar-icon-size, 18px);
+}
 .radial-classic-tool-label {
   max-width: 100%;
   overflow: hidden;

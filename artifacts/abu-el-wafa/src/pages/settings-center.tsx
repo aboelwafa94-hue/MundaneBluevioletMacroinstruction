@@ -10,7 +10,8 @@ import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearc
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
-import { BRUSHES, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
+import { ToolSizeControl } from '@/components/tool-size-control';
+import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
 import { useRemote } from '@/lib/remote';
@@ -32,6 +33,9 @@ import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
+import { resetInputModeButtonPosition } from '@/lib/tact-input-shortcuts';
+import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
+import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, normalizeToolbarPresentation,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
@@ -66,7 +70,7 @@ type ViewState = {
   overlay: boolean; scrollTop: number; prefs: ToolPreferences;
 };
 type ToolPrefs = ToolPreferences;
-type PenPreset = { brush: Brush; color: string; level: number };
+type PenPreset = { brush: Brush; color: string; level: number; width?: number };
 type IsolatedPdfTest = { status: 'loading' } | { status: 'success'; pageCount: number } | { status: 'failed'; code: string };
 type WorkspaceState = {
   openIds: string[]; primaryId: string; secondaryId: string | null;
@@ -80,11 +84,13 @@ type CalculatorPreferences = { mode: 'deg' | 'rad'; fraction: boolean; showHist:
 
 const DEFAULT_TOOL_PREFS: ToolPrefs = {
   tool: 'pen', ink: '#17212b', hl: '#facc15', level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke', highlightOpacity: 40,
+  toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
+  toolColors: { highlight: '#facc15', shape: '#17212b', text: '#17212b' },
 };
 const DEFAULT_PRESETS: PenPreset[] = [
-  { brush: 'pen', color: '#17212b', level: 1 },
-  { brush: 'pencil', color: '#148b8a', level: 0 },
-  { brush: 'fountain', color: '#17212b', level: 2 },
+  { brush: 'pen', color: INK_COLORS[0], level: 1, width: BRUSH_WIDTHS.pen[1] },
+  { brush: 'pencil', color: INK_COLORS[1], level: 0, width: BRUSH_WIDTHS.pencil[0] },
+  { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
 ];
 const DEFAULT_PERFORMANCE: PerformanceSettings = { renderQuality: 'economy', renderNeighbors: false };
 const PDF_TIMING_METRICS = [
@@ -159,6 +165,8 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
   { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
   { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
+  { id: 'tact-input-shortcuts', categoryId: 'tact', title: 'اختصارات إيماءات قلم TACT', description: 'اختياري: ضغط مطوّل أو نقر مزدوج لتبديل الوضع والممحاة والتراجع والآلة الحاسبة.' },
+  { id: 'button-reset-mode-button-position', categoryId: 'tact', title: 'موضع زر WRITE / SCROLL العائم', description: 'اسحب الزر إلى أي موضع، واحفظ موقعه محليًا أو أعده إلى موضعه الأول.' },
   { id: 'tact-pressure', categoryId: 'tact', title: 'ضغط القلم', description: 'تلقائي أو إيقاف؛ لا يُفترض وجود الضغط دون بيانات.' },
   { id: 'pen-test', categoryId: 'tact', title: 'اختبار القلم', description: 'خط مستقيم وخط سريع ودائرة وكتابة عربية.' },
   { id: 'remote-shortcuts', categoryId: 'shortcuts', title: 'اختصارات Air Mouse', description: 'التقاط مفاتيح الريموت والتحذير من التعارض.' },
@@ -259,6 +267,7 @@ export default function SettingsCenterPage() {
   const { toast } = useToast();
   const { t, setValue, ...settings } = useSettings();
   const remote = useRemote();
+  const [, , resetTactInputShortcuts] = useTactInputShortcutSettings();
   const calc = useCalculator();
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const params = new URLSearchParams(window.location.search);
@@ -295,10 +304,15 @@ export default function SettingsCenterPage() {
     if (!Array.isArray(stored) || !stored.length) return DEFAULT_PRESETS;
     return DEFAULT_PRESETS.map((fallback, index) => {
       const candidate = stored[index] && typeof stored[index] === 'object' ? stored[index] as Partial<PenPreset> : {};
+      const brush = BRUSHES.includes(candidate.brush as Brush) ? candidate.brush! : fallback.brush;
+      const level = Number.isInteger(candidate.level) && candidate.level! >= 0 && candidate.level! <= 3 ? candidate.level! : fallback.level;
       return {
-        brush: BRUSHES.includes(candidate.brush as Brush) ? candidate.brush! : fallback.brush,
+        brush,
         color: normalizeStoredColor(candidate.color, fallback.color),
-        level: Number.isInteger(candidate.level) && candidate.level! >= 0 && candidate.level! <= 3 ? candidate.level! : fallback.level,
+        level,
+        width: typeof candidate.width === 'number' && Number.isFinite(candidate.width)
+          ? Math.max(0.3, Math.min(48, candidate.width))
+          : BRUSH_WIDTHS[brush][level],
       };
     });
   });
@@ -550,7 +564,12 @@ export default function SettingsCenterPage() {
           items: [...DEFAULT_SMART_DOCK.items],
         });
         break;
-      case 'tact': setPenSettings({ ...DEFAULT_PEN_SETTINGS }); break;
+      case 'tact':
+        setPenSettings({ ...DEFAULT_PEN_SETTINGS });
+        resetTactInputShortcuts();
+        resetInputModeButtonPosition(window.localStorage);
+        window.dispatchEvent(new Event('aew:input-mode-button-position-change'));
+        break;
       case 'shortcuts': remote.resetDefaults(); break;
       case 'calculator':
         updateCalculatorPreferences({ mode: 'deg', fraction: false, showHist: false });
@@ -781,14 +800,31 @@ export default function SettingsCenterPage() {
                   <button type="button" data-testid={`button-active-pen-preset-${index}`} aria-pressed={activePenPreset === index} onClick={() => activatePenPreset(preset, index)}
                     className={cn('size-8 rounded-full border-2', activePenPreset === index ? 'border-[hsl(var(--gold))]' : 'border-border')} style={{ backgroundColor: preset.color }} aria-label={`القلم ${index + 1}`} />
                   <SelectField testId={`select-pen-brush-${index}`} label={`القلم ${index + 1}`} value={preset.brush} onChange={(brush) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, brush: brush as Brush } : item))}
-                    options={[{ value: 'pen', label: 'قلم عادي' }, { value: 'pencil', label: 'رصاص' }, { value: 'fountain', label: 'حبر' }]} />
+                    options={[{ value: 'pen', label: 'قلم عادي' }, { value: 'pencil', label: 'رصاص' }, { value: 'marker', label: 'ماركر' }, { value: 'fountain', label: 'حبر' }]} />
                   <div className="flex items-center gap-2">
                     <input data-testid={`input-pen-color-${index}`} type="color" value={preset.color} onChange={(event) => updatePenPresetColor(index, event.target.value)}
                       className="size-9 cursor-pointer rounded-md border border-border bg-background p-1" aria-label={`لون القلم ${index + 1}`} />
-                    <select data-testid={`select-pen-thickness-${index}`} value={preset.level} onChange={(event) => setPenPresets((items) => items.map((item, i) => i === index ? { ...item, level: Number(event.target.value) } : item))}
+                    <select data-testid={`select-pen-thickness-${index}`} value={preset.level} onChange={(event) => {
+                      const level = Number(event.target.value);
+                      setPenPresets((items) => items.map((item, i) => i === index
+                        ? { ...item, level, width: BRUSH_WIDTHS[item.brush][level] }
+                        : item));
+                    }}
                       className="h-9 min-w-16 rounded-md border border-input bg-background px-2 text-xs" aria-label={`سماكة القلم ${index + 1}`}>
                       {[0, 1, 2, 3].map((level) => <option key={level} value={level}>{['رفيع', 'متوسط', 'عريض', 'سميك'][level]}</option>)}
                     </select>
+                  </div>
+                  <div className="col-span-full">
+                    <ToolSizeControl value={preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]}
+                      min={preset.brush === 'marker' ? 1 : 0.3} max={preset.brush === 'marker' ? 48 : 24}
+                      onChange={(width) => {
+                        const levels = BRUSH_WIDTHS[preset.brush];
+                        const level = levels.reduce((best, candidate, candidateIndex, all) =>
+                          Math.abs(candidate - width) < Math.abs(all[best]! - width) ? candidateIndex : best, 0);
+                        setPenPresets((items) => items.map((item, i) => i === index ? { ...item, width, level } : item));
+                      }}
+                      testId={`range-pen-precise-width-${index}`} label={`سماكة القلم ${index + 1}`}
+                      color={preset.color} compact />
                   </div>
                 </div>
               ))}
@@ -800,9 +836,33 @@ export default function SettingsCenterPage() {
                 <input data-testid="input-document-ink" type="color" value={toolPrefs.ink} onChange={(event) => updateToolPrefs({ ink: event.target.value })} className="size-9 rounded border border-border bg-background p-1" />
               </label>
               <label className="flex items-center justify-between gap-4 text-sm">لون التظليل
-                <input data-testid="input-document-highlight" type="color" value={toolPrefs.hl} onChange={(event) => updateToolPrefs({ hl: event.target.value })} className="size-9 rounded border border-border bg-background p-1" />
+                <input data-testid="input-document-highlight" type="color" value={toolPrefs.toolColors.highlight}
+                  onChange={(event) => updateToolPrefs({ hl: event.target.value, toolColors: { ...toolPrefs.toolColors, highlight: event.target.value } })}
+                  className="size-9 rounded border border-border bg-background p-1" />
+              </label>
+              <label className="flex items-center justify-between gap-4 text-sm">لون الأشكال
+                <input data-testid="input-document-shape-color" type="color" value={toolPrefs.toolColors.shape}
+                  onChange={(event) => updateToolPrefs({ toolColors: { ...toolPrefs.toolColors, shape: event.target.value } })}
+                  className="size-9 rounded border border-border bg-background p-1" />
+              </label>
+              <label className="flex items-center justify-between gap-4 text-sm">لون النص
+                <input data-testid="input-document-text-color" type="color" value={toolPrefs.toolColors.text}
+                  onChange={(event) => updateToolPrefs({ toolColors: { ...toolPrefs.toolColors, text: event.target.value } })}
+                  className="size-9 rounded border border-border bg-background p-1" />
               </label>
               <RangeField testId="slider-highlight-opacity" label="شفافية التظليل" value={toolPrefs.highlightOpacity} min={10} max={100} onChange={(v) => updateToolPrefs({ highlightOpacity: v })} />
+              <ToolSizeControl value={toolPrefs.toolSizes.highlight} min={1} max={80}
+                onChange={(highlight) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, highlight } })}
+                testId="document-highlight-size" label="سماكة الماركر الدقيقة" color={toolPrefs.toolColors.highlight} />
+              <ToolSizeControl value={toolPrefs.toolSizes.eraser} min={2} max={128}
+                onChange={(eraser) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, eraser } })}
+                testId="document-eraser-size" label="حجم الممحاة الدقيق" color={toolPrefs.ink} />
+              <ToolSizeControl value={toolPrefs.toolSizes.shape} min={0.25} max={24}
+                onChange={(shape) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, shape } })}
+                testId="document-shape-size" label="سماكة الأشكال الدقيقة" color={toolPrefs.toolColors.shape} />
+              <ToolSizeControl value={toolPrefs.toolSizes.text} min={6} max={96}
+                onChange={(text) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, text } })}
+                testId="document-text-size" label="حجم النص الدقيق" color={toolPrefs.toolColors.text} />
               <SelectField testId="select-eraser-mode" label="نوع الممحاة الافتراضي" value={toolPrefs.eraserMode} onChange={(eraserMode) => updateToolPrefs({ eraserMode: eraserMode as EraserMode })}
                 options={[{ value: 'stroke', label: 'مسح المسار' }, { value: 'area', label: 'مسح مساحة' }, { value: 'object', label: 'مسح عنصر' }]} />
               <SelectField testId="select-default-shape" label="الشكل الافتراضي" value={toolPrefs.shape} onChange={(shape) => updateToolPrefs({ shape: shape as ShapeTool })}
@@ -820,6 +880,15 @@ export default function SettingsCenterPage() {
           <SettingCard id="toolbar-opacity" title="الحجم والشفافية والموضع">
             <div className="space-y-4">
               <RangeField testId="input-toolbar-opacity" label="الشفافية" value={toolbarPresentation.opacity} min={10} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
+              <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
+                <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"
+                  onChange={(matepad) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, matepad } })} />
+                <RangeField testId="range-classic-radial-icon-size" label="أيقونات الراديال المقسّم" value={toolbarPresentation.iconSizes.radial} min={12} max={32} suffix=" px"
+                  onChange={(radial) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, radial } })} />
+                <RangeField testId="range-floating-bar-icon-size" label="أيقونات Floating Bar" value={toolbarPresentation.iconSizes.dock} min={12} max={32} suffix=" px"
+                  onChange={(dock) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, dock } })} />
+                <p className="self-center text-xs leading-relaxed text-muted-foreground">حجم كل تخطيط مستقل ومحفوظ، بينما يحتفظ Smart Dock بحجمه الخاص في إعداداته.</p>
+              </div>
               <p className="text-xs text-muted-foreground">المقاسات الجاهزة بداية سريعة؛ حرّك المنزلق لتحديد الحجم بالبكسل بدقة.</p>
               <ChoiceButtons value={toolbar.style === 'classic'
                 ? toolbarPresentation.classicRadialSize <= 280 ? 'small' : toolbarPresentation.classicRadialSize <= 380 ? 'medium' : 'large'
@@ -917,7 +986,7 @@ export default function SettingsCenterPage() {
                 </div>
                 <RangeField testId="range-smart-dock-opacity" label="الشفافية" value={smartDock.opacity} min={10} max={100} onChange={(opacity) => updateSmartDock({ opacity })} />
                 <RangeField testId="range-smart-dock-spacing" label="المسافة بين الأدوات" value={smartDock.spacing} min={0} max={12} suffix=" px" onChange={(spacing) => updateSmartDock({ spacing })} />
-                <RangeField testId="range-smart-dock-icon-size" label="حجم الأيقونات" value={smartDock.iconSize} min={12} max={24} suffix=" px" onChange={(iconSize) => updateSmartDock({ iconSize })} />
+                <RangeField testId="range-smart-dock-icon-size" label="حجم أيقونات Smart Dock" value={smartDock.iconSize} min={12} max={32} suffix=" px" onChange={(iconSize) => updateSmartDock({ iconSize })} />
                 <div className="flex flex-wrap gap-2">
                   {(['top', 'bottom', 'left', 'right'] as const).map((edge) => (
                     <button key={edge} type="button" data-testid={`button-smart-dock-edge-${edge}`} aria-pressed={smartDock.edge === edge}
@@ -1013,6 +1082,7 @@ export default function SettingsCenterPage() {
               <ToggleField testId="toggle-pen-handwriting-enhancement" label="تحسين الكتابة" checked={penSettings.handwritingEnhancement} onChange={(v) => updatePen({ handwritingEnhancement: v })} />
             </div>
           </SettingCard>
+          <TactInputShortcutsSettings onSettingsChange={markSaved} />
           <SettingCard id="tact-pressure" title="الضغط وإصلاح الفجوات">
             <div className="space-y-3">
               <ChoiceButtons value={penSettings.pressureMode} testPrefix="pen-pressure" onChange={(value) => updatePen({ pressureMode: value as PenSettings['pressureMode'] })}
