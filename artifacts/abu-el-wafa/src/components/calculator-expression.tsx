@@ -2,6 +2,13 @@ import React, { type ReactNode } from 'react';
 
 const MAX_DISPLAY_LENGTH = 500;
 const MAX_DISPLAY_DEPTH = 48;
+export type FractionPart = 'numerator' | 'denominator';
+export type ActiveFractionPart = { slashIndex: number; part: FractionPart } | null;
+export type ExpressionRenderOptions = {
+  offset?: number;
+  activeFraction?: ActiveFractionPart;
+  onFractionPartSelect?: (position: number, slashIndex: number, part: FractionPart) => void;
+};
 
 function outerGroupEnd(source: string) {
   if (source[0] !== '(') return -1;
@@ -31,18 +38,35 @@ function lastTopLevelOperator(source: string, operators: string) {
   return found;
 }
 
-function renderFractionPart(raw: string, depth: number): ReactNode {
+function renderFractionPart(raw: string, depth: number, offset: number): { source: string; sourceOffset: number; depth: number } {
   let source = raw.trim();
   let end = outerGroupEnd(source);
   let unwrapCount = 0;
-  while (end === source.length - 1 && unwrapCount++ < MAX_DISPLAY_DEPTH) {
-    source = source.slice(1, -1).trim();
+  let sourceOffset = offset + raw.indexOf(source);
+  while (source.length >= 2 && end > 0 && end === source.length - 1 && unwrapCount++ < MAX_DISPLAY_DEPTH) {
+    const inner = source.slice(1, -1);
+    sourceOffset += 1 + inner.length - inner.trimStart().length;
+    source = inner.trim();
     end = outerGroupEnd(source);
   }
-  return renderExpression(source, depth + 1);
+  return { source, sourceOffset, depth: depth + 1 };
 }
 
-function renderExpression(source: string, depth: number): ReactNode {
+export function fractionPartCursor(raw: string, offset: number, part: FractionPart) {
+  let source = raw.trim();
+  let start = offset + raw.indexOf(source);
+  let end = outerGroupEnd(source);
+  let unwrapCount = 0;
+  while (source.length >= 2 && end > 0 && end === source.length - 1 && unwrapCount++ < MAX_DISPLAY_DEPTH) {
+    const inner = source.slice(1, -1);
+    start += 1 + inner.length - inner.trimStart().length;
+    source = inner.trim();
+    end = outerGroupEnd(source);
+  }
+  return part === 'numerator' ? start + source.length : start;
+}
+
+function renderExpression(source: string, depth: number, offset: number, options: ExpressionRenderOptions): ReactNode {
   if (!source) return <span className="calc-expression-empty">&nbsp;</span>;
   // Keep malformed/very complex input visible as text instead of letting a
   // deeply nested or long expression monopolize the UI thread.
@@ -50,16 +74,16 @@ function renderExpression(source: string, depth: number): ReactNode {
 
   const groupEnd = outerGroupEnd(source);
   if (groupEnd === source.length - 1) {
-    return <span className="calc-expression-group">(<span>{renderExpression(source.slice(1, -1), depth + 1)}</span>)</span>;
+    return <span className="calc-expression-group">(<span>{renderExpression(source.slice(1, -1), depth + 1, offset + 1, options)}</span>)</span>;
   }
 
   const addIndex = lastTopLevelOperator(source, '+-');
   if (addIndex > 0) {
     return (
       <span className="calc-expression-term">
-        {renderExpression(source.slice(0, addIndex), depth + 1)}
+        {renderExpression(source.slice(0, addIndex), depth + 1, offset, options)}
         <span className="calc-expression-operator">{source[addIndex]}</span>
-        {renderExpression(source.slice(addIndex + 1), depth + 1)}
+        {renderExpression(source.slice(addIndex + 1), depth + 1, offset + addIndex + 1, options)}
       </span>
     );
   }
@@ -68,19 +92,51 @@ function renderExpression(source: string, depth: number): ReactNode {
   if (multiplyIndex > 0) {
     const operator = source[multiplyIndex];
     if (operator === '/' || operator === '÷') {
+      const slashIndex = offset + multiplyIndex;
+      const numeratorRaw = source.slice(0, multiplyIndex);
+      const denominatorRaw = source.slice(multiplyIndex + 1);
+      const numerator = renderFractionPart(numeratorRaw, depth, offset);
+      const denominator = renderFractionPart(denominatorRaw, depth, slashIndex + 1);
+      const numeratorCursor = fractionPartCursor(numeratorRaw, offset, 'numerator');
+      const denominatorCursor = fractionPartCursor(denominatorRaw, slashIndex + 1, 'denominator');
+      const selectPart = (part: FractionPart, position: number) => (event: React.MouseEvent | React.KeyboardEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        options.onFractionPartSelect?.(position, slashIndex, part);
+      };
       return (
         <span className="calc-expression-fraction" role="presentation">
-          <span className="calc-fraction-numerator">{renderFractionPart(source.slice(0, multiplyIndex), depth)}</span>
+          <span
+            className={`calc-fraction-numerator calc-fraction-part${options.activeFraction?.slashIndex === slashIndex && options.activeFraction.part === 'numerator' ? ' is-active' : ''}`}
+            role={options.onFractionPartSelect ? 'button' : undefined}
+            tabIndex={options.onFractionPartSelect ? 0 : undefined}
+            aria-label={options.onFractionPartSelect ? 'البسط / Numerator' : undefined}
+            onMouseDown={options.onFractionPartSelect ? (event) => event.preventDefault() : undefined}
+            onClick={options.onFractionPartSelect ? selectPart('numerator', numeratorCursor) : undefined}
+            onKeyDown={options.onFractionPartSelect ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') selectPart('numerator', numeratorCursor)(event);
+            } : undefined}
+          >{renderExpression(numerator.source, numerator.depth, numerator.sourceOffset, options)}</span>
           <span className="calc-fraction-rule" />
-          <span className="calc-fraction-denominator">{renderFractionPart(source.slice(multiplyIndex + 1), depth)}</span>
+          <span
+            className={`calc-fraction-denominator calc-fraction-part${options.activeFraction?.slashIndex === slashIndex && options.activeFraction.part === 'denominator' ? ' is-active' : ''}`}
+            role={options.onFractionPartSelect ? 'button' : undefined}
+            tabIndex={options.onFractionPartSelect ? 0 : undefined}
+            aria-label={options.onFractionPartSelect ? 'المقام / Denominator' : undefined}
+            onMouseDown={options.onFractionPartSelect ? (event) => event.preventDefault() : undefined}
+            onClick={options.onFractionPartSelect ? selectPart('denominator', denominatorCursor) : undefined}
+            onKeyDown={options.onFractionPartSelect ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') selectPart('denominator', denominatorCursor)(event);
+            } : undefined}
+          >{renderExpression(denominator.source, denominator.depth, denominator.sourceOffset, options)}</span>
         </span>
       );
     }
     return (
       <span className="calc-expression-term">
-        {renderExpression(source.slice(0, multiplyIndex), depth + 1)}
+        {renderExpression(source.slice(0, multiplyIndex), depth + 1, offset, options)}
         <span className="calc-expression-operator">×</span>
-        {renderExpression(source.slice(multiplyIndex + 1), depth + 1)}
+        {renderExpression(source.slice(multiplyIndex + 1), depth + 1, offset + multiplyIndex + 1, options)}
       </span>
     );
   }
@@ -99,7 +155,7 @@ function renderExpression(source: string, depth: number): ReactNode {
     if (i > plainStart) pieces.push(<span key={`text-${plainStart}`}>{source.slice(plainStart, i)}</span>);
     pieces.push(
       <span key={`group-${i}`} className="calc-expression-group">
-        (<span>{renderExpression(source.slice(i + 1, end - 1), depth + 1)}</span>)
+        (<span>{renderExpression(source.slice(i + 1, end - 1), depth + 1, offset + i + 1, options)}</span>)
       </span>,
     );
     i = end - 1;
@@ -110,8 +166,31 @@ function renderExpression(source: string, depth: number): ReactNode {
   return <>{pieces}</>;
 }
 
-export function renderMathExpression(raw: string): ReactNode {
+export function renderMathExpression(raw: string, options: ExpressionRenderOptions = {}): ReactNode {
   const source = raw.trim();
   if (!source) return <span className="calc-expression-empty">&nbsp;</span>;
-  return renderExpression(source, 0);
+  return renderExpression(source, 0, (options.offset ?? 0) + raw.indexOf(source), options);
+}
+
+export function moveAcrossFractionBoundary(
+  expression: string,
+  position: number,
+  direction: -1 | 1,
+): { position: number; slashIndex: number; part: FractionPart } | null {
+  if (direction > 0) {
+    let slash = position;
+    while (expression[slash] === ')') slash++;
+    if (expression[slash] !== '/') return null;
+    let nextPosition = slash + 1;
+    while (expression[nextPosition] === '(') nextPosition++;
+    return { position: nextPosition, slashIndex: slash, part: 'denominator' };
+  }
+
+  let denominatorStart = position;
+  while (expression[denominatorStart - 1] === '(') denominatorStart--;
+  const slash = denominatorStart - 1;
+  if (expression[slash] !== '/') return null;
+  let numeratorEnd = slash - 1;
+  while (expression[numeratorEnd] === ')') numeratorEnd--;
+  return { position: numeratorEnd + 1, slashIndex: slash, part: 'numerator' };
 }
