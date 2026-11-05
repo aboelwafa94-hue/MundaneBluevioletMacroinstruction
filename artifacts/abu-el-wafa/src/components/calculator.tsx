@@ -516,6 +516,8 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         k.id === 'dms' && st.dms && 'is-active',
       )}
       aria-pressed={k.id === 'hyp' ? st.hyp : k.id === 'dms' ? st.dms : undefined}
+      title={k.id === 'sto' ? t('اضغط STO ثم A أو B أو C أو D لحفظ النتيجة في المتغير المحدد', 'Press STO, then A, B, C, or D to store the result in that variable') : undefined}
+      aria-label={k.id === 'sto' ? t('حفظ النتيجة في متغير: اضغط STO ثم اختر A أو B أو C أو D', 'Store result in a variable: press STO, then choose A, B, C, or D') : undefined}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => press(k.id)}
     >
