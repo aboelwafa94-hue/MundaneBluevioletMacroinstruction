@@ -636,6 +636,7 @@ function Workspace({
   const [fitRequest, setFitRequest] = useState(0);
   const fitApplied = useRef(false);
   const lastFitRequest = useRef(-1);
+  const fullscreenRestoreView = useRef<{ zoom: number; fit: 'width' | 'page' | null } | null>(null);
   const applyFitMode = useCallback((nextFit: 'width' | 'page') => {
     setFit(nextFit);
     setFitRequest((request) => request + 1);
@@ -762,11 +763,20 @@ function Workspace({
     if (isFs) setTb((current) => current.hidden ? { ...current, hidden: false } : current);
   }, [isFs]);
   useEffect(() => {
-    if (isFs && !previousFullscreen.current && pageSettings.fitOnFullscreen) {
-      applyFitMode(pageSettings.fitMode);
+    if (isFs && !previousFullscreen.current) {
+      fullscreenRestoreView.current = { zoom, fit };
+      // Fullscreen is a reading/presentation surface: fit the PDF to the full
+      // usable viewport width instead of carrying over a narrower window zoom.
+      applyFitMode('width');
+    } else if (!isFs && previousFullscreen.current && fullscreenRestoreView.current) {
+      const previousView = fullscreenRestoreView.current;
+      fullscreenRestoreView.current = null;
+      setFit(previousView.fit);
+      setZoom(previousView.zoom);
+      fitApplied.current = false;
     }
     previousFullscreen.current = isFs;
-  }, [isFs, pageSettings.fitOnFullscreen, pageSettings.fitMode, applyFitMode]);
+  }, [isFs, applyFitMode]);
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
@@ -1100,14 +1110,15 @@ function Workspace({
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
     if (pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
     if (fit === 'width') {
-      setZoom(Math.max(0.25, Math.min(4, (box.w - 24) / maxPtW)));
+      const horizontalInset = isFs ? 0 : 24;
+      setZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / maxPtW)));
     } else {
       const s = sizes[pageRef.current - 1] ?? sizes[0];
       setZoom(Math.max(0.2, Math.min(4, Math.min((box.w - 24) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
-  }, [fit, fitRequest, preserveZoomOnResize, pageSettings.preserveViewOnResize, sizes, box, maxPtW, pagePad, bottomPad]);
+  }, [fit, fitRequest, isFs, preserveZoomOnResize, pageSettings.preserveViewOnResize, sizes, box, maxPtW, pagePad, bottomPad]);
 
   const zoomBy = useCallback((f: number) => { setFit(null); setZoom((z) => Math.max(0.25, Math.min(4, Math.round(z * f * 100) / 100))); }, []);
   pinchZoomRef.current = zoomBy;
