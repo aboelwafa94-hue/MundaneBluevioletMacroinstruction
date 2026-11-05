@@ -4,7 +4,7 @@ import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type C
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
-import { renderMathExpression } from './calculator-expression';
+import { moveAcrossFractionBoundary, renderMathExpression, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import './calculator.css';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
@@ -173,6 +173,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const [modeCategory, setModeCategory] = useState<string | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
   const [selection, setSelection] = useState(st.selection);
+  const [activeFraction, setActiveFraction] = useState<ActiveFractionPart>(null);
   const [storageError, setStorageError] = useState(false);
   const [flash, setFlash] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -292,6 +293,12 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     const next = base.slice(0, start) + s + base.slice(end);
     setExpr(next);
     setError(null);
+    setActiveFraction((current) => {
+      if (s === '()/()') return { slashIndex: start + 2, part: 'numerator' };
+      if (s === '/') return { slashIndex: start, part: 'denominator' };
+      if (!current || base !== expr || (start <= current.slashIndex && end > current.slashIndex)) return null;
+      return { ...current, slashIndex: current.slashIndex + (start <= current.slashIndex ? s.length - (end - start) : 0) };
+    });
     requestAnimationFrame(() => {
       if (!el) return;
       const cursor = start + Math.max(0, Math.min(s.length, cursorOffset));
@@ -400,21 +407,31 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     }
   };
 
-  const moveCaret = (direction: -1 | 1) => {
+  const moveCaret = (direction: -1 | 1, onlyAcrossFraction = false) => {
     const el = inputRef.current;
     if (!el) return;
     const hasFocus = document.activeElement === el;
     const start = hasFocus ? el.selectionStart ?? selection.start : selection.start;
     const end = hasFocus ? el.selectionEnd ?? selection.end : selection.end;
-    const caret = start === end ? Math.max(0, Math.min(expr.length, start + direction)) : direction < 0 ? start : end;
+    const collapsedAt = start === end ? start : direction < 0 ? start : end;
+    const acrossFraction = moveAcrossFractionBoundary(expr, collapsedAt, direction);
+    if (onlyAcrossFraction && !acrossFraction) return false;
+    const caret = acrossFraction?.position ?? (start === end ? Math.max(0, Math.min(expr.length, start + direction)) : direction < 0 ? start : end);
     el.setSelectionRange(caret, caret);
     setSelection({ start: caret, end: caret });
+    setActiveFraction(acrossFraction ? { slashIndex: acrossFraction.slashIndex, part: acrossFraction.part } : null);
+    return !!acrossFraction;
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); return; }
     if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const crossed = moveCaret(e.key === 'ArrowLeft' ? -1 : 1, true);
+      if (crossed) e.preventDefault();
+      return;
+    }
     if (justEval.current && e.key.length === 1 && !e.ctrlKey) {
       e.preventDefault();
       if (e.key === '!' ) insert('!');
@@ -500,7 +517,17 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
              }}
            >
              {expr
-               ? renderMathExpression(expr)
+                ? renderMathExpression(expr, {
+                  activeFraction,
+                  onFractionPartSelect: (cursor, slashIndex, part: FractionPart) => {
+                    const input = inputRef.current;
+                    if (!input) return;
+                    input.focus();
+                    input.setSelectionRange(cursor, cursor);
+                    setSelection({ start: cursor, end: cursor });
+                    setActiveFraction({ slashIndex, part });
+                  },
+                })
                : <span className="calculator-expression-placeholder">2(3+4)² · sin(30)</span>}
              {inputFocused && selection.start === expr.length && selection.end === expr.length && (
                <span className="calculator-expression-caret" />
@@ -514,7 +541,18 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
              value={expr}
              onFocus={() => setInputFocused(true)}
              onBlur={() => setInputFocused(false)}
-             onChange={(e) => { setExpr(e.target.value); setError(null); justEval.current = false; }}
+              onChange={(e) => {
+                const next = e.target.value;
+                const delta = next.length - expr.length;
+                setActiveFraction((current) => {
+                  if (!current) return null;
+                  if (selection.start <= current.slashIndex && selection.end > current.slashIndex) return null;
+                  return { ...current, slashIndex: current.slashIndex + (selection.end <= current.slashIndex ? delta : 0) };
+                });
+                setExpr(next);
+                setError(null);
+                justEval.current = false;
+              }}
              onSelect={(e) => {
                const el = e.currentTarget;
                setSelection({ start: el.selectionStart ?? expr.length, end: el.selectionEnd ?? expr.length });
