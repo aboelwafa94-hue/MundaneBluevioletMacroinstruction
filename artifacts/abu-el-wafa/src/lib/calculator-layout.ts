@@ -5,15 +5,50 @@ export interface CalculatorSize {
   h: number;
 }
 
+export function resolveCalculatorKeypadMode(
+  savedMode: unknown,
+  explicitChoice: boolean,
+): CalculatorKeypadMode {
+  return explicitChoice && savedMode === 'basic' ? 'basic' : 'scientific';
+}
+
+function availableCalculatorSize(viewport: { width: number; height: number }): CalculatorSize {
+  const maxWidth = Math.max(280, Math.min(760, viewport.width - 16));
+  const maxHeight = Math.max(300, Math.min(850, viewport.height - 16));
+  return { w: maxWidth, h: maxHeight };
+}
+
+export function minimumCalculatorSize(
+  viewport: { width: number; height: number },
+  mode: CalculatorKeypadMode,
+): CalculatorSize {
+  const available = availableCalculatorSize(viewport);
+  const minimum = mode === 'scientific' ? { w: 500, h: 420 } : { w: 320, h: 340 };
+  return {
+    w: Math.min(available.w, minimum.w),
+    h: Math.min(available.h, minimum.h),
+  };
+}
+
+export function constrainCalculatorSize(
+  viewport: { width: number; height: number },
+  mode: CalculatorKeypadMode,
+  requested: CalculatorSize,
+): CalculatorSize {
+  const available = availableCalculatorSize(viewport);
+  const minimum = minimumCalculatorSize(viewport, mode);
+  const width = Number.isFinite(requested.w) ? requested.w : minimum.w;
+  const height = Number.isFinite(requested.h) ? requested.h : minimum.h;
+  return {
+    w: Math.round(Math.min(available.w, Math.max(minimum.w, width))),
+    h: Math.round(Math.min(available.h, Math.max(minimum.h, height))),
+  };
+}
+
 export function fittedCalculatorSize(
   viewport: { width: number; height: number },
   mode: CalculatorKeypadMode,
 ): CalculatorSize {
-  const maxWidth = Math.max(280, Math.min(760, viewport.width - 16));
-  const maxHeight = Math.max(300, Math.min(850, viewport.height - 16));
-  const preferred = mode === 'scientific' ? { w: 680, h: 560 } : { w: 420, h: 560 };
-  return {
-    w: Math.round(Math.max(Math.min(320, maxWidth), Math.min(maxWidth, preferred.w))),
-    h: Math.round(Math.max(Math.min(360, maxHeight), Math.min(maxHeight, preferred.h))),
-  };
+  const preferred = mode === 'scientific' ? { w: 520, h: 450 } : { w: 380, h: 380 };
+  return constrainCalculatorSize(viewport, mode, preferred);
 }
