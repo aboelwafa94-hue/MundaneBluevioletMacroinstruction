@@ -12,6 +12,32 @@ export interface CaptureCrop {
   height: number;
 }
 
+export interface DocumentScanSource {
+  canvas: HTMLCanvasElement;
+  pageNumber: number;
+  kind: 'pdf' | 'pptx';
+  rotation?: number;
+}
+
+/** Mirrors the page-slot rotation so selection coordinates match the visible page. */
+export function rotateDocumentCanvas(
+  source: HTMLCanvasElement,
+  degrees = 0,
+  createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
+): HTMLCanvasElement {
+  const rotation = ((Math.round(degrees / 90) * 90) % 360 + 360) % 360;
+  if (rotation === 0) return source;
+  const canvas = createCanvas();
+  canvas.width = rotation === 90 || rotation === 270 ? source.height : source.width;
+  canvas.height = rotation === 90 || rotation === 270 ? source.width : source.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('تعذر تجهيز اتجاه الصفحة للقص.');
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate(rotation * Math.PI / 180);
+  context.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+}
+
 export interface ScanHistoryEntry {
   id: string;
   createdAt: number;
@@ -123,6 +149,23 @@ export function cropVideoSelection(
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('تعذر تجهيز مساحة قصّ الصورة.');
   context.drawImage(video as HTMLVideoElement, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+  return canvas;
+}
+
+/** Crops pixels directly from the already-rendered active PDF/PPTX page canvas. */
+export function cropCanvasSelection(
+  source: Pick<HTMLCanvasElement, 'width' | 'height'>,
+  rect: NormalizedRect,
+  createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
+): HTMLCanvasElement | null {
+  const crop = toCaptureCrop(rect, source.width, source.height);
+  if (!crop) return null;
+  const canvas = createCanvas();
+  canvas.width = crop.width;
+  canvas.height = crop.height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('تعذر تجهيز مساحة قصّ الصورة.');
+  context.drawImage(source as HTMLCanvasElement, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
   return canvas;
 }
 

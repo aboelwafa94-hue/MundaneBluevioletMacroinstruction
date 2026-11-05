@@ -4,11 +4,13 @@ import { AlertTriangle, Camera, Check, History, LoaderCircle, RefreshCw, ScanLin
 import { useSettings } from '@/lib/settings';
 import {
   cropVideoSelection,
+  cropCanvasSelection,
   fitVideoRect,
   normalizeOcrMathText,
   pointInCaptureRect,
   preprocessScanCanvas,
   readScanHistory,
+  rotateDocumentCanvas,
   rectFromPoints,
   resizeNormalizedRect,
   saveScanHistory,
@@ -17,6 +19,7 @@ import {
   type NormalizedRect,
   type ResizeHandle,
   type ScanHistoryEntry,
+  type DocumentScanSource,
 } from '@/lib/calculator-scan';
 import { renderMathExpression } from './calculator-expression';
 
@@ -30,6 +33,7 @@ interface CalculatorScanWorkflowProps {
   open: boolean;
   initialStream: MediaStream | null;
   initialError: string | null;
+  getDocumentSource: () => DocumentScanSource | null;
   requestScreenCapture: () => Promise<MediaStream>;
   onStreamChange: (stream: MediaStream | null) => void;
   onClose: () => void;
@@ -38,6 +42,7 @@ interface CalculatorScanWorkflowProps {
 
 type Stage = 'select' | 'review';
 type DragMode = 'create' | 'move' | 'resize';
+type RecognitionMode = 'equation' | 'question';
 interface DragState {
   mode: DragMode;
   pointerId: number;
@@ -85,6 +90,7 @@ export function CalculatorScanWorkflow({
   open,
   initialStream,
   initialError,
+  getDocumentSource,
   requestScreenCapture,
   onStreamChange,
   onClose,
@@ -94,6 +100,8 @@ export function CalculatorScanWorkflow({
   const [stage, setStage] = useState<Stage>('select');
   const [stream, setStream] = useState<MediaStream | null>(initialStream);
   const [error, setError] = useState<string | null>(initialError);
+  const [documentSource, setDocumentSource] = useState<DocumentScanSource | null>(null);
+  const [sourceMode, setSourceMode] = useState<'document' | 'screen'>('document');
   const [screenSize, setScreenSize] = useState({ width: 0, height: 0 });
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [selection, setSelection] = useState<NormalizedRect | null>(null);
@@ -104,9 +112,12 @@ export function CalculatorScanWorkflow({
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrStatus, setOcrStatus] = useState('');
   const [recognizing, setRecognizing] = useState(false);
+  const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('equation');
   const [capturePreparing, setCapturePreparing] = useState(false);
   const [history, setHistory] = useState<ScanHistoryEntry[]>(() => readScanHistory());
   const videoRef = useRef<HTMLVideoElement>(null);
+  const documentPreviewRef = useRef<HTMLCanvasElement>(null);
+  const documentScanCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const captureContainerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -201,12 +212,43 @@ export function CalculatorScanWorkflow({
       terminateWorker();
       return;
     }
+    setDocumentSource(getDocumentSource());
+    setSourceMode('document');
     setStage('select');
     setSelection(null);
     setExpression('');
     setConfidence(null);
+    setRecognitionMode('equation');
     setError(initialError);
-  }, [open, initialError, terminateWorker]);
+  }, [open, initialError, getDocumentSource, terminateWorker]);
+
+  useEffect(() => {
+    const source = documentSource?.canvas;
+    if (!open || sourceMode !== 'document' || !source?.width || !source.height) {
+      documentScanCanvasRef.current = null;
+      if (sourceMode === 'document') setScreenSize({ width: 0, height: 0 });
+      return;
+    }
+    let orientedSource: HTMLCanvasElement;
+    try {
+      orientedSource = rotateDocumentCanvas(source, documentSource?.rotation ?? 0);
+    } catch {
+      orientedSource = source;
+    }
+    documentScanCanvasRef.current = orientedSource;
+    setScreenSize({ width: orientedSource.width, height: orientedSource.height });
+    const preview = documentPreviewRef.current;
+    if (!preview) return;
+    const pixelLimit = 2_500_000;
+    const scale = Math.min(1, 1800 / Math.max(orientedSource.width, orientedSource.height), Math.sqrt(pixelLimit / (orientedSource.width * orientedSource.height)));
+    preview.width = Math.max(1, Math.round(orientedSource.width * scale));
+    preview.height = Math.max(1, Math.round(orientedSource.height * scale));
+    const context = preview.getContext('2d');
+    if (!context) return;
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, preview.width, preview.height);
+    context.drawImage(orientedSource, 0, 0, preview.width, preview.height);
+  }, [documentSource, open, sourceMode]);
 
   useEffect(() => () => {
     terminateWorker();
@@ -216,6 +258,7 @@ export function CalculatorScanWorkflow({
 
   const requestCapture = useCallback(async () => {
     terminateWorker();
+    setSourceMode('screen');
     setRecognizing(false);
     setOcrProgress(0);
     setOcrStatus('');
@@ -233,6 +276,19 @@ export function CalculatorScanWorkflow({
       setError(screenCaptureError(reason, english));
     }
   }, [english, onStreamChange, requestScreenCapture, stopStream, terminateWorker]);
+
+  const selectOpenDocument = () => {
+    const source = getDocumentSource();
+    if (!source) {
+      setError(t('لا توجد صفحة PDF أو PowerPoint جاهزة حاليًا. حدّث الملف أو اختر التقاط الشاشة.', 'No rendered PDF or PowerPoint page is ready. Refresh the document source or choose screen capture.'));
+      return;
+    }
+    stopStream(streamRef.current);
+    setDocumentSource(source);
+    setSourceMode('document');
+    setSelection(null);
+    setError(null);
+  };
 
   const getWorker = useCallback(async () => {
     if (workerRef.current) return workerRef.current;
@@ -269,19 +325,25 @@ export function CalculatorScanWorkflow({
     }
   }, [english]);
 
-  const recognize = useCallback(async (canvas: HTMLCanvasElement) => {
+  const recognize = useCallback(async (canvas: HTMLCanvasElement, mode: RecognitionMode = recognitionMode) => {
     const generation = captureGenerationRef.current;
     setRecognizing(true);
     setOcrProgress(0);
     setOcrStatus(english ? 'Loading bundled English and Arabic OCR models' : 'تحميل نموذجي التعرّف العربي والإنجليزي المضمّنين');
     setError(null);
     try {
+      const tesseract = await import('tesseract.js');
       const worker = await getWorker();
       if (generation !== captureGenerationRef.current) {
         await worker.terminate();
         if (workerRef.current === worker) workerRef.current = null;
         return;
       }
+      await worker.setParameters({
+        tessedit_pageseg_mode: String(mode === 'equation' ? tesseract.PSM.SINGLE_LINE : tesseract.PSM.AUTO),
+        preserve_interword_spaces: '1',
+        user_defined_dpi: '300',
+      });
       const result = await worker.recognize(canvas);
       if (generation !== captureGenerationRef.current) return;
       const cleaned = normalizeOcrMathText(result.data.text);
@@ -304,12 +366,15 @@ export function CalculatorScanWorkflow({
     } finally {
       if (generation === captureGenerationRef.current) setRecognizing(false);
     }
-  }, [english, getWorker]);
+  }, [english, getWorker, recognitionMode]);
 
   const handleCapture = async () => {
     const video = videoRef.current;
-    if (!video || !selection || !video.videoWidth || !video.videoHeight) return;
-    const crop = toCaptureCrop(selection, video.videoWidth, video.videoHeight);
+    const pageCanvas = sourceMode === 'document' ? documentScanCanvasRef.current : null;
+    const sourceWidth = pageCanvas?.width ?? video?.videoWidth ?? 0;
+    const sourceHeight = pageCanvas?.height ?? video?.videoHeight ?? 0;
+    if ((!pageCanvas && (!video || !stream)) || !selection || !sourceWidth || !sourceHeight) return;
+    const crop = toCaptureCrop(selection, sourceWidth, sourceHeight);
     if (!crop || crop.width < MIN_SELECTION_PX || crop.height < MIN_SELECTION_PX) {
       setError(english ? 'Select a larger region before capture.' : 'حدد مساحة أكبر قبل الالتقاط.');
       return;
@@ -317,12 +382,16 @@ export function CalculatorScanWorkflow({
     setCapturePreparing(true);
     setError(null);
     try {
-      // The selection frame and controls are DOM overlays, not part of the video
-      // source. Hide this workflow briefly so a monitor capture gets one clean
-      // compositor frame before we crop the raw stream.
-      await waitForPaint();
-      await waitForVideoFrame(video);
-      const raw = cropVideoSelection(video, selection);
+      let raw: HTMLCanvasElement | null;
+      if (pageCanvas) {
+        raw = cropCanvasSelection(pageCanvas, selection);
+      } else {
+        // The selection frame and controls are DOM overlays, not part of the
+        // screen-share source; crop only the raw stream when explicitly chosen.
+        await waitForPaint();
+        await waitForVideoFrame(video!);
+        raw = cropVideoSelection(video!, selection);
+      }
       if (!raw) throw new Error(english ? 'Could not crop the selected area.' : 'تعذر قص المنطقة المحددة.');
       const prepared = preprocessScanCanvas(raw);
       const blob = await new Promise<Blob>((resolve, reject) => prepared.toBlob(
@@ -333,8 +402,8 @@ export function CalculatorScanWorkflow({
       setCapturedUrl(URL.createObjectURL(blob));
       setCapturedCanvas(prepared);
       setStage('review');
-      stopStream(streamRef.current);
-      void recognize(prepared);
+      if (sourceMode === 'screen') stopStream(streamRef.current);
+      void recognize(prepared, recognitionMode);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : (english ? 'Could not capture this screen region.' : 'تعذر التقاط منطقة الشاشة.'));
     } finally {
@@ -417,7 +486,7 @@ export function CalculatorScanWorkflow({
       className={`calculator-scan-overlay fixed inset-0 z-[100] ${capturePreparing ? 'calculator-scan-capture-pass' : ''}`}
       role="dialog"
       aria-modal="true"
-      aria-label={t('استخراج تعبير من الشاشة', 'Extract expression from screen')}
+      aria-label={t('استخراج تعبير من الملف أو الشاشة', 'Extract expression from document or screen')}
       data-testid="calculator-scan-workflow"
       dir="rtl"
     >
@@ -428,7 +497,9 @@ export function CalculatorScanWorkflow({
             <div className="min-w-0">
               <h2>{stage === 'select' ? t('حدد السؤال أو المسألة', 'Select a question or equation') : t('راجع النص قبل إرساله', 'Review before sending')}</h2>
               <p>{stage === 'select'
-                ? t('اختر الشاشة أو النافذة من نافذة المشاركة، ثم ارسم مستطيلاً فوق المنطقة المطلوبة.', 'Choose a screen or window in the sharing prompt, then draw a rectangle around the region.')
+                ? sourceMode === 'document'
+                  ? t('حدد جزءًا من الصفحة المفتوحة مباشرةً. لن نصور الشاشة إلا إذا اخترت ذلك.', 'Select an area directly from the open page. The screen is not captured unless you choose it.')
+                  : t('اختر الشاشة أو النافذة، ثم ارسم مستطيلاً حول المنطقة المطلوبة.', 'Choose a screen or window, then draw a rectangle around the region.')
                 : t('التعرّف محلي. صحح التعبير يدويًا؛ لن ينتقل إلى الحاسبة حتى تؤكد.', 'Recognition is local. Correct the expression; it will not enter the calculator until you confirm.')}</p>
             </div>
           </div>
@@ -438,70 +509,90 @@ export function CalculatorScanWorkflow({
         {stage === 'select' ? (
           <>
             <main ref={captureContainerRef} className="calculator-scan-selection-area">
-              {stream ? (
+              {sourceMode === 'screen' && stream && (
+                <video ref={videoRef} className="calculator-scan-source-video" muted playsInline aria-label={t('معاينة الشاشة المحددة', 'Selected screen preview')} />
+              )}
+              {sourceMode === 'document' && documentSource && (
+                <canvas
+                  ref={documentPreviewRef}
+                  className="calculator-scan-document-preview"
+                  style={{ left: contentRect.x, top: contentRect.y, width: contentRect.width, height: contentRect.height }}
+                  aria-label={t(`עמוד ${documentSource.pageNumber} מהמסמך הפתוח`, `Page ${documentSource.pageNumber} from the open document`)}
+                />
+              )}
+              {(sourceMode === 'document' ? !!documentSource : !!stream) && screenSize.width > 0 ? (
                 <>
-                  <video ref={videoRef} className="calculator-scan-source-video" muted playsInline aria-label={t('معاينة الشاشة المحددة', 'Selected screen preview')} />
-                  {screenSize.width > 0 ? (
-                    <>
-                      <div className="calculator-scan-capture-info">
-                        {screenSize.width}×{screenSize.height} px
-                        <span>{t('· إحداثيات الالتقاط من دقة الشاشة الفعلية', '· crop coordinates use the captured display resolution')}</span>
-                      </div>
+                  <div className="calculator-scan-capture-info">
+                    {sourceMode === 'document'
+                      ? t(`${documentSource?.kind === 'pptx' ? 'PowerPoint' : 'PDF'} · صفحة ${documentSource?.pageNumber}`, `${documentSource?.kind === 'pptx' ? 'PowerPoint' : 'PDF'} · page ${documentSource?.pageNumber}`)
+                      : `${screenSize.width}×${screenSize.height} px`}
+                    <span>{sourceMode === 'document'
+                      ? t(`· قص مباشر من الصفحة (${screenSize.width}×${screenSize.height} px)`, `· direct page crop (${screenSize.width}×${screenSize.height} px)`)
+                      : t('· إحداثيات الالتقاط من دقة الشاشة الفعلية', '· crop uses the captured display resolution')}</span>
+                  </div>
+                  <div
+                    className="calculator-scan-stage"
+                    data-testid="scan-selection-stage"
+                    ref={stageRef}
+                    style={{ left: contentRect.x, top: contentRect.y, width: contentRect.width, height: contentRect.height }}
+                    onPointerDown={onStagePointerDown}
+                    onPointerMove={onStagePointerMove}
+                    onPointerUp={endStagePointer}
+                    onPointerCancel={endStagePointer}
+                  >
+                    {selection && selection.width > 0 && selection.height > 0 && (
                       <div
-                        className="calculator-scan-stage"
-                        data-testid="scan-selection-stage"
-                        ref={stageRef}
-                        style={{ left: contentRect.x, top: contentRect.y, width: contentRect.width, height: contentRect.height }}
-                        onPointerDown={onStagePointerDown}
-                        onPointerMove={onStagePointerMove}
-                        onPointerUp={endStagePointer}
-                        onPointerCancel={endStagePointer}
+                        data-scan-selection-body
+                        data-testid="scan-selection-frame"
+                        className="calculator-scan-selection-frame"
+                        style={{ left: `${selection.x * 100}%`, top: `${selection.y * 100}%`, width: `${selection.width * 100}%`, height: `${selection.height * 100}%` }}
+                        onPointerDown={(event) => {
+                          if ((event.target as HTMLElement).closest('[data-scan-handle]')) return;
+                          startDrag(event as unknown as React.PointerEvent<HTMLDivElement>, 'move');
+                        }}
                       >
-                        {selection && selection.width > 0 && selection.height > 0 && (
-                          <div
-                            data-scan-selection-body
-                            data-testid="scan-selection-frame"
-                            className="calculator-scan-selection-frame"
-                            style={{ left: `${selection.x * 100}%`, top: `${selection.y * 100}%`, width: `${selection.width * 100}%`, height: `${selection.height * 100}%` }}
-                            onPointerDown={(event) => {
-                              if ((event.target as HTMLElement).closest('[data-scan-handle]')) return;
-                              startDrag(event as unknown as React.PointerEvent<HTMLDivElement>, 'move');
-                            }}
-                          >
-                            <span className="calculator-scan-selection-size">{Math.round(selection.width * screenSize.width)} × {Math.round(selection.height * screenSize.height)} px</span>
-                            {handles.map((handle) => (
-                              <button
-                                key={handle.id}
-                                type="button"
-                                data-scan-handle={handle.id}
-                                aria-label={handle.label}
-                                className={`calculator-scan-handle ${handle.className}`}
-                                onPointerDown={(event) => onHandlePointerDown(event, handle.id)}
-                              />
-                            ))}
-                          </div>
-                        )}
+                        <span className="calculator-scan-selection-size">{Math.round(selection.width * screenSize.width)} × {Math.round(selection.height * screenSize.height)} px</span>
+                        {handles.map((handle) => (
+                          <button
+                            key={handle.id}
+                            type="button"
+                            data-scan-handle={handle.id}
+                            aria-label={handle.label}
+                            className={`calculator-scan-handle ${handle.className}`}
+                            onPointerDown={(event) => onHandlePointerDown(event, handle.id)}
+                          />
+                        ))}
                       </div>
-                      {!selection && <div className="calculator-scan-select-hint">{t('اسحب بالقلم أو الماوس لتحديد المنطقة', 'Drag with a stylus or mouse to select a region')}</div>}
-                    </>
-                  ) : (
-                    <div className="calculator-scan-select-hint">{t('جارٍ تجهيز معاينة الشاشة…', 'Preparing screen preview…')}</div>
-                  )}
+                    )}
+                  </div>
+                  {!selection && <div className="calculator-scan-select-hint">{t('اسحب بالقلم أو الماوس لتحديد المنطقة', 'Drag with a stylus or mouse to select a region')}</div>}
                 </>
               ) : (
                 <div className="calculator-scan-empty">
                   <div className="calculator-scan-empty-icon"><Camera className="size-7" /></div>
-                  <p className="font-semibold">{error ?? t('جارٍ طلب إذن مشاركة الشاشة…', 'Waiting for screen-share permission…')}</p>
-                  <p>{t('اختر الشاشة كاملة من نافذة النظام حتى تدعم الشاشات المتعددة. لن تُحفَظ صورة الشاشة.', 'Choose a full display in the system picker for multi-monitor support. The screen image is not saved.')}</p>
-                  <button type="button" className="calculator-scan-secondary-button" onClick={() => void requestCapture()}><RefreshCw className="size-4" />{t('اختيار الشاشة مجددًا', 'Choose screen again')}</button>
+                  <p className="font-semibold">{error ?? (sourceMode === 'document'
+                    ? t('لا توجد صفحة PDF أو PowerPoint مفتوحة وجاهزة.', 'No rendered PDF or PowerPoint page is ready.')
+                    : stream ? t('جارٍ تجهيز معاينة الشاشة…', 'Preparing screen preview…') : t('لم تختر التقاط الشاشة.', 'Screen capture has not been selected.'))}</p>
+                  <p>{sourceMode === 'document'
+                    ? t('افتح صفحة ملف أو حدّث مصدر الصفحة. يمكنك اختيار التقاط الشاشة يدويًا بدلًا من ذلك.', 'Open a file page or refresh the document source. You may choose screen capture instead.')
+                    : t('اختر نافذة أو شاشة من نافذة النظام. لن تُحفَظ صورة الشاشة.', 'Choose a window or display in the system picker. The screenshot is not saved.')}</p>
+                  {sourceMode === 'document'
+                    ? <button type="button" className="calculator-scan-secondary-button" onClick={selectOpenDocument}><RefreshCw className="size-4" />{t('تحديث صفحة الملف', 'Refresh open page')}</button>
+                    : !stream && <button type="button" className="calculator-scan-secondary-button" onClick={() => void requestCapture()}><RefreshCw className="size-4" />{t('اختيار الشاشة', 'Choose screen')}</button>}
                 </div>
               )}
             </main>
             <footer className="calculator-scan-footer">
-              <div className="calculator-scan-limit">{t('يدعم شاشة أو نافذة يختارها النظام · يعمل بالقلم ذي المؤشر الواحد · التقط من صورة البث الخام دون إطار التحديد', 'Uses the screen/window chosen by the system · single-pointer stylus supported · crop is taken from the raw stream without the selection frame')}</div>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span className="calculator-scan-limit">{sourceMode === 'document'
+                  ? t('قص مباشر من ملفك المحلي؛ لا يتم تصوير واجهة التطبيق.', 'Direct crop from your local file; the app screen is not captured.')
+                  : t('التقاط شاشة اختياري · بالقلم ذي المؤشر الواحد · دون إطار التحديد.', 'Optional screen capture · single-pointer stylus supported · selection frame excluded.')}</span>
+                <button type="button" data-testid="scan-source-document" aria-pressed={sourceMode === 'document'} disabled={!documentSource} onClick={selectOpenDocument} className="calculator-scan-secondary-button">{t('الملف المفتوح', 'Open document')}</button>
+                <button type="button" data-testid="scan-source-screen" aria-pressed={sourceMode === 'screen'} onClick={() => void requestCapture()} className="calculator-scan-secondary-button">{t('التقاط الشاشة', 'Capture screen')}</button>
+              </div>
               <div className="flex shrink-0 gap-2">
-                <button type="button" data-testid="scan-reselect" className="calculator-scan-secondary-button" disabled={!stream} onClick={() => setSelection(null)}><RefreshCw className="size-4" />{t('إعادة التحديد', 'Reselect')}</button>
-                <button type="button" data-testid="scan-capture" className="calculator-scan-primary-button" disabled={!selection || !stream || capturePreparing} onClick={() => void handleCapture()}>
+                <button type="button" data-testid="scan-reselect" className="calculator-scan-secondary-button" disabled={!(sourceMode === 'document' ? documentSource : stream)} onClick={() => setSelection(null)}><RefreshCw className="size-4" />{t('إعادة التحديد', 'Reselect')}</button>
+                <button type="button" data-testid="scan-capture" className="calculator-scan-primary-button" disabled={!selection || !(sourceMode === 'document' ? documentSource : stream) || capturePreparing} onClick={() => void handleCapture()}>
                   {capturePreparing ? <LoaderCircle className="size-4 animate-spin" /> : <Camera className="size-4" />}
                   {capturePreparing ? t('التقاط…', 'Capturing…') : t('التقاط ومتابعة', 'Capture')}
                 </button>
@@ -518,7 +609,30 @@ export function CalculatorScanWorkflow({
               <section className="calculator-scan-review-editor">
                 <div className="calculator-scan-engine-note">
                   <strong>{t('محرك محلي: Tesseract 7 · عربي + English', 'Local engine: Tesseract 7 · Arabic + English')}</strong>
-                  <span>{t('للنص المطبوع فقط؛ لا يقرأ الخط اليدوي بدقة ولا يفهم ترتيب الكسور المركبة. راجع وصحح الناتج.', 'Printed text only; handwriting and stacked math layout are unreliable. Review and correct the result.')}</span>
+                  <span>{t('اختر «معادلة» للسطر الرياضي أو «نص السؤال» لعدة أسطر. الخط اليدوي وترتيب الكسور المركبة غير موثوقين؛ راجع الناتج وصححه.', 'Choose Equation for one math line or Question text for multiple lines. Handwriting and stacked fractions remain unreliable; review and correct the result.')}</span>
+                </div>
+                <div className="calculator-scan-recognition-modes" role="group" aria-label={t('نوع المحتوى للتعرف', 'Recognition content type')}>
+                  <span>{t('نوع التحديد:', 'Selected region:')}</span>
+                  <button
+                    type="button"
+                    data-testid="scan-mode-equation"
+                    aria-pressed={recognitionMode === 'equation'}
+                    disabled={!capturedCanvas || recognizing}
+                    onClick={() => {
+                      setRecognitionMode('equation');
+                      if (capturedCanvas) void recognize(capturedCanvas, 'equation');
+                    }}
+                  >{t('معادلة بسطر واحد', 'One-line equation')}</button>
+                  <button
+                    type="button"
+                    data-testid="scan-mode-question"
+                    aria-pressed={recognitionMode === 'question'}
+                    disabled={!capturedCanvas || recognizing}
+                    onClick={() => {
+                      setRecognitionMode('question');
+                      if (capturedCanvas) void recognize(capturedCanvas, 'question');
+                    }}
+                  >{t('نص السؤال', 'Question text')}</button>
                 </div>
                 {(recognizing || ocrStatus) && (
                   <div className="calculator-scan-progress" aria-live="polite">

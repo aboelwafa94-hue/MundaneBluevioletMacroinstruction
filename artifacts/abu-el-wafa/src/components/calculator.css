@@ -128,6 +128,8 @@
 .calc-expression-term,
 .calc-expression-group { display: inline-flex; align-items: center; white-space: nowrap; }
 .calc-expression-operator { padding: 0 .24em; color: #386b69; }
+[data-calc-expression-index] { cursor: text; }
+.calc-expression-char-selected { border-radius: 2px; background: rgb(190 154 72 / 25%); }
 .calc-expression-fraction {
   display: inline-grid;
   grid-template-rows: auto 1px auto;
@@ -589,6 +591,12 @@
   height: 100%;
   object-fit: contain;
 }
+.calculator-scan-document-preview {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  background: #fff;
+}
 .calculator-scan-stage {
   position: absolute;
   z-index: 2;
@@ -760,6 +768,30 @@
   line-height: 1.6;
 }
 .calculator-scan-engine-note span { color: #c5c3b8; }
+.calculator-scan-recognition-modes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #c5c3b8;
+  font-size: 11px;
+}
+.calculator-scan-recognition-modes button {
+  min-height: 30px;
+  border: 1px solid rgb(204 215 213 / 20%);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 5%);
+  padding: 5px 9px;
+  color: #e6ece9;
+  font-size: 11px;
+}
+.calculator-scan-recognition-modes button[aria-pressed="true"] {
+  border-color: #34aaa1;
+  background: rgb(30 135 132 / 24%);
+  color: #fff;
+}
+.calculator-scan-recognition-modes button:disabled { cursor: not-allowed; opacity: .5; }
+.calculator-scan-recognition-modes button:focus-visible { outline: 2px solid #d3b86d; outline-offset: 2px; }
 .calculator-scan-progress {
   display: flex;
   flex-direction: column;

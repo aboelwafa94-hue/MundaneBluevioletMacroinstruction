@@ -4,14 +4,32 @@ import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type C
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
-import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, type ActiveFractionPart, type FractionPart } from './calculator-expression';
+import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { toggleExpressionSign } from '@/lib/calculator-controls';
 import { fittedCalculatorSize, type CalculatorKeypadMode } from '@/lib/calculator-layout';
-import { CalculatorScanWorkflow, requestCalculatorScreenCapture, screenCaptureError } from './calculator-scan-workflow';
+import { CalculatorScanWorkflow, requestCalculatorScreenCapture } from './calculator-scan-workflow';
+import type { DocumentScanSource } from '@/lib/calculator-scan';
 import './calculator.css';
 
 interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
 const Ctx = createContext<CalcCtx | null>(null);
+
+function getCurrentDocumentScanSource(): DocumentScanSource | null {
+  const slot = document.querySelector<HTMLElement>('[data-current-page="true"]');
+  if (!slot || !['pdf', 'pptx'].includes(slot.dataset.documentKind ?? '')) return null;
+  const canvas = slot.querySelector<HTMLCanvasElement>(
+    'canvas[data-testid^="canvas-pdf-page-"], canvas[data-testid^="pptx-slide-canvas-"]',
+  );
+  const pageNumber = Number(slot.dataset.page);
+  if (!canvas || canvas.width <= 0 || canvas.height <= 0 || !Number.isInteger(pageNumber) || pageNumber < 1) return null;
+  return {
+    canvas,
+    pageNumber,
+    kind: slot.dataset.documentKind as DocumentScanSource['kind'],
+    rotation: Number(slot.dataset.pageRotation) || 0,
+  };
+}
+
 export function useCalculator() {
   const c = useContext(Ctx);
   if (!c) throw new Error('CalculatorProvider missing');
@@ -203,12 +221,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     setScanOpen(true);
     setScanError(null);
     setScanStream(null);
-    // Invoke in the original button gesture so the browser's native screen
-    // picker can appear without an extra permission prompt step.
-    void requestScreenCapture()
-      .then((nextStream) => setScanStream(nextStream))
-      .catch((reason) => setScanError(screenCaptureError(reason, english)));
-  }, [english, requestScreenCapture]);
+  }, []);
 
   useEffect(() => {
     const syncSettings = () => {
@@ -325,7 +338,8 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     }
     const start = justEval.current || !el || base !== expr ? base.length : el.selectionStart ?? base.length;
     const end = base !== expr || !el ? start : el.selectionEnd ?? start;
-    const next = base.slice(0, start) + s + base.slice(end);
+    const edit = replaceExpressionSelection(base, start, end, s);
+    const next = edit.expression;
     setExpr(next);
     setError(null);
     setActiveFraction((current) => {
@@ -432,8 +446,13 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         const el = inputRef.current;
         const a = el?.selectionStart ?? expr.length, b = el?.selectionEnd ?? expr.length;
         if (a !== b) {
-          setExpr(expr.slice(0, a) + expr.slice(b));
-          setSelection({ start: a, end: a });
+          const edit = replaceExpressionSelection(expr, a, b, '');
+          setExpr(edit.expression);
+          setSelection({ start: edit.cursor, end: edit.cursor });
+          requestAnimationFrame(() => {
+            el?.setSelectionRange(edit.cursor, edit.cursor);
+            setSelection({ start: edit.cursor, end: edit.cursor });
+          });
           return;
         }
         if (a === 0) return;
@@ -509,6 +528,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     el.setSelectionRange(caret, caret);
     setSelection({ start: caret, end: caret });
     setActiveFraction(acrossFraction ? { slashIndex: acrossFraction.slashIndex, part: acrossFraction.part } : null);
+    justEval.current = false;
     return !!acrossFraction;
   };
 
@@ -535,6 +555,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     input.setSelectionRange(cursor, cursor);
     setSelection({ start: cursor, end: cursor });
     setActiveFraction({ slashIndex, part });
+    justEval.current = false;
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -637,19 +658,34 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
             <span className="calculator-status-angle">{st.mode === 'deg' ? 'DEG' : 'RAD'}</span>
           </div>
            <div
+             dir="ltr"
              className="calculator-expression-preview"
              aria-hidden="true"
+             title={t('اضغط بجانب الرقم لوضع المؤشر، ثم استخدم DEL أو أزرار الحاسبة لتعديله.', 'Click by a digit to place the caret, then use DEL or the keypad to edit it.')}
              onClick={() => {
                const input = inputRef.current;
                if (!input) return;
                input.focus();
                input.setSelectionRange(expr.length, expr.length);
                setSelection({ start: expr.length, end: expr.length });
+                setActiveFraction(null);
+                justEval.current = false;
              }}
            >
              {expr
                 ? renderMathExpression(expr, {
                   activeFraction,
+                   selection,
+                   inputFocused,
+                   onCharacterSelect: (cursor, fraction) => {
+                     const input = inputRef.current;
+                     if (!input) return;
+                     input.focus();
+                     input.setSelectionRange(cursor, cursor);
+                     setSelection({ start: cursor, end: cursor });
+                     setActiveFraction(fraction);
+                     justEval.current = false;
+                   },
                   onFractionPartSelect: (cursor, slashIndex, part: FractionPart) => {
                     const input = inputRef.current;
                     if (!input) return;
@@ -657,6 +693,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
                     input.setSelectionRange(cursor, cursor);
                     setSelection({ start: cursor, end: cursor });
                     setActiveFraction({ slashIndex, part });
+                     justEval.current = false;
                   },
                 })
                : <span className="calculator-expression-placeholder">2(3+4)² · sin(30)</span>}
@@ -729,7 +766,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
               <button type="button" data-testid="calc-tool-sign" aria-label={t('تغيير إشارة التعبير', 'Toggle expression sign')} onMouseDown={(e) => e.preventDefault()} onClick={toggleSign} className="calculator-top-tool calculator-sign-tool" title={t('موجب / سالب', 'Positive / negative')}><span>±</span></button>
               <button type="button" data-testid="calc-tool-angle" aria-label={t('تغيير وحدة الزوايا', 'Toggle angle unit')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-top-tool calculator-angle-tool" title={t('تبديل الدرجات والراديان', 'Switch degrees and radians')}>{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
               <button type="button" data-testid="calc-tool-more" aria-label={t('المزيد من الوظائف', 'More functions')} aria-expanded={showModeMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setModeCategory(null); setShowModeMenu((value) => !value); setShowQuickMenu(false); setShowQuickSettings(false); }} className={cn('calculator-top-tool calculator-more-tool', showModeMenu && 'is-active')} title={t('وظائف ومجموعات علمية', 'Scientific functions and groups')}><MoreHorizontal className="size-4" /><span>MORE</span></button>
-              <button type="button" data-testid="calc-tool-scan" aria-label={t('تحديد سؤال أو معادلة من الشاشة', 'Select a question or equation from the screen')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('التقاط منطقة من الشاشة والتعرّف المحلي على نص عربي أو إنجليزي مطبوع', 'Capture a screen region and locally recognize printed Arabic or English text')}><ScanLine className="size-4" /><span>SCAN</span></button>
+              <button type="button" data-testid="calc-tool-scan" aria-label={t('التعرف من الملف المفتوح', 'Recognize from the open document')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('حدد منطقة من صفحة PDF أو PowerPoint المفتوحة مباشرةً', 'Select a region directly from the open PDF or PowerPoint page')}><ScanLine className="size-4" /><span>SCAN</span></button>
             </div>
             <div className="calculator-keypad-tabs" role="tablist" aria-label={t('لوحة أزرار الآلة الحاسبة', 'Calculator keypad layout')}>
               <button
@@ -840,6 +877,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         open={scanOpen}
         initialStream={scanStream}
         initialError={scanError}
+        getDocumentSource={getCurrentDocumentScanSource}
         requestScreenCapture={requestScreenCapture}
         onStreamChange={setScanStream}
         onClose={() => { setScanOpen(false); setScanStream(null); setScanError(null); }}
