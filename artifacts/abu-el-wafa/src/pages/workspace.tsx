@@ -14,6 +14,7 @@ import { PresenterPointer } from '@/components/presenter-pointer';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
+import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
@@ -37,6 +38,13 @@ import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-prefe
 import { DEFAULT_QUICK_COLORS, normalizeQuickColors, QUICK_COLORS_KEY } from '@/lib/quick-colors';
 import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
 import { cn } from '@/lib/utils';
+import {
+  boardPageReferencesKey, DEFAULT_LAYER_VIEW, DEFAULT_WHITEBOARD_DISPLAY, layerViewFor, normalizeBoardPageReferences,
+  normalizeLayerView, normalizeWhiteboardDisplaySettings, setBoardPageReference, sourcePageForBoardPage,
+  WHITEBOARD_PAGE_SIZE, whiteboardDisplaySettingsKey, withLayerView,
+  type BoardPageReferences, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode, type WhiteboardOrientation,
+} from '@/lib/whiteboard-state';
+import { createWhiteboardExport } from '@/lib/whiteboard-export';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
@@ -69,7 +77,7 @@ const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
-interface DocumentViewState { page: number; zoom: number; fit: 'width' | 'page' | null; layer: Layer; overlay: boolean; scrollTop: number; scrollLeft?: number; anchorPage?: number; anchorOffset?: number; prefs: ToolPrefs }
+interface DocumentViewState extends LayerViewState { layer: Layer; layerViews?: LayerViewMap; overlay: boolean; prefs: ToolPrefs }
 type ToolPrefs = ToolPreferences;
 const PREFS_KEY = 'aew:tools';
 const TB_KEY = 'aew:toolbar';
@@ -519,7 +527,52 @@ function Workspace({
   }, [docId, navigate]);
   useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
   const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
-  const [layer, setLayer] = useState<Layer>(initialView.layer === 'board' ? 'board' : 'page');
+  const initialLayer: Layer = initialView.layer === 'board' ? 'board' : 'page';
+  const initialLayerView = useMemo(
+    () => layerViewFor(initialView, initialLayer, DEFAULT_LAYER_VIEW),
+    [initialView, initialLayer],
+  );
+  const [layer, setLayer] = useState<Layer>(initialLayer);
+  const [whiteboardSettingsState, setWhiteboardSettingsState] = useState(() => ({
+    docId, value: normalizeWhiteboardDisplaySettings(readJSON(whiteboardDisplaySettingsKey(docId), DEFAULT_WHITEBOARD_DISPLAY)),
+  }));
+  const whiteboardDisplay = whiteboardSettingsState.docId === docId
+    ? whiteboardSettingsState.value
+    : normalizeWhiteboardDisplaySettings(readJSON(whiteboardDisplaySettingsKey(docId), DEFAULT_WHITEBOARD_DISPLAY));
+  const updateWhiteboardDisplay = useCallback((patch: Partial<typeof whiteboardDisplay>) => {
+    setWhiteboardSettingsState((current) => ({
+      docId,
+      value: { ...(current.docId === docId ? current.value : whiteboardDisplay), ...patch },
+    }));
+  }, [docId, whiteboardDisplay]);
+  const updateWhiteboardAxis = useCallback((scrollAxis: 'vertical' | 'horizontal') => {
+    updateWhiteboardDisplay({ scrollAxis });
+  }, [updateWhiteboardDisplay]);
+  useEffect(() => {
+    if (whiteboardSettingsState.docId === docId) writeJSON(whiteboardDisplaySettingsKey(docId), whiteboardDisplay);
+  }, [docId, whiteboardDisplay, whiteboardSettingsState.docId]);
+  const [sourceReferencesState, setSourceReferencesState] = useState(() => ({
+    docId, value: readJSON<unknown>(boardPageReferencesKey(docId), {}),
+  }));
+  const sourceReferences = normalizeBoardPageReferences(
+    sourceReferencesState.docId === docId ? sourceReferencesState.value : readJSON<unknown>(boardPageReferencesKey(docId), {}),
+    meta?.pageCount ?? 0,
+  );
+  const updateBoardSourceReference = useCallback((boardPage: number, sourcePage: number | null) => {
+    setSourceReferencesState((current) => {
+      const source = current.docId === docId ? current.value : readJSON<unknown>(boardPageReferencesKey(docId), {});
+      const references = normalizeBoardPageReferences(source, meta?.pageCount ?? 0);
+      return {
+        docId,
+        value: setBoardPageReference(references, boardPage, sourcePage, meta?.pageCount ?? 0),
+      };
+    });
+  }, [docId, meta?.pageCount]);
+  useEffect(() => {
+    if (sourceReferencesState.docId === docId) {
+      writeJSON(boardPageReferencesKey(docId), normalizeBoardPageReferences(sourceReferencesState.value, meta?.pageCount ?? 0));
+    }
+  }, [docId, meta?.pageCount, sourceReferencesState]);
   const [pageSettingsState, setPageSettingsState] = useState(() => ({ docId, value: readDocumentPageSettings(docId) }));
   const pageSettings = useMemo(
     () => pageSettingsState.docId === docId ? pageSettingsState.value : readDocumentPageSettings(docId),
@@ -541,6 +594,9 @@ function Workspace({
     }
   };
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
+  const [meta, setMeta] = useState<DocMeta | null>(null);
+  const [viewReady, setViewReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
   const [scrollSettings, setScrollSettings] = useScrollSettings();
@@ -590,6 +646,8 @@ function Workspace({
     tactInputShortcuts,
     (action) => tactGestureActionRef.current(action),
     shortcutOwner,
+    layer === 'board' ? whiteboardDisplay.scrollAxis : undefined,
+    updateWhiteboardAxis,
   );
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
@@ -664,9 +722,6 @@ function Workspace({
   }, [presenterOn, remote]);
   const clearPointer = useCallback(() => remote.setPresenter({ visible: false }), [remote]);
 
-  const [meta, setMeta] = useState<DocMeta | null>(null);
-  const [viewReady, setViewReady] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pptxRenderer, setPptxRenderer] = useState<PptxRenderer | null>(null);
   const [imageNoteUrl, setImageNoteUrl] = useState<string | null>(null);
@@ -677,7 +732,9 @@ function Workspace({
   const [hasPptxRecovery, setHasPptxRecovery] = useState(false);
   const [pptxActionsOpen, setPptxActionsOpen] = useState(false);
   const [pptxExportBusy, setPptxExportBusy] = useState<null | 'pdf' | 'pptx'>(null);
-  const initialPage = Number.isFinite(initialView.page) ? Math.max(1, Math.floor(initialView.page!)) : 1;
+  const [whiteboardExportOpen, setWhiteboardExportOpen] = useState(false);
+  const [whiteboardExportBusy, setWhiteboardExportBusy] = useState(false);
+  const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
   const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
   const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
@@ -685,11 +742,9 @@ function Workspace({
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
-  const initialZoom = Number.isFinite(initialView.zoom) ? Math.max(0.25, Math.min(4, initialView.zoom!)) : 1;
+  const initialZoom = initialLayerView.zoom;
   const [zoom, setZoom] = useState(initialZoom);
-  const [fit, setFit] = useState<'width' | 'page' | null>(
-    initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : pageSettings.fitMode,
-  );
+  const [fit, setFit] = useState<'width' | 'page' | null>(initialLayerView.fit ?? pageSettings.fitMode);
   const [fitRequest, setFitRequest] = useState(0);
   const fitApplied = useRef(false);
   const lastFitRequest = useRef(-1);
@@ -764,19 +819,27 @@ function Workspace({
     wheelRafRef.current = requestAnimationFrame(step);
   }, []);
   const [box, setBox] = useState({ w: 0, h: 0 });
+  const layerViewsRef = useRef<LayerViewMap>({
+    ...(initialView.layerViews ?? {}),
+    [initialLayer]: initialLayerView,
+  });
   const viewDataRef = useRef<DocumentViewState>({
-    page, zoom, fit, layer, overlay,
-    scrollTop: Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0,
-    scrollLeft: Number.isFinite(initialView.scrollLeft) ? Math.max(0, initialView.scrollLeft!) : 0,
-    anchorPage: Number.isFinite(initialView.anchorPage) ? Math.max(1, Math.floor(initialView.anchorPage!)) : undefined,
-    anchorOffset: Number.isFinite(initialView.anchorOffset) ? Math.max(0, Math.min(1, initialView.anchorOffset!)) : undefined,
-    prefs,
+    ...initialLayerView, layer, layerViews: layerViewsRef.current, overlay, prefs,
   });
   viewDataRef.current = {
-    ...viewDataRef.current, page, zoom, fit, layer, overlay, prefs,
+    ...viewDataRef.current, page, zoom, fit, layer, layerViews: layerViewsRef.current, overlay, prefs,
     scrollTop: viewDataRef.current.scrollTop,
     scrollLeft: viewDataRef.current.scrollLeft,
   };
+  const rememberLayerView = useCallback((patch: Partial<LayerViewState> = {}) => {
+    const current = normalizeLayerView({
+      ...viewDataRef.current, page, zoom, fit, ...patch,
+    }, DEFAULT_LAYER_VIEW);
+    const nextViews = { ...layerViewsRef.current, [layer]: current };
+    layerViewsRef.current = nextViews;
+    viewDataRef.current = { ...viewDataRef.current, ...current, layer, layerViews: nextViews };
+  }, [fit, layer, page, zoom]);
+  useEffect(() => { rememberLayerView(); }, [rememberLayerView]);
   const viewSaveTimer = useRef<number | null>(null);
   const viewReadyRef = useRef(false);
   const onScrollContainerRef = useRef(onScrollContainer);
@@ -870,7 +933,7 @@ function Workspace({
   }, [docId]);
 
   const startPage = useRef(initialPage);
-  const initialScrollTop = useRef(Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0);
+  const initialScrollTop = useRef(initialLayerView.scrollTop);
   const known = useRef<Uint8Array>(new Uint8Array(0));
 
   /* ---------- load document ---------- */
@@ -895,10 +958,11 @@ function Workspace({
         if (m.kind === 'pdf') beginPdfTiming('open', docId);
         setMeta(m);
         setLoadError(null);
-        const savedPage = Number.isFinite(initialView.page) ? initialView.page! : (m.lastPage || 1);
+        const savedPage = initialView.layerViews?.[initialLayer]?.page
+          ?? (Number.isFinite(initialView.page) ? initialView.page! : (m.lastPage || 1));
         const sp = Math.min(Math.max(1, savedPage), m.pageCount);
         startPage.current = sp;
-        initialScrollTop.current = Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0;
+        initialScrollTop.current = initialLayerView.scrollTop;
         setPage(sp);
         updateDoc(docId, { openedAt: Date.now() }, true).catch(() => undefined);
         if (m.kind === 'note') {
@@ -1073,19 +1137,29 @@ function Workspace({
   }, [docId]);
 
   /* ---------- layout ---------- */
+  const activeTurnMode = layer === 'board' ? 'continuous' : pageSettings.turnMode;
+  const activeNavigationStep = layer === 'board' ? 1 : pageSettings.navigationStep;
+  const boardPageDimensions = WHITEBOARD_PAGE_SIZE[whiteboardDisplay.orientation];
   const layout = useMemo<Layout | null>(() => {
     if (!sizes) return null;
-    const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
-    const pages = sizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
-    const ws = pages.map((size) => Math.round(size.w * zoom));
-    const hs = pages.map((size) => Math.round(size.h * zoom));
+    const rotated = layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270);
+    const pages = layer === 'board'
+      ? sizes.map(() => ({ w: boardPageDimensions.width, h: boardPageDimensions.height }))
+      : sizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
+    const stretch = layer === 'board' && whiteboardDisplay.displayMode === 'stretch';
+    const stretchedWidth = Math.max(1, box.w - 24) * zoom;
+    const stretchedHeight = Math.max(1, box.h - pagePad - bottomPad) * zoom;
+    const ws = pages.map((size) => Math.round(stretch ? stretchedWidth : size.w * zoom));
+    const hs = pages.map((size) => Math.round(stretch ? stretchedHeight : size.h * zoom));
     const tops = Array.from({ length: sizes.length }, () => 0);
     const lefts = Array.from({ length: sizes.length }, () => 0);
-    const spread = pageSettings.turnMode === 'spread';
-    const horizontal = !spread && (
-      pageSettings.scrollDirection === 'horizontal' ||
-      (pageSettings.scrollDirection === 'auto' && pages[0].w > pages[0].h)
-    );
+    const spread = layer === 'page' && pageSettings.turnMode === 'spread';
+    const horizontal = layer === 'board'
+      ? whiteboardDisplay.scrollAxis === 'horizontal'
+      : !spread && (
+        pageSettings.scrollDirection === 'horizontal' ||
+        (pageSettings.scrollDirection === 'auto' && pages[0].w > pages[0].h)
+      );
     let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
     if (horizontal) {
       const maxH = Math.max(...hs, 1);
@@ -1134,13 +1208,17 @@ function Workspace({
       totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [sizes, zoom, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection]);
+  }, [sizes, zoom, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, boardPageDimensions.width, boardPageDimensions.height, box.w, box.h]);
   layoutRef.current = layout;
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
-  const canGoPrevious = pageSettings.turnMode === 'spread' ? spreadStartPage > 1 : page > 1;
-  const canGoNext = pageSettings.turnMode === 'spread' ? spreadStartPage + 2 <= pageCount : page < pageCount;
+  const canGoPrevious = activeTurnMode === 'spread' ? spreadStartPage > 1 : page > 1;
+  const canGoNext = activeTurnMode === 'spread' ? spreadStartPage + 2 <= pageCount : page < pageCount;
   useEffect(() => {
+    if (layer === 'board') {
+      setScrollAxis(whiteboardDisplay.scrollAxis);
+      return;
+    }
     if (pageSettings.turnMode === 'spread') {
       setScrollAxis('vertical');
       return;
@@ -1155,7 +1233,7 @@ function Workspace({
     const width = rotated ? size.h : size.w;
     const height = rotated ? size.w : size.h;
     setScrollAxis(width > height ? 'horizontal' : 'vertical');
-  }, [pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis]);
+  }, [layer, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis]);
 
   /* ---------- container size + fit ---------- */
   useEffect(() => {
@@ -1205,13 +1283,13 @@ function Workspace({
     const last = starts.length - 1;
     let vf = lastStart(starts, position);
     if (starts[vf] + extents[vf] <= position && vf < last) vf++;
-    if (pageSettings.turnMode === 'spread') while (vf > 0 && starts[vf - 1] === starts[vf]) vf--;
+    if (activeTurnMode === 'spread') while (vf > 0 && starts[vf - 1] === starts[vf]) vf--;
     let vl = lastStart(starts, position + viewport);
     while (vl < last && starts[vl] + extents[vl] < position + viewport) vl++;
     const target = position + viewport * 0.38;
     let cur = lastStart(starts, target);
     if (starts[cur] + extents[cur] < target && cur < last) cur++;
-    if (pageSettings.turnMode === 'spread') {
+    if (activeTurnMode === 'spread') {
       const rowStart = Math.floor(cur / 2) * 2;
       const currentRowStart = Math.floor((page - 1) / 2) * 2;
       cur = rowStart === currentRowStart ? page - 1 : rowStart;
@@ -1219,7 +1297,7 @@ function Workspace({
     anchor.current = { i: vf, off: (position - starts[vf]) / Math.max(1, extents[vf]) };
     setRange((r) => (r.vf === vf && r.vl === vl ? r : { vf, vl }));
     if (performance.now() > navLock.current) { navTarget.current = null; setPage(cur + 1); }
-  }, [pageSettings.turnMode, page]);
+  }, [activeTurnMode, page]);
   const onScroll = useCallback(() => {
     if (containerRef.current) {
       viewDataRef.current.scrollTop = containerRef.current.scrollTop;
@@ -1246,18 +1324,18 @@ function Workspace({
     if (!didInit.current) {
       if (!box.h) return;
       didInit.current = true;
-      const savedAnchorPage = Number.isFinite(initialView.anchorPage)
-        ? Math.max(1, Math.min(layout.tops.length, Math.floor(initialView.anchorPage!))) - 1
+      const savedAnchorPage = Number.isFinite(initialLayerView.anchorPage)
+        ? Math.max(1, Math.min(layout.tops.length, Math.floor(initialLayerView.anchorPage!))) - 1
         : -1;
-      const savedAnchorOffset = Number.isFinite(initialView.anchorOffset)
-        ? Math.max(0, Math.min(1, initialView.anchorOffset!))
+      const savedAnchorOffset = Number.isFinite(initialLayerView.anchorOffset)
+        ? Math.max(0, Math.min(1, initialLayerView.anchorOffset!))
         : 0;
       const starts = layout.horizontal ? layout.lefts : layout.tops;
       const extents = layout.horizontal ? layout.ws : layout.hs;
       const savedPosition = savedAnchorPage >= 0
         ? starts[savedAnchorPage] + savedAnchorOffset * extents[savedAnchorPage]
         : layout.horizontal
-          ? initialView.scrollLeft ?? Math.max(0, layout.lefts[startPage.current - 1] - 12)
+          ? initialLayerView.scrollLeft ?? Math.max(0, layout.lefts[startPage.current - 1] - 12)
           : initialScrollTop.current > 0 ? initialScrollTop.current : Math.max(0, layout.tops[startPage.current - 1] - 12);
       if (savedAnchorPage >= 0) anchor.current = { i: savedAnchorPage, off: savedAnchorOffset };
       if (layout.horizontal) el.scrollLeft = Math.max(0, Math.min(savedPosition, layout.totalWidth - el.clientWidth));
@@ -1284,7 +1362,7 @@ function Workspace({
     measure();
     const position = viewAnchor(layout, el.scrollTop, el.scrollLeft);
     viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft, ...position };
-  }, [layout, box.h, box.w, measure, initialView.anchorPage, initialView.anchorOffset, initialView.scrollLeft]);
+  }, [layout, box.h, box.w, measure, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
@@ -1305,21 +1383,80 @@ function Workspace({
     el?.scrollTo({ [horizontal ? 'left' : 'top']: target, behavior: activeScrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
     anchor.current = { i: next - 1, off: 0 };
     viewDataRef.current = { ...viewDataRef.current, page: next, scrollTop: horizontal ? el?.scrollTop ?? 0 : target, scrollLeft: horizontal ? target : el?.scrollLeft ?? 0, anchorPage: next, anchorOffset: 0 };
+    rememberLayerView({ page: next, scrollTop: viewDataRef.current.scrollTop, scrollLeft: viewDataRef.current.scrollLeft, anchorPage: next, anchorOffset: 0 });
     requestAnimationFrame(() => {
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [cancelWheelMotion, docId, meta?.kind]);
+  }, [cancelWheelMotion, docId, meta?.kind, rememberLayerView]);
+  const switchLayer = useCallback((nextLayer: Layer) => {
+    if (nextLayer === layer) return;
+    const element = containerRef.current;
+    const currentLayout = layoutRef.current;
+    const scrollTop = element?.scrollTop ?? viewDataRef.current.scrollTop;
+    const scrollLeft = element?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
+    const current = normalizeLayerView({
+      ...viewDataRef.current,
+      page, zoom, fit, scrollTop, scrollLeft,
+      ...(currentLayout ? viewAnchor(currentLayout, scrollTop, scrollLeft) : {}),
+    }, DEFAULT_LAYER_VIEW);
+    const nextViews = { ...layerViewsRef.current, [layer]: current };
+    const savedTarget = nextViews[nextLayer];
+    const targetBase = savedTarget ? normalizeLayerView(savedTarget) : {
+      ...current,
+      fit: nextLayer === 'board'
+        ? whiteboardDisplay.displayMode === 'stretch' ? null : 'page'
+        : current.fit ?? pageSettings.fitMode,
+    };
+    const target = normalizeLayerView({
+      ...targetBase,
+      page: Math.max(1, Math.min(pageCount, targetBase.page)),
+    });
+    const updatedViews = { ...nextViews, [nextLayer]: target };
+    layerViewsRef.current = updatedViews;
+    viewDataRef.current = { ...viewDataRef.current, ...target, layer: nextLayer, layerViews: updatedViews };
+    anchor.current = {
+      i: Math.max(0, (target.anchorPage ?? target.page) - 1),
+      off: target.anchorOffset ?? 0,
+    };
+    pendingLayoutPage.current = null;
+    navTarget.current = null;
+    navLock.current = performance.now() + 500;
+    cancelWheelMotion();
+    setLayer(nextLayer);
+    setPage(target.page);
+    setPageInput(String(target.page));
+    setZoom(target.zoom);
+    setFit(target.fit);
+    setFitRequest((request) => request + 1);
+    fitApplied.current = false;
+  }, [cancelWheelMotion, fit, layer, page, pageCount, pageSettings.fitMode, whiteboardDisplay.displayMode, zoom]);
+
+  const changeWhiteboardOrientation = useCallback((orientation: WhiteboardOrientation) => {
+    updateWhiteboardDisplay({ orientation });
+  }, [updateWhiteboardDisplay]);
+  const changeWhiteboardDisplayMode = useCallback((displayMode: WhiteboardDisplayMode) => {
+    updateWhiteboardDisplay({ displayMode });
+    if (displayMode === 'full-screen') {
+      applyFitMode('page');
+      if (!isFs) toggleFullscreen();
+    } else {
+      if (isFs) toggleFullscreen();
+      if (displayMode === 'fit-page') applyFitMode('page');
+      else { setFit(null); fitApplied.current = false; }
+    }
+  }, [applyFitMode, isFs, toggleFullscreen, updateWhiteboardDisplay]);
+
   const stepPage = useCallback((direction: -1 | 1) => {
-    if (pageSettings.turnMode === 'spread') {
+    if (activeTurnMode === 'spread') {
       const groupStart = Math.floor((page - 1) / 2) * 2 + 1;
       const target = groupStart + direction * 2;
       if (target < 1 || target > pageCount) return;
       goPage(target);
       return;
     }
-    goPage(page + direction * (pageSettings.navigationStep || 1));
-  }, [goPage, page, pageCount, pageSettings.navigationStep, pageSettings.turnMode]);
+    goPage(page + direction * activeNavigationStep);
+  }, [activeNavigationStep, activeTurnMode, goPage, page, pageCount]);
 
   useEffect(() => { setPageInput(String(page)); }, [page]);
   useEffect(() => {
