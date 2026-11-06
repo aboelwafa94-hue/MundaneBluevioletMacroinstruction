@@ -42,8 +42,6 @@ export interface Folder {
 export type Layer = 'page' | 'board';
 
 const DB_NAME = 'abu-el-wafa-studio';
-const VERSION = 1;
-
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 export function openDb(): Promise<IDBDatabase> {
@@ -53,7 +51,17 @@ export function openDb(): Promise<IDBDatabase> {
         reject(new Error('IndexedDB غير متاح في هذا المتصفح'));
         return;
       }
-      const req = indexedDB.open(DB_NAME, VERSION);
+      // Do not pin an app build to an older IndexedDB version. Rollbacks can
+      // leave a newer local database in place; opening without a version uses
+      // that existing schema instead of throwing VersionError or risking data.
+      const req = indexedDB.open(DB_NAME);
+      let settled = false;
+      const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        dbPromise = null;
+        reject(error);
+      };
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' });
@@ -63,14 +71,16 @@ export function openDb(): Promise<IDBDatabase> {
       };
       req.onsuccess = () => {
         const db = req.result;
+        if (settled) {
+          db.close();
+          return;
+        }
+        settled = true;
         db.onversionchange = () => db.close();
         resolve(db);
       };
-      req.onerror = () => {
-        dbPromise = null;
-        reject(req.error ?? new Error('تعذر فتح قاعدة البيانات المحلية'));
-      };
-      req.onblocked = () => reject(new Error('قاعدة البيانات مفتوحة في نافذة أخرى'));
+      req.onerror = () => fail(req.error ?? new Error('تعذر فتح قاعدة البيانات المحلية'));
+      req.onblocked = () => fail(new Error('قاعدة البيانات مفتوحة في نافذة أخرى'));
     });
   }
   return dbPromise;
