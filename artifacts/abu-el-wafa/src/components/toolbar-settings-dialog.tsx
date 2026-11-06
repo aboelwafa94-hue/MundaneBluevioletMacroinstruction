@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, RotateCcw, Shapes, Type } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, RotateCcw, Shapes, Type } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { useSettings } from '@/lib/settings';
@@ -28,6 +28,7 @@ const radialToolMeta = {
   eraser: { icon: Eraser, ar: 'ممحاة', en: 'Eraser' },
   shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes' },
   text: { icon: Type, ar: 'نص', en: 'Text' },
+  teacherTools: { icon: ClipboardCheck, ar: 'أدوات المعلم', en: 'Teacher tools' },
 } as const;
 
 export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, presentation, onPresentation, onOpenPenSettings }: Props) {
@@ -142,7 +143,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
           <div><h3 className="text-sm font-semibold">{t('ترتيب الأدوات', 'Tool order')}</h3><p className="text-xs text-muted-foreground">{t('يُحفظ نفس الترتيب عند التبديل بين الأشكال الثلاثة للشريط.', 'The same order is preserved across all three toolbar layouts.')}</p></div>
           <ol className="max-h-48 space-y-1 overflow-y-auto">
             {presentation.order.map((tool, index) => {
-              const labels: Record<string, [string, string]> = { select: ['تحديد', 'Select'], pen: ['قلم', 'Pen'], highlight: ['تظليل', 'Highlighter'], eraser: ['ممحاة', 'Eraser'], text: ['نص', 'Text'], shapes: ['الأشكال', 'Shapes'] };
+              const labels: Record<string, [string, string]> = { select: ['تحديد', 'Select'], pen: ['قلم', 'Pen'], highlight: ['تظليل', 'Highlighter'], eraser: ['ممحاة', 'Eraser'], text: ['نص', 'Text'], shapes: ['الأشكال', 'Shapes'], teacherTools: ['أدوات المعلم', 'Teacher tools'] };
               const move = (delta: number) => {
                 const target = index + delta;
                 if (target < 0 || target >= presentation.order.length) return;
@@ -159,14 +160,14 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
           {state.style !== 'compact' && <div className="space-y-2 border-t border-border pt-3">
             <div>
               <h4 className="text-xs font-semibold">{t('أيقونات الحلقة الرئيسية', 'Main radial icons')}</h4>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('اختر ما يظهر في الحلقة الأولى. الأدوات الأخرى تبقى متاحة في صفحة المزيد.', 'Choose what appears on the first ring. Other tools remain available on the More page.')}</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('اختر أدوات الحلقة الأولى. الأدوات المخفية تبقى في صفحة المزيد، بينما تختفي أدوات المعلم بالكامل عند إلغاء تحديدها.', 'Choose the first-ring tools. Hidden tools remain on More; unchecking Teacher Tools removes it from the radial toolbar.')}</p>
             </div>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="group" aria-label={t('الأدوات الظاهرة في الحلقة الرئيسية', 'Tools on the main radial ring')}>
               {(presentation.order).map((tool) => {
                 const item = radialToolMeta[tool];
                 const Icon = item.icon;
                 const checked = presentation.radialTools.includes(tool);
-                const lockedAtMinimum = checked && presentation.radialTools.length <= 3;
+                const lockedAtMinimum = checked && presentation.radialTools.length <= 3 && tool !== 'teacherTools';
                 const toggle = () => {
                   if (checked && lockedAtMinimum) return;
                   const radialTools = checked
@@ -188,7 +189,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
                 </button>;
               })}
             </div>
-            <p className="text-[10px] text-muted-foreground">{t('اترك 3 أدوات على الأقل في الحلقة لتظل متوازنة وسهلة اللمس.', 'Keep at least 3 tools on the ring for balanced spacing and touch access.')}</p>
+            <p className="text-[10px] text-muted-foreground">{t('اترك 3 أدوات كتابة على الأقل لتظل الحلقة متوازنة؛ ويمكنك دائمًا إزالة أدوات المعلم.', 'Keep 3 drawing tools for balance; Teacher Tools can always be removed.')}</p>
           </div>}
         </section>
 
@@ -202,7 +203,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
               const item = radialToolMeta[tool];
               const Icon = item.icon;
               const checked = presentation.barTools.includes(tool);
-              const lockedAtMinimum = checked && presentation.barTools.length <= 1;
+              const lockedAtMinimum = checked && presentation.barTools.length <= 1 && tool !== 'teacherTools';
               const toggle = () => {
                 if (lockedAtMinimum) return;
                 const barTools = checked

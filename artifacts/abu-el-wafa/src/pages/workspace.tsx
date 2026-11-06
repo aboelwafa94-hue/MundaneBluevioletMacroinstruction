@@ -2969,6 +2969,9 @@ function Workspace({
             smartDock={smartDock}
             onSmartDock={setSmartDock}
             onOpenCustomizeToolbar={() => goSettings('toolbar-customize')}
+            canUseTeacherTools={meta.kind === 'pdf'}
+            teacherToolsActive={teacherMenuOpen || !!teacherSelectionMode}
+            onTeacherTools={() => setTeacherMenuOpen((open) => !open)}
             penPresets={penPresets}
             activePenPreset={activePenPreset}
             penColor={prefs.ink}

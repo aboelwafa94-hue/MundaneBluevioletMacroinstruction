@@ -82,3 +82,26 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(annotationLayer, /button-toggle-exam-original-solution/);
   assert.match(annotationLayer, /button-teacher-image-duplicate/);
 });
+
+test('Teacher Tools can be added or removed independently from Smart Dock, Radial, and Floating Bar layouts', async () => {
+  const [toolbar, smartDockSettings, settingsCenter, toolbarSettings, workspace] = await Promise.all([
+    readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('./smart-dock-settings.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/toolbar-settings-dialog.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(smartDockSettings, /id: 'teacherTools', ar: 'أدوات المعلم'/);
+  assert.match(settingsCenter, /button-smart-dock-add-\$\{item\.id\}/);
+  assert.match(settingsCenter, /button-smart-dock-remove-\$\{index\}/);
+  assert.match(toolbar, /teacherTools: \{ icon: ClipboardCheck, ar: 'أدوات المعلم'/);
+  assert.match(toolbar, /testId: 'radial-tool-teacher-tools'/);
+  assert.match(toolbar, /testId="tool-teacher-tools"/);
+  assert.match(toolbar, /hasRadialTools \? radialTools/);
+  assert.match(toolbar, /hasBarTools \? barTools/);
+  assert.match(settingsCenter, /toggle-radial-tool-\$\{tool\}/);
+  assert.match(settingsCenter, /toggle-bar-tool-\$\{tool\}/);
+  assert.match(toolbarSettings, /toolbar-radial-tool-\$\{tool\}/);
+  assert.match(toolbarSettings, /toolbar-bar-tool-\$\{tool\}/);
+  assert.match(workspace, /canUseTeacherTools=\{meta\.kind === 'pdf'\}/);
+});
