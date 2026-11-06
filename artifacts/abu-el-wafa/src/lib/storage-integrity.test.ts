@@ -67,6 +67,13 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
 
     const slide1 = db.annKey('presentation-one', 'page', 1);
     const slide4 = db.annKey('presentation-one', 'page', 4);
+    const teachingToolsPage = db.annKey('pdf-one', 'page', 6);
+    const teachingToolsAnnotations: AnnObj[] = [
+      { id: 'question-cutout', type: 'image', color: '#13213a', x: 20, y: 30, width: 180, height: 90, src: 'data:image/png;base64,aGVsbG8=', lockAspectRatio: true },
+      { id: 'solution-cover', type: 'solution-cover', color: '#ffffff', width: 2, points: [210, 100, 340, 100, 340, 190, 210, 190], revealed: false },
+      { id: 'exam-question', type: 'exam-question', color: '#0f6e73', x: 25, y: 220, width: 300, height: 180, question: 'ما الناتج؟', options: ['٢', '٣'], correctIndex: 1, revealed: false, selectedIndex: 0 },
+    ];
+    await db.saveAnnotationBatch('pdf-one', [[teachingToolsPage, teachingToolsAnnotations]]);
     await db.saveAnnotationBatch('presentation-one', [[slide1, annotation('slide-1-mark')], [slide4, annotation('slide-4-mark')]]);
     const cleared = await db.clearPresentationAnnotations('presentation-one');
     assert.equal(cleared.clearedCount, 2);
@@ -113,6 +120,8 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     assert.deepEqual(new Uint8Array(await (await db.getBlob('presentation-one'))!.arrayBuffer()), pptxBytes);
     assert.deepEqual((await db.getAnnotations(slide1)).map((item) => item.id), ['slide-1-mark']);
     assert.deepEqual((await db.getAnnotations(slide4)).map((item) => item.id), ['slide-4-mark']);
+    assert.deepEqual(await db.getAnnotations(teachingToolsPage), teachingToolsAnnotations,
+      'cropped image data, hidden solution state, and exam answers remain local annotation records through backup restore');
     assert.equal(await db.hasPresentationAnnotationRecovery('presentation-one'), false);
     assert.equal(storage.getItem('aew:toolbar'), JSON.stringify({ size: 0.8 }));
     assert.equal(storage.getItem('aew:page-settings:presentation-one'), JSON.stringify({ turnMode: 'spread' }));

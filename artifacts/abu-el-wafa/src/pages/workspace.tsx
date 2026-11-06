@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, Eye, EyeOff, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, ClipboardCheck, Eye, EyeOff, FilePlus2,
   Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -16,10 +16,12 @@ import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
+import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type TeacherAction } from '@/components/teacher-tools';
+import { TeacherSelectionOverlay } from '@/components/teacher-selection-overlay';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import {
-  annKey, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPresentationAnnotationRecovery,
+  annKey, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPresentationAnnotationRecovery, uid,
   listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
@@ -30,8 +32,9 @@ import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ShapeTool, type Tool,
+  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
 } from '@/lib/annotations';
+import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
@@ -599,6 +602,9 @@ function Workspace({
     }
   };
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
+  const [teacherMenuOpen, setTeacherMenuOpen] = useState(false);
+  const [teacherSelectionMode, setTeacherSelectionMode] = useState<Extract<TeacherAction, 'crop' | 'cover'> | null>(null);
+  const [examQuestionOpen, setExamQuestionOpen] = useState(false);
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
   const [scrollSettings, setScrollSettings] = useScrollSettings();
@@ -750,6 +756,11 @@ function Workspace({
   const [pageInput, setPageInput] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
+  useEffect(() => {
+    setTeacherMenuOpen(false);
+    setTeacherSelectionMode(null);
+    setExamQuestionOpen(false);
+  }, [docId]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const initialZoom = initialLayerView.zoom;
   const [zoom, setZoom] = useState(initialZoom);
@@ -1508,6 +1519,7 @@ function Workspace({
   const undoStack = useRef<HistEntry[]>([]);
   const redoStack = useRef<HistEntry[]>([]);
   const pending = useRef(new Map<string, AnnObj[]>());
+  const pendingTeacherSelection = useRef<{ layer: Layer; key: string; id: string } | null>(null);
   const saveTimer = useRef<number | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
 
@@ -1557,7 +1569,14 @@ function Workspace({
   }, []);
 
   // Layer switch: unmounting layers have committed their drafts; persist now.
-  useEffect(() => { flushRef.current(); setSel({ key: '', ids: [] }); }, [layer]);
+  useEffect(() => {
+    flushRef.current();
+    const pendingSelection = pendingTeacherSelection.current;
+    if (pendingSelection?.layer === layer) {
+      setSel({ key: pendingSelection.key, ids: [pendingSelection.id] });
+      pendingTeacherSelection.current = null;
+    } else setSel({ key: '', ids: [] });
+  }, [layer]);
 
   const ensureLoaded = useCallback((keys: string[]) => {
     for (const k of keys) {
@@ -1643,6 +1662,122 @@ function Workspace({
     void loadAnnotationRecord(key).then((objects) => commit(key, [...objects, object]))
       .catch((error) => setSaveError(`تعذر حفظ الشكل: ${(error as Error).message}`));
   }, [commit, docId, loadAnnotationRecord, page]);
+
+  const startTeacherAction = useCallback((action: TeacherAction) => {
+    setTeacherMenuOpen(false);
+    if (meta?.kind !== 'pdf') return;
+    if (action === 'exam') {
+      if (layer !== 'page') switchLayer('page');
+      setExamQuestionOpen(true);
+      return;
+    }
+    if (layer !== 'page') switchLayer('page');
+    setTeacherSelectionMode(action);
+  }, [layer, meta?.kind, switchLayer]);
+
+  const finishTeacherSelection = useCallback(async (
+    purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number,
+  ) => {
+    setTeacherSelectionMode(null);
+    const region = selectionBounds(points);
+    if (!region || !meta || meta.kind !== 'pdf') return;
+    if (purpose === 'cover') {
+      const key = annKey(docId, 'page', pageNumber);
+      const cover: SolutionCoverObj = { id: uid(), type: 'solution-cover', color: '#ffffff', width: 2, points, revealed: false };
+      try {
+        const current = await loadAnnotationRecord(key);
+        commit(key, [...current, cover]);
+        setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
+        setSel({ key, ids: [cover.id] });
+        toast({ title: t('تمت إضافة غطاء الحل', 'Solution cover added'), description: t('يمكنك تحديد الغطاء لتحريكه أو تغيير حجمه وإظهار الحل عند الحاجة.', 'Select the cover to move, resize, or reveal the original answer.') });
+      } catch (error) {
+        setSaveError(`تعذر حفظ الغطاء: ${(error as Error).message}`);
+      }
+      return;
+    }
+
+    try {
+      let source = document.querySelector<HTMLCanvasElement>(`[data-testid="canvas-pdf-page-${pageNumber}"]`);
+      const waitUntilRendered = performance.now() + 3000;
+      while ((!source || !source.width || !source.height) && performance.now() < waitUntilRendered) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        source = document.querySelector<HTMLCanvasElement>(`[data-testid="canvas-pdf-page-${pageNumber}"]`);
+      }
+      let src: string | null = null;
+      if (pdf && pageWidth > 0 && pageHeight > 0) {
+        let pageProxy: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+        let highResolutionCanvas: HTMLCanvasElement | null = null;
+        try {
+          pageProxy = await pdf.getPage(pageNumber);
+          const renderScale = Math.min(1.5, Math.sqrt(6_000_000 / (pageWidth * pageHeight)));
+          const viewport = pageProxy.getViewport({ scale: renderScale });
+          highResolutionCanvas = document.createElement('canvas');
+          highResolutionCanvas.width = Math.floor(viewport.width);
+          highResolutionCanvas.height = Math.floor(viewport.height);
+          await pageProxy.render({ canvas: highResolutionCanvas, viewport }).promise;
+          src = cropCanvasToPng(highResolutionCanvas, pageWidth, pageHeight, points, rotation);
+        } catch {
+          src = cropCanvasToPng(source, pageWidth, pageHeight, points, rotation);
+        } finally {
+          pageProxy?.cleanup();
+          if (highResolutionCanvas) { highResolutionCanvas.width = 0; highResolutionCanvas.height = 0; }
+        }
+      } else {
+        src = cropCanvasToPng(source, pageWidth, pageHeight, points, rotation);
+      }
+      if (!src) {
+        toast({ title: t('تعذر قص المنطقة', 'Could not crop selection'), description: t('تأكد من ظهور الصفحة بالكامل ثم أعد التحديد.', 'Wait for the page to finish rendering and try again.') });
+        return;
+      }
+      const boardPage = Math.max(1, Math.min(pageCount, layerViewsRef.current.board?.page ?? pageNumber));
+      const boardPageSourceSize = sizes?.[boardPage - 1] ?? { w: pageWidth, h: pageHeight };
+      const boardSize = whiteboardPageSize(whiteboardDisplay.orientation, { width: boardPageSourceSize.w, height: boardPageSourceSize.h });
+      const rotated = rotation === 90 || rotation === 270;
+      const cropW = rotated ? region.h : region.w, cropH = rotated ? region.w : region.h;
+      const factor = Math.min((boardSize.width * 0.78) / Math.max(1, cropW), (boardSize.height * 0.46) / Math.max(1, cropH));
+      const image: ImageObj = {
+        id: uid(), type: 'image', color: '#13213a', src,
+        x: (boardSize.width - cropW * factor) / 2,
+        y: (boardSize.height - cropH * factor) / 2,
+        width: cropW * factor, height: cropH * factor, lockAspectRatio: false,
+      };
+      const key = annKey(docId, 'board', boardPage);
+      const current = await loadAnnotationRecord(key);
+      commit(key, [...current, image]);
+      updateBoardSourceReference(boardPage, pageNumber);
+      if (layer !== 'board') {
+        pendingTeacherSelection.current = { layer: 'board', key, id: image.id };
+        switchLayer('board');
+      } else setSel({ key, ids: [image.id] });
+      setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
+      toast({ title: t('تم قص السؤال وإرساله للسبورة', 'Question cropped to the whiteboard'), description: t('أُدرجت القصاصة كصورة مستقلة ويمكن تحريكها وتغيير حجمها.', 'The crop was added as a separate movable and resizable image.') });
+    } catch (error) {
+      setSaveError(`تعذر قص السؤال: ${(error as Error).message}`);
+    }
+  }, [commit, docId, layer, loadAnnotationRecord, meta, pageCount, pdf, sizes, switchLayer, t, toast, updateBoardSourceReference, whiteboardDisplay.orientation]);
+
+  const addExamQuestion = useCallback(async (draft: ExamQuestionDraft) => {
+    if (!meta || meta.kind !== 'pdf') return;
+    const pageSize = sizes?.[page - 1] ?? NOTE_SIZE;
+    const width = Math.min(pageSize.w * 0.64, 380);
+    const height = Math.min(pageSize.h * 0.58, 68 + draft.options.length * 26);
+    const question: ExamQuestionObj = {
+      id: uid(), type: 'exam-question', color: '#0f6e73',
+      x: (pageSize.w - width) / 2, y: pageSize.h * 0.12, width, height,
+      question: draft.question, options: draft.options, correctIndex: draft.correctIndex, revealed: false, selectedIndex: null,
+    };
+    const key = annKey(docId, 'page', page);
+    try {
+      const current = await loadAnnotationRecord(key);
+      commit(key, [...current, question]);
+      setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
+      setSel({ key, ids: [question.id] });
+      setExamQuestionOpen(false);
+      toast({ title: t('أُضيف السؤال التفاعلي', 'Interactive question added'), description: t('حدد إحدى الإجابات للطلاب، ثم أظهر الإجابة الصحيحة وقت المناقشة.', 'Students can choose an option; reveal the correct answer when ready.') });
+    } catch (error) {
+      setSaveError(`تعذر حفظ السؤال: ${(error as Error).message}`);
+    }
+  }, [commit, docId, loadAnnotationRecord, meta, page, sizes, t, toast]);
 
   const clearPptxSlideAnnotations = useCallback(async () => {
     if (meta?.kind !== 'pptx') return;
@@ -2357,7 +2492,7 @@ function Workspace({
             <Settings2 className="size-4" />
           </IconBtn>
         </div>
-        {meta?.kind === 'pdf' && <div className="shrink-0">
+        {meta?.kind === 'pdf' && <div className="hidden shrink-0 xl:block">
           <IconBtn testId="button-geometry-tools" label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
             active={geometryPanelOpen || !!geometryTools?.tool} onClick={() => setGeometryPanelOpen((open) => !open)}>
             <Ruler className="size-4" />
@@ -2368,6 +2503,11 @@ function Workspace({
             active={geometryTools.visible} onClick={() => setGeometryTools((current) => current ? { ...current, visible: !current.visible } : current)}>
             {geometryTools.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </IconBtn>
+        </div>}
+        {meta?.kind === 'pdf' && <div className="shrink-0">
+          <IconBtn testId="button-open-teacher-tools" label={t('أدوات المعلم: قص السؤال وإخفاء الحل والامتحان', 'Teaching tools: crop, solution cover, exam')}
+            active={teacherMenuOpen || !!teacherSelectionMode} expanded={teacherMenuOpen}
+            onClick={() => setTeacherMenuOpen((open) => !open)}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
 
         {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
@@ -2418,6 +2558,9 @@ function Workspace({
                 {item === 'files' && filesOpen && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
                 {item === 'calculator' && calc.open && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
               </DropdownMenuItem>)}
+              {meta?.kind === 'pdf' && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+                <ClipboardCheck className="size-4" /><span>{t('أدوات المعلم', 'Teaching tools')}</span>
+              </DropdownMenuItem>}
               <DropdownMenuItem data-testid="menu-open-page-settings" onSelect={() => setPageSettingsOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 <Settings2 className="size-4" /><span>{t('إعدادات الصفحة', 'Page settings')}</span>
               </DropdownMenuItem>
@@ -2433,6 +2576,15 @@ function Workspace({
           <MainToolbarCustomizer open={mainToolbarCustomizeOpen} onOpenChange={setMainToolbarCustomizeOpen} items={mainToolbarItems} onItemsChange={onMainToolbarItemsChange} t={t} />
         </div>
       </header>}
+      {shortcutOwner && meta?.kind === 'pdf' && isFs && (
+        <div className="absolute end-3 top-3 z-[52]">
+          <IconBtn testId="button-open-teacher-tools-fullscreen" label={t('أدوات المعلم', 'Teaching tools')}
+            active={teacherMenuOpen || !!teacherSelectionMode} expanded={teacherMenuOpen}
+            onClick={() => setTeacherMenuOpen((open) => !open)}><ClipboardCheck className="size-4" /></IconBtn>
+        </div>
+      )}
+      <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} onClose={() => setTeacherMenuOpen(false)} onSelect={startTeacherAction} />
+      <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
 
       {renderError && !isFs && (
         <div className="shrink-0 flex items-center gap-2 px-4 py-2 text-sm bg-[hsl(5_45%_16%)] text-[hsl(5_70%_80%)]">
@@ -2643,6 +2795,9 @@ function Workspace({
                     docId={docId}
                     renderPriority={n === page ? 0 : live ? 1 : 2}
                     onPageRendered={onPageRendered}
+                    teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
+                    onTeacherSelectionComplete={finishTeacherSelection}
+                    onTeacherSelectionCancel={() => setTeacherSelectionMode(null)}
                     n={n}
                     annK={k}
                     renderMaxDpr={renderMaxDpr}
@@ -2984,6 +3139,9 @@ const EMPTY: string[] = [];
 
 interface SlotProps {
   docId: string; renderPriority: number; onPageRendered: (page: number) => void;
+  teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
+  onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
+  onTeacherSelectionCancel: () => void;
   inputMode: InputMode; presenter: boolean;
   eraserMode: EraserMode;
   boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
@@ -3100,6 +3258,16 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             color={p.color}
             width={p.width}
             onCommit={p.onGeometryCommit}
+          />
+        )}
+        {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.teacherSelectionMode && (
+          <TeacherSelectionOverlay
+            purpose={p.teacherSelectionMode}
+            pageWidth={p.pageW}
+            pageHeight={p.pageH}
+            rotation={p.rotation}
+            onComplete={(points) => p.onTeacherSelectionComplete(p.teacherSelectionMode!, points, p.n, p.pageW, p.pageH, p.rotation)}
+            onCancel={p.onTeacherSelectionCancel}
           />
         )}
         {showPptxAnnotations && p.live && !p.objects && (
