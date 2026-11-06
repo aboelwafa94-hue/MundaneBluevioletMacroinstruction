@@ -2676,7 +2676,7 @@ function Workspace({
 
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
-        {isFs && shortcutOwner && (
+        {isFs && shortcutOwner && !boardActive && (
           <div data-testid="fullscreen-reader-controls" className="absolute bottom-3 left-3 z-[110] pointer-events-auto">
             <div data-testid="fullscreen-page-controls" className="theme-chrome flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
               <div className="flex items-center gap-0.5" dir="rtl">
@@ -3024,7 +3024,7 @@ function Workspace({
           </aside>
         )}
 
-        {meta && shortcutOwner && (
+        {meta && shortcutOwner && !boardActive && (
           <FloatingToolbar
             inputMode={inputMode}
             onInputMode={changeMode}
@@ -3095,7 +3095,7 @@ function Workspace({
             onHideToolbar={() => setTb((current) => ({ ...current, hidden: true }))}
           />
         )}
-        <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
+        {!boardActive && <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />}
 
         {pageSettings.pageNumberPosition !== 'hidden' && layout && (
           <div data-testid="page-number-indicator" aria-live="polite"
@@ -3150,7 +3150,7 @@ function Workspace({
           }}
         />}
 
-        {layout && !isFs && (
+        {layout && !isFs && !boardActive && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-[110] h-9 px-2 rounded-full flex items-center gap-1.5 text-xs bg-[hsl(221_46%_8%/0.94)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
@@ -3162,11 +3162,11 @@ function Workspace({
                 className={cn('pointer-events-auto grid size-7 place-items-center rounded-full hover:bg-secondary', boardActive ? 'bg-[hsl(var(--petrol)/.2)] text-[hsl(var(--gold))]' : 'text-foreground')}>
                 <Presentation className="size-3.5" />
               </button>
-              <button type="button" data-testid="button-whiteboard-settings-bottom" aria-label={t('إعدادات السبورة', 'Whiteboard settings')}
-                title={t('لون الخلفية واتجاه وطريقة عرض السبورة', 'Whiteboard background, orientation and view')}
+              <button type="button" data-testid="button-whiteboard-settings-bottom" aria-label={t('إعدادات الصفحة', 'Page settings')}
+                title={t('لون الخلفية واتجاه وطريقة عرض الصفحة', 'Page background, orientation and view')}
                 onClick={(event) => { openWhiteboardSettings(); event.currentTarget.blur(); }}
-                className="pointer-events-auto grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground">
-                <Settings2 className="size-3.5" />
+                className="pointer-events-auto inline-flex h-7 items-center gap-1 rounded-full px-2 text-muted-foreground hover:bg-secondary hover:text-foreground">
+                <Settings2 className="size-3.5 shrink-0" /><span className="text-[9px]">{t('إعدادات الصفحة', 'Page settings')}</span>
               </button>
             </>}
             <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
@@ -3211,7 +3211,7 @@ function Workspace({
         )}
         {boardOverlay && (
           <div data-testid="whiteboard-overlay-host" aria-hidden={!boardActive}
-            className="absolute inset-0 z-[90] bg-transparent"
+            className="fixed inset-0 z-[90] bg-transparent"
             style={{ visibility: boardActive ? 'visible' : 'hidden', pointerEvents: boardActive ? 'auto' : 'none' }}>
             <iframe
               key={`${boardOverlay.projectId}-${boardOverlay.undoImageId ?? ''}`}
@@ -3223,6 +3223,19 @@ function Workspace({
             />
           </div>
         )}
+        {layout && meta?.kind === 'pdf' && boardActive && <div data-testid="whiteboard-mode-bottom-controls" dir="rtl"
+          className="fixed bottom-3 left-1/2 z-[140] flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-border/75 bg-[hsl(221_46%_7%/.96)] p-1.5 text-foreground shadow-2xl backdrop-blur-md">
+          <button type="button" data-testid="button-whiteboard-toggle-bottom" aria-label={t('العودة إلى ملف PDF', 'Return to PDF')}
+            onClick={toggleIndependentWhiteboard}
+            className="flex min-h-10 items-center gap-2 rounded-xl px-3 text-xs font-medium text-foreground hover:bg-secondary">
+            <ArrowRight className="size-4" /><span>{t('العودة إلى الملف', 'Return to PDF')}</span>
+          </button>
+          <button type="button" data-testid="button-whiteboard-settings-bottom" aria-label={t('إعدادات الصفحة', 'Page settings')}
+            onClick={openWhiteboardSettings}
+            className="flex min-h-10 items-center gap-2 rounded-xl bg-[hsl(var(--petrol)/.2)] px-3 text-xs font-semibold text-[hsl(var(--petrol))] hover:bg-[hsl(var(--petrol)/.3)]">
+            <Settings2 className="size-4" /><span>{t('إعدادات الصفحة', 'Page settings')}</span>
+          </button>
+        </div>}
       </div>
     </div>
   );

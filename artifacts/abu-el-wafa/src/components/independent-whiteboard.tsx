@@ -390,7 +390,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
           ? 'rounded-none border-0 bg-background shadow-none'
           : '',
       )}>
-      {compactMode ? (
+      {compactMode ? (!overlayMode && (
       <header className="relative z-30 flex min-h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/95 px-2 shadow-sm sm:gap-2 sm:px-3">
         <button type="button" data-testid="button-board-close" onClick={closeBoard} aria-label={t('العودة إلى الاستوديو', 'Back to studio')} title={t('إغلاق السبورة والعودة إلى الملف', 'Close board and return to document')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ArrowRight className="size-4" /></button>
         <div className="min-w-0 flex-1">
@@ -437,9 +437,8 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
             <button type="button" data-testid="button-export-board-project" title={t('حفظ نسخة قابلة للتعديل', 'Save editable project')} onClick={onEditableExport} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Save className="size-4" />{t('حفظ مشروع قابل للتعديل', 'Save editable project')}</button>
           </div>
         </details>
-        <input ref={projectInputRef} data-testid="input-open-board-project" type="file" accept=".aewboard" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) onEditableImport(file); event.target.value = ''; }} />
       </header>
-      ) : (
+      )) : (
       <header className="z-20 flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-2.5 shadow-sm sm:px-4">
         <button type="button" data-testid="button-board-close" onClick={closeBoard} aria-label={t('العودة إلى الاستوديو', 'Back to studio')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ArrowRight className="size-4" /></button>
         <div className="min-w-0 flex-1">
@@ -450,13 +449,13 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
           <MoveHorizontal className="size-3.5" /><span>{t('السحب لأعلى يضيف صفحة', 'Swipe up adds a page')}</span>
           <input data-testid="toggle-swipe-to-add" type="checkbox" role="switch" checked={project.swipeToAdd} onChange={(e) => onProjectUpdate({ swipeToAdd: e.target.checked })} className="accent-[hsl(var(--petrol))]" />
         </label>
-        <input ref={projectInputRef} data-testid="input-open-board-project" type="file" accept=".aewboard" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) onEditableImport(file); event.target.value = ''; }} />
         <button type="button" data-testid="button-import-board-project" title={t('فتح ملف سبورة قابل للتعديل', 'Open editable board file')} onClick={() => projectInputRef.current?.click()} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Upload className="size-4" /><span className="sr-only">{t('فتح ملف مشروع', 'Open project file')}</span></button>
         <button type="button" data-testid="button-export-board-project" title={t('حفظ نسخة قابلة للتعديل', 'Save editable project')} onClick={onEditableExport} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Save className="size-4" /><span className="sr-only">{t('حفظ نسخة قابلة للتعديل', 'Save editable project')}</span></button>
         <button type="button" data-testid="button-open-page-settings" onClick={openSettings} aria-label={t('إعدادات الصفحة والقوالب', 'Page settings and templates')} className="flex h-9 items-center gap-2 rounded-lg border border-border px-2.5 text-xs hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Settings2 className="size-4" /><span className="hidden sm:inline">{t('إعدادات الصفحة', 'Page settings')}</span></button>
         <button type="button" data-testid="button-open-export" onClick={() => { setExportPageIds([currentPage.id]); setPanel('export'); }} className="flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Download className="size-4" /><span className="hidden sm:inline">{t('تصدير', 'Export')}</span></button>
       </header>
       )}
+      <input ref={projectInputRef} data-testid="input-open-board-project" type="file" accept=".aewboard" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) onEditableImport(file); event.target.value = ''; }} />
 
       <div className={cls('flex min-h-0 flex-1', compactMode ? 'flex-col' : '')}>
         {!compactMode && <aside aria-label={t('صفحات السبورة', 'Board pages')} className="z-10 flex w-[70px] shrink-0 flex-col border-e border-border bg-sidebar sm:w-[92px]">
@@ -483,7 +482,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
         </aside>}
 
         <section className={cls('flex min-h-0 min-w-0 flex-1 flex-col', compactMode && 'overflow-hidden')}>
-          <div className={cls('z-10 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-card/95 px-2 sm:px-4', compactMode && 'min-h-9')}>
+          {!overlayMode && <div className={cls('z-10 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-card/95 px-2 sm:px-4', compactMode && 'min-h-9')}>
             <div className="flex min-w-0 items-center gap-2">
               <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground"><FileText className="size-3.5" /></span>
               <div className="min-w-0"><div className="truncate text-xs font-medium">{currentPage.title}</div><div className="text-[9px] text-muted-foreground">{t('صفحة', 'Page')} {Math.max(0, pages.findIndex((p) => p.id === currentPage.id) + 1)} {t('من', 'of')} {pages.length}</div></div>
@@ -497,11 +496,48 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
               {currentPage.sourceDocId && currentPage.sourcePage && <button type="button" data-testid="button-jump-source" onClick={() => jumpToSource(currentPage.sourceDocId!, currentPage.sourcePage!)} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-[10px] hover:bg-secondary"><BookOpen className="size-3.5" /><span className="hidden sm:inline">{t('المصدر ص.', 'Source p.')}{currentPage.sourcePage}</span><span className="sm:hidden">{t('مرجع', 'Ref.')}</span></button>}
               {!compactMode && <button type="button" data-testid="button-page-more-actions" title={t('تكرار الصفحة', 'Duplicate page')} onClick={() => onPageDuplicate(currentPage.id)} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><MoreHorizontal className="size-4" /></button>}
             </div>
-          </div>
+          </div>}
 
-          {compactMode && <div data-testid="whiteboard-writing-toolbar" aria-label={t('أدوات الكتابة', 'Writing tools')} className="z-20 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-[hsl(221_46%_8%/.92)] px-2 py-1.5 text-foreground shadow-sm" dir="rtl">
+          {compactMode && <div data-testid="whiteboard-writing-toolbar" aria-label={t('أدوات الكتابة', 'Writing tools')} className={cls(
+            'z-[120] flex shrink-0 items-center gap-1 overflow-x-auto text-foreground',
+            overlayMode
+              ? 'absolute bottom-[4.5rem] left-1/2 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl border border-border/70 bg-[hsl(221_46%_8%/.96)] px-2 py-1.5 shadow-2xl backdrop-blur-md'
+              : 'border-b border-border bg-[hsl(221_46%_8%/.92)] px-2 py-1.5 shadow-sm',
+          )} dir="rtl">
             <button type="button" data-testid="button-whiteboard-undo" aria-label={t('تراجع', 'Undo')} title={t('تراجع', 'Undo')} disabled={!canUndo} onClick={onUndo} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground hover:bg-secondary disabled:opacity-35"><Undo2 className="size-4" /></button>
             <button type="button" data-testid="button-whiteboard-redo" aria-label={t('إعادة', 'Redo')} title={t('إعادة', 'Redo')} disabled={!canRedo} onClick={onRedo} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground hover:bg-secondary disabled:opacity-35"><Redo2 className="size-4" /></button>
+            {overlayMode && <>
+              {pages.length > 1 && <details className="relative shrink-0">
+                <summary data-testid="button-board-page-menu" aria-label={t('صفحات الشرح', 'Lesson pages')} className="grid h-9 cursor-pointer list-none place-items-center rounded-lg border border-border/70 px-2 text-[10px] hover:bg-secondary">
+                  {pages.findIndex((page) => page.id === currentPage.id) + 1}/{pages.length}
+                </summary>
+                <div role="menu" className="absolute bottom-full end-0 z-[140] mb-2 max-h-[55dvh] w-[min(84vw,20rem)] overflow-y-auto rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-xl">
+                  {pages.map((page, index) => <div key={page.id} className={cls('flex items-center gap-1 rounded-lg p-1', page.id === currentPage.id && 'bg-[hsl(var(--gold)/.10)]')}>
+                    <button type="button" role="menuitem" data-testid={`button-select-page-${page.id}`} aria-current={page.id === currentPage.id ? 'page' : undefined}
+                      onClick={(event) => { onPageSelect(page.id); event.currentTarget.closest('details')?.removeAttribute('open'); }}
+                      className="min-w-0 flex-1 truncate rounded-md px-2 py-2 text-start text-xs hover:bg-secondary">{index + 1}. {page.title}</button>
+                    <button type="button" data-testid={`button-page-up-${page.id}`} aria-label={t('نقل الصفحة لأعلى', 'Move page up')} disabled={index === 0} onClick={() => onPageReorder(page.id, 'up')} className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowUp className="size-3.5" /></button>
+                    <button type="button" data-testid={`button-page-duplicate-${page.id}`} aria-label={t('تكرار الصفحة', 'Duplicate page')} onClick={() => onPageDuplicate(page.id)} className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><Copy className="size-3.5" /></button>
+                    <button type="button" data-testid={`button-page-down-${page.id}`} aria-label={t('نقل الصفحة لأسفل', 'Move page down')} disabled={index === pages.length - 1} onClick={() => onPageReorder(page.id, 'down')} className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowDown className="size-3.5" /></button>
+                  </div>)}
+                  <button type="button" data-testid="button-delete-current-page" disabled={pages.length <= 1} onClick={() => setConfirmDeletePage(true)} className="mt-1 flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-35"><Trash2 className="size-3.5" />{t('حذف الصفحة الحالية', 'Delete current page')}</button>
+                </div>
+              </details>}
+              <button type="button" data-testid="button-add-page" aria-label={t('إضافة صفحة', 'Add page')} title={t('إضافة صفحة', 'Add page')} onClick={() => onPageAdd()}
+                className="grid size-9 shrink-0 place-items-center rounded-lg bg-[hsl(var(--petrol)/.2)] text-[hsl(var(--petrol))] hover:bg-[hsl(var(--petrol)/.3)]"><Plus className="size-4" /></button>
+              <details className="relative shrink-0">
+                <summary data-testid="button-board-more" aria-label={t('المزيد من أدوات السبورة', 'More board tools')} className="grid size-9 cursor-pointer list-none place-items-center rounded-lg border border-border/70 text-muted-foreground hover:bg-secondary"><MoreHorizontal className="size-4" /></summary>
+                <div role="menu" className="absolute bottom-full end-0 z-[140] mb-2 w-56 rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-xl">
+                  <button type="button" data-testid="button-board-toggle-paper" onClick={() => onPagePaperColorChange(currentPage.id, isDarkColor(safePaperColor) ? '#fffefa' : '#111827')} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary">
+                    <span className="size-4 rounded border border-border" style={{ backgroundColor: isDarkColor(safePaperColor) ? '#fffefa' : '#111827' }} />{isDarkColor(safePaperColor) ? t('تحويل إلى سبورة بيضاء', 'Switch to whiteboard') : t('تحويل إلى سبورة سوداء', 'Switch to darkboard')}
+                  </button>
+                  <button type="button" data-testid="button-open-page-settings" onClick={openSettings} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Settings2 className="size-4" />{t('إعدادات القوالب المتقدمة', 'Advanced page settings')}</button>
+                  <button type="button" data-testid="button-open-export" onClick={() => { setExportPageIds([currentPage.id]); setPanel('export'); }} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Download className="size-4" />{t('تصدير الصفحات', 'Export pages')}</button>
+                  <button type="button" data-testid="button-import-board-project" onClick={() => projectInputRef.current?.click()} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Upload className="size-4" />{t('فتح مشروع سبورة', 'Open board project')}</button>
+                  <button type="button" data-testid="button-export-board-project" onClick={onEditableExport} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Save className="size-4" />{t('حفظ مشروع قابل للتعديل', 'Save editable project')}</button>
+                </div>
+              </details>
+            </>}
             <span className="mx-0.5 h-6 w-px shrink-0 bg-border" />
             {([
               ['pen', t('قلم', 'Pen'), FileText], ['highlight', t('ماركر', 'Marker'), FileImage],
@@ -630,7 +666,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
               <span className="mt-auto mb-1 rounded-full border border-border px-1.5 py-0.5 text-[8px] text-muted-foreground" title={getToolLabel(tool)}>{getToolLabel(tool)}</span>
             </aside>}
           </div>
-          {compactMode ? <footer data-testid="whiteboard-save-status" className="flex min-h-7 shrink-0 items-center justify-between gap-2 border-t border-border bg-card/95 px-3 text-[9px] text-muted-foreground">
+          {compactMode && !overlayMode ? <footer data-testid="whiteboard-save-status" className="flex min-h-7 shrink-0 items-center justify-between gap-2 border-t border-border bg-card/95 px-3 text-[9px] text-muted-foreground">
             <span className="truncate">{t('سبورة محلية · محفوظة على هذا الجهاز', 'Local board · saved on this device')}</span>
             <span className="font-mono-num">{Math.round(scale * 100)}%</span>
           </footer> : <footer className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-3 text-[9px] text-muted-foreground">
@@ -643,9 +679,9 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
 
       {compactMode && quickSettingsOpen && <section role="dialog" aria-label={t('إعدادات السبورة السريعة', 'Quick whiteboard settings')}
         data-testid="whiteboard-quick-settings"
-        className="absolute end-2 top-[6.5rem] z-[140] w-[min(23rem,calc(100vw-1rem))] rounded-2xl border border-border bg-card/98 p-3 text-card-foreground shadow-2xl backdrop-blur-md sm:end-4 sm:top-[6.75rem]">
+        className="absolute end-2 bottom-[7.5rem] z-[140] w-[min(23rem,calc(100vw-1rem))] rounded-2xl border border-border bg-card/98 p-3 text-card-foreground shadow-2xl backdrop-blur-md sm:end-4">
         <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
-          <div className="flex items-center gap-2"><Settings2 className="size-4 text-[hsl(var(--petrol))]" /><h2 className="text-sm font-semibold">{t('إعدادات السبورة', 'Whiteboard settings')}</h2></div>
+          <div className="flex items-center gap-2"><Settings2 className="size-4 text-[hsl(var(--petrol))]" /><h2 className="text-sm font-semibold">{t('إعدادات الصفحة', 'Page settings')}</h2></div>
           <button type="button" data-testid="button-close-whiteboard-quick-settings" aria-label={t('إغلاق الإعدادات', 'Close settings')} onClick={() => setQuickSettingsOpen(false)}
             className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-secondary"><X className="size-4" /></button>
         </header>
@@ -693,6 +729,10 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
               ? t('ملء الشاشة يحافظ على النسبة؛ حرّك الصفحة عند تجاوزها حدود العرض.', 'Fill Screen preserves proportions; scroll or pan when the page overflows.')
               : t('ملاءمة الصفحة تعرضها كاملة وتحافظ على النسبة.', 'Fit Page shows the whole page and preserves proportions.')}</p>
         </fieldset>
+        <button type="button" data-testid="button-open-advanced-page-settings" onClick={() => { setQuickSettingsOpen(false); openSettings(); }}
+          className="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-border text-xs font-medium hover:bg-secondary">
+          <LayoutTemplate className="size-4" />{t('القوالب والتخطيط المتقدم', 'Templates and advanced layout')}
+        </button>
       </section>}
 
       {panel === 'settings' && pageDraft && <ModalFrame title={t('إعدادات الصفحة والقوالب', 'Page settings & templates')} onClose={() => setPanel(null)}
