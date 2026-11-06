@@ -2289,7 +2289,24 @@ function Workspace({
     ...pointerHandlers,
     onPointerDownCapture: (event: ReactPointerEvent<HTMLDivElement>) => {
       cancelWheelMotion();
+      if ((event.target as Element | null)?.closest?.('[data-testid="teaching-selection-overlay"]')) return;
       pointerHandlers.onPointerDownCapture(event);
+    },
+    onPointerMoveCapture: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if ((event.target as Element | null)?.closest?.('[data-testid="teaching-selection-overlay"]')) return;
+      pointerHandlers.onPointerMoveCapture(event);
+    },
+    onPointerUpCapture: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if ((event.target as Element | null)?.closest?.('[data-testid="teaching-selection-overlay"]')) return;
+      pointerHandlers.onPointerUpCapture(event);
+    },
+    onPointerCancelCapture: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if ((event.target as Element | null)?.closest?.('[data-testid="teaching-selection-overlay"]')) return;
+      pointerHandlers.onPointerCancelCapture(event);
+    },
+    onLostPointerCapture: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if ((event.target as Element | null)?.closest?.('[data-testid="teaching-selection-overlay"]')) return;
+      pointerHandlers.onLostPointerCapture(event);
     },
   };
   const surfaceCursor = presenterOn ? (dotVisible ? 'none' : 'default') : inputMode === 'scroll' ? 'grab' : undefined;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { Loader2 } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { IndependentWhiteboard, type WhiteboardExportOptions, type WhiteboardToolChanges } from '@/components/independent-whiteboard';
 import { type AnnObj, type Brush, type EraserMode, type Tool } from '@/lib/annotations';
 import {
@@ -32,6 +33,7 @@ import { DEFAULT_SMART_SHAPE_SETTINGS, type SmartShapeSettings } from '@/lib/sma
 import { exportEditableWhiteboard, exportWhiteboard, importEditableWhiteboard } from '@/lib/whiteboard-export';
 import { saveWhiteboardSnapshot } from '@/lib/whiteboard-storage';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
+import { normalizeExamCard } from '@/lib/teaching-tools.mjs';
 import { useToast } from '@/hooks/use-toast';
 
 interface ToolPreferences {
@@ -81,6 +83,10 @@ export default function WhiteboardRoute() {
   const imageUndoRef = useRef<Array<{ pageId: string; images: BoardImage[] }>>([]);
   const imageRedoRef = useRef<Array<{ pageId: string; images: BoardImage[] }>>([]);
   const [imageHistoryTick, setImageHistoryTick] = useState(0);
+  const [examEditorOpen, setExamEditorOpen] = useState(false);
+  const [examQuestionDraft, setExamQuestionDraft] = useState('');
+  const [examChoicesDraft, setExamChoicesDraft] = useState(['', '', '', '']);
+  const [examCorrectDraft, setExamCorrectDraft] = useState<number | null>(null);
   const saveTimer = useRef<number | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const annotationQueue = useRef<Promise<void>>(Promise.resolve());
@@ -464,6 +470,30 @@ export default function WhiteboardRoute() {
     queuePersist(activeProject, nextPages, true);
   }, [queuePersist]);
 
+  const openExamEditor = useCallback(() => {
+    const card = pagesRef.current.find((page) => page.id === currentPageRef.current)?.examCard;
+    setExamQuestionDraft(card?.question ?? '');
+    setExamChoicesDraft(card?.choices.length ? [...card.choices, '', '', '', ''].slice(0, 4) : ['', '', '', '']);
+    setExamCorrectDraft(card?.correctIndex ?? null);
+    setExamEditorOpen(true);
+  }, []);
+
+  const saveExamCard = useCallback(() => {
+    const card = normalizeExamCard({
+      question: examQuestionDraft,
+      choices: examChoicesDraft,
+      correctIndex: examCorrectDraft,
+      selectedIndex: null,
+      revealed: false,
+    }) as BoardExamCard;
+    if (!card.question || card.choices.length < 2) {
+      toast({ title: t('أدخل السؤال واختيارين على الأقل', 'Enter a question and at least two choices') });
+      return;
+    }
+    updateExamCard(card);
+    setExamEditorOpen(false);
+  }, [examChoicesDraft, examCorrectDraft, examQuestionDraft, t, toast, updateExamCard]);
+
   const removeImage = useCallback((imageId: string) => {
     const activeProject = projectRef.current;
     if (!activeProject) return;
@@ -559,6 +589,7 @@ export default function WhiteboardRoute() {
   if (error || !project || !currentPage || !doc) return <main dir="rtl" className="grid min-h-screen place-items-center bg-background p-6"><div className="max-w-md rounded-2xl border border-border bg-card p-6 text-center"><h1 className="font-display text-xl font-semibold">{t('تعذر فتح السبورة', 'Board unavailable')}</h1><p className="mt-3 text-sm text-muted-foreground">{error || t('قد يكون الملف قد نُقل أو حُذف.', 'The board may have been moved or deleted.')}</p><button type="button" onClick={() => setLocation('/')} className="mt-5 h-10 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground">{t('العودة للمكتبة', 'Back to library')}</button></div></main>;
 
   return (
+    <>
     <IndependentWhiteboard
       project={project}
       pages={pages}
@@ -600,6 +631,7 @@ export default function WhiteboardRoute() {
       onSolutionCoverChange={updateSolutionCover}
       onSolutionCoverDelete={deleteSolutionCover}
       onExamCardChange={updateExamCard}
+      onExamCardEdit={openExamEditor}
       onSourceJump={(docId, page) => void sourceJump(docId, page)}
       onExport={doExport}
       onEditableExport={() => void exportEditableWhiteboard(project.id).catch((reason: unknown) => toast({ title: t('تعذر حفظ ملف السبورة', 'Could not save the board file'), description: reason instanceof Error ? reason.message : undefined }))}
@@ -608,5 +640,37 @@ export default function WhiteboardRoute() {
       onPressureCapability={onPressure}
       getImageSrc={(assetId) => images[assetId]}
     />
+    <Dialog open={examEditorOpen} onOpenChange={setExamEditorOpen}>
+      <DialogContent dir="rtl" className="max-h-[90dvh] w-[min(94vw,38rem)] overflow-y-auto p-5">
+        <DialogHeader>
+          <DialogTitle className="font-display text-xl">{t('وضع الامتحان التفاعلي', 'Interactive exam mode')}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">{t('الإجابة الصحيحة تظل مخفية حتى تضغط «إظهار الإجابة» على البطاقة.', 'The correct answer stays hidden until Reveal is pressed on the card.')}</p>
+        <label className="mt-3 block space-y-1.5 text-sm font-medium">
+          <span>{t('السؤال', 'Question')}</span>
+          <textarea data-testid="input-board-exam-question" value={examQuestionDraft} onChange={(event) => setExamQuestionDraft(event.target.value)}
+            rows={3} className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-ring" />
+        </label>
+        <div className="mt-3 space-y-2">
+          {examChoicesDraft.map((choice, index) => <div key={index} className="flex items-center gap-2">
+            <button type="button" data-testid={`button-board-set-correct-choice-${index}`} aria-pressed={examCorrectDraft === index}
+              title={t('تحديد الإجابة الصحيحة', 'Set correct answer')} onClick={() => setExamCorrectDraft(examCorrectDraft === index ? null : index)}
+              className={`grid size-8 shrink-0 place-items-center rounded-full border text-xs font-bold ${examCorrectDraft === index ? 'border-green-600 bg-green-600 text-white' : 'border-border text-muted-foreground'}`}>
+              {String.fromCharCode(65 + index)}
+            </button>
+            <input data-testid={`input-board-exam-choice-${index}`} value={choice} onChange={(event) => setExamChoicesDraft((old) => old.map((item, itemIndex) => itemIndex === index ? event.target.value : item))}
+              placeholder={t(`الاختيار ${index + 1}`, `Choice ${index + 1}`)} className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring" />
+          </div>)}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" data-testid="button-board-clear-correct-choice" onClick={() => setExamCorrectDraft(null)} className="text-xs text-muted-foreground underline">{t('لم أحدد إجابة صحيحة', 'No correct answer selected')}</button>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setExamEditorOpen(false)} className="h-9 rounded-lg border border-border px-4 text-sm">{t('إلغاء', 'Cancel')}</button>
+            <button type="button" data-testid="button-board-save-exam-card" onClick={saveExamCard} className="h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground">{t('حفظ وإظهار السؤال', 'Save and show question')}</button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
