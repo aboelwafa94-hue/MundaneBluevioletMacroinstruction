@@ -133,6 +133,35 @@ export async function openOrCreatePdfWhiteboard(
   return { project, pages: orderedPages, doc };
 }
 
+/** Gets the companion-project page for a PDF page, creating only project metadata when needed. */
+export async function openPdfLessonPage(
+  source: Pick<DocMeta, 'id' | 'title' | 'folderId'>,
+  sourcePage: number,
+  sourcePageSizes: Array<{ width: number; height: number }> = [],
+) {
+  const opened = await openOrCreatePdfWhiteboard(source, sourcePage, sourcePageSizes);
+  const existing = opened.pages.find((page) => page.sourceDocId === source.id && page.sourcePage === sourcePage);
+  if (existing) return { ...opened, page: existing };
+
+  const page = createWhiteboardPage(opened.project.id, WHITEBOARD_TEMPLATES[0], uid(), { docId: source.id, page: sourcePage });
+  const sourceSize = sourcePageSizes[sourcePage - 1];
+  if (sourceSize && Number.isFinite(sourceSize.width) && Number.isFinite(sourceSize.height)
+    && sourceSize.width > 0 && sourceSize.height > 0) {
+    page.width = sourceSize.width;
+    page.height = sourceSize.height;
+  }
+  const project = {
+    ...opened.project,
+    pageIds: [...opened.project.pageIds, page.id],
+    activePageId: page.id,
+    updatedAt: Date.now(),
+  };
+  const pages = [...opened.pages, page];
+  await saveWhiteboardProject(project, pages);
+  await updateDoc(project.id, { pageCount: project.pageIds.length, lastPage: project.pageIds.length, updatedAt: project.updatedAt }, true);
+  return { ...opened, project, pages, page, doc: makeDoc(project, source.folderId, source.id, opened.doc) };
+}
+
 export async function saveWhiteboardSnapshot(project: WhiteboardProject, pages: WhiteboardPage[]) {
   const timestamped = { ...project, updatedAt: Date.now() };
   await saveWhiteboardProject(timestamped, pages);

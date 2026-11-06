@@ -13,6 +13,27 @@ export interface BoardImage {
   height: number;
 }
 
+export interface SolutionCover {
+  id: string;
+  kind: 'rect' | 'freeform';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Absolute page-space points for freeform covers. */
+  points?: number[];
+  /** True reveals the original PDF area; annotations remain visible above it. */
+  revealed: boolean;
+}
+
+export interface BoardExamCard {
+  question: string;
+  choices: string[];
+  correctIndex: number | null;
+  revealed: boolean;
+  selectedIndex: number | null;
+}
+
 export interface WhiteboardTemplate {
   id: string;
   title: string;
@@ -44,6 +65,9 @@ export interface WhiteboardPage {
   sourceDocId?: string;
   sourcePage?: number;
   images: BoardImage[];
+  /** Covers are lesson-project objects; they never alter the source PDF. */
+  solutionCovers?: SolutionCover[];
+  examCard?: BoardExamCard | null;
 }
 
 export interface WhiteboardProject {
@@ -131,7 +155,14 @@ export function duplicateWhiteboardPage(
   source: WhiteboardPage,
   id = createWhiteboardId('page'),
 ): WhiteboardPage {
-  return { ...source, id, title: `${source.title} — نسخة`, images: (source.images ?? []).map((image) => ({ ...image, id: createWhiteboardId('image') })) };
+  return {
+    ...source,
+    id,
+    title: `${source.title} — نسخة`,
+    images: (source.images ?? []).map((image) => ({ ...image, id: createWhiteboardId('image') })),
+    solutionCovers: (source.solutionCovers ?? []).map((cover) => ({ ...cover, id: createWhiteboardId('cover'), points: cover.points ? [...cover.points] : undefined })),
+    examCard: source.examCard ? { ...source.examCard, choices: [...source.examCard.choices] } : source.examCard,
+  };
 }
 
 export function reorderWhiteboardPage(project: WhiteboardProject, from: number, to: number): WhiteboardProject {
