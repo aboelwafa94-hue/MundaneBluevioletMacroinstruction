@@ -803,17 +803,23 @@ function Workspace({
     wheelRafRef.current = requestAnimationFrame(step);
   }, []);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const fullscreenStretch = isFs && fit === 'width' && box.w > 0 && box.h > 0;
+  const fullscreenFit = isFs && fit === 'width' && box.w > 0 && box.h > 0;
   const fullscreenFrame = useMemo(
-    () => fullscreenStretch
-      ? fullscreenPageFrame({ width: box.w, height: box.h }, pageSettings.turnMode === 'spread')
+    () => fullscreenFit && sizes?.length
+      ? fullscreenPageFrame(
+        { width: box.w, height: box.h },
+        sizes.map((size) => pageSettings.rotation === 90 || pageSettings.rotation === 270
+          ? { width: size.h, height: size.w }
+          : { width: size.w, height: size.h }),
+        pageSettings.turnMode === 'spread',
+      )
       : null,
-    [fullscreenStretch, box.w, box.h, pageSettings.turnMode],
+    [fullscreenFit, box.w, box.h, sizes, pageSettings.rotation, pageSettings.turnMode],
   );
   const pageInset = fullscreenFrame?.inset ?? 12;
   const pageGap = fullscreenFrame?.gap ?? GAP;
-  const pagePad = fullscreenStretch ? 0 : 12;
-  const bottomPad = fullscreenStretch ? 0 : 24;
+  const pagePad = fullscreenFit ? 0 : 12;
+  const bottomPad = fullscreenFit ? 0 : 24;
   const viewDataRef = useRef<DocumentViewState>({
     page, zoom, fit, layer, overlay,
     scrollTop: Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0,
@@ -1128,12 +1134,8 @@ function Workspace({
     const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
     const pages = sizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
     const spread = pageSettings.turnMode === 'spread';
-    const ws = pages.map((size, index) => Math.round(fullscreenFrame
-      ? spread && pages.length % 2 === 1 && index === pages.length - 1
-        ? fullscreenFrame.unpairedPageWidth
-        : fullscreenFrame.pageWidth
-      : size.w * zoom));
-    const hs = pages.map((size) => Math.round(fullscreenFrame?.pageHeight ?? size.h * zoom));
+    const ws = pages.map((size, index) => Math.round(fullscreenFrame?.pageWidths[index] ?? size.w * zoom));
+    const hs = pages.map((size, index) => Math.round(fullscreenFrame?.pageHeights[index] ?? size.h * zoom));
     const tops = Array.from({ length: sizes.length }, () => 0);
     const lefts = Array.from({ length: sizes.length }, () => 0);
     const horizontal = !spread && (
@@ -2563,7 +2565,7 @@ function Workspace({
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
                     <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-width" label={isFs ? t('ملء الشاشة بالصفحة', 'Stretch page to fill screen') : t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-width" label={isFs ? t('ملء الشاشة مع الحفاظ على أبعاد الصفحة', 'Fit screen, preserve page proportions') : t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
                   </>
                 )}
@@ -2719,7 +2721,8 @@ function Workspace({
           style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: pageSettings.turnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
            className={cn(
              'absolute overflow-auto',
-             fullscreenStretch && 'fullscreen-reader-surface [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+              fullscreenFit && 'fullscreen-reader-surface [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+              fullscreenFit && layer === 'page' && (meta?.kind === 'pdf' || meta?.kind === 'pptx') && 'bg-[hsl(40_30%_99%)]',
              presenterOn && 'select-none [&_*]:!cursor-[inherit]',
            )}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
@@ -2736,7 +2739,7 @@ function Workspace({
                 const objs = cache.current.get(k);
                 const sz = sizes![i];
                 const rotatedPage = pageSettings.rotation === 90 || pageSettings.rotation === 270;
-                const pageRenderScale = fullscreenStretch
+                const pageRenderScale = fullscreenFit
                   ? Math.min(4, Math.max(0.25, Math.max(
                     (rotatedPage ? layout.hs[i] : layout.ws[i]) / Math.max(1, sz.w),
                     (rotatedPage ? layout.ws[i] : layout.hs[i]) / Math.max(1, sz.h),
@@ -2757,7 +2760,7 @@ function Workspace({
                       : (innerW - layout.ws[i]) / 2)}
                     cssW={layout.ws[i]}
                     cssH={layout.hs[i]}
-                    stretchFullscreen={fullscreenStretch}
+                    fullscreenFit={fullscreenFit}
                     rotation={pageSettings.rotation}
                     snap={pageSettings.turnMode !== 'continuous'}
                     pageW={sz.w}
@@ -3137,7 +3140,7 @@ interface SlotProps {
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   smartShapeSettings: SmartShapeSettings;
-  fullscreen: boolean; stretchFullscreen: boolean; renderMaxDpr: number;
+  fullscreen: boolean; fullscreenFit: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
   rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
@@ -3182,9 +3185,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       data-page-rotation={p.rotation}
       aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
       className={cn('absolute',
-        p.stretchFullscreen ? 'rounded-none shadow-none' : 'rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
-        p.layer === 'board' && !p.stretchFullscreen && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
-        p.current && !p.stretchFullscreen && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
+        p.fullscreenFit ? 'rounded-none shadow-none' : 'rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
+        p.layer === 'board' && !p.fullscreenFit && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
+        p.current && !p.fullscreenFit && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
       style={{ top: p.top, left: p.left, width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined, scrollSnapStop: p.snap && p.kind !== 'note' ? 'always' : undefined }}
     >
       <div
