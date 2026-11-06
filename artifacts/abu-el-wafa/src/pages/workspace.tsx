@@ -2444,9 +2444,9 @@ function Workspace({
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
         {isFs && shortcutOwner && (
-          <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-1/2 z-[45] w-fit max-w-[calc(100%-1.5rem)] -translate-x-1/2">
+          <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]">
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'}
-              className="theme-chrome flex flex-wrap items-center justify-between gap-1 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.82)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md">
+              dir="ltr" className="theme-chrome flex max-w-full flex-wrap items-center justify-start gap-1 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.82)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار شريط التحكم السفلي', 'Expand bottom control bar') : t('طي شريط التحكم السفلي', 'Collapse bottom control bar')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
                   onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}>
@@ -2466,47 +2466,48 @@ function Workspace({
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
-                    <span className="mx-0.5 h-6 w-px bg-border" />
-                    <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-                    <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : boardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
-                    {layer === 'board' && <>
-                      <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>
-                      <WhiteboardSettingsMenu
-                        orientation={whiteboardDisplay.orientation}
-                        displayMode={whiteboardDisplay.displayMode}
-                        currentPage={page}
-                        pageCount={pageCount}
-                        sourcePage={sourcePageForBoardPage(sourceReferences, page, pageCount)}
-                        onOrientationChange={changeWhiteboardOrientation}
-                        onDisplayModeChange={changeWhiteboardDisplayMode}
-                        onSourcePageChange={(sourcePage) => updateBoardSourceReference(page, sourcePage)}
-                        onOpenExport={() => setWhiteboardExportOpen(true)}
-                      />
-                    </>}
-                    <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                    <QuickControlCenter
-                      inputMode={inputMode}
-                      onInputMode={changeMode}
-                      scrollPreset={scrollSettings.preset}
-                      onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
-                      penSize={prefs.level}
-                      onPenSize={(level) => setPrefs((current) => ({ ...current, level }))}
-                      toolbarOpacity={toolbarPresentation.opacity}
-                      onToolbarOpacity={(opacity) => setToolbarPresentation((current) => ({ ...current, opacity }))}
-                      calculatorVisible={calc.open}
-                      onToggleCalculator={calc.toggle}
-                      laserVisible={presenterOn}
-                      onToggleLaser={togglePresenter}
-                      onOpenSettings={goSettings}
-                    />
                   </>
                 )}
-                <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
+                {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}
+                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : boardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+                <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
+                {!readerControls.collapsed && <>
+                  {layer === 'board' && <>
+                    <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>
+                    <WhiteboardSettingsMenu
+                      orientation={whiteboardDisplay.orientation}
+                      displayMode={whiteboardDisplay.displayMode}
+                      currentPage={page}
+                      pageCount={pageCount}
+                      sourcePage={sourcePageForBoardPage(sourceReferences, page, pageCount)}
+                      onOrientationChange={changeWhiteboardOrientation}
+                      onDisplayModeChange={changeWhiteboardDisplayMode}
+                      onSourcePageChange={(sourcePage) => updateBoardSourceReference(page, sourcePage)}
+                      onOpenExport={() => setWhiteboardExportOpen(true)}
+                    />
+                  </>}
+                  <QuickControlCenter
+                    inputMode={inputMode}
+                    onInputMode={changeMode}
+                    scrollPreset={scrollSettings.preset}
+                    onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
+                    penSize={prefs.level}
+                    onPenSize={(level) => setPrefs((current) => ({ ...current, level }))}
+                    toolbarOpacity={toolbarPresentation.opacity}
+                    onToolbarOpacity={(opacity) => setToolbarPresentation((current) => ({ ...current, opacity }))}
+                    calculatorVisible={calc.open}
+                    onToggleCalculator={calc.toggle}
+                    laserVisible={presenterOn}
+                    onToggleLaser={togglePresenter}
+                    onOpenSettings={goSettings}
+                  />
+                  <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
+                </>}
               </div>
-              <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
+              {!readerControls.collapsed && <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
                 <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
                 {layer === 'board' && <span className="text-[10px] font-semibold">{t('سبورة', 'Board')}</span>}
-                {readerControls.collapsed && <span data-testid="fullscreen-collapsed-page" dir="ltr" className="px-1 font-mono-num text-[11px] text-foreground">{page} / {pageCount}</span>}
                 <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
                   aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
                   onClick={(event) => {
@@ -2547,7 +2548,7 @@ function Workspace({
                     </span>
                   )}
                 </>}
-              </div>
+              </div>}
             </div>
           </div>
         )}
