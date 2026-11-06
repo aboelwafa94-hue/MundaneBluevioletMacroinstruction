@@ -183,7 +183,8 @@ export function SolutionCoverOverlay({
             {selected && <button type="button" aria-label={t('تحريك الغطاء', 'Move cover')} data-testid={`button-move-cover-${cover.id}`}
               onPointerDown={(event) => startDrag(event, cover, false)} onPointerMove={move} onPointerUp={endDrag} onPointerCancel={endDrag}
               className="pointer-events-auto grid size-7 touch-none place-items-center rounded-md bg-slate-900/90 text-white shadow"><Move className="size-3.5" /></button>}
-            <button type="button" aria-label={selected ? t('إلغاء تحديد الغطاء', 'Unselect cover') : t('تحديد الغطاء', 'Select cover')} onClick={() => setSelectedId(selected ? null : cover.id)}
+            <button type="button" data-testid={`button-select-cover-${cover.id}`}
+              aria-label={selected ? t('إلغاء تحديد الغطاء', 'Unselect cover') : t('تحديد الغطاء', 'Select cover')} onClick={() => setSelectedId(selected ? null : cover.id)}
               className="pointer-events-auto grid size-7 place-items-center rounded-md bg-slate-900/90 text-white shadow"><Pencil className="size-3.5" /></button>
             {selected && <button type="button" aria-label={t('حذف الغطاء', 'Delete cover')} data-testid={`button-delete-cover-${cover.id}`} onClick={() => { onDelete(cover.id); setSelectedId(null); }}
               className="pointer-events-auto grid size-7 place-items-center rounded-md bg-red-700/90 text-white shadow"><Trash2 className="size-3.5" /></button>}

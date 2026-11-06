@@ -77,6 +77,7 @@ export interface IndependentWhiteboardProps {
   onSolutionCoverChange: (cover: SolutionCover) => void;
   onSolutionCoverDelete: (coverId: string) => void;
   onExamCardChange: (card: BoardExamCard) => void;
+  onExamCardEdit: () => void;
   onSourceJump: (docId: string, page: number) => void;
   onExport: (options: WhiteboardExportOptions) => void;
   onEditableExport: () => void;
@@ -138,7 +139,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
     onAnnotationCommit, onAnnotationSelect, onUndo, onRedo, canUndo, canRedo, onTemplateSave, onTemplateApply, onPageSourceChange, onImageImport,
     onImageUpdate, onImageDelete, onSourceJump, onExport, onAnnotationToolChange,
     onImageDuplicate,
-    onSolutionCoverChange, onSolutionCoverDelete, onExamCardChange,
+    onSolutionCoverChange, onSolutionCoverDelete, onExamCardChange, onExamCardEdit,
     onEditableExport, onEditableImport, onPressureCapability, getImageSrc,
   } = props;
   const [panel, setPanel] = useState<'settings' | 'export' | null>(null);
@@ -378,7 +379,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
                   <div className="absolute inset-0 z-20">
                     <AnnotationLayer objects={annotations} pageW={pageWidth} pageH={pageHeight} scale={scale} tool={tool} eraserMode={eraserMode} color={color} width={width} highlightOpacity={opacity} textSize={textSize} brush={brush} selected={selectedIds.filter((id) => !id.startsWith('image:'))} interactive onSelect={onAnnotationSelect} onCommit={onAnnotationCommit} penSettings={penSettings} onPressureCapability={onPressureCapability} smartShapeSettings={smartShapeSettings} />
                   </div>
-                  {currentPage.examCard && <ExamCardOverlay card={currentPage.examCard} onChange={onExamCardChange} onEdit={openSettings} />}
+                  {currentPage.examCard && <ExamCardOverlay card={currentPage.examCard} onChange={onExamCardChange} onEdit={onExamCardEdit} />}
                 </div>
                 {project.swipeToAdd && <button type="button" data-testid="button-swipe-to-add-page" className="mx-auto mt-3 flex min-h-11 w-[min(100%,32rem)] items-center justify-center gap-2 rounded-xl border border-dashed border-[hsl(var(--petrol)/.5)] bg-card/70 px-4 text-xs text-muted-foreground hover:bg-card touch-pan-x"
                   onPointerDown={(event) => { if (!event.isPrimary || event.button !== 0) return; swipeStartYRef.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); }}
