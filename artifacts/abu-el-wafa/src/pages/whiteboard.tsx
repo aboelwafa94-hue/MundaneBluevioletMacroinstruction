@@ -24,6 +24,8 @@ import {
   type WhiteboardPage,
   type WhiteboardProject,
   type WhiteboardTemplate,
+  type SolutionCover,
+  type BoardExamCard,
 } from '@/lib/whiteboard-model';
 import { DEFAULT_PEN_SETTINGS, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { DEFAULT_SMART_SHAPE_SETTINGS, type SmartShapeSettings } from '@/lib/smart-shape-settings';
@@ -76,6 +78,9 @@ export default function WhiteboardRoute() {
   const currentPageRef = useRef<string>('');
   const annotationsRef = useRef<AnnObj[]>([]);
   const annotationHistoryRef = useRef<Record<string, { undo: AnnObj[][]; redo: AnnObj[][] }>>({});
+  const imageUndoRef = useRef<Array<{ pageId: string; images: BoardImage[] }>>([]);
+  const imageRedoRef = useRef<Array<{ pageId: string; images: BoardImage[] }>>([]);
+  const [imageHistoryTick, setImageHistoryTick] = useState(0);
   const saveTimer = useRef<number | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const annotationQueue = useRef<Promise<void>>(Promise.resolve());
@@ -103,6 +108,15 @@ export default function WhiteboardRoute() {
       setPages(orderedPages);
       setDoc(savedDoc);
       currentPageRef.current = validProject.activePageId;
+      const pendingUndoImageId = new URLSearchParams(window.location.search).get('undo-image');
+      const activeBoardPage = orderedPages.find((page) => page.id === validProject.activePageId);
+      const justAddedImage = activeBoardPage?.images?.find((image) => image.id === pendingUndoImageId);
+      if (justAddedImage && activeBoardPage) {
+        imageUndoRef.current = [{ pageId: activeBoardPage.id, images: activeBoardPage.images.filter((image) => image.id !== justAddedImage.id) }];
+        imageRedoRef.current = [];
+        setImageHistoryTick((tick) => tick + 1);
+        window.history.replaceState(window.history.state, '', window.location.pathname);
+      }
       const storedAnnotations = await getWhiteboardAnnotations(id, validProject.activePageId);
       if (alive) { annotationsRef.current = storedAnnotations; setAnnotations(storedAnnotations); }
     }).catch((reason: unknown) => {
@@ -329,6 +343,20 @@ export default function WhiteboardRoute() {
 
   const undoAnnotation = useCallback(() => {
     const pageId = currentPageRef.current;
+    const imageEntry = imageUndoRef.current.at(-1);
+    if (imageEntry?.pageId === pageId) {
+      const activeProject = projectRef.current;
+      if (!activeProject) return;
+      const currentPage = pagesRef.current.find((page) => page.id === pageId);
+      if (!currentPage) return;
+      imageUndoRef.current = imageUndoRef.current.slice(0, -1);
+      imageRedoRef.current = [...imageRedoRef.current, { pageId, images: [...(currentPage.images ?? [])] }].slice(-50);
+      const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, images: imageEntry.images } : page);
+      queuePersist(activeProject, nextPages, true);
+      setSelectedIds([]);
+      setImageHistoryTick((tick) => tick + 1);
+      return;
+    }
     const history = annotationHistoryRef.current[pageId] ?? { undo: [], redo: [] };
     const previous = history.undo.at(-1);
     if (!previous) return;
@@ -339,10 +367,24 @@ export default function WhiteboardRoute() {
     annotationsRef.current = previous;
     setAnnotations(previous);
     persistAnnotations(pageId, previous);
-  }, [persistAnnotations]);
+  }, [persistAnnotations, queuePersist]);
 
   const redoAnnotation = useCallback(() => {
     const pageId = currentPageRef.current;
+    const imageEntry = imageRedoRef.current.at(-1);
+    if (imageEntry?.pageId === pageId) {
+      const activeProject = projectRef.current;
+      if (!activeProject) return;
+      const currentPage = pagesRef.current.find((page) => page.id === pageId);
+      if (!currentPage) return;
+      imageRedoRef.current = imageRedoRef.current.slice(0, -1);
+      imageUndoRef.current = [...imageUndoRef.current, { pageId, images: [...(currentPage.images ?? [])] }].slice(-50);
+      const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, images: imageEntry.images } : page);
+      queuePersist(activeProject, nextPages, true);
+      setSelectedIds([]);
+      setImageHistoryTick((tick) => tick + 1);
+      return;
+    }
     const history = annotationHistoryRef.current[pageId] ?? { undo: [], redo: [] };
     const next = history.redo.at(-1);
     if (!next) return;
@@ -353,7 +395,7 @@ export default function WhiteboardRoute() {
     annotationsRef.current = next;
     setAnnotations(next);
     persistAnnotations(pageId, next);
-  }, [persistAnnotations]);
+  }, [persistAnnotations, queuePersist]);
 
   const importImages = useCallback(async (files: File[], pageId: string) => {
     const activeProject = projectRef.current;
@@ -377,6 +419,9 @@ export default function WhiteboardRoute() {
       newImages.push({ id: uid(), assetId, x: page.margin + 8, y: page.margin + 8, width, height });
     }
     if (!newImages.length) return;
+    imageUndoRef.current = [...imageUndoRef.current, { pageId, images: [...(page.images ?? [])] }].slice(-50);
+    imageRedoRef.current = [];
+    setImageHistoryTick((tick) => tick + 1);
     const updatedPage = { ...page, images: [...(page.images ?? []), ...newImages] };
     const nextPages = pagesRef.current.map((item) => item.id === pageId ? updatedPage : item);
     queuePersist(activeProject, nextPages, true);
@@ -385,7 +430,37 @@ export default function WhiteboardRoute() {
   const updateImage = useCallback((imageId: string, changes: Partial<BoardImage>) => {
     const activeProject = projectRef.current;
     if (!activeProject) return;
+    const page = pagesRef.current.find((item) => item.id === currentPageRef.current);
+    if (!page) return;
+    imageUndoRef.current = [...imageUndoRef.current, { pageId: page.id, images: [...(page.images ?? [])] }].slice(-50);
+    imageRedoRef.current = [];
+    setImageHistoryTick((tick) => tick + 1);
     const nextPages = pagesRef.current.map((page) => ({ ...page, images: (page.images ?? []).map((image) => image.id === imageId ? { ...image, ...changes } : image) }));
+    queuePersist(activeProject, nextPages, true);
+  }, [queuePersist]);
+
+  const updateSolutionCover = useCallback((cover: SolutionCover) => {
+    const activeProject = projectRef.current;
+    if (!activeProject) return;
+    const nextPages = pagesRef.current.map((page) => page.id === currentPageRef.current
+      ? { ...page, solutionCovers: (page.solutionCovers ?? []).map((item) => item.id === cover.id ? cover : item) }
+      : page);
+    queuePersist(activeProject, nextPages, true);
+  }, [queuePersist]);
+
+  const deleteSolutionCover = useCallback((coverId: string) => {
+    const activeProject = projectRef.current;
+    if (!activeProject) return;
+    const nextPages = pagesRef.current.map((page) => page.id === currentPageRef.current
+      ? { ...page, solutionCovers: (page.solutionCovers ?? []).filter((cover) => cover.id !== coverId) }
+      : page);
+    queuePersist(activeProject, nextPages, true);
+  }, [queuePersist]);
+
+  const updateExamCard = useCallback((card: BoardExamCard) => {
+    const activeProject = projectRef.current;
+    if (!activeProject) return;
+    const nextPages = pagesRef.current.map((page) => page.id === currentPageRef.current ? { ...page, examCard: card } : page);
     queuePersist(activeProject, nextPages, true);
   }, [queuePersist]);
 
@@ -393,11 +468,36 @@ export default function WhiteboardRoute() {
     const activeProject = projectRef.current;
     if (!activeProject) return;
     const removed = pagesRef.current.flatMap((page) => page.images ?? []).find((image) => image.id === imageId);
+    // Permanent deletion invalidates history snapshots containing this image.
+    // Crop insertion itself remains undoable, but a deleted image is not resurrected
+    // with a dangling asset reference.
+    imageUndoRef.current = imageUndoRef.current.filter((entry) => !entry.images.some((image) => image.id === imageId));
+    imageRedoRef.current = imageRedoRef.current.filter((entry) => !entry.images.some((image) => image.id === imageId));
+    setImageHistoryTick((tick) => tick + 1);
     const nextPages = pagesRef.current.map((page) => ({ ...page, images: (page.images ?? []).filter((image) => image.id !== imageId) }));
     queuePersist(activeProject, nextPages, true);
     if (removed && !nextPages.some((page) => (page.images ?? []).some((image) => image.assetId === removed.assetId))) {
       void deleteWhiteboardAsset(activeProject.id, removed.assetId);
     }
+  }, [queuePersist]);
+
+  const duplicateImage = useCallback((imageId: string) => {
+    const activeProject = projectRef.current;
+    const page = pagesRef.current.find((item) => item.id === currentPageRef.current);
+    const source = page?.images?.find((image) => image.id === imageId);
+    if (!activeProject || !page || !source) return;
+    imageUndoRef.current = [...imageUndoRef.current, { pageId: page.id, images: [...(page.images ?? [])] }].slice(-50);
+    imageRedoRef.current = [];
+    setImageHistoryTick((tick) => tick + 1);
+    const copy: BoardImage = {
+      ...source,
+      id: uid(),
+      x: Math.min(Math.max(0, page.width - source.width), source.x + 18),
+      y: Math.min(Math.max(0, page.height - source.height), source.y + 18),
+    };
+    const nextPages = pagesRef.current.map((item) => item.id === page.id ? { ...item, images: [...(item.images ?? []), copy] } : item);
+    queuePersist(activeProject, nextPages, true);
+    setSelectedIds([`image:${copy.id}`]);
   }, [queuePersist]);
 
   const onToolChange = useCallback((changes: WhiteboardToolChanges) => {
@@ -452,6 +552,9 @@ export default function WhiteboardRoute() {
   const onPressure = useCallback((value: PressureCapability) => setPressureCapability(value), []);
 
   const currentHistory = annotationHistory[currentPage?.id ?? ''] ?? { undo: [], redo: [] };
+  const currentImageUndo = imageUndoRef.current.at(-1)?.pageId === currentPage?.id;
+  const currentImageRedo = imageRedoRef.current.at(-1)?.pageId === currentPage?.id;
+  void imageHistoryTick;
   if (loading) return <div className="flex min-h-screen items-center justify-center gap-3 bg-background text-muted-foreground"><Loader2 className="size-5 animate-spin" />{t('جارٍ فتح السبورة المحلية…', 'Opening local board…')}</div>;
   if (error || !project || !currentPage || !doc) return <main dir="rtl" className="grid min-h-screen place-items-center bg-background p-6"><div className="max-w-md rounded-2xl border border-border bg-card p-6 text-center"><h1 className="font-display text-xl font-semibold">{t('تعذر فتح السبورة', 'Board unavailable')}</h1><p className="mt-3 text-sm text-muted-foreground">{error || t('قد يكون الملف قد نُقل أو حُذف.', 'The board may have been moved or deleted.')}</p><button type="button" onClick={() => setLocation('/')} className="mt-5 h-10 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground">{t('العودة للمكتبة', 'Back to library')}</button></div></main>;
 
@@ -484,15 +587,19 @@ export default function WhiteboardRoute() {
       onAnnotationCommit={commitAnnotations}
       onUndo={undoAnnotation}
       onRedo={redoAnnotation}
-      canUndo={currentHistory.undo.length > 0}
-      canRedo={currentHistory.redo.length > 0}
+      canUndo={currentHistory.undo.length > 0 || currentImageUndo}
+      canRedo={currentHistory.redo.length > 0 || currentImageRedo}
       onAnnotationSelect={setSelectedIds}
       onTemplateSave={saveTemplate}
       onTemplateApply={applyTemplate}
       onPageSourceChange={updatePageSourceReference}
       onImageImport={(files, pageId) => void importImages(files, pageId)}
       onImageUpdate={updateImage}
+      onImageDuplicate={duplicateImage}
       onImageDelete={removeImage}
+      onSolutionCoverChange={updateSolutionCover}
+      onSolutionCoverDelete={deleteSolutionCover}
+      onExamCardChange={updateExamCard}
       onSourceJump={(docId, page) => void sourceJump(docId, page)}
       onExport={doExport}
       onEditableExport={() => void exportEditableWhiteboard(project.id).catch((reason: unknown) => toast({ title: t('تعذر حفظ ملف السبورة', 'Could not save the board file'), description: reason instanceof Error ? reason.message : undefined }))}

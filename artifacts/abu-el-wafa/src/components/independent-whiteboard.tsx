@@ -2,14 +2,15 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, Copy, Download,
   FileImage, FileText, Grid2X2, ImagePlus, LayoutTemplate, MoreHorizontal, Upload,
-  MoveHorizontal, Plus, Redo2, RotateCcw, Save, Settings2, Trash2, Type, Undo2, X,
+  Move, MoveHorizontal, Plus, Redo2, RotateCcw, Save, Settings2, Trash2, Type, Undo2, X,
 } from 'lucide-react';
 import { AnnotationLayer } from '@/components/annotation-layer';
+import { ExamCardOverlay, SolutionCoverOverlay } from '@/components/pdf-teaching-overlays';
 import type { AnnObj, Brush, EraserMode, Tool } from '@/lib/annotations';
 import type { PenSettings, PressureCapability } from '@/lib/pen-settings';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { useSettings } from '@/lib/settings';
-import { WHITEBOARD_TEMPLATES, type BoardImage, type WhiteboardCanvasMode, type WhiteboardLayout, type WhiteboardPage, type WhiteboardProject, type WhiteboardTemplate } from '@/lib/whiteboard-model';
+import { WHITEBOARD_TEMPLATES, type BoardExamCard, type BoardImage, type SolutionCover, type WhiteboardCanvasMode, type WhiteboardLayout, type WhiteboardPage, type WhiteboardProject, type WhiteboardTemplate } from '@/lib/whiteboard-model';
 
 export interface WhiteboardExportOptions {
   pageIds: string[];
@@ -71,7 +72,11 @@ export interface IndependentWhiteboardProps {
   onPageSourceChange: (pageId: string, sourcePage: number | null) => void;
   onImageImport: (files: File[], pageId: string) => void;
   onImageUpdate: (imageId: string, changes: Partial<BoardImage>) => void;
+  onImageDuplicate: (imageId: string) => void;
   onImageDelete: (imageId: string) => void;
+  onSolutionCoverChange: (cover: SolutionCover) => void;
+  onSolutionCoverDelete: (coverId: string) => void;
+  onExamCardChange: (card: BoardExamCard) => void;
   onSourceJump: (docId: string, page: number) => void;
   onExport: (options: WhiteboardExportOptions) => void;
   onEditableExport: () => void;
@@ -132,6 +137,8 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
     onProjectUpdate, onPageSelect, onPageAdd, onPageDuplicate, onPageDelete, onPageReorder,
     onAnnotationCommit, onAnnotationSelect, onUndo, onRedo, canUndo, canRedo, onTemplateSave, onTemplateApply, onPageSourceChange, onImageImport,
     onImageUpdate, onImageDelete, onSourceJump, onExport, onAnnotationToolChange,
+    onImageDuplicate,
+    onSolutionCoverChange, onSolutionCoverDelete, onExamCardChange,
     onEditableExport, onEditableImport, onPressureCapability, getImageSrc,
   } = props;
   const [panel, setPanel] = useState<'settings' | 'export' | null>(null);
@@ -148,6 +155,8 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   const [sourceRefs, setSourceRefs] = useState(false);
   const [customTemplateName, setCustomTemplateName] = useState('');
   const [activeImageId, setActiveImageId] = useState<string | null>(null);
+  const imageGestureRef = useRef<{ pointerId: number; image: BoardImage; startX: number; startY: number; resized: boolean; moved: boolean } | null>(null);
+  const [imageGesture, setImageGesture] = useState<{ image: BoardImage; startX: number; startY: number; resized: boolean; moved: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -178,6 +187,55 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   const addImageFiles = (files: FileList | null) => {
     if (files?.length) onImageImport(Array.from(files), currentPage.id);
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+  const startImageGesture = (event: React.PointerEvent<HTMLElement>, image: BoardImage, resized = false) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setActiveImageId(image.id);
+    onAnnotationSelect([`image:${image.id}`]);
+    const gesture = { image, startX: event.clientX, startY: event.clientY, resized, moved: false };
+    imageGestureRef.current = { ...gesture, pointerId: event.pointerId };
+    setImageGesture(gesture);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveImageGesture = (event: React.PointerEvent<HTMLElement>) => {
+    const active = imageGestureRef.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const dx = (event.clientX - active.startX) / Math.max(0.1, scale);
+    const dy = (event.clientY - active.startY) / Math.max(0.1, scale);
+    const moved = Math.hypot(dx, dy) > 1;
+    let nextImage = active.image;
+    if (active.resized) {
+      const ratio = active.image.height / Math.max(1, active.image.width);
+      const maxWidth = Math.min(pageWidth - active.image.x, (pageHeight - active.image.y) / Math.max(0.05, ratio));
+      const nextWidth = Math.max(60, Math.min(maxWidth, active.image.width + dx));
+      nextImage = { ...active.image, width: nextWidth, height: nextWidth * ratio };
+    } else {
+      nextImage = {
+        ...active.image,
+        x: Math.max(0, Math.min(pageWidth - active.image.width, active.image.x + dx)),
+        y: Math.max(0, Math.min(pageHeight - active.image.height, active.image.y + dy)),
+      };
+    }
+    const gesture = { image: nextImage, startX: active.startX, startY: active.startY, resized: active.resized, moved };
+    imageGestureRef.current = { ...gesture, pointerId: active.pointerId };
+    setImageGesture(gesture);
+  };
+  const finishImageGesture = (event: React.PointerEvent<HTMLElement>) => {
+    const active = imageGestureRef.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    if (active.moved) onImageUpdate(active.image.id, {
+      x: active.resized ? active.image.x : imageGesture?.image.x,
+      y: active.resized ? active.image.y : imageGesture?.image.y,
+      width: active.resized ? imageGesture?.image.width : active.image.width,
+      height: active.resized ? imageGesture?.image.height : active.image.height,
+    });
+    imageGestureRef.current = null;
+    setImageGesture(null);
   };
   const updateExportSelection = (id: string, checked: boolean) => {
     setExportPageIds((old) => checked ? [...new Set([...old, id])] : old.filter((pageId) => pageId !== id));
@@ -288,16 +346,39 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
                     const src = getImageSrc?.(image.assetId);
                     if (!src) return null;
                     const selected = activeImageId === image.id || selectedIds.includes(`image:${image.id}`);
-                    return <div key={image.id} onClick={() => { setActiveImageId(image.id); onAnnotationSelect([`image:${image.id}`]); }} className={cls('absolute z-10 overflow-hidden', selected ? 'ring-2 ring-[hsl(var(--petrol))]' : 'hover:ring-1 hover:ring-[hsl(var(--petrol)/.5)]')}
-                      style={{ left: image.x * scale, top: image.y * scale, width: image.width * scale, height: image.height * scale }}>
+                    const displayImage = imageGesture?.image.id === image.id ? imageGesture.image : image;
+                    return <div key={image.id} data-testid={`whiteboard-image-${image.id}`} onClick={() => { setActiveImageId(image.id); onAnnotationSelect([`image:${image.id}`]); }}
+                      onPointerDown={(event) => startImageGesture(event, image)} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
+                      onPointerCancel={finishImageGesture} onLostPointerCapture={finishImageGesture}
+                      className={cls('absolute z-30 touch-none overflow-visible', selected ? 'ring-2 ring-[hsl(var(--petrol))]' : 'hover:ring-1 hover:ring-[hsl(var(--petrol)/.5)]')}
+                      style={{ left: displayImage.x * scale, top: displayImage.y * scale, width: displayImage.width * scale, height: displayImage.height * scale }}>
                       <img src={src} alt="Board image" draggable={false} className="size-full object-contain" />
                       {selected && <div className="absolute right-1 top-1 flex gap-1">
-                        <button type="button" data-testid={`button-grow-image-${image.id}`} aria-label="Enlarge image" onClick={(e) => { e.stopPropagation(); onImageUpdate(image.id, { width: image.width + 24, height: image.height + 24 }); }} className="grid size-6 place-items-center rounded-full bg-slate-900/80 text-white"><Plus className="size-3" /></button>
-                        <button type="button" data-testid={`button-remove-image-${image.id}`} aria-label="Remove image" onClick={(e) => { e.stopPropagation(); onImageDelete(image.id); setActiveImageId(null); }} className="grid size-6 place-items-center rounded-full bg-slate-900/80 text-white"><X className="size-3.5" /></button>
+                        <button type="button" data-testid={`button-move-image-${image.id}`} aria-label={t('تحريك الصورة', 'Move image')}
+                          onPointerDown={(event) => startImageGesture(event, image)} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
+                          onPointerCancel={finishImageGesture} onLostPointerCapture={finishImageGesture}
+                          className="grid size-7 touch-none place-items-center rounded-full bg-slate-900/90 text-white"><Move className="size-3.5" /></button>
+                        <button type="button" data-testid={`button-copy-image-${image.id}`} aria-label={t('تكرار الصورة', 'Duplicate image')} onPointerDown={(event) => event.stopPropagation()} onClick={(e) => { e.stopPropagation(); onImageDuplicate(image.id); }} className="grid size-7 place-items-center rounded-full bg-slate-900/90 text-white"><Copy className="size-3.5" /></button>
+                        <button type="button" data-testid={`button-remove-image-${image.id}`} aria-label={t('حذف الصورة', 'Delete image')} onPointerDown={(event) => event.stopPropagation()} onClick={(e) => { e.stopPropagation(); onImageDelete(image.id); setActiveImageId(null); }} className="grid size-7 place-items-center rounded-full bg-red-700/90 text-white"><X className="size-3.5" /></button>
                       </div>}
+                      {selected && <button type="button" data-testid={`button-resize-image-${image.id}`} aria-label={t('اسحب لتغيير حجم الصورة مع الحفاظ على أبعادها', 'Drag to resize image proportionally')}
+                        onPointerDown={(event) => startImageGesture(event, image, true)} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
+                        onPointerCancel={finishImageGesture} onLostPointerCapture={finishImageGesture}
+                        className="absolute -bottom-3 -right-3 grid size-7 touch-none place-items-center rounded-full border-2 border-white bg-[hsl(var(--petrol))] text-white shadow"><Plus className="size-3.5" /></button>}
                     </div>;
                   })}
-                  <AnnotationLayer objects={annotations} pageW={pageWidth} pageH={pageHeight} scale={scale} tool={tool} eraserMode={eraserMode} color={color} width={width} highlightOpacity={opacity} textSize={textSize} brush={brush} selected={selectedIds.filter((id) => !id.startsWith('image:'))} interactive onSelect={onAnnotationSelect} onCommit={onAnnotationCommit} penSettings={penSettings} onPressureCapability={onPressureCapability} smartShapeSettings={smartShapeSettings} />
+                  {currentPage.solutionCovers?.length ? <SolutionCoverOverlay
+                    covers={currentPage.solutionCovers}
+                    pageWidth={pageWidth}
+                    pageHeight={pageHeight}
+                    scale={scale}
+                    onChange={onSolutionCoverChange}
+                    onDelete={onSolutionCoverDelete}
+                  /> : null}
+                  <div className="absolute inset-0 z-20">
+                    <AnnotationLayer objects={annotations} pageW={pageWidth} pageH={pageHeight} scale={scale} tool={tool} eraserMode={eraserMode} color={color} width={width} highlightOpacity={opacity} textSize={textSize} brush={brush} selected={selectedIds.filter((id) => !id.startsWith('image:'))} interactive onSelect={onAnnotationSelect} onCommit={onAnnotationCommit} penSettings={penSettings} onPressureCapability={onPressureCapability} smartShapeSettings={smartShapeSettings} />
+                  </div>
+                  {currentPage.examCard && <ExamCardOverlay card={currentPage.examCard} onChange={onExamCardChange} onEdit={openSettings} />}
                 </div>
                 {project.swipeToAdd && <button type="button" data-testid="button-swipe-to-add-page" className="mx-auto mt-3 flex min-h-11 w-[min(100%,32rem)] items-center justify-center gap-2 rounded-xl border border-dashed border-[hsl(var(--petrol)/.5)] bg-card/70 px-4 text-xs text-muted-foreground hover:bg-card touch-pan-x"
                   onPointerDown={(event) => { if (!event.isPrimary || event.button !== 0) return; swipeStartYRef.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); }}

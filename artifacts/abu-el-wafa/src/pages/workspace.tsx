@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, FilePlus2, BookOpen, Crop, ShieldCheck,
   Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -14,11 +14,12 @@ import { PresenterPointer } from '@/components/presenter-pointer';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
+import { ExamCardOverlay, SolutionCoverOverlay, TeachingSelectionOverlay, type TeachingSelection, type TeachingSelectionMode } from '@/components/pdf-teaching-overlays';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import {
-  annKey, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPresentationAnnotationRecovery,
-  listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
+  annKey, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, getWhiteboardPages, getWhiteboardProject, hasPresentationAnnotationRecovery,
+  listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, saveWhiteboardAsset, saveWhiteboardPage, uid, updateDoc, type DocMeta, type Layer,
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
@@ -31,7 +32,9 @@ import {
   BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ShapeTool, type Tool,
 } from '@/lib/annotations';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
-import { openOrCreatePdfWhiteboard } from '@/lib/whiteboard-storage';
+import { openOrCreatePdfWhiteboard, openPdfLessonPage, saveWhiteboardSnapshot } from '@/lib/whiteboard-storage';
+import type { BoardExamCard, BoardImage, SolutionCover, WhiteboardPage } from '@/lib/whiteboard-model';
+import { cropRectFromSelection, normalizeExamCard } from '@/lib/teaching-tools.mjs';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
 import { DEFAULT_QUICK_COLORS, normalizeQuickColors, QUICK_COLORS_KEY } from '@/lib/quick-colors';
@@ -682,11 +685,37 @@ function Workspace({
   const [page, setPage] = useState(initialPage);
   const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
   const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
+  const [teachingMode, setTeachingMode] = useState<TeachingSelectionMode>(null);
+  const [teachingShortcutsEnabled, setTeachingShortcutsEnabled] = useState(() => readJSON<boolean>('aew:teaching-shortcuts-enabled', false));
+  const [lessonPage, setLessonPage] = useState<WhiteboardPage | null>(null);
+  const lessonPageRef = useRef<WhiteboardPage | null>(null);
+  const [examEditorOpen, setExamEditorOpen] = useState(false);
+  const [examQuestionDraft, setExamQuestionDraft] = useState('');
+  const [examChoicesDraft, setExamChoicesDraft] = useState(['', '', '', '']);
+  const [examCorrectDraft, setExamCorrectDraft] = useState<number | null>(null);
+  const teachingUndoRef = useRef<WhiteboardPage[]>([]);
+  const teachingRedoRef = useRef<WhiteboardPage[]>([]);
+  const [, setTeachingHistoryTick] = useState(0);
   const [pageInput, setPageInput] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   const [layer, setLayer] = useState<Layer>('page');
   const legacyBoardRedirected = useRef(false);
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
+  useEffect(() => { lessonPageRef.current = lessonPage; }, [lessonPage]);
+  useEffect(() => writeJSON('aew:teaching-shortcuts-enabled', teachingShortcutsEnabled), [teachingShortcutsEnabled]);
+  useEffect(() => {
+    let alive = true;
+    setLessonPage(null);
+    setTeachingMode(null);
+    if (meta?.kind !== 'pdf' || !meta.whiteboardProjectId) return () => { alive = false; };
+    void Promise.all([getWhiteboardProject(meta.whiteboardProjectId), getWhiteboardPages(meta.whiteboardProjectId)])
+      .then(([project, pages]) => {
+        if (!alive || !project) return;
+        const match = pages.find((item) => item.sourceDocId === docId && item.sourcePage === page);
+        if (match) setLessonPage(match);
+      }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [docId, page, meta?.kind, meta?.whiteboardProjectId]);
   useEffect(() => { legacyBoardRedirected.current = false; }, [docId]);
   useEffect(() => {
     if (!meta || initialView.layer !== 'board' || legacyBoardRedirected.current) return;
@@ -1845,6 +1874,204 @@ function Workspace({
       toast({ title: t('تعذر فتح السبورة المستقلة', 'Could not open the independent board'), description: error instanceof Error ? error.message : undefined });
     }
   }, [meta, page, sizes, navigate, t, toast]);
+
+  const ensureLessonPage = useCallback(async () => {
+    if (!meta || meta.kind !== 'pdf') throw new Error('الأدوات التعليمية متاحة حاليًا لملفات PDF');
+    const opened = await openPdfLessonPage(
+      meta,
+      page,
+      (sizes ?? []).map((size) => ({ width: size.w, height: size.h })),
+    );
+    setMeta((current) => current ? { ...current, whiteboardProjectId: opened.project.id } : current);
+    setLessonPage(opened.page);
+    lessonPageRef.current = opened.page;
+    return opened;
+  }, [meta, page, sizes]);
+
+  const saveLessonPageChange = useCallback(async (update: (current: WhiteboardPage) => WhiteboardPage) => {
+    const opened = await ensureLessonPage();
+    const before = opened.page;
+    const next = update(before);
+    if (next === before) return;
+    teachingUndoRef.current = [...teachingUndoRef.current, before].slice(-50);
+    teachingRedoRef.current = [];
+    setTeachingHistoryTick((tick) => tick + 1);
+    await saveWhiteboardPage(next);
+    const allPages = opened.pages.map((item) => item.id === next.id ? next : item);
+    const nextProject = { ...opened.project, activePageId: next.id, updatedAt: Date.now() };
+    await saveWhiteboardSnapshot(nextProject, allPages);
+    setLessonPage(next);
+    lessonPageRef.current = next;
+  }, [ensureLessonPage]);
+
+  const undoTeachingChange = useCallback(async () => {
+    const previous = teachingUndoRef.current.at(-1);
+    const current = lessonPageRef.current;
+    if (!previous || !current || previous.id !== current.id) return;
+    teachingUndoRef.current = teachingUndoRef.current.slice(0, -1);
+    teachingRedoRef.current = [...teachingRedoRef.current, current].slice(-50);
+    await saveWhiteboardPage(previous);
+    const project = await getWhiteboardProject(previous.projectId);
+    const allPages = await getWhiteboardPages(previous.projectId);
+    if (project) await saveWhiteboardSnapshot(project, allPages.map((item) => item.id === previous.id ? previous : item));
+    setLessonPage(previous);
+    lessonPageRef.current = previous;
+    setTeachingHistoryTick((tick) => tick + 1);
+  }, []);
+
+  const redoTeachingChange = useCallback(async () => {
+    const next = teachingRedoRef.current.at(-1);
+    const current = lessonPageRef.current;
+    if (!next || !current || next.id !== current.id) return;
+    teachingRedoRef.current = teachingRedoRef.current.slice(0, -1);
+    teachingUndoRef.current = [...teachingUndoRef.current, current].slice(-50);
+    await saveWhiteboardPage(next);
+    const project = await getWhiteboardProject(next.projectId);
+    const allPages = await getWhiteboardPages(next.projectId);
+    if (project) await saveWhiteboardSnapshot(project, allPages.map((item) => item.id === next.id ? next : item));
+    setLessonPage(next);
+    lessonPageRef.current = next;
+    setTeachingHistoryTick((tick) => tick + 1);
+  }, []);
+
+  const beginTeachingSelection = useCallback(async (mode: TeachingSelectionMode) => {
+    if (!mode) return;
+    try {
+      await ensureLessonPage();
+      if (mode.startsWith('crop') && !pdf) throw new Error('انتظر حتى تظهر صفحة PDF ثم أعد تحديد القصاصة');
+      setTeachingMode(mode);
+      setGeometryTools(null);
+    } catch (error) {
+      toast({ title: t('تعذر تشغيل الأداة التعليمية', 'Could not start the teaching tool'), description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
+    }
+  }, [ensureLessonPage, pdf, t, toast]);
+
+  const captureQuestionCrop = useCallback(async (selection: TeachingSelection) => {
+    if (!pdf || !meta || meta.kind !== 'pdf') throw new Error('ملف PDF غير جاهز للقص');
+    const sourcePage = await pdf.getPage(page);
+    let sourceCanvas: HTMLCanvasElement | null = document.createElement('canvas');
+    try {
+      const sourceSize = sizes?.[page - 1] ?? { w: selection.x + selection.width, h: selection.y + selection.height };
+      const targetScale = Math.min(3, Math.sqrt(8_000_000 / Math.max(1, sourceSize.w * sourceSize.h)));
+      const viewport = sourcePage.getViewport({ scale: Math.min(3, Math.max(0.75, targetScale)) });
+      sourceCanvas.width = Math.max(1, Math.floor(viewport.width));
+      sourceCanvas.height = Math.max(1, Math.floor(viewport.height));
+      await sourcePage.render({ canvas: sourceCanvas, viewport }).promise;
+      const crop = cropRectFromSelection({
+        x: selection.x, y: selection.y, width: selection.width, height: selection.height,
+        pageWidth: sourceSize.w, pageHeight: sourceSize.h,
+      }, sourceCanvas.width, sourceCanvas.height);
+      const cropCanvas = document.createElement('canvas');
+      cropCanvas.width = crop.width;
+      cropCanvas.height = crop.height;
+      const context = cropCanvas.getContext('2d');
+      if (!context) throw new Error('تعذر تجهيز صورة القصاصة');
+      if (selection.kind === 'freeform' && selection.points?.length) {
+        const sx = sourceCanvas.width / sourceSize.w;
+        const sy = sourceCanvas.height / sourceSize.h;
+        context.beginPath();
+        context.moveTo(selection.points[0]! * sx - crop.x, selection.points[1]! * sy - crop.y);
+        for (let index = 2; index < selection.points.length; index += 2) {
+          context.lineTo(selection.points[index]! * sx - crop.x, selection.points[index + 1]! * sy - crop.y);
+        }
+        context.closePath();
+        context.clip();
+      }
+      context.drawImage(sourceCanvas, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+      const blob = await new Promise<Blob>((resolve, reject) => cropCanvas.toBlob((result) => result ? resolve(result) : reject(new Error('تعذر حفظ صورة القصاصة')), 'image/png'));
+      cropCanvas.width = 0;
+      cropCanvas.height = 0;
+
+      const opened = await ensureLessonPage();
+      const assetId = uid();
+      await saveWhiteboardAsset(opened.project.id, assetId, blob);
+      const imageScale = Math.min(0.58 * opened.page.width / crop.width, 0.46 * opened.page.height / crop.height);
+      const imageWidth = Math.max(40, crop.width * imageScale);
+      const imageHeight = Math.max(28, crop.height * imageScale);
+      const image: BoardImage = {
+        id: uid(), assetId,
+        x: Math.max(0, (opened.page.width - imageWidth) / 2),
+        y: Math.max(0, (opened.page.height - imageHeight) / 2),
+        width: imageWidth, height: imageHeight,
+      };
+      const nextPage = { ...opened.page, images: [...(opened.page.images ?? []), image] };
+      await saveWhiteboardPage(nextPage);
+      const allPages = opened.pages.map((item) => item.id === nextPage.id ? nextPage : item);
+      const project = { ...opened.project, activePageId: nextPage.id, updatedAt: Date.now() };
+      await saveWhiteboardSnapshot(project, allPages);
+      setLessonPage(nextPage);
+      lessonPageRef.current = nextPage;
+      navigate(`/board/${encodeURIComponent(project.id)}?undo-image=${encodeURIComponent(image.id)}`);
+      toast({ title: t('أُرسلت القصاصة إلى صفحة الشرح', 'Question crop sent to the lesson board') });
+    } finally {
+      sourcePage.cleanup();
+      if (sourceCanvas) { sourceCanvas.width = 0; sourceCanvas.height = 0; sourceCanvas = null; }
+    }
+  }, [ensureLessonPage, meta, navigate, page, pdf, sizes, t, toast]);
+
+  const completeTeachingSelection = useCallback((selection: TeachingSelection) => {
+    const mode = teachingMode;
+    setTeachingMode(null);
+    if (!mode) return;
+    if (mode.startsWith('cover')) {
+      const cover: SolutionCover = {
+        id: uid(), kind: selection.kind, x: selection.x, y: selection.y,
+        width: selection.width, height: selection.height, points: selection.points, revealed: false,
+      };
+      void saveLessonPageChange((current) => ({ ...current, solutionCovers: [...(current.solutionCovers ?? []), cover] }))
+        .then(() => toast({ title: t('تمت إضافة غطاء الحل إلى مشروع الشرح', 'Solution cover saved in the lesson project') }))
+        .catch((error: unknown) => toast({ title: t('تعذر حفظ غطاء الحل', 'Could not save the solution cover'), description: error instanceof Error ? error.message : undefined }));
+    } else {
+      void captureQuestionCrop(selection).catch((error: unknown) => toast({ title: t('تعذر التقاط السؤال', 'Could not capture the question'), description: error instanceof Error ? error.message : undefined, variant: 'destructive' }));
+    }
+  }, [captureQuestionCrop, saveLessonPageChange, t, toast, teachingMode]);
+
+  const updateSolutionCover = useCallback((cover: SolutionCover) => {
+    void saveLessonPageChange((current) => ({
+      ...current,
+      solutionCovers: (current.solutionCovers ?? []).map((item) => item.id === cover.id ? cover : item),
+    })).catch((error: unknown) => toast({ title: t('تعذر حفظ الغطاء', 'Could not save cover'), description: error instanceof Error ? error.message : undefined }));
+  }, [saveLessonPageChange, t, toast]);
+
+  const deleteSolutionCover = useCallback((coverId: string) => {
+    void saveLessonPageChange((current) => ({ ...current, solutionCovers: (current.solutionCovers ?? []).filter((item) => item.id !== coverId) }))
+      .catch((error: unknown) => toast({ title: t('تعذر حذف الغطاء', 'Could not remove cover'), description: error instanceof Error ? error.message : undefined }));
+  }, [saveLessonPageChange, t, toast]);
+
+  const openExamEditor = useCallback(async () => {
+    try {
+      const opened = await ensureLessonPage();
+      const card = opened.page.examCard;
+      setExamQuestionDraft(card?.question ?? '');
+      setExamChoicesDraft(card?.choices.length ? [...card.choices, '', '', '', ''].slice(0, 4) : ['', '', '', '']);
+      setExamCorrectDraft(card?.correctIndex ?? null);
+      setExamEditorOpen(true);
+    } catch (error) {
+      toast({ title: t('تعذر فتح وضع الامتحان', 'Could not open exam mode'), description: error instanceof Error ? error.message : undefined });
+    }
+  }, [ensureLessonPage, t, toast]);
+
+  const saveExamCard = useCallback(() => {
+    const card = normalizeExamCard({
+      question: examQuestionDraft,
+      choices: examChoicesDraft,
+      correctIndex: examCorrectDraft,
+      revealed: false,
+      selectedIndex: null,
+    }) as BoardExamCard;
+    if (!card.question || card.choices.length < 2) {
+      toast({ title: t('أدخل السؤال واختيارين على الأقل', 'Enter a question and at least two choices') });
+      return;
+    }
+    void saveLessonPageChange((current) => ({ ...current, examCard: card }))
+      .then(() => { setExamEditorOpen(false); toast({ title: t('تم حفظ سؤال الامتحان في مشروع الشرح', 'Exam question saved in the lesson project') }); })
+      .catch((error: unknown) => toast({ title: t('تعذر حفظ السؤال', 'Could not save the question'), description: error instanceof Error ? error.message : undefined }));
+  }, [examChoicesDraft, examCorrectDraft, examQuestionDraft, saveLessonPageChange, t, toast]);
+
+  const updateExamCard = useCallback((card: BoardExamCard) => {
+    void saveLessonPageChange((current) => ({ ...current, examCard: normalizeExamCard(card) as BoardExamCard }))
+      .catch((error: unknown) => toast({ title: t('تعذر تحديث وضع الامتحان', 'Could not update exam mode'), description: error instanceof Error ? error.message : undefined }));
+  }, [saveLessonPageChange, t, toast]);
   useActionHandlers(shortcutOwner ? {
     toggleMode: () => changeMode(inputMode === 'write' ? 'scroll' : 'write'),
     toolPen: () => {
@@ -1886,6 +2113,25 @@ function Workspace({
     openPenSettings: () => goSettings('tact'),
     openScrollSettings: () => goSettings('pdf'),
   } : {});
+
+  useEffect(() => {
+    if (!shortcutOwner || meta?.kind !== 'pdf' || !teachingShortcutsEnabled) return;
+    const onTeachingShortcut = (event: KeyboardEvent) => {
+      if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.repeat
+        || event.isComposing || event.defaultPrevented || isTypingTarget(event.target)
+        || remote.isBound(event) || document.querySelector('[role="dialog"][data-state="open"]')
+        || (event.target instanceof HTMLElement && event.target.closest('[data-testid="calculator"]'))) return;
+      const key = event.code.toLowerCase();
+      if (!['keyh', 'keyc', 'keye'].includes(key)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (key === 'keyh') void beginTeachingSelection('cover-rect');
+      else if (key === 'keyc') void beginTeachingSelection('crop-rect');
+      else void openExamEditor();
+    };
+    window.addEventListener('keydown', onTeachingShortcut, true);
+    return () => window.removeEventListener('keydown', onTeachingShortcut, true);
+  }, [beginTeachingSelection, meta?.kind, openExamEditor, remote, shortcutOwner, teachingShortcutsEnabled]);
 
   /* ---------- keyboard: fixed built-ins (yield to any user binding) ---------- */
   useEffect(() => {
@@ -2187,6 +2433,25 @@ function Workspace({
             {geometryTools.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </IconBtn>
         </div>}
+        {shortcutOwner && meta?.kind === 'pdf' && <div className="shrink-0">
+          <PdfTeachingToolsMenu
+            t={t}
+            mode={teachingMode}
+            hasExam={!!lessonPage?.examCard?.question}
+            canUndo={teachingUndoRef.current.at(-1)?.id === lessonPage?.id}
+            canRedo={teachingRedoRef.current.at(-1)?.id === lessonPage?.id}
+            shortcutsEnabled={teachingShortcutsEnabled}
+            onShortcutsEnabled={setTeachingShortcutsEnabled}
+            onCover={() => void beginTeachingSelection('cover-rect')}
+            onFreeCover={() => void beginTeachingSelection('cover-freeform')}
+            onCrop={() => void beginTeachingSelection('crop-rect')}
+            onFreeCrop={() => void beginTeachingSelection('crop-freeform')}
+            onExam={() => void openExamEditor()}
+            onUndo={() => void undoTeachingChange()}
+            onRedo={() => void redoTeachingChange()}
+            onCancel={() => setTeachingMode(null)}
+          />
+        </div>}
 
         {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
@@ -2334,6 +2599,27 @@ function Workspace({
             <Ruler className="size-4" />
           </button>
         )}
+        {isFs && shortcutOwner && meta?.kind === 'pdf' && (
+          <div className="theme-chrome absolute end-14 top-3 z-[45]">
+            <PdfTeachingToolsMenu
+              t={t}
+              mode={teachingMode}
+              hasExam={!!lessonPage?.examCard?.question}
+              canUndo={teachingUndoRef.current.at(-1)?.id === lessonPage?.id}
+              canRedo={teachingRedoRef.current.at(-1)?.id === lessonPage?.id}
+              shortcutsEnabled={teachingShortcutsEnabled}
+              onShortcutsEnabled={setTeachingShortcutsEnabled}
+              onCover={() => void beginTeachingSelection('cover-rect')}
+              onFreeCover={() => void beginTeachingSelection('cover-freeform')}
+              onCrop={() => void beginTeachingSelection('crop-rect')}
+              onFreeCrop={() => void beginTeachingSelection('crop-freeform')}
+              onExam={() => void openExamEditor()}
+              onUndo={() => void undoTeachingChange()}
+              onRedo={() => void redoTeachingChange()}
+              onCancel={() => setTeachingMode(null)}
+            />
+          </div>
+        )}
         {meta?.kind === 'pptx' && pptxRenderer && (
           <Dialog open={pptxActionsOpen} onOpenChange={setPptxActionsOpen}>
             <DialogTrigger asChild>
@@ -2361,6 +2647,39 @@ function Workspace({
                 onClearSlide={() => { void clearPptxSlideAnnotations(); }}
                 onClearAll={() => { void clearAllPptxAnnotations(); }}
               />
+            </DialogContent>
+          </Dialog>
+        )}
+        {meta?.kind === 'pdf' && (
+          <Dialog open={examEditorOpen} onOpenChange={setExamEditorOpen}>
+            <DialogContent dir="rtl" className="max-h-[90dvh] w-[min(94vw,38rem)] overflow-y-auto p-5">
+              <DialogHeader>
+                <DialogTitle className="font-display text-xl">{t('وضع الامتحان التفاعلي', 'Interactive exam mode')}</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm text-muted-foreground">{t('أدخل السؤال والاختيارات. ستظل الإجابة مخفية حتى تضغط «إظهار الإجابة» على البطاقة.', 'Enter the question and choices. The answer stays hidden until Reveal is pressed on the card.')}</p>
+              <label className="mt-3 block space-y-1.5 text-sm font-medium">
+                <span>{t('السؤال', 'Question')}</span>
+                <textarea data-testid="input-exam-question" value={examQuestionDraft} onChange={(event) => setExamQuestionDraft(event.target.value)}
+                  rows={3} className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-ring" />
+              </label>
+              <div className="mt-3 space-y-2">
+                {examChoicesDraft.map((choice, index) => <div key={index} className="flex items-center gap-2">
+                  <button type="button" data-testid={`button-set-correct-choice-${index}`} aria-pressed={examCorrectDraft === index}
+                    title={t('تحديد الإجابة الصحيحة', 'Set correct answer')} onClick={() => setExamCorrectDraft(examCorrectDraft === index ? null : index)}
+                    className={cn('grid size-8 shrink-0 place-items-center rounded-full border text-xs font-bold', examCorrectDraft === index ? 'border-green-600 bg-green-600 text-white' : 'border-border text-muted-foreground')}>
+                    {String.fromCharCode(65 + index)}
+                  </button>
+                  <input data-testid={`input-exam-choice-${index}`} value={choice} onChange={(event) => setExamChoicesDraft((old) => old.map((item, itemIndex) => itemIndex === index ? event.target.value : item))}
+                    placeholder={t(`الاختيار ${index + 1}`, `Choice ${index + 1}`)} className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring" />
+                </div>)}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <button type="button" data-testid="button-clear-correct-choice" onClick={() => setExamCorrectDraft(null)} className="text-xs text-muted-foreground underline">{t('لم أحدد إجابة صحيحة', 'No correct answer selected')}</button>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setExamEditorOpen(false)} className="h-9 rounded-lg border border-border px-4 text-sm">{t('إلغاء', 'Cancel')}</button>
+                  <button type="button" data-testid="button-save-exam-card" onClick={saveExamCard} className="h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground">{t('حفظ وإظهار السؤال', 'Save and show question')}</button>
+                </div>
+              </div>
             </DialogContent>
           </Dialog>
         )}
@@ -2459,6 +2778,14 @@ function Workspace({
                     onError={setRenderError}
                     onSize={reportSize}
                     boardLabel={t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
+                    teachingMode={n === page && layer === 'page' && meta!.kind === 'pdf' ? teachingMode : null}
+                    lessonPage={n === page && layer === 'page' ? lessonPage : null}
+                    onTeachingSelection={completeTeachingSelection}
+                    onTeachingCancel={() => setTeachingMode(null)}
+                    onSolutionCoverChange={updateSolutionCover}
+                    onSolutionCoverDelete={deleteSolutionCover}
+                    onExamCardChange={updateExamCard}
+                    onExamCardEdit={() => void openExamEditor()}
                     geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' ? geometryTools : null}
                     onGeometryChange={updateGeometryTools}
                     onGeometryCommit={commitGeometryObject}
@@ -2718,6 +3045,71 @@ function Workspace({
   );
 }
 
+function PdfTeachingToolsMenu({
+  t, mode, hasExam, canUndo, canRedo, shortcutsEnabled, onShortcutsEnabled, onCover, onFreeCover, onCrop, onFreeCrop, onExam, onUndo, onRedo, onCancel,
+}: {
+  t: (arabic: string, english: string) => string;
+  mode: TeachingSelectionMode;
+  hasExam: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  shortcutsEnabled: boolean;
+  onShortcutsEnabled: (enabled: boolean) => void;
+  onCover: () => void;
+  onFreeCover: () => void;
+  onCrop: () => void;
+  onFreeCrop: () => void;
+  onExam: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onCancel: () => void;
+}) {
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <button type="button" data-testid="button-pdf-teaching-tools" aria-label={t('أدوات التدريس', 'Teaching tools')} aria-pressed={!!mode}
+        className={cn('flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold', mode ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.15)] text-[hsl(var(--gold))]' : 'border-border/80 text-foreground hover:bg-secondary')}>
+        <ShieldCheck className="size-4" /><span className="hidden xl:inline">{t('تدريس', 'Teach')}</span>
+      </button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="theme-chrome z-[100] w-64 border-border bg-[hsl(220_38%_10%)] text-foreground">
+      <DropdownMenuLabel className="text-[11px] text-[hsl(var(--gold))]">{t('محفوظة محليًا في مشروع الشرح ولا تعدّل ملف PDF الأصلي', 'Saved locally in the lesson project; the original PDF is not changed')}</DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem data-testid="menu-cover-solution-rect" onSelect={onCover} className="min-h-9 cursor-pointer gap-2 text-xs">
+        <EyeOff className="size-4" />{t('إخفاء الحل · مستطيل', 'Hide solution · rectangle')}
+      </DropdownMenuItem>
+      <DropdownMenuItem data-testid="menu-cover-solution-freeform" onSelect={onFreeCover} className="min-h-9 cursor-pointer gap-2 text-xs">
+        <PenLine className="size-4" />{t('إخفاء الحل · تحديد حر', 'Hide solution · freehand')}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem data-testid="menu-crop-question-rect" onSelect={onCrop} className="min-h-9 cursor-pointer gap-2 text-xs">
+        <Crop className="size-4" />{t('قص السؤال إلى السبورة · مستطيل', 'Crop question to board · rectangle')}
+      </DropdownMenuItem>
+      <DropdownMenuItem data-testid="menu-crop-question-freeform" onSelect={onFreeCrop} className="min-h-9 cursor-pointer gap-2 text-xs">
+        <Move className="size-4" />{t('قص السؤال إلى السبورة · حر', 'Crop question to board · freehand')}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem data-testid="menu-interactive-exam" onSelect={onExam} className="min-h-9 cursor-pointer gap-2 text-xs">
+        <BookOpen className="size-4" />{hasExam ? t('تعديل سؤال الامتحان', 'Edit exam question') : t('إنشاء سؤال تفاعلي', 'Create interactive question')}
+      </DropdownMenuItem>
+      <div className="mx-2 my-1 flex items-start gap-2 rounded-md border border-border/70 p-2 text-[10px]">
+        <input id="toggle-teaching-shortcuts" data-testid="toggle-teaching-shortcuts" aria-label={t('تفعيل اختصارات أدوات التدريس', 'Enable teaching shortcuts')}
+          type="checkbox" checked={shortcutsEnabled} onChange={(event) => onShortcutsEnabled(event.target.checked)} className="mt-0.5 accent-[hsl(var(--petrol))]" />
+        <label htmlFor="toggle-teaching-shortcuts" className="leading-4 text-muted-foreground">
+          {t('اختصارات اختيارية: Alt+Shift+H للغطاء، Alt+Shift+C للقص، Alt+Shift+E للامتحان. لا تعمل داخل حقول الكتابة.', 'Optional: Alt+Shift+H cover, Alt+Shift+C crop, Alt+Shift+E exam. Disabled in text fields.')}
+        </label>
+      </div>
+      {mode && <DropdownMenuItem data-testid="menu-cancel-teaching-selection" onSelect={onCancel} className="min-h-9 cursor-pointer gap-2 text-xs text-amber-200">
+        <X className="size-4" />{t('إلغاء التحديد الحالي', 'Cancel current selection')}
+      </DropdownMenuItem>}
+      <DropdownMenuSeparator />
+      <div className="flex items-center gap-2 px-2 py-1">
+        <button type="button" data-testid="button-undo-teaching" onClick={onUndo} disabled={!canUndo} className="flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-border text-xs disabled:opacity-40"><RotateCcw className="size-3.5" />{t('تراجع', 'Undo')}</button>
+        <button type="button" data-testid="button-redo-teaching" onClick={onRedo} disabled={!canRedo} className="flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-border text-xs disabled:opacity-40"><RotateCcw className="size-3.5 scale-x-[-1]" />{t('إعادة', 'Redo')}</button>
+      </div>
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
+
 const EMPTY: string[] = [];
 
 interface SlotProps {
@@ -2733,6 +3125,10 @@ interface SlotProps {
   rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
+  teachingMode: TeachingSelectionMode; lessonPage: WhiteboardPage | null;
+  onTeachingSelection: (selection: TeachingSelection) => void; onTeachingCancel: () => void;
+  onSolutionCoverChange: (cover: SolutionCover) => void; onSolutionCoverDelete: (id: string) => void;
+  onExamCardChange: (card: BoardExamCard) => void; onExamCardEdit: () => void;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj) => void;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
@@ -2794,7 +3190,18 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             )}
           </>
         )}
-      {showPptxAnnotations && p.live && p.objects ? (
+        {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.lessonPage?.solutionCovers?.length ? (
+          <SolutionCoverOverlay
+            covers={p.lessonPage.solutionCovers}
+            pageWidth={p.pageW}
+            pageHeight={p.pageH}
+            scale={p.cssW / Math.max(1, p.pageW)}
+            onChange={p.onSolutionCoverChange}
+            onDelete={p.onSolutionCoverDelete}
+          />
+        ) : null}
+        {showPptxAnnotations && p.live && p.objects ? (
+          <div className="absolute inset-0 z-20">
           <AnnotationLayer
             key={`${annK}-${p.inputMode}-${p.presenter ? 'ptr' : 'ink'}`}
             objects={p.objects}
@@ -2816,7 +3223,14 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             smartShapeSettings={p.smartShapeSettings}
             onPressureCapability={p.onPressureCapability}
           />
+          </div>
         ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}
+        {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.lessonPage?.examCard && (
+          <ExamCardOverlay card={p.lessonPage.examCard} onChange={p.onExamCardChange} onEdit={p.onExamCardEdit} />
+        )}
+        {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.teachingMode && (
+          <TeachingSelectionOverlay mode={p.teachingMode} pageWidth={p.pageW} pageHeight={p.pageH} onComplete={p.onTeachingSelection} onCancel={p.onTeachingCancel} />
+        )}
         {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.geometryTools?.tool && (
           <GeometryToolOverlay
             state={p.geometryTools}

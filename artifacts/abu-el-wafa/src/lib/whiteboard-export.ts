@@ -189,6 +189,54 @@ function drawAnnotations(ctx: CanvasRenderingContext2D, objects: AnnObj[], scale
   }
 }
 
+function drawSolutionCovers(ctx: CanvasRenderingContext2D, page: WhiteboardPage, scale: number) {
+  for (const cover of page.solutionCovers ?? []) {
+    if (cover.revealed) continue;
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    if (cover.kind === 'freeform' && cover.points && cover.points.length >= 6) {
+      ctx.beginPath();
+      ctx.moveTo(cover.points[0]! * scale, cover.points[1]! * scale);
+      for (let index = 2; index < cover.points.length; index += 2) ctx.lineTo(cover.points[index]! * scale, cover.points[index + 1]! * scale);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillRect(cover.x * scale, cover.y * scale, cover.width * scale, cover.height * scale);
+    }
+    ctx.restore();
+  }
+}
+
+function drawExamCard(ctx: CanvasRenderingContext2D, page: WhiteboardPage, scale: number) {
+  const card = page.examCard;
+  if (!card?.question.trim()) return;
+  const pad = 12 * scale;
+  const boxWidth = Math.min(page.width * 0.52, 340) * scale;
+  const lineHeight = 20 * scale;
+  const rows = [card.question, ...card.choices.map((choice, index) => `${String.fromCharCode(65 + index)}. ${choice}`)];
+  if (card.revealed && card.correctIndex !== null) rows.push(`الإجابة الصحيحة: ${String.fromCharCode(65 + card.correctIndex)}`);
+  const boxHeight = rows.length * lineHeight + pad * 2;
+  const x = page.width * scale - boxWidth - pad;
+  const y = pad;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,.96)';
+  ctx.strokeStyle = '#b99b53';
+  ctx.lineWidth = Math.max(1, scale);
+  ctx.beginPath();
+  ctx.roundRect(x, y, boxWidth, boxHeight, 10 * scale);
+  ctx.fill();
+  ctx.stroke();
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#12243a';
+  rows.forEach((row, index) => {
+    ctx.font = `${(index === 0 ? 13 : 11) * scale}px sans-serif`;
+    ctx.fillText(row, x + boxWidth - pad, y + pad + index * lineHeight, boxWidth - 2 * pad);
+  });
+  ctx.restore();
+}
+
 async function imageBitmap(blob: Blob): Promise<ImageBitmap | HTMLImageElement> {
   if (typeof createImageBitmap === 'function') return createImageBitmap(blob);
   return new Promise((resolve, reject) => {
@@ -226,7 +274,9 @@ async function renderPageCanvas(
     ctx.drawImage(bitmap, image.x * scale, image.y * scale, image.width * scale, image.height * scale);
     if ('close' in bitmap && typeof bitmap.close === 'function') bitmap.close();
   }
+  drawSolutionCovers(ctx, page, scale);
   drawAnnotations(ctx, objects, scale);
+  drawExamCard(ctx, page, scale);
   if (footer) {
     const y = page.height * scale;
     ctx.fillStyle = '#f7f8f8';
