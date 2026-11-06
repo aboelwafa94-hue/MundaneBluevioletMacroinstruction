@@ -10,8 +10,9 @@ import type { AnnObj, Brush, EraserMode, Tool } from '@/lib/annotations';
 import type { PenSettings, PressureCapability } from '@/lib/pen-settings';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { useSettings } from '@/lib/settings';
-import { WHITEBOARD_TEMPLATES, type BoardExamCard, type BoardImage, type SolutionCover, type WhiteboardCanvasMode, type WhiteboardLayout, type WhiteboardPage, type WhiteboardProject, type WhiteboardTemplate } from '@/lib/whiteboard-model';
+import { WHITEBOARD_TEMPLATES, resolveWhiteboardOrientation, resolveWhiteboardViewMode, type BoardExamCard, type BoardImage, type SolutionCover, type WhiteboardCanvasMode, type WhiteboardLayout, type WhiteboardOrientation, type WhiteboardPage, type WhiteboardProject, type WhiteboardTemplate, type WhiteboardViewMode } from '@/lib/whiteboard-model';
 import { clientPointToWhiteboard, updateBoardImageFromGesture, type BoardImageResizeHandle, type WhiteboardPoint } from '@/lib/whiteboard-image-geometry';
+import { calculateWhiteboardViewFrame } from '@/lib/whiteboard-view';
 
 export interface WhiteboardExportOptions {
   pageIds: string[];
@@ -59,6 +60,9 @@ export interface IndependentWhiteboardProps {
   smartShapeSettings: SmartShapeSettings;
   onClose: (position?: { scrollTop: number; scrollLeft: number }) => void;
   onProjectUpdate: (changes: Partial<WhiteboardProject>) => void;
+  onPagePaperColorChange: (pageId: string, paperColor: string) => void;
+  onPageOrientationChange: (pageId: string, orientation: WhiteboardOrientation) => void;
+  onPageViewModeChange: (pageId: string, viewMode: WhiteboardViewMode) => void;
   onPageSelect: (pageId: string) => void;
   onPageAdd: (template?: WhiteboardTemplate) => void;
   onPageDuplicate: (pageId: string) => void;
@@ -167,7 +171,8 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
     compactMode = false, overlayMode = false,
     project, pages, currentPage, annotations, images, pageWidth, pageHeight, tool, eraserMode, brush,
     color, width, opacity, textSize, selectedIds, penSettings, smartShapeSettings, onClose,
-    onProjectUpdate, onPageSelect, onPageAdd, onPageDuplicate, onPageDelete, onPageReorder,
+    onProjectUpdate, onPagePaperColorChange, onPageOrientationChange, onPageViewModeChange,
+    onPageSelect, onPageAdd, onPageDuplicate, onPageDelete, onPageReorder,
     onAnnotationCommit, onAnnotationSelect, onUndo, onRedo, canUndo, canRedo, onTemplateSave, onTemplateApply, onPageSourceChange, onImageImport,
     onImageUpdate, onImageDelete, onSourceJump, onExport, onAnnotationToolChange,
     onImageDuplicate,
@@ -188,6 +193,8 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   const [sourceRefs, setSourceRefs] = useState(false);
   const [customTemplateName, setCustomTemplateName] = useState('');
   const [activeImageId, setActiveImageId] = useState<string | null>(null);
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const safePaperColor = typeof currentPage.paperColor === 'string' ? currentPage.paperColor : '#fffefa';
   const imageGestureRef = useRef<ImageGesture | null>(null);
   const [imageGesture, setImageGesture] = useState<ImageGesture | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -205,23 +212,49 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   });
   const templateList = useMemo(() => [...BUILT_IN_TEMPLATES, ...(project.customTemplates ?? [])], [project.customTemplates]);
   const myTemplates = templateList.filter((template) => template.userCreated);
-  const fitScale = compactMode
-    ? Math.max(0.1, Math.min(Math.max(160, viewportSize.width - 32 || 980) / pageWidth, Math.max(160, viewportSize.height - 32 || 720) / pageHeight))
-    : Math.min(1, 980 / pageWidth);
-  const canvasW = Math.round(pageWidth * fitScale);
-  const compactMinWidth = Math.max(160, viewportSize.width - 32 || 980);
-  const paperW = currentPage.canvasMode === 'infinite' ? Math.max(canvasW, compactMode ? compactMinWidth : 980) : canvasW;
-  const scale = paperW / pageWidth;
-  const canvasH = Math.round(pageHeight * scale);
-  const paperH = currentPage.canvasMode === 'infinite'
-    ? Math.max(canvasH, Math.round((compactMode ? compactMinWidth : 980) * pageHeight / pageWidth))
-    : canvasH;
+  const orientation = resolveWhiteboardOrientation(currentPage);
+  const viewMode = resolveWhiteboardViewMode(currentPage);
+  const viewFrame = calculateWhiteboardViewFrame(
+    Math.max(160, viewportSize.width || 980),
+    Math.max(160, viewportSize.height || 720),
+    pageWidth,
+    pageHeight,
+    orientation,
+    viewMode,
+  );
+  const paperW = viewFrame.paperWidth;
+  const paperH = viewFrame.paperHeight;
+  const scale = viewMode === 'stretch' ? 1 : viewFrame.contentScale;
+  const displayScaleX = paperW / viewFrame.pageWidth;
+  const displayScaleY = paperH / viewFrame.pageHeight;
   const visibleImages = images.filter((image) => getImageSrc?.(image.assetId));
   const selectedImage = visibleImages.find((image) => activeImageId === image.id || selectedIds.includes(`image:${image.id}`));
 
   useEffect(() => {
     try { localStorage.setItem('aew:whiteboard-image-aspect', String(preserveImageAspect)); } catch { /* private browsing may deny local storage */ }
   }, [preserveImageAspect]);
+  useEffect(() => {
+    if (!overlayMode || window.parent === window) return;
+    const onParentMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== window.parent) return;
+      if (event.data && typeof event.data === 'object' && (event.data as { type?: unknown }).type === 'aew:whiteboard-open-settings') {
+        setQuickSettingsOpen(true);
+        window.parent.postMessage({ type: 'aew:whiteboard-settings-opened', projectId: project.id }, window.location.origin);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && quickSettingsOpen) {
+        setQuickSettingsOpen(false);
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener('message', onParentMessage);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('message', onParentMessage);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [overlayMode, project.id, quickSettingsOpen]);
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || typeof ResizeObserver === 'undefined') return;
@@ -316,7 +349,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   useEffect(() => () => {
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
     const viewport = viewportRef.current;
-    if (viewport && !compactMode) onProjectUpdate({ scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft });
+    if (viewport) onProjectUpdate({ scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft });
   }, [compactMode, onProjectUpdate, project.id]);
   const saveScrollPositionSoon = (viewport: HTMLDivElement) => {
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
@@ -346,16 +379,16 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
 
   return (
     <main dir="rtl" className={cls(
-      'text-foreground',
+      'relative flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden text-foreground',
       compactMode && overlayMode
-        ? 'fixed inset-0 z-[90] grid place-items-center bg-slate-950/25 p-2 sm:p-4'
-        : 'flex h-[100dvh] min-h-[520px] flex-col overflow-hidden bg-background',
+        ? 'fixed inset-0 z-[90] bg-background'
+        : 'bg-background',
     )}>
       <div className={cls(
-        'flex min-h-0 flex-col',
+        'flex h-full min-h-0 w-full flex-col overflow-hidden',
         compactMode && overlayMode
-          ? 'h-[min(84dvh,900px)] w-[min(90vw,1240px)] rounded-xl border border-border/80 bg-card/95 shadow-2xl backdrop-blur-sm'
-          : 'h-full w-full',
+          ? 'rounded-none border-0 bg-background shadow-none'
+          : '',
       )}>
       {compactMode ? (
       <header className="relative z-30 flex min-h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/95 px-2 shadow-sm sm:gap-2 sm:px-3">
@@ -367,7 +400,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
         <button type="button" aria-label={t('الصفحة السابقة', 'Previous page')} title={t('الصفحة السابقة', 'Previous page')} disabled={pages.findIndex((page) => page.id === currentPage.id) <= 0}
           onClick={() => { const index = pages.findIndex((page) => page.id === currentPage.id); if (index > 0) onPageSelect(pages[index - 1]!.id); }}
           className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowRight className="size-4" /></button>
-        <details className="relative shrink-0">
+        {pages.length > 1 && <details className="relative shrink-0">
           <summary data-testid="button-board-page-menu" aria-label={t('صفحات الشرح', 'Lesson pages')} className="flex h-9 max-w-[145px] cursor-pointer list-none items-center gap-1 rounded-lg border border-border px-2 text-[10px] hover:bg-secondary sm:max-w-[190px]">
             <span className="truncate">{pages.findIndex((page) => page.id === currentPage.id) + 1} / {pages.length} · {currentPage.title}</span><ArrowDown className="size-3 shrink-0" />
           </summary>
@@ -382,7 +415,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
             </div>)}
             <button type="button" data-testid="button-delete-current-page" disabled={pages.length <= 1} onClick={() => setConfirmDeletePage(true)} className="mt-1 flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-35"><Trash2 className="size-3.5" />{t('حذف الصفحة الحالية', 'Delete current page')}</button>
           </div>
-        </details>
+        </details>}
         <button type="button" aria-label={t('الصفحة التالية', 'Next page')} title={t('الصفحة التالية', 'Next page')} disabled={pages.findIndex((page) => page.id === currentPage.id) >= pages.length - 1}
           onClick={() => { const index = pages.findIndex((page) => page.id === currentPage.id); if (index < pages.length - 1) onPageSelect(pages[index + 1]!.id); }}
           className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowLeft className="size-4" /></button>
@@ -392,15 +425,11 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
           <summary data-testid="button-board-more" aria-label={t('المزيد من أدوات السبورة', 'More board tools')} className="grid size-9 cursor-pointer list-none place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary"><MoreHorizontal className="size-4" /></summary>
           <div role="menu" className="absolute end-0 top-full z-[60] mt-1 w-56 rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-xl">
             <button type="button" data-testid="button-board-toggle-paper" onClick={() => {
-              const dark = !isDarkColor(currentPage.paperColor);
-              onTemplateApply(currentPage.id, {
-                id: currentPage.templateId, title: currentPage.title, category: 'Page', userCreated: false,
-                paperColor: dark ? '#111827' : '#fffefa', lineColor: dark ? '#718096' : '#d8e2e6',
-                spacing: currentPage.spacing, margin: currentPage.margin, layout: currentPage.layout, canvasMode: currentPage.canvasMode,
-              });
+              const dark = !isDarkColor(safePaperColor);
+              onPagePaperColorChange(currentPage.id, dark ? '#111827' : '#fffefa');
             }} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary">
-              <span className="grid size-4 place-items-center rounded border border-border" style={{ backgroundColor: isDarkColor(currentPage.paperColor) ? '#fffefa' : '#111827' }} />
-              {isDarkColor(currentPage.paperColor) ? t('تحويل إلى سبورة بيضاء', 'Switch to whiteboard') : t('تحويل إلى سبورة سوداء', 'Switch to darkboard')}
+              <span className="grid size-4 place-items-center rounded border border-border" style={{ backgroundColor: isDarkColor(safePaperColor) ? '#fffefa' : '#111827' }} />
+              {isDarkColor(safePaperColor) ? t('تحويل إلى سبورة بيضاء', 'Switch to whiteboard') : t('تحويل إلى سبورة سوداء', 'Switch to darkboard')}
             </button>
             <button type="button" data-testid="button-open-page-settings" onClick={() => openSettings()} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Settings2 className="size-4" />{t('إعدادات الصفحة والقوالب', 'Page settings and templates')}</button>
             <button type="button" data-testid="button-open-export" onClick={() => { setExportPageIds([currentPage.id]); setPanel('export'); }} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Download className="size-4" />{t('تصدير الصفحات', 'Export pages')}</button>
@@ -505,11 +534,22 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
           </div>}
 
           <div className={cls('flex min-h-0 flex-1', compactMode ? 'bg-transparent' : 'bg-[hsl(var(--background))]')}>
-            <div ref={viewportRef} data-testid="whiteboard-viewport" onScroll={(event) => saveScrollPositionSoon(event.currentTarget)} className={cls('relative min-w-0 flex-1 overflow-auto', compactMode ? 'p-2 sm:p-3' : 'p-3 sm:p-6')} style={{ backgroundImage: compactMode && overlayMode ? undefined : 'radial-gradient(hsl(var(--border)/.55) .75px, transparent .75px)', backgroundSize: '16px 16px' }}>
-              <div className="mx-auto flex min-h-full w-max min-w-full items-start justify-center">
-                <div ref={paperRef} className={cls('relative my-1 shrink-0 overflow-hidden shadow-[0_16px_50px_-22px_hsl(220_42%_3%/.8),0_0_0_1px_hsl(220_20%_5%/.15)]', currentPage.canvasMode === 'infinite' ? 'rounded-xl' : 'rounded-[2px]')}
-                  data-testid="whiteboard-paper" style={{ width: paperW, height: paperH, backgroundColor: currentPage.paperColor }}>
-                  <PaperLayout page={currentPage} pageWidth={pageWidth} pageHeight={pageHeight} scale={scale} />
+            <div ref={viewportRef} data-testid="whiteboard-viewport" onScroll={(event) => saveScrollPositionSoon(event.currentTarget)} dir="ltr"
+              className={cls('relative min-w-0 flex-1 overflow-auto', compactMode ? 'p-0' : 'p-3 sm:p-6')}
+              style={{ backgroundColor: compactMode && overlayMode ? '#10151e' : undefined, backgroundImage: compactMode && overlayMode ? undefined : 'radial-gradient(hsl(var(--border)/.55) .75px, transparent .75px)', backgroundSize: '16px 16px' }}>
+              <div className="relative" data-testid="whiteboard-scroll-content"
+                style={{ width: Math.max(viewportSize.width, paperW), height: Math.max(viewportSize.height, paperH) }}>
+                <div className={cls('absolute shrink-0 overflow-hidden shadow-[0_16px_50px_-22px_hsl(220_42%_3%/.8),0_0_0_1px_hsl(220_20%_5%/.15)]', currentPage.canvasMode === 'infinite' ? 'rounded-xl' : 'rounded-[2px]')}
+                  dir="rtl" data-testid="whiteboard-paper"
+                  style={{ left: viewFrame.paperLeft, top: viewFrame.paperTop, width: paperW, height: paperH, backgroundColor: safePaperColor }}>
+                  <PaperLayout page={currentPage} pageWidth={viewFrame.pageWidth} pageHeight={viewFrame.pageHeight} scaleX={displayScaleX} scaleY={displayScaleY} />
+                  <div ref={paperRef} data-testid="whiteboard-content-stage" className="absolute z-10"
+                    style={{
+                      left: viewFrame.contentLeft, top: viewFrame.contentTop,
+                      width: viewFrame.contentWidth, height: viewFrame.contentHeight,
+                      transform: viewMode === 'stretch' ? `scale(${viewFrame.contentScaleX}, ${viewFrame.contentScaleY})` : undefined,
+                      transformOrigin: 'top left',
+                    }}>
                   {visibleImages.map((image) => {
                     const src = getImageSrc?.(image.assetId);
                     if (!src) return null;
@@ -553,14 +593,15 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
                     <AnnotationLayer objects={annotations} pageW={pageWidth} pageH={pageHeight} scale={scale} tool={tool} eraserMode={eraserMode} color={color} width={width} highlightOpacity={opacity} textSize={textSize} brush={brush} selected={selectedIds.filter((id) => !id.startsWith('image:'))} interactive onSelect={onAnnotationSelect} onCommit={onAnnotationCommit} penSettings={penSettings} onPressureCapability={onPressureCapability} smartShapeSettings={smartShapeSettings} />
                   </div>
                   {currentPage.examCard && <ExamCardOverlay card={currentPage.examCard} onChange={onExamCardChange} onEdit={onExamCardEdit} />}
+                  </div>
                 </div>
-                {!compactMode && project.swipeToAdd && <button type="button" data-testid="button-swipe-to-add-page" className="mx-auto mt-3 flex min-h-11 w-[min(100%,32rem)] items-center justify-center gap-2 rounded-xl border border-dashed border-[hsl(var(--petrol)/.5)] bg-card/70 px-4 text-xs text-muted-foreground hover:bg-card touch-pan-x"
-                  onPointerDown={(event) => { if (!event.isPrimary || event.button !== 0) return; swipeStartYRef.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); }}
-                  onPointerUp={(event) => { const start = swipeStartYRef.current; swipeStartYRef.current = null; if (start !== null && start - event.clientY > 64) onPageAdd(); }}
-                  onPointerCancel={() => { swipeStartYRef.current = null; }}>
-                  <ArrowUp className="size-4 text-[hsl(var(--petrol))]" />{t('اسحب لأعلى من هنا لإضافة صفحة', 'Swipe up here to add a page')}
-                </button>}
               </div>
+              {!compactMode && project.swipeToAdd && <button type="button" data-testid="button-swipe-to-add-page" className="mx-auto mt-3 flex min-h-11 w-[min(100%,32rem)] items-center justify-center gap-2 rounded-xl border border-dashed border-[hsl(var(--petrol)/.5)] bg-card/70 px-4 text-xs text-muted-foreground hover:bg-card touch-pan-x"
+                onPointerDown={(event) => { if (!event.isPrimary || event.button !== 0) return; swipeStartYRef.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); }}
+                onPointerUp={(event) => { const start = swipeStartYRef.current; swipeStartYRef.current = null; if (start !== null && start - event.clientY > 64) onPageAdd(); }}
+                onPointerCancel={() => { swipeStartYRef.current = null; }}>
+                <ArrowUp className="size-4 text-[hsl(var(--petrol))]" />{t('اسحب لأعلى من هنا لإضافة صفحة', 'Swipe up here to add a page')}
+              </button>}
               {!compactMode && <div className="pointer-events-none sticky bottom-2 start-2 mt-[-34px] flex w-fit items-center gap-1 rounded-lg border border-border bg-card/90 px-2 py-1 text-[9px] text-muted-foreground shadow-sm backdrop-blur-sm">
                 <span className="size-1.5 rounded-full bg-[hsl(var(--petrol))]" />{t('مستقلة عن صفحات الملف', 'Independent from document pages')}
               </div>}
@@ -599,6 +640,60 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
         </section>
       </div>
       </div>
+
+      {compactMode && quickSettingsOpen && <section role="dialog" aria-label={t('إعدادات السبورة السريعة', 'Quick whiteboard settings')}
+        data-testid="whiteboard-quick-settings"
+        className="absolute end-2 top-[6.5rem] z-[140] w-[min(23rem,calc(100vw-1rem))] rounded-2xl border border-border bg-card/98 p-3 text-card-foreground shadow-2xl backdrop-blur-md sm:end-4 sm:top-[6.75rem]">
+        <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
+          <div className="flex items-center gap-2"><Settings2 className="size-4 text-[hsl(var(--petrol))]" /><h2 className="text-sm font-semibold">{t('إعدادات السبورة', 'Whiteboard settings')}</h2></div>
+          <button type="button" data-testid="button-close-whiteboard-quick-settings" aria-label={t('إغلاق الإعدادات', 'Close settings')} onClick={() => setQuickSettingsOpen(false)}
+            className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-secondary"><X className="size-4" /></button>
+        </header>
+        <fieldset className="mt-3">
+          <legend className="text-[11px] font-semibold">{t('لون الخلفية', 'Background')}</legend>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {[
+              { color: '#fffefa', label: t('أبيض', 'White') },
+              { color: '#111827', label: t('أسود', 'Black') },
+            ].map((option) => <button key={option.color} type="button" data-testid={`button-quick-paper-${option.color.slice(1)}`}
+              aria-pressed={safePaperColor.toLowerCase() === option.color}
+              onClick={() => onPagePaperColorChange(currentPage.id, option.color)}
+              className={cls('flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs', safePaperColor.toLowerCase() === option.color ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.08)]' : 'border-border hover:bg-secondary')}>
+              <span className="size-5 rounded-md border border-slate-400/70" style={{ backgroundColor: option.color }} />
+              <span>{option.label}</span>
+            </button>)}
+          </div>
+        </fieldset>
+        <fieldset className="mt-3 border-t border-border pt-3">
+          <legend className="text-[11px] font-semibold">{t('اتجاه الصفحة', 'Orientation')}</legend>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {([
+              ['portrait', t('رأسي', 'Portrait')],
+              ['landscape', t('أفقي', 'Landscape')],
+            ] as const).map(([value, label]) => <button key={value} type="button" data-testid={`button-board-orientation-${value}`}
+              aria-pressed={orientation === value} onClick={() => onPageOrientationChange(currentPage.id, value)}
+              className={cls('min-h-10 rounded-xl border px-3 text-xs', orientation === value ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.08)] text-[hsl(var(--petrol))]' : 'border-border hover:bg-secondary')}>{label}</button>)}
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">{t('يُعاد تمركز المحتوى وتحجيمه تناسبيًا دون تدوير الكتابة أو حذفها.', 'Content is recentered and scaled proportionally; existing writing is not rotated or removed.')}</p>
+        </fieldset>
+        <fieldset className="mt-3 border-t border-border pt-3">
+          <legend className="text-[11px] font-semibold">{t('طريقة العرض', 'View mode')}</legend>
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
+            {([
+              ['fill', t('ملء الشاشة', 'Fill Screen')],
+              ['stretch', t('تمديد', 'Stretch')],
+              ['fit-page', t('ملاءمة الصفحة', 'Fit Page')],
+            ] as const).map(([value, label]) => <button key={value} type="button" data-testid={`button-board-view-${value}`}
+              aria-pressed={viewMode === value} onClick={() => onPageViewModeChange(currentPage.id, value)}
+              className={cls('min-h-10 rounded-lg border px-2 text-[10px]', viewMode === value ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.08)] text-[hsl(var(--petrol))]' : 'border-border hover:bg-secondary')}>{label}</button>)}
+          </div>
+          <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">{viewMode === 'stretch'
+            ? t('التمديد يملأ المساحة وقد يغيّر نسبة أبعاد المحتوى.', 'Stretch fills the viewer and may change the content aspect ratio.')
+            : viewMode === 'fill'
+              ? t('ملء الشاشة يحافظ على النسبة؛ حرّك الصفحة عند تجاوزها حدود العرض.', 'Fill Screen preserves proportions; scroll or pan when the page overflows.')
+              : t('ملاءمة الصفحة تعرضها كاملة وتحافظ على النسبة.', 'Fit Page shows the whole page and preserves proportions.')}</p>
+        </fieldset>
+      </section>}
 
       {panel === 'settings' && pageDraft && <ModalFrame title={t('إعدادات الصفحة والقوالب', 'Page settings & templates')} onClose={() => setPanel(null)}
         footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between"><button type="button" data-testid="button-save-custom-template" onClick={() => {
@@ -676,25 +771,26 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   );
 }
 
-function PaperLayout({ page, pageWidth, pageHeight, scale }: { page: WhiteboardPage; pageWidth: number; pageHeight: number; scale: number }) {
+function PaperLayout({ page, pageWidth, pageHeight, scaleX, scaleY }: { page: WhiteboardPage; pageWidth: number; pageHeight: number; scaleX: number; scaleY: number }) {
   const { t } = useSettings();
   const line = page.lineColor;
-  const spacing = Math.max(12, page.spacing * scale);
-  const margin = page.margin * scale;
+  const spacingX = Math.max(12, page.spacing * scaleX);
+  const spacingY = Math.max(12, page.spacing * scaleY);
+  const margin = page.margin * scaleX;
   const base = { position: 'absolute' as const, inset: 0, pointerEvents: 'none' as const };
   const lineBg = page.layout === 'line' || ['cornell', 'science-explanation', 'comparison-interview'].includes(page.layout)
-    ? `repeating-linear-gradient(to bottom,transparent 0,transparent ${spacing - 1}px,${line} ${spacing - 1}px,${line} ${spacing}px)` : undefined;
+    ? `repeating-linear-gradient(to bottom,transparent 0,transparent ${spacingY - 1}px,${line} ${spacingY - 1}px,${line} ${spacingY}px)` : undefined;
   const gridBg = page.layout === 'grid' ? `linear-gradient(${line} 1px,transparent 1px),linear-gradient(90deg,${line} 1px,transparent 1px)` : undefined;
   const dotBg = page.layout === 'dotted' ? `radial-gradient(${line} .75px,transparent .9px)` : undefined;
-  const commonStyle = { ...base, backgroundImage: lineBg ?? gridBg ?? dotBg, backgroundSize: page.layout === 'grid' || page.layout === 'dotted' ? `${spacing}px ${spacing}px` : undefined };
+  const commonStyle = { ...base, backgroundImage: lineBg ?? gridBg ?? dotBg, backgroundSize: page.layout === 'grid' || page.layout === 'dotted' ? `${spacingX}px ${spacingY}px` : undefined };
   return <>
     <div data-testid="whiteboard-paper-rules" style={commonStyle} />
     {page.layout === 'cover' && <div className="pointer-events-none absolute inset-x-[10%] top-[18%] border-y py-7 text-center" style={{ borderColor: `${line}bb`, color: '#243b47' }}><span className="block text-[10px] uppercase tracking-[.22em] opacity-60">{t('ملاحظات الدرس', 'LESSON NOTES')}</span><span className="mt-3 block font-display text-2xl font-semibold">{page.title}</span><span className="mt-2 block text-xs opacity-60">Abu El Wafa Studio</span></div>}
     {page.layout !== 'blank' && page.layout !== 'cover' && <div className="absolute inset-y-0 border-l" style={{ left: margin, borderColor: `${line}bb` }} />}
-    {page.layout === 'two-column' && <div className="absolute inset-y-0 border-l" style={{ left: pageWidth * scale / 2, borderColor: line }} />}
-    {page.layout === 'cornell' && <><div className="absolute inset-y-0 border-l" style={{ left: margin + pageWidth * scale * .28, borderColor: line }} /><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scale * .78, borderColor: line }} /></>}
-    {page.layout === 'science-explanation' && <><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scale * .31, borderColor: line }} /><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scale * .66, borderColor: line }} /></>}
-    {page.layout === 'comparison-interview' && <><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scale * .22, borderColor: line }} /><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scale * .55, borderColor: line }} /></>}
+    {page.layout === 'two-column' && <div className="absolute inset-y-0 border-l" style={{ left: pageWidth * scaleX / 2, borderColor: line }} />}
+    {page.layout === 'cornell' && <><div className="absolute inset-y-0 border-l" style={{ left: margin + pageWidth * scaleX * .28, borderColor: line }} /><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scaleY * .78, borderColor: line }} /></>}
+    {page.layout === 'science-explanation' && <><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scaleY * .31, borderColor: line }} /><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scaleY * .66, borderColor: line }} /></>}
+    {page.layout === 'comparison-interview' && <><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scaleY * .22, borderColor: line }} /><div className="absolute inset-x-0 border-t" style={{ top: pageHeight * scaleY * .55, borderColor: line }} /></>}
   </>;
 }
 

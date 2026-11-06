@@ -690,6 +690,9 @@ function Workspace({
   const [lessonPage, setLessonPage] = useState<WhiteboardPage | null>(null);
   const lessonPageRef = useRef<WhiteboardPage | null>(null);
   const [boardOverlay, setBoardOverlay] = useState<{ projectId: string; undoImageId?: string } | null>(null);
+  const [boardActive, setBoardActive] = useState(false);
+  const [boardSettingsPending, setBoardSettingsPending] = useState(false);
+  const [boardReadyProjectId, setBoardReadyProjectId] = useState<string | null>(null);
   const boardOverlayFrameRef = useRef<HTMLIFrameElement>(null);
   const [examEditorOpen, setExamEditorOpen] = useState(false);
   const [examQuestionDraft, setExamQuestionDraft] = useState('');
@@ -702,6 +705,11 @@ function Workspace({
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   const [layer, setLayer] = useState<Layer>('page');
   const legacyBoardRedirected = useRef(false);
+  useEffect(() => {
+    setBoardActive(false);
+    setBoardReadyProjectId(null);
+    setBoardSettingsPending(false);
+  }, [docId]);
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   useEffect(() => { lessonPageRef.current = lessonPage; }, [lessonPage]);
   useEffect(() => writeJSON('aew:teaching-shortcuts-enabled', teachingShortcutsEnabled), [teachingShortcutsEnabled]);
@@ -1927,18 +1935,39 @@ function Workspace({
     const direction = action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1;
     scrollByRemote(axis, direction, event, false);
   };
-  const openIndependentWhiteboard = useCallback(async () => {
+  const openIndependentWhiteboard = useCallback(async (openSettings = false) => {
+    if (openSettings) setBoardSettingsPending(true);
     if (!meta) {
+      if (openSettings) setBoardSettingsPending(false);
       toast({ title: t('المستند غير جاهز لفتح السبورة', 'The document is not ready for the board') });
       return;
     }
     try {
       const { project } = await openOrCreatePdfWhiteboard(meta, page, (sizes ?? []).map((size) => ({ width: size.w, height: size.h })));
-      setBoardOverlay({ projectId: project.id });
+      setBoardOverlay((current) => current?.projectId === project.id ? current : { projectId: project.id });
+      setBoardActive(true);
+      if (openSettings && boardReadyProjectId === project.id) {
+        boardOverlayFrameRef.current?.contentWindow?.postMessage({ type: 'aew:whiteboard-open-settings' }, window.location.origin);
+      }
+      setBoardReadyProjectId((current) => current === project.id ? current : null);
     } catch (error) {
+      if (openSettings) setBoardSettingsPending(false);
       toast({ title: t('تعذر فتح السبورة', 'Could not open the board'), description: error instanceof Error ? error.message : undefined });
     }
-  }, [meta, page, sizes, t, toast]);
+  }, [boardOverlay, meta, page, sizes, t, toast]);
+
+  const toggleIndependentWhiteboard = useCallback(() => {
+    if (boardActive) {
+      setBoardActive(false);
+      return;
+    }
+    void openIndependentWhiteboard();
+  }, [boardActive, openIndependentWhiteboard]);
+
+  const openWhiteboardSettings = useCallback(() => {
+    setBoardActive(true);
+    void openIndependentWhiteboard(true);
+  }, [openIndependentWhiteboard]);
 
   useEffect(() => {
     if (!boardOverlay) return;
@@ -1946,19 +1975,33 @@ function Workspace({
       if (event.origin !== window.location.origin || event.source !== boardOverlayFrameRef.current?.contentWindow) return;
       if (!event.data || typeof event.data !== 'object') return;
       const message = event.data as { type?: unknown; projectId?: unknown; docId?: unknown; page?: unknown };
+      if (message.type === 'aew:whiteboard-ready' && typeof message.projectId === 'string') {
+        const projectId = message.projectId;
+        if (projectId !== boardOverlay.projectId) setBoardOverlay({ projectId });
+        setBoardReadyProjectId(projectId);
+        if (boardSettingsPending) {
+          boardOverlayFrameRef.current?.contentWindow?.postMessage({ type: 'aew:whiteboard-open-settings' }, window.location.origin);
+          setBoardSettingsPending(false);
+        }
+        return;
+      }
+      if (message.type === 'aew:whiteboard-settings-opened') {
+        setBoardSettingsPending(false);
+        return;
+      }
       if (message.type === 'aew:whiteboard-close' && typeof message.projectId === 'string') {
-        setBoardOverlay(null);
+        setBoardActive(false);
         return;
       }
       if (message.type !== 'aew:whiteboard-source-jump' || typeof message.docId !== 'string' || typeof message.page !== 'number' || !Number.isFinite(message.page)) return;
       const sourcePage = Math.max(1, Math.floor(message.page as number));
-      setBoardOverlay(null);
+      setBoardActive(false);
       if (message.docId === docId) goPage(sourcePage);
       else navigate(`/document/${encodeURIComponent(message.docId)}?page=${sourcePage}`);
     };
     window.addEventListener('message', onBoardMessage);
     return () => window.removeEventListener('message', onBoardMessage);
-  }, [boardOverlay, docId, goPage, navigate]);
+  }, [boardOverlay, boardSettingsPending, docId, goPage, navigate]);
 
   const ensureLessonPage = useCallback(async () => {
     if (!meta || meta.kind !== 'pdf') throw new Error('الأدوات التعليمية متاحة حاليًا لملفات PDF');
@@ -2086,7 +2129,9 @@ function Workspace({
       await saveWhiteboardSnapshot(project, allPages);
       setLessonPage(nextPage);
       lessonPageRef.current = nextPage;
+      setBoardReadyProjectId(null);
       setBoardOverlay({ projectId: project.id, undoImageId: image.id });
+      setBoardActive(true);
       toast({ title: t('أُرسلت القصاصة إلى صفحة الشرح', 'Question crop sent to the lesson board') });
     } finally {
       sourcePage.cleanup();
@@ -2184,7 +2229,7 @@ function Workspace({
     toolbar: () => setTb((st) => ({ ...st, hidden: !st.hidden })),
     toggleLaser: () => togglePresenter(),
     clearLaser: () => { if (presenterOn) clearPointer(); setSel({ key: '', ids: [] }); },
-    toggleBoard: () => void openIndependentWhiteboard(),
+    toggleBoard: () => toggleIndependentWhiteboard(),
     fullscreen: () => toggleFullscreen(),
     toggleFiles: () => setFilesOpen((open) => !open),
     toolText: () => setTool('text'),
@@ -2437,7 +2482,7 @@ function Workspace({
   const invokeMainToolbarAction = (item: MainToolbarItem) => {
     switch (item) {
       case 'library': back(); break;
-      case 'whiteboard': void openIndependentWhiteboard(); break;
+      case 'whiteboard': toggleIndependentWhiteboard(); break;
       case 'calculator': calc.toggle(); break;
       case 'presenter': togglePresenter(); break;
       case 'files': setFilesOpen((current) => !current); break;
@@ -2632,7 +2677,7 @@ function Workspace({
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
         {isFs && shortcutOwner && (
-          <div data-testid="fullscreen-reader-controls" className="absolute bottom-3 left-3 z-[45] pointer-events-auto">
+          <div data-testid="fullscreen-reader-controls" className="absolute bottom-3 left-3 z-[110] pointer-events-auto">
             <div data-testid="fullscreen-page-controls" className="theme-chrome flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
               <div className="flex items-center gap-0.5" dir="rtl">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار التحكم بالصفحة والتكبير', 'Show page and zoom controls') : t('طي التحكم بالصفحة والتكبير', 'Collapse page and zoom controls')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
@@ -2660,7 +2705,8 @@ function Workspace({
                 <span className="mx-0.5 h-6 w-px bg-border" />
                 <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
                   <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-                <IconBtn testId="button-toggle-whiteboard" label={t('فتح سبورة شرح مستقلة', 'Open independent lesson board')} onClick={() => void openIndependentWhiteboard()}><Presentation className="size-4" /></IconBtn>
+                <IconBtn testId="button-toggle-whiteboard" label={boardActive ? t('العودة إلى ملف PDF', 'Return to PDF') : t('فتح السبورة', 'Open whiteboard')} active={boardActive} onClick={toggleIndependentWhiteboard}><Presentation className="size-4" /></IconBtn>
+                <IconBtn testId="button-whiteboard-settings" label={t('إعدادات السبورة', 'Whiteboard settings')} onClick={openWhiteboardSettings}><Settings2 className="size-4" /></IconBtn>
                 {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
                 <QuickControlCenter
@@ -3040,7 +3086,7 @@ function Workspace({
             onToggleFiles={() => setFilesOpen((v) => !v)}
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
-            onToggleBoard={() => void openIndependentWhiteboard()}
+            onToggleBoard={toggleIndependentWhiteboard}
             onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
             totalPages={pageCount}
@@ -3105,9 +3151,24 @@ function Workspace({
         />}
 
         {layout && !isFs && (
-          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
+          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-[110] h-9 px-2 rounded-full flex items-center gap-1.5 text-xs bg-[hsl(221_46%_8%/0.94)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
+            {meta?.kind === 'pdf' && <>
+              <button type="button" data-testid="button-whiteboard-toggle-bottom" aria-pressed={boardActive}
+                aria-label={boardActive ? t('العودة إلى ملف PDF', 'Return to PDF') : t('فتح السبورة البيضاء', 'Open whiteboard')}
+                title={boardActive ? t('العودة إلى ملف PDF', 'Return to PDF') : t('فتح السبورة البيضاء', 'Open whiteboard')}
+                onClick={(event) => { toggleIndependentWhiteboard(); event.currentTarget.blur(); }}
+                className={cn('pointer-events-auto grid size-7 place-items-center rounded-full hover:bg-secondary', boardActive ? 'bg-[hsl(var(--petrol)/.2)] text-[hsl(var(--gold))]' : 'text-foreground')}>
+                <Presentation className="size-3.5" />
+              </button>
+              <button type="button" data-testid="button-whiteboard-settings-bottom" aria-label={t('إعدادات السبورة', 'Whiteboard settings')}
+                title={t('لون الخلفية واتجاه وطريقة عرض السبورة', 'Whiteboard background, orientation and view')}
+                onClick={(event) => { openWhiteboardSettings(); event.currentTarget.blur(); }}
+                className="pointer-events-auto grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground">
+                <Settings2 className="size-3.5" />
+              </button>
+            </>}
             <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
               aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
               onClick={(event) => {
@@ -3149,12 +3210,14 @@ function Workspace({
           </div>
         )}
         {boardOverlay && (
-          <div data-testid="whiteboard-overlay-host" className="absolute inset-0 z-[90] bg-transparent">
+          <div data-testid="whiteboard-overlay-host" aria-hidden={!boardActive}
+            className="absolute inset-0 z-[90] bg-transparent"
+            style={{ visibility: boardActive ? 'visible' : 'hidden', pointerEvents: boardActive ? 'auto' : 'none' }}>
             <iframe
               key={`${boardOverlay.projectId}-${boardOverlay.undoImageId ?? ''}`}
               ref={boardOverlayFrameRef}
               data-testid="whiteboard-overlay-frame"
-              title={t('سبورة الشرح فوق ملف PDF', 'Lesson board over PDF')}
+              title={t('سبورة الشرح بملء مساحة العارض', 'Whiteboard filling the document viewer')}
               src={`${import.meta.env.BASE_URL.replace(/\/?$/, '/')}board/${encodeURIComponent(boardOverlay.projectId)}?overlay=1${boardOverlay.undoImageId ? `&undo-image=${encodeURIComponent(boardOverlay.undoImageId)}` : ''}`}
               className="absolute inset-0 size-full border-0 bg-transparent"
             />

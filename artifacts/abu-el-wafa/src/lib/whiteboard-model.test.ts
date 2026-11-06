@@ -7,6 +7,8 @@ import {
   deleteWhiteboardPage,
   duplicateWhiteboardPage,
   reorderWhiteboardPage,
+  resolveWhiteboardOrientation,
+  resolveWhiteboardViewMode,
   whiteboardAnnotationKey,
   WHITEBOARD_TEMPLATES,
 } from './whiteboard-model';
@@ -43,4 +45,23 @@ test('duplicating a whiteboard page makes independent image IDs and preserves it
   assert.equal(duplicate.paperColor, source.paperColor);
   assert.equal(duplicate.images[0].assetId, 'asset-a');
   assert.notEqual(duplicate.images[0].id, source.images[0].id);
+});
+
+test('page orientation and view mode remain per-page settings across local serialization', () => {
+  const portrait = createWhiteboardPage('board-a', WHITEBOARD_TEMPLATES[0], 'portrait-page');
+  const landscape = {
+    ...createWhiteboardPage('board-a', WHITEBOARD_TEMPLATES[0], 'landscape-page'),
+    orientation: 'landscape' as const,
+    viewMode: 'stretch' as const,
+    images: [{ id: 'image-1', assetId: 'asset-1', x: 32, y: 48, width: 180, height: 120 }],
+  };
+  const reopened = JSON.parse(JSON.stringify([portrait, landscape])) as typeof portrait[];
+
+  assert.equal(resolveWhiteboardOrientation(reopened[0]!), 'portrait');
+  assert.equal(resolveWhiteboardViewMode(reopened[0]!), 'fill');
+  assert.equal(resolveWhiteboardOrientation(reopened[1]!), 'landscape');
+  assert.equal(resolveWhiteboardViewMode(reopened[1]!), 'stretch');
+  assert.deepEqual(reopened[1]!.images, landscape.images);
+  assert.equal(portrait.orientation, 'portrait', 'changing the second page did not change the first');
+  assert.equal(portrait.viewMode, 'fill');
 });
