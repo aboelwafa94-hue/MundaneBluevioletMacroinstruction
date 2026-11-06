@@ -535,6 +535,10 @@ export default function SettingsCenterPage() {
         updateSetting('startupBehavior', DEFAULT_SETTINGS.startupBehavior);
         updateSetting('confirmBeforeDelete', DEFAULT_SETTINGS.confirmBeforeDelete);
         updateSetting('boardBackground', DEFAULT_SETTINGS.boardBackground);
+        updateSetting('boardCustomColor', DEFAULT_SETTINGS.boardCustomColor);
+        updateSetting('boardRuled', DEFAULT_SETTINGS.boardRuled);
+        updateSetting('boardLineSpacing', DEFAULT_SETTINGS.boardLineSpacing);
+        updateSetting('boardLineColor', DEFAULT_SETTINGS.boardLineColor);
         break;
       case 'appearance':
         updateSetting('theme', DEFAULT_SETTINGS.theme);
@@ -705,7 +709,15 @@ export default function SettingsCenterPage() {
           </SettingCard>
           <SettingCard id="board-background" title="خلفية السبورة" description="تتغير السبورة فقط، ولا يتغير لون صفحات PDF أو التعليقات الموجودة.">
             <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
-              options={[{ value: 'light', label: 'بيضاء' }, { value: 'dark', label: 'سوداء' }]} />
+              options={[{ value: 'light', label: 'بيضاء' }, { value: 'dark', label: 'سوداء' }, { value: 'custom', label: 'مخصصة' }]} />
+            {settings.boardBackground === 'custom' && (
+              <label className="mt-2 flex items-center justify-between gap-3 text-sm">
+                <span>لون خلفية مخصص</span>
+                <input data-testid="setting-board-custom-color" type="color" value={settings.boardCustomColor}
+                  onChange={(event) => updateSetting('boardCustomColor', event.currentTarget.value)}
+                  aria-label="لون خلفية السبورة المخصص" className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+              </label>
+            )}
           </SettingCard>
         </div>
       );

@@ -11,11 +11,17 @@ export interface ScrollSettings {
 }
 
 export const SCROLL_SETTINGS_KEY = 'aew:scroll-settings';
+export const WHITEBOARD_SCROLL_SETTINGS_KEY = 'aew:whiteboard-scroll-settings';
 export const DEFAULT_SCROLL_SETTINGS: ScrollSettings = {
   preset: 'fast',
   sensitivity: 115,
   smooth: true,
   acceleration: true,
+};
+export const DEFAULT_WHITEBOARD_SCROLL_SETTINGS: ScrollSettings = {
+  ...DEFAULT_SCROLL_SETTINGS,
+  preset: 'normal',
+  sensitivity: 100,
 };
 
 const PRESET_GAIN: Record<ScrollPreset, number> = {
@@ -25,54 +31,84 @@ const PRESET_GAIN: Record<ScrollPreset, number> = {
   turbo: 1.75,
 };
 
-export function normalizeScrollSettings(value: Partial<ScrollSettings> | null | undefined): ScrollSettings {
+export function normalizeScrollSettings(
+  value: Partial<ScrollSettings> | null | undefined,
+  fallback: ScrollSettings = DEFAULT_SCROLL_SETTINGS,
+): ScrollSettings {
   const sensitivity = Number(value?.sensitivity);
   return {
-    preset: value?.preset === 'slow' || value?.preset === 'normal' || value?.preset === 'turbo' ? value.preset : 'fast',
-    sensitivity: Number.isFinite(sensitivity) ? Math.max(50, Math.min(200, sensitivity)) : DEFAULT_SCROLL_SETTINGS.sensitivity,
-    smooth: typeof value?.smooth === 'boolean' ? value.smooth : DEFAULT_SCROLL_SETTINGS.smooth,
-    acceleration: typeof value?.acceleration === 'boolean' ? value.acceleration : DEFAULT_SCROLL_SETTINGS.acceleration,
+    preset: value?.preset === 'slow' || value?.preset === 'normal' || value?.preset === 'fast' || value?.preset === 'turbo'
+      ? value.preset : fallback.preset,
+    sensitivity: Number.isFinite(sensitivity) ? Math.max(50, Math.min(200, sensitivity)) : fallback.sensitivity,
+    smooth: typeof value?.smooth === 'boolean' ? value.smooth : fallback.smooth,
+    acceleration: typeof value?.acceleration === 'boolean' ? value.acceleration : fallback.acceleration,
   };
 }
 
-let snapshot: ScrollSettings | null = null;
-const subscribers = new Set<() => void>();
+const snapshots = new Map<string, ScrollSettings>();
+const subscribers = new Map<string, Set<() => void>>();
 
-function getSnapshot(): ScrollSettings {
-  if (!snapshot) snapshot = normalizeScrollSettings(readJSON<Partial<ScrollSettings>>(SCROLL_SETTINGS_KEY, DEFAULT_SCROLL_SETTINGS));
-  return snapshot;
+function getSnapshot(key: string, fallback: ScrollSettings): ScrollSettings {
+  if (!snapshots.has(key)) {
+    snapshots.set(key, normalizeScrollSettings(readJSON<Partial<ScrollSettings>>(key, fallback), fallback));
+  }
+  return snapshots.get(key)!;
 }
 
-function notify() {
-  for (const subscriber of subscribers) subscriber();
+function notify(key: string) {
+  subscribers.get(key)?.forEach((subscriber) => subscriber());
 }
 
-function subscribe(subscriber: () => void) {
-  subscribers.add(subscriber);
+function subscribe(key: string, subscriber: () => void, fallback: ScrollSettings) {
+  let listeners = subscribers.get(key);
+  if (!listeners) {
+    listeners = new Set();
+    subscribers.set(key, listeners);
+  }
+  listeners.add(subscriber);
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== SCROLL_SETTINGS_KEY) return;
-    snapshot = normalizeScrollSettings(readJSON<Partial<ScrollSettings>>(SCROLL_SETTINGS_KEY, DEFAULT_SCROLL_SETTINGS));
-    notify();
+    if (event.key !== key) return;
+    snapshots.set(key, normalizeScrollSettings(readJSON<Partial<ScrollSettings>>(key, fallback), fallback));
+    notify(key);
   };
   window.addEventListener('storage', onStorage);
   return () => {
-    subscribers.delete(subscriber);
+    listeners?.delete(subscriber);
+    if (!listeners?.size) subscribers.delete(key);
     window.removeEventListener('storage', onStorage);
   };
 }
 
-export function useScrollSettings(): [ScrollSettings, (settings: ScrollSettings) => void] {
-  const settings = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+function useStoredScrollSettings(key: string, fallback: ScrollSettings): [ScrollSettings, (settings: ScrollSettings) => void] {
+  const subscribeForKey = useCallback((subscriber: () => void) => subscribe(key, subscriber, fallback), [key, fallback]);
+  const getForKey = useCallback(() => getSnapshot(key, fallback), [key, fallback]);
+  const settings = useSyncExternalStore(subscribeForKey, getForKey, getForKey);
   const setSettings = useCallback((next: ScrollSettings) => {
-    const normalized = normalizeScrollSettings(next);
-    const current = getSnapshot();
+    const normalized = normalizeScrollSettings(next, fallback);
+    const current = getSnapshot(key, fallback);
     if (current.preset === normalized.preset && current.sensitivity === normalized.sensitivity
       && current.smooth === normalized.smooth && current.acceleration === normalized.acceleration) return;
-    snapshot = normalized;
-    writeJSON(SCROLL_SETTINGS_KEY, normalized);
-    notify();
-  }, []);
+    snapshots.set(key, normalized);
+    writeJSON(key, normalized);
+    notify(key);
+  }, [key, fallback]);
   return [settings, setSettings];
+}
+
+export function useScrollSettings(): [ScrollSettings, (settings: ScrollSettings) => void] {
+  return useStoredScrollSettings(SCROLL_SETTINGS_KEY, DEFAULT_SCROLL_SETTINGS);
+}
+
+export function useWhiteboardScrollSettings(): [ScrollSettings, (settings: ScrollSettings) => void] {
+  return useStoredScrollSettings(WHITEBOARD_SCROLL_SETTINGS_KEY, DEFAULT_WHITEBOARD_SCROLL_SETTINGS);
+}
+
+export function scrollSettingsForLayer(
+  layer: 'page' | 'board',
+  pdf: ScrollSettings,
+  whiteboard: ScrollSettings,
+): ScrollSettings {
+  return layer === 'board' ? whiteboard : pdf;
 }
 
 export function scrollGain(settings: ScrollSettings): number {

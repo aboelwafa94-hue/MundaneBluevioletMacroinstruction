@@ -442,6 +442,15 @@
 .paper-plain { background-color: hsl(var(--paper)); }
 .paper-lined { background-color: hsl(var(--paper)); background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--rule, 28px) - 1px), hsl(205 40% 75% / .55) calc(var(--rule, 28px) - 1px), hsl(205 40% 75% / .55) var(--rule, 28px)); }
 .paper-grid { background-color: hsl(var(--paper)); background-image: linear-gradient(hsl(184 30% 70% / .35) 1px, transparent 1px), linear-gradient(90deg, hsl(184 30% 70% / .35) 1px, transparent 1px); background-size: var(--rule, 20px) var(--rule, 20px); }
+.whiteboard-surface.is-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--whiteboard-line-spacing, 32px) - 1px),
+    color-mix(in srgb, var(--whiteboard-line-color, #c4d5df) 66%, transparent) calc(var(--whiteboard-line-spacing, 32px) - 1px),
+    color-mix(in srgb, var(--whiteboard-line-color, #c4d5df) 66%, transparent) var(--whiteboard-line-spacing, 32px)
+  );
+}
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .rise { animation: rise .42s cubic-bezier(.2,.7,.2,1) both; }
 @keyframes shimmer { from { transform: translateX(100%); } to { transform: translateX(-100%); } }

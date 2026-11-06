@@ -13,6 +13,7 @@ import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normali
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
+import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
@@ -45,7 +46,10 @@ import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
-import { gestureBoost, gestureBurst, scrollGain, useScrollSettings } from '@/lib/scroll-settings';
+import {
+  gestureBoost, gestureBurst, scrollGain, scrollSettingsForLayer,
+  useScrollSettings, useWhiteboardScrollSettings,
+} from '@/lib/scroll-settings';
 import {
   clampInputModeButtonPosition, INPUT_MODE_BUTTON_POSITION_KEY, readInputModeButtonPosition,
   writeInputModeButtonPosition, type InputModeButtonPosition, type TactGestureAction,
@@ -503,7 +507,7 @@ function Workspace({
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate('/');
   };
-  const { t, boardBackground } = useSettings();
+  const { t, boardBackground, boardCustomColor, boardRuled, boardLineSpacing, boardLineColor } = useSettings();
   const { toast } = useToast();
   const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
@@ -515,6 +519,7 @@ function Workspace({
   }, [docId, navigate]);
   useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
   const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
+  const [layer, setLayer] = useState<Layer>(initialView.layer === 'board' ? 'board' : 'page');
   const [pageSettingsState, setPageSettingsState] = useState(() => ({ docId, value: readDocumentPageSettings(docId) }));
   const pageSettings = useMemo(
     () => pageSettingsState.docId === docId ? pageSettingsState.value : readDocumentPageSettings(docId),
@@ -539,8 +544,10 @@ function Workspace({
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
   const [scrollSettings, setScrollSettings] = useScrollSettings();
-  const scrollSettingsRef = useRef(scrollSettings);
-  scrollSettingsRef.current = scrollSettings;
+  const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
+  const activeScrollSettingsRef = useRef(scrollSettings);
+  const activeScrollSettings = scrollSettingsForLayer(layer, scrollSettings, whiteboardScrollSettings);
+  activeScrollSettingsRef.current = activeScrollSettings;
   const [tactInputShortcuts] = useTactInputShortcutSettings();
   const tactGestureActionRef = useRef<(action: TactGestureAction) => void>(() => undefined);
   const [modeButtonPosition, setModeButtonPosition] = useState(() => readInputModeButtonPosition(
@@ -577,7 +584,7 @@ function Workspace({
   }, [clampModeButtonPosition]);
   const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, pointerHandlers } = useInputMode(
     (factor) => pinchZoomRef.current(factor),
-    scrollSettings,
+    activeScrollSettings,
     pageSettings.dragResistance,
     pageSettings.freeMoving,
     tactInputShortcuts,
@@ -676,7 +683,6 @@ function Workspace({
   const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
   const [pageInput, setPageInput] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
-  const [layer, setLayer] = useState<Layer>(initialView.layer === 'board' ? 'board' : 'page');
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const initialZoom = Number.isFinite(initialView.zoom) ? Math.max(0.25, Math.min(4, initialView.zoom!)) : 1;
@@ -750,7 +756,7 @@ function Workspace({
         wheelRafRef.current = 0;
         return;
       }
-      const easing = Math.max(0.22, Math.min(0.42, 0.16 + scrollGain(scrollSettingsRef.current) * 0.12));
+      const easing = Math.max(0.22, Math.min(0.42, 0.16 + scrollGain(activeScrollSettingsRef.current) * 0.12));
       el.scrollTop += dy * easing;
       el.scrollLeft += dx * easing;
       wheelRafRef.current = requestAnimationFrame(step);
@@ -1296,7 +1302,7 @@ function Workspace({
     const currentPosition = horizontal ? el?.scrollLeft ?? 0 : el?.scrollTop ?? 0;
     const far = el ? Math.abs(currentPosition - target) > viewport * 3 : true;
     navLock.current = performance.now() + (far ? 250 : 750);
-    el?.scrollTo({ [horizontal ? 'left' : 'top']: target, behavior: scrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
+    el?.scrollTo({ [horizontal ? 'left' : 'top']: target, behavior: activeScrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
     anchor.current = { i: next - 1, off: 0 };
     viewDataRef.current = { ...viewDataRef.current, page: next, scrollTop: horizontal ? el?.scrollTop ?? 0 : target, scrollLeft: horizontal ? target : el?.scrollLeft ?? 0, anchorPage: next, anchorOffset: 0 };
     requestAnimationFrame(() => {
@@ -1760,7 +1766,7 @@ function Workspace({
   const scrollByRemote = (axis: 'vertical' | 'horizontal', direction: -1 | 1, event?: KeyboardEvent, followSelectedAxis = true) => {
     const el = containerRef.current;
     if (!el) return;
-    const settings = scrollSettingsRef.current;
+    const settings = activeScrollSettingsRef.current;
     // Remapped scroll actions retain the selected-axis behavior. Smart arrow
     // navigation passes false so arrows move on their physical screen axis.
     const resolvedAxis = followSelectedAxis && axis === 'vertical' ? scrollAxis : axis;
@@ -1884,7 +1890,7 @@ function Workspace({
     const onWheel = (event: WheelEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest('input,textarea,button,select,[role="dialog"],[data-testid="calculator"]')) return;
-      const settings = scrollSettingsRef.current;
+      const settings = activeScrollSettingsRef.current;
       if (event.ctrlKey) {
         event.preventDefault();
         cancelWheelMotion();
@@ -1933,14 +1939,14 @@ function Workspace({
   }, [animateScrollTarget, cancelWheelMotion, meta, scrollAxis, zoomBy]);
 
   useEffect(() => {
-    if (scrollSettings.smooth || !wheelTargetRef.current) return;
+    if (activeScrollSettings.smooth || !wheelTargetRef.current) return;
     const el = containerRef.current;
     if (el) {
       el.scrollTop = wheelTargetRef.current.top;
       el.scrollLeft = wheelTargetRef.current.left;
     }
     cancelWheelMotion();
-  }, [scrollSettings.smooth, cancelWheelMotion]);
+  }, [activeScrollSettings.smooth, cancelWheelMotion]);
 
   const back = async () => { await flush(); navigate('/'); };
 
@@ -2245,7 +2251,7 @@ function Workspace({
                 <span className="mx-0.5 h-6 w-px bg-border" />
                 <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
                   <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => setLayer((current) => current === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : boardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => setLayer((current) => current === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                 {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
                 <QuickControlCenter
@@ -2378,6 +2384,10 @@ function Workspace({
                     fullscreen={isFs}
                     paper={meta!.paper ?? 'grid'}
                     boardBackground={boardBackground}
+                    boardCustomColor={boardCustomColor}
+                    boardRuled={boardRuled}
+                    boardLineSpacing={boardLineSpacing}
+                    boardLineColor={boardLineColor}
                     pdf={pdf}
                     pptxRenderer={pptxRenderer}
                     pptxAnnotationsVisible={pptxAnnotationsVisible}
@@ -2618,6 +2628,7 @@ function Workspace({
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
+            {layer === 'board' && <WhiteboardSettingsMenu />}
             <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
               aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
               onClick={(event) => {
@@ -2669,7 +2680,7 @@ interface SlotProps {
   docId: string; renderPriority: number; onPageRendered: (page: number) => void;
   inputMode: InputMode; presenter: boolean;
   eraserMode: EraserMode;
-  boardBackground: BoardBackground;
+  boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   smartShapeSettings: SmartShapeSettings;
@@ -2703,6 +2714,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         ? <PptxSlideCanvas renderer={p.pptxRenderer} pageNumber={p.n} pageWidth={p.pageW} zoom={p.zoom} maxDpr={p.renderMaxDpr} onError={p.onError} onRendered={p.onPageRendered} />
       : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
   const showPptxAnnotations = p.kind !== 'pptx' || p.pptxAnnotationsVisible;
+  const boardColor = p.boardBackground === 'dark' ? '#0b111b'
+    : p.boardBackground === 'custom' ? p.boardCustomColor : '#ffffff';
 
   return (
     <div
@@ -2729,7 +2742,13 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         {p.layer === 'page' ? background : (
           <>
             <div data-testid={p.current ? 'whiteboard-canvas-background' : undefined} data-board-background={p.boardBackground}
-              className="absolute inset-0" style={{ backgroundColor: p.boardBackground === 'dark' ? 'hsl(221 46% 7%)' : 'hsl(40 30% 99%)' }} />
+              data-board-ruled={p.boardRuled ? 'true' : 'false'}
+              className={cn('whiteboard-surface absolute inset-0', p.boardRuled && 'is-ruled')}
+              style={{
+                backgroundColor: boardColor,
+                ['--whiteboard-line-color' as string]: p.boardLineColor,
+                ['--whiteboard-line-spacing' as string]: `${Math.max(8, p.boardLineSpacing * p.zoom)}px`,
+              }} />
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
                 {background}
