@@ -60,6 +60,8 @@ export default function WhiteboardRoute() {
   const { id = '' } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const { t } = useSettings();
+  const [overlayMode] = useState(() => new URLSearchParams(window.location.search).get('overlay') === '1');
+  const compactMode = true;
   const { toast } = useToast();
   const [project, setProject] = useState<WhiteboardProject | null>(null);
   const [pages, setPages] = useState<WhiteboardPage[]>([]);
@@ -96,6 +98,23 @@ export default function WhiteboardRoute() {
   useEffect(() => { annotationsRef.current = annotations; }, [annotations]);
   useEffect(() => { if (doc?.whiteboard) localStorage.setItem('aew:last-document', doc.id); }, [doc]);
   useEffect(() => { writeJSON(`aew:whiteboard-tools:${id}`, toolSettings); }, [id, toolSettings]);
+  useEffect(() => {
+    if (!overlayMode) return;
+    const root = document.getElementById('root');
+    const previous = {
+      html: document.documentElement.style.backgroundColor,
+      body: document.body.style.backgroundColor,
+      root: root?.style.backgroundColor ?? '',
+    };
+    document.documentElement.style.backgroundColor = 'transparent';
+    document.body.style.backgroundColor = 'transparent';
+    if (root) root.style.backgroundColor = 'transparent';
+    return () => {
+      document.documentElement.style.backgroundColor = previous.html;
+      document.body.style.backgroundColor = previous.body;
+      if (root) root.style.backgroundColor = previous.root;
+    };
+  }, [overlayMode]);
 
   useEffect(() => {
     let alive = true;
@@ -534,13 +553,22 @@ export default function WhiteboardRoute() {
     setToolSettings((current) => ({ ...current, ...changes }));
   }, []);
 
-  const close = useCallback(async () => {
-    const activeProject = projectRef.current;
+  const close = useCallback(async (position?: { scrollTop: number; scrollLeft: number }) => {
+    let activeProject = projectRef.current;
+    if (activeProject && position) {
+      activeProject = { ...activeProject, ...position, updatedAt: Date.now() };
+      projectRef.current = activeProject;
+      setProject(activeProject);
+    }
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     if (activeProject) queuePersist(activeProject, pagesRef.current, true);
     try {
       await Promise.all([saveQueue.current, annotationQueue.current]);
       if (activeProject) await saveWhiteboardSnapshot(activeProject, pagesRef.current);
+      if (overlayMode && window.parent !== window) {
+        window.parent.postMessage({ type: 'aew:whiteboard-close', projectId: activeProject?.id }, window.location.origin);
+        return;
+      }
       const currentPageId = activeProject?.activePageId;
       const sourcePage = pagesRef.current.find((page) => page.id === currentPageId)?.sourcePage ?? 1;
       setLocation(activeProject?.sourceDocId
@@ -549,16 +577,27 @@ export default function WhiteboardRoute() {
     } catch (error) {
       toast({ title: t('تعذر حفظ السبورة قبل الإغلاق', 'Could not save the board before closing'), description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
     }
-  }, [queuePersist, setLocation, t, toast]);
+  }, [overlayMode, queuePersist, setLocation, t, toast]);
 
-  const sourceJump = useCallback(async (docId: string, page: number) => {
+  const sourceJump = useCallback(async (docId: string, page: number, position?: { scrollTop: number; scrollLeft: number }) => {
     const source = await getDoc(docId);
     if (!source) {
       toast({ title: t('ملف المصدر غير موجود محليًا', 'The source document is not available locally') });
       return;
     }
+    let activeProject = projectRef.current;
+    if (activeProject && position) {
+      activeProject = { ...activeProject, ...position, updatedAt: Date.now() };
+      queuePersist(activeProject, pagesRef.current, true);
+    }
+    if (overlayMode && window.parent !== window) {
+      await Promise.all([saveQueue.current, annotationQueue.current]);
+      if (activeProject) await saveWhiteboardSnapshot(activeProject, pagesRef.current);
+      window.parent.postMessage({ type: 'aew:whiteboard-source-jump', docId, page: Math.max(1, page) }, window.location.origin);
+      return;
+    }
     setLocation(`/document/${encodeURIComponent(docId)}?page=${Math.max(1, page)}`);
-  }, [setLocation, t, toast]);
+  }, [overlayMode, queuePersist, setLocation, t, toast]);
 
   const doExport = useCallback((options: WhiteboardExportOptions) => {
     const activeProject = projectRef.current;
@@ -591,6 +630,8 @@ export default function WhiteboardRoute() {
   return (
     <>
     <IndependentWhiteboard
+      compactMode={compactMode}
+      overlayMode={overlayMode}
       project={project}
       pages={pages}
       currentPage={currentPage}
@@ -608,7 +649,7 @@ export default function WhiteboardRoute() {
       selectedIds={selectedIds}
       penSettings={penSettings}
       smartShapeSettings={smartShapeSettings}
-      onClose={() => void close()}
+      onClose={(position) => void close(position)}
       onProjectUpdate={updateProject}
       onPageSelect={(pageId) => void selectPage(pageId)}
       onPageAdd={addPage}

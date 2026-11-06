@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, FilePlus2, BookOpen, Crop, ShieldCheck,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, FilePlus2, BookOpen, Crop, ShieldCheck, Expand,
   Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -59,7 +59,7 @@ import {
   DEFAULT_PAGE_SETTINGS, normalizePageSettings, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
   type PageSettings,
 } from '@/lib/page-settings';
-import { fullscreenPageFrame } from '@/lib/fullscreen-page-frame';
+import { defaultFullscreenFitMode, fullscreenPageFrame, type FullscreenFitMode } from '@/lib/fullscreen-page-frame';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import {
@@ -689,6 +689,8 @@ function Workspace({
   const [teachingShortcutsEnabled, setTeachingShortcutsEnabled] = useState(() => readJSON<boolean>('aew:teaching-shortcuts-enabled', false));
   const [lessonPage, setLessonPage] = useState<WhiteboardPage | null>(null);
   const lessonPageRef = useRef<WhiteboardPage | null>(null);
+  const [boardOverlay, setBoardOverlay] = useState<{ projectId: string; undoImageId?: string } | null>(null);
+  const boardOverlayFrameRef = useRef<HTMLIFrameElement>(null);
   const [examEditorOpen, setExamEditorOpen] = useState(false);
   const [examQuestionDraft, setExamQuestionDraft] = useState('');
   const [examChoicesDraft, setExamChoicesDraft] = useState(['', '', '', '']);
@@ -731,14 +733,28 @@ function Workspace({
   const [fit, setFit] = useState<'width' | 'page' | null>(
     initialView.fit === 'page' || initialView.fit === 'width' ? initialView.fit : pageSettings.fitMode,
   );
+  const [fullscreenFitMode, setFullscreenFitMode] = useState<FullscreenFitMode | 'auto'>('auto');
+  const [fullscreenZoom, setFullscreenZoom] = useState(1);
+  const [fullscreenRecenterRequest, setFullscreenRecenterRequest] = useState(0);
+  const recenterFullscreenAfterLayout = useRef(false);
   const [fitRequest, setFitRequest] = useState(0);
   const fitApplied = useRef(false);
   const lastFitRequest = useRef(-1);
   const fullscreenRestoreView = useRef<{ zoom: number; fit: 'width' | 'page' | null } | null>(null);
+  const applyFullscreenFitMode = useCallback((mode: FullscreenFitMode) => {
+    recenterFullscreenAfterLayout.current = true;
+    setFullscreenFitMode(mode);
+    setFullscreenZoom(1);
+    setFullscreenRecenterRequest((request) => request + 1);
+  }, []);
   const applyFitMode = useCallback((nextFit: 'width' | 'page') => {
+    if (isFs) {
+      applyFullscreenFitMode(nextFit);
+      return;
+    }
     setFit(nextFit);
     setFitRequest((request) => request + 1);
-  }, []);
+  }, [applyFullscreenFitMode, isFs]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
     readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
@@ -803,18 +819,20 @@ function Workspace({
     wheelRafRef.current = requestAnimationFrame(step);
   }, []);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const fullscreenFit = isFs && fit === 'width' && box.w > 0 && box.h > 0;
+  const fullscreenPageSizes = useMemo(() => sizes?.map((size) =>
+    pageSettings.rotation === 90 || pageSettings.rotation === 270
+      ? { width: size.h, height: size.w }
+      : { width: size.w, height: size.h },
+  ) ?? [], [sizes, pageSettings.rotation]);
+  const fullscreenViewMode: FullscreenFitMode = fullscreenFitMode === 'auto'
+    ? defaultFullscreenFitMode({ width: box.w, height: box.h }, fullscreenPageSizes, pageSettings.turnMode === 'spread', page - 1)
+    : fullscreenFitMode;
+  const fullscreenFit = isFs && box.w > 0 && box.h > 0 && fullscreenPageSizes.length > 0;
   const fullscreenFrame = useMemo(
     () => fullscreenFit && sizes?.length
-      ? fullscreenPageFrame(
-        { width: box.w, height: box.h },
-        sizes.map((size) => pageSettings.rotation === 90 || pageSettings.rotation === 270
-          ? { width: size.h, height: size.w }
-          : { width: size.w, height: size.h }),
-        pageSettings.turnMode === 'spread',
-      )
+      ? fullscreenPageFrame({ width: box.w, height: box.h }, fullscreenPageSizes, pageSettings.turnMode === 'spread', fullscreenViewMode, fullscreenZoom)
       : null,
-    [fullscreenFit, box.w, box.h, sizes, pageSettings.rotation, pageSettings.turnMode],
+    [fullscreenFit, box.w, box.h, sizes, fullscreenPageSizes, fullscreenViewMode, fullscreenZoom, pageSettings.turnMode],
   );
   const pageInset = fullscreenFrame?.inset ?? 12;
   const pageGap = fullscreenFrame?.gap ?? GAP;
@@ -884,18 +902,22 @@ function Workspace({
   useEffect(() => {
     if (isFs && !previousFullscreen.current) {
       fullscreenRestoreView.current = { zoom, fit };
-      // Fullscreen is a reading/presentation surface: fit the PDF to the full
-      // usable viewport width instead of carrying over a narrower window zoom.
-      applyFitMode('width');
+      setFullscreenFitMode('auto');
+      setFullscreenZoom(1);
+      recenterFullscreenAfterLayout.current = true;
+      setFullscreenRecenterRequest((request) => request + 1);
     } else if (!isFs && previousFullscreen.current && fullscreenRestoreView.current) {
       const previousView = fullscreenRestoreView.current;
       fullscreenRestoreView.current = null;
       setFit(previousView.fit);
       setZoom(previousView.zoom);
+      setFullscreenFitMode('auto');
+      setFullscreenZoom(1);
+      recenterFullscreenAfterLayout.current = false;
       fitApplied.current = false;
     }
     previousFullscreen.current = isFs;
-  }, [isFs, applyFitMode]);
+  }, [isFs]);
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(QUICK_COLORS_KEY, quickColors), [quickColors]);
@@ -1144,7 +1166,7 @@ function Workspace({
     );
     let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
     if (horizontal) {
-      const maxH = Math.max(...hs, 1);
+      const maxH = Math.max(...hs, fullscreenFit && fullscreenViewMode === 'page' ? box.h : 1);
       let x = pageInset;
       for (let i = 0; i < sizes.length; i++) {
         lefts[i] = x;
@@ -1162,14 +1184,16 @@ function Workspace({
         const end = Math.min(start + 1, sizes.length - 1);
         const width = ws[start] + (end !== start ? pageGap + ws[end] : 0);
         const height = Math.max(hs[start], hs[end]);
-        rows.push({ start, end, width, height });
+        rows.push({ start, end, width, height: fullscreenFit && fullscreenViewMode === 'page' ? Math.max(box.h, height) : height });
         maxW = Math.max(maxW, width);
         maxPtW = Math.max(maxPtW, pages[start].w + (end !== start ? pages[end].w : 0));
       }
       for (const row of rows) {
         let x = pageInset + Math.round((maxW - row.width) / 2);
+        const pageHeight = Math.max(hs[row.start], hs[row.end]);
+        const pageTop = y + Math.round((row.height - pageHeight) / 2);
         for (let i = row.start; i <= row.end; i++) {
-          tops[i] = y;
+          tops[i] = pageTop;
           lefts[i] = x;
           x += ws[i] + pageGap;
         }
@@ -1181,8 +1205,9 @@ function Workspace({
     } else {
       let y = pagePad;
       for (let i = 0; i < sizes.length; i++) {
-        tops[i] = y;
-        y += hs[i] + pageGap;
+        const slotHeight = fullscreenFit && fullscreenViewMode === 'page' ? Math.max(box.h, hs[i]) : hs[i];
+        tops[i] = y + Math.round((slotHeight - hs[i]) / 2);
+        y += slotHeight + pageGap;
         maxW = Math.max(maxW, ws[i]);
         maxPtW = Math.max(maxPtW, pages[i].w);
       }
@@ -1190,8 +1215,34 @@ function Workspace({
       totalWidth = maxW + pageInset * 2;
     }
     return { tops, lefts, hs, ws, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [sizes, zoom, fullscreenFrame, pageInset, pageGap, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection]);
+  }, [sizes, zoom, fullscreenFrame, pageInset, pageGap, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, fullscreenFit, fullscreenViewMode, box.h]);
   layoutRef.current = layout;
+  const centerFullscreenPage = useCallback(() => {
+    const el = containerRef.current;
+    const currentLayout = layoutRef.current;
+    if (!el || !currentLayout || !currentLayout.ws.length) return;
+    const currentIndex = Math.min(currentLayout.ws.length - 1, Math.max(0, page - 1));
+    const spreadStart = pageSettings.turnMode === 'spread' ? Math.floor(currentIndex / 2) * 2 : currentIndex;
+    const spreadEnd = pageSettings.turnMode === 'spread'
+      ? Math.min(spreadStart + 1, currentLayout.ws.length - 1)
+      : spreadStart;
+    const contentWidth = Math.max(box.w, currentLayout.totalWidth);
+    const left = currentLayout.horizontal
+      ? currentLayout.lefts[spreadStart]
+      : pageSettings.turnMode === 'spread'
+        ? (contentWidth - currentLayout.maxW) / 2 + currentLayout.lefts[spreadStart]
+        : (contentWidth - currentLayout.ws[spreadStart]) / 2;
+    const rowWidth = currentLayout.ws.slice(spreadStart, spreadEnd + 1).reduce((sum, width) => sum + width, 0)
+      + Math.max(0, spreadEnd - spreadStart) * pageGap;
+    const rowHeight = Math.max(...currentLayout.hs.slice(spreadStart, spreadEnd + 1));
+    const nextLeft = Math.max(0, left + (rowWidth - el.clientWidth) / 2);
+    const nextTop = Math.max(0, currentLayout.tops[spreadStart] + (rowHeight - el.clientHeight) / 2);
+    el.scrollTo({
+      left: Math.min(nextLeft, Math.max(0, el.scrollWidth - el.clientWidth)),
+      top: Math.min(nextTop, Math.max(0, el.scrollHeight - el.clientHeight)),
+      behavior: 'smooth',
+    });
+  }, [box.w, page, pageGap, pageSettings.turnMode]);
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
   const canGoPrevious = pageSettings.turnMode === 'spread' ? spreadStartPage > 1 : page > 1;
@@ -1225,7 +1276,7 @@ function Workspace({
   pageRef.current = page;
   const maxPtW = layout?.maxPtW ?? 0;
   useEffect(() => {
-    if (!fit || !sizes || !box.w) return;
+    if (isFs || !fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
     if (pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
@@ -1240,7 +1291,14 @@ function Workspace({
     lastFitRequest.current = fitRequest;
   }, [fit, fitRequest, isFs, preserveZoomOnResize, pageSettings.preserveViewOnResize, sizes, box, maxPtW, pagePad, bottomPad]);
 
-  const zoomBy = useCallback((f: number) => { setFit(null); setZoom((z) => Math.max(0.25, Math.min(4, Math.round(z * f * 100) / 100))); }, []);
+  const zoomBy = useCallback((f: number) => {
+    if (isFs) {
+      setFullscreenZoom((value) => Math.max(0.25, Math.min(4, Math.round(value * f * 100) / 100)));
+      return;
+    }
+    setFit(null);
+    setZoom((value) => Math.max(0.25, Math.min(4, Math.round(value * f * 100) / 100)));
+  }, [isFs]);
   pinchZoomRef.current = zoomBy;
 
   /* ---------- scroll tracking: visible range + active page ---------- */
@@ -1341,6 +1399,11 @@ function Workspace({
     const position = viewAnchor(layout, el.scrollTop, el.scrollLeft);
     viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft, ...position };
   }, [layout, box.h, box.w, measure, initialView.anchorPage, initialView.anchorOffset, initialView.scrollLeft]);
+  useLayoutEffect(() => {
+    if (!isFs || !recenterFullscreenAfterLayout.current || !layout) return;
+    recenterFullscreenAfterLayout.current = false;
+    centerFullscreenPage();
+  }, [centerFullscreenPage, fullscreenRecenterRequest, isFs, layout]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
@@ -1871,11 +1934,31 @@ function Workspace({
     }
     try {
       const { project } = await openOrCreatePdfWhiteboard(meta, page, (sizes ?? []).map((size) => ({ width: size.w, height: size.h })));
-      navigate(`/board/${project.id}`);
+      setBoardOverlay({ projectId: project.id });
     } catch (error) {
-      toast({ title: t('تعذر فتح السبورة المستقلة', 'Could not open the independent board'), description: error instanceof Error ? error.message : undefined });
+      toast({ title: t('تعذر فتح السبورة', 'Could not open the board'), description: error instanceof Error ? error.message : undefined });
     }
-  }, [meta, page, sizes, navigate, t, toast]);
+  }, [meta, page, sizes, t, toast]);
+
+  useEffect(() => {
+    if (!boardOverlay) return;
+    const onBoardMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== boardOverlayFrameRef.current?.contentWindow) return;
+      if (!event.data || typeof event.data !== 'object') return;
+      const message = event.data as { type?: unknown; projectId?: unknown; docId?: unknown; page?: unknown };
+      if (message.type === 'aew:whiteboard-close' && typeof message.projectId === 'string') {
+        setBoardOverlay(null);
+        return;
+      }
+      if (message.type !== 'aew:whiteboard-source-jump' || typeof message.docId !== 'string' || typeof message.page !== 'number' || !Number.isFinite(message.page)) return;
+      const sourcePage = Math.max(1, Math.floor(message.page as number));
+      setBoardOverlay(null);
+      if (message.docId === docId) goPage(sourcePage);
+      else navigate(`/document/${encodeURIComponent(message.docId)}?page=${sourcePage}`);
+    };
+    window.addEventListener('message', onBoardMessage);
+    return () => window.removeEventListener('message', onBoardMessage);
+  }, [boardOverlay, docId, goPage, navigate]);
 
   const ensureLessonPage = useCallback(async () => {
     if (!meta || meta.kind !== 'pdf') throw new Error('الأدوات التعليمية متاحة حاليًا لملفات PDF');
@@ -2003,13 +2086,13 @@ function Workspace({
       await saveWhiteboardSnapshot(project, allPages);
       setLessonPage(nextPage);
       lessonPageRef.current = nextPage;
-      navigate(`/board/${encodeURIComponent(project.id)}?undo-image=${encodeURIComponent(image.id)}`);
+      setBoardOverlay({ projectId: project.id, undoImageId: image.id });
       toast({ title: t('أُرسلت القصاصة إلى صفحة الشرح', 'Question crop sent to the lesson board') });
     } finally {
       sourcePage.cleanup();
       if (sourceCanvas) { sourceCanvas.width = 0; sourceCanvas.height = 0; sourceCanvas = null; }
     }
-  }, [ensureLessonPage, meta, navigate, page, pdf, sizes, t, toast]);
+  }, [ensureLessonPage, meta, page, pdf, sizes, t, toast]);
 
   const completeTeachingSelection = useCallback((selection: TeachingSelection) => {
     const mode = teachingMode;
@@ -2331,6 +2414,9 @@ function Workspace({
   }
 
   const innerW = Math.max(box.w, layout?.totalWidth ?? 0);
+  const fullscreenZoomPercent = fullscreenFit && fullscreenFrame && fullscreenPageSizes[page - 1]
+    ? Math.round(fullscreenFrame.pageWidths[page - 1] / fullscreenPageSizes[page - 1].width * 100)
+    : Math.round(zoom * 100);
   const framePadding = renderNeighborPages ? 3 : 0;
   const frameFrom = Math.max(0, range.vf - framePadding);
   const frameTo = Math.min(pageCount - 1, range.vl + framePadding);
@@ -2563,10 +2649,12 @@ function Workspace({
                     <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
                     <span className="mx-0.5 h-6 w-px bg-border" />
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
-                    <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
+                    <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{fullscreenZoomPercent}%</span>
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-width" label={isFs ? t('ملء الشاشة مع الحفاظ على أبعاد الصفحة', 'Fit screen, preserve page proportions') : t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-fill" label={t('ملء الشاشة؛ اسحب في وضع التمرير للتحريك', 'Fill screen; drag in Scroll mode to pan')} active={fullscreenViewMode === 'fill'} onClick={() => applyFullscreenFitMode('fill')}><Expand className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fullscreenViewMode === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة كاملة', 'Fit full page')} active={fullscreenViewMode === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
+                    <IconBtn testId="button-center-page" label={t('إعادة تمركز الصفحة المكبرة', 'Recenter zoomed page')} onClick={centerFullscreenPage}><Crosshair className="size-4" /></IconBtn>
                   </>
                 )}
                 <span className="mx-0.5 h-6 w-px bg-border" />
@@ -2722,7 +2810,7 @@ function Workspace({
            className={cn(
              'absolute overflow-auto',
               fullscreenFit && 'fullscreen-reader-surface [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-              fullscreenFit && layer === 'page' && (meta?.kind === 'pdf' || meta?.kind === 'pptx') && 'bg-[hsl(40_30%_99%)]',
+              fullscreenFit && layer === 'page' && (meta?.kind === 'pdf' || meta?.kind === 'pptx') && 'bg-[hsl(220_16%_8%)]',
              presenterOn && 'select-none [&_*]:!cursor-[inherit]',
            )}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
@@ -3058,6 +3146,18 @@ function Workspace({
                 {keys.toggleLaser && <span className="opacity-60 font-mono-num">[{keys.toggleLaser}]</span>}
               </span>
             )}
+          </div>
+        )}
+        {boardOverlay && (
+          <div data-testid="whiteboard-overlay-host" className="absolute inset-0 z-[90] bg-transparent">
+            <iframe
+              key={`${boardOverlay.projectId}-${boardOverlay.undoImageId ?? ''}`}
+              ref={boardOverlayFrameRef}
+              data-testid="whiteboard-overlay-frame"
+              title={t('سبورة الشرح فوق ملف PDF', 'Lesson board over PDF')}
+              src={`${import.meta.env.BASE_URL.replace(/\/?$/, '/')}board/${encodeURIComponent(boardOverlay.projectId)}?overlay=1${boardOverlay.undoImageId ? `&undo-image=${encodeURIComponent(boardOverlay.undoImageId)}` : ''}`}
+              className="absolute inset-0 size-full border-0 bg-transparent"
+            />
           </div>
         )}
       </div>
