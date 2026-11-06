@@ -1,3 +1,5 @@
+export type FullscreenFitMode = 'fill' | 'width' | 'page';
+
 export interface FullscreenPageFrame {
   pageWidths: number[];
   pageHeights: number[];
@@ -5,55 +7,83 @@ export interface FullscreenPageFrame {
   gap: 0;
 }
 
+function safeDimension(value: number | undefined) {
+  return Number.isFinite(value) ? Math.max(1, value!) : 1;
+}
+
+function rowBounds(
+  pages: Array<{ width: number; height: number }>,
+  start: number,
+  spread: boolean,
+) {
+  const end = spread ? Math.min(start + 1, pages.length - 1) : start;
+  const width = safeDimension(pages[start]?.width) + (end !== start ? safeDimension(pages[end]?.width) : 0);
+  const height = Math.max(safeDimension(pages[start]?.height), end !== start ? safeDimension(pages[end]?.height) : 1);
+  return { end, width, height };
+}
+
+function fitScale(
+  viewport: { width: number; height: number },
+  row: { width: number; height: number },
+  mode: FullscreenFitMode,
+) {
+  const widthScale = viewport.width / row.width;
+  const heightScale = viewport.height / row.height;
+  if (mode === 'fill') return Math.max(widthScale, heightScale);
+  if (mode === 'width') return widthScale;
+  return Math.min(widthScale, heightScale);
+}
+
 /**
- * Fits each page inside the fullscreen viewport without changing its aspect
- * ratio. In spread mode, each pair shares one scale so both pages stay aligned.
+ * Chooses Fill Screen when the visible page/ spread has a reasonably similar
+ * aspect ratio to the screen. Very tall/narrow pages default to Fit Width so
+ * they use the screen width without hiding most of the page vertically.
+ */
+export function defaultFullscreenFitMode(
+  viewport: { width: number; height: number },
+  pages: Array<{ width: number; height: number }>,
+  spread: boolean,
+  currentPageIndex = 0,
+): Exclude<FullscreenFitMode, 'page'> {
+  if (!pages.length) return 'width';
+  const width = safeDimension(viewport.width);
+  const height = safeDimension(viewport.height);
+  const index = Math.min(pages.length - 1, Math.max(0, Math.floor(currentPageIndex)));
+  const start = spread ? Math.floor(index / 2) * 2 : index;
+  const row = rowBounds(pages, start, spread);
+  const screenAspect = width / height;
+  const pageAspect = row.width / row.height;
+  const mismatch = Math.max(screenAspect / pageAspect, pageAspect / screenAspect);
+  return mismatch <= 1.45 ? 'fill' : 'width';
+}
+
+/**
+ * Calculates proportional page frames for fullscreen viewing.
+ * Fill uses "cover" sizing; overflow is intentionally pannable/clipped by the
+ * viewport. Fit Width and Fit Page use their familiar single-axis/contain sizing.
+ * A spread pair always shares one scale to preserve alignment.
  */
 export function fullscreenPageFrame(
   viewport: { width: number; height: number },
   pages: Array<{ width: number; height: number }>,
   spread: boolean,
+  mode: FullscreenFitMode,
+  zoom = 1,
 ): FullscreenPageFrame {
-  const width = Number.isFinite(viewport.width) ? Math.max(1, viewport.width) : 1;
-  const height = Number.isFinite(viewport.height) ? Math.max(1, viewport.height) : 1;
+  const safeViewport = { width: safeDimension(viewport.width), height: safeDimension(viewport.height) };
+  const safeZoom = Number.isFinite(zoom) ? Math.max(0.25, Math.min(4, zoom)) : 1;
   const pageWidths = Array.from({ length: pages.length }, () => 1);
   const pageHeights = Array.from({ length: pages.length }, () => 1);
-  const assign = (index: number, scale: number) => {
-    const page = pages[index];
-    const pageWidth = Number.isFinite(page?.width) ? Math.max(1, page.width) : 1;
-    const pageHeight = Number.isFinite(page?.height) ? Math.max(1, page.height) : 1;
-    pageWidths[index] = pageWidth * scale;
-    pageHeights[index] = pageHeight * scale;
-  };
 
-  if (spread) {
-    for (let index = 0; index < pages.length; index += 2) {
-      const first = pages[index];
-      const second = pages[index + 1];
-      const firstWidth = Number.isFinite(first?.width) ? Math.max(1, first.width) : 1;
-      const firstHeight = Number.isFinite(first?.height) ? Math.max(1, first.height) : 1;
-      const rowWidth = firstWidth + (second
-        ? Number.isFinite(second.width) ? Math.max(1, second.width) : 1
-        : 0);
-      const rowHeight = Math.max(firstHeight, second
-        ? Number.isFinite(second.height) ? Math.max(1, second.height) : 1
-        : 1);
-      const scale = Math.min(width / rowWidth, height / rowHeight);
-      assign(index, scale);
-      if (second) assign(index + 1, scale);
+  for (let start = 0; start < pages.length; start += spread ? 2 : 1) {
+    const row = rowBounds(pages, start, spread);
+    const scale = fitScale(safeViewport, row, mode) * safeZoom;
+    const end = row.end;
+    for (let index = start; index <= end; index++) {
+      pageWidths[index] = safeDimension(pages[index]?.width) * scale;
+      pageHeights[index] = safeDimension(pages[index]?.height) * scale;
     }
-  } else {
-    pages.forEach((page, index) => {
-      const pageWidth = Number.isFinite(page?.width) ? Math.max(1, page.width) : 1;
-      const pageHeight = Number.isFinite(page?.height) ? Math.max(1, page.height) : 1;
-      assign(index, Math.min(width / pageWidth, height / pageHeight));
-    });
   }
 
-  return {
-    pageWidths,
-    pageHeights,
-    inset: 0,
-    gap: 0,
-  };
+  return { pageWidths, pageHeights, inset: 0, gap: 0 };
 }

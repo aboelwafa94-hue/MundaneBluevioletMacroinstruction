@@ -11,6 +11,7 @@ import type { PenSettings, PressureCapability } from '@/lib/pen-settings';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { useSettings } from '@/lib/settings';
 import { WHITEBOARD_TEMPLATES, type BoardExamCard, type BoardImage, type SolutionCover, type WhiteboardCanvasMode, type WhiteboardLayout, type WhiteboardPage, type WhiteboardProject, type WhiteboardTemplate } from '@/lib/whiteboard-model';
+import { clientPointToWhiteboard, updateBoardImageFromGesture, type BoardImageResizeHandle, type WhiteboardPoint } from '@/lib/whiteboard-image-geometry';
 
 export interface WhiteboardExportOptions {
   pageIds: string[];
@@ -37,6 +38,8 @@ export interface WhiteboardToolChanges {
 }
 
 export interface IndependentWhiteboardProps {
+  compactMode?: boolean;
+  overlayMode?: boolean;
   project: WhiteboardProject;
   pages: WhiteboardPage[];
   currentPage: WhiteboardPage;
@@ -54,7 +57,7 @@ export interface IndependentWhiteboardProps {
   selectedIds: string[];
   penSettings: PenSettings;
   smartShapeSettings: SmartShapeSettings;
-  onClose: () => void;
+  onClose: (position?: { scrollTop: number; scrollLeft: number }) => void;
   onProjectUpdate: (changes: Partial<WhiteboardProject>) => void;
   onPageSelect: (pageId: string) => void;
   onPageAdd: (template?: WhiteboardTemplate) => void;
@@ -78,7 +81,7 @@ export interface IndependentWhiteboardProps {
   onSolutionCoverDelete: (coverId: string) => void;
   onExamCardChange: (card: BoardExamCard) => void;
   onExamCardEdit: () => void;
-  onSourceJump: (docId: string, page: number) => void;
+  onSourceJump: (docId: string, page: number, position?: { scrollTop: number; scrollLeft: number }) => void;
   onExport: (options: WhiteboardExportOptions) => void;
   onEditableExport: () => void;
   onEditableImport: (file: File) => void;
@@ -89,9 +92,37 @@ export interface IndependentWhiteboardProps {
 
 const BUILT_IN_TEMPLATES = WHITEBOARD_TEMPLATES;
 
-const SWATCHES = ['#fffefa', '#f4f0e6', '#edf4f2', '#f3eef4', '#eef1f5'];
+const SWATCHES = ['#fffefa', '#f4f0e6', '#edf4f2', '#f3eef4', '#eef1f5', '#17212d', '#090d14'];
 const INK_SWATCHES = ['#b9d2dc', '#d7c7a8', '#b7c9b7', '#c8bdd2', '#e4a7a0'];
 const cls = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ');
+function isDarkColor(hex: string) {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) return false;
+  const value = Number.parseInt(match[1]!, 16);
+  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => {
+    const normalized = channel / 255;
+    return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+  });
+  return (0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!) < 0.18;
+}
+type ImageGesture = {
+  pointerId: number;
+  image: BoardImage;
+  initialImage: BoardImage;
+  startPoint: WhiteboardPoint;
+  handle: 'move' | BoardImageResizeHandle;
+  moved: boolean;
+};
+const IMAGE_RESIZE_HANDLES: Array<{ id: BoardImageResizeHandle; className: string; cursor: string }> = [
+  { id: 'left', className: 'left-0 top-1/2 -translate-x-1/2 -translate-y-1/2', cursor: 'ew-resize' },
+  { id: 'right', className: 'right-0 top-1/2 translate-x-1/2 -translate-y-1/2', cursor: 'ew-resize' },
+  { id: 'top', className: 'left-1/2 top-0 -translate-x-1/2 -translate-y-1/2', cursor: 'ns-resize' },
+  { id: 'bottom', className: 'bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2', cursor: 'ns-resize' },
+  { id: 'top-left', className: 'left-0 top-0 -translate-x-1/2 -translate-y-1/2', cursor: 'nwse-resize' },
+  { id: 'top-right', className: 'right-0 top-0 translate-x-1/2 -translate-y-1/2', cursor: 'nesw-resize' },
+  { id: 'bottom-left', className: 'bottom-0 left-0 -translate-x-1/2 translate-y-1/2', cursor: 'nesw-resize' },
+  { id: 'bottom-right', className: 'bottom-0 right-0 translate-x-1/2 translate-y-1/2', cursor: 'nwse-resize' },
+];
 
 function TemplatePreview({ template, compact = false }: { template: WhiteboardTemplate; compact?: boolean }) {
   const ruled = template.layout === 'line' || template.layout === 'cornell' || template.layout === 'science-explanation' || template.layout === 'comparison-interview';
@@ -117,7 +148,7 @@ function TemplatePreview({ template, compact = false }: { template: WhiteboardTe
 
 function ModalFrame({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/65 p-2 sm:p-5" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-slate-950/65 p-2 sm:p-5" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-label={title} dir="rtl" className="flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl sm:max-h-[90dvh]">
         <header className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-xl bg-[hsl(var(--gold)/.14)] text-gold-contrast"><LayoutTemplate className="size-4" /></span><h2 className="font-display text-lg font-semibold sm:text-xl">{title}</h2></div>
@@ -133,6 +164,7 @@ function ModalFrame({ title, onClose, children, footer }: { title: string; onClo
 export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   const { t } = useSettings();
   const {
+    compactMode = false, overlayMode = false,
     project, pages, currentPage, annotations, images, pageWidth, pageHeight, tool, eraserMode, brush,
     color, width, opacity, textSize, selectedIds, penSettings, smartShapeSettings, onClose,
     onProjectUpdate, onPageSelect, onPageAdd, onPageDuplicate, onPageDelete, onPageReorder,
@@ -156,22 +188,50 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   const [sourceRefs, setSourceRefs] = useState(false);
   const [customTemplateName, setCustomTemplateName] = useState('');
   const [activeImageId, setActiveImageId] = useState<string | null>(null);
-  const imageGestureRef = useRef<{ pointerId: number; image: BoardImage; startX: number; startY: number; resized: boolean; moved: boolean } | null>(null);
-  const [imageGesture, setImageGesture] = useState<{ image: BoardImage; startX: number; startY: number; resized: boolean; moved: boolean } | null>(null);
+  const imageGestureRef = useRef<ImageGesture | null>(null);
+  const [imageGesture, setImageGesture] = useState<ImageGesture | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const paperRef = useRef<HTMLDivElement>(null);
   const scrollSaveTimerRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  const [preserveImageAspect, setPreserveImageAspect] = useState(() => {
+    try {
+      const stored = localStorage.getItem('aew:whiteboard-image-aspect');
+      return stored === null ? true : stored === 'true';
+    } catch { return true; }
+  });
   const templateList = useMemo(() => [...BUILT_IN_TEMPLATES, ...(project.customTemplates ?? [])], [project.customTemplates]);
   const myTemplates = templateList.filter((template) => template.userCreated);
-  const fitScale = Math.min(1, 980 / pageWidth);
+  const fitScale = compactMode
+    ? Math.max(0.1, Math.min(Math.max(160, viewportSize.width - 32 || 980) / pageWidth, Math.max(160, viewportSize.height - 32 || 720) / pageHeight))
+    : Math.min(1, 980 / pageWidth);
   const canvasW = Math.round(pageWidth * fitScale);
-  const paperW = currentPage.canvasMode === 'infinite' ? Math.max(canvasW, 980) : canvasW;
+  const compactMinWidth = Math.max(160, viewportSize.width - 32 || 980);
+  const paperW = currentPage.canvasMode === 'infinite' ? Math.max(canvasW, compactMode ? compactMinWidth : 980) : canvasW;
   const scale = paperW / pageWidth;
   const canvasH = Math.round(pageHeight * scale);
-  const paperH = currentPage.canvasMode === 'infinite' ? Math.max(canvasH, Math.round(980 * pageHeight / pageWidth)) : canvasH;
+  const paperH = currentPage.canvasMode === 'infinite'
+    ? Math.max(canvasH, Math.round((compactMode ? compactMinWidth : 980) * pageHeight / pageWidth))
+    : canvasH;
   const visibleImages = images.filter((image) => getImageSrc?.(image.assetId));
+  const selectedImage = visibleImages.find((image) => activeImageId === image.id || selectedIds.includes(`image:${image.id}`));
+
+  useEffect(() => {
+    try { localStorage.setItem('aew:whiteboard-image-aspect', String(preserveImageAspect)); } catch { /* private browsing may deny local storage */ }
+  }, [preserveImageAspect]);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      setViewportSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [compactMode]);
 
   const patchPageDraft = <K extends keyof WhiteboardPage>(key: K, value: WhiteboardPage[K]) => {
     setPageDraft((draft) => draft ? { ...draft, [key]: value } : draft);
@@ -189,40 +249,33 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
     if (files?.length) onImageImport(Array.from(files), currentPage.id);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
-  const startImageGesture = (event: React.PointerEvent<HTMLElement>, image: BoardImage, resized = false) => {
+  const startImageGesture = (event: React.PointerEvent<HTMLElement>, image: BoardImage, handle: 'move' | BoardImageResizeHandle = 'move') => {
     if (!event.isPrimary || event.button !== 0) return;
+    if (imageGestureRef.current) return;
+    const rect = paperRef.current?.getBoundingClientRect();
+    if (!rect) return;
     event.preventDefault();
     event.stopPropagation();
     setActiveImageId(image.id);
     onAnnotationSelect([`image:${image.id}`]);
-    const gesture = { image, startX: event.clientX, startY: event.clientY, resized, moved: false };
-    imageGestureRef.current = { ...gesture, pointerId: event.pointerId };
+    const startPoint = clientPointToWhiteboard({ x: event.clientX, y: event.clientY }, rect, pageWidth, pageHeight);
+    const gesture: ImageGesture = { pointerId: event.pointerId, image, initialImage: image, startPoint, handle, moved: false };
+    imageGestureRef.current = gesture;
     setImageGesture(gesture);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const moveImageGesture = (event: React.PointerEvent<HTMLElement>) => {
     const active = imageGestureRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
+    const rect = paperRef.current?.getBoundingClientRect();
+    if (!rect) return;
     event.preventDefault();
     event.stopPropagation();
-    const dx = (event.clientX - active.startX) / Math.max(0.1, scale);
-    const dy = (event.clientY - active.startY) / Math.max(0.1, scale);
-    const moved = Math.hypot(dx, dy) > 1;
-    let nextImage = active.image;
-    if (active.resized) {
-      const ratio = active.image.height / Math.max(1, active.image.width);
-      const maxWidth = Math.min(pageWidth - active.image.x, (pageHeight - active.image.y) / Math.max(0.05, ratio));
-      const nextWidth = Math.max(60, Math.min(maxWidth, active.image.width + dx));
-      nextImage = { ...active.image, width: nextWidth, height: nextWidth * ratio };
-    } else {
-      nextImage = {
-        ...active.image,
-        x: Math.max(0, Math.min(pageWidth - active.image.width, active.image.x + dx)),
-        y: Math.max(0, Math.min(pageHeight - active.image.height, active.image.y + dy)),
-      };
-    }
-    const gesture = { image: nextImage, startX: active.startX, startY: active.startY, resized: active.resized, moved };
-    imageGestureRef.current = { ...gesture, pointerId: active.pointerId };
+    const currentPoint = clientPointToWhiteboard({ x: event.clientX, y: event.clientY }, rect, pageWidth, pageHeight);
+    const moved = Math.hypot(currentPoint.x - active.startPoint.x, currentPoint.y - active.startPoint.y) > 0.5;
+    const nextImage = updateBoardImageFromGesture(active.initialImage, active.startPoint, currentPoint, active.handle, pageWidth, pageHeight, preserveImageAspect);
+    const gesture: ImageGesture = { ...active, image: nextImage, moved };
+    imageGestureRef.current = gesture;
     setImageGesture(gesture);
   };
   const finishImageGesture = (event: React.PointerEvent<HTMLElement>) => {
@@ -230,10 +283,10 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
     if (!active || active.pointerId !== event.pointerId) return;
     event.stopPropagation();
     if (active.moved) onImageUpdate(active.image.id, {
-      x: active.resized ? active.image.x : imageGesture?.image.x,
-      y: active.resized ? active.image.y : imageGesture?.image.y,
-      width: active.resized ? imageGesture?.image.width : active.image.width,
-      height: active.resized ? imageGesture?.image.height : active.image.height,
+      x: active.image.x,
+      y: active.image.y,
+      width: active.image.width,
+      height: active.image.height,
     });
     imageGestureRef.current = null;
     setImageGesture(null);
@@ -263,8 +316,8 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
   useEffect(() => () => {
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
     const viewport = viewportRef.current;
-    if (viewport) onProjectUpdate({ scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft });
-  }, [project.id]);
+    if (viewport && !compactMode) onProjectUpdate({ scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft });
+  }, [compactMode, onProjectUpdate, project.id]);
   const saveScrollPositionSoon = (viewport: HTMLDivElement) => {
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
     scrollSaveTimerRef.current = window.setTimeout(() => {
@@ -278,11 +331,88 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
     const viewport = viewportRef.current;
     if (viewport) onProjectUpdate({ scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft });
   };
+  const closeBoard = () => {
+    const viewport = viewportRef.current;
+    const position = { scrollTop: viewport?.scrollTop ?? project.scrollTop, scrollLeft: viewport?.scrollLeft ?? project.scrollLeft };
+    commitScrollPosition();
+    onClose(position);
+  };
+  const jumpToSource = (docId: string, page: number) => {
+    const viewport = viewportRef.current;
+    const position = { scrollTop: viewport?.scrollTop ?? project.scrollTop, scrollLeft: viewport?.scrollLeft ?? project.scrollLeft };
+    commitScrollPosition();
+    onSourceJump(docId, page, position);
+  };
 
   return (
-    <main dir="rtl" className="flex h-[100dvh] min-h-[520px] flex-col overflow-hidden bg-background text-foreground">
+    <main dir="rtl" className={cls(
+      'text-foreground',
+      compactMode && overlayMode
+        ? 'fixed inset-0 z-[90] grid place-items-center bg-slate-950/25 p-2 sm:p-4'
+        : 'flex h-[100dvh] min-h-[520px] flex-col overflow-hidden bg-background',
+    )}>
+      <div className={cls(
+        'flex min-h-0 flex-col',
+        compactMode && overlayMode
+          ? 'h-[min(84dvh,900px)] w-[min(90vw,1240px)] rounded-xl border border-border/80 bg-card/95 shadow-2xl backdrop-blur-sm'
+          : 'h-full w-full',
+      )}>
+      {compactMode ? (
+      <header className="relative z-30 flex min-h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/95 px-2 shadow-sm sm:gap-2 sm:px-3">
+        <button type="button" data-testid="button-board-close" onClick={closeBoard} aria-label={t('العودة إلى الاستوديو', 'Back to studio')} title={t('إغلاق السبورة والعودة إلى الملف', 'Close board and return to document')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ArrowRight className="size-4" /></button>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-semibold sm:text-sm">{project.title}</div>
+          <div className="text-[9px] text-muted-foreground">{t('شرح محفوظ محليًا', 'Lesson saved locally')}</div>
+        </div>
+        <button type="button" aria-label={t('الصفحة السابقة', 'Previous page')} title={t('الصفحة السابقة', 'Previous page')} disabled={pages.findIndex((page) => page.id === currentPage.id) <= 0}
+          onClick={() => { const index = pages.findIndex((page) => page.id === currentPage.id); if (index > 0) onPageSelect(pages[index - 1]!.id); }}
+          className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowRight className="size-4" /></button>
+        <details className="relative shrink-0">
+          <summary data-testid="button-board-page-menu" aria-label={t('صفحات الشرح', 'Lesson pages')} className="flex h-9 max-w-[145px] cursor-pointer list-none items-center gap-1 rounded-lg border border-border px-2 text-[10px] hover:bg-secondary sm:max-w-[190px]">
+            <span className="truncate">{pages.findIndex((page) => page.id === currentPage.id) + 1} / {pages.length} · {currentPage.title}</span><ArrowDown className="size-3 shrink-0" />
+          </summary>
+          <div role="menu" className="absolute end-0 top-full z-[60] mt-1 max-h-[55dvh] w-[min(84vw,20rem)] overflow-y-auto rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-xl">
+            {pages.map((page, index) => <div key={page.id} className={cls('flex items-center gap-1 rounded-lg p-1', page.id === currentPage.id && 'bg-[hsl(var(--gold)/.10)]')}>
+              <button type="button" role="menuitem" data-testid={`button-select-page-${page.id}`} aria-current={page.id === currentPage.id ? 'page' : undefined}
+                onClick={(event) => { onPageSelect(page.id); event.currentTarget.closest('details')?.removeAttribute('open'); }}
+                className="min-w-0 flex-1 truncate rounded-md px-2 py-2 text-start text-xs hover:bg-secondary">{index + 1}. {page.title}</button>
+              <button type="button" data-testid={`button-page-up-${page.id}`} disabled={index === 0} aria-label={t('نقل الصفحة لأعلى', 'Move page up')} onClick={() => onPageReorder(page.id, 'up')} className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowUp className="size-3.5" /></button>
+              <button type="button" data-testid={`button-page-duplicate-${page.id}`} aria-label={t('تكرار الصفحة', 'Duplicate page')} onClick={() => onPageDuplicate(page.id)} className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><Copy className="size-3.5" /></button>
+              <button type="button" data-testid={`button-page-down-${page.id}`} disabled={index === pages.length - 1} aria-label={t('نقل الصفحة لأسفل', 'Move page down')} onClick={() => onPageReorder(page.id, 'down')} className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowDown className="size-3.5" /></button>
+            </div>)}
+            <button type="button" data-testid="button-delete-current-page" disabled={pages.length <= 1} onClick={() => setConfirmDeletePage(true)} className="mt-1 flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-35"><Trash2 className="size-3.5" />{t('حذف الصفحة الحالية', 'Delete current page')}</button>
+          </div>
+        </details>
+        <button type="button" aria-label={t('الصفحة التالية', 'Next page')} title={t('الصفحة التالية', 'Next page')} disabled={pages.findIndex((page) => page.id === currentPage.id) >= pages.length - 1}
+          onClick={() => { const index = pages.findIndex((page) => page.id === currentPage.id); if (index < pages.length - 1) onPageSelect(pages[index + 1]!.id); }}
+          className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary disabled:opacity-30"><ArrowLeft className="size-4" /></button>
+        <button type="button" data-testid="button-add-page" aria-label={t('إضافة صفحة', 'Add page')} title={t('إضافة صفحة شرح', 'Add lesson page')} onClick={() => onPageAdd()}
+          className="grid size-9 shrink-0 place-items-center rounded-lg bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))] hover:bg-[hsl(var(--petrol)/.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Plus className="size-4" /></button>
+        <details className="relative shrink-0">
+          <summary data-testid="button-board-more" aria-label={t('المزيد من أدوات السبورة', 'More board tools')} className="grid size-9 cursor-pointer list-none place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary"><MoreHorizontal className="size-4" /></summary>
+          <div role="menu" className="absolute end-0 top-full z-[60] mt-1 w-56 rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-xl">
+            <button type="button" data-testid="button-board-toggle-paper" onClick={() => {
+              const dark = !isDarkColor(currentPage.paperColor);
+              onTemplateApply(currentPage.id, {
+                id: currentPage.templateId, title: currentPage.title, category: 'Page', userCreated: false,
+                paperColor: dark ? '#111827' : '#fffefa', lineColor: dark ? '#718096' : '#d8e2e6',
+                spacing: currentPage.spacing, margin: currentPage.margin, layout: currentPage.layout, canvasMode: currentPage.canvasMode,
+              });
+            }} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary">
+              <span className="grid size-4 place-items-center rounded border border-border" style={{ backgroundColor: isDarkColor(currentPage.paperColor) ? '#fffefa' : '#111827' }} />
+              {isDarkColor(currentPage.paperColor) ? t('تحويل إلى سبورة بيضاء', 'Switch to whiteboard') : t('تحويل إلى سبورة سوداء', 'Switch to darkboard')}
+            </button>
+            <button type="button" data-testid="button-open-page-settings" onClick={() => openSettings()} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Settings2 className="size-4" />{t('إعدادات الصفحة والقوالب', 'Page settings and templates')}</button>
+            <button type="button" data-testid="button-open-export" onClick={() => { setExportPageIds([currentPage.id]); setPanel('export'); }} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Download className="size-4" />{t('تصدير الصفحات', 'Export pages')}</button>
+            <button type="button" data-testid="button-import-board-project" title={t('فتح ملف سبورة قابل للتعديل', 'Open editable board file')} onClick={() => projectInputRef.current?.click()} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Upload className="size-4" />{t('فتح مشروع سبورة', 'Open board project')}</button>
+            <button type="button" data-testid="button-export-board-project" title={t('حفظ نسخة قابلة للتعديل', 'Save editable project')} onClick={onEditableExport} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-xs hover:bg-secondary"><Save className="size-4" />{t('حفظ مشروع قابل للتعديل', 'Save editable project')}</button>
+          </div>
+        </details>
+        <input ref={projectInputRef} data-testid="input-open-board-project" type="file" accept=".aewboard" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) onEditableImport(file); event.target.value = ''; }} />
+      </header>
+      ) : (
       <header className="z-20 flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-2.5 shadow-sm sm:px-4">
-        <button type="button" data-testid="button-board-close" onClick={() => { commitScrollPosition(); onClose(); }} aria-label={t('العودة إلى الاستوديو', 'Back to studio')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ArrowRight className="size-4" /></button>
+        <button type="button" data-testid="button-board-close" onClick={closeBoard} aria-label={t('العودة إلى الاستوديو', 'Back to studio')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ArrowRight className="size-4" /></button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2"><span className="hidden size-2 rounded-full bg-[hsl(var(--petrol))] sm:block" /><h1 data-testid="text-board-title" className="truncate text-sm font-semibold sm:text-base">{project.title}</h1><span className="hidden rounded-full border border-[hsl(var(--petrol)/.3)] bg-[hsl(var(--petrol)/.08)] px-2 py-0.5 text-[10px] text-[hsl(var(--petrol))] sm:inline">{t('محفوظ محليًا', 'Saved locally')}</span></div>
           <p className="hidden text-[10px] text-muted-foreground sm:block">{t('سبورة شرح مستقلة', 'Independent lesson board')} · {pages.length} {t('صفحات', 'pages')}</p>
@@ -297,9 +427,10 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
         <button type="button" data-testid="button-open-page-settings" onClick={openSettings} aria-label={t('إعدادات الصفحة والقوالب', 'Page settings and templates')} className="flex h-9 items-center gap-2 rounded-lg border border-border px-2.5 text-xs hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Settings2 className="size-4" /><span className="hidden sm:inline">{t('إعدادات الصفحة', 'Page settings')}</span></button>
         <button type="button" data-testid="button-open-export" onClick={() => { setExportPageIds([currentPage.id]); setPanel('export'); }} className="flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Download className="size-4" /><span className="hidden sm:inline">{t('تصدير', 'Export')}</span></button>
       </header>
+      )}
 
-      <div className="flex min-h-0 flex-1">
-        <aside aria-label={t('صفحات السبورة', 'Board pages')} className="z-10 flex w-[70px] shrink-0 flex-col border-e border-border bg-sidebar sm:w-[92px]">
+      <div className={cls('flex min-h-0 flex-1', compactMode ? 'flex-col' : '')}>
+        {!compactMode && <aside aria-label={t('صفحات السبورة', 'Board pages')} className="z-10 flex w-[70px] shrink-0 flex-col border-e border-border bg-sidebar sm:w-[92px]">
           <div className="flex items-center justify-between px-2 py-2"><span className="text-[10px] font-semibold text-muted-foreground">{t('الصفحات', 'PAGES')}</span><button type="button" data-testid="button-add-page" aria-label={t('إضافة صفحة', 'Add page')} onClick={() => onPageAdd()} className="grid size-7 place-items-center rounded-md bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))] hover:bg-[hsl(var(--petrol)/.2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Plus className="size-4" /></button></div>
           <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-1.5 pb-3 sm:px-2" aria-label={t('صفحات الدرس', 'Lesson pages')}>
             {pages.map((page, index) => {
@@ -320,27 +451,63 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
             {!pages.length && <div className="py-8 text-center text-[10px] text-muted-foreground">{t('لا توجد صفحات بعد', 'No pages yet')}</div>}
           </nav>
           <button type="button" data-testid="button-delete-current-page" disabled={pages.length <= 1} onClick={() => setConfirmDeletePage(true)} title={t('حذف الصفحة الحالية', 'Delete current page')} className="m-2 grid h-8 place-items-center rounded-md border border-border text-muted-foreground hover:border-destructive/40 hover:text-destructive disabled:opacity-30"><Trash2 className="size-3.5" /></button>
-        </aside>
+        </aside>}
 
-        <section className="flex min-w-0 flex-1 flex-col">
-          <div className="z-10 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-card/95 px-2 sm:px-4">
+        <section className={cls('flex min-h-0 min-w-0 flex-1 flex-col', compactMode && 'overflow-hidden')}>
+          <div className={cls('z-10 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-card/95 px-2 sm:px-4', compactMode && 'min-h-9')}>
             <div className="flex min-w-0 items-center gap-2">
               <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground"><FileText className="size-3.5" /></span>
               <div className="min-w-0"><div className="truncate text-xs font-medium">{currentPage.title}</div><div className="text-[9px] text-muted-foreground">{t('صفحة', 'Page')} {Math.max(0, pages.findIndex((p) => p.id === currentPage.id) + 1)} {t('من', 'of')} {pages.length}</div></div>
             </div>
             <div className="flex items-center gap-1">
-              <button type="button" data-testid="button-insert-image" onClick={() => fileInputRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-[10px] hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ImagePlus className="size-3.5 text-[hsl(var(--petrol))]" /><span className="hidden sm:inline">{t('صورة', 'Image')}</span></button>
+              {!compactMode && <>
+                <button type="button" data-testid="button-insert-image" onClick={() => fileInputRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-[10px] hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ImagePlus className="size-3.5 text-[hsl(var(--petrol))]" /><span className="hidden sm:inline">{t('صورة', 'Image')}</span></button>
+                <button type="button" data-testid="button-quick-text" aria-label={t('اختيار أداة النص', 'Choose text tool')} onClick={() => selectTool('text')} className={cls('grid size-8 place-items-center rounded-md border border-border hover:bg-secondary', tool === 'text' && 'bg-[hsl(var(--petrol)/.15)] text-[hsl(var(--petrol))]')}><Type className="size-4" /></button>
+              </>}
               <input ref={fileInputRef} data-testid="input-board-images" type="file" accept="image/*" multiple className="hidden" onChange={(e) => addImageFiles(e.target.files)} />
-              <button type="button" data-testid="button-quick-text" aria-label={t('اختيار أداة النص', 'Choose text tool')} onClick={() => selectTool('text')} className={cls('grid size-8 place-items-center rounded-md border border-border hover:bg-secondary', tool === 'text' && 'bg-[hsl(var(--petrol)/.15)] text-[hsl(var(--petrol))]')}><Type className="size-4" /></button>
-              {currentPage.sourceDocId && currentPage.sourcePage && <button type="button" data-testid="button-jump-source" onClick={() => onSourceJump(currentPage.sourceDocId!, currentPage.sourcePage!)} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-[10px] hover:bg-secondary"><BookOpen className="size-3.5" /><span className="hidden sm:inline">{t('المصدر ص.', 'Source p.')}{currentPage.sourcePage}</span><span className="sm:hidden">{t('مرجع', 'Ref.')}</span></button>}
-              <button type="button" data-testid="button-page-more-actions" title={t('تكرار الصفحة', 'Duplicate page')} onClick={() => onPageDuplicate(currentPage.id)} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><MoreHorizontal className="size-4" /></button>
+              {currentPage.sourceDocId && currentPage.sourcePage && <button type="button" data-testid="button-jump-source" onClick={() => jumpToSource(currentPage.sourceDocId!, currentPage.sourcePage!)} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-[10px] hover:bg-secondary"><BookOpen className="size-3.5" /><span className="hidden sm:inline">{t('المصدر ص.', 'Source p.')}{currentPage.sourcePage}</span><span className="sm:hidden">{t('مرجع', 'Ref.')}</span></button>}
+              {!compactMode && <button type="button" data-testid="button-page-more-actions" title={t('تكرار الصفحة', 'Duplicate page')} onClick={() => onPageDuplicate(currentPage.id)} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><MoreHorizontal className="size-4" /></button>}
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-1 bg-[hsl(var(--background))]">
-            <div ref={viewportRef} data-testid="whiteboard-viewport" onScroll={(event) => saveScrollPositionSoon(event.currentTarget)} className="relative min-w-0 flex-1 overflow-auto p-3 sm:p-6" style={{ backgroundImage: 'radial-gradient(hsl(var(--border)/.55) .75px, transparent .75px)', backgroundSize: '16px 16px' }}>
+          {compactMode && <div data-testid="whiteboard-writing-toolbar" aria-label={t('أدوات الكتابة', 'Writing tools')} className="z-20 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-[hsl(221_46%_8%/.92)] px-2 py-1.5 text-foreground shadow-sm" dir="rtl">
+            <button type="button" data-testid="button-whiteboard-undo" aria-label={t('تراجع', 'Undo')} title={t('تراجع', 'Undo')} disabled={!canUndo} onClick={onUndo} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground hover:bg-secondary disabled:opacity-35"><Undo2 className="size-4" /></button>
+            <button type="button" data-testid="button-whiteboard-redo" aria-label={t('إعادة', 'Redo')} title={t('إعادة', 'Redo')} disabled={!canRedo} onClick={onRedo} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground hover:bg-secondary disabled:opacity-35"><Redo2 className="size-4" /></button>
+            <span className="mx-0.5 h-6 w-px shrink-0 bg-border" />
+            {([
+              ['pen', t('قلم', 'Pen'), FileText], ['highlight', t('ماركر', 'Marker'), FileImage],
+              ['eraser', t('ممحاة', 'Eraser'), RotateCcw], ['select', t('تحديد', 'Select'), Grid2X2],
+              ['line', t('خط', 'Line'), MoveHorizontal], ['arrow', t('سهم', 'Arrow'), ArrowLeft],
+              ['rect', t('مربع', 'Rectangle'), LayoutTemplate], ['ellipse', t('بيضاوي', 'Ellipse'), MoreHorizontal],
+              ['text', t('نص', 'Text'), Type],
+            ] as const).map(([id, label, Icon]) => <button key={id} type="button" data-testid={`button-tool-${id}`} aria-label={label} aria-pressed={tool === id} title={label} onClick={() => selectTool(id)}
+              className={cls('grid size-9 shrink-0 place-items-center rounded-lg border border-transparent text-muted-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tool === id && 'border-[hsl(var(--petrol)/.4)] bg-[hsl(var(--petrol)/.18)] text-[hsl(var(--petrol))]')}>
+              <Icon className="size-4" />
+            </button>)}
+            <button type="button" data-testid="button-insert-image" aria-label={t('إدراج صورة', 'Insert image')} title={t('إدراج صورة', 'Insert image')} onClick={() => fileInputRef.current?.click()} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground hover:bg-secondary"><ImagePlus className="size-4" /></button>
+            {selectedImage && <button type="button" data-testid="toggle-image-aspect-ratio" aria-pressed={preserveImageAspect}
+              aria-label={preserveImageAspect ? t('نسبة الزوايا محفوظة', 'Corner aspect ratio locked') : t('نسبة الزوايا حرة', 'Corner aspect ratio free')}
+              title={preserveImageAspect ? t('حفظ نسبة الأبعاد عند سحب الزوايا', 'Preserve aspect ratio when dragging corners') : t('تغيير أبعاد الزوايا بحرية', 'Resize both corner dimensions freely')}
+              onClick={() => setPreserveImageAspect((value) => !value)}
+              className={cls('h-9 shrink-0 rounded-lg border px-2 text-[10px]', preserveImageAspect ? 'border-[hsl(var(--gold)/.5)] bg-[hsl(var(--gold)/.12)] text-gold-contrast' : 'border-border text-muted-foreground hover:bg-secondary')}>
+              {preserveImageAspect ? t('النسبة محفوظة', 'Ratio locked') : t('نسبة حرة', 'Free ratio')}
+            </button>}
+            <span className="mx-0.5 h-6 w-px shrink-0 bg-border" />
+            <label title={t('لون القلم', 'Ink color')} className="grid size-9 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-lg border border-border/70 bg-card p-1"><input aria-label={t('لون القلم', 'Ink color')} data-testid="input-annotation-color" type="color" value={color} onChange={(e) => onAnnotationToolChange({ color: e.target.value })} className="size-7 cursor-pointer border-0 bg-transparent" /></label>
+            <label title={t('سُمك الأداة', 'Tool thickness')} className="flex shrink-0 items-center gap-2 rounded-lg border border-border/70 px-2 py-1 text-[10px] text-muted-foreground">
+              <span>{width.toFixed(1)}</span><input aria-label={t('سُمك الأداة', 'Tool thickness')} data-testid="input-annotation-width" type="range" min="1" max="12" step="0.5" value={width} onChange={(e) => onAnnotationToolChange({ width: Number(e.target.value) })} className="w-20 accent-[hsl(var(--petrol))]" />
+            </label>
+            {tool === 'pen' && <select aria-label={t('نوع القلم', 'Pen type')} data-testid="select-pen-brush" value={brush} onChange={(e) => onAnnotationToolChange({ brush: e.target.value as Brush })} className="h-9 shrink-0 rounded-lg border border-border bg-card px-2 text-[10px]"><option value="pen">{t('قلم', 'Pen')}</option><option value="pencil">{t('رصاص', 'Pencil')}</option><option value="marker">{t('ماركر', 'Marker')}</option><option value="fountain">{t('حبر', 'Fountain')}</option></select>}
+            {tool === 'highlight' && <label className="flex shrink-0 items-center gap-1 rounded-lg border border-border/70 px-2 text-[10px]"><span>{opacity}%</span><input aria-label={t('شفافية الماركر', 'Highlighter opacity')} data-testid="input-highlight-opacity" type="range" min="10" max="100" step="5" value={opacity} onChange={(e) => onAnnotationToolChange({ opacity: Number(e.target.value) })} className="w-16 accent-[hsl(var(--petrol))]" /></label>}
+            {tool === 'text' && <label className="flex shrink-0 items-center gap-1 rounded-lg border border-border/70 px-2 text-[10px]"><span>{textSize}px</span><input aria-label={t('حجم النص', 'Text size')} data-testid="input-text-size" type="range" min="12" max="48" step="2" value={textSize} onChange={(e) => onAnnotationToolChange({ textSize: Number(e.target.value) })} className="w-16 accent-[hsl(var(--petrol))]" /></label>}
+            {tool === 'eraser' && <select aria-label={t('نوع الممحاة', 'Eraser type')} data-testid="select-eraser-mode" value={eraserMode} onChange={(e) => onAnnotationToolChange({ eraserMode: e.target.value as EraserMode })} className="h-9 shrink-0 rounded-lg border border-border bg-card px-2 text-[10px]"><option value="object">{t('عنصر', 'Object')}</option><option value="stroke">{t('ضربة', 'Stroke')}</option><option value="area">{t('مساحة', 'Area')}</option></select>}
+            <button type="button" data-testid="toggle-smart-shapes" aria-pressed={smartShapeSettings.enabled} onClick={() => onAnnotationToolChange({ smartShapeSettings: { ...smartShapeSettings, enabled: !smartShapeSettings.enabled } })} className={cls('h-9 shrink-0 rounded-lg border border-border px-2 text-[10px]', smartShapeSettings.enabled ? 'bg-[hsl(var(--gold)/.2)] text-gold-contrast' : 'text-muted-foreground hover:bg-secondary')}>{t('شكل ذكي', 'Smart shape')}</button>
+          </div>}
+
+          <div className={cls('flex min-h-0 flex-1', compactMode ? 'bg-transparent' : 'bg-[hsl(var(--background))]')}>
+            <div ref={viewportRef} data-testid="whiteboard-viewport" onScroll={(event) => saveScrollPositionSoon(event.currentTarget)} className={cls('relative min-w-0 flex-1 overflow-auto', compactMode ? 'p-2 sm:p-3' : 'p-3 sm:p-6')} style={{ backgroundImage: compactMode && overlayMode ? undefined : 'radial-gradient(hsl(var(--border)/.55) .75px, transparent .75px)', backgroundSize: '16px 16px' }}>
               <div className="mx-auto flex min-h-full w-max min-w-full items-start justify-center">
-                <div className={cls('relative my-2 shrink-0 overflow-hidden shadow-[0_16px_50px_-22px_hsl(220_42%_3%/.8),0_0_0_1px_hsl(220_20%_5%/.15)]', currentPage.canvasMode === 'infinite' ? 'rounded-xl' : 'rounded-[2px]')}
+                <div ref={paperRef} className={cls('relative my-1 shrink-0 overflow-hidden shadow-[0_16px_50px_-22px_hsl(220_42%_3%/.8),0_0_0_1px_hsl(220_20%_5%/.15)]', currentPage.canvasMode === 'infinite' ? 'rounded-xl' : 'rounded-[2px]')}
                   data-testid="whiteboard-paper" style={{ width: paperW, height: paperH, backgroundColor: currentPage.paperColor }}>
                   <PaperLayout page={currentPage} pageWidth={pageWidth} pageHeight={pageHeight} scale={scale} />
                   {visibleImages.map((image) => {
@@ -349,23 +516,29 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
                     const selected = activeImageId === image.id || selectedIds.includes(`image:${image.id}`);
                     const displayImage = imageGesture?.image.id === image.id ? imageGesture.image : image;
                     return <div key={image.id} data-testid={`whiteboard-image-${image.id}`} onClick={() => { setActiveImageId(image.id); onAnnotationSelect([`image:${image.id}`]); }}
-                      onPointerDown={(event) => startImageGesture(event, image)} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
+                      onPointerDown={tool === 'select' ? (event) => startImageGesture(event, image) : undefined} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
                       onPointerCancel={finishImageGesture} onLostPointerCapture={finishImageGesture}
-                      className={cls('absolute z-30 touch-none overflow-visible', selected ? 'ring-2 ring-[hsl(var(--petrol))]' : 'hover:ring-1 hover:ring-[hsl(var(--petrol)/.5)]')}
+                      className={cls('absolute z-30 touch-none overflow-visible', tool === 'select' ? 'pointer-events-auto' : 'pointer-events-none', selected ? 'ring-2 ring-[hsl(var(--petrol))] ring-offset-2 ring-offset-transparent' : 'hover:ring-1 hover:ring-[hsl(var(--petrol)/.5)]')}
                       style={{ left: displayImage.x * scale, top: displayImage.y * scale, width: displayImage.width * scale, height: displayImage.height * scale }}>
-                      <img src={src} alt="Board image" draggable={false} className="size-full object-contain" />
-                      {selected && <div className="absolute right-1 top-1 flex gap-1">
+                      <img src={src} alt={t('صورة على السبورة', 'Whiteboard image')} draggable={false} className="pointer-events-none size-full object-contain" />
+                      {selected && <div className="pointer-events-auto absolute right-1 top-1 flex gap-1">
                         <button type="button" data-testid={`button-move-image-${image.id}`} aria-label={t('تحريك الصورة', 'Move image')}
-                          onPointerDown={(event) => startImageGesture(event, image)} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
+                          onPointerDown={(event) => startImageGesture(event, image, 'move')} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
                           onPointerCancel={finishImageGesture} onLostPointerCapture={finishImageGesture}
                           className="grid size-7 touch-none place-items-center rounded-full bg-slate-900/90 text-white"><Move className="size-3.5" /></button>
                         <button type="button" data-testid={`button-copy-image-${image.id}`} aria-label={t('تكرار الصورة', 'Duplicate image')} onPointerDown={(event) => event.stopPropagation()} onClick={(e) => { e.stopPropagation(); onImageDuplicate(image.id); }} className="grid size-7 place-items-center rounded-full bg-slate-900/90 text-white"><Copy className="size-3.5" /></button>
                         <button type="button" data-testid={`button-remove-image-${image.id}`} aria-label={t('حذف الصورة', 'Delete image')} onPointerDown={(event) => event.stopPropagation()} onClick={(e) => { e.stopPropagation(); onImageDelete(image.id); setActiveImageId(null); }} className="grid size-7 place-items-center rounded-full bg-red-700/90 text-white"><X className="size-3.5" /></button>
                       </div>}
-                      {selected && <button type="button" data-testid={`button-resize-image-${image.id}`} aria-label={t('اسحب لتغيير حجم الصورة مع الحفاظ على أبعادها', 'Drag to resize image proportionally')}
-                        onPointerDown={(event) => startImageGesture(event, image, true)} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
+                      {selected && IMAGE_RESIZE_HANDLES.map((handle) => <button key={handle.id} type="button"
+                        data-testid={`handle-resize-image-${image.id}-${handle.id}`}
+                        aria-label={t(`تغيير الحجم من ${handle.id}`, `Resize from ${handle.id}`)}
+                        title={preserveImageAspect ? t('اسحب المقبض. النسبة محفوظة عند الزوايا فقط.', 'Drag handle. Aspect ratio is preserved only at corners.') : t('اسحب المقبض لتغيير الحجم.', 'Drag handle to resize.')}
+                        onPointerDown={(event) => startImageGesture(event, image, handle.id)} onPointerMove={moveImageGesture} onPointerUp={finishImageGesture}
                         onPointerCancel={finishImageGesture} onLostPointerCapture={finishImageGesture}
-                        className="absolute -bottom-3 -right-3 grid size-7 touch-none place-items-center rounded-full border-2 border-white bg-[hsl(var(--petrol))] text-white shadow"><Plus className="size-3.5" /></button>}
+                        className={cls('pointer-events-auto absolute z-40 grid size-10 touch-none place-items-center rounded-full border-2 border-white bg-[hsl(var(--petrol))] shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]', handle.className)}
+                        style={{ cursor: handle.cursor, touchAction: 'none' }}>
+                        <span className="size-2.5 rounded-sm bg-white" />
+                      </button>)}
                     </div>;
                   })}
                   {currentPage.solutionCovers?.length ? <SolutionCoverOverlay
@@ -381,18 +554,18 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
                   </div>
                   {currentPage.examCard && <ExamCardOverlay card={currentPage.examCard} onChange={onExamCardChange} onEdit={onExamCardEdit} />}
                 </div>
-                {project.swipeToAdd && <button type="button" data-testid="button-swipe-to-add-page" className="mx-auto mt-3 flex min-h-11 w-[min(100%,32rem)] items-center justify-center gap-2 rounded-xl border border-dashed border-[hsl(var(--petrol)/.5)] bg-card/70 px-4 text-xs text-muted-foreground hover:bg-card touch-pan-x"
+                {!compactMode && project.swipeToAdd && <button type="button" data-testid="button-swipe-to-add-page" className="mx-auto mt-3 flex min-h-11 w-[min(100%,32rem)] items-center justify-center gap-2 rounded-xl border border-dashed border-[hsl(var(--petrol)/.5)] bg-card/70 px-4 text-xs text-muted-foreground hover:bg-card touch-pan-x"
                   onPointerDown={(event) => { if (!event.isPrimary || event.button !== 0) return; swipeStartYRef.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); }}
                   onPointerUp={(event) => { const start = swipeStartYRef.current; swipeStartYRef.current = null; if (start !== null && start - event.clientY > 64) onPageAdd(); }}
                   onPointerCancel={() => { swipeStartYRef.current = null; }}>
                   <ArrowUp className="size-4 text-[hsl(var(--petrol))]" />{t('اسحب لأعلى من هنا لإضافة صفحة', 'Swipe up here to add a page')}
                 </button>}
               </div>
-              <div className="pointer-events-none sticky bottom-2 start-2 mt-[-34px] flex w-fit items-center gap-1 rounded-lg border border-border bg-card/90 px-2 py-1 text-[9px] text-muted-foreground shadow-sm backdrop-blur-sm">
+              {!compactMode && <div className="pointer-events-none sticky bottom-2 start-2 mt-[-34px] flex w-fit items-center gap-1 rounded-lg border border-border bg-card/90 px-2 py-1 text-[9px] text-muted-foreground shadow-sm backdrop-blur-sm">
                 <span className="size-1.5 rounded-full bg-[hsl(var(--petrol))]" />{t('مستقلة عن صفحات الملف', 'Independent from document pages')}
-              </div>
+              </div>}
             </div>
-            <aside aria-label={t('أدوات الكتابة', 'Annotation tools')} className="z-10 flex w-[52px] shrink-0 flex-col items-center gap-1.5 border-s border-border bg-sidebar py-2 sm:w-[64px]">
+            {!compactMode && <aside aria-label={t('أدوات الكتابة', 'Annotation tools')} className="z-10 flex w-[52px] shrink-0 flex-col items-center gap-1.5 border-s border-border bg-sidebar py-2 sm:w-[64px]">
               <div className="flex flex-col gap-1">
                 <button type="button" data-testid="button-whiteboard-undo" aria-label={t('تراجع', 'Undo')} title={t('تراجع', 'Undo')} disabled={!canUndo} onClick={onUndo} className="grid size-8 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary disabled:opacity-35"><Undo2 className="size-4" /></button>
                 <button type="button" data-testid="button-whiteboard-redo" aria-label={t('إعادة', 'Redo')} title={t('إعادة', 'Redo')} disabled={!canRedo} onClick={onRedo} className="grid size-8 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-secondary disabled:opacity-35"><Redo2 className="size-4" /></button>
@@ -414,13 +587,17 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
               {tool === 'eraser' && <select aria-label="Eraser mode" data-testid="select-eraser-mode" value={eraserMode} onChange={(e) => onAnnotationToolChange({ eraserMode: e.target.value as EraserMode })} className="max-w-12 rounded border border-border bg-card p-1 text-[8px]"><option value="object">Object</option><option value="stroke">Stroke</option><option value="area">Area</option></select>}
               <button type="button" data-testid="toggle-smart-shapes" aria-pressed={smartShapeSettings.enabled} onClick={() => onAnnotationToolChange({ smartShapeSettings: { ...smartShapeSettings, enabled: !smartShapeSettings.enabled } })} className={cls('rounded-md border border-border px-1.5 py-1 text-[8px]', smartShapeSettings.enabled ? 'bg-[hsl(var(--gold)/.2)] text-gold-contrast' : 'text-muted-foreground')}>Shape assist</button>
               <span className="mt-auto mb-1 rounded-full border border-border px-1.5 py-0.5 text-[8px] text-muted-foreground" title={getToolLabel(tool)}>{getToolLabel(tool)}</span>
-            </aside>
+            </aside>}
           </div>
-          <footer className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-3 text-[9px] text-muted-foreground">
+          {compactMode ? <footer data-testid="whiteboard-save-status" className="flex min-h-7 shrink-0 items-center justify-between gap-2 border-t border-border bg-card/95 px-3 text-[9px] text-muted-foreground">
+            <span className="truncate">{t('سبورة محلية · محفوظة على هذا الجهاز', 'Local board · saved on this device')}</span>
+            <span className="font-mono-num">{Math.round(scale * 100)}%</span>
+          </footer> : <footer className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-3 text-[9px] text-muted-foreground">
             <span className="truncate">{t('سبورة دون اتصال · التغييرات محفوظة على هذا الجهاز', 'Offline board · changes stay on this device')}</span>
             <div className="flex items-center gap-2"><button type="button" data-testid="button-mobile-swipe-toggle" onClick={() => onProjectUpdate({ swipeToAdd: !project.swipeToAdd })} className="sm:hidden">{project.swipeToAdd ? t('السحب مفعّل', 'Swipe on') : t('السحب متوقف', 'Swipe off')}</button><span className="font-mono-num">{Math.round(scale * 100)}%</span></div>
-          </footer>
+          </footer>}
         </section>
+      </div>
       </div>
 
       {panel === 'settings' && pageDraft && <ModalFrame title={t('إعدادات الصفحة والقوالب', 'Page settings & templates')} onClose={() => setPanel(null)}
@@ -457,7 +634,7 @@ export function IndependentWhiteboard(props: IndependentWhiteboardProps) {
                 <label className="text-xs font-medium">{t('عنوان الصفحة أو الغلاف', 'Page / cover title')}<input data-testid="input-page-title" value={pageDraft.title} onChange={(e) => patchPageDraft('title', e.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 outline-none focus:ring-2 focus:ring-ring" /></label>
                 <label className="text-xs font-medium">{t('نوع الصفحة', 'Page role')}<select data-testid="select-page-role" value={pageDraft.layout === 'cover' ? 'cover' : 'page'} onChange={(e) => { if (e.target.value === 'cover') applyTemplateToDraft(BUILT_IN_TEMPLATES.find((t) => t.id === 'cover')!); else if (pageDraft.layout === 'cover') applyTemplateToDraft(BUILT_IN_TEMPLATES.find((t) => t.id === 'blank')!); }} className="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3"><option value="page">{t('صفحة شرح', 'Lesson page')}</option><option value="cover">{t('غلاف مستند', 'Document cover')}</option></select></label>
                 <label className="text-xs font-medium">{t('تخطيط الورقة', 'Paper layout')}<select data-testid="select-paper-layout" value={pageDraft.layout} onChange={(e) => patchPageDraft('layout', e.target.value as WhiteboardLayout)} className="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 outline-none focus:ring-2 focus:ring-ring">{BUILT_IN_TEMPLATES.map((t) => <option key={t.id} value={t.layout}>{t.title}</option>)}</select></label>
-                <fieldset><legend className="text-xs font-medium">{t('لون الورق', 'Paper color')}</legend><div className="mt-2 flex flex-wrap items-center gap-2">{SWATCHES.map((swatch) => <button key={swatch} type="button" data-testid={`button-paper-color-${swatch.slice(1)}`} aria-label={`${t('الورق', 'Paper')} ${swatch}`} onClick={() => patchPageDraft('paperColor', swatch)} className={cls('size-8 rounded-full border border-slate-400/50', pageDraft.paperColor === swatch && 'ring-2 ring-[hsl(var(--petrol))] ring-offset-2')} style={{ background: swatch }} />)}<label title={t('لون ورق مخصص', 'Custom paper color')} className="grid size-8 cursor-pointer place-items-center overflow-hidden rounded-full border border-border text-sm">+<input aria-label={t('لون ورق مخصص', 'Custom paper color')} data-testid="input-custom-paper-color" type="color" value={pageDraft.paperColor} onChange={(e) => patchPageDraft('paperColor', e.target.value)} className="absolute size-px opacity-0" /></label></div></fieldset>
+                <fieldset><legend className="text-xs font-medium">{t('لون الورق', 'Paper color')}</legend><div className="mt-2 flex flex-wrap items-center gap-2">{SWATCHES.map((swatch) => <button key={swatch} type="button" data-testid={`button-paper-color-${swatch.slice(1)}`} aria-label={`${t('الورق', 'Paper')} ${swatch}`} onClick={() => { patchPageDraft('paperColor', swatch); if (isDarkColor(swatch)) patchPageDraft('lineColor', '#718096'); }} className={cls('size-8 rounded-full border border-slate-400/50', pageDraft.paperColor === swatch && 'ring-2 ring-[hsl(var(--petrol))] ring-offset-2')} style={{ background: swatch }} />)}<label title={t('لون ورق مخصص', 'Custom paper color')} className="grid size-8 cursor-pointer place-items-center overflow-hidden rounded-full border border-border text-sm">+<input aria-label={t('لون ورق مخصص', 'Custom paper color')} data-testid="input-custom-paper-color" type="color" value={pageDraft.paperColor} onChange={(e) => { patchPageDraft('paperColor', e.target.value); if (isDarkColor(e.target.value)) patchPageDraft('lineColor', '#718096'); }} className="absolute size-px opacity-0" /></label></div></fieldset>
                 <fieldset><legend className="text-xs font-medium">{t('لون الخطوط', 'Line color')}</legend><div className="mt-2 flex flex-wrap items-center gap-2">{INK_SWATCHES.map((swatch) => <button key={swatch} type="button" data-testid={`button-line-color-${swatch.slice(1)}`} aria-label={`${t('الخطوط', 'Lines')} ${swatch}`} onClick={() => patchPageDraft('lineColor', swatch)} className={cls('size-8 rounded-full border border-slate-400/50', pageDraft.lineColor === swatch && 'ring-2 ring-[hsl(var(--petrol))] ring-offset-2')} style={{ background: swatch }} />)}<label title={t('لون خطوط مخصص', 'Custom line color')} className="grid size-8 cursor-pointer place-items-center overflow-hidden rounded-full border border-border text-sm">+<input aria-label={t('لون خطوط مخصص', 'Custom line color')} data-testid="input-custom-line-color" type="color" value={pageDraft.lineColor} onChange={(e) => patchPageDraft('lineColor', e.target.value)} className="absolute size-px opacity-0" /></label></div></fieldset>
                 <label className="rounded-lg border border-border p-3 text-xs">{t('تباعد السطور', 'Line spacing')} <span className="float-left font-mono-num text-[hsl(var(--petrol))]">{pageDraft.spacing}px</span><input data-testid="input-line-spacing" type="range" min="12" max="56" value={pageDraft.spacing} onChange={(e) => patchPageDraft('spacing', Number(e.target.value))} className="mt-3 w-full accent-[hsl(var(--petrol))]" /></label>
                 <label className="rounded-lg border border-border p-3 text-xs">{t('هامش الصفحة', 'Page margin')} <span className="float-left font-mono-num text-[hsl(var(--petrol))]">{pageDraft.margin}px</span><input data-testid="input-page-margin" type="range" min="0" max="120" value={pageDraft.margin} onChange={(e) => patchPageDraft('margin', Number(e.target.value))} className="mt-3 w-full accent-[hsl(var(--petrol))]" /></label>

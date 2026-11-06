@@ -27,8 +27,8 @@ The alternate segmented radial should follow the user's second reference: an eig
 
 ## Fullscreen page fill
 
-When fullscreen uses the fill-width action, stretch each page frame to the available reader viewport with zero outer inset or inter-page gap. Keep Fit Page available for users who want the original aspect ratio, and restore the saved zoom/fit when fullscreen exits. PDF, slide, and annotation surfaces must share the same frame so saved marks stay aligned.
+Fullscreen must never stretch a PDF page or place artificial white paper around it. Offer Fill Screen (cover, preserve aspect ratio, and allow panning over cropped overflow), Fit Width, and Fit Page; choose Fill Screen by default only when the current page/spread ratio is reasonably close to the viewport, otherwise choose Fit Width. Keep overflow areas on a dark neutral reader background, and keep toolbars as overlays so hiding them never changes the viewport or resets zoom/center. Restore the normal workspace zoom/fit when exiting fullscreen.
 
-**Why:** The user explicitly wants the document to occupy the entire screen; width-only fitting left visible gutters, while separate canvas and annotation scaling would misalign marks.
+**Why:** The user clarified that black gutters should not be replaced by white margins and that page/text proportions must remain exact; portrait pages on widescreen displays must not be stretched horizontally.
 
-**How to apply:** Make the full-bleed frame a layout property, not a toolbar offset. Keep page navigation and annotation controls as overlays, and leave per-document geometry and stored reading state untouched.
+**How to apply:** Compute proportional cover/contain scales from the viewport and page dimensions, including spread pairs and rotation. Clip only through the scroll viewport, preserve annotation/canvas alignment, provide zoom and recenter controls, and keep floating controls from reserving content space.
