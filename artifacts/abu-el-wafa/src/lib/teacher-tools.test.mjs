@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+  cropCanvasToPng, normalizeSelection, resizeBoxFromHandle, scalePointsToBox, selectionBounds, validateExamQuestion,
+} from './teacher-tools.mjs';
+
+test('selection bounds are finite and selections clamp to page bounds', () => {
+  assert.deepEqual(selectionBounds([10, 20, 60, 20, 60, 70, 10, 70]), { x: 10, y: 20, w: 50, h: 50 });
+  assert.deepEqual(normalizeSelection([-5, 10, 60, 10, 60, 80], 50, 60)?.bounds, { x: 0, y: 10, w: 50, h: 50 });
+  assert.equal(normalizeSelection([1, 1, 2, 2], 100, 100), null);
+  assert.equal(normalizeSelection([0, 0, Infinity, 3, 4, 4], 100, 100), null);
+});
+
+test('image and cover resize handles adjust the requested edges and may lock corner ratio', () => {
+  const start = { x: 20, y: 30, w: 100, h: 50 };
+  assert.deepEqual(resizeBoxFromHandle(start, 'e', { x: 150, y: 30 }), { x: 20, y: 30, w: 130, h: 50 });
+  assert.deepEqual(resizeBoxFromHandle(start, 's', { x: 20, y: 110 }), { x: 20, y: 30, w: 100, h: 80 });
+  const locked = resizeBoxFromHandle(start, 'se', { x: 160, y: 120 }, true);
+  assert.ok(Math.abs(locked.w / locked.h - 2) < 0.001);
+});
+
+test('freehand cover points scale with a resized bounding box', () => {
+  const points = [10, 10, 30, 10, 25, 30, 10, 10];
+  assert.deepEqual(scalePointsToBox(points, { x: 10, y: 10, w: 20, h: 20 }, { x: 20, y: 5, w: 40, h: 10 }),
+    [20, 5, 60, 5, 50, 15, 20, 5]);
+});
+
+test('crop uses a clipped local canvas region and rotates output without uploading or retaining a source canvas', () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const contexts = [];
+  class Canvas {
+    width = 0;
+    height = 0;
+    context = {
+      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, clip() {}, drawImage() {}, translate() {}, rotate() {},
+    };
+    getContext() { contexts.push(this.context); return this.context; }
+    toDataURL(type) { return `${type}:${this.width}x${this.height}`; }
+  }
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => new Canvas() } });
+  try {
+    const source = new Canvas();
+    source.width = 400; source.height = 200;
+    const result = cropCanvasToPng(source, 200, 100, [10, 10, 50, 10, 50, 30, 10, 30], 90);
+    assert.equal(result, 'image/png:40x80');
+    assert.ok(contexts.length >= 2);
+    assert.equal(source.width, 400, 'the PDF canvas is not modified');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('exam questions require a prompt, at least two options, and a valid manually selected answer', () => {
+  assert.deepEqual(validateExamQuestion('  ما الناتج؟ ', ['٢', '٣', ''], 1),
+    { ok: true, question: 'ما الناتج؟', options: ['٢', '٣'], correctIndex: 1 });
+  assert.equal(validateExamQuestion('', ['أ', 'ب'], 0).ok, false);
+  assert.equal(validateExamQuestion('سؤال', ['أ'], 0).ok, false);
+  assert.equal(validateExamQuestion('سؤال', ['أ', 'ب'], 2).ok, false);
+  assert.deepEqual(validateExamQuestion('سؤال', ['', 'أ', 'ب'], 2),
+    { ok: true, question: 'سؤال', options: ['أ', 'ب'], correctIndex: 1 });
+});
+
+test('teaching actions are wired into PDF workspace selection, local annotations, and reveal controls', async () => {
+  const [workspace, annotationLayer, selection, teachingMenu] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/teacher-selection-overlay.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/teacher-tools.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(teachingMenu, /teacher-tool-\$\{id\}/);
+  assert.match(teachingMenu, /id: 'crop'/);
+  assert.match(teachingMenu, /id: 'cover'/);
+  assert.match(teachingMenu, /id: 'exam'/);
+  assert.match(workspace, /cropCanvasToPng/);
+  assert.match(workspace, /annKey\(docId, 'board', boardPage\)/);
+  assert.match(workspace, /annKey\(docId, 'page', pageNumber\)/);
+  assert.match(selection, /pointerType !== 'mouse' && event\.pointerType !== 'pen'/);
+  assert.match(annotationLayer, /button-toggle-solution-cover/);
+  assert.match(annotationLayer, /button-toggle-exam-answer/);
+  assert.match(annotationLayer, /button-toggle-exam-original-solution/);
+  assert.match(annotationLayer, /button-teacher-image-duplicate/);
+});

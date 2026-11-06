@@ -1,15 +1,16 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, simplifyStroke, strokePath,
-  TEXT_FONT, translate, unionBox, type AnnObj, type Brush, type EraserMode, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
+import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
 
-export const AnnShape = memo(function AnnShape({ o }: { o: AnnObj }) {
+export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
   switch (o.type) {
     case 'pen':
@@ -42,6 +43,57 @@ export const AnnShape = memo(function AnnShape({ o }: { o: AnnObj }) {
             <tspan key={i} x={rtl ? o.x + o.width : o.x} y={o.y + o.size * (i * LINE_HEIGHT + 1.02)}>{l || ' '}</tspan>
           ))}
         </text>
+      );
+    }
+    case 'image':
+      return <image href={o.src} x={o.x} y={o.y} width={o.width} height={o.height} preserveAspectRatio="none" />;
+    case 'solution-cover':
+      return o.revealed
+        ? showTeacherControls ? <polygon points={o.points.map((point, index) => index % 2 === 0 ? `${point},${o.points[index + 1]}` : '').filter(Boolean).join(' ')} fill="transparent" stroke="#c9a03f" strokeWidth={Math.max(2, o.width)} strokeDasharray="7 5" />
+          : null
+        : <polygon points={o.points.map((point, index) => index % 2 === 0 ? `${point},${o.points[index + 1]}` : '').filter(Boolean).join(' ')} fill="#fff" stroke="#c9a03f" strokeWidth={Math.max(1, o.width)} />;
+    case 'exam-question': {
+      const rowHeight = Math.max(18, (o.height - 78) / Math.max(1, o.options.length));
+      const rtl = isRtlText(o.question);
+      const textX = rtl ? o.x + o.width - 12 : o.x + 12;
+      const anchor = rtl ? 'end' : 'start';
+      return (
+        <g>
+          <rect x={o.x} y={o.y} width={o.width} height={o.height} rx="8" fill="#fff" stroke="#0f6e73" strokeWidth="2" />
+          <rect x={o.x} y={o.y} width={o.width} height="32" rx="8" fill="#0d2633" />
+          <text x={textX} y={o.y + 21} fill="#fff" fontSize="12" fontFamily={TEXT_FONT} textAnchor={anchor} direction={rtl ? 'rtl' : 'ltr'}>وضع الامتحان</text>
+          {o.question.split('\n').slice(0, 2).map((line, index) => (
+            <text key={`q-${index}`} x={textX} y={o.y + 49 + index * 16} fill="#172333" fontSize="12" fontFamily={TEXT_FONT} textAnchor={anchor} direction={rtl ? 'rtl' : 'ltr'}>{line}</text>
+          ))}
+          {o.options.map((option, index) => {
+            const y = o.y + 74 + index * rowHeight;
+            const correct = index === o.correctIndex;
+            const chosen = index === o.selectedIndex;
+            const revealedCorrect = o.revealed && correct;
+            const revealedWrong = o.revealed && chosen && !correct;
+            const fill = revealedCorrect ? '#e0f4ed' : revealedWrong ? '#fae3df' : chosen ? '#f5eed9' : '#f7f8fa';
+            return (
+              <g key={`${index}-${option}`} data-exam-choice={index} role="button" aria-label={`اختيار ${index + 1}: ${option}`}
+                tabIndex={onExamChoice ? 0 : undefined}
+                style={{ cursor: onExamChoice ? 'pointer' : undefined }} onClick={(event) => {
+                  if (!onExamChoice) return;
+                  event.stopPropagation();
+                  onExamChoice(o.id, index);
+                }} onKeyDown={(event) => {
+                  if (onExamChoice && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault(); event.stopPropagation(); onExamChoice(o.id, index);
+                  }
+                }}>
+                <rect x={o.x + 8} y={y - 12} width={o.width - 16} height={Math.max(16, rowHeight - 2)} rx="4" fill={fill} stroke={chosen ? '#c9a03f' : '#d8dee5'} strokeWidth="0.8" />
+                <text x={rtl ? o.x + o.width - 15 : o.x + 15} y={y} fill="#172333" fontSize="10.5" fontFamily={TEXT_FONT} textAnchor={anchor} direction={rtl ? 'rtl' : 'ltr'}>
+                  {String.fromCharCode(65 + index)}. {option}
+                </text>
+                {revealedCorrect && <text x={o.x + o.width - 20} y={y} fill="#18734f" fontSize="12" fontWeight="bold">✓</text>}
+                {revealedWrong && <text x={o.x + o.width - 20} y={y} fill="#ae382d" fontSize="12" fontWeight="bold">×</text>}
+              </g>
+            );
+          })}
+        </g>
       );
     }
   }
@@ -105,6 +157,32 @@ interface Editing { id: string; x: number; y: number; value: string; isNew: bool
 interface Gesture {
   kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; fx?: number; fy?: number;
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
+  resize?: { handle: string; start: AnnObj; box: Box };
+}
+
+const RESIZE_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
+function teacherResizeBox(object: AnnObj | undefined): Box | null {
+  if (!object) return null;
+  if (object.type === 'image') return { x: object.x, y: object.y, w: object.width, h: object.height };
+  if (object.type === 'solution-cover') return selectionBounds(object.points);
+  return null;
+}
+function resizeTeacherObject(object: AnnObj, start: Box, next: Box): AnnObj {
+  if (object.type === 'image') return { ...object, x: next.x, y: next.y, width: next.w, height: next.h };
+  if (object.type === 'solution-cover') return { ...object, points: scalePointsToBox(object.points, start, next) };
+  return object;
+}
+function resizeHandlePositions(box: Box) {
+  const midX = box.x + box.w / 2, midY = box.y + box.h / 2;
+  return {
+    nw: { x: box.x, y: box.y }, n: { x: midX, y: box.y }, ne: { x: box.x + box.w, y: box.y },
+    e: { x: box.x + box.w, y: midY }, se: { x: box.x + box.w, y: box.y + box.h },
+    s: { x: midX, y: box.y + box.h }, sw: { x: box.x, y: box.y + box.h }, w: { x: box.x, y: midY },
+  } as const;
+}
+function findResizeHandle(box: Box, point: Point2, tolerance: number) {
+  const positions = resizeHandlePositions(box);
+  return RESIZE_HANDLES.find((name) => Math.hypot(positions[name].x - point.x, positions[name].y - point.y) <= tolerance) ?? null;
 }
 
 function hasVariablePressure(g: Gesture) {
@@ -195,6 +273,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const [erasing, setErasing] = useState<Set<string>>(new Set());
   const [lasso, setLasso] = useState<number[] | null>(null);
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null);
+  const [resizePreview, setResizePreview] = useState<AnnObj | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
@@ -247,6 +326,29 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   const selSet = useMemo(() => new Set(selected), [selected]);
   const selBox = useMemo(() => unionBox(objects.filter((o) => selSet.has(o.id))), [objects, selSet]);
+  const selectedTeacher = selected.length === 1 ? objects.find((object) => object.id === selected[0]) : undefined;
+  const selectedTeacherBox = teacherResizeBox(selectedTeacher);
+
+  const updateSelectedTeacher = (patch: Partial<ImageObj | SolutionCoverObj | ExamQuestionObj>) => {
+    if (!selectedTeacher) return;
+    commitObjects(objectsRef.current.map((object) => object.id === selectedTeacher.id ? { ...object, ...patch } as AnnObj : object));
+  };
+  const removeSelectedTeacher = () => {
+    if (!selectedTeacher) return;
+    commitObjects(objectsRef.current.filter((object) => object.id !== selectedTeacher.id));
+    onSelect([]);
+  };
+  const onExamChoice = (id: string, index: number) => {
+    commitObjects(objectsRef.current.map((object) => object.id === id && object.type === 'exam-question'
+      ? { ...object, selectedIndex: index }
+      : object));
+  };
+  const toggleOriginalSolution = () => {
+    const covers = objectsRef.current.filter((object): object is SolutionCoverObj => object.type === 'solution-cover');
+    if (!covers.length) return;
+    const reveal = covers.some((cover) => !cover.revealed);
+    commitObjects(objectsRef.current.map((object) => object.type === 'solution-cover' ? { ...object, revealed: reveal } : object));
+  };
 
   // Tool switch closes any transient gesture state.
   useEffect(() => {
@@ -288,6 +390,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
     if (!interactive || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    if (e.target instanceof Element && e.target.closest('[data-exam-choice]')) return;
     clearSmartShapeTimer();
     originalStrokeRef.current = null;
     const previous = activePointer.current;
@@ -331,6 +434,15 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       areaErasePathRef.current = [];
       eraseAt(p.x, p.y);
     } else if (pointerTool === 'select') {
+      const resizable = selected.length === 1 ? objects.find((object) => object.id === selected[0]) : undefined;
+      const initialBox = teacherResizeBox(resizable);
+      const handle = initialBox ? findResizeHandle(initialBox, p, Math.max(9 / scale, 5)) : null;
+      if (resizable && initialBox && handle) {
+        gesture.current.kind = 'resize';
+        gesture.current.resize = { handle, start: resizable, box: initialBox };
+        setResizePreview(resizable);
+        return;
+      }
       if (selBox && p.x >= selBox.x && p.x <= selBox.x + selBox.w && p.y >= selBox.y && p.y <= selBox.y + selBox.h) {
         gesture.current.kind = 'move';
         setDrag({ dx: 0, dy: 0 });
@@ -462,6 +574,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       }
     } else if (g.kind === 'eraser') {
       for (const ev of list) { const q = toPage(ev); eraseAt(q.x, q.y); }
+    } else if (g.kind === 'resize' && g.resize) {
+      const { start, box, handle } = g.resize;
+      const nextBox = resizeBoxFromHandle(box, handle, p, start.type === 'image' && !!start.lockAspectRatio, 12 / Math.max(scale, 0.5));
+      setResizePreview(resizeTeacherObject(start, box, nextBox));
     } else if (g.kind === 'move') {
       setDrag({ dx: p.x - g.sx, dy: p.y - g.sy });
     } else if (g.kind === 'lasso') {
@@ -517,6 +633,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         }
         if (next.length !== objectsRef.current.length || next.some((obj, index) => obj !== objectsRef.current[index])) commitObjects(next);
       } else if (ids.size) commitObjects(objectsRef.current.filter((o) => !ids.has(o.id)));
+    } else if (g.kind === 'resize') {
+      const preview = resizePreview;
+      setResizePreview(null);
+      if (preview) commitObjects(objectsRef.current.map((object) => object.id === preview.id ? preview : object));
     } else if (g.kind === 'move') {
       const d = drag;
       setDrag(null);
@@ -543,6 +663,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     setErasing(new Set());
     setLasso(null);
     setDrag(null);
+    setResizePreview(null);
   };
 
   // If the layer unmounts mid-gesture (scrolled away, layer switch, document change)
@@ -581,7 +702,15 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     }
   };
 
-  const visible = objects.filter((o) => !erasing.has(o.id) && o.id !== editing?.id);
+  const visible = objects
+    .filter((o) => !erasing.has(o.id) && o.id !== editing?.id)
+    .map((o) => resizePreview?.id === o.id ? resizePreview : o);
+  const activeSelectionBox = resizePreview
+    ? unionBox(objects.map((object) => object.id === resizePreview.id ? resizePreview : object).filter((object) => selSet.has(object.id)))
+    : selBox;
+  const displaySelectedTeacher = resizePreview && resizePreview.id === selectedTeacher?.id ? resizePreview : selectedTeacher;
+  const displaySelectedTeacherBox = teacherResizeBox(displaySelectedTeacher);
+  const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
   const cursor = !interactive ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair';
 
   return (
@@ -604,26 +733,67 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       >
         {visible.map((o) =>
           drag && selSet.has(o.id) ? (
-            <g key={o.id} transform={`translate(${drag.dx} ${drag.dy})`}><AnnShape o={o} /></g>
+            <g key={o.id} transform={`translate(${drag.dx} ${drag.dy})`}><AnnShape o={o} onExamChoice={onExamChoice} showTeacherControls /></g>
           ) : (
-            <AnnShape key={o.id} o={o} />
+            <AnnShape key={o.id} o={o} onExamChoice={onExamChoice} showTeacherControls />
           ),
         )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}
         {draft && <AnnShape o={draft} />}
-        {selBox && tool === 'select' && (
+        {activeSelectionBox && tool === 'select' && (
           <g transform={drag ? `translate(${drag.dx} ${drag.dy})` : undefined} pointerEvents="none">
             {objects.filter((o) => selSet.has(o.id)).map((o) => {
               const b = bbox(o);
               return <rect key={o.id} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="#0f6e73" strokeOpacity={0.35} strokeWidth={1 / scale} />;
             })}
-            <rect x={selBox.x - 4 / scale} y={selBox.y - 4 / scale} width={selBox.w + 8 / scale} height={selBox.h + 8 / scale} fill="hsl(184 64% 33% / 0.05)" stroke="#c9a03f" strokeWidth={1.5 / scale} strokeDasharray={`${5 / scale} ${4 / scale}`} rx={3 / scale} />
+            <rect x={activeSelectionBox.x - 4 / scale} y={activeSelectionBox.y - 4 / scale} width={activeSelectionBox.w + 8 / scale} height={activeSelectionBox.h + 8 / scale} fill="hsl(184 64% 33% / 0.05)" stroke="#c9a03f" strokeWidth={1.5 / scale} strokeDasharray={`${5 / scale} ${4 / scale}`} rx={3 / scale} />
+            {displaySelectedTeacherBox && (displaySelectedTeacher?.type === 'image' || displaySelectedTeacher?.type === 'solution-cover')
+              ? Object.entries(resizeHandlePositions(displaySelectedTeacherBox)).map(([name, point]) => (
+                <rect key={name} x={point.x - 4 / scale} y={point.y - 4 / scale} width={8 / scale} height={8 / scale} rx={1.5 / scale}
+                  fill="#fff" stroke="#0f6e73" strokeWidth={1.5 / scale} />
+              ))
+              : null}
           </g>
         )}
         {lasso && lasso.length > 2 && (
           <polygon points={lasso.join(' ')} fill="hsl(41 55% 57% / 0.08)" stroke="#c9a03f" strokeWidth={1.2 / scale} strokeDasharray={`${4 / scale} ${3 / scale}`} />
         )}
       </svg>
+
+      {selectedTeacher && teacherToolbarBox && (
+        <div data-testid="teacher-object-controls" dir="rtl" className="absolute z-20 flex max-w-[min(96%,480px)] flex-wrap items-center gap-1 rounded-lg border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur"
+          style={{ left: Math.max(0, teacherToolbarBox.x * (scaleX ?? scale)), top: Math.max(0, teacherToolbarBox.y * (scaleY ?? scale) - 38) }}
+          onPointerDown={(event) => event.stopPropagation()}>
+          {selectedTeacher.type === 'image' && <>
+            <button type="button" data-testid="button-teacher-image-ratio" aria-pressed={!!selectedTeacher.lockAspectRatio}
+              onClick={() => updateSelectedTeacher({ lockAspectRatio: !selectedTeacher.lockAspectRatio })}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{selectedTeacher.lockAspectRatio ? 'حرر النسبة' : 'ثبّت النسبة'}</button>
+            <button type="button" data-testid="button-teacher-image-duplicate" onClick={() => {
+              const copy: ImageObj = { ...selectedTeacher, id: uid(), x: selectedTeacher.x + 12 / Math.max(scale, 0.5), y: selectedTeacher.y + 12 / Math.max(scale, 0.5) };
+              commitObjects([...objectsRef.current, copy]);
+              onSelect([copy.id]);
+            }} className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">تكرار</button>
+            <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف القصاصة</button>
+          </>}
+          {selectedTeacher.type === 'solution-cover' && <>
+            <button type="button" data-testid="button-toggle-solution-cover" aria-pressed={!selectedTeacher.revealed}
+              onClick={() => updateSelectedTeacher({ revealed: !selectedTeacher.revealed })}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{selectedTeacher.revealed ? 'إخفاء الحل' : 'إظهار الحل'}</button>
+            <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف الغطاء</button>
+          </>}
+          {selectedTeacher.type === 'exam-question' && <>
+            <button type="button" data-testid="button-toggle-exam-answer" aria-pressed={selectedTeacher.revealed}
+              onClick={() => updateSelectedTeacher({ revealed: !selectedTeacher.revealed })}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{selectedTeacher.revealed ? 'إخفاء الإجابة' : 'إظهار الإجابة'}</button>
+            <button type="button" data-testid="button-toggle-exam-original-solution"
+              disabled={!objects.some((object) => object.type === 'solution-cover')}
+              onClick={toggleOriginalSolution} className="rounded-md px-2 py-1 text-[11px] disabled:opacity-40 hover:bg-secondary">
+              {objects.some((object) => object.type === 'solution-cover' && !object.revealed) ? 'إظهار الحل الأصلي' : 'إخفاء الحل الأصلي'}
+            </button>
+            <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف السؤال</button>
+          </>}
+        </div>
+      )}
 
       {restoreStroke && (
         <button

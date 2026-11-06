@@ -8,10 +8,13 @@ export type EraserMode = 'stroke' | 'area' | 'object';
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
 export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
 export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number }
-export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
+export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; solutionCover?: boolean; revealed?: boolean }
 export interface PolygonObj { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[] }
 export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
-export type AnnObj = StrokeObj | ShapeObj | PolygonObj | TextObj;
+export interface ImageObj { id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number; src: string; lockAspectRatio?: boolean }
+export interface SolutionCoverObj { id: string; type: 'solution-cover'; color: string; width: number; points: number[]; revealed: boolean }
+export interface ExamQuestionObj { id: string; type: 'exam-question'; color: string; x: number; y: number; width: number; height: number; question: string; options: string[]; correctIndex: number; revealed: boolean; selectedIndex: number | null }
+export type AnnObj = StrokeObj | ShapeObj | PolygonObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj;
 
 export const isStroke = (o: AnnObj): o is StrokeObj => o.type === 'pen' || o.type === 'highlight';
 
@@ -45,7 +48,8 @@ export function bbox(o: AnnObj): Box {
     const lines = o.text.split('\n').length;
     return { x: o.x, y: o.y, w: o.width, h: lines * o.size * LINE_HEIGHT };
   }
-  if (o.type === 'triangle' || o.type === 'polyline') {
+  if (o.type === 'image' || o.type === 'exam-question') return { x: o.x, y: o.y, w: o.width, h: o.height };
+  if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < o.points.length; i += 2) {
       minX = Math.min(minX, o.points[i]); maxX = Math.max(maxX, o.points[i]);
@@ -78,7 +82,8 @@ export function translate(o: AnnObj, dx: number, dy: number): AnnObj {
     return { ...o, points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)) };
   }
   if (o.type === 'text') return { ...o, x: o.x + dx, y: o.y + dy };
-  if (o.type === 'triangle' || o.type === 'polyline') {
+  if (o.type === 'image' || o.type === 'exam-question') return { ...o, x: o.x + dx, y: o.y + dy };
+  if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
     return { ...o, points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)) };
   }
   if ('x1' in o) return { ...o, x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy };
@@ -97,7 +102,7 @@ const inBox = (x: number, y: number, b: Box, pad = 0) =>
 
 export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
   if (!inBox(x, y, bbox(o), tol)) return false;
-  if (o.type === 'text') return true;
+  if (o.type === 'text' || o.type === 'image' || o.type === 'exam-question') return true;
   if (isStroke(o)) {
     const r = tol + o.width / 2;
     const p = o.points;
@@ -110,9 +115,10 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
     return false;
   }
   const r = tol + o.width / 2;
-  if (o.type === 'triangle' || o.type === 'polyline') {
+  if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
+    if (o.type === 'solution-cover' && !o.revealed && pointInPoly(x, y, o.points)) return true;
     const count = Math.floor(o.points.length / 2);
-    const edgeCount = o.type === 'triangle' ? count : count - 1;
+    const edgeCount = o.type === 'triangle' || o.type === 'solution-cover' ? count : count - 1;
     for (let i = 0; i < edgeCount; i++) {
       const j = (i + 1) % count;
       if (distSeg(x, y, o.points[i * 2], o.points[i * 2 + 1], o.points[j * 2], o.points[j * 2 + 1]) <= r) return true;
