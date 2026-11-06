@@ -10,6 +10,7 @@ const BACKGROUNDS: Array<{ value: BoardBackground; ar: string; en: string }> = [
   { value: 'custom', ar: 'مخصص', en: 'Custom' },
 ];
 const ORIENTATIONS: Array<{ value: WhiteboardOrientation; ar: string; en: string }> = [
+  { value: 'original', ar: 'حسب أبعاد الملف', en: 'Match PDF' },
   { value: 'portrait', ar: 'طولي', en: 'Portrait' },
   { value: 'landscape', ar: 'عرضي', en: 'Landscape' },
 ];

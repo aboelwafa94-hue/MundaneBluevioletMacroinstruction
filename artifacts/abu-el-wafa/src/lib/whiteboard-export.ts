@@ -4,7 +4,7 @@ import { StaticAnnotations } from '@/components/annotation-layer';
 import type { AnnObj } from '@/lib/annotations';
 import { makeImagePdf, makeZip } from './whiteboard-export-core.mjs';
 import {
-  WHITEBOARD_PAGE_SIZE,
+  whiteboardPageSize,
   type WhiteboardOrientation,
 } from './whiteboard-state';
 
@@ -62,7 +62,10 @@ async function renderPage(
   appearance: WhiteboardExportAppearance,
   format: 'image/png' | 'image/jpeg',
 ): Promise<{ blob: Blob; width: number; height: number }> {
-  const size = WHITEBOARD_PAGE_SIZE[appearance.orientation];
+  const size = whiteboardPageSize(appearance.orientation, {
+    width: page.sourceWidth,
+    height: page.sourceHeight,
+  });
   const scale = 2;
   const width = size.width * scale;
   const height = size.height * scale;
@@ -123,12 +126,16 @@ export async function createWhiteboardExport(
     const rendered = [];
     for (const page of pages) {
       const image = await renderPage(page, appearance, 'image/jpeg');
+      const pageSize = whiteboardPageSize(appearance.orientation, {
+        width: page.sourceWidth,
+        height: page.sourceHeight,
+      });
       rendered.push({
         jpeg: new Uint8Array(await image.blob.arrayBuffer()),
         pixelWidth: image.width,
         pixelHeight: image.height,
-        pageWidth: WHITEBOARD_PAGE_SIZE[appearance.orientation].width,
-        pageHeight: WHITEBOARD_PAGE_SIZE[appearance.orientation].height,
+        pageWidth: pageSize.width,
+        pageHeight: pageSize.height,
       });
     }
     return {
