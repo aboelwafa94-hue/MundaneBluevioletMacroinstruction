@@ -1,6 +1,4 @@
 export type WhiteboardCanvasMode = 'standard' | 'infinite';
-export type WhiteboardOrientation = 'portrait' | 'landscape';
-export type WhiteboardViewMode = 'fill' | 'stretch' | 'fit-page';
 export type WhiteboardPattern = 'blank' | 'lined' | 'grid' | 'dotted';
 export type WhiteboardLayout =
   | 'blank' | 'cover' | 'line' | 'grid' | 'dotted' | 'two-column' | 'cornell'
@@ -13,27 +11,6 @@ export interface BoardImage {
   y: number;
   width: number;
   height: number;
-}
-
-export interface SolutionCover {
-  id: string;
-  kind: 'rect' | 'freeform';
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  /** Absolute page-space points for freeform covers. */
-  points?: number[];
-  /** True reveals the original PDF area; annotations remain visible above it. */
-  revealed: boolean;
-}
-
-export interface BoardExamCard {
-  question: string;
-  choices: string[];
-  correctIndex: number | null;
-  revealed: boolean;
-  selectedIndex: number | null;
 }
 
 export interface WhiteboardTemplate {
@@ -64,16 +41,9 @@ export interface WhiteboardPage {
   canvasMode: WhiteboardCanvasMode;
   width: number;
   height: number;
-  /** Optional for backward compatibility with existing locally saved board pages. */
-  orientation?: WhiteboardOrientation;
-  /** Optional for backward compatibility; old pages open using Fit Page. */
-  viewMode?: WhiteboardViewMode;
   sourceDocId?: string;
   sourcePage?: number;
   images: BoardImage[];
-  /** Covers are lesson-project objects; they never alter the source PDF. */
-  solutionCovers?: SolutionCover[];
-  examCard?: BoardExamCard | null;
 }
 
 export interface WhiteboardProject {
@@ -122,24 +92,15 @@ export function createWhiteboardPage(
 ): WhiteboardPage {
   const canvasMode = template.canvasMode;
   const pattern = template.pattern ?? (template.layout === 'line' || template.layout === 'cornell' ? 'lined' : template.layout === 'grid' ? 'grid' : template.layout === 'dotted' ? 'dotted' : 'blank');
-  const width = canvasMode === 'infinite' ? 2400 : 612;
-  const height = canvasMode === 'infinite' ? 1600 : 792;
   return {
     id, projectId, title: template.title, templateId: template.id,
     pattern, paperColor: template.paperColor, lineColor: template.lineColor,
     spacing: template.spacing, margin: template.margin, layout: template.layout, canvasMode,
-    width, height, orientation: width >= height ? 'landscape' : 'portrait', viewMode: 'fill',
+    width: canvasMode === 'infinite' ? 2400 : 612,
+    height: canvasMode === 'infinite' ? 1600 : 792,
     ...(sourceRef ? { sourceDocId: sourceRef.docId, sourcePage: sourceRef.page } : {}),
     images: [],
   };
-}
-
-export function resolveWhiteboardOrientation(page: Pick<WhiteboardPage, 'orientation' | 'width' | 'height'>): WhiteboardOrientation {
-  return page.orientation ?? (page.width >= page.height ? 'landscape' : 'portrait');
-}
-
-export function resolveWhiteboardViewMode(page: Pick<WhiteboardPage, 'viewMode'>): WhiteboardViewMode {
-  return page.viewMode ?? 'fill';
 }
 
 export function createWhiteboardProject(
@@ -170,14 +131,7 @@ export function duplicateWhiteboardPage(
   source: WhiteboardPage,
   id = createWhiteboardId('page'),
 ): WhiteboardPage {
-  return {
-    ...source,
-    id,
-    title: `${source.title} — نسخة`,
-    images: (source.images ?? []).map((image) => ({ ...image, id: createWhiteboardId('image') })),
-    solutionCovers: (source.solutionCovers ?? []).map((cover) => ({ ...cover, id: createWhiteboardId('cover'), points: cover.points ? [...cover.points] : undefined })),
-    examCard: source.examCard ? { ...source.examCard, choices: [...source.examCard.choices] } : source.examCard,
-  };
+  return { ...source, id, title: `${source.title} — نسخة`, images: (source.images ?? []).map((image) => ({ ...image, id: createWhiteboardId('image') })) };
 }
 
 export function reorderWhiteboardPage(project: WhiteboardProject, from: number, to: number): WhiteboardProject {

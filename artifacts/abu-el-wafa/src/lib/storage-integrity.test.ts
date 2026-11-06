@@ -82,14 +82,6 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
       'board-page-two', { docId: 'pdf-one', page: 8 },
     );
     firstBoardPage.images = [{ id: 'board-image-one', assetId: 'board-asset-one', x: 24, y: 36, width: 180, height: 120 }];
-    firstBoardPage.solutionCovers = [{
-      id: 'solution-cover-one', kind: 'freeform', x: 50, y: 60, width: 90, height: 48,
-      points: [50, 60, 140, 62, 136, 108, 50, 105], revealed: false,
-    }];
-    firstBoardPage.examCard = {
-      question: 'اختبر فهمك', choices: ['الإجابة أ', 'الإجابة ب'], correctIndex: 1,
-      selectedIndex: 0, revealed: false,
-    };
     const boardProject = {
       ...linkedBoard,
       pageIds: [...linkedBoard.pageIds, secondBoardPage.id],
@@ -165,8 +157,6 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     assert.equal(restoredFirstPage?.width, 595);
     assert.equal(restoredFirstPage?.sourcePage, 7);
     assert.equal(restoredFirstPage?.images[0].assetId, 'board-asset-one');
-    assert.deepEqual(restoredFirstPage?.solutionCovers?.[0], firstBoardPage.solutionCovers[0]);
-    assert.deepEqual(restoredFirstPage?.examCard, firstBoardPage.examCard, 'exam answer visibility and selected response remain part of the lesson page');
     assert.deepEqual((await db.getWhiteboardAnnotations(linkedBoard.id, firstBoardPage.id)).map((item) => item.id), ['legacy-board-mark', 'board-page-one-mark']);
     assert.deepEqual((await db.getAnnotations(legacyBoardKey)).map((item) => item.id), ['legacy-board-mark']);
     assert.deepEqual((await db.getWhiteboardAnnotations(linkedBoard.id, 'board-page-two')).map((item) => item.id), ['board-page-two-mark']);
@@ -206,8 +196,6 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
       const importedFirst = importedPages.find((page) => page.sourcePage === 7);
       assert.ok(importedFirst);
       assert.equal(importedFirst.images.length, 1);
-       assert.deepEqual(importedFirst.solutionCovers?.[0], firstBoardPage.solutionCovers[0]);
-       assert.deepEqual(importedFirst.examCard, firstBoardPage.examCard);
       assert.deepEqual((await db.getWhiteboardAnnotations(importedBoard.id, importedFirst.id)).map((item) => item.id), ['legacy-board-mark', 'board-page-one-mark']);
       const importedAsset = await db.getWhiteboardAsset(importedBoard.id, importedFirst.images[0].assetId);
       assert.equal(importedAsset?.type, 'image/png');
