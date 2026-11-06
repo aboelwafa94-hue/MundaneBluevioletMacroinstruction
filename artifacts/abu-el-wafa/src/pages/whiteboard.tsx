@@ -23,8 +23,10 @@ import {
   createWhiteboardPage,
   type BoardImage,
   type WhiteboardPage,
+  type WhiteboardOrientation,
   type WhiteboardProject,
   type WhiteboardTemplate,
+  type WhiteboardViewMode,
   type SolutionCover,
   type BoardExamCard,
 } from '@/lib/whiteboard-model';
@@ -99,24 +101,6 @@ export default function WhiteboardRoute() {
   useEffect(() => { if (doc?.whiteboard) localStorage.setItem('aew:last-document', doc.id); }, [doc]);
   useEffect(() => { writeJSON(`aew:whiteboard-tools:${id}`, toolSettings); }, [id, toolSettings]);
   useEffect(() => {
-    if (!overlayMode) return;
-    const root = document.getElementById('root');
-    const previous = {
-      html: document.documentElement.style.backgroundColor,
-      body: document.body.style.backgroundColor,
-      root: root?.style.backgroundColor ?? '',
-    };
-    document.documentElement.style.backgroundColor = 'transparent';
-    document.body.style.backgroundColor = 'transparent';
-    if (root) root.style.backgroundColor = 'transparent';
-    return () => {
-      document.documentElement.style.backgroundColor = previous.html;
-      document.body.style.backgroundColor = previous.body;
-      if (root) root.style.backgroundColor = previous.root;
-    };
-  }, [overlayMode]);
-
-  useEffect(() => {
     let alive = true;
     setLoading(true);
     setError('');
@@ -149,6 +133,12 @@ export default function WhiteboardRoute() {
     }).finally(() => { if (alive) { setAnnotationsLoading(false); setLoading(false); } });
     return () => { alive = false; };
   }, [id]);
+
+  useEffect(() => {
+    if (overlayMode && project && window.parent !== window) {
+      window.parent.postMessage({ type: 'aew:whiteboard-ready', projectId: project.id }, window.location.origin);
+    }
+  }, [overlayMode, project?.id]);
 
   const currentPage = useMemo(() => pages.find((page) => page.id === project?.activePageId) ?? pages[0], [pages, project?.activePageId]);
 
@@ -323,6 +313,28 @@ export default function WhiteboardRoute() {
       height: template.canvasMode === 'infinite' ? 1600 : 792,
     });
     queuePersist({ ...activeProject, canvasMode: template.canvasMode, updatedAt: Date.now() }, nextPages, true);
+  }, [queuePersist]);
+
+  const updatePagePaperColor = useCallback((pageId: string, paperColor: string) => {
+    const activeProject = projectRef.current;
+    if (!activeProject) return;
+    const lineColor = paperColor.toLowerCase() === '#111827' ? '#718096' : '#d8e2e6';
+    const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, paperColor, lineColor } : page);
+    queuePersist({ ...activeProject, updatedAt: Date.now() }, nextPages, true);
+  }, [queuePersist]);
+
+  const updatePageOrientation = useCallback((pageId: string, orientation: WhiteboardOrientation) => {
+    const activeProject = projectRef.current;
+    if (!activeProject) return;
+    const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, orientation } : page);
+    queuePersist({ ...activeProject, updatedAt: Date.now() }, nextPages, true);
+  }, [queuePersist]);
+
+  const updatePageViewMode = useCallback((pageId: string, viewMode: WhiteboardViewMode) => {
+    const activeProject = projectRef.current;
+    if (!activeProject) return;
+    const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, viewMode } : page);
+    queuePersist({ ...activeProject, updatedAt: Date.now() }, nextPages, true);
   }, [queuePersist]);
 
   const updatePageSourceReference = useCallback((pageId: string, sourcePage: number | null) => {
@@ -651,6 +663,9 @@ export default function WhiteboardRoute() {
       smartShapeSettings={smartShapeSettings}
       onClose={(position) => void close(position)}
       onProjectUpdate={updateProject}
+      onPagePaperColorChange={updatePagePaperColor}
+      onPageOrientationChange={updatePageOrientation}
+      onPageViewModeChange={updatePageViewMode}
       onPageSelect={(pageId) => void selectPage(pageId)}
       onPageAdd={addPage}
       onPageDuplicate={duplicatePage}

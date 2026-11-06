@@ -13,7 +13,8 @@ import {
   uid,
   type DocMeta,
 } from '@/lib/db';
-import type { BoardImage, WhiteboardPage, WhiteboardProject } from '@/lib/whiteboard-model';
+import { resolveWhiteboardOrientation, resolveWhiteboardViewMode, type BoardImage, type WhiteboardPage, type WhiteboardProject } from '@/lib/whiteboard-model';
+import { calculateWhiteboardViewFrame } from '@/lib/whiteboard-view';
 
 export type WhiteboardOutputFormat = 'pdf' | 'png' | 'jpg';
 export type WhiteboardOutputQuality = 'standard' | 'high' | 'print';
@@ -260,13 +261,21 @@ async function renderPageCanvas(
   const scale = qualityScale(options.quality);
   const hasFooter = Boolean(options.lessonTitle || options.teacherName || options.pageNumbers || (options.includeSourceReferences && page.sourceDocId && page.sourcePage));
   const footer = hasFooter ? 38 : 0;
+  const orientation = resolveWhiteboardOrientation(page);
+  const pageWidth = orientation === 'landscape' ? Math.max(page.width, page.height) : Math.min(page.width, page.height);
+  const pageHeight = orientation === 'landscape' ? Math.min(page.width, page.height) : Math.max(page.width, page.height);
+  const viewMode = resolveWhiteboardViewMode(page);
+  const pageFrame = calculateWhiteboardViewFrame(pageWidth, pageHeight, page.width, page.height, orientation, viewMode);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(page.width * scale));
-  canvas.height = Math.max(1, Math.round((page.height + footer) * scale));
+  canvas.width = Math.max(1, Math.round(pageWidth * scale));
+  canvas.height = Math.max(1, Math.round((pageHeight + footer) * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('المتصفح لا يدعم تجهيز لوحة التصدير');
-  drawPaper(ctx, page, scale);
+  drawPaper(ctx, { ...page, width: pageWidth, height: pageHeight }, scale);
 
+  ctx.save();
+  ctx.translate(pageFrame.contentLeft * scale, pageFrame.contentTop * scale);
+  ctx.scale(pageFrame.contentScaleX, pageFrame.contentScaleY);
   for (const image of images) {
     const blob = await getWhiteboardAsset(projectId, image.assetId);
     if (!blob) continue;
@@ -277,8 +286,9 @@ async function renderPageCanvas(
   drawSolutionCovers(ctx, page, scale);
   drawAnnotations(ctx, objects, scale);
   drawExamCard(ctx, page, scale);
+  ctx.restore();
   if (footer) {
-    const y = page.height * scale;
+    const y = pageHeight * scale;
     ctx.fillStyle = '#f7f8f8';
     ctx.fillRect(0, y, canvas.width, footer * scale);
     ctx.fillStyle = '#263943';

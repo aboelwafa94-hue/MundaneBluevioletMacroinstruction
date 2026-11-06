@@ -1,4 +1,6 @@
 export type WhiteboardCanvasMode = 'standard' | 'infinite';
+export type WhiteboardOrientation = 'portrait' | 'landscape';
+export type WhiteboardViewMode = 'fill' | 'stretch' | 'fit-page';
 export type WhiteboardPattern = 'blank' | 'lined' | 'grid' | 'dotted';
 export type WhiteboardLayout =
   | 'blank' | 'cover' | 'line' | 'grid' | 'dotted' | 'two-column' | 'cornell'
@@ -62,6 +64,10 @@ export interface WhiteboardPage {
   canvasMode: WhiteboardCanvasMode;
   width: number;
   height: number;
+  /** Optional for backward compatibility with existing locally saved board pages. */
+  orientation?: WhiteboardOrientation;
+  /** Optional for backward compatibility; old pages open using Fit Page. */
+  viewMode?: WhiteboardViewMode;
   sourceDocId?: string;
   sourcePage?: number;
   images: BoardImage[];
@@ -116,15 +122,24 @@ export function createWhiteboardPage(
 ): WhiteboardPage {
   const canvasMode = template.canvasMode;
   const pattern = template.pattern ?? (template.layout === 'line' || template.layout === 'cornell' ? 'lined' : template.layout === 'grid' ? 'grid' : template.layout === 'dotted' ? 'dotted' : 'blank');
+  const width = canvasMode === 'infinite' ? 2400 : 612;
+  const height = canvasMode === 'infinite' ? 1600 : 792;
   return {
     id, projectId, title: template.title, templateId: template.id,
     pattern, paperColor: template.paperColor, lineColor: template.lineColor,
     spacing: template.spacing, margin: template.margin, layout: template.layout, canvasMode,
-    width: canvasMode === 'infinite' ? 2400 : 612,
-    height: canvasMode === 'infinite' ? 1600 : 792,
+    width, height, orientation: width >= height ? 'landscape' : 'portrait', viewMode: 'fill',
     ...(sourceRef ? { sourceDocId: sourceRef.docId, sourcePage: sourceRef.page } : {}),
     images: [],
   };
+}
+
+export function resolveWhiteboardOrientation(page: Pick<WhiteboardPage, 'orientation' | 'width' | 'height'>): WhiteboardOrientation {
+  return page.orientation ?? (page.width >= page.height ? 'landscape' : 'portrait');
+}
+
+export function resolveWhiteboardViewMode(page: Pick<WhiteboardPage, 'viewMode'>): WhiteboardViewMode {
+  return page.viewMode ?? 'fill';
 }
 
 export function createWhiteboardProject(
