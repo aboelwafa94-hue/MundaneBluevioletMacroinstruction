@@ -31,7 +31,6 @@ import {
   BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ShapeTool, type Tool,
 } from '@/lib/annotations';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
-import { openOrCreatePdfWhiteboard } from '@/lib/whiteboard-storage';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
 import { DEFAULT_QUICK_COLORS, normalizeQuickColors, QUICK_COLORS_KEY } from '@/lib/quick-colors';
@@ -56,7 +55,6 @@ import {
   DEFAULT_PAGE_SETTINGS, normalizePageSettings, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
   type PageSettings,
 } from '@/lib/page-settings';
-import { fullscreenPageFrame } from '@/lib/fullscreen-page-frame';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import {
@@ -516,13 +514,7 @@ function Workspace({
     navigate(`/settings?section=${encodeURIComponent(section)}&from=${encodeURIComponent(from)}&doc=${encodeURIComponent(docId)}`);
   }, [docId, navigate]);
   useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
-  const initialView = useMemo(() => {
-    const saved = readJSON<Partial<DocumentViewState>>(viewKey(docId), {});
-    const requestedPage = Number(new URLSearchParams(window.location.search).get('page'));
-    return Number.isSafeInteger(requestedPage) && requestedPage > 0
-      ? { ...saved, page: requestedPage }
-      : saved;
-  }, [docId]);
+  const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
   const [pageSettingsState, setPageSettingsState] = useState(() => ({ docId, value: readDocumentPageSettings(docId) }));
   const pageSettings = useMemo(
     () => pageSettingsState.docId === docId ? pageSettingsState.value : readDocumentPageSettings(docId),
@@ -684,18 +676,8 @@ function Workspace({
   const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
   const [pageInput, setPageInput] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
-  const [layer, setLayer] = useState<Layer>('page');
-  const legacyBoardRedirected = useRef(false);
+  const [layer, setLayer] = useState<Layer>(initialView.layer === 'board' ? 'board' : 'page');
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
-  useEffect(() => { legacyBoardRedirected.current = false; }, [docId]);
-  useEffect(() => {
-    if (!meta || initialView.layer !== 'board' || legacyBoardRedirected.current) return;
-    legacyBoardRedirected.current = true;
-    writeJSON(viewKey(docId), { ...initialView, layer: 'page', overlay: false });
-    void openOrCreatePdfWhiteboard(meta, page, (sizes ?? []).map((size) => ({ width: size.w, height: size.h }))).then(({ project }) => navigate(`/board/${project.id}`)).catch((error: unknown) => {
-      toast({ title: 'تعذر فتح السبورة المستقلة', description: error instanceof Error ? error.message : undefined });
-    });
-  }, [docId, initialView, meta, navigate, page, sizes, toast]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const initialZoom = Number.isFinite(initialView.zoom) ? Math.max(0.25, Math.min(4, initialView.zoom!)) : 1;
   const [zoom, setZoom] = useState(initialZoom);
@@ -736,6 +718,8 @@ function Workspace({
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
   const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
     normalizeQuickColors(readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS)));
+  const pagePad = 12;
+  const bottomPad = 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -774,17 +758,6 @@ function Workspace({
     wheelRafRef.current = requestAnimationFrame(step);
   }, []);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const fullscreenStretch = isFs && fit === 'width' && box.w > 0 && box.h > 0;
-  const fullscreenFrame = useMemo(
-    () => fullscreenStretch
-      ? fullscreenPageFrame({ width: box.w, height: box.h }, pageSettings.turnMode === 'spread')
-      : null,
-    [fullscreenStretch, box.w, box.h, pageSettings.turnMode],
-  );
-  const pageInset = fullscreenFrame?.inset ?? 12;
-  const pageGap = fullscreenFrame?.gap ?? GAP;
-  const pagePad = fullscreenStretch ? 0 : 12;
-  const bottomPad = fullscreenStretch ? 0 : 24;
   const viewDataRef = useRef<DocumentViewState>({
     page, zoom, fit, layer, overlay,
     scrollTop: Number.isFinite(initialView.scrollTop) ? Math.max(0, initialView.scrollTop!) : 0,
@@ -1098,15 +1071,11 @@ function Workspace({
     if (!sizes) return null;
     const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
     const pages = sizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
-    const spread = pageSettings.turnMode === 'spread';
-    const ws = pages.map((size, index) => Math.round(fullscreenFrame
-      ? spread && pages.length % 2 === 1 && index === pages.length - 1
-        ? fullscreenFrame.unpairedPageWidth
-        : fullscreenFrame.pageWidth
-      : size.w * zoom));
-    const hs = pages.map((size) => Math.round(fullscreenFrame?.pageHeight ?? size.h * zoom));
+    const ws = pages.map((size) => Math.round(size.w * zoom));
+    const hs = pages.map((size) => Math.round(size.h * zoom));
     const tops = Array.from({ length: sizes.length }, () => 0);
     const lefts = Array.from({ length: sizes.length }, () => 0);
+    const spread = pageSettings.turnMode === 'spread';
     const horizontal = !spread && (
       pageSettings.scrollDirection === 'horizontal' ||
       (pageSettings.scrollDirection === 'auto' && pages[0].w > pages[0].h)
@@ -1114,52 +1083,52 @@ function Workspace({
     let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
     if (horizontal) {
       const maxH = Math.max(...hs, 1);
-      let x = pageInset;
+      let x = 12;
       for (let i = 0; i < sizes.length; i++) {
         lefts[i] = x;
         tops[i] = pagePad + Math.round((maxH - hs[i]) / 2);
-        x += ws[i] + pageGap;
+        x += ws[i] + GAP;
         maxPtW = Math.max(maxPtW, pages[i].w);
       }
-      maxW = x - pageGap - pageInset;
-      totalWidth = maxW + pageInset * 2;
+      maxW = x - GAP - 12;
+      totalWidth = maxW + 24;
       total = maxH + pagePad + bottomPad;
     } else if (spread) {
       let y = pagePad;
       const rows: Array<{ start: number; end: number; width: number; height: number }> = [];
       for (let start = 0; start < sizes.length; start += 2) {
         const end = Math.min(start + 1, sizes.length - 1);
-        const width = ws[start] + (end !== start ? pageGap + ws[end] : 0);
+        const width = ws[start] + (end !== start ? GAP + ws[end] : 0);
         const height = Math.max(hs[start], hs[end]);
         rows.push({ start, end, width, height });
         maxW = Math.max(maxW, width);
         maxPtW = Math.max(maxPtW, pages[start].w + (end !== start ? pages[end].w : 0));
       }
       for (const row of rows) {
-        let x = pageInset + Math.round((maxW - row.width) / 2);
+        let x = 12 + Math.round((maxW - row.width) / 2);
         for (let i = row.start; i <= row.end; i++) {
           tops[i] = y;
           lefts[i] = x;
-          x += ws[i] + pageGap;
+          x += ws[i] + GAP;
         }
-        y += row.height + pageGap;
+        y += row.height + GAP;
       }
-      total = y - pageGap + bottomPad;
-      maxW += pageInset * 2;
+      total = y - GAP + bottomPad;
+      maxW += 24;
       totalWidth = maxW;
     } else {
       let y = pagePad;
       for (let i = 0; i < sizes.length; i++) {
         tops[i] = y;
-        y += hs[i] + pageGap;
+        y += hs[i] + GAP;
         maxW = Math.max(maxW, ws[i]);
         maxPtW = Math.max(maxPtW, pages[i].w);
       }
-      total = y - pageGap + bottomPad;
-      totalWidth = maxW + pageInset * 2;
+      total = y - GAP + bottomPad;
+      totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [sizes, zoom, fullscreenFrame, pageInset, pageGap, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection]);
+  }, [sizes, zoom, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection]);
   layoutRef.current = layout;
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
@@ -1833,18 +1802,6 @@ function Workspace({
     const direction = action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1;
     scrollByRemote(axis, direction, event, false);
   };
-  const openIndependentWhiteboard = useCallback(async () => {
-    if (!meta) {
-      toast({ title: t('المستند غير جاهز لفتح السبورة', 'The document is not ready for the board') });
-      return;
-    }
-    try {
-      const { project } = await openOrCreatePdfWhiteboard(meta, page, (sizes ?? []).map((size) => ({ width: size.w, height: size.h })));
-      navigate(`/board/${project.id}`);
-    } catch (error) {
-      toast({ title: t('تعذر فتح السبورة المستقلة', 'Could not open the independent board'), description: error instanceof Error ? error.message : undefined });
-    }
-  }, [meta, page, sizes, navigate, t, toast]);
   useActionHandlers(shortcutOwner ? {
     toggleMode: () => changeMode(inputMode === 'write' ? 'scroll' : 'write'),
     toolPen: () => {
@@ -1872,7 +1829,7 @@ function Workspace({
     toolbar: () => setTb((st) => ({ ...st, hidden: !st.hidden })),
     toggleLaser: () => togglePresenter(),
     clearLaser: () => { if (presenterOn) clearPointer(); setSel({ key: '', ids: [] }); },
-    toggleBoard: () => void openIndependentWhiteboard(),
+    toggleBoard: () => setLayer((l) => (l === 'page' ? 'board' : 'page')),
     fullscreen: () => toggleFullscreen(),
     toggleFiles: () => setFilesOpen((open) => !open),
     toolText: () => setTool('text'),
@@ -2086,7 +2043,7 @@ function Workspace({
   const invokeMainToolbarAction = (item: MainToolbarItem) => {
     switch (item) {
       case 'library': back(); break;
-      case 'whiteboard': void openIndependentWhiteboard(); break;
+      case 'whiteboard': setLayer((current) => current === 'page' ? 'board' : 'page'); break;
       case 'calculator': calc.toggle(); break;
       case 'presenter': togglePresenter(); break;
       case 'files': setFilesOpen((current) => !current); break;
@@ -2103,7 +2060,7 @@ function Workspace({
     library: t('المكتبة', 'Library'),
     'page-nav': t('التنقل بين الصفحات', 'Page navigation'),
     'zoom-controls': t('التكبير وملاءمة العرض', 'Zoom and fit'),
-    whiteboard: t('سبورة شرح مستقلة', 'Independent lesson board'),
+    whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
     calculator: t('الآلة الحاسبة', 'Calculator'),
     presenter: t('مؤشر العرض', 'Presenter pointer'),
     files: t('ملفات المكتبة', 'Library files'),
@@ -2200,7 +2157,7 @@ function Workspace({
 
         {toolbarActionIds.filter((item) => directActionSet.has(item)).map((item) => {
             const ordered = (content: React.ReactNode) => <div key={item} style={{ order: mainToolbarItems.indexOf(item) + 1 }} className="shrink-0">{content}</div>;
-            if (item === 'whiteboard') return ordered(<button type="button" data-testid="button-toggle-whiteboard" onClick={() => invokeMainToolbarAction(item)} title={mainToolbarLabels[item] + hint('toggleBoard')} className="grid h-9 shrink-0 place-items-center gap-1.5 rounded-lg border border-border/80 px-2.5 text-xs transition-colors hover:bg-secondary sm:flex"><Presentation className="size-4" /><span className="hidden xl:inline">{mainToolbarLabels[item]}</span></button>);
+            if (item === 'whiteboard') return ordered(<button type="button" data-testid="button-toggle-whiteboard" onClick={() => invokeMainToolbarAction(item)} aria-pressed={layer === 'board'} title={mainToolbarLabels[item] + hint('toggleBoard')} className={cn('grid h-9 shrink-0 place-items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors sm:flex', layer === 'board' ? 'border-transparent bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)]' : 'border-border/80 hover:bg-secondary')}><Presentation className="size-4" /><span className="hidden xl:inline">{mainToolbarLabels[item]}</span></button>);
             if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
             if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
             if (item === 'files') return ordered(<IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => invokeMainToolbarAction(item)}><PanelRight className="size-4" /></IconBtn>);
@@ -2281,14 +2238,14 @@ function Workspace({
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
                     <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-width" label={isFs ? t('ملء الشاشة بالصفحة', 'Stretch page to fill screen') : t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
                   </>
                 )}
                 <span className="mx-0.5 h-6 w-px bg-border" />
                 <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
                   <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-                <IconBtn testId="button-toggle-whiteboard" label={t('فتح سبورة شرح مستقلة', 'Open independent lesson board')} onClick={() => void openIndependentWhiteboard()}><Presentation className="size-4" /></IconBtn>
+                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => setLayer((current) => current === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                 {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
                 <QuickControlCenter
@@ -2381,11 +2338,7 @@ function Workspace({
         )}
         <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers}
           style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: pageSettings.turnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
-           className={cn(
-             'absolute overflow-auto',
-             fullscreenStretch && 'fullscreen-reader-surface [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-             presenterOn && 'select-none [&_*]:!cursor-[inherit]',
-           )}
+          className={cn('absolute overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout ? (
             <div className="p-7 flex flex-col items-center gap-7">
@@ -2399,13 +2352,6 @@ function Workspace({
                 const live = i >= rf && i <= rl;
                 const objs = cache.current.get(k);
                 const sz = sizes![i];
-                const rotatedPage = pageSettings.rotation === 90 || pageSettings.rotation === 270;
-                const pageRenderScale = fullscreenStretch
-                  ? Math.min(4, Math.max(0.25, Math.max(
-                    (rotatedPage ? layout.hs[i] : layout.ws[i]) / Math.max(1, sz.w),
-                    (rotatedPage ? layout.ws[i] : layout.hs[i]) / Math.max(1, sz.h),
-                  )))
-                  : zoom;
                 return (
                   <PageSlot
                     key={`${layer}-${n}`}
@@ -2421,12 +2367,11 @@ function Workspace({
                       : (innerW - layout.ws[i]) / 2)}
                     cssW={layout.ws[i]}
                     cssH={layout.hs[i]}
-                    stretchFullscreen={fullscreenStretch}
                     rotation={pageSettings.rotation}
                     snap={pageSettings.turnMode !== 'continuous'}
                     pageW={sz.w}
                     pageH={sz.h}
-                    zoom={pageRenderScale}
+                    zoom={zoom}
                     layer={layer}
                     kind={meta!.kind}
                     imageNoteUrl={meta!.imageNote ? imageNoteUrl : null}
@@ -2605,7 +2550,7 @@ function Workspace({
             onToggleFiles={() => setFilesOpen((v) => !v)}
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
-            onToggleBoard={() => void openIndependentWhiteboard()}
+            onToggleBoard={() => setLayer((current) => current === 'board' ? 'page' : 'board')}
             onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
             totalPages={pageCount}
@@ -2728,7 +2673,7 @@ interface SlotProps {
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   smartShapeSettings: SmartShapeSettings;
-  fullscreen: boolean; stretchFullscreen: boolean; renderMaxDpr: number;
+  fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
   rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
@@ -2768,10 +2713,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       data-document-kind={p.kind}
       data-page-rotation={p.rotation}
       aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
-      className={cn('absolute',
-        p.stretchFullscreen ? 'rounded-none shadow-none' : 'rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
-        p.layer === 'board' && !p.stretchFullscreen && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
-        p.current && !p.stretchFullscreen && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
+      className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
+        p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
+        p.current && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
       style={{ top: p.top, left: p.left, width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined, scrollSnapStop: p.snap && p.kind !== 'note' ? 'always' : undefined }}
     >
       <div

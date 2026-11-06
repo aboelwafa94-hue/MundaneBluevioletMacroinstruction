@@ -13,7 +13,7 @@
     "desktop:windows:build": "cross-env PORT=22088 BASE_PATH=/ tauri build --bundles nsis",
     "test:pdf-import": "node --test src/lib/pdf-fingerprint-regression.test.mjs src/lib/color-safety.test.mjs",
     "test:pdf-worker-bundle": "node scripts/verify-pdf-worker-bundle.mjs",
-    "test:integration": "tsx --test src/lib/page-settings.test.ts src/lib/storage-integrity.test.ts src/lib/pptx-rendering.test.ts src/lib/pdf-runtime-diagnostics.test.ts src/lib/calculator-expression.test.tsx src/lib/tool-preferences.test.ts src/lib/whiteboard-model.test.ts",
+    "test:integration": "tsx --test src/lib/page-settings.test.ts src/lib/storage-integrity.test.ts src/lib/pptx-rendering.test.ts src/lib/pdf-runtime-diagnostics.test.ts src/lib/calculator-expression.test.tsx src/lib/tool-preferences.test.ts",
     "test:all": "node --test src/lib/*.test.mjs && pnpm run test:integration",
     "test:smart-shapes": "node --test src/lib/smart-shape-recognition.test.mjs",
     "test:branding": "node --test src/lib/branding-regression.test.mjs",
@@ -98,8 +98,6 @@
   "dependencies": {
     "@tesseract.js-data/ara": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
-    "fflate": "^0.8.3",
-    "pdf-lib": "^1.17.1",
     "pptx-browser": "^4.1.5",
     "tesseract.js": "7.0.0"
   }
