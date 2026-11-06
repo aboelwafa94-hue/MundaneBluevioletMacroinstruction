@@ -9,4 +9,4 @@
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
 - [Calculator fractions](calculator-fractions.md) — show division as stacked numerator/denominator and bound expression-preview parsing to keep the app responsive.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.
-- [Workspace bottom controls](workspace-bottom-controls.md) — combine fullscreen page/zoom controls and mode status in one collapsible dock.
+- [Workspace bottom controls](workspace-bottom-controls.md) — left-anchor the fullscreen dock; keep only board, calculator, page settings, and its reveal handle when collapsed.

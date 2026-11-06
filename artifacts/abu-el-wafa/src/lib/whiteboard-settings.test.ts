@@ -60,7 +60,11 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /data-testid="fullscreen-page-controls" data-collapsed=\{readerControls\.collapsed \? 'true' : 'false'\}/);
   assert.match(workspace, /data-testid="fullscreen-mode-status"/);
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
-  assert.match(workspace, /data-testid="fullscreen-collapsed-page"/);
+  assert.match(workspace, /absolute bottom-3 left-3/);
+  assert.match(workspace, /testId="button-toggle-whiteboard"/);
+  assert.match(workspace, /testId="button-open-calculator"/);
+  assert.match(workspace, /testId="button-open-page-settings-fullscreen"/);
+  assert.doesNotMatch(workspace, /fullscreen-collapsed-page/);
   assert.match(workspace, /!readerControls\.collapsed && \(\s*<>/);
   assert.match(workspace, /!isFs && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
   assert.doesNotMatch(workspace, /bottomStatusCollapsed/);
