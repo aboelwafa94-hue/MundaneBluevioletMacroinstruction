@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { Loader2 } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { IndependentWhiteboard, type WhiteboardExportOptions, type WhiteboardToolChanges } from '@/components/independent-whiteboard';
 import { type AnnObj, type Brush, type EraserMode, type Tool } from '@/lib/annotations';
 import {
@@ -23,19 +22,14 @@ import {
   createWhiteboardPage,
   type BoardImage,
   type WhiteboardPage,
-  type WhiteboardOrientation,
   type WhiteboardProject,
   type WhiteboardTemplate,
-  type WhiteboardViewMode,
-  type SolutionCover,
-  type BoardExamCard,
 } from '@/lib/whiteboard-model';
 import { DEFAULT_PEN_SETTINGS, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { DEFAULT_SMART_SHAPE_SETTINGS, type SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { exportEditableWhiteboard, exportWhiteboard, importEditableWhiteboard } from '@/lib/whiteboard-export';
 import { saveWhiteboardSnapshot } from '@/lib/whiteboard-storage';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
-import { normalizeExamCard } from '@/lib/teaching-tools.mjs';
 import { useToast } from '@/hooks/use-toast';
 
 interface ToolPreferences {
@@ -62,8 +56,6 @@ export default function WhiteboardRoute() {
   const { id = '' } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const { t } = useSettings();
-  const [overlayMode] = useState(() => new URLSearchParams(window.location.search).get('overlay') === '1');
-  const compactMode = true;
   const { toast } = useToast();
   const [project, setProject] = useState<WhiteboardProject | null>(null);
   const [pages, setPages] = useState<WhiteboardPage[]>([]);
@@ -84,13 +76,6 @@ export default function WhiteboardRoute() {
   const currentPageRef = useRef<string>('');
   const annotationsRef = useRef<AnnObj[]>([]);
   const annotationHistoryRef = useRef<Record<string, { undo: AnnObj[][]; redo: AnnObj[][] }>>({});
-  const imageUndoRef = useRef<Array<{ pageId: string; images: BoardImage[] }>>([]);
-  const imageRedoRef = useRef<Array<{ pageId: string; images: BoardImage[] }>>([]);
-  const [imageHistoryTick, setImageHistoryTick] = useState(0);
-  const [examEditorOpen, setExamEditorOpen] = useState(false);
-  const [examQuestionDraft, setExamQuestionDraft] = useState('');
-  const [examChoicesDraft, setExamChoicesDraft] = useState(['', '', '', '']);
-  const [examCorrectDraft, setExamCorrectDraft] = useState<number | null>(null);
   const saveTimer = useRef<number | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const annotationQueue = useRef<Promise<void>>(Promise.resolve());
@@ -100,6 +85,7 @@ export default function WhiteboardRoute() {
   useEffect(() => { annotationsRef.current = annotations; }, [annotations]);
   useEffect(() => { if (doc?.whiteboard) localStorage.setItem('aew:last-document', doc.id); }, [doc]);
   useEffect(() => { writeJSON(`aew:whiteboard-tools:${id}`, toolSettings); }, [id, toolSettings]);
+
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -117,15 +103,6 @@ export default function WhiteboardRoute() {
       setPages(orderedPages);
       setDoc(savedDoc);
       currentPageRef.current = validProject.activePageId;
-      const pendingUndoImageId = new URLSearchParams(window.location.search).get('undo-image');
-      const activeBoardPage = orderedPages.find((page) => page.id === validProject.activePageId);
-      const justAddedImage = activeBoardPage?.images?.find((image) => image.id === pendingUndoImageId);
-      if (justAddedImage && activeBoardPage) {
-        imageUndoRef.current = [{ pageId: activeBoardPage.id, images: activeBoardPage.images.filter((image) => image.id !== justAddedImage.id) }];
-        imageRedoRef.current = [];
-        setImageHistoryTick((tick) => tick + 1);
-        window.history.replaceState(window.history.state, '', window.location.pathname);
-      }
       const storedAnnotations = await getWhiteboardAnnotations(id, validProject.activePageId);
       if (alive) { annotationsRef.current = storedAnnotations; setAnnotations(storedAnnotations); }
     }).catch((reason: unknown) => {
@@ -133,12 +110,6 @@ export default function WhiteboardRoute() {
     }).finally(() => { if (alive) { setAnnotationsLoading(false); setLoading(false); } });
     return () => { alive = false; };
   }, [id]);
-
-  useEffect(() => {
-    if (overlayMode && project && window.parent !== window) {
-      window.parent.postMessage({ type: 'aew:whiteboard-ready', projectId: project.id }, window.location.origin);
-    }
-  }, [overlayMode, project?.id]);
 
   const currentPage = useMemo(() => pages.find((page) => page.id === project?.activePageId) ?? pages[0], [pages, project?.activePageId]);
 
@@ -315,28 +286,6 @@ export default function WhiteboardRoute() {
     queuePersist({ ...activeProject, canvasMode: template.canvasMode, updatedAt: Date.now() }, nextPages, true);
   }, [queuePersist]);
 
-  const updatePagePaperColor = useCallback((pageId: string, paperColor: string) => {
-    const activeProject = projectRef.current;
-    if (!activeProject) return;
-    const lineColor = paperColor.toLowerCase() === '#111827' ? '#718096' : '#d8e2e6';
-    const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, paperColor, lineColor } : page);
-    queuePersist({ ...activeProject, updatedAt: Date.now() }, nextPages, true);
-  }, [queuePersist]);
-
-  const updatePageOrientation = useCallback((pageId: string, orientation: WhiteboardOrientation) => {
-    const activeProject = projectRef.current;
-    if (!activeProject) return;
-    const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, orientation } : page);
-    queuePersist({ ...activeProject, updatedAt: Date.now() }, nextPages, true);
-  }, [queuePersist]);
-
-  const updatePageViewMode = useCallback((pageId: string, viewMode: WhiteboardViewMode) => {
-    const activeProject = projectRef.current;
-    if (!activeProject) return;
-    const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, viewMode } : page);
-    queuePersist({ ...activeProject, updatedAt: Date.now() }, nextPages, true);
-  }, [queuePersist]);
-
   const updatePageSourceReference = useCallback((pageId: string, sourcePage: number | null) => {
     const activeProject = projectRef.current;
     if (!activeProject?.sourceDocId) return;
@@ -380,20 +329,6 @@ export default function WhiteboardRoute() {
 
   const undoAnnotation = useCallback(() => {
     const pageId = currentPageRef.current;
-    const imageEntry = imageUndoRef.current.at(-1);
-    if (imageEntry?.pageId === pageId) {
-      const activeProject = projectRef.current;
-      if (!activeProject) return;
-      const currentPage = pagesRef.current.find((page) => page.id === pageId);
-      if (!currentPage) return;
-      imageUndoRef.current = imageUndoRef.current.slice(0, -1);
-      imageRedoRef.current = [...imageRedoRef.current, { pageId, images: [...(currentPage.images ?? [])] }].slice(-50);
-      const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, images: imageEntry.images } : page);
-      queuePersist(activeProject, nextPages, true);
-      setSelectedIds([]);
-      setImageHistoryTick((tick) => tick + 1);
-      return;
-    }
     const history = annotationHistoryRef.current[pageId] ?? { undo: [], redo: [] };
     const previous = history.undo.at(-1);
     if (!previous) return;
@@ -404,24 +339,10 @@ export default function WhiteboardRoute() {
     annotationsRef.current = previous;
     setAnnotations(previous);
     persistAnnotations(pageId, previous);
-  }, [persistAnnotations, queuePersist]);
+  }, [persistAnnotations]);
 
   const redoAnnotation = useCallback(() => {
     const pageId = currentPageRef.current;
-    const imageEntry = imageRedoRef.current.at(-1);
-    if (imageEntry?.pageId === pageId) {
-      const activeProject = projectRef.current;
-      if (!activeProject) return;
-      const currentPage = pagesRef.current.find((page) => page.id === pageId);
-      if (!currentPage) return;
-      imageRedoRef.current = imageRedoRef.current.slice(0, -1);
-      imageUndoRef.current = [...imageUndoRef.current, { pageId, images: [...(currentPage.images ?? [])] }].slice(-50);
-      const nextPages = pagesRef.current.map((page) => page.id === pageId ? { ...page, images: imageEntry.images } : page);
-      queuePersist(activeProject, nextPages, true);
-      setSelectedIds([]);
-      setImageHistoryTick((tick) => tick + 1);
-      return;
-    }
     const history = annotationHistoryRef.current[pageId] ?? { undo: [], redo: [] };
     const next = history.redo.at(-1);
     if (!next) return;
@@ -432,7 +353,7 @@ export default function WhiteboardRoute() {
     annotationsRef.current = next;
     setAnnotations(next);
     persistAnnotations(pageId, next);
-  }, [persistAnnotations, queuePersist]);
+  }, [persistAnnotations]);
 
   const importImages = useCallback(async (files: File[], pageId: string) => {
     const activeProject = projectRef.current;
@@ -456,9 +377,6 @@ export default function WhiteboardRoute() {
       newImages.push({ id: uid(), assetId, x: page.margin + 8, y: page.margin + 8, width, height });
     }
     if (!newImages.length) return;
-    imageUndoRef.current = [...imageUndoRef.current, { pageId, images: [...(page.images ?? [])] }].slice(-50);
-    imageRedoRef.current = [];
-    setImageHistoryTick((tick) => tick + 1);
     const updatedPage = { ...page, images: [...(page.images ?? []), ...newImages] };
     const nextPages = pagesRef.current.map((item) => item.id === pageId ? updatedPage : item);
     queuePersist(activeProject, nextPages, true);
@@ -467,74 +385,14 @@ export default function WhiteboardRoute() {
   const updateImage = useCallback((imageId: string, changes: Partial<BoardImage>) => {
     const activeProject = projectRef.current;
     if (!activeProject) return;
-    const page = pagesRef.current.find((item) => item.id === currentPageRef.current);
-    if (!page) return;
-    imageUndoRef.current = [...imageUndoRef.current, { pageId: page.id, images: [...(page.images ?? [])] }].slice(-50);
-    imageRedoRef.current = [];
-    setImageHistoryTick((tick) => tick + 1);
     const nextPages = pagesRef.current.map((page) => ({ ...page, images: (page.images ?? []).map((image) => image.id === imageId ? { ...image, ...changes } : image) }));
     queuePersist(activeProject, nextPages, true);
   }, [queuePersist]);
-
-  const updateSolutionCover = useCallback((cover: SolutionCover) => {
-    const activeProject = projectRef.current;
-    if (!activeProject) return;
-    const nextPages = pagesRef.current.map((page) => page.id === currentPageRef.current
-      ? { ...page, solutionCovers: (page.solutionCovers ?? []).map((item) => item.id === cover.id ? cover : item) }
-      : page);
-    queuePersist(activeProject, nextPages, true);
-  }, [queuePersist]);
-
-  const deleteSolutionCover = useCallback((coverId: string) => {
-    const activeProject = projectRef.current;
-    if (!activeProject) return;
-    const nextPages = pagesRef.current.map((page) => page.id === currentPageRef.current
-      ? { ...page, solutionCovers: (page.solutionCovers ?? []).filter((cover) => cover.id !== coverId) }
-      : page);
-    queuePersist(activeProject, nextPages, true);
-  }, [queuePersist]);
-
-  const updateExamCard = useCallback((card: BoardExamCard) => {
-    const activeProject = projectRef.current;
-    if (!activeProject) return;
-    const nextPages = pagesRef.current.map((page) => page.id === currentPageRef.current ? { ...page, examCard: card } : page);
-    queuePersist(activeProject, nextPages, true);
-  }, [queuePersist]);
-
-  const openExamEditor = useCallback(() => {
-    const card = pagesRef.current.find((page) => page.id === currentPageRef.current)?.examCard;
-    setExamQuestionDraft(card?.question ?? '');
-    setExamChoicesDraft(card?.choices.length ? [...card.choices, '', '', '', ''].slice(0, 4) : ['', '', '', '']);
-    setExamCorrectDraft(card?.correctIndex ?? null);
-    setExamEditorOpen(true);
-  }, []);
-
-  const saveExamCard = useCallback(() => {
-    const card = normalizeExamCard({
-      question: examQuestionDraft,
-      choices: examChoicesDraft,
-      correctIndex: examCorrectDraft,
-      selectedIndex: null,
-      revealed: false,
-    }) as BoardExamCard;
-    if (!card.question || card.choices.length < 2) {
-      toast({ title: t('أدخل السؤال واختيارين على الأقل', 'Enter a question and at least two choices') });
-      return;
-    }
-    updateExamCard(card);
-    setExamEditorOpen(false);
-  }, [examChoicesDraft, examCorrectDraft, examQuestionDraft, t, toast, updateExamCard]);
 
   const removeImage = useCallback((imageId: string) => {
     const activeProject = projectRef.current;
     if (!activeProject) return;
     const removed = pagesRef.current.flatMap((page) => page.images ?? []).find((image) => image.id === imageId);
-    // Permanent deletion invalidates history snapshots containing this image.
-    // Crop insertion itself remains undoable, but a deleted image is not resurrected
-    // with a dangling asset reference.
-    imageUndoRef.current = imageUndoRef.current.filter((entry) => !entry.images.some((image) => image.id === imageId));
-    imageRedoRef.current = imageRedoRef.current.filter((entry) => !entry.images.some((image) => image.id === imageId));
-    setImageHistoryTick((tick) => tick + 1);
     const nextPages = pagesRef.current.map((page) => ({ ...page, images: (page.images ?? []).filter((image) => image.id !== imageId) }));
     queuePersist(activeProject, nextPages, true);
     if (removed && !nextPages.some((page) => (page.images ?? []).some((image) => image.assetId === removed.assetId))) {
@@ -542,45 +400,17 @@ export default function WhiteboardRoute() {
     }
   }, [queuePersist]);
 
-  const duplicateImage = useCallback((imageId: string) => {
-    const activeProject = projectRef.current;
-    const page = pagesRef.current.find((item) => item.id === currentPageRef.current);
-    const source = page?.images?.find((image) => image.id === imageId);
-    if (!activeProject || !page || !source) return;
-    imageUndoRef.current = [...imageUndoRef.current, { pageId: page.id, images: [...(page.images ?? [])] }].slice(-50);
-    imageRedoRef.current = [];
-    setImageHistoryTick((tick) => tick + 1);
-    const copy: BoardImage = {
-      ...source,
-      id: uid(),
-      x: Math.min(Math.max(0, page.width - source.width), source.x + 18),
-      y: Math.min(Math.max(0, page.height - source.height), source.y + 18),
-    };
-    const nextPages = pagesRef.current.map((item) => item.id === page.id ? { ...item, images: [...(item.images ?? []), copy] } : item);
-    queuePersist(activeProject, nextPages, true);
-    setSelectedIds([`image:${copy.id}`]);
-  }, [queuePersist]);
-
   const onToolChange = useCallback((changes: WhiteboardToolChanges) => {
     setToolSettings((current) => ({ ...current, ...changes }));
   }, []);
 
-  const close = useCallback(async (position?: { scrollTop: number; scrollLeft: number }) => {
-    let activeProject = projectRef.current;
-    if (activeProject && position) {
-      activeProject = { ...activeProject, ...position, updatedAt: Date.now() };
-      projectRef.current = activeProject;
-      setProject(activeProject);
-    }
+  const close = useCallback(async () => {
+    const activeProject = projectRef.current;
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     if (activeProject) queuePersist(activeProject, pagesRef.current, true);
     try {
       await Promise.all([saveQueue.current, annotationQueue.current]);
       if (activeProject) await saveWhiteboardSnapshot(activeProject, pagesRef.current);
-      if (overlayMode && window.parent !== window) {
-        window.parent.postMessage({ type: 'aew:whiteboard-close', projectId: activeProject?.id }, window.location.origin);
-        return;
-      }
       const currentPageId = activeProject?.activePageId;
       const sourcePage = pagesRef.current.find((page) => page.id === currentPageId)?.sourcePage ?? 1;
       setLocation(activeProject?.sourceDocId
@@ -589,27 +419,16 @@ export default function WhiteboardRoute() {
     } catch (error) {
       toast({ title: t('تعذر حفظ السبورة قبل الإغلاق', 'Could not save the board before closing'), description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
     }
-  }, [overlayMode, queuePersist, setLocation, t, toast]);
+  }, [queuePersist, setLocation, t, toast]);
 
-  const sourceJump = useCallback(async (docId: string, page: number, position?: { scrollTop: number; scrollLeft: number }) => {
+  const sourceJump = useCallback(async (docId: string, page: number) => {
     const source = await getDoc(docId);
     if (!source) {
       toast({ title: t('ملف المصدر غير موجود محليًا', 'The source document is not available locally') });
       return;
     }
-    let activeProject = projectRef.current;
-    if (activeProject && position) {
-      activeProject = { ...activeProject, ...position, updatedAt: Date.now() };
-      queuePersist(activeProject, pagesRef.current, true);
-    }
-    if (overlayMode && window.parent !== window) {
-      await Promise.all([saveQueue.current, annotationQueue.current]);
-      if (activeProject) await saveWhiteboardSnapshot(activeProject, pagesRef.current);
-      window.parent.postMessage({ type: 'aew:whiteboard-source-jump', docId, page: Math.max(1, page) }, window.location.origin);
-      return;
-    }
     setLocation(`/document/${encodeURIComponent(docId)}?page=${Math.max(1, page)}`);
-  }, [overlayMode, queuePersist, setLocation, t, toast]);
+  }, [setLocation, t, toast]);
 
   const doExport = useCallback((options: WhiteboardExportOptions) => {
     const activeProject = projectRef.current;
@@ -633,17 +452,11 @@ export default function WhiteboardRoute() {
   const onPressure = useCallback((value: PressureCapability) => setPressureCapability(value), []);
 
   const currentHistory = annotationHistory[currentPage?.id ?? ''] ?? { undo: [], redo: [] };
-  const currentImageUndo = imageUndoRef.current.at(-1)?.pageId === currentPage?.id;
-  const currentImageRedo = imageRedoRef.current.at(-1)?.pageId === currentPage?.id;
-  void imageHistoryTick;
   if (loading) return <div className="flex min-h-screen items-center justify-center gap-3 bg-background text-muted-foreground"><Loader2 className="size-5 animate-spin" />{t('جارٍ فتح السبورة المحلية…', 'Opening local board…')}</div>;
   if (error || !project || !currentPage || !doc) return <main dir="rtl" className="grid min-h-screen place-items-center bg-background p-6"><div className="max-w-md rounded-2xl border border-border bg-card p-6 text-center"><h1 className="font-display text-xl font-semibold">{t('تعذر فتح السبورة', 'Board unavailable')}</h1><p className="mt-3 text-sm text-muted-foreground">{error || t('قد يكون الملف قد نُقل أو حُذف.', 'The board may have been moved or deleted.')}</p><button type="button" onClick={() => setLocation('/')} className="mt-5 h-10 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground">{t('العودة للمكتبة', 'Back to library')}</button></div></main>;
 
   return (
-    <>
     <IndependentWhiteboard
-      compactMode={compactMode}
-      overlayMode={overlayMode}
       project={project}
       pages={pages}
       currentPage={currentPage}
@@ -661,11 +474,8 @@ export default function WhiteboardRoute() {
       selectedIds={selectedIds}
       penSettings={penSettings}
       smartShapeSettings={smartShapeSettings}
-      onClose={(position) => void close(position)}
+      onClose={() => void close()}
       onProjectUpdate={updateProject}
-      onPagePaperColorChange={updatePagePaperColor}
-      onPageOrientationChange={updatePageOrientation}
-      onPageViewModeChange={updatePageViewMode}
       onPageSelect={(pageId) => void selectPage(pageId)}
       onPageAdd={addPage}
       onPageDuplicate={duplicatePage}
@@ -674,20 +484,15 @@ export default function WhiteboardRoute() {
       onAnnotationCommit={commitAnnotations}
       onUndo={undoAnnotation}
       onRedo={redoAnnotation}
-      canUndo={currentHistory.undo.length > 0 || currentImageUndo}
-      canRedo={currentHistory.redo.length > 0 || currentImageRedo}
+      canUndo={currentHistory.undo.length > 0}
+      canRedo={currentHistory.redo.length > 0}
       onAnnotationSelect={setSelectedIds}
       onTemplateSave={saveTemplate}
       onTemplateApply={applyTemplate}
       onPageSourceChange={updatePageSourceReference}
       onImageImport={(files, pageId) => void importImages(files, pageId)}
       onImageUpdate={updateImage}
-      onImageDuplicate={duplicateImage}
       onImageDelete={removeImage}
-      onSolutionCoverChange={updateSolutionCover}
-      onSolutionCoverDelete={deleteSolutionCover}
-      onExamCardChange={updateExamCard}
-      onExamCardEdit={openExamEditor}
       onSourceJump={(docId, page) => void sourceJump(docId, page)}
       onExport={doExport}
       onEditableExport={() => void exportEditableWhiteboard(project.id).catch((reason: unknown) => toast({ title: t('تعذر حفظ ملف السبورة', 'Could not save the board file'), description: reason instanceof Error ? reason.message : undefined }))}
@@ -696,37 +501,5 @@ export default function WhiteboardRoute() {
       onPressureCapability={onPressure}
       getImageSrc={(assetId) => images[assetId]}
     />
-    <Dialog open={examEditorOpen} onOpenChange={setExamEditorOpen}>
-      <DialogContent dir="rtl" className="max-h-[90dvh] w-[min(94vw,38rem)] overflow-y-auto p-5">
-        <DialogHeader>
-          <DialogTitle className="font-display text-xl">{t('وضع الامتحان التفاعلي', 'Interactive exam mode')}</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">{t('الإجابة الصحيحة تظل مخفية حتى تضغط «إظهار الإجابة» على البطاقة.', 'The correct answer stays hidden until Reveal is pressed on the card.')}</p>
-        <label className="mt-3 block space-y-1.5 text-sm font-medium">
-          <span>{t('السؤال', 'Question')}</span>
-          <textarea data-testid="input-board-exam-question" value={examQuestionDraft} onChange={(event) => setExamQuestionDraft(event.target.value)}
-            rows={3} className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-ring" />
-        </label>
-        <div className="mt-3 space-y-2">
-          {examChoicesDraft.map((choice, index) => <div key={index} className="flex items-center gap-2">
-            <button type="button" data-testid={`button-board-set-correct-choice-${index}`} aria-pressed={examCorrectDraft === index}
-              title={t('تحديد الإجابة الصحيحة', 'Set correct answer')} onClick={() => setExamCorrectDraft(examCorrectDraft === index ? null : index)}
-              className={`grid size-8 shrink-0 place-items-center rounded-full border text-xs font-bold ${examCorrectDraft === index ? 'border-green-600 bg-green-600 text-white' : 'border-border text-muted-foreground'}`}>
-              {String.fromCharCode(65 + index)}
-            </button>
-            <input data-testid={`input-board-exam-choice-${index}`} value={choice} onChange={(event) => setExamChoicesDraft((old) => old.map((item, itemIndex) => itemIndex === index ? event.target.value : item))}
-              placeholder={t(`الاختيار ${index + 1}`, `Choice ${index + 1}`)} className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring" />
-          </div>)}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <button type="button" data-testid="button-board-clear-correct-choice" onClick={() => setExamCorrectDraft(null)} className="text-xs text-muted-foreground underline">{t('لم أحدد إجابة صحيحة', 'No correct answer selected')}</button>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => setExamEditorOpen(false)} className="h-9 rounded-lg border border-border px-4 text-sm">{t('إلغاء', 'Cancel')}</button>
-            <button type="button" data-testid="button-board-save-exam-card" onClick={saveExamCard} className="h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground">{t('حفظ وإظهار السؤال', 'Save and show question')}</button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-    </>
   );
 }
