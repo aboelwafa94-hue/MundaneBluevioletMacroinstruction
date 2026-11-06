@@ -59,11 +59,14 @@ export function useInputMode(
   tactGestureSettings: TactInputShortcutSettings = DEFAULT_TACT_INPUT_SHORTCUTS,
   onTactGestureAction?: (action: TactGestureAction) => void,
   tactGesturesAvailable = true,
+  scrollAxisOverride?: ScrollAxis,
+  onScrollAxisOverrideChange?: (axis: ScrollAxis) => void,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const modeRef = useRef<InputMode>(mode);
   modeRef.current = mode;
-  const scrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
+  const storedScrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
+  const scrollAxis = scrollAxisOverride ?? storedScrollAxis;
   const pan = useRef<{ id: number; lastX: number; lastY: number; lastAt: number; burst: number } | null>(null);
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
@@ -139,11 +142,15 @@ export function useInputMode(
   const setScrollAxis = useCallback((next: ScrollAxis) => {
     pan.current = null;
     const normalized = normalizeAxis(next);
+    if (scrollAxisOverride !== undefined) {
+      if (normalized !== scrollAxisOverride) onScrollAxisOverrideChange?.(normalized);
+      return;
+    }
     if (normalized === getScrollAxisSnapshot()) return;
     axisSnapshot = normalized;
     writeJSON(AXIS_KEY, { axis: normalized });
     axisSubscribers.forEach((subscriber) => subscriber());
-  }, []);
+  }, [scrollAxisOverride, onScrollAxisOverrideChange]);
   useEffect(() => { pan.current = null; }, [scrollAxis]);
   const changeMode = useCallback((next: InputMode) => {
     clearGestureState();
