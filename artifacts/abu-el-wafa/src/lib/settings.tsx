@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
-export type BoardBackground = 'light' | 'dark';
+export type BoardBackground = 'light' | 'dark' | 'custom';
 export type AppTheme = 'dark' | 'light';
 export type AppAccent = 'petrol' | 'blue' | 'gold';
 export type InterfaceDensity = 'comfortable' | 'compact';
@@ -9,6 +9,10 @@ export type StartupBehavior = 'library' | 'last-document';
 export interface Settings {
   english: boolean;
   boardBackground: BoardBackground;
+  boardCustomColor: string;
+  boardRuled: boolean;
+  boardLineSpacing: number;
+  boardLineColor: string;
   theme: AppTheme;
   accent: AppAccent;
   density: InterfaceDensity;
@@ -27,6 +31,10 @@ const KEY = 'aew:settings';
 export const DEFAULT_SETTINGS: Settings = {
   english: false,
   boardBackground: 'light',
+  boardCustomColor: '#ffffff',
+  boardRuled: false,
+  boardLineSpacing: 32,
+  boardLineColor: '#c4d5df',
   theme: 'dark',
   accent: 'petrol',
   density: 'comfortable',
@@ -58,7 +66,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       ...DEFAULT_SETTINGS,
       ...saved,
       english: saved.english === true,
-      boardBackground: saved.boardBackground === 'dark' ? 'dark' : 'light',
+      boardBackground: saved.boardBackground === 'dark' || saved.boardBackground === 'custom' ? saved.boardBackground : 'light',
+      boardCustomColor: typeof saved.boardCustomColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardCustomColor)
+        ? saved.boardCustomColor : DEFAULT_SETTINGS.boardCustomColor,
+      boardRuled: saved.boardRuled === true,
+      boardLineSpacing: Number.isFinite(saved.boardLineSpacing)
+        ? Math.round(Math.max(12, Math.min(72, saved.boardLineSpacing!))) : DEFAULT_SETTINGS.boardLineSpacing,
+      boardLineColor: typeof saved.boardLineColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardLineColor)
+        ? saved.boardLineColor : DEFAULT_SETTINGS.boardLineColor,
       theme: saved.theme === 'light' ? 'light' : 'dark',
       accent: saved.accent === 'blue' || saved.accent === 'gold' ? saved.accent : 'petrol',
       density: saved.density === 'compact' ? 'compact' : 'comfortable',
