@@ -53,12 +53,15 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(css, /\.whiteboard-surface\.is-ruled/);
 });
 
-test('bottom page number and reading controls share one persisted collapsible bar', async () => {
+test('fullscreen page navigation and mode controls share one persisted collapsible bar', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed'/);
-  assert.match(workspace, /pageSettings\.pageNumberPosition === 'top' && layout/);
-  assert.match(workspace, /pageSettings\.pageNumberPosition === 'bottom' &&/);
-  assert.match(workspace, /data-testid="button-bottom-controls-toggle"/);
-  assert.match(workspace, /setBottomStatusCollapsed\(\(collapsed\) => !collapsed\)/);
-  assert.match(workspace, /data-collapsed=\{bottomStatusCollapsed \? 'true' : 'false'\}/);
+  assert.match(workspace, /data-testid="fullscreen-reader-controls"/);
+  assert.match(workspace, /data-testid="fullscreen-page-controls" data-collapsed=\{readerControls\.collapsed \? 'true' : 'false'\}/);
+  assert.match(workspace, /data-testid="fullscreen-mode-status"/);
+  assert.match(workspace, /testId="button-reader-controls-toggle"/);
+  assert.match(workspace, /data-testid="fullscreen-collapsed-page"/);
+  assert.match(workspace, /!readerControls\.collapsed && \(\s*<>/);
+  assert.match(workspace, /!isFs && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
+  assert.doesNotMatch(workspace, /bottomStatusCollapsed/);
 });

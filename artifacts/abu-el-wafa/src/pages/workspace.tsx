@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, Eye, EyeOff, FilePlus2,
   Layers, Loader2, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -687,13 +687,18 @@ function Workspace({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => ({
-    collapsed: false, position: 'top-right', direction: 'left',
-    ...readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {}),
-  }));
-  useEffect(() => { writeJSON(READER_CONTROLS_KEY, readerControls); }, [readerControls]);
-  const [bottomStatusCollapsed, setBottomStatusCollapsed] = useState(() => readJSON<boolean>(BOTTOM_STATUS_KEY, false));
-  useEffect(() => { writeJSON(BOTTOM_STATUS_KEY, bottomStatusCollapsed); }, [bottomStatusCollapsed]);
+  const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
+    const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
+    return {
+      position: 'top-right', direction: 'left',
+      ...saved,
+      collapsed: saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false),
+    };
+  });
+  useEffect(() => {
+    writeJSON(READER_CONTROLS_KEY, readerControls);
+    writeJSON(BOTTOM_STATUS_KEY, readerControls.collapsed);
+  }, [readerControls]);
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [fileQuery, setFileQuery] = useState('');
   const [isFs, setIsFs] = useState(() => !!document.fullscreenElement);
@@ -2439,10 +2444,11 @@ function Workspace({
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
         {isFs && shortcutOwner && (
-          <div data-testid="fullscreen-reader-controls" className="absolute bottom-3 left-3 z-[45] pointer-events-auto">
-            <div data-testid="fullscreen-page-controls" className="theme-chrome flex flex-wrap items-center gap-0.5 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.78)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md" dir="ltr">
-              <div className="flex items-center gap-0.5" dir="rtl">
-                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار التحكم بالصفحة والتكبير', 'Show page and zoom controls') : t('طي التحكم بالصفحة والتكبير', 'Collapse page and zoom controls')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
+          <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-1/2 z-[45] w-fit max-w-[calc(100%-1.5rem)] -translate-x-1/2">
+            <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'}
+              className="theme-chrome flex flex-wrap items-center justify-between gap-1 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.82)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md">
+              <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
+                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار شريط التحكم السفلي', 'Expand bottom control bar') : t('طي شريط التحكم السفلي', 'Collapse bottom control bar')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
                   onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}>
                   {readerControls.collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
                 </IconBtn>
@@ -2460,29 +2466,87 @@ function Workspace({
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
+                    <span className="mx-0.5 h-6 w-px bg-border" />
+                    <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
+                    <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : boardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                    {layer === 'board' && <>
+                      <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>
+                      <WhiteboardSettingsMenu
+                        orientation={whiteboardDisplay.orientation}
+                        displayMode={whiteboardDisplay.displayMode}
+                        currentPage={page}
+                        pageCount={pageCount}
+                        sourcePage={sourcePageForBoardPage(sourceReferences, page, pageCount)}
+                        onOrientationChange={changeWhiteboardOrientation}
+                        onDisplayModeChange={changeWhiteboardDisplayMode}
+                        onSourcePageChange={(sourcePage) => updateBoardSourceReference(page, sourcePage)}
+                        onOpenExport={() => setWhiteboardExportOpen(true)}
+                      />
+                    </>}
+                    <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+                    <QuickControlCenter
+                      inputMode={inputMode}
+                      onInputMode={changeMode}
+                      scrollPreset={scrollSettings.preset}
+                      onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
+                      penSize={prefs.level}
+                      onPenSize={(level) => setPrefs((current) => ({ ...current, level }))}
+                      toolbarOpacity={toolbarPresentation.opacity}
+                      onToolbarOpacity={(opacity) => setToolbarPresentation((current) => ({ ...current, opacity }))}
+                      calculatorVisible={calc.open}
+                      onToggleCalculator={calc.toggle}
+                      laserVisible={presenterOn}
+                      onToggleLaser={togglePresenter}
+                      onOpenSettings={goSettings}
+                    />
                   </>
                 )}
-                <span className="mx-0.5 h-6 w-px bg-border" />
                 <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
-                  <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : boardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
-                {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
-                <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                <QuickControlCenter
-                  inputMode={inputMode}
-                  onInputMode={changeMode}
-                  scrollPreset={scrollSettings.preset}
-                  onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
-                  penSize={prefs.level}
-                  onPenSize={(level) => setPrefs((current) => ({ ...current, level }))}
-                  toolbarOpacity={toolbarPresentation.opacity}
-                  onToolbarOpacity={(opacity) => setToolbarPresentation((current) => ({ ...current, opacity }))}
-                  calculatorVisible={calc.open}
-                  onToggleCalculator={calc.toggle}
-                  laserVisible={presenterOn}
-                  onToggleLaser={togglePresenter}
-                  onOpenSettings={goSettings}
-                />
+              </div>
+              <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
+                <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
+                {layer === 'board' && <span className="text-[10px] font-semibold">{t('سبورة', 'Board')}</span>}
+                {readerControls.collapsed && <span data-testid="fullscreen-collapsed-page" dir="ltr" className="px-1 font-mono-num text-[11px] text-foreground">{page} / {pageCount}</span>}
+                <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
+                  aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
+                  onClick={(event) => {
+                    changeMode(inputMode === 'write' ? 'scroll' : 'write');
+                    event.currentTarget.blur();
+                  }}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 font-semibold text-[hsl(var(--gold))] hover:bg-secondary hover:text-[hsl(var(--petrol))]">
+                  {inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
+                  <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
+                </button>
+                {!readerControls.collapsed && <>
+                  <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
+                    scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
+                    scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
+                  )} title={scrollAxis === 'vertical'
+                    ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
+                    : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
+                    onClick={(event) => {
+                      if (inputMode !== 'scroll') changeMode('scroll');
+                      setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
+                      event.currentTarget.blur();
+                    }}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[10px] font-semibold text-foreground hover:bg-secondary">
+                    {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
+                    {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
+                  </button>
+                  <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
+                    aria-label={remote.presenter.presentationMode ? t('إيقاف وضع العرض بالريموت', 'Turn off presentation remote mode') : t('تشغيل وضع العرض بالريموت', 'Turn on presentation remote mode')}
+                    title={remote.presenter.presentationMode ? t('وضع العرض بالريموت مفعل', 'Presentation remote mode is on') : t('تفعيل وضع العرض بالريموت', 'Enable presentation remote mode')}
+                    onClick={() => remote.setPresenter({ presentationMode: !remote.presenter.presentationMode })}
+                    className={cn('grid size-7 place-items-center rounded-md hover:bg-secondary', remote.presenter.presentationMode && 'text-[hsl(var(--petrol))]')}>
+                    <Presentation className="size-3.5" />
+                  </button>
+                  {presenterOn && (
+                    <span data-testid="status-presenter" className="flex items-center gap-1 border-s border-border ps-2 font-semibold text-[11px] text-[hsl(5_75%_68%)]">
+                      <Crosshair className="size-3" />{dotVisible ? t('مؤشر العرض', 'Pointer') : t('المؤشر مخفي', 'Pointer hidden')}
+                      {keys.toggleLaser && <span className="opacity-60 font-mono-num">[{keys.toggleLaser}]</span>}
+                    </span>
+                  )}
+                </>}
               </div>
             </div>
           </div>
@@ -2790,9 +2854,10 @@ function Workspace({
         )}
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
 
-        {pageSettings.pageNumberPosition === 'top' && layout && (
+        {!isFs && pageSettings.pageNumberPosition !== 'hidden' && layout && (
           <div data-testid="page-number-indicator" aria-live="polite"
-            className="pointer-events-none absolute start-4 top-14 z-20 rounded-full border border-border/70 bg-[hsl(221_46%_8%/0.82)] px-3 py-1.5 text-xs font-mono-num text-foreground shadow-md backdrop-blur-sm">
+            className={cn('pointer-events-none absolute start-4 z-20 rounded-full border border-border/70 bg-[hsl(221_46%_8%/0.82)] px-3 py-1.5 text-xs font-mono-num text-foreground shadow-md backdrop-blur-sm',
+              pageSettings.pageNumberPosition === 'top' ? 'top-14' : 'bottom-14')}>
             {page} / {pageCount}
           </div>
         )}
@@ -2853,16 +2918,9 @@ function Workspace({
           />
         )}
         {layout && !isFs && (
-          <div aria-label={t('شريط التحكم السفلي', 'Bottom control bar')} aria-live="polite" data-testid="text-current-page"
-            data-collapsed={bottomStatusCollapsed ? 'true' : 'false'}
-            className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 flex min-h-8 max-w-[calc(100%-2rem)] flex-wrap items-center gap-1 rounded-full border border-[hsl(218_30%_22%)] bg-[hsl(221_46%_8%/0.9)] px-2 py-1 text-xs text-muted-foreground shadow-[var(--shadow-md)]">
+          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
-            {pageSettings.pageNumberPosition === 'bottom' && (
-              <span data-testid="page-number-indicator" dir="ltr" className="px-1 font-mono-num text-foreground">
-                {page} / {pageCount}
-              </span>
-            )}
             <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
               aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
               onClick={(event) => {
@@ -2873,15 +2931,7 @@ function Workspace({
               {inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
               <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
             </button>
-            <button type="button" data-testid="button-bottom-controls-toggle"
-              aria-label={bottomStatusCollapsed ? t('إظهار أدوات الشريط السفلي', 'Expand bottom controls') : t('طي الشريط السفلي', 'Collapse bottom controls')}
-              title={bottomStatusCollapsed ? t('إظهار الأدوات', 'Show controls') : t('طي الشريط', 'Collapse bar')}
-              aria-expanded={!bottomStatusCollapsed}
-              onClick={() => setBottomStatusCollapsed((collapsed) => !collapsed)}
-              className="pointer-events-auto grid size-6 shrink-0 place-items-center rounded-full text-foreground hover:bg-secondary">
-              {bottomStatusCollapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-            </button>
-            {!bottomStatusCollapsed && layer === 'board' && (
+            {layer === 'board' && (
               <WhiteboardSettingsMenu
                 orientation={whiteboardDisplay.orientation}
                 displayMode={whiteboardDisplay.displayMode}
@@ -2894,7 +2944,7 @@ function Workspace({
                 onOpenExport={() => setWhiteboardExportOpen(true)}
               />
             )}
-            {!bottomStatusCollapsed && <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
+            <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
               scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
               scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
             )} title={scrollAxis === 'vertical'
@@ -2908,15 +2958,15 @@ function Workspace({
               className="pointer-events-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-foreground hover:bg-secondary">
               {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
               {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
-            </button>}
-            {!bottomStatusCollapsed && <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
+            </button>
+            <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
               aria-label={remote.presenter.presentationMode ? t('إيقاف وضع العرض بالريموت', 'Turn off presentation remote mode') : t('تشغيل وضع العرض بالريموت', 'Turn on presentation remote mode')}
               title={remote.presenter.presentationMode ? t('وضع العرض بالريموت مفعل', 'Presentation remote mode is on') : t('تفعيل وضع العرض بالريموت', 'Enable presentation remote mode')}
               onClick={() => remote.setPresenter({ presentationMode: !remote.presenter.presentationMode })}
               className={cn('pointer-events-auto grid size-6 place-items-center rounded-md hover:bg-secondary', remote.presenter.presentationMode && 'text-[hsl(var(--petrol))]')}>
               <Presentation className="size-3.5" />
-            </button>}
-            {!bottomStatusCollapsed && presenterOn && (
+            </button>
+            {presenterOn && (
               <span data-testid="status-presenter" className="border-s border-border ps-2 font-semibold text-[hsl(5_75%_68%)] flex items-center gap-1">
                 <Crosshair className="size-3" />{dotVisible ? t('مؤشر العرض', 'Pointer') : t('المؤشر مخفي', 'Pointer hidden')}
                 {keys.toggleLaser && <span className="opacity-60 font-mono-num">[{keys.toggleLaser}]</span>}

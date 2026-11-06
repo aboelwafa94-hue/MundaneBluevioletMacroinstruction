@@ -1,10 +1,10 @@
 ---
 name: Workspace bottom controls
-description: Keep document status and page count compact and collapsible in the normal workspace.
+description: Keep fullscreen page/zoom controls and mode status in one collapsible workspace dock.
 ---
 
-In the normal document workspace, show bottom-positioned page numbering inside the same collapsible bar as quick status actions. Keep the primary WRITE/SCROLL switch visible when collapsed; secondary actions may be hidden.
+In fullscreen, combine the page navigation/zoom dock and the WRITE/SCROLL status dock into one bottom bar. Keep the primary WRITE/SCROLL switch and current page visible when collapsed; hide secondary actions.
 
-**Why:** Two separate bottom overlays competed for limited PDF reading space, and the user asked to merge them into one collapsible bar.
+**Why:** The user identified the separate bottom-left page/zoom controls and bottom-right mode/status controls in screenshots and asked for one collapsible bar.
 
-**How to apply:** When adding lower workspace controls, extend the shared bar rather than creating another independent bottom overlay. Preserve the user's top/hidden page-number preference and keep Fullscreen controls separate.
+**How to apply:** In fullscreen, extend the shared bar rather than adding another bottom overlay; preserve navigation, zoom, board, calculator, quick controls, and the fullscreen exit action. Keep normal-workspace controls and page-number placement unchanged.
