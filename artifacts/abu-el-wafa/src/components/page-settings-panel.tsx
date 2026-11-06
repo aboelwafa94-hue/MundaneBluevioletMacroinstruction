@@ -156,7 +156,7 @@ export function PageSettingsPanel({
                   {toggle(t('حفظ التكبير وموضع القراءة عند تغيير حجم النافذة', 'Preserve zoom and reading position on resize'),
                     t('لكل مستند بصورة مستقلة.', 'Remembered separately for each document.'),
                     settings.preserveViewOnResize, (value) => patch('preserveViewOnResize', value), 'toggle-preserve-view-on-resize')}
-                  <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-500">{t('في ملء الشاشة يمدّ خيار ملء الشاشة الصفحة على مساحة العرض كاملة، بينما يحافظ خيار ملاءمة الصفحة على أبعادها. يُستعاد التكبير السابق عند الخروج.', 'Fullscreen stretches the page across the full display area; Fit Page preserves its proportions. Your previous zoom is restored when you exit.')}</p>
+                  <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-500">{t('في وضع ملء الشاشة يتم ضبط عرض المستند تلقائيًا لملء مساحة القراءة، ثم يُستعاد التكبير السابق عند الخروج. زر إعدادات الصفحة يظل متاحًا.', 'Fullscreen automatically fits the document width to the reading area, then restores the previous zoom when you exit. Page Settings remains available.')}</p>
                 </div>}
 
                 <div className="space-y-2 border-t border-slate-200 pt-5">

@@ -22,7 +22,6 @@ import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/li
 import { recordPdfImportFailure } from '@/lib/pdf-runtime-diagnostics';
 import { friendlyPptxError, inspectPptx, isPptxFilename } from '@/lib/pptx';
 import { isLibraryQuickActionAvailable, runLibraryQuickAction } from '@/lib/library-quick-actions.mjs';
-import { createWhiteboard } from '@/lib/whiteboard-storage';
 import type { AnnObj } from '@/lib/annotations';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
@@ -160,8 +159,7 @@ export default function Library() {
     startupRestoreConsumed = true;
     if (startupBehavior !== 'last-document') return;
     const lastId = localStorage.getItem('aew:last-document');
-    const lastDoc = docs.find((doc) => doc.id === lastId);
-    if (lastDoc) navigate(lastDoc.whiteboard ? `/board/${encodeURIComponent(lastDoc.id)}` : `/document/${encodeURIComponent(lastDoc.id)}`);
+    if (lastId && docs.some((doc) => doc.id === lastId)) navigate(`/document/${lastId}`);
   }, [docs, loading, navigate, startupBehavior]);
 
   const requestDeleteDocument = (doc: DocMeta) => {
@@ -180,8 +178,7 @@ export default function Library() {
   };
   const openDocument = (docId: string) => {
     writeJSON(LIBRARY_NAVIGATION_KEY, { kind, scope, folderId, query });
-    const document = docs.find((doc) => doc.id === docId);
-    navigate(document?.whiteboard ? `/board/${encodeURIComponent(docId)}` : `/document/${encodeURIComponent(docId)}`);
+    navigate(`/document/${encodeURIComponent(docId)}`);
   };
 
   const activeFolder = folders.find((f) => f.id === folderId) ?? null;
@@ -718,7 +715,6 @@ export default function Library() {
         onImportPptx={() => pptxRef.current?.click()}
         onCreateFolder={() => setFolderDialog({ mode: 'create' })}
         onCreateNote={() => setNoteOpen(true)}
-        onCreateWhiteboard={() => void createWhiteboard(t('سبورة شرح جديدة', 'New lesson board'), scope === 'library' ? folderId : null).then(({ project }) => navigate(`/board/${project.id}`)).catch((error: unknown) => toast({ title: t('تعذر إنشاء السبورة', 'Could not create board'), description: error instanceof Error ? error.message : undefined }))}
         onImportImage={() => imageRef.current?.click()}
         onOcr={() => toast({
           title: t('استخراج النص غير متاح حاليًا', 'Text extraction is not available yet'),
@@ -773,11 +769,11 @@ export default function Library() {
 }
 
 function LibraryQuickActions({
-  open, onOpenChange, onImportPdf, onImportPptx, onCreateFolder, onCreateNote, onCreateWhiteboard, onImportImage, onOcr,
+  open, onOpenChange, onImportPdf, onImportPptx, onCreateFolder, onCreateNote, onImportImage, onOcr,
 }: {
   open: boolean; onOpenChange: (open: boolean) => void;
   onImportPdf: () => void; onImportPptx: () => void; onCreateFolder: () => void;
-  onCreateNote: () => void; onCreateWhiteboard: () => void; onImportImage: () => void; onOcr: () => void;
+  onCreateNote: () => void; onImportImage: () => void; onOcr: () => void;
 }) {
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -805,11 +801,10 @@ function LibraryQuickActions({
     { id: 'pptx', icon: Presentation, label: t('استيراد PowerPoint', 'Import PowerPoint'), run: onImportPptx },
     { id: 'folder', icon: FolderPlus, label: t('إنشاء مجلد', 'Create Folder'), run: onCreateFolder },
     { id: 'note', icon: PenLine, label: t('إنشاء ملاحظة', 'Create Note'), run: onCreateNote },
-    { id: 'board', icon: BookOpen, label: t('إنشاء سبورة شرح', 'Create lesson board'), run: onCreateWhiteboard },
     { id: 'image', icon: ImageIcon, label: t('استيراد صورة / صورة فوتوغرافية', 'Import Image / Photo'), run: onImportImage },
     { id: 'ocr', icon: ScanText, label: t('استخراج النص OCR', 'OCR / Text Extraction'), run: onOcr, disabled: true, hint: t('غير متاح: لا توجد أداة OCR محلية مضمّنة', 'Unavailable: no bundled offline OCR engine') },
   ];
-  const handlers = { pdf: onImportPdf, pptx: onImportPptx, folder: onCreateFolder, note: onCreateNote, board: onCreateWhiteboard, image: onImportImage };
+  const handlers = { pdf: onImportPdf, pptx: onImportPptx, folder: onCreateFolder, note: onCreateNote, image: onImportImage };
 
   return (
     <div ref={rootRef} className="fixed end-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40" dir="rtl">

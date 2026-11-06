@@ -24,11 +24,3 @@ The alternate segmented radial should follow the user's second reference: an eig
 **Why:** The user asked for this radial option to match the screenshot closely while remaining customizable, then said its preset sizes were still too large.
 
 **How to apply:** Keep the segmented design distinct from the Huawei C-ring and Smart Dock, while reusing the supported tools, submenus, and saved radial preferences.
-
-## Fullscreen page fill
-
-When fullscreen uses the fill-width action, stretch each page frame to the available reader viewport with zero outer inset or inter-page gap. Keep Fit Page available for users who want the original aspect ratio, and restore the saved zoom/fit when fullscreen exits. PDF, slide, and annotation surfaces must share the same frame so saved marks stay aligned.
-
-**Why:** The user explicitly wants the document to occupy the entire screen; width-only fitting left visible gutters, while separate canvas and annotation scaling would misalign marks.
-
-**How to apply:** Make the full-bleed frame a layout property, not a toolbar offset. Keep page navigation and annotation controls as overlays, and leave per-document geometry and stored reading state untouched.
