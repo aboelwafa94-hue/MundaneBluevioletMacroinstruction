@@ -6,7 +6,7 @@ export type SmartDockToolId =
   | 'mode' | 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text'
   | 'color' | 'width' | 'undo' | 'redo' | 'laser' | 'clearLaser'
   | 'prevPage' | 'nextPage' | 'calculator' | 'files' | 'board'
-  | 'fullscreen' | 'clear' | 'delete' | 'toggleToolbar' | 'toolbarSettings' | 'penSettings' | 'scrollSettings';
+  | 'fullscreen' | 'clear' | 'delete' | 'toggleToolbar' | 'toolbarSettings' | 'penSettings' | 'scrollSettings' | 'teacherTools';
 
 export type SmartDockEntry = SmartDockToolId | 'separator' | 'group';
 
@@ -56,6 +56,7 @@ export const SMART_DOCK_CATALOG: Array<{
   { id: 'toolbarSettings', ar: 'إعدادات الشريط', en: 'Toolbar settings', shortcut: 'openToolbarSettings' },
   { id: 'penSettings', ar: 'إعدادات القلم', en: 'Pen settings', shortcut: 'openPenSettings' },
   { id: 'scrollSettings', ar: 'إعدادات التمرير', en: 'Scroll settings', shortcut: 'openScrollSettings' },
+  { id: 'teacherTools', ar: 'أدوات المعلم', en: 'Teacher tools' },
 ];
 
 export const DEFAULT_SMART_DOCK: SmartDockConfig = {

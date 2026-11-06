@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eraser, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenLine, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
-  Shapes, SlidersHorizontal,
+  Shapes, SlidersHorizontal, ClipboardCheck,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
@@ -23,7 +23,7 @@ export type Dock = 'top' | 'bottom' | 'left' | 'right' | 'float';
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
 export type ToolbarTheme = 'dark' | 'light';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
-export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text';
+export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
 export interface PenPreset { brush: Brush; color: string; level: number; width?: number }
 export interface ToolbarState { dock: Dock; x: number; y: number; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, hidden: false, collapsed: false, style: 'matepad' };
@@ -34,14 +34,16 @@ export interface ToolbarPresentation {
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', classicRadialSize: 260, locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
-  order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
+  order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   iconSizes: DEFAULT_TOOLBAR_ICON_SIZES,
 };
-const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'];
+const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
 export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation> | null | undefined): ToolbarPresentation {
   const rawOrder = Array.isArray(value?.order) ? value.order as unknown as string[] : [];
+  const hasRadialTools = Array.isArray(value?.radialTools);
+  const hasBarTools = Array.isArray(value?.barTools);
   const rawRadialTools = Array.isArray(value?.radialTools) ? value.radialTools as unknown as string[] : [];
   const rawBarTools = Array.isArray(value?.barTools) ? value.barTools as unknown as string[] : [];
   const order: ToolbarItem[] = [];
@@ -76,12 +78,8 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     theme: value?.theme === 'light' ? 'light' : 'dark',
     animationSpeed: value?.animationSpeed === 'fast' || value?.animationSpeed === 'slow' ? value.animationSpeed : 'normal',
     order: [...order, ...TOOLBAR_ITEMS.filter((item) => !order.includes(item))],
-    radialTools: radialTools.length >= 3
-      ? radialTools
-      : [...radialTools, ...TOOLBAR_ITEMS.filter((item) => !radialTools.includes(item))],
-    barTools: barTools.length > 0
-      ? barTools
-      : [...TOOLBAR_ITEMS],
+    radialTools: hasRadialTools ? radialTools : [...DEFAULT_TOOLBAR_PRESENTATION.radialTools],
+    barTools: hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools],
     iconSizes: normalizeToolbarIconSizes(value?.iconSizes),
   };
 }
@@ -126,6 +124,7 @@ export interface FloatingToolbarProps {
   presenterOn: boolean; dotVisible: boolean; onTogglePresenter: () => void; onToggleDot: () => void;
   fullscreen: boolean; onFullscreen: () => void; onOpenSettings: () => void; onOpenPenSettings: () => void;
   onOpenToolbarSettings: () => void;
+  canUseTeacherTools: boolean; teacherToolsActive: boolean; onTeacherTools: () => void;
   filesOpen: boolean; onToggleFiles: () => void;
   calculatorOpen: boolean; onToggleCalculator: () => void;
   onToggleBoard: () => void;
@@ -416,6 +415,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <div className={cn('relative', !barToolVisible('text') && 'hidden')} style={{ order: p.presentation.order.indexOf('text') + 1 }}>
           <TBtn side={tipSide} testId="tool-text" label={t('نص', 'Text')} shortcut="T" active={p.tool === 'text'} onClick={() => p.onTool('text')}><Type className="size-[18px] toolbar-scalable-icon" /></TBtn>
         </div>
+        {p.canUseTeacherTools && <div className={cn('relative', !barToolVisible('teacherTools') && 'hidden')} style={{ order: p.presentation.order.indexOf('teacherTools') + 1 }}>
+          <TBtn side={tipSide} testId="tool-teacher-tools" label={t('أدوات المعلم', 'Teacher tools')} active={p.teacherToolsActive} onClick={p.onTeacherTools}>
+            <ClipboardCheck className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+        </div>}
 
         <Sep />
 
@@ -686,6 +690,7 @@ const TOOL_META: Record<ToolbarItem, { icon: typeof MousePointer2; ar: string; e
   eraser: { icon: Eraser, ar: 'ممحاة', en: 'Eraser', key: 'E' },
   text: { icon: Type, ar: 'نص', en: 'Text', key: 'T' },
   shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes', key: '' },
+  teacherTools: { icon: ClipboardCheck, ar: 'أدوات المعلم', en: 'Teacher tools', key: '' },
 };
 
 function SmartDockToolbar({ p, fly, setFly }: {
@@ -864,6 +869,10 @@ function SmartDockToolbar({ p, fly, setFly }: {
       case 'toolbarSettings': return mainButton(entry, metadata.ar, <Move className="size-4" />, p.onOpenCustomizeToolbar);
       case 'penSettings': return mainButton(entry, metadata.ar, <PenTool className="size-4" />, p.onOpenPenSettings);
       case 'scrollSettings': return mainButton(entry, metadata.ar, <MoveVertical className="size-4" />, p.onOpenScrollSettings);
+      case 'teacherTools':
+        return p.canUseTeacherTools
+          ? mainButton(entry, metadata.ar, <ClipboardCheck className="size-4" />, () => { p.onTeacherTools(); afterAction(true); }, undefined, p.teacherToolsActive)
+          : null;
     }
   });
 
@@ -925,7 +934,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const animationMs = p.presentation.animationSpeed === 'fast' ? 120 : p.presentation.animationSpeed === 'slow' ? 360 : 220;
   const close = () => { setOpen(false); setFly(null); setFlyAnchor(null); setFlyPosition(null); };
   const closeAfterSelection = () => { if (p.presentation.autoClose) close(); };
-  const choose = (tool: ToolbarItem) => { p.onTool(tool === 'shapes' ? p.shape : tool); closeAfterSelection(); };
+  const choose = (tool: ToolbarItem) => {
+    if (tool === 'teacherTools') p.onTeacherTools();
+    else p.onTool(tool === 'shapes' ? p.shape : tool);
+    closeAfterSelection();
+  };
   const toggleFly = (value: Fly, event: React.MouseEvent<HTMLButtonElement>) => {
     if (fly === value) {
       setFly(null);
@@ -979,6 +992,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     option?: Fly; testId: string; disabled?: boolean; onClick: () => void;
   };
   const toolEntry = (tool: ToolbarItem): RadialEntry => {
+    if (tool === 'teacherTools') {
+      return {
+        id: 'teacher-tools', label: t(TOOL_META.teacherTools.ar, TOOL_META.teacherTools.en),
+        icon: TOOL_META.teacherTools.icon, active: p.teacherToolsActive,
+        testId: 'radial-tool-teacher-tools', onClick: () => choose('teacherTools'),
+      };
+    }
     if (tool === 'shapes') {
       return {
         id: 'shapes', label: t(TOOL_META.shapes.ar, TOOL_META.shapes.en), icon: TOOL_META.shapes.icon,
@@ -995,14 +1015,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     };
   };
   const mainEntries: RadialEntry[] = p.presentation.order
-    .filter((tool) => p.presentation.radialTools.includes(tool))
+    .filter((tool) => p.presentation.radialTools.includes(tool) && (p.canUseTeacherTools || tool !== 'teacherTools'))
     .map(toolEntry);
   const paletteEntry: RadialEntry = {
     id: 'palette', label: t('لون القلم', 'Ink color'), icon: CircleDot,
     testId: 'radial-tool-palette', onClick: () => {},
   };
   const hiddenToolEntries: RadialEntry[] = p.presentation.order
-    .filter((tool) => !p.presentation.radialTools.includes(tool) && tool !== 'shapes')
+    .filter((tool) => !p.presentation.radialTools.includes(tool) && tool !== 'shapes' && tool !== 'teacherTools')
     .map(toolEntry);
   const shapeEntries: RadialEntry[] = [
     ...hiddenToolEntries,

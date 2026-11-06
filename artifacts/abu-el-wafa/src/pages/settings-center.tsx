@@ -931,15 +931,15 @@ export default function SettingsCenterPage() {
             <div className="space-y-2">
               {toolbarPresentation.order.map((tool, index) => (
                 <div key={tool} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
-                  <span className="min-w-0 flex-1 text-sm">{({ select: 'تحديد', pen: 'قلم', highlight: 'تظليل', eraser: 'ممحاة', shapes: 'أشكال', text: 'نص' } as Record<ToolbarItem, string>)[tool]}</span>
+                  <span className="min-w-0 flex-1 text-sm">{({ select: 'تحديد', pen: 'قلم', highlight: 'تظليل', eraser: 'ممحاة', shapes: 'أشكال', text: 'نص', teacherTools: 'أدوات المعلم' } as Record<ToolbarItem, string>)[tool]}</span>
                   <button type="button" data-testid={`toolbar-order-up-${tool}`} disabled={index === 0} onClick={() => {
                     const order = [...toolbarPresentation.order]; [order[index - 1], order[index]] = [order[index]!, order[index - 1]!]; updateToolbarPresentation({ order });
                   }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأعلى">↑</button>
                   <button type="button" data-testid={`toolbar-order-down-${tool}`} disabled={index === toolbarPresentation.order.length - 1} onClick={() => {
                     const order = [...toolbarPresentation.order]; [order[index + 1], order[index]] = [order[index]!, order[index + 1]!]; updateToolbarPresentation({ order });
                   }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأسفل">↓</button>
-                  <ToggleField testId={`toggle-radial-tool-${tool}`} label="الدائري" checked={toolbarPresentation.radialTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ radialTools: v ? [...toolbarPresentation.radialTools, tool] : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />
-                  <ToggleField testId={`toggle-bar-tool-${tool}`} label="الأفقي" checked={toolbarPresentation.barTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ barTools: v ? [...toolbarPresentation.barTools, tool] : toolbarPresentation.barTools.filter((item) => item !== tool) })} />
+                  <ToggleField testId={`toggle-radial-tool-${tool}`} label={tool === 'teacherTools' ? 'إظهار في الراديال' : 'الدائري'} checked={toolbarPresentation.radialTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ radialTools: v ? [...toolbarPresentation.radialTools, tool] : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />
+                  <ToggleField testId={`toggle-bar-tool-${tool}`} label={tool === 'teacherTools' ? 'إظهار في Floating Bar' : 'الأفقي'} checked={toolbarPresentation.barTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ barTools: v ? [...toolbarPresentation.barTools, tool] : toolbarPresentation.barTools.filter((item) => item !== tool) })} />
                 </div>
               ))}
             </div>
