@@ -83,6 +83,8 @@ interface Props {
   pageW: number;
   pageH: number;
   scale: number;
+  scaleX?: number;
+  scaleY?: number;
   tool: Tool;
   eraserMode: EraserMode;
   color: string;
@@ -181,7 +183,7 @@ function eraseStrokeArea(stroke: StrokeObj, path: Point2[], radius: number): Str
   return runs.map((run) => ({ ...stroke, id: uid(), points: run.points, ...(run.widths ? { widths: run.widths } : {}), breaks: undefined }));
 }
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability, smartShapeSettings }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -660,14 +662,14 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, tool, eraserMode
           rows={Math.max(1, editing.value.split('\n').length)}
           className="absolute bg-[hsl(41_80%_96%/0.85)] outline outline-1 outline-dashed outline-[#c9a03f] rounded-sm resize-none overflow-hidden p-0 m-0 border-0"
           style={{
-            left: editing.x * scale,
-            top: editing.y * scale,
+            left: editing.x * (scaleX ?? scale),
+            top: editing.y * (scaleY ?? scale),
             fontSize: editing.size * scale,
             lineHeight: LINE_HEIGHT,
             fontFamily: TEXT_FONT,
             color: editing.color,
-            minWidth: 80 * scale,
-            width: Math.max(80, measureText(editing.value || 'اكتب هنا', editing.size).w + editing.size) * scale,
+            minWidth: 80 * (scaleX ?? scale),
+            width: Math.max(80, measureText(editing.value || 'اكتب هنا', editing.size).w + editing.size) * (scaleX ?? scale),
           }}
         />
       )}

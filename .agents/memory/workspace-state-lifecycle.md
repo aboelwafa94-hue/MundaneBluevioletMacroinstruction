@@ -9,8 +9,12 @@ Entering fullscreen fits the current document to the full available width; leavi
 
 Keep the existing whiteboard entry action and page geometry/size stable when adding board presentation controls; change those only when explicitly requested.
 
+Keep PDF and whiteboard page, zoom, fit, scroll axis, and normalized scroll anchor in separate per-document layer states. Whiteboard orientation and Stretch affect presentation geometry only; keep annotations stored in their existing document/layer/page coordinate space and map them at render/export time rather than rewriting strokes.
+
 **Why:** Unmounting a conditional child clears a shared ref and disabled floating-window dragging; persisting too early stored a zero scroll position. Absolute offsets can also drift when page sizes are discovered lazily and reconstructed on reopen.
 
 **Why:** The user asked to preserve how the whiteboard opens and its current size while extending its controls.
 
-**How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact. Also enter/exit fullscreen at different zooms and confirm edge-to-edge fit is temporary. With sync enabled, compare normalized progress rather than pixel offsets across PDFs with different zoom or geometry; with sync disabled, verify each document keeps its own anchor. New page overlays should initialize inside the visible intersection of the page and workspace viewport, not at document center, which can be off-screen at high zoom. For whiteboard settings work, verify the existing entry action and page dimensions are unchanged.
+**Why:** The user wants whiteboard navigation independent from PDF reading state while retaining the original editable annotations and source files.
+
+**How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact. Also enter/exit fullscreen at different zooms and confirm edge-to-edge fit is temporary. With sync enabled, compare normalized progress rather than pixel offsets across PDFs with different zoom or geometry; with sync disabled, verify each document keeps its own anchor. New page overlays should initialize inside the visible intersection of the page and workspace viewport, not at document center, which can be off-screen at high zoom. For whiteboard settings work, verify the existing entry action and page dimensions are unchanged, and check that changing orientation or display mode does not rewrite stored annotation coordinates.

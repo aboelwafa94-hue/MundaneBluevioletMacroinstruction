@@ -10,6 +10,7 @@ import {
   parsePageSelection,
   setBoardPageReference,
   sourcePageForBoardPage,
+  whiteboardPageSize,
   withLayerView,
 } from './whiteboard-state.ts';
 
@@ -52,6 +53,9 @@ test('whiteboard view settings normalize safe defaults and page selections', () 
     orientation: 'landscape', displayMode: 'stretch', scrollAxis: 'horizontal',
   });
   assert.deepEqual(normalizeWhiteboardDisplaySettings({}), DEFAULT_WHITEBOARD_DISPLAY);
+  assert.equal(DEFAULT_WHITEBOARD_DISPLAY.orientation, 'original');
+  assert.deepEqual(whiteboardPageSize('original', { width: 720, height: 510 }), { width: 720, height: 510 });
+  assert.deepEqual(whiteboardPageSize('portrait', { width: 720, height: 510 }), { width: 595, height: 842 });
   assert.deepEqual(parsePageSelection('1, 3،5', 7), [1, 3, 5]);
   assert.deepEqual(parsePageSelection('2, 8', 7), []);
 });

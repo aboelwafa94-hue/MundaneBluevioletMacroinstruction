@@ -41,10 +41,10 @@ import { cn } from '@/lib/utils';
 import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, DEFAULT_WHITEBOARD_DISPLAY, layerViewFor, normalizeBoardPageReferences,
   normalizeLayerView, normalizeWhiteboardDisplaySettings, setBoardPageReference, sourcePageForBoardPage,
-  WHITEBOARD_PAGE_SIZE, whiteboardDisplaySettingsKey, withLayerView,
-  type BoardPageReferences, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode, type WhiteboardOrientation,
+  whiteboardDisplaySettingsKey, whiteboardPageSize,
+  type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode, type WhiteboardOrientation,
 } from '@/lib/whiteboard-state';
-import { createWhiteboardExport } from '@/lib/whiteboard-export';
+import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
@@ -85,6 +85,7 @@ const TB_PRESENTATION_KEY = 'aew:toolbar-presentation';
 const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
+const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
 const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' };
@@ -527,11 +528,15 @@ function Workspace({
   }, [docId, navigate]);
   useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
   const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
+  const [meta, setMeta] = useState<DocMeta | null>(null);
+  const [viewReady, setViewReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const initialLayer: Layer = initialView.layer === 'board' ? 'board' : 'page';
   const initialLayerView = useMemo(
     () => layerViewFor(initialView, initialLayer, DEFAULT_LAYER_VIEW),
     [initialView, initialLayer],
   );
+  const hasInitialLayerView = Boolean(initialView.layerViews?.[initialLayer] || initialView.layer === initialLayer);
   const [layer, setLayer] = useState<Layer>(initialLayer);
   const [whiteboardSettingsState, setWhiteboardSettingsState] = useState(() => ({
     docId, value: normalizeWhiteboardDisplaySettings(readJSON(whiteboardDisplaySettingsKey(docId), DEFAULT_WHITEBOARD_DISPLAY)),
@@ -594,9 +599,6 @@ function Workspace({
     }
   };
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
-  const [meta, setMeta] = useState<DocMeta | null>(null);
-  const [viewReady, setViewReady] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
   const [scrollSettings, setScrollSettings] = useScrollSettings();
@@ -690,6 +692,8 @@ function Workspace({
     ...readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {}),
   }));
   useEffect(() => { writeJSON(READER_CONTROLS_KEY, readerControls); }, [readerControls]);
+  const [bottomStatusCollapsed, setBottomStatusCollapsed] = useState(() => readJSON<boolean>(BOTTOM_STATUS_KEY, false));
+  useEffect(() => { writeJSON(BOTTOM_STATUS_KEY, bottomStatusCollapsed); }, [bottomStatusCollapsed]);
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [fileQuery, setFileQuery] = useState('');
   const [isFs, setIsFs] = useState(() => !!document.fullscreenElement);
@@ -744,11 +748,11 @@ function Workspace({
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const initialZoom = initialLayerView.zoom;
   const [zoom, setZoom] = useState(initialZoom);
-  const [fit, setFit] = useState<'width' | 'page' | null>(initialLayerView.fit ?? pageSettings.fitMode);
+  const [fit, setFit] = useState<'width' | 'page' | null>(hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
   const [fitRequest, setFitRequest] = useState(0);
   const fitApplied = useRef(false);
   const lastFitRequest = useRef(-1);
-  const fullscreenRestoreView = useRef<{ zoom: number; fit: 'width' | 'page' | null } | null>(null);
+  const fullscreenRestoreView = useRef<{ layer: Layer; zoom: number; fit: 'width' | 'page' | null } | null>(null);
   const applyFitMode = useCallback((nextFit: 'width' | 'page') => {
     setFit(nextFit);
     setFitRequest((request) => request + 1);
@@ -855,7 +859,13 @@ function Workspace({
       viewSaveTimer.current = null;
       const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
       const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
-      const saved = { ...viewDataRef.current, scrollTop, scrollLeft, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}) };
+      const current = normalizeLayerView({
+        ...viewDataRef.current, scrollTop, scrollLeft,
+        ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}),
+      }, DEFAULT_LAYER_VIEW);
+      const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
+      const saved = { ...viewDataRef.current, ...current, layerViews: nextViews };
+      layerViewsRef.current = nextViews;
       viewDataRef.current = saved;
       writeJSON(viewKey(docId), saved);
     }, 280);
@@ -890,19 +900,26 @@ function Workspace({
   }, [isFs]);
   useEffect(() => {
     if (isFs && !previousFullscreen.current) {
-      fullscreenRestoreView.current = { zoom, fit };
-      // Fullscreen is a reading/presentation surface: fit the PDF to the full
-      // usable viewport width instead of carrying over a narrower window zoom.
-      applyFitMode('width');
+      fullscreenRestoreView.current = { layer, zoom, fit };
+      applyFitMode(layer === 'board' ? 'page' : 'width');
     } else if (!isFs && previousFullscreen.current && fullscreenRestoreView.current) {
       const previousView = fullscreenRestoreView.current;
       fullscreenRestoreView.current = null;
-      setFit(previousView.fit);
-      setZoom(previousView.zoom);
+      const restoredFit = previousView.layer === 'board'
+        ? whiteboardDisplay.displayMode === 'stretch' ? null : 'page'
+        : previousView.fit;
+      const restored = { ...layerViewsRef.current[previousView.layer], zoom: previousView.zoom, fit: restoredFit };
+      const nextViews = { ...layerViewsRef.current, [previousView.layer]: restored };
+      layerViewsRef.current = nextViews;
+      viewDataRef.current = { ...viewDataRef.current, layerViews: nextViews };
+      if (layer === previousView.layer) {
+        setFit(restoredFit);
+        setZoom(previousView.zoom);
+      }
       fitApplied.current = false;
     }
     previousFullscreen.current = isFs;
-  }, [isFs, applyFitMode]);
+  }, [isFs, applyFitMode, layer, whiteboardDisplay.displayMode]);
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(QUICK_COLORS_KEY, quickColors), [quickColors]);
@@ -929,7 +946,13 @@ function Workspace({
     if (!viewReadyRef.current) return;
     const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
     const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
-    writeJSON(viewKey(docId), { ...viewDataRef.current, scrollTop, scrollLeft, ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}) });
+    const current = normalizeLayerView({
+      ...viewDataRef.current, scrollTop, scrollLeft,
+      ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}),
+    }, DEFAULT_LAYER_VIEW);
+    const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
+    layerViewsRef.current = nextViews;
+    writeJSON(viewKey(docId), { ...viewDataRef.current, ...current, layerViews: nextViews });
   }, [docId]);
 
   const startPage = useRef(initialPage);
@@ -1139,12 +1162,18 @@ function Workspace({
   /* ---------- layout ---------- */
   const activeTurnMode = layer === 'board' ? 'continuous' : pageSettings.turnMode;
   const activeNavigationStep = layer === 'board' ? 1 : pageSettings.navigationStep;
-  const boardPageDimensions = WHITEBOARD_PAGE_SIZE[whiteboardDisplay.orientation];
+  const currentSourceSize = sizes?.[page - 1] ?? NOTE_SIZE;
+  const boardPageDimensions = whiteboardPageSize(whiteboardDisplay.orientation, {
+    width: currentSourceSize.w, height: currentSourceSize.h,
+  });
   const layout = useMemo<Layout | null>(() => {
     if (!sizes) return null;
     const rotated = layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270);
     const pages = layer === 'board'
-      ? sizes.map(() => ({ w: boardPageDimensions.width, h: boardPageDimensions.height }))
+      ? sizes.map((size) => {
+        const boardSize = whiteboardPageSize(whiteboardDisplay.orientation, { width: size.w, height: size.h });
+        return { w: boardSize.width, h: boardSize.height };
+      })
       : sizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
     const stretch = layer === 'board' && whiteboardDisplay.displayMode === 'stretch';
     const stretchedWidth = Math.max(1, box.w - 24) * zoom;
@@ -1250,17 +1279,19 @@ function Workspace({
     if (!fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
-    if (pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
+    if (layer === 'page' && pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
     if (fit === 'width') {
       const horizontalInset = isFs ? 0 : 24;
       setZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / maxPtW)));
     } else {
-      const s = sizes[pageRef.current - 1] ?? sizes[0];
+      const s = layer === 'board'
+        ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
+        : sizes[pageRef.current - 1] ?? sizes[0];
       setZoom(Math.max(0.2, Math.min(4, Math.min((box.w - 24) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
-  }, [fit, fitRequest, isFs, preserveZoomOnResize, pageSettings.preserveViewOnResize, sizes, box, maxPtW, pagePad, bottomPad]);
+  }, [fit, fitRequest, isFs, preserveZoomOnResize, pageSettings.preserveViewOnResize, sizes, box, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
   const zoomBy = useCallback((f: number) => { setFit(null); setZoom((z) => Math.max(0.25, Math.min(4, Math.round(z * f * 100) / 100))); }, []);
   pinchZoomRef.current = zoomBy;
@@ -1404,6 +1435,7 @@ function Workspace({
     const savedTarget = nextViews[nextLayer];
     const targetBase = savedTarget ? normalizeLayerView(savedTarget) : {
       ...current,
+      zoom: nextLayer === 'board' && whiteboardDisplay.displayMode === 'stretch' ? 1 : current.zoom,
       fit: nextLayer === 'board'
         ? whiteboardDisplay.displayMode === 'stretch' ? null : 'page'
         : current.fit ?? pageSettings.fitMode,
@@ -1443,7 +1475,7 @@ function Workspace({
     } else {
       if (isFs) toggleFullscreen();
       if (displayMode === 'fit-page') applyFitMode('page');
-      else { setFit(null); fitApplied.current = false; }
+      else { setFit(null); setZoom(1); fitApplied.current = false; }
     }
   }, [applyFitMode, isFs, toggleFullscreen, updateWhiteboardDisplay]);
 
@@ -1460,10 +1492,10 @@ function Workspace({
 
   useEffect(() => { setPageInput(String(page)); }, [page]);
   useEffect(() => {
-    if (!meta) return;
+    if (!meta || layer !== 'page') return;
     const tm = window.setTimeout(() => updateDoc(docId, { lastPage: page }, true).catch(() => undefined), 600);
     return () => window.clearTimeout(tm);
-  }, [page, docId, meta]);
+  }, [page, docId, layer, meta]);
 
   /* ---------- annotations: per-page records, history, durable autosave ---------- */
   const cache = useRef(new Map<string, AnnObj[]>());
@@ -1699,6 +1731,51 @@ function Workspace({
       setPptxExportBusy(null);
     }
   }, [docId, flush, meta, pptxRenderer, t, toast]);
+
+  const exportWhiteboard = useCallback(async (format: WhiteboardExportFormat, selectedPages: number[]) => {
+    if (!meta || layer !== 'board' || !sizes) return;
+    const pagesToExport = [...new Set(selectedPages)]
+      .filter((number) => Number.isInteger(number) && number >= 1 && number <= pageCount)
+      .sort((a, b) => a - b);
+    if (!pagesToExport.length) return;
+    setWhiteboardExportBusy(true);
+    try {
+      await flush();
+      const pages: WhiteboardExportPage[] = [];
+      for (const boardPage of pagesToExport) {
+        const sourceSize = sizes[boardPage - 1];
+        pages.push({
+          boardPage,
+          sourceWidth: sourceSize?.w ?? boardPageDimensions.width,
+          sourceHeight: sourceSize?.h ?? boardPageDimensions.height,
+          objects: await getAnnotations(annKey(docId, 'board', boardPage)),
+        });
+      }
+      const result = await createWhiteboardExport(pages, {
+        orientation: whiteboardDisplay.orientation,
+        background: boardBackground === 'dark' ? '#0b111b' : boardBackground === 'custom' ? boardCustomColor : '#ffffff',
+        ruled: boardRuled,
+        lineSpacing: boardLineSpacing,
+        lineColor: boardLineColor,
+      }, format, meta.title);
+      const buffer = new ArrayBuffer(result.bytes.byteLength);
+      new Uint8Array(buffer).set(result.bytes);
+      downloadLocalFile(buffer, result.mimeType, result.filename);
+      setWhiteboardExportOpen(false);
+      toast({ title: t('تم تصدير السبورة', 'Whiteboard exported') });
+    } catch (error) {
+      toast({
+        title: t('تعذر تصدير السبورة', 'Whiteboard export failed'),
+        description: error instanceof Error ? error.message : t('حدث خطأ غير متوقع', 'Unexpected error'),
+        variant: 'destructive',
+      });
+    } finally {
+      setWhiteboardExportBusy(false);
+    }
+  }, [
+    boardBackground, boardCustomColor, boardLineColor, boardLineSpacing, boardRuled, boardPageDimensions.height, boardPageDimensions.width,
+    docId, flush, getAnnotations, layer, meta, pageCount, sizes, t, toast, whiteboardDisplay.orientation,
+  ]);
 
   const deleteSelected = useCallback(() => {
     if (!sel.ids.length) return;
@@ -1972,7 +2049,7 @@ function Workspace({
     toolbar: () => setTb((st) => ({ ...st, hidden: !st.hidden })),
     toggleLaser: () => togglePresenter(),
     clearLaser: () => { if (presenterOn) clearPointer(); setSel({ key: '', ids: [] }); },
-    toggleBoard: () => setLayer((l) => (l === 'page' ? 'board' : 'page')),
+    toggleBoard: () => switchLayer(layer === 'page' ? 'board' : 'page'),
     fullscreen: () => toggleFullscreen(),
     toggleFiles: () => setFilesOpen((open) => !open),
     toolText: () => setTool('text'),
@@ -2186,7 +2263,7 @@ function Workspace({
   const invokeMainToolbarAction = (item: MainToolbarItem) => {
     switch (item) {
       case 'library': back(); break;
-      case 'whiteboard': setLayer((current) => current === 'page' ? 'board' : 'page'); break;
+      case 'whiteboard': switchLayer(layer === 'page' ? 'board' : 'page'); break;
       case 'calculator': calc.toggle(); break;
       case 'presenter': togglePresenter(); break;
       case 'files': setFilesOpen((current) => !current); break;
@@ -2388,7 +2465,7 @@ function Workspace({
                 <span className="mx-0.5 h-6 w-px bg-border" />
                 <IconBtn testId="button-header-fullscreen" label={t('الخروج من ملء الشاشة', 'Exit fullscreen')} active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
                   <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
-                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : boardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => setLayer((current) => current === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : boardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : boardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                 {layer === 'board' && <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>}
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
                 <QuickControlCenter
@@ -2480,7 +2557,7 @@ function Workspace({
           />
         )}
         <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers}
-          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: pageSettings.turnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
+          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
           className={cn('absolute overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout ? (
@@ -2505,13 +2582,13 @@ function Workspace({
                     annK={k}
                     renderMaxDpr={renderMaxDpr}
                     top={layout.tops[i]}
-                    left={Math.round(layout.horizontal || pageSettings.turnMode === 'spread'
+                    left={Math.round(layout.horizontal || activeTurnMode === 'spread'
                       ? (innerW - layout.maxW) / 2 + layout.lefts[i]
                       : (innerW - layout.ws[i]) / 2)}
                     cssW={layout.ws[i]}
                     cssH={layout.hs[i]}
-                    rotation={pageSettings.rotation}
-                    snap={pageSettings.turnMode !== 'continuous'}
+                    rotation={layer === 'board' ? 0 : pageSettings.rotation}
+                    snap={activeTurnMode !== 'continuous'}
                     pageW={sz.w}
                     pageH={sz.h}
                     zoom={zoom}
@@ -2525,6 +2602,7 @@ function Workspace({
                     boardRuled={boardRuled}
                     boardLineSpacing={boardLineSpacing}
                     boardLineColor={boardLineColor}
+                    boardLineScale={layout.hs[i] / Math.max(1, whiteboardPageSize(whiteboardDisplay.orientation, { width: sz.w, height: sz.h }).height)}
                     pdf={pdf}
                     pptxRenderer={pptxRenderer}
                     pptxAnnotationsVisible={pptxAnnotationsVisible}
@@ -2550,7 +2628,11 @@ function Workspace({
                     onSelect={onSelect}
                     onError={setRenderError}
                     onSize={reportSize}
-                    boardLabel={t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
+                    boardLabel={layer === 'board'
+                      ? sourcePageForBoardPage(sourceReferences, n, pageCount) == null
+                        ? t(`سبورة الصفحة ${n} · غير مرتبطة بصفحة PDF`, `Board page ${n} · unlinked from PDF`)
+                        : t(`سبورة الصفحة ${n} · صفحة PDF ${sourcePageForBoardPage(sourceReferences, n, pageCount)}`, `Board page ${n} · PDF page ${sourcePageForBoardPage(sourceReferences, n, pageCount)}`)
+                      : t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
                     geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' ? geometryTools : null}
                     onGeometryChange={updateGeometryTools}
                     onGeometryCommit={commitGeometryObject}
@@ -2697,7 +2779,7 @@ function Workspace({
             onToggleFiles={() => setFilesOpen((v) => !v)}
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
-            onToggleBoard={() => setLayer((current) => current === 'board' ? 'page' : 'board')}
+            onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
             onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
             totalPages={pageCount}
@@ -2708,10 +2790,9 @@ function Workspace({
         )}
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
 
-        {pageSettings.pageNumberPosition !== 'hidden' && layout && (
+        {pageSettings.pageNumberPosition === 'top' && layout && (
           <div data-testid="page-number-indicator" aria-live="polite"
-            className={cn('pointer-events-none absolute start-4 z-20 rounded-full border border-border/70 bg-[hsl(221_46%_8%/0.82)] px-3 py-1.5 text-xs font-mono-num text-foreground shadow-md backdrop-blur-sm',
-              pageSettings.pageNumberPosition === 'top' ? 'top-14' : 'bottom-14')}>
+            className="pointer-events-none absolute start-4 top-14 z-20 rounded-full border border-border/70 bg-[hsl(221_46%_8%/0.82)] px-3 py-1.5 text-xs font-mono-num text-foreground shadow-md backdrop-blur-sm">
             {page} / {pageCount}
           </div>
         )}
@@ -2761,11 +2842,27 @@ function Workspace({
           }}
         />}
 
+        {layer === 'board' && (
+          <WhiteboardExportDialog
+            open={whiteboardExportOpen}
+            onOpenChange={setWhiteboardExportOpen}
+            page={page}
+            pageCount={pageCount}
+            busy={whiteboardExportBusy}
+            onExport={(format, pages) => { void exportWhiteboard(format, pages); }}
+          />
+        )}
         {layout && !isFs && (
-          <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
+          <div aria-label={t('شريط التحكم السفلي', 'Bottom control bar')} aria-live="polite" data-testid="text-current-page"
+            data-collapsed={bottomStatusCollapsed ? 'true' : 'false'}
+            className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 flex min-h-8 max-w-[calc(100%-2rem)] flex-wrap items-center gap-1 rounded-full border border-[hsl(218_30%_22%)] bg-[hsl(221_46%_8%/0.9)] px-2 py-1 text-xs text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
-            {layer === 'board' && <WhiteboardSettingsMenu />}
+            {pageSettings.pageNumberPosition === 'bottom' && (
+              <span data-testid="page-number-indicator" dir="ltr" className="px-1 font-mono-num text-foreground">
+                {page} / {pageCount}
+              </span>
+            )}
             <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
               aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
               onClick={(event) => {
@@ -2776,7 +2873,28 @@ function Workspace({
               {inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
               <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
             </button>
-            <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
+            <button type="button" data-testid="button-bottom-controls-toggle"
+              aria-label={bottomStatusCollapsed ? t('إظهار أدوات الشريط السفلي', 'Expand bottom controls') : t('طي الشريط السفلي', 'Collapse bottom controls')}
+              title={bottomStatusCollapsed ? t('إظهار الأدوات', 'Show controls') : t('طي الشريط', 'Collapse bar')}
+              aria-expanded={!bottomStatusCollapsed}
+              onClick={() => setBottomStatusCollapsed((collapsed) => !collapsed)}
+              className="pointer-events-auto grid size-6 shrink-0 place-items-center rounded-full text-foreground hover:bg-secondary">
+              {bottomStatusCollapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            </button>
+            {!bottomStatusCollapsed && layer === 'board' && (
+              <WhiteboardSettingsMenu
+                orientation={whiteboardDisplay.orientation}
+                displayMode={whiteboardDisplay.displayMode}
+                currentPage={page}
+                pageCount={pageCount}
+                sourcePage={sourcePageForBoardPage(sourceReferences, page, pageCount)}
+                onOrientationChange={changeWhiteboardOrientation}
+                onDisplayModeChange={changeWhiteboardDisplayMode}
+                onSourcePageChange={(sourcePage) => updateBoardSourceReference(page, sourcePage)}
+                onOpenExport={() => setWhiteboardExportOpen(true)}
+              />
+            )}
+            {!bottomStatusCollapsed && <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
               scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
               scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
             )} title={scrollAxis === 'vertical'
@@ -2790,15 +2908,15 @@ function Workspace({
               className="pointer-events-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-foreground hover:bg-secondary">
               {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
               {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
-            </button>
-            <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
+            </button>}
+            {!bottomStatusCollapsed && <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
               aria-label={remote.presenter.presentationMode ? t('إيقاف وضع العرض بالريموت', 'Turn off presentation remote mode') : t('تشغيل وضع العرض بالريموت', 'Turn on presentation remote mode')}
               title={remote.presenter.presentationMode ? t('وضع العرض بالريموت مفعل', 'Presentation remote mode is on') : t('تفعيل وضع العرض بالريموت', 'Enable presentation remote mode')}
               onClick={() => remote.setPresenter({ presentationMode: !remote.presenter.presentationMode })}
               className={cn('pointer-events-auto grid size-6 place-items-center rounded-md hover:bg-secondary', remote.presenter.presentationMode && 'text-[hsl(var(--petrol))]')}>
               <Presentation className="size-3.5" />
-            </button>
-            {presenterOn && (
+            </button>}
+            {!bottomStatusCollapsed && presenterOn && (
               <span data-testid="status-presenter" className="border-s border-border ps-2 font-semibold text-[hsl(5_75%_68%)] flex items-center gap-1">
                 <Crosshair className="size-3" />{dotVisible ? t('مؤشر العرض', 'Pointer') : t('المؤشر مخفي', 'Pointer hidden')}
                 {keys.toggleLaser && <span className="opacity-60 font-mono-num">[{keys.toggleLaser}]</span>}
@@ -2817,7 +2935,7 @@ interface SlotProps {
   docId: string; renderPriority: number; onPageRendered: (page: number) => void;
   inputMode: InputMode; presenter: boolean;
   eraserMode: EraserMode;
-  boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string;
+  boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
   smartShapeSettings: SmartShapeSettings;
@@ -2884,7 +3002,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
               style={{
                 backgroundColor: boardColor,
                 ['--whiteboard-line-color' as string]: p.boardLineColor,
-                ['--whiteboard-line-spacing' as string]: `${Math.max(8, p.boardLineSpacing * p.zoom)}px`,
+                ['--whiteboard-line-spacing' as string]: `${Math.max(8, p.boardLineSpacing * p.boardLineScale)}px`,
               }} />
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
@@ -2900,7 +3018,11 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             objects={p.objects}
             pageW={p.pageW}
             pageH={p.pageH}
-            scale={p.zoom}
+            scale={p.layer === 'board'
+              ? Math.sqrt((p.cssW / Math.max(1, p.pageW)) * (p.cssH / Math.max(1, p.pageH)))
+              : p.zoom}
+            scaleX={p.layer === 'board' ? p.cssW / Math.max(1, p.pageW) : p.zoom}
+            scaleY={p.layer === 'board' ? p.cssH / Math.max(1, p.pageH) : p.zoom}
             tool={p.tool}
             eraserMode={p.eraserMode}
             brush={p.brush}

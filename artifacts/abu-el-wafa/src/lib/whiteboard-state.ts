@@ -1,5 +1,5 @@
 export type WorkspaceLayer = 'page' | 'board';
-export type WhiteboardOrientation = 'portrait' | 'landscape';
+export type WhiteboardOrientation = 'original' | 'portrait' | 'landscape';
 export type WhiteboardDisplayMode = 'fit-page' | 'full-screen' | 'stretch';
 export type ScrollAxis = 'vertical' | 'horizontal';
 
@@ -35,7 +35,7 @@ export const DEFAULT_LAYER_VIEW: LayerViewState = {
 };
 
 export const DEFAULT_WHITEBOARD_DISPLAY: WhiteboardDisplaySettings = {
-  orientation: 'portrait',
+  orientation: 'original',
   displayMode: 'fit-page',
   scrollAxis: 'vertical',
 };
@@ -44,6 +44,15 @@ export const WHITEBOARD_PAGE_SIZE = {
   portrait: { width: 595, height: 842 },
   landscape: { width: 842, height: 595 },
 } as const;
+
+export function whiteboardPageSize(
+  orientation: WhiteboardOrientation,
+  original: { width: number; height: number },
+) {
+  return orientation === 'original'
+    ? { width: Math.max(1, original.width), height: Math.max(1, original.height) }
+    : WHITEBOARD_PAGE_SIZE[orientation];
+}
 
 export const whiteboardDisplaySettingsKey = (docId: string) => `aew:whiteboard-display:${docId}`;
 export const boardPageReferencesKey = (docId: string) => `aew:whiteboard-source-pages:${docId}`;
@@ -89,7 +98,7 @@ export function withLayerView(
 export function normalizeWhiteboardDisplaySettings(value: unknown): WhiteboardDisplaySettings {
   const input = value && typeof value === 'object' ? value as Partial<WhiteboardDisplaySettings> : {};
   return {
-    orientation: input.orientation === 'landscape' ? 'landscape' : 'portrait',
+    orientation: input.orientation === 'portrait' || input.orientation === 'landscape' ? input.orientation : 'original',
     displayMode: input.displayMode === 'full-screen' || input.displayMode === 'stretch' ? input.displayMode : 'fit-page',
     scrollAxis: input.scrollAxis === 'horizontal' ? 'horizontal' : 'vertical',
   };
