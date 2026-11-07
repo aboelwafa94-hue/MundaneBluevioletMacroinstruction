@@ -3,6 +3,7 @@ import { Activity, Check, Eraser, PenLine, RotateCcw, X, Zap } from 'lucide-reac
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { filterPenPoint, TACT_OPTIMIZED_SETTINGS, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
+import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 
@@ -212,7 +213,12 @@ function observePointerEvent(state: ActiveTest, event: PointerEvent) {
   }
 }
 
-export function TestPenWorkspace({ open, settings, onPressureCapability }: { open: boolean; settings: PenSettings; onPressureCapability: (capability: PressureCapability) => void }) {
+export function TestPenWorkspace({ open, settings, onPressureCapability, onPressureReport }: {
+  open: boolean;
+  settings: PenSettings;
+  onPressureCapability: (capability: PressureCapability) => void;
+  onPressureReport?: (report: PressureInputReport) => void;
+}) {
   const { t } = useSettings();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const active = useRef<ActiveTest | null>(null);
@@ -277,8 +283,8 @@ export function TestPenWorkspace({ open, settings, onPressureCapability }: { ope
     active.current = {
       pointerId: e.pointerId, pointerType: e.pointerType, last: p, filtered: p, lastX: e.clientX, lastY: e.clientY,
       lastTime: e.timeStamp, count: 1, maxGap: 0, largeGaps: 0, intervalSum: 0, intervalCount: 0,
-      pressureMin: e.pointerType === 'pen' && settings.pressureMode === 'auto' && pressure > 0 ? pressure : Number.POSITIVE_INFINITY,
-      pressureMax: e.pointerType === 'pen' && settings.pressureMode === 'auto' && pressure > 0 ? pressure : Number.NEGATIVE_INFINITY,
+      pressureMin: e.pointerType === 'pen' && pressure > 0 ? pressure : Number.POSITIVE_INFINITY,
+      pressureMax: e.pointerType === 'pen' && pressure > 0 ? pressure : Number.NEGATIVE_INFINITY,
       isPrimary: e.isPrimary, eraserDetected: false, buttonValues: [], buttonsValues: [], fields: {},
     };
     observePointerEvent(active.current, e.nativeEvent);
@@ -299,7 +305,7 @@ export function TestPenWorkspace({ open, settings, onPressureCapability }: { ope
       const gap = Math.hypot(event.clientX - state.lastX, event.clientY - state.lastY);
       state.maxGap = Math.max(state.maxGap, gap);
       if (gap > settings.maxGapPx) state.largeGaps++;
-      if (state.pointerType === 'pen' && settings.pressureMode === 'auto' && event.pressure > 0 && Number.isFinite(event.pressure)) {
+      if (state.pointerType === 'pen' && event.pressure > 0 && Number.isFinite(event.pressure)) {
         state.pressureMin = Math.min(state.pressureMin, event.pressure);
         state.pressureMax = Math.max(state.pressureMax, event.pressure);
       }
@@ -328,10 +334,12 @@ export function TestPenWorkspace({ open, settings, onPressureCapability }: { ope
     if (!state || state.pointerId !== e.pointerId) return;
     observePointerEvent(state, e.nativeEvent);
     active.current = null;
-    const pressure = state.pointerType !== 'pen'
+    const report = pressureReportForInput(state.pointerType, [state.pressureMin, state.pressureMax]);
+    onPressureReport?.(report);
+    const pressure: PressureCapability = state.pointerType !== 'pen'
       ? 'unavailable'
-      : Number.isFinite(state.pressureMin) && Number.isFinite(state.pressureMax) && state.pressureMax - state.pressureMin >= 0.035 ? 'available' : 'undetected';
-    if (settings.pressureMode === 'auto') onPressureCapability(pressure);
+      : report.status === 'variable' ? 'available' : 'undetected';
+    if (state.pointerType === 'pen') onPressureCapability(pressure);
     setMetrics({
       samples: state.count,
       maxGap: state.maxGap,

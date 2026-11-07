@@ -7,7 +7,7 @@ export type EraserMode = 'stroke' | 'area' | 'object';
 
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
 export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
-export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number }
+export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
 export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; solutionCover?: boolean; revealed?: boolean }
 export interface PolygonObj { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[] }
 export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
@@ -15,6 +15,12 @@ export interface ImageObj { id: string; type: 'image'; color: string; x: number;
 export interface SolutionCoverObj { id: string; type: 'solution-cover'; color: string; width: number; points: number[]; revealed: boolean }
 export interface ExamQuestionObj { id: string; type: 'exam-question'; color: string; x: number; y: number; width: number; height: number; question: string; options: string[]; correctIndex: number; revealed: boolean; selectedIndex: number | null }
 export type AnnObj = StrokeObj | ShapeObj | PolygonObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj;
+
+/** Keeps highlighter strokes above source-page content but below other user ink. */
+export function orderAnnotationsByInkLayer(objects: AnnObj[], highlightBehindInk = false): AnnObj[] {
+  if (!highlightBehindInk) return objects;
+  return [...objects.filter((object) => object.type === 'highlight'), ...objects.filter((object) => object.type !== 'highlight')];
+}
 
 export const isStroke = (o: AnnObj): o is StrokeObj => o.type === 'pen' || o.type === 'highlight';
 

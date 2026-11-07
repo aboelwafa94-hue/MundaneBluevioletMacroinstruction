@@ -18,6 +18,8 @@ import {
   SMART_DOCK_CATALOG, type SmartDockConfig, type SmartDockEntry, type SmartDockToolId,
 } from '@/lib/smart-dock-settings';
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
+import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
+import type { PressureCapability } from '@/lib/pen-settings';
 
 export type Dock = 'top' | 'bottom' | 'left' | 'right' | 'float';
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -110,6 +112,11 @@ export interface FloatingToolbarProps {
   highlightOpacity: number; onHighlightOpacity: (opacity: number) => void;
   preciseWidth: number; widthMin: number; widthMax: number; onPreciseWidth: (width: number) => void;
   quickColors: [string, string, string]; onQuickColors: (colors: [string, string, string]) => void; onQuickColor: (color: string) => void;
+  drawingProfile: DrawingToolProfile; drawingProfiles: Record<DrawingProfileId, DrawingToolProfile>;
+  onDrawingProfileChange: (id: DrawingProfileId, patch: Partial<DrawingToolProfile>) => void;
+  onProfileQuickSize: (id: DrawingProfileId, index: number) => void;
+  onProfilePreciseWidth: (id: DrawingProfileId, width: number) => void;
+  pressureCapability: PressureCapability; pressureModeEnabled: boolean;
   selCount: number; canUndo: boolean; canRedo: boolean; canClear: boolean; clearLabel: string;
   eraserOnlyHighlighter: boolean; onEraserOnlyHighlighter: (enabled: boolean) => void;
   eraserSensitivity: number; onEraserSensitivity: (value: number) => void;
@@ -233,6 +240,133 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; profileKind: 'pen' | 'highlight' }) {
+  const { t } = useSettings();
+  const isHighlight = profileKind === 'highlight';
+  const profileId: DrawingProfileId = isHighlight ? 'highlight' : p.brush;
+  const profile = p.drawingProfiles[profileId];
+  const change = (patch: Partial<DrawingToolProfile>) => p.onDrawingProfileChange(profileId, patch);
+  const showRoundness = isHighlight || p.brush === 'marker';
+  const pressureLabel = !p.pressureModeEnabled
+    ? t('الضغط متوقف من إعدادات القلم العامة؛ لا يُطبّق الآن.', 'Pressure is disabled in general pen settings and is not applied.')
+    : p.pressureCapability === 'available'
+    ? t('تم رصد ضغط متغير حقيقي من إدخال القلم.', 'Real variable pen pressure has been detected.')
+    : p.pressureCapability === 'unavailable'
+      ? t('الإدخال الأخير لا يرسل ضغطًا متغيرًا؛ السمك اليدوي يعمل كالمعتاد.', 'The last input reports no variable pressure; manual thickness remains available.')
+      : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
+  return (
+    <div data-testid={`drawing-options-${profileKind}`} className="max-h-[min(72dvh,540px)] w-[min(17rem,calc(100vw-24px))] space-y-3 overflow-y-auto overscroll-contain pe-1">
+      {!isHighlight && <>
+        <div className="grid grid-cols-2 gap-1">
+          {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
+            const MetaIcon = BRUSH_META[brush].icon;
+            return <button key={brush} type="button" data-testid={`brush-${brush}`} aria-pressed={p.brush === brush}
+              onClick={() => p.onBrush(brush)}
+              className={cn('flex min-h-9 items-center gap-2 rounded-lg px-2 text-start text-[11px]', p.brush === brush ? 'bg-secondary text-foreground ring-1 ring-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary')}>
+              <MetaIcon className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}</span>
+              <svg viewBox="0 0 80 30" className="h-6 w-14 shrink-0 rounded bg-[hsl(var(--paper))]" aria-hidden>
+                <AnnShape o={{ id: brush, type: 'pen', brush, color: profile.color, width: brush === 'marker' ? 5 : brush === 'pencil' ? 1.8 : 2.4, points: SAMPLE, widths: brush === 'fountain' ? SAMPLE_W : undefined }} />
+              </svg>
+            </button>;
+          })}
+        </div>
+        <div className="flex gap-1" role="group" aria-label={t('إعدادات القلم المسبقة', 'Pen presets')}>
+          {[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`}
+            aria-pressed={p.activePenPreset === index} onClick={() => p.onPenPreset(index)}
+            className={cn('h-7 flex-1 rounded-lg border text-[10px]', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>
+            {t(`قلم ${index + 1}`, `Pen ${index + 1}`)}
+          </button>)}
+        </div>
+      </>}
+      <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لون الأداة', 'Tool color')}>
+        {(isHighlight ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
+          aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
+          onClick={() => change({ color })}
+          className={cn('size-6 rounded-full', profile.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}
+      </div>
+      <CustomColorPicker value={profile.color}
+          onChange={(color) => change({ color })}
+        testId={`custom-${profileKind}-color`} label={t('لون مخصص', 'Custom color')} />
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[11px]"><span>{t('ثلاثة أحجام سريعة', 'Three quick sizes')}</span><output className="font-mono-num">{profile.width.toFixed(1)}</output></div>
+        <div className="flex gap-1" role="group" aria-label={t('أحجام الخط السريعة', 'Quick stroke sizes')}>
+          {profile.quickWidths.map((value, index) => <button key={index} type="button" data-testid={`${profileKind}-quick-width-${index}`}
+            aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
+          onClick={() => p.onProfileQuickSize(profileId, index)}
+            className={cn('grid h-8 flex-1 place-items-center rounded-md border border-border hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
+            <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
+          </button>)}
+        </div>
+        <ToolSizeControl value={profile.width} min={isHighlight ? 1 : p.brush === 'marker' ? 1 : 0.3}
+          max={isHighlight ? 80 : p.brush === 'marker' ? 48 : 24} onChange={(width) => p.onProfilePreciseWidth(profileId, width)}
+          testId={`${profileKind}-precise-width`} label={t('سُمك دقيق للحجم النشط', 'Fine thickness for active size')} color={profile.color} compact />
+      </div>
+      <div className="space-y-1">
+        <label className="flex items-center justify-between gap-2 text-[11px]">
+          <span>{t('الشفافية', 'Opacity')}</span><output>{Math.round(profile.opacity)}%</output>
+        </label>
+        <input data-testid={`${profileKind}-opacity`} aria-label={t('شفافية أداة الكتابة', 'Drawing tool opacity')}
+          type="range" min={0} max={100} step={1} value={profile.opacity}
+          onChange={(event) => change({ opacity: Number(event.currentTarget.value) })}
+          className="w-full accent-[hsl(var(--petrol))]" />
+      </div>
+      {showRoundness && <div className="space-y-1">
+        <div className="text-[11px]">{t('استدارة الرأس', 'Tip roundness')}</div>
+        <div className="grid grid-cols-2 gap-1">
+          {[{ value: 0, ar: 'إزميلي', en: 'Chisel' }, { value: 100, ar: 'مستدير', en: 'Round' }].map((option) => (
+            <button key={option.value} type="button" data-testid={`${profileKind}-roundness-${option.value}`}
+              aria-pressed={profile.roundness === option.value} onClick={() => change({ roundness: option.value })}
+              className={cn('h-7 rounded-md border text-[10px]', profile.roundness === option.value ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>
+              {t(option.ar, option.en)}
+            </button>
+          ))}
+        </div>
+      </div>}
+      <div className="space-y-1 rounded-lg border border-border/70 bg-background/40 p-2">
+        <div className="flex items-center justify-between text-[11px]">
+          <span>{t('حساسية الضغط الحقيقي', 'Real pressure sensitivity')}</span>
+          <output>{Math.round(profile.pressureSensitivity)}%</output>
+        </div>
+        <input data-testid={`${profileKind}-pressure-sensitivity`} aria-label={t('حساسية الضغط', 'Pressure sensitivity')}
+          type="range" min={0} max={200} step={5} value={profile.pressureSensitivity}
+          disabled={!p.pressureModeEnabled || p.pressureCapability !== 'available'}
+          onChange={(event) => change({ pressureSensitivity: Number(event.currentTarget.value) })}
+          className="w-full accent-[hsl(var(--petrol))] disabled:opacity-40" />
+        <p data-testid={`${profileKind}-pressure-status`} className="text-[10px] leading-relaxed text-muted-foreground">{pressureLabel}</p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-1 text-[10px]">
+          <span className="flex justify-between"><span>{t('إضافة تنعيم للأداة', 'Additional tool smoothing')}</span><output>{profile.smoothing}%</output></span>
+          <input data-testid={`${profileKind}-smoothing`} type="range" min={0} max={100} step={1} value={profile.smoothing}
+            onChange={(event) => change({ smoothing: Number(event.currentTarget.value) })}
+            className="w-full accent-[hsl(var(--petrol))]" />
+        </label>
+        <label className="space-y-1 text-[10px]">
+          <span className="flex justify-between"><span>{t('زيادة تثبيت الأداة', 'Additional tool stabilization')}</span><output>{profile.stabilization}%</output></span>
+          <input data-testid={`${profileKind}-stabilization`} type="range" min={0} max={100} step={1} value={profile.stabilization}
+            onChange={(event) => change({ stabilization: Number(event.currentTarget.value) })}
+            className="w-full accent-[hsl(var(--petrol))]" />
+        </label>
+      </div>
+      {isHighlight && <div className="space-y-2 border-t border-border pt-2">
+        <label className="flex items-center gap-2 text-[11px]">
+          <input data-testid="highlight-behind-ink" type="checkbox" checked={profile.highlightBehindInk}
+            onChange={(event) => change({ highlightBehindInk: event.currentTarget.checked })}
+            className="accent-[hsl(var(--petrol))]" />
+          <span>{t('إظهار التظليل خلف حبر التعليقات', 'Place highlighter behind annotation ink')}</span>
+        </label>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input data-testid="highlight-straight-lines" type="checkbox" checked={profile.straightHighlight}
+            onChange={(event) => change({ straightHighlight: event.currentTarget.checked })}
+            className="accent-[hsl(var(--petrol))]" />
+          <span>{t('رسم التظليل بخطوط مستقيمة', 'Draw highlighter as straight lines')}</span>
+        </label>
+      </div>}
     </div>
   );
 }
@@ -366,6 +500,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   }
 
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
+  const quickSizeIndexes = p.tool === 'pen' || p.tool === 'highlight' ? [0, 1, 2] : [0, 1, 3];
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
   const barToolVisible = (item: ToolbarItem) => p.presentation.barTools.includes(item);
@@ -445,46 +580,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
         <div className={cn('relative flex items-center', !barToolVisible('pen') && 'hidden')} style={{ order: p.presentation.order.indexOf('pen') + 1 }}>
           <TBtn side={tipSide} testId="tool-pen" label={`${t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}`} shortcut={p.keys.toolPen}
-            active={p.tool === 'pen'} onClick={() => p.onTool('pen')}>
+            active={p.tool === 'pen'} onClick={() => p.tool === 'pen' ? toggle('pen') : p.onTool('pen')}>
             <BrushI className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
           <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'pen' && (
-            <Flyout style={flyPos} label={t('نوع القلم', 'Pen type')}>
-              <div className="grid gap-1 w-56">
-                {(Object.keys(BRUSH_META) as Brush[]).map((b) => {
-                  const m = BRUSH_META[b];
-                  return (
-                    <button key={b} type="button" data-testid={`brush-${b}`} aria-pressed={p.brush === b} onClick={() => { p.onBrush(b); setFly(null); }}
-                      className={cn('flex items-center gap-2.5 h-11 px-2 rounded-lg text-start transition-colors', p.brush === b ? 'bg-[hsl(var(--petrol)/0.25)] text-foreground ring-1 ring-[hsl(var(--petrol))]' : 'hover:bg-secondary text-muted-foreground hover:text-foreground')}>
-                      <m.icon className="size-4 shrink-0" />
-                      <span className="text-sm flex-1">{t(m.ar, m.en)}</span>
-                      <svg viewBox="0 0 80 30" className="w-20 h-7 rounded bg-[hsl(var(--paper))]" aria-hidden>
-                        <AnnShape o={{ id: b, type: 'pen', brush: b, color: '#13213a', width: b === 'marker' ? 5 : b === 'pencil' ? 1.8 : 2.4, points: SAMPLE, widths: b === 'fountain' ? SAMPLE_W : undefined }} />
-                      </svg>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-2 flex gap-1" role="group" aria-label={t('إعدادات القلم المسبقة', 'Pen presets')}>
-                {[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`} aria-pressed={p.activePenPreset === index} onClick={() => p.onPenPreset(index)} className={cn('h-8 flex-1 rounded-lg border text-xs', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)} <span className="inline-block size-2 rounded-full align-middle" style={{ background: p.penPresets[index]?.color }} /></button>)}
-              </div>
-              <div className="mt-2 grid grid-cols-5 gap-1" role="radiogroup" aria-label={t('لون القلم', 'Pen color')}>
-                {INK_COLORS.map((c) => <button key={c} type="button" role="radio" aria-checked={p.penColor === c} aria-label={c} data-testid={`pen-color-${c.slice(1)}`} onClick={() => p.onPenColor(c)} className={cn('size-7 rounded-full', p.penColor === c && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: c }} />)}
-              </div>
-              <CustomColorPicker value={p.penColor} onChange={p.onPenColor} testId="custom-pen-color-toolbar" label={t('لون مخصص', 'Custom color')} />
-              <div className="mt-1 flex gap-1">{p.widths.map((width, index) => <button key={index} type="button" data-testid={`pen-width-${index}`} aria-label={`${t('السماكة', 'Thickness')} ${width}`} aria-pressed={p.level === index} onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full" style={{ width: Math.min(20, 3 + width), height: Math.min(20, 3 + width), background: p.penColor }} /></button>)}</div>
-              <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-                testId="pen-precise-width" label={t('سماكة دقيقة', 'Fine thickness')} color={p.penColor} compact />
-              <button type="button" data-testid="button-pen-smoothing-settings" onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="mt-2 w-full rounded-lg bg-secondary px-2 py-2 text-xs hover:bg-secondary/80">{t('إعدادات تنعيم الخطوط…', 'Stroke smoothing settings…')}</button>
-            </Flyout>
+            <Flyout style={flyPos} label={t('إعدادات القلم', 'Pen settings')}><DrawingToolOptionsPanel p={p} profileKind="pen" /></Flyout>
           )}
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('highlight') && 'hidden')} style={{ order: p.presentation.order.indexOf('highlight') + 1 }}>
-          <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => p.onTool('highlight')}><Highlighter className="size-[18px] toolbar-scalable-icon" /></TBtn>
+          <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => p.tool === 'highlight' ? toggle('highlight') : p.onTool('highlight')}><Highlighter className="size-[18px] toolbar-scalable-icon" /></TBtn>
           <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
-          {fly === 'highlight' && <Flyout style={flyPos} label={t('خيارات التظليل', 'Highlighter options')}><div className="grid grid-cols-4 gap-2 p-1">{HIGHLIGHT_COLORS.map((c) => <button key={c} type="button" data-testid={`highlight-color-${c.slice(1)}`} aria-label={c} aria-pressed={p.color === c} onClick={() => { p.onColor(c); setFly(null); }} className={cn('size-7 rounded-full', p.color === c && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: c }} />)}</div><div className="mt-2 flex gap-1">{p.widths.map((w, i) => <button key={w} type="button" data-testid={`highlight-width-${i}`} aria-label={`${t('السماكة', 'Thickness')} ${w}`} aria-pressed={i === p.level} onClick={() => { p.onLevel(i); setFly(null); }} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + w / 2, height: 3 + w / 2 }} /></button>)}</div><ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth} testId="highlight-precise-width" label={t('سماكة دقيقة', 'Fine thickness')} color={p.color} compact /></Flyout>}
+          {fly === 'highlight' && <Flyout style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')}><DrawingToolOptionsPanel p={p} profileKind="highlight" /></Flyout>}
         </div>
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: p.presentation.order.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}><Eraser className="size-[18px] toolbar-scalable-icon" /></TBtn>
@@ -530,7 +638,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           activeColor={p.color} orientation={vertical ? 'vertical' : 'horizontal'}
           side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
         <div className="toolbar-compact-width hidden items-center gap-0.5 px-1" role="group" aria-label={t('سماكة سريعة', 'Quick stroke widths')}>
-          {[0, 1, 3].map((lv) => (
+          {quickSizeIndexes.map((lv) => (
             <button key={lv} type="button" data-testid={`quick-width-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} aria-pressed={p.level === lv} onClick={() => p.onLevel(lv)}
               className={cn('size-6 grid place-items-center rounded-md hover:bg-secondary', p.level === lv && 'bg-secondary ring-1 ring-[hsl(var(--gold))]')}>
               <span className="rounded-full" style={{ width: Math.min(18, 3 + p.widths[lv] * 1.2), height: Math.min(18, 3 + p.widths[lv] * 1.2), background: p.color }} />
@@ -543,7 +651,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </button>
           {fly === 'width' && <Flyout style={flyPos} label={t('السماكة الدقيقة', 'Precise thickness')}>
             <div className="flex gap-1" role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
-              {[0, 1, 2, 3].map((lv) => <button key={lv} type="button" role="radio" aria-checked={p.level === lv}
+              {quickSizeIndexes.map((lv) => <button key={lv} type="button" role="radio" aria-checked={p.level === lv}
                 data-testid={`compact-size-${lv}`} onClick={() => { p.onLevel(lv); setFly(null); }}
                 className={cn('size-9 grid place-items-center rounded-lg', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] ring-1 ring-[hsl(var(--petrol))]' : 'hover:bg-secondary')}>
                 <span className="rounded-full" style={{ width: Math.min(22, 2 + p.widths[lv] * 1.6), height: Math.min(22, 2 + p.widths[lv] * 1.6), background: p.color }} />
@@ -821,52 +929,8 @@ function SmartDockToolbar({ p, fly, setFly }: {
   const toggleFly = (value: Fly) => setFly(fly === value ? null : value);
 
   const renderFlyout = (kind: Fly) => {
-    if (kind === 'pen') return (
-      <div className="w-56 space-y-2">
-        <div className="grid grid-cols-2 gap-1">
-          {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
-            const Icon = BRUSH_META[brush].icon;
-            return <button key={brush} type="button" data-testid={`smart-dock-brush-${brush}`} aria-pressed={p.brush === brush}
-              onClick={() => { p.onBrush(brush); afterAction(); }}
-              className={cn('flex h-8 items-center gap-2 rounded-md px-2 text-xs hover:bg-secondary', p.brush === brush && 'bg-secondary text-[hsl(var(--gold))]')}>
-              <Icon className="size-3.5" />{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}
-            </button>;
-          })}
-        </div>
-        <div className="flex gap-1">{[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`smart-dock-pen-preset-${index + 1}`}
-          aria-pressed={p.activePenPreset === index} onClick={() => { p.onPenPreset(index); afterAction(); }}
-          className={cn('h-7 flex-1 rounded-md border border-border text-[10px]', p.activePenPreset === index && 'border-[hsl(var(--gold))]')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)}</button>)}</div>
-        <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لون القلم', 'Pen color')}>
-          {INK_COLORS.map((color) => <button key={color} type="button" role="radio" aria-label={color} aria-checked={p.penColor === color}
-            data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => p.onPenColor(color)}
-            className={cn('size-6 rounded-full', p.penColor === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}
-        </div>
-        <CustomColorPicker value={p.penColor} onChange={p.onPenColor} testId="custom-pen-color-smart-dock" label={t('لون مخصص', 'Custom color')} />
-        <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button" data-testid={`smart-dock-width-${index}`}
-          aria-label={`${t('السماكة', 'Width')} ${width}`} aria-pressed={p.level === index} onClick={() => p.onLevel(index)}
-          className="grid size-7 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full" style={{ width: 3 + width, height: 3 + width, background: p.color }} /></button>)}</div>
-        <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-          testId="smart-dock-pen-precise-width" label={t('سماكة دقيقة', 'Fine thickness')} color={p.penColor} compact />
-        <button type="button" data-testid="smart-dock-open-pen-settings" onClick={p.onOpenPenSettings}
-          className="w-full rounded-md bg-secondary px-2 py-1.5 text-[10px]">{t('إعدادات تنعيم القلم…', 'Pen smoothing settings…')}</button>
-      </div>
-    );
-    if (kind === 'highlight') return (
-      <div className="w-44 space-y-2">
-        <div className="grid grid-cols-5 gap-1">{HIGHLIGHT_COLORS.map((color) => <button key={color} type="button" aria-label={color}
-          aria-pressed={p.color === color} data-testid={`smart-dock-highlight-color-${color.slice(1)}`} onClick={() => p.onColor(color)}
-          className={cn('size-6 rounded-full', p.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>
-        <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button" aria-label={`${t('السماكة', 'Width')} ${width}`}
-          aria-pressed={p.level === index} data-testid={`smart-dock-highlight-width-${index}`} onClick={() => p.onLevel(index)}
-          className="grid size-7 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + width / 2, height: 3 + width / 2 }} /></button>)}</div>
-        <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-          testId="smart-dock-highlight-precise-width" label={t('سماكة دقيقة', 'Fine thickness')} color={p.color} compact />
-        <label className="flex items-center gap-2 text-[10px]">{t('شفافية التظليل', 'Highlight opacity')}
-          <input data-testid="smart-dock-highlight-opacity" type="range" min="20" max="100" value={p.highlightOpacity}
-            onChange={(event) => p.onHighlightOpacity(Number(event.target.value))} className="w-20 accent-[hsl(var(--petrol))]" />
-        </label>
-      </div>
-    );
+    if (kind === 'pen') return <DrawingToolOptionsPanel p={p} profileKind="pen" />;
+    if (kind === 'highlight') return <DrawingToolOptionsPanel p={p} profileKind="highlight" />;
     if (kind === 'eraser') return <EraserOptionsPanel p={p} onClose={() => setFly(null)} />;
     if (kind === 'shape') return (
       <div className="flex gap-1">
@@ -937,8 +1001,14 @@ function SmartDockToolbar({ p, fly, setFly }: {
           shortcut={p.keys.toggleMode} active={p.inputMode === 'write'} onClick={() => { p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'); afterAction(true); }} className="!size-[var(--dock-icon-size)] !rounded-md">
           {p.inputMode === 'write' ? <PenLine className="size-4" /> : <Hand className="size-4" />}</TBtn></span>;
       case 'select': return mainButton(entry, metadata.ar, <MousePointer2 className="size-4" />, () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
-      case 'pen': return mainButton(entry, metadata.ar, <SmartBrushIcon className="size-4" />, () => { p.onTool('pen'); afterAction(true); }, 'pen', p.tool === 'pen', shortcut);
-      case 'highlight': return mainButton(entry, metadata.ar, <Highlighter className="size-4" />, () => { p.onTool('highlight'); afterAction(true); }, 'highlight', p.tool === 'highlight', shortcut);
+      case 'pen': return mainButton(entry, metadata.ar, <SmartBrushIcon className="size-4" />, () => {
+        if (p.tool === 'pen') toggleFly('pen');
+        else { p.onTool('pen'); afterAction(true); }
+      }, 'pen', p.tool === 'pen', shortcut);
+      case 'highlight': return mainButton(entry, metadata.ar, <Highlighter className="size-4" />, () => {
+        if (p.tool === 'highlight') toggleFly('highlight');
+        else { p.onTool('highlight'); afterAction(true); }
+      }, 'highlight', p.tool === 'highlight', shortcut);
       case 'eraser': return mainButton(entry, metadata.ar, <Eraser className="size-4" />, () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
       case 'shapes': return mainButton(entry, metadata.ar, <Shapes className="size-4" />, () => { p.onTool(p.shape); afterAction(true); }, 'shape', activeShape, shortcut);
       case 'text': return mainButton(entry, metadata.ar, <Type className="size-4" />, () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
@@ -1228,6 +1298,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         title={entry.label}
         disabled={entry.disabled} onClick={(event) => {
           if (isPalette) toggleFly('color', event);
+          else if (entry.id === 'pen' && p.tool === 'pen') toggleFly('pen', event);
+          else if (entry.id === 'highlight' && p.tool === 'highlight') toggleFly('highlight', event);
           else { entry.onClick(); closeAfterSelection(); }
         }}
         className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-35 disabled:pointer-events-none',
@@ -1388,26 +1460,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           <button type="button" data-testid="radial-scroll-settings" aria-label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} title={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => { setFly(null); p.onOpenScrollSettings(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><MoveVertical className="size-4" /></button>
           <button type="button" data-testid="radial-hide" aria-label={t('إخفاء الشريط', 'Hide toolbar')} title={t('إخفاء الشريط', 'Hide toolbar')} onClick={() => { setFly(null); p.onHideToolbar(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><EyeOff className="size-4" /></button>
         </div>}
-       {fly === 'pen' && <div className="space-y-3">
-         <div className="flex gap-1" role="group" aria-label={t('إعدادات القلم المسبقة', 'Pen presets')}>{[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`} aria-pressed={p.activePenPreset === index} onClick={() => { p.onPenPreset(index); if (p.presentation.autoClose) close(); }} className={cn('h-8 flex-1 rounded-lg border text-xs', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{t(`قلم ${index + 1}`, `Pen ${index + 1}`)} <span className="inline-block size-2 rounded-full align-middle" style={{ background: p.penPresets[index]?.color }} /></button>)}</div>
-         {colorOptions('pen')}
-         {widths}
-         <div className="grid grid-cols-2 gap-1">{(Object.keys(BRUSH_META) as Brush[]).map((brush) => { const Icon = BRUSH_META[brush].icon; return <button key={brush} type="button" data-testid={`radial-brush-${brush}`} aria-pressed={p.brush === brush} onClick={() => { p.onBrush(brush); if (p.presentation.autoClose) close(); }} className={cn('flex h-9 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.brush === brush && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}</button>; })}</div>
-         <button type="button" data-testid="button-pen-smoothing-settings" onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="w-full rounded-lg bg-secondary px-2 py-2 text-xs hover:bg-secondary/80">{t('إعدادات تنعيم الخطوط…', 'Stroke smoothing settings…')}</button>
-       </div>}
-       {fly === 'highlight' && <div className="space-y-3">
-         {colorOptions('highlight')}
-         {widths}
-         <label className="flex items-center gap-2 text-xs">
-           <span className="shrink-0">{t('الشفافية', 'Opacity')}</span>
-           <input type="range" min="10" max="100" step="5" value={p.highlightOpacity}
-             aria-label={t('شفافية قلم التظليل', 'Highlighter opacity')}
-             data-testid="radial-highlight-opacity"
-             onChange={(event) => p.onHighlightOpacity(Number(event.target.value))}
-             className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
-           <output className="w-8 text-end font-mono-num">{p.highlightOpacity}%</output>
-         </label>
-       </div>}
+       {fly === 'pen' && <DrawingToolOptionsPanel p={p} profileKind="pen" />}
+       {fly === 'highlight' && <DrawingToolOptionsPanel p={p} profileKind="highlight" />}
         {fly === 'eraser' && <EraserOptionsPanel p={p} onClose={close} />}
         {fly === 'shape' && <div className="space-y-3">
           <div className="grid grid-cols-2 gap-1">{(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => { const Icon = SHAPE_META[shape].icon; return <button key={shape} type="button" data-testid={`radial-shape-${shape}`} aria-pressed={p.shape === shape} onClick={() => { p.onShape(shape); if (p.presentation.autoClose) close(); }} className={cn('flex h-10 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.shape === shape && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(SHAPE_META[shape].ar, SHAPE_META[shape].en)}</button>; })}</div>

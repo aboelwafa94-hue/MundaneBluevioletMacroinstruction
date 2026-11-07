@@ -12,8 +12,8 @@ export interface RasterPdfPage {
   format: 'jpg' | 'png';
 }
 
-function annotationSvg(objects: AnnObj[], width: number, height: number) {
-  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects, w: width, h: height }));
+function annotationSvg(objects: AnnObj[], width: number, height: number, highlightBehindInk = false) {
+  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects, w: width, h: height, highlightBehindInk }));
   return markup.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" `);
 }
 
@@ -45,6 +45,7 @@ export async function renderAnnotatedPdfPage(
   pageNumber: number,
   objects: AnnObj[],
   maxRenderEdge = 2400,
+  highlightBehindInk = false,
 ): Promise<RasterPdfPage> {
   const page = await pdf.getPage(pageNumber);
   const logicalViewport = page.getViewport({ scale: 1 });
@@ -60,7 +61,7 @@ export async function renderAnnotatedPdfPage(
   try {
     await page.render({ canvas, viewport }).promise;
     if (objects.length) {
-      const overlay = await svgImage(annotationSvg(objects, logicalViewport.width, logicalViewport.height));
+       const overlay = await svgImage(annotationSvg(objects, logicalViewport.width, logicalViewport.height, highlightBehindInk));
       context.drawImage(overlay, 0, 0, canvas.width, canvas.height);
       if ('close' in overlay && typeof overlay.close === 'function') overlay.close();
     }
@@ -99,12 +100,13 @@ export async function exportAnnotatedPdf(
   pageNumbers: number[],
   readAnnotations: (page: number) => Promise<AnnObj[]>,
   onProgress?: (done: number, total: number) => void,
+  highlightBehindInk = false,
 ) {
   const pages: RasterPdfPage[] = [];
   for (let index = 0; index < pageNumbers.length; index++) {
     const pageNumber = pageNumbers[index]!;
     const annotations = await readAnnotations(pageNumber);
-    pages.push(await renderAnnotatedPdfPage(pdf, pageNumber, annotations));
+    pages.push(await renderAnnotatedPdfPage(pdf, pageNumber, annotations, 2400, highlightBehindInk));
     onProgress?.(index + 1, pageNumbers.length);
   }
   return assembleAnnotatedPdf(pages);

@@ -29,6 +29,7 @@ import {
   DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, TACT_OPTIMIZED_SETTINGS, normalizePenSettings,
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
+import { mergePressureInputReport, normalizePressureInputReports, PEN_PRESSURE_REPORTS_KEY, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
@@ -295,6 +296,14 @@ export default function SettingsCenterPage() {
     const value = readJSON<PressureCapability>('aew:pen-capability', 'undetected');
     return value === 'available' || value === 'unavailable' ? value : 'undetected';
   });
+  const [pressureInputReports, setPressureInputReports] = useState(() =>
+    normalizePressureInputReports(readJSON(PEN_PRESSURE_REPORTS_KEY, {})));
+  const reportPressureInput = (report: PressureInputReport) => {
+    setPressureInputReports((current) => mergePressureInputReport(current, report));
+    if (report.pointerType === 'pen') {
+      setPressureCapability(report.status === 'variable' ? 'available' : 'undetected');
+    }
+  };
   const [toolbar, setToolbar] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TOOLBAR_KEY, {}) }));
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() =>
     normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TOOLBAR_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
@@ -395,6 +404,7 @@ export default function SettingsCenterPage() {
     window.dispatchEvent(new Event('aew:smart-shapes-change'));
   }, [smartShapeSettings]);
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
+  useEffect(() => { writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports); }, [pressureInputReports]);
   useEffect(() => { writeJSON(TOOLBAR_KEY, toolbar); }, [toolbar]);
   useEffect(() => { writeJSON(TOOLBAR_PRESENTATION_KEY, toolbarPresentation); }, [toolbarPresentation]);
   useEffect(() => { writeJSON(SMART_DOCK_KEY, smartDock); }, [smartDock]);
@@ -1103,13 +1113,24 @@ export default function SettingsCenterPage() {
               <div className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground" data-testid="text-pressure-capability">
                 {pressureCapability === 'available' ? 'تم رصد بيانات ضغط فعلية من القلم.' : pressureCapability === 'unavailable' ? 'هذا الإدخال لا يرسل ضغطًا؛ سيظل سمك الخط موحّدًا.' : 'لم يُرصد ضغط متغير بعد؛ لن يُفترض وجود حساسية ضغط.'}
               </div>
+              <div data-testid="pressure-input-device-status" className="rounded-lg border border-border bg-background/40 p-3 text-xs leading-relaxed">
+                <p className="font-medium">حالة الإدخال حسب ما يبلّغه النظام</p>
+                <p className="mt-1 text-muted-foreground">التطبيق لا يستطيع معرفة الشركة المصنّعة؛ قد يظهر TACT كفأرة. سجّل اختبار Wacom وTACT كلًا على حدة ولا يُستخدم الضغط إلا مع pointerType=pen وضغط متغير فعلي.</p>
+                <div className="mt-2 grid gap-1 font-mono-num text-[11px]">
+                  {(['pen', 'mouse', 'touch'] as const).map((kind) => {
+                    const report = pressureInputReports[kind];
+                    const state = !report ? 'لم يُختبر' : report.status === 'variable' ? 'ضغط متغير مرصود' : report.status === 'not-applicable' ? 'لا يُستخدم الضغط' : 'لم يظهر ضغط متغير';
+                    return <div key={kind} data-testid={`pressure-status-${kind}`} className="flex justify-between gap-2"><span>{kind}</span><span>{state}{report?.min != null && report.max != null ? ` · ${report.min.toFixed(2)}–${report.max.toFixed(2)}` : ''}</span></div>;
+                  })}
+                </div>
+              </div>
               <ToggleField testId="toggle-pen-gap-repair" label="إصلاح الفجوات الصغيرة" description="داخل ضغطة متصلة فقط؛ رفع القلم يبدأ خطًا جديدًا دائمًا." checked={penSettings.gapRepair} onChange={(v) => updatePen({ gapRepair: v })} />
               <RangeField testId="slider-pen-gap-limit" label="أقصى فجوة قبل فصل المسار" value={penSettings.maxGapPx} min={4} max={64} suffix=" px" onChange={(v) => updatePen({ maxGapPx: v })} />
               <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
             </div>
           </SettingCard>
           <div data-setting-id="pen-test" className="scroll-mt-8">
-            <TestPenWorkspace open settings={penSettings} onPressureCapability={setPressureCapability} />
+            <TestPenWorkspace open settings={penSettings} onPressureCapability={setPressureCapability} onPressureReport={reportPressureInput} />
           </div>
         </div>
       );
