@@ -86,13 +86,14 @@ import {
   type PageSettings,
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
-import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, type MainToolbarItem } from '@/components/main-toolbar-customizer';
+import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
 const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
+const mainToolbarGroupById = new Map(MAIN_TOOLBAR_CATALOG.map((entry) => [entry.id, entry.group] as const));
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 interface DocumentViewState extends LayerViewState { layer: Layer; layerViews?: LayerViewMap; overlay: boolean; prefs: ToolPrefs }
@@ -3047,9 +3048,10 @@ function Workspace({
     item !== 'library' && item !== 'page-nav' && item !== 'zoom-controls' && item !== 'quick-controls',
   );
   const directActionLimit = toolbarViewportWidth < 760 ? 0 : toolbarViewportWidth < 940 ? 1 : toolbarViewportWidth < 1160 ? 2 : toolbarViewportWidth < 1380 ? 3 : 5;
-  const directActionSet = new Set(
-    toolbarActionIds.filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen'].includes(item)).slice(0, directActionLimit),
-  );
+  const directActionItems = toolbarActionIds
+    .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen'].includes(item))
+    .slice(0, directActionLimit);
+  const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
   const invokeMainToolbarAction = (item: MainToolbarItem) => {
     switch (item) {
@@ -3116,7 +3118,7 @@ function Workspace({
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="theme-chrome z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
+      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
         {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
           <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg',
@@ -3129,7 +3131,7 @@ function Workspace({
           </div>
         </div>
 
-        {mainToolbarItems.includes('page-nav') && <div style={{ order: mainToolbarItems.indexOf('page-nav') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
+        {mainToolbarItems.includes('page-nav') && <div style={{ order: mainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
           <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
           <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-0.5 text-xs font-mono-num">
             <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="h-7 w-9 rounded-md border border-input bg-background text-center outline-none focus:border-ring sm:w-10" />
@@ -3161,7 +3163,7 @@ function Workspace({
             onClick={() => setTeacherMenuOpen((open) => !open)}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
 
-        {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
+        {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
           <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{zoomLabel}</span>
           <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
@@ -3171,8 +3173,13 @@ function Workspace({
           </div>
         </div>}
 
-        {toolbarActionIds.filter((item) => directActionSet.has(item)).map((item) => {
-            const ordered = (content: React.ReactNode) => <div key={item} style={{ order: mainToolbarItems.indexOf(item) + 1 }} className="shrink-0">{content}</div>;
+        {directActionItems.map((item, index) => {
+            const previousItem = directActionItems[index - 1];
+            const crossesGroup = previousItem !== undefined && mainToolbarGroupById.get(previousItem) !== mainToolbarGroupById.get(item);
+            const ordered = (content: React.ReactNode) => <div key={item} style={{ order: mainToolbarItems.indexOf(item) + 1 }} className="main-toolbar-direct-action flex shrink-0 items-center">
+              {crossesGroup && <span aria-hidden="true" className="main-toolbar-group-separator" />}
+              {content}
+            </div>;
             if (item === 'whiteboard') return ordered(<button type="button" data-testid="button-toggle-whiteboard" onClick={() => invokeMainToolbarAction(item)} aria-pressed={layer === 'board'} title={mainToolbarLabels[item] + hint('toggleBoard')} className={cn('grid h-9 shrink-0 place-items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors sm:flex', layer === 'board' ? 'border-transparent bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)]' : 'border-border/80 hover:bg-secondary')}><Presentation className="size-4" /><span className="hidden xl:inline">{mainToolbarLabels[item]}</span></button>);
             if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
             if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
@@ -3195,7 +3202,7 @@ function Workspace({
             onToggleLaser={togglePresenter}
             onOpenSettings={goSettings}
           /></div>}
-        <div style={{ order: 1000 }} className="flex shrink-0 items-center gap-1">
+        <div style={{ order: 1000 }} className="main-toolbar-end flex shrink-0 items-center gap-1">
           {(overflowActionItems.length > 0 || toolbarViewportWidth < 640 || layer === 'board') && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" data-testid="button-main-toolbar-overflow" aria-label={t('المزيد من أدوات مساحة العمل', 'More workspace controls')} title={t('المزيد', 'More')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">

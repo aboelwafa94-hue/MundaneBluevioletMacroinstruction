@@ -559,6 +559,36 @@
   border-radius: 9999px;
   background: hsl(var(--gold) / .58);
 }
+.toolbar-surface .toolbar-scalable-icon {
+  width: var(--toolbar-icon-size, 18px);
+  height: var(--toolbar-icon-size, 18px);
+  flex: 0 0 auto;
+}
+.toolbar-surface .toolbar-separator {
+  border-radius: 9999px;
+  background: hsl(184 34% 46% / .48);
+  opacity: .85;
+}
+.main-document-toolbar .main-toolbar-control-group {
+  border-color: hsl(184 25% 36% / .65);
+  background: hsl(184 28% 15% / .48);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / .035);
+}
+.main-document-toolbar .main-toolbar-control-group:focus-within {
+  border-color: hsl(var(--gold) / .68);
+}
+.main-document-toolbar .main-toolbar-group-separator {
+  width: 1px;
+  height: 20px;
+  flex: 0 0 1px;
+  margin-inline: 4px;
+  border-radius: 9999px;
+  background: hsl(184 27% 56% / .56);
+}
+.main-document-toolbar .main-toolbar-end {
+  border-inline-start: 1px solid hsl(184 24% 38% / .55);
+  padding-inline-start: 5px;
+}
 .radial-classic-tool-label {
   max-width: 100%;
   overflow: hidden;
