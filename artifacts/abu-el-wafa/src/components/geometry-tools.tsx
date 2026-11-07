@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Circle, Compass, Eye, EyeOff, Lock, Move, Redo2, Ruler, Undo2, Unlock, X } from 'lucide-react';
-import type { AnnObj } from '@/lib/annotations';
+import type { AnnObj, Brush } from '@/lib/annotations';
 import {
-  canStartGeometryPointer, clientToPagePoint, compassPoints, geometryLockChange, isGeometryDrawEnabled,
-  projectToGuide, shortestAngleDelta, snapDegrees,
+  canStartGeometryPointer, clientToPagePoint, compassPoints, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
+  projectToGuide, rulerLengthFromPoint, shortestAngleDelta, snapDegrees,
 } from '@/lib/geometry-tools.mjs';
 
 export type GeometryToolName = 'ruler' | 'protractor' | 'compass';
@@ -215,7 +215,7 @@ type Gesture =
   | { kind: 'rotate-protractor'; origin: Point }
   | { kind: 'move-compass'; start: Point; x: number; y: number }
   | { kind: 'radius-compass'; origin: Point }
-  | { kind: 'draw-ruler'; start: Point; end: Point }
+  | { kind: 'draw-ruler'; start: Point; end: Point; points: number[] }
   | { kind: 'draw-protractor'; start: Point; end: Point }
   | { kind: 'draw-compass'; startAngle: number; lastAngle: number; sweep: number; points: number[] };
 
@@ -227,6 +227,10 @@ type OverlayProps = {
   scale: number;
   color: string;
   width: number;
+  brush: Brush;
+  highlight: boolean;
+  opacity: number;
+  roundness: number;
   onCommit: (object: AnnObj) => void;
 };
 
@@ -236,7 +240,7 @@ function rulerGuide(ruler: GeometryToolState['ruler'], scale: number): Point {
   return { x: ruler.x - Math.sin(angle) * offset, y: ruler.y + Math.cos(angle) * offset };
 }
 
-export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, color, width, onCommit }: OverlayProps) {
+export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, color, width, brush, highlight, opacity, roundness, onCommit }: OverlayProps) {
   const gesture = useRef<Gesture | null>(null);
   const pointerId = useRef<number | null>(null);
   const positionedTool = useRef<GeometryToolName | null>(null);
@@ -294,7 +298,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
       if (state.tool === 'ruler') {
         const guide = rulerGuide(state.ruler, scale);
         const projected = projectToGuide(point, guide, state.ruler.angle * Math.PI / 180);
-        gesture.current = { kind: 'draw-ruler', start: projected, end: projected };
+        gesture.current = { kind: 'draw-ruler', start: projected, end: projected, points: [projected.x, projected.y] };
         setDraft({ id: 'geometry-preview', type: 'line', color, width, x1: projected.x, y1: projected.y, x2: projected.x, y2: projected.y });
       } else if (state.tool === 'protractor' && state.protractor.vertexReady) {
         gesture.current = { kind: 'draw-protractor', start: { x: state.protractor.x, y: state.protractor.y }, end: point };
@@ -334,8 +338,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
       const degree = Math.atan2(point.y - active.origin.y, point.x - active.origin.x) * 180 / Math.PI;
       onChange({ ...state, ruler: { ...state.ruler, angle: state.snap ? snapDegrees(degree, state.snapStep) : degree } });
     } else if (active.kind === 'length-ruler') {
-      const axis = { x: Math.cos(active.angle), y: Math.sin(active.angle) };
-      const length = Math.max(70 / Math.max(scale, 0.25), 2 * ((point.x - active.origin.x) * axis.x + (point.y - active.origin.y) * axis.y));
+      const length = rulerLengthFromPoint(point, active.origin, active.angle, 70 / Math.max(scale, 0.25));
       onChange({ ...state, ruler: { ...state.ruler, length } });
     } else if (active.kind === 'move-protractor') {
       const x = active.x + point.x - active.start.x, y = active.y + point.y - active.start.y;
@@ -350,6 +353,10 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
     } else if (active.kind === 'draw-ruler') {
       const end = projectToGuide(point, rulerGuide(state.ruler, scale), state.ruler.angle * Math.PI / 180);
       active.end = end;
+      const previous = { x: active.points[active.points.length - 2]!, y: active.points[active.points.length - 1]! };
+      if (Math.hypot(end.x - previous.x, end.y - previous.y) >= 1 / Math.max(scale, 0.25)) {
+        active.points.push(end.x, end.y);
+      }
       setDraft({ id: 'geometry-preview', type: 'line', color, width, x1: active.start.x, y1: active.start.y, x2: end.x, y2: end.y });
     } else if (active.kind === 'draw-protractor') {
       const dx = point.x - active.start.x, dy = point.y - active.start.y;
@@ -389,7 +396,14 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
     }
     if (active.kind === 'draw-ruler') {
       const end = projectToGuide(point, rulerGuide(state.ruler, scale), state.ruler.angle * Math.PI / 180);
-      if (Math.hypot(end.x - active.start.x, end.y - active.start.y) > 2 / scale) onCommit({ id: crypto.randomUUID(), type: 'line', color, width, x1: active.start.x, y1: active.start.y, x2: end.x, y2: end.y });
+      const points = [...active.points];
+      const last = { x: points[points.length - 2]!, y: points[points.length - 1]! };
+      if (Math.hypot(end.x - last.x, end.y - last.y) > 0.01) points.push(end.x, end.y);
+      if (Math.hypot(end.x - active.start.x, end.y - active.start.y) > 2 / scale) {
+        onCommit(createRulerStroke({
+          id: crypto.randomUUID(), points, color, width, brush, highlight, opacity, roundness,
+        }) as AnnObj);
+      }
     } else if (active.kind === 'draw-protractor') {
       const preview = draft;
       if (preview && 'x1' in preview && Math.hypot(preview.x2 - preview.x1, preview.y2 - preview.y1) > 2 / scale) {
@@ -416,7 +430,10 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
   const rulerMarks = Array.from({ length: Math.min(101, Math.floor(state.ruler.length * scale / 25) + 1) }, (_, index) => index);
   const compassPreview = state.tool === 'compass' && gesture.current?.kind === 'draw-compass' ? gesture.current : null;
   const visibleDraft = draft;
-  const instrumentPointerEvents = drawing || placement ? 'all' : 'none';
+  // Keep SVG child hit targets active in adjust mode too. Setting pointer-events
+  // to none on the root made the ruler's endpoint handle unreachable in some
+  // Chromium/WebView pointer paths, even though the handle itself was visible.
+  const instrumentPointerEvents = 'all';
 
   return (
     <svg data-testid="geometry-overlay" data-geometry-tool={state.tool} data-geometry-locked={state.locked ? 'true' : 'false'}
@@ -434,8 +451,13 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
           })}
           <rect data-geometry-handle="ruler-body" x={-state.ruler.length / 2} y={-23 / scale} width={state.ruler.length} height={46 / scale} fill="transparent" />
           {!state.locked && state.mode === 'adjust' && <>
-            <circle data-geometry-handle="ruler-length" cx={state.ruler.length / 2} cy="0" r={handleRadius} fill="#0f6e73" stroke="white" strokeWidth={lineWidth} />
-            <g data-geometry-handle="ruler-rotate" transform={`translate(0 ${-42 / scale})`}><circle r={handleRadius} fill="#c9a03f" stroke="white" strokeWidth={lineWidth} /><path d={`M${-5 / scale} 0 A${5 / scale} ${5 / scale} 0 1 1 ${4 / scale} ${-3 / scale}`} fill="none" stroke="white" strokeWidth={lineWidth} /></g>
+            <circle data-geometry-handle="ruler-length" cx={state.ruler.length / 2} cy="0" r={24 / scale} fill="transparent" pointerEvents="all" />
+            <circle data-geometry-handle="ruler-length" cx={state.ruler.length / 2} cy="0" r={handleRadius} fill="#0f6e73" stroke="white" strokeWidth={lineWidth} pointerEvents="all" />
+            <g data-geometry-handle="ruler-rotate" transform={`translate(0 ${-42 / scale})`} pointerEvents="all">
+              <circle r={24 / scale} fill="transparent" />
+              <circle r={handleRadius} fill="#c9a03f" stroke="white" strokeWidth={lineWidth} />
+              <path d={`M${-5 / scale} 0 A${5 / scale} ${5 / scale} 0 1 1 ${4 / scale} ${-3 / scale}`} fill="none" stroke="white" strokeWidth={lineWidth} pointerEvents="none" />
+            </g>
           </>}
         </g>
       )}

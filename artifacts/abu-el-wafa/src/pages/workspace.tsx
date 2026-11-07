@@ -4003,6 +4003,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             scale={p.zoom}
             color={p.color}
             width={p.width}
+            brush={p.brush}
+            highlight={p.tool === 'highlight'}
+            opacity={p.drawingProfile.opacity}
+            roundness={p.drawingProfile.roundness}
             onCommit={p.onGeometryCommit}
           />
         )}
