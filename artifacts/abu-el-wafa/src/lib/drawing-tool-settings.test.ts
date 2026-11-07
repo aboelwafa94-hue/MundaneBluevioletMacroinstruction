@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  closestQuickWidth, defaultDrawingToolSettings, normalizeDrawingToolSettings, pressureWidthFactor,
+  closestQuickWidth, defaultDrawingToolSettings, normalizeDrawingToolSettings, pressureWidthFactor, replaceQuickWidthSlot,
 } from './drawing-tool-settings';
 import { orderAnnotationsByInkLayer, type AnnObj } from './annotations';
+import { DEFAULT_QUICK_COLORS, normalizeQuickColors } from './quick-colors';
 
 test('legacy tool settings migrate into independent brush and highlighter profiles', () => {
   const defaults = defaultDrawingToolSettings({
@@ -41,6 +42,23 @@ test('adjusting one quick width slot leaves the other slots and tool profiles in
   assert.deepEqual(updated.profiles.pen.quickWidths, [originalPen[0], 5.5, originalPen[2]]);
   assert.deepEqual(updated.profiles.pencil.quickWidths, originalPencil);
   assert.equal(updated.profiles.pen.width, 5.5);
+});
+
+test('editing the active quick width returns a new profile and preserves the other two widths', () => {
+  const current = [1.2, 3.4, 7.8] as [number, number, number];
+  const updated = replaceQuickWidthSlot(current, 1, 5.6);
+  assert.deepEqual(updated, [1.2, 5.6, 7.8]);
+  assert.deepEqual(current, [1.2, 3.4, 7.8]);
+  assert.notEqual(updated, current);
+  assert.deepEqual(replaceQuickWidthSlot(current, 99, 9), [1.2, 3.4, 9]);
+});
+
+test('quick color slots restore their three independent colors after serialization', () => {
+  const selected = ['#aa2233', '#104050', '#c08020'];
+  const restored = normalizeQuickColors(JSON.parse(JSON.stringify(selected)));
+  assert.deepEqual(restored, selected);
+  assert.deepEqual(normalizeQuickColors(null), [...DEFAULT_QUICK_COLORS]);
+  assert.equal(normalizeQuickColors(['#123456'])[1], DEFAULT_QUICK_COLORS[1]);
 });
 
 test('profile settings clamp malformed dimensions and preserve real colors only', () => {

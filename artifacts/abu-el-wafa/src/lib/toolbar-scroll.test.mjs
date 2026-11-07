@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  shouldStartToolbarPan,
+  toolbarPanPosition,
+  toolbarPopoverPosition,
+  toolbarWheelDelta,
+} from './toolbar-scroll.ts';
+
+test('toolbar pan accepts primary mouse and single-pointer pen input only on blank space', () => {
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'mouse', button: 0, isPrimary: true, isInteractiveTarget: false,
+  }), true);
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'pen', button: 0, isPrimary: true, isInteractiveTarget: false,
+  }), true);
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'pen', button: 0, isPrimary: true, isInteractiveTarget: true,
+  }), false);
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'touch', button: 0, isPrimary: true, isInteractiveTarget: false,
+  }), false);
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'pen', button: 0, isPrimary: false, isInteractiveTarget: false,
+  }), false);
+});
+
+test('toolbar wheel input converts vertical or horizontal scrolling without hijacking zoom', () => {
+  assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 80, shiftKey: false, ctrlKey: false }), 80);
+  assert.equal(toolbarWheelDelta({ deltaX: -35, deltaY: 4, shiftKey: false, ctrlKey: false }), -35);
+  assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 45, shiftKey: true, ctrlKey: false }), 45);
+  assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 45, shiftKey: false, ctrlKey: true }), null);
+  assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 0, shiftKey: false, ctrlKey: false }), null);
+});
+
+test('toolbar drag waits for a deliberate threshold and reverses drag into scroll position', () => {
+  assert.deepEqual(toolbarPanPosition({
+    startX: 100, currentX: 96, startScrollLeft: 30, threshold: 6, alreadyDragging: false,
+  }), { dragging: false, scrollLeft: 30 });
+  assert.deepEqual(toolbarPanPosition({
+    startX: 100, currentX: 70, startScrollLeft: 30, threshold: 6, alreadyDragging: false,
+  }), { dragging: true, scrollLeft: 60 });
+  assert.deepEqual(toolbarPanPosition({
+    startX: 100, currentX: 135, startScrollLeft: 30, threshold: 6, alreadyDragging: true,
+  }), { dragging: true, scrollLeft: 0 });
+});
+
+test('toolbar drag uses negative scroll positions for right-to-left layouts', () => {
+  assert.deepEqual(toolbarPanPosition({
+    startX: 100, currentX: 70, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: false,
+  }), { dragging: true, scrollLeft: -30 });
+  assert.deepEqual(toolbarPanPosition({
+    startX: 100, currentX: 110, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: true,
+  }), { dragging: true, scrollLeft: -20 });
+});
+
+test('toolbar menus flip to the available side and stay inside the viewport', () => {
+  assert.deepEqual(toolbarPopoverPosition({
+    anchor: { top: 8, left: 130, right: 170, bottom: 40 },
+    panelWidth: 220, panelHeight: 300, viewportWidth: 600, viewportHeight: 480, preferredSide: 'top',
+  }), { top: 48, left: 130, side: 'bottom' });
+  assert.deepEqual(toolbarPopoverPosition({
+    anchor: { top: 160, left: 550, right: 590, bottom: 190 },
+    panelWidth: 220, panelHeight: 160, viewportWidth: 600, viewportHeight: 480, preferredSide: 'right',
+  }), { top: 160, left: 322, side: 'left' });
+});

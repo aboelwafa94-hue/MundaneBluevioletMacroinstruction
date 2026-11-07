@@ -2,5 +2,7 @@
 type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
 export const modules: ModuleMap = {
   "./components/mockups/calculator-reference/Current.tsx": () => import("../components/mockups/calculator-reference/Current.tsx"),
-  "./components/mockups/calculator-reference/ScientificLayout.tsx": () => import("../components/mockups/calculator-reference/ScientificLayout.tsx")
+  "./components/mockups/calculator-reference/ScientificLayout.tsx": () => import("../components/mockups/calculator-reference/ScientificLayout.tsx"),
+  "./components/mockups/annotation-toolbar/Current.tsx": () => import("../components/mockups/annotation-toolbar/Current.tsx"),
+  "./components/mockups/annotation-toolbar/HorizontalScroll.tsx": () => import("../components/mockups/annotation-toolbar/HorizontalScroll.tsx")
 };

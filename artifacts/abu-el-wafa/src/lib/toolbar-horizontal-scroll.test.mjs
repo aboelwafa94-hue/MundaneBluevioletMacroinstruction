@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+const appRoot = resolve(import.meta.dirname, '../..');
+
+test('compact toolbar uses a floating one-row horizontal viewport without shrinking its controls', async () => {
+  const [component, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  assert.match(component, /const horizontalScroll = p\.state\.style === 'compact' && !vertical/);
+  assert.match(component, /data-testid=\{horizontalScroll \? 'toolbar-scroll-viewport' : undefined\}/);
+  assert.match(component, /data-testid="button-toolbar-scroll-handle"/);
+  assert.match(component, /toolbar-horizontal-scroll flex-row flex-nowrap justify-start/);
+  assert.match(component, /onPointerDown=\{horizontalScroll \? onToolbarScrollPointerDown : undefined\}/);
+  assert.match(component, /const isScrollHandle = Boolean\(element\?\.closest\('\[data-toolbar-scroll-handle\]'\)\)/);
+  assert.match(component, /onWheel/);
+  assert.match(component, /getComputedStyle\(viewport\)\.direction === 'rtl'/);
+  assert.match(component, /endPosition = isRtl \? -viewport\.scrollWidth : viewport\.scrollWidth/);
+  assert.match(component, /floating-toolbar-root absolute/);
+  assert.match(component, /toolbar-action relative shrink-0 size-8/);
+  assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*overflow-x:\s*auto/s);
+  assert.match(css, /touch-action:\s*pan-x/);
+  assert.match(css, /scrollbar-width:\s*thin/);
+  assert.match(css, /\.toolbar-horizontal-scroll > \* \{ flex-shrink: 0; \}/);
+  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-classic-only \{ display: inline-flex; \}/);
+  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator \{ display: block; \}/);
+});
+
+test('compact toolbar menus are portaled outside the scroller and keep quick-color themes', async () => {
+  const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  assert.match(source, /anchorToTrigger=\{horizontalScroll\}/);
+  assert.match(source, /createPortal\(content,\s*document\.body\)/);
+  assert.match(source, /data-toolbar-flyout=\{anchorToTrigger \? 'compact'/);
+  assert.match(source, /theme=\{p\.presentation\.theme\}\s+portalMenus=\{horizontalScroll\}/);
+  assert.match(source, /insidePortaledMenu = target instanceof Element && target\.closest\([\s\S]*data-toolbar-flyout="compact"/);
+  assert.match(source, /data-toolbar-theme=\{theme\}/);
+  assert.match(source, /border-\[hsl\(220_16%_78%\/0\.9\)\] bg-\[hsl\(42_36%_99%\/0\.96\)\]/);
+});

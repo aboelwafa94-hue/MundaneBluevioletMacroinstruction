@@ -119,3 +119,10 @@ export function closestQuickWidth(width: number, widths: QuickWidths): 0 | 1 | 2
     Math.abs(value - width) < Math.abs(widths[best]! - width) ? index : best, 0);
   return closest as 0 | 1 | 2;
 }
+
+export function replaceQuickWidthSlot(widths: QuickWidths, index: number, width: number): QuickWidths {
+  const slot = Number.isFinite(index) ? Math.max(0, Math.min(2, Math.floor(index))) : 0;
+  const next = [...widths] as QuickWidths;
+  next[slot] = Number.isFinite(width) ? width : widths[slot]!;
+  return next;
+}
