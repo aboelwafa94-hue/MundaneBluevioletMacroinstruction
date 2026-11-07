@@ -472,7 +472,7 @@ export default function Library() {
         <div className="p-3 border-t border-sidebar-border space-y-2">
           <LocalStatus />
           <button data-testid="button-open-settings" onClick={() => navigate('/settings?section=general&from=%2F')} className="w-full h-9 rounded-lg flex items-center gap-2 px-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors">
-            <Settings className="size-4" /><L ar="الإعدادات والبيانات المحلية" en="Settings & local data" inline />
+            <Settings className="size-4" /><L ar="الإعدادات" en="Settings" inline />
           </button>
         </div>
       </aside>
@@ -485,7 +485,7 @@ export default function Library() {
           <span className="font-display text-lg">استوديو ابوالوفا</span>
           <div className="ms-auto flex gap-1">
             <button data-testid="button-calculator-mobile" onClick={calc.toggle} className="p-2 rounded-lg hover:bg-secondary"><CalcIcon className="size-5" /></button>
-            <button data-testid="button-settings-mobile" onClick={() => navigate('/settings?section=general&from=%2F')} className="p-2 rounded-lg hover:bg-secondary"><Settings className="size-5" /></button>
+            <button data-testid="button-settings-mobile" aria-label={t('الإعدادات', 'Settings')} title={t('الإعدادات', 'Settings')} onClick={() => navigate('/settings?section=general&from=%2F')} className="p-2 rounded-lg hover:bg-secondary"><Settings className="size-5" /></button>
           </div>
         </div>
 
