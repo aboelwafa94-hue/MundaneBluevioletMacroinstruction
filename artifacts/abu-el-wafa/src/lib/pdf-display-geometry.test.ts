@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  computePdfContinuousPageLayout,
   computePdfDisplayGeometry,
+  getVisiblePdfPageRange,
   pageAnchorAtViewportCenter,
   pageAnchorAtViewportPoint,
   scrollPageAnchorToViewportPoint,
@@ -98,5 +100,52 @@ describe('PDF display geometry', () => {
     assert.equal(normalizeLayerView({ fit: 'fill' }).fit, 'fill');
     assert.equal(normalizeLayerView({ fit: 'stretch' }).fit, 'stretch');
     assert.equal(normalizeLayerView({ fit: 'unknown' }).fit, null);
+  });
+
+  it('keeps every page in one continuous vertical flow at a shared ratio-safe scale', () => {
+    const pages = [
+      { w: 600, h: 800 },
+      { w: 1000, h: 700 },
+      { w: 400, h: 1200 },
+    ];
+    const layout = computePdfContinuousPageLayout({
+      pages, referencePage: 0, viewportWidth: 900, viewportHeight: 700, mode: 'width', gap: 20,
+    });
+
+    assert.equal(layout.tops.length, pages.length);
+    assert.ok(layout.tops[0] < layout.tops[1] && layout.tops[1] < layout.tops[2]);
+    assert.equal(layout.tops[1], layout.tops[0] + layout.hs[0] + 20);
+    assert.equal(layout.tops[2], layout.tops[1] + layout.hs[1] + 20);
+    assert.equal(layout.ws[0], 900);
+    assert.equal(layout.ws[1] / layout.hs[1], pages[1].w / pages[1].h);
+    assert.ok(layout.total > layout.hs.reduce((sum, height) => sum + height, 0));
+  });
+
+  it('uses the selected reference page for a stable fullscreen scale across mixed page sizes', () => {
+    const layout = computePdfContinuousPageLayout({
+      pages: [{ w: 600, h: 800 }, { w: 1200, h: 900 }],
+      referencePage: 1,
+      viewportWidth: 900,
+      viewportHeight: 700,
+      mode: 'page',
+    });
+    assert.equal(layout.ws[1], 900);
+    assert.equal(layout.scaleXs[0], layout.scaleXs[1]);
+    assert.equal(layout.scaleYs[0], layout.scaleYs[1]);
+    assert.equal(layout.renderScales[0], layout.renderScales[1]);
+  });
+
+  it('tracks the visible and active pages while scrolling through the continuous fullscreen document', () => {
+    const tops = [0, 620, 1240];
+    const heights = [600, 600, 500];
+    assert.deepEqual(getVisiblePdfPageRange(tops, heights, 0, 500), {
+      first: 0, last: 0, current: 0,
+    });
+    assert.deepEqual(getVisiblePdfPageRange(tops, heights, 550, 500), {
+      first: 0, last: 1, current: 1,
+    });
+    assert.deepEqual(getVisiblePdfPageRange(tops, heights, 1200, 500), {
+      first: 1, last: 2, current: 2,
+    });
   });
 });

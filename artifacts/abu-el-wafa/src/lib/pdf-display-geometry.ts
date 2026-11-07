@@ -17,8 +17,38 @@ export interface PdfPageAnchor {
   y: number;
 }
 
+export interface PdfContinuousPageLayout {
+  tops: number[];
+  lefts: number[];
+  ws: number[];
+  hs: number[];
+  scaleXs: number[];
+  scaleYs: number[];
+  renderScales: number[];
+  total: number;
+  totalWidth: number;
+  maxW: number;
+  maxPtW: number;
+}
+
+export interface VisiblePdfPageRange {
+  first: number;
+  last: number;
+  current: number;
+}
+
 const finiteDimension = (value: number) => Number.isFinite(value) && value > 0 ? value : 1;
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0.5));
+
+function lastPageStartingBefore(tops: number[], position: number) {
+  let low = 0, high = tops.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (tops[middle] <= position) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
 
 /** Computes a page slot without changing its ratio except in the explicit Stretch mode. */
 export function computePdfDisplayGeometry(
@@ -64,6 +94,86 @@ export function computePdfDisplayGeometry(
     contentHeight,
     left: Math.max(0, (contentWidth - width) / 2),
     top: Math.max(0, (contentHeight - height) / 2),
+  };
+}
+
+/** Lays every PDF page out in one vertical flow using a shared page scale. */
+export function computePdfContinuousPageLayout(input: {
+  pages: Array<{ w: number; h: number }>;
+  referencePage: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  mode: PdfDisplayFit;
+  manualScale?: number;
+  gap?: number;
+}): PdfContinuousPageLayout {
+  const { pages, viewportWidth, viewportHeight, mode } = input;
+  const referenceIndex = Math.max(0, Math.min(pages.length - 1, Math.floor(input.referencePage)));
+  const reference = pages[referenceIndex] ?? { w: 1, h: 1 };
+  const geometry = computePdfDisplayGeometry(
+    reference.w,
+    reference.h,
+    viewportWidth,
+    viewportHeight,
+    mode,
+    input.manualScale,
+  );
+  const scaleX = geometry.scaleX;
+  const scaleY = geometry.scaleY;
+  const gap = Math.max(0, Number.isFinite(input.gap) ? input.gap! : 16);
+  const ws = pages.map((page) => Math.max(1, Math.round(finiteDimension(page.w) * scaleX)));
+  const hs = pages.map((page) => Math.max(1, Math.round(finiteDimension(page.h) * scaleY)));
+  const maxW = Math.max(0, ...ws);
+  const pageStackHeight = hs.reduce((sum, height) => sum + height, 0) + Math.max(0, pages.length - 1) * gap;
+  const total = Math.max(finiteDimension(viewportHeight), pageStackHeight);
+  const verticalInset = Math.max(0, (total - pageStackHeight) / 2);
+  const totalWidth = Math.max(finiteDimension(viewportWidth), maxW);
+  const tops: number[] = [];
+  const lefts = ws.map((width) => Math.max(0, (totalWidth - width) / 2));
+  let top = verticalInset;
+  for (const height of hs) {
+    tops.push(top);
+    top += height + gap;
+  }
+  return {
+    tops,
+    lefts,
+    ws,
+    hs,
+    scaleXs: pages.map(() => scaleX),
+    scaleYs: pages.map(() => scaleY),
+    renderScales: pages.map(() => Math.max(scaleX, scaleY)),
+    total,
+    totalWidth,
+    maxW,
+    maxPtW: Math.max(0, ...pages.map((page) => finiteDimension(page.w))),
+  };
+}
+
+/** Finds visible pages and the page nearest a configurable viewport point in a vertical PDF flow. */
+export function getVisiblePdfPageRange(
+  tops: number[],
+  heights: number[],
+  scrollTop: number,
+  viewportHeight: number,
+  activePosition = 0.5,
+): VisiblePdfPageRange {
+  if (!tops.length || tops.length !== heights.length) return { first: 0, last: -1, current: 0 };
+  const safeTop = Math.max(0, Number.isFinite(scrollTop) ? scrollTop : 0);
+  const safeHeight = finiteDimension(viewportHeight);
+  const end = safeTop + safeHeight;
+  const lastIndex = tops.length - 1;
+  let first = lastPageStartingBefore(tops, safeTop);
+  if (tops[first] + heights[first] <= safeTop && first < lastIndex) first++;
+  let last = lastPageStartingBefore(tops, end);
+  while (last < lastIndex && tops[last] + heights[last] < end) last++;
+  const focus = safeTop + safeHeight * clamp01(activePosition);
+  let current = lastPageStartingBefore(tops, focus);
+  if (tops[current] + heights[current] < focus && current < lastIndex) current++;
+  return {
+    first: Math.max(0, Math.min(lastIndex, first)),
+    last: Math.max(0, Math.min(lastIndex, last)),
+    current: Math.max(0, Math.min(lastIndex, current)),
   };
 }
 

@@ -53,7 +53,8 @@ import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
 import {
-  computePdfDisplayGeometry, pageAnchorAtViewportCenter, pageAnchorAtViewportPoint,
+  computePdfContinuousPageLayout, computePdfDisplayGeometry, getVisiblePdfPageRange,
+  pageAnchorAtViewportCenter, pageAnchorAtViewportPoint,
   scrollPageAnchorToViewportPoint, scrollToPageAnchor,
   type PdfDisplayFit, type PdfPageAnchor,
 } from '@/lib/pdf-display-geometry';
@@ -723,6 +724,10 @@ function Workspace({
   const fullscreenEntryAnchor = useRef<PdfPageAnchor | null>(null);
   const fullscreenAnchor = useRef<PdfPageAnchor>({ x: 0.5, y: 0.5 });
   const pendingFullscreenAnchor = useRef<PdfPageAnchor | null>(null);
+  const fullscreenFitReferencePage = useRef(initialLayerView.page);
+  const fullscreenScrollDrivenPage = useRef<number | null>(null);
+  const pendingFullscreenPageJump = useRef<number | null>(null);
+  const lastFullscreenLayout = useRef<Layout | null>(null);
   const pendingZoomAnchor = useRef<{
     page: number; anchor: PdfPageAnchor; viewportX: number; viewportY: number;
   } | null>(null);
@@ -826,11 +831,12 @@ function Workspace({
   const applyFitMode = useCallback((nextFit: Exclude<LayerFitMode, null>) => {
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
+      fullscreenFitReferencePage.current = page;
       pendingFullscreenAnchor.current = captureCurrentPdfAnchor();
     }
     setFit(nextFit);
     setFitRequest((request) => request + 1);
-  }, [captureCurrentPdfAnchor, isPdfFullscreen]);
+  }, [captureCurrentPdfAnchor, isPdfFullscreen, page]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
     readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
@@ -981,12 +987,17 @@ function Workspace({
       if (layer === 'board') {
         applyFitMode('page');
       } else if (meta?.kind === 'pdf') {
+        fullscreenScrollDrivenPage.current = null;
+        pendingFullscreenPageJump.current = null;
+        lastFullscreenLayout.current = null;
         const saved = fullscreenSessionView.current;
         if (saved?.docId === docId && saved.page === page) {
+          fullscreenFitReferencePage.current = saved.page;
           setFit(saved.fit);
           setZoom(saved.zoom);
           pendingFullscreenAnchor.current = saved.anchor;
         } else {
+          fullscreenFitReferencePage.current = page;
           setFit('fill');
           setFitRequest((request) => request + 1);
           pendingFullscreenAnchor.current = fullscreenEntryAnchor.current ?? { x: 0.5, y: 0.5 };
@@ -1000,6 +1011,9 @@ function Workspace({
       const el = containerRef.current;
       const previousView = fullscreenRestoreView.current;
       fullscreenRestoreView.current = null;
+      fullscreenScrollDrivenPage.current = null;
+      pendingFullscreenPageJump.current = null;
+      lastFullscreenLayout.current = null;
       if (previousView.layer === 'page' && meta?.kind === 'pdf') {
         fullscreenSessionView.current = { docId, page, zoom, fit, anchor: fullscreenAnchor.current };
         pendingNormalScrollRestore.current = {
@@ -1287,8 +1301,8 @@ function Workspace({
   }, [docId]);
 
   /* ---------- layout ---------- */
-  const activeTurnMode = layer === 'board' ? 'continuous' : pageSettings.turnMode;
-  const activeNavigationStep = layer === 'board' ? 1 : pageSettings.navigationStep;
+  const activeTurnMode = layer === 'board' || isPdfFullscreen ? 'continuous' : pageSettings.turnMode;
+  const activeNavigationStep = layer === 'board' || isPdfFullscreen ? 1 : pageSettings.navigationStep;
   const currentSourceSize = sizes?.[page - 1] ?? NOTE_SIZE;
   const boardPageDimensions = whiteboardPageSize(whiteboardDisplay.orientation, {
     width: currentSourceSize.w, height: currentSourceSize.h,
@@ -1320,25 +1334,20 @@ function Workspace({
         (pageSettings.scrollDirection === 'auto' && pages[0].w > pages[0].h)
       );
     let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
-    if (isPdfFullscreen && pages[page - 1]) {
-      const index = page - 1;
+    if (isPdfFullscreen && pages.length) {
+      const index = Math.max(0, Math.min(pages.length - 1, fullscreenFitReferencePage.current - 1));
       const displayMode: PdfDisplayFit = fit === 'width' || fit === 'page' || fit === 'fill' || fit === 'stretch'
         ? fit : 'manual';
-      const geometry = computePdfDisplayGeometry(
-        pages[index].w, pages[index].h, box.w, box.h, displayMode, zoom,
-      );
-      ws[index] = Math.round(geometry.width);
-      hs[index] = Math.round(geometry.height);
-      scaleXs[index] = geometry.scaleX;
-      scaleYs[index] = geometry.scaleY;
-      renderScales[index] = Math.max(geometry.scaleX, geometry.scaleY);
-      tops[index] = geometry.top;
-      lefts[index] = geometry.left;
-      maxPtW = pages[index].w;
-      maxW = geometry.width;
-      total = geometry.contentHeight;
-      totalWidth = geometry.contentWidth;
-      return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
+      const continuous = computePdfContinuousPageLayout({
+        pages,
+        referencePage: index,
+        viewportWidth: box.w,
+        viewportHeight: box.h,
+        mode: displayMode,
+        manualScale: zoom,
+        gap: GAP,
+      });
+      return { ...continuous, horizontal: false };
     }
     if (horizontal) {
       const maxH = Math.max(...hs, 1);
@@ -1387,7 +1396,7 @@ function Workspace({
       totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [sizes, zoom, fit, page, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, boardPageDimensions.width, boardPageDimensions.height, box.w, box.h]);
+  }, [sizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, box.w, box.h]);
   layoutRef.current = layout;
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
@@ -1396,6 +1405,10 @@ function Workspace({
   useEffect(() => {
     if (layer === 'board') {
       setScrollAxis(whiteboardDisplay.scrollAxis);
+      return;
+    }
+    if (isPdfFullscreen) {
+      setScrollAxis('vertical');
       return;
     }
     if (pageSettings.turnMode === 'spread') {
@@ -1412,7 +1425,7 @@ function Workspace({
     const width = rotated ? size.h : size.w;
     const height = rotated ? size.w : size.h;
     setScrollAxis(width > height ? 'horizontal' : 'vertical');
-  }, [layer, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis]);
+  }, [layer, isPdfFullscreen, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis]);
 
   /* ---------- container size + fit ---------- */
   useEffect(() => {
@@ -1433,7 +1446,7 @@ function Workspace({
     if (isPdfFullscreen && fit === 'stretch') {
       setZoom(1);
     } else if (isPdfFullscreen) {
-      const source = sizes[pageRef.current - 1] ?? sizes[0];
+      const source = sizes[fullscreenFitReferencePage.current - 1] ?? sizes[0];
       const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
       const pageWidth = rotated ? source.h : source.w;
       const pageHeight = rotated ? source.w : source.h;
@@ -1455,14 +1468,22 @@ function Workspace({
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
-    const slot = el?.querySelector<HTMLElement>(`[data-testid="page-slot-${page}"]`);
+    const pointerSlot = isPdfFullscreen && point
+      ? document.elementFromPoint(point.clientX, point.clientY)?.closest<HTMLElement>('[data-testid^="page-slot-"]') ?? null
+      : null;
+    const activeSlot = el?.querySelector<HTMLElement>(`[data-testid="page-slot-${page}"]`) ?? null;
+    const slot = pointerSlot && el?.contains(pointerSlot) ? pointerSlot : activeSlot;
     if (!el || !slot) return;
+    const targetPage = isPdfFullscreen
+      ? Number(slot.dataset.testid?.match(/^page-slot-(\d+)$/)?.[1] ?? page)
+      : page;
+    if (!Number.isFinite(targetPage) || targetPage < 1) return;
     const viewport = el.getBoundingClientRect();
     const pageRect = slot.getBoundingClientRect();
     const clientX = point?.clientX ?? viewport.left + el.clientWidth / 2;
     const clientY = point?.clientY ?? viewport.top + el.clientHeight / 2;
     pendingZoomAnchor.current = {
-      page,
+      page: targetPage,
       anchor: pageAnchorAtViewportPoint({
         pageLeft: el.scrollLeft + pageRect.left - viewport.left,
         pageTop: el.scrollTop + pageRect.top - viewport.top,
@@ -1476,7 +1497,14 @@ function Workspace({
       viewportX: clientX - viewport.left,
       viewportY: clientY - viewport.top,
     };
-    if (isPdfFullscreen) pendingFullscreenAnchor.current = null;
+    if (isPdfFullscreen) {
+      pendingFullscreenAnchor.current = null;
+      if (targetPage !== page) {
+        fullscreenScrollDrivenPage.current = null;
+        setPage(targetPage);
+        setPageInput(String(targetPage));
+      }
+    }
   }, [isPdfFullscreen, page]);
   const zoomBy = useCallback((f: number, point?: { clientX: number; clientY: number }) => {
     queueZoomAnchor(point);
@@ -1520,19 +1548,30 @@ function Workspace({
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
     if (isPdfFullscreen) {
-      const index = Math.max(0, Math.min(page - 1, Lo.ws.length - 1));
+      const position = el.scrollTop;
+      const viewport = el.clientHeight || 1;
+      const visible = getVisiblePdfPageRange(Lo.tops, Lo.hs, position, viewport);
+      const vf = visible.first;
+      const vl = visible.last;
+      const current = visible.current;
+      const activePage = current + 1;
       fullscreenAnchor.current = pageAnchorAtViewportCenter({
-        pageLeft: Lo.lefts[index] ?? 0,
-        pageTop: Lo.tops[index] ?? 0,
-        pageWidth: Lo.ws[index] ?? 1,
-        pageHeight: Lo.hs[index] ?? 1,
+        pageLeft: Lo.lefts[current] ?? 0,
+        pageTop: Lo.tops[current] ?? 0,
+        pageWidth: Lo.ws[current] ?? 1,
+        pageHeight: Lo.hs[current] ?? 1,
         scrollLeft: el.scrollLeft,
         scrollTop: el.scrollTop,
         viewportWidth: el.clientWidth,
-        viewportHeight: el.clientHeight,
+        viewportHeight: viewport,
       });
-      anchor.current = { i: index, off: fullscreenAnchor.current.y };
-      setRange((r) => r.vf === index && r.vl === index ? r : { vf: index, vl: index });
+      anchor.current = { i: vf, off: (position - Lo.tops[vf]) / Math.max(1, Lo.hs[vf]) };
+      setRange((r) => r.vf === vf && r.vl === vl ? r : { vf, vl });
+      if (activePage !== page) {
+        fullscreenScrollDrivenPage.current = activePage;
+        navTarget.current = null;
+        setPage(activePage);
+      }
       return;
     }
     const position = Lo.horizontal ? el.scrollLeft : el.scrollTop;
@@ -1590,7 +1629,26 @@ function Workspace({
       const index = Math.max(0, Math.min(page - 1, layout.ws.length - 1));
       const innerWidth = Math.max(box.w, layout.totalWidth);
       const pendingZoom = pendingZoomAnchor.current;
-      if (pendingZoom?.page === page) {
+      const pendingJump = pendingFullscreenPageJump.current;
+      const scrollDrivenPageChange = fullscreenScrollDrivenPage.current === page
+        && pendingJump == null
+        && pendingFullscreenAnchor.current == null
+        && pendingZoom == null
+        && lastFullscreenLayout.current === layout;
+      if (pendingJump != null) {
+        const jumpIndex = Math.max(0, Math.min(pendingJump - 1, layout.tops.length - 1));
+        el.scrollLeft = Math.max(0, Math.min(
+          layout.totalWidth - el.clientWidth,
+          (layout.lefts[jumpIndex] ?? 0) + (layout.ws[jumpIndex] ?? 0) / 2 - el.clientWidth / 2,
+        ));
+        el.scrollTop = Math.max(0, Math.min(layout.total - el.clientHeight, layout.tops[jumpIndex] ?? 0));
+        fullscreenAnchor.current = { x: 0.5, y: 0 };
+        pendingFullscreenPageJump.current = null;
+        fullscreenScrollDrivenPage.current = null;
+      } else if (scrollDrivenPageChange) {
+        // Continuous scrolling already positioned the active page; don't jump it back to the viewport center.
+        fullscreenScrollDrivenPage.current = null;
+      } else if (pendingZoom?.page === page) {
         const positionLeft = layout.lefts[index] ?? 0;
         const positionTop = layout.tops[index] ?? 0;
         el.scrollLeft = Math.max(0, Math.min(
@@ -1603,7 +1661,7 @@ function Workspace({
         ));
         fullscreenAnchor.current = pendingZoom.anchor;
         pendingZoomAnchor.current = null;
-      } else {
+      } else if (pendingFullscreenAnchor.current || lastFullscreenLayout.current !== layout) {
         const requestedAnchor = pendingFullscreenAnchor.current ?? fullscreenAnchor.current;
         const scroll = scrollToPageAnchor({
           pageLeft: layout.lefts[index] ?? 0,
@@ -1621,6 +1679,7 @@ function Workspace({
         fullscreenAnchor.current = requestedAnchor;
         pendingFullscreenAnchor.current = null;
       }
+      lastFullscreenLayout.current = layout;
       viewReadyRef.current = true;
       setViewReady(true);
       viewDataRef.current.scrollTop = el.scrollTop;
@@ -1713,12 +1772,24 @@ function Workspace({
     if (meta?.kind === 'pdf') beginPdfTiming('pageJump', docId, next);
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
-      pendingFullscreenAnchor.current = fullscreenAnchor.current;
+      pendingFullscreenAnchor.current = null;
+      fullscreenScrollDrivenPage.current = null;
+      pendingFullscreenPageJump.current = next;
       navTarget.current = null;
       cancelWheelMotion();
       setPage(next);
       setPageInput(String(next));
       rememberLayerView({ page: next });
+      if (next === page && el) {
+        const index = next - 1;
+        el.scrollLeft = Math.max(0, Math.min(
+          Lo.totalWidth - el.clientWidth,
+          (Lo.lefts[index] ?? 0) + (Lo.ws[index] ?? 0) / 2 - el.clientWidth / 2,
+        ));
+        el.scrollTop = Math.max(0, Math.min(Lo.total - el.clientHeight, Lo.tops[index] ?? 0));
+        fullscreenAnchor.current = { x: 0.5, y: 0 };
+        pendingFullscreenPageJump.current = null;
+      }
       requestAnimationFrame(() => {
         const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
         if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
@@ -1744,7 +1815,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [cancelWheelMotion, docId, isPdfFullscreen, meta?.kind, rememberLayerView]);
+  }, [cancelWheelMotion, docId, isPdfFullscreen, meta?.kind, page, rememberLayerView]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     const element = containerRef.current;
@@ -2698,9 +2769,9 @@ function Workspace({
   const zoomLabel = isPdfFullscreen && fit === 'stretch'
     ? t('تمديد', 'Stretch')
     : `${Math.round(visibleScale * 100)}%`;
-  const framePadding = renderNeighborPages && !isPdfFullscreen ? 3 : 0;
-  const frameFrom = isPdfFullscreen ? page - 1 : Math.max(0, range.vf - framePadding);
-  const frameTo = isPdfFullscreen ? page - 1 : Math.min(pageCount - 1, range.vl + framePadding);
+  const framePadding = renderNeighborPages ? 3 : 0;
+  const frameFrom = Math.max(0, range.vf - framePadding);
+  const frameTo = Math.min(pageCount - 1, range.vl + framePadding);
   const slots: number[] = [];
   if (layout) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
   const canUndo = undoStack.current.length > 0;
@@ -2985,21 +3056,26 @@ function Workspace({
                   <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
                 </button>
                 {!readerControls.collapsed && <>
-                  <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
-                    scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
-                    scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
-                  )} title={scrollAxis === 'vertical'
-                    ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
-                    : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
-                    onClick={(event) => {
-                      if (inputMode !== 'scroll') changeMode('scroll');
-                      setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
-                      event.currentTarget.blur();
-                    }}
-                    className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[10px] font-semibold text-foreground hover:bg-secondary">
-                    {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
-                    {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
-                  </button>
+                  {isPdfFullscreen
+                    ? <span data-testid="status-scroll-axis-fixed" title={t('يتم تمرير صفحات الملف رأسيًا في وضع ملء الشاشة', 'Fullscreen scrolls through the document vertically')}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[10px] font-semibold text-muted-foreground">
+                      <ArrowUpDown className="size-3.5" />{t('رأسي', 'Vertical')}
+                    </span>
+                    : <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
+                      scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
+                      scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
+                    )} title={scrollAxis === 'vertical'
+                      ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
+                      : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
+                      onClick={(event) => {
+                        if (inputMode !== 'scroll') changeMode('scroll');
+                        setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
+                        event.currentTarget.blur();
+                      }}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[10px] font-semibold text-foreground hover:bg-secondary">
+                      {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
+                      {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
+                    </button>}
                   <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
                     aria-label={remote.presenter.presentationMode ? t('إيقاف وضع العرض بالريموت', 'Turn off presentation remote mode') : t('تشغيل وضع العرض بالريموت', 'Turn on presentation remote mode')}
                     title={remote.presenter.presentationMode ? t('وضع العرض بالريموت مفعل', 'Presentation remote mode is on') : t('تفعيل وضع العرض بالريموت', 'Enable presentation remote mode')}
@@ -3430,21 +3506,26 @@ function Workspace({
                 onOpenExport={() => setWhiteboardExportOpen(true)}
               />
             )}
-            <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
-              scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
-              scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
-            )} title={scrollAxis === 'vertical'
-              ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
-              : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
-              onClick={(event) => {
-                if (inputMode !== 'scroll') changeMode('scroll');
-                setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
-                event.currentTarget.blur();
-              }}
-              className="pointer-events-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-foreground hover:bg-secondary">
-              {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
-              {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
-            </button>
+            {isPdfFullscreen
+              ? <span data-testid="status-scroll-axis-fixed" title={t('يتم تمرير صفحات الملف رأسيًا في وضع ملء الشاشة', 'Fullscreen scrolls through the document vertically')}
+                className="pointer-events-none inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                <ArrowUpDown className="size-3.5" />{t('رأسي', 'Vertical')}
+              </span>
+              : <button type="button" data-testid="button-scroll-axis-toggle" aria-label={t(
+                scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
+                scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
+              )} title={scrollAxis === 'vertical'
+                ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
+                : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
+                onClick={(event) => {
+                  if (inputMode !== 'scroll') changeMode('scroll');
+                  setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
+                  event.currentTarget.blur();
+                }}
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-foreground hover:bg-secondary">
+                {scrollAxis === 'vertical' ? <ArrowUpDown className="size-3.5" /> : <ArrowLeftRight className="size-3.5" />}
+                {scrollAxis === 'vertical' ? t('رأسي', 'Vertical') : t('أفقي', 'Horizontal')}
+              </button>}
             <button type="button" data-testid="button-quick-presentation-mode" aria-pressed={remote.presenter.presentationMode}
               aria-label={remote.presenter.presentationMode ? t('إيقاف وضع العرض بالريموت', 'Turn off presentation remote mode') : t('تشغيل وضع العرض بالريموت', 'Turn on presentation remote mode')}
               title={remote.presenter.presentationMode ? t('وضع العرض بالريموت مفعل', 'Presentation remote mode is on') : t('تفعيل وضع العرض بالريموت', 'Enable presentation remote mode')}
