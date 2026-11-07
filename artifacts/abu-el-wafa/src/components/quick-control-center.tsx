@@ -98,8 +98,8 @@ export function QuickControlCenter({
           <button type="button" onClick={() => onOpenSettings('shortcuts')} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-secondary px-2 text-xs hover:bg-secondary/75">
             <Keyboard className="size-3.5" />الاختصارات
           </button>
-          <button type="button" onClick={() => onOpenSettings('radial')} className="col-span-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-border px-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
-            <Settings2 className="size-3.5" />كل إعدادات الشريط والأدوات
+          <button type="button" data-testid="quick-open-settings-center" onClick={() => onOpenSettings('general')} className="col-span-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-border px-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <Settings2 className="size-3.5" />كل إعدادات التطبيق
           </button>
         </section>
       </PopoverContent>

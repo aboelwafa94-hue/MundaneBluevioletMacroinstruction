@@ -3196,7 +3196,7 @@ function Workspace({
             onOpenSettings={goSettings}
           /></div>}
         <div style={{ order: 1000 }} className="flex shrink-0 items-center gap-1">
-          {(overflowActionItems.length > 0 || (toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls')) || layer === 'board') && <DropdownMenu>
+          {(overflowActionItems.length > 0 || toolbarViewportWidth < 640 || layer === 'board') && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" data-testid="button-main-toolbar-overflow" aria-label={t('المزيد من أدوات مساحة العمل', 'More workspace controls')} title={t('المزيد', 'More')} className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                 <MoreHorizontal className="size-4" />
@@ -3215,6 +3215,10 @@ function Workspace({
               <DropdownMenuItem data-testid="menu-open-page-settings" onSelect={() => setPageSettingsOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 <Settings2 className="size-4" /><span>{t('إعدادات الصفحة', 'Page settings')}</span>
               </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem data-testid="menu-open-settings-center" onSelect={() => goSettings('general')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+                <Settings2 className="size-4" /><span>{t('إعدادات التطبيق', 'App settings')}</span>
+              </DropdownMenuItem>
               {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="button-fit-width" onSelect={() => applyFitMode('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
@@ -3223,6 +3227,7 @@ function Workspace({
               {layer === 'board' && <><DropdownMenuSeparator /><DropdownMenuItem data-testid="menu-toggle-board-overlay" onSelect={() => setOverlay((value) => !value)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Layers className="size-4" /><span>{t('إظهار الصفحة خلف السبورة', 'Toggle page overlay')}</span>{overlay && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem></>}
             </DropdownMenuContent>
           </DropdownMenu>}
+          {toolbarViewportWidth >= 640 && <IconBtn testId="button-open-unified-settings" label={t('إعدادات التطبيق', 'App settings')} onClick={() => goSettings('general')}><Settings2 className="size-4" /></IconBtn>}
           <button type="button" data-testid="button-customize-main-toolbar" aria-label={t('تخصيص شريط التحكم الرئيسي', 'Customize main toolbar')} title={t('تخصيص شريط التحكم الرئيسي', 'Customize main toolbar')} onClick={() => setMainToolbarCustomizeOpen(true)} className="grid size-9 shrink-0 place-items-center rounded-lg border border-[hsl(var(--gold)/0.35)] bg-[hsl(var(--gold)/0.08)] text-[hsl(var(--gold))] transition-colors hover:bg-[hsl(var(--gold)/0.15)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><SlidersHorizontal className="size-4" /></button>
           <MainToolbarCustomizer open={mainToolbarCustomizeOpen} onOpenChange={setMainToolbarCustomizeOpen} items={mainToolbarItems} onItemsChange={onMainToolbarItemsChange} t={t} />
         </div>
