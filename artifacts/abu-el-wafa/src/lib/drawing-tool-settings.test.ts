@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  closestQuickWidth, defaultDrawingToolSettings, normalizeDrawingToolSettings, pressureWidthFactor,
+} from './drawing-tool-settings';
+import { orderAnnotationsByInkLayer, type AnnObj } from './annotations';
+
+test('legacy tool settings migrate into independent brush and highlighter profiles', () => {
+  const defaults = defaultDrawingToolSettings({
+    brushColors: { pen: '#142233', marker: '#b22222' },
+    brushWidths: { pen: 3, marker: 8 },
+    brushLevels: { pen: 2, marker: 3 },
+    highlightColor: '#ffdd33',
+    highlightWidth: 18,
+    highlightOpacity: 65,
+    smoothing: 12,
+    stabilizer: 'medium',
+  });
+  assert.equal(defaults.profiles.pen.color, '#142233');
+  assert.equal(defaults.profiles.marker.color, '#b22222');
+  assert.equal(defaults.profiles.marker.width, 8);
+  assert.equal(defaults.profiles.highlight.color, '#ffdd33');
+  assert.equal(defaults.profiles.highlight.width, 18);
+  assert.equal(defaults.profiles.highlight.opacity, 65);
+  assert.equal(defaults.profiles.pen.smoothing, 12);
+  assert.equal(defaults.profiles.pen.stabilization, 35);
+  assert.notDeepEqual(defaults.profiles.pen.quickWidths, defaults.profiles.marker.quickWidths);
+});
+
+test('adjusting one quick width slot leaves the other slots and tool profiles independent', () => {
+  const settings = defaultDrawingToolSettings();
+  const originalPen = settings.profiles.pen.quickWidths;
+  const originalPencil = [...settings.profiles.pencil.quickWidths];
+  const updatedWidths = [...originalPen] as [number, number, number];
+  updatedWidths[1] = 5.5;
+  const updated = normalizeDrawingToolSettings({
+    profiles: {
+      pen: { ...settings.profiles.pen, quickWidths: updatedWidths, activeQuickWidth: 1, width: 5.5 },
+    },
+  }, settings);
+  assert.deepEqual(updated.profiles.pen.quickWidths, [originalPen[0], 5.5, originalPen[2]]);
+  assert.deepEqual(updated.profiles.pencil.quickWidths, originalPencil);
+  assert.equal(updated.profiles.pen.width, 5.5);
+});
+
+test('profile settings clamp malformed dimensions and preserve real colors only', () => {
+  const normalized = normalizeDrawingToolSettings({
+    profiles: {
+      marker: { color: { toHex: 'unsafe' }, opacity: 500, roundness: -20, pressureSensitivity: 900, quickWidths: [0, 100, 6] },
+    },
+  });
+  assert.equal(normalized.profiles.marker.color, '#0f6e73');
+  assert.equal(normalized.profiles.marker.opacity, 100);
+  assert.equal(normalized.profiles.marker.roundness, 0);
+  assert.equal(normalized.profiles.marker.pressureSensitivity, 200);
+  assert.deepEqual(normalized.profiles.marker.quickWidths, [1, 48, 6]);
+});
+
+test('pressure sensitivity uses actual input, supports zero-width variation, and stays bounded', () => {
+  assert.equal(pressureWidthFactor(0.5, 0), 1);
+  assert.equal(pressureWidthFactor(0.5, 100), 0.9);
+  assert.equal(pressureWidthFactor(1, 100), 1.45);
+  assert.equal(pressureWidthFactor(0.1, 200), 0.1);
+  assert.equal(pressureWidthFactor(Number.NaN, 100), 1);
+});
+
+test('current precise thickness maps to only its nearest quick slot', () => {
+  assert.equal(closestQuickWidth(5.2, [1, 5.5, 9]), 1);
+});
+
+test('serialized profiles restore the independent settings and all quick sizes', () => {
+  const settings = defaultDrawingToolSettings();
+  settings.profiles.fountain.opacity = 73;
+  settings.profiles.fountain.quickWidths = [1.1, 4.2, 8.3];
+  settings.profiles.fountain.activeQuickWidth = 1;
+  const restored = normalizeDrawingToolSettings(JSON.parse(JSON.stringify(settings)));
+  assert.deepEqual(restored.profiles.fountain.quickWidths, [1.1, 4.2, 8.3]);
+  assert.equal(restored.profiles.fountain.activeQuickWidth, 1);
+  assert.equal(restored.profiles.fountain.opacity, 73);
+});
+
+test('highlighter ordering is stable and only changes when requested', () => {
+  const items: AnnObj[] = [
+    { id: 'ink-before', type: 'pen', brush: 'pen', color: '#111111', width: 2, points: [0, 0, 1, 1] },
+    { id: 'highlight-a', type: 'highlight', color: '#ffee00', width: 6, points: [0, 0, 1, 1] },
+    { id: 'ink-after', type: 'text', color: '#222222', size: 12, x: 0, y: 0, text: 'x', width: 8 },
+    { id: 'highlight-b', type: 'highlight', color: '#ffee00', width: 6, points: [1, 1, 2, 2] },
+  ];
+  assert.deepEqual(orderAnnotationsByInkLayer(items).map((item) => item.id), ['ink-before', 'highlight-a', 'ink-after', 'highlight-b']);
+  assert.deepEqual(orderAnnotationsByInkLayer(items, true).map((item) => item.id), ['highlight-a', 'highlight-b', 'ink-before', 'ink-after']);
+});

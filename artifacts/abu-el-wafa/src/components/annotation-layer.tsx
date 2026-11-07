@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, simplifyStroke, strokePath,
-  TEXT_FONT, translate, unionBox, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
@@ -10,6 +10,8 @@ import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-rec
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
+import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool-settings';
+import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
@@ -17,7 +19,14 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
     case 'pen':
       return <PenStroke o={{ ...o, color }} />;
     case 'highlight':
-      return <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={o.opacity ?? 0.4} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" style={{ mixBlendMode: 'multiply' }} />;
+      return o.widths
+        ? <g style={{ mixBlendMode: 'multiply' }}>
+            <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={color} fillOpacity={o.opacity ?? 0.4} />
+            <VariableStrokeCaps o={o} />
+          </g>
+        : <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={o.opacity ?? 0.4}
+          strokeWidth={o.width} strokeLinecap={(o.roundness ?? 100) < 50 ? 'square' : 'round'}
+          strokeLinejoin={(o.roundness ?? 100) < 50 ? 'bevel' : 'round'} style={{ mixBlendMode: 'multiply' }} />;
     case 'line':
       return <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeWidth={o.width} strokeLinecap="round" />;
     case 'arrow':
@@ -103,30 +112,53 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
 function PenStroke({ o }: { o: StrokeObj }) {
   const d = o.brush === 'fountain' || o.widths ? '' : strokePath(o.points, o.breaks);
   const pressureStroke = !!o.widths;
+  const round = (o.roundness ?? (o.brush === 'marker' ? 0 : 100)) >= 50;
+  let body;
   if (o.brush === 'fountain' || pressureStroke) {
-    return <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color} fillOpacity={o.brush === 'marker' ? 0.88 : o.brush === 'pencil' ? 0.82 : 1} />;
+    body = <>
+      <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color}
+        fillOpacity={o.brush === 'marker' ? 0.88 : o.brush === 'pencil' ? 0.82 : 1} />
+      <VariableStrokeCaps o={o} />
+    </>;
+  } else if (o.brush === 'pencil') {
+    // Graphite: soft translucent core plus a thin offset grain line.
+    body = (
+      <g opacity={0.82}>
+        <path d={d} fill="none" stroke={o.color} strokeOpacity={0.7} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={d} fill="none" stroke={o.color} strokeOpacity={0.55} strokeWidth={o.width * 0.4} strokeDasharray={`${o.width * 1.6} ${o.width * 0.7}`} transform={`translate(${o.width * 0.22} ${o.width * 0.18})`} strokeLinecap="round" />
+      </g>
+    );
+  } else if (o.brush === 'marker') {
+    // Felt marker: choose chisel or rounded ends.
+    body = <path d={d} fill="none" stroke={o.color} strokeOpacity={0.88} strokeWidth={o.width}
+      strokeLinecap={round ? 'round' : 'square'} strokeLinejoin={round ? 'round' : 'bevel'} />;
+  } else {
+    body = <path d={d} fill="none" stroke={o.color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
   }
-  switch (o.brush) {
-    case 'pencil':
-      // Graphite: soft translucent core plus a thin offset grain line.
-      return (
-        <g opacity={0.82}>
-          <path d={d} fill="none" stroke={o.color} strokeOpacity={0.7} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
-          <path d={d} fill="none" stroke={o.color} strokeOpacity={0.55} strokeWidth={o.width * 0.4} strokeDasharray={`${o.width * 1.6} ${o.width * 0.7}`} transform={`translate(${o.width * 0.22} ${o.width * 0.18})`} strokeLinecap="round" />
-        </g>
-      );
-    case 'marker':
-      // Felt marker: flat chisel ends, dense but slightly see-through.
-      return <path d={d} fill="none" stroke={o.color} strokeOpacity={0.88} strokeWidth={o.width} strokeLinecap="square" strokeLinejoin="bevel" />;
-    default:
-      return <path d={d} fill="none" stroke={o.color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
-  }
+  return <g opacity={Math.max(0, Math.min(1, o.opacity ?? 1))}>{body}</g>;
 }
 
-export function StaticAnnotations({ objects, w, h }: { objects: AnnObj[]; w: number; h: number }) {
+function VariableStrokeCaps({ o }: { o: StrokeObj }) {
+  if ((o.roundness ?? 100) < 50 || !o.points.length) return null;
+  const pointCount = Math.floor(o.points.length / 2);
+  const boundaries = [0, ...(o.breaks ?? []), pointCount];
+  const capIndexes = new Set<number>();
+  for (let i = 0; i < boundaries.length - 1; i++) {
+    const start = boundaries[i]!;
+    const end = Math.max(start, boundaries[i + 1]! - 1);
+    capIndexes.add(start);
+    capIndexes.add(end);
+  }
+  return <>{[...capIndexes].map((index) => {
+    const radius = Math.max(0, o.width * (o.widths?.[index] ?? 1) / 2);
+    return <circle key={index} cx={o.points[index * 2]} cy={o.points[index * 2 + 1]} r={radius} fill={o.color} />;
+  })}</>;
+}
+
+export function StaticAnnotations({ objects, w, h, highlightBehindInk = false }: { objects: AnnObj[]; w: number; h: number; highlightBehindInk?: boolean }) {
   return (
     <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
-      {objects.map((o) => <AnnShape key={o.id} o={o} />)}
+      {orderAnnotationsByInkLayer(objects, highlightBehindInk).map((o) => <AnnShape key={o.id} o={o} />)}
     </svg>
   );
 }
@@ -154,7 +186,10 @@ interface Props {
   onSelect: (ids: string[]) => void;
   onCommit: (next: AnnObj[]) => void;
   penSettings: PenSettings;
+  drawingProfile: DrawingToolProfile;
+  highlightBehindInk: boolean;
   onPressureCapability: (capability: PressureCapability) => void;
+  onPressureReport: (report: PressureInputReport) => void;
   smartShapeSettings: SmartShapeSettings;
 }
 
@@ -195,17 +230,27 @@ function hasVariablePressure(g: Gesture) {
 }
 
 function finalizeStroke(d: StrokeObj, g: Gesture, scale: number, settings: PenSettings): StrokeObj {
-  const withPressure = d.type === 'pen' && settings.pressureMode === 'auto' && hasVariablePressure(g);
+  const withPressure = settings.pressureMode === 'auto' && hasVariablePressure(g);
   const source: StrokeObj = { ...d };
   if (!withPressure) delete source.widths;
   const simplified = simplifyStroke(source.points, source.widths, (settings.handwritingEnhancement ? 0.9 : 0.5) / Math.max(scale, 0.5), source.breaks);
   return { ...source, ...simplified };
 }
 
+function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings: PenSettings, profile: DrawingToolProfile): StrokeObj {
+  const completed = finalizeStroke(d, g, scale, settings);
+  if (completed.type === 'highlight' && profile.straightHighlight && completed.points.length >= 4) {
+    completed.points = [...completed.points.slice(0, 2), ...completed.points.slice(-2)];
+    if (completed.widths) completed.widths = [completed.widths[0] ?? 1, completed.widths.at(-1) ?? 1];
+    delete completed.breaks;
+  }
+  return completed;
+}
+
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability, smartShapeSettings }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -359,16 +404,16 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     gesture.current = {
       kind: pointerTool, sx: p.x, sy: p.y, moved: false, lx: e.clientX, ly: e.clientY, fx: p.x, fy: p.y,
       pointerType: e.pointerType,
-      ...(e.pointerType === 'pen' && penSettings.pressureMode === 'auto' && pressure > 0 && Number.isFinite(pressure)
-        ? { pressureMin: pressure, pressureMax: pressure, pressureFactor: penFactor(e.nativeEvent, 1) }
+      ...(Number.isFinite(pressure)
+        ? { pressureMin: pressure, pressureMax: pressure, ...(e.pointerType === 'pen' && pressure > 0 && penSettings.pressureMode === 'auto' ? { pressureFactor: penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity) } : {}) }
         : {}),
     };
 
     if (pointerTool === 'pen' || pointerTool === 'highlight') {
-      const trackPressure = pointerTool === 'pen' && e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
+      const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
       const d: AnnObj = pointerTool === 'pen'
-        ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1)] } : {}) }
-        : { id: uid(), type: pointerTool, color, width, points: [p.x, p.y], opacity: Math.max(0.1, Math.min(1, highlightOpacity / 100)) };
+        ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
+        : { id: uid(), type: pointerTool, color, width, points: [p.x, p.y], opacity: Math.max(0, Math.min(1, highlightOpacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) };
       draftRef.current = d;
       setDraft(d);
       if (pointerTool === 'pen') scheduleSmartRecognition();
@@ -481,7 +526,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           const raw = toPage(ev);
           const gapPx = Math.hypot(ev.clientX - (g.lx ?? ev.clientX), ev.clientY - (g.ly ?? ev.clientY));
           const startsNewSegment = gapPx > penSettings.maxGapPx && pts.length >= 2;
-          if (g.pointerType === 'pen' && penSettings.pressureMode === 'auto' && ev.pressure > 0 && Number.isFinite(ev.pressure)) {
+          if (g.pointerType === ev.pointerType && Number.isFinite(ev.pressure)) {
             g.pressureMin = Math.min(g.pressureMin ?? ev.pressure, ev.pressure);
             g.pressureMax = Math.max(g.pressureMax ?? ev.pressure, ev.pressure);
           }
@@ -497,7 +542,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
             return false;
           };
           if (startsNewSegment) breaks.push(pts.length / 2);
-          const factor = ev.pointerType === 'pen' && penSettings.pressureMode === 'auto' ? penFactor(ev, 1) : (g.pressureFactor ?? 1);
+          const factor = ev.pointerType === 'pen' && penSettings.pressureMode === 'auto'
+            ? penFactor(ev, 1, drawingProfile.pressureSensitivity) : (g.pressureFactor ?? 1);
           if (penSettings.gapRepair && !startsNewSegment && gapPx > 8) {
             const steps = Math.min(4, Math.max(1, Math.ceil(gapPx / 8)));
             for (let step = 1; step < steps; step++) {
@@ -566,8 +612,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       const d = draftRef.current;
       draftRef.current = null;
       setDraft(null);
-      if (penSettings.pressureMode === 'auto') {
-        onPressureCapability(g.pointerType !== 'pen' ? 'unavailable' : hasVariablePressure(g) ? 'available' : 'undetected');
+      if (g.pointerType) {
+        const pressureReport = pressureReportForInput(g.pointerType, [g.pressureMin, g.pressureMax].filter((value): value is number => typeof value === 'number'));
+        onPressureReport(pressureReport);
+      }
+      if (g.pointerType === 'pen') {
+        onPressureCapability(hasVariablePressure(g) ? 'available' : 'undetected');
       }
       const original = originalStrokeRef.current;
       originalStrokeRef.current = null;
@@ -581,7 +631,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           setRestoreStroke(null);
         }, 8000);
       } else if (d && (d.type === 'pen' || d.type === 'highlight')) {
-        commitObjects([...objectsRef.current, finalizeStroke(d, g, scale, penSettings)]);
+        const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
+        commitObjects([...objectsRef.current, completed]);
       }
     } else if (['line', 'arrow', 'rect', 'ellipse'].includes(g.kind)) {
       const d = draftRef.current;
@@ -649,20 +700,23 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   // If the layer unmounts mid-gesture (scrolled away, layer switch, document change)
   // commit the in-flight stroke/shape/text so nothing is lost or written elsewhere.
-  const latest = useRef({ objects, onCommit, scale, commitText, penSettings, onPressureCapability });
-  latest.current = { objects, onCommit, scale, commitText, penSettings, onPressureCapability };
+  const latest = useRef({ objects, onCommit, scale, commitText, penSettings, drawingProfile, onPressureCapability, onPressureReport });
+  latest.current = { objects, onCommit, scale, commitText, penSettings, drawingProfile, onPressureCapability, onPressureReport };
   useEffect(() => () => {
     clearSmartShapeTimer();
     clearRestoreTimer();
-    const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, onPressureCapability: reportPressure } = latest.current;
+    const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, drawingProfile: profile, onPressureCapability: reportPressure, onPressureReport: reportInput } = latest.current;
     const d = draftRef.current;
     if (d && gesture.current) {
+      const currentGesture = gesture.current;
+      reportInput(pressureReportForInput(currentGesture.pointerType, [currentGesture.pressureMin, currentGesture.pressureMax].filter((value): value is number => typeof value === 'number')));
+      if (currentGesture.pointerType === 'pen') {
+        reportPressure(hasVariablePressure(currentGesture) ? 'available' : 'undetected');
+      }
       if (originalStrokeRef.current) {
-        if (settings.pressureMode === 'auto') reportPressure(gesture.current.pointerType !== 'pen' ? 'unavailable' : hasVariablePressure(gesture.current) ? 'available' : 'undetected');
-        commitFn([...objs, finalizeStroke(originalStrokeRef.current, gesture.current, sc, settings)]);
+        commitFn([...objs, finalizeStroke(originalStrokeRef.current, currentGesture, sc, settings)]);
       } else if (d.type === 'pen' || d.type === 'highlight') {
-        if (settings.pressureMode === 'auto') reportPressure(gesture.current.pointerType !== 'pen' ? 'unavailable' : hasVariablePressure(gesture.current) ? 'available' : 'undetected');
-        commitFn([...objs, finalizeStroke(d, gesture.current, sc, settings)]);
+        commitFn([...objs, finalizeDrawingStroke(d, currentGesture, sc, settings, profile)]);
       }
       else if ('x2' in d && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 2 / sc) commitFn([...objs, d]);
     } else if (erasingRef.current.size) {
@@ -686,6 +740,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const visible = objects
     .filter((o) => !erasing.has(o.id) && o.id !== editing?.id)
     .map((o) => resizePreview?.id === o.id ? resizePreview : o);
+  const renderObjects = orderAnnotationsByInkLayer([...visible, ...(draft ? [draft] : [])], highlightBehindInk);
   const activeSelectionBox = resizePreview
     ? unionBox(objects.map((object) => object.id === resizePreview.id ? resizePreview : object).filter((object) => selSet.has(object.id)))
     : selBox;
@@ -713,7 +768,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         onPointerLeave={() => { if (!activePointer.current) setEraserCursor(null); }}
         onDoubleClick={onDoubleClick}
       >
-        {visible.map((o) =>
+        {renderObjects.map((o) =>
           drag && selSet.has(o.id) ? (
             <g key={o.id} transform={`translate(${drag.dx} ${drag.dy})`}><AnnShape o={o} onExamChoice={onExamChoice} showTeacherControls /></g>
           ) : (
@@ -721,7 +776,6 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           ),
         )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}
-        {draft && <AnnShape o={draft} />}
         {interactive && tool === 'eraser' && eraserCursor && (
           <ellipse data-testid="eraser-cursor" cx={eraserCursor.x} cy={eraserCursor.y}
             rx={eraserCursor.radius / eraserScaleX} ry={eraserCursor.radius / eraserScaleY}
@@ -835,7 +889,9 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   );
 }
 
-function penFactor(e: PointerEvent, fallback: number) {
-  if (e.pointerType === 'pen' && e.pressure > 0) return Math.round((0.35 + e.pressure * 1.1) * 100) / 100;
+function penFactor(e: PointerEvent, fallback: number, sensitivity = 100) {
+  if (e.pointerType === 'pen' && e.pressure > 0 && Number.isFinite(e.pressure)) {
+    return pressureWidthFactor(e.pressure, sensitivity);
+  }
   return fallback;
 }

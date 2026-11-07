@@ -42,6 +42,10 @@ import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground 
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
 import { DEFAULT_QUICK_COLORS, normalizeQuickColors, QUICK_COLORS_KEY } from '@/lib/quick-colors';
+import {
+  closestQuickWidth, defaultDrawingToolSettings, DRAWING_TOOL_SETTINGS_KEY, normalizeDrawingToolSettings,
+  type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
+} from '@/lib/drawing-tool-settings';
 import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
 import { cn } from '@/lib/utils';
 import {
@@ -63,6 +67,7 @@ import {
   type PdfDisplayFit, type PdfPageAnchor,
 } from '@/lib/pdf-display-geometry';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
+import { mergePressureInputReport, normalizePressureInputReports, PEN_PRESSURE_REPORTS_KEY, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
@@ -694,6 +699,11 @@ function Workspace({
     const saved = readJSON<PressureCapability>('aew:pen-capability', 'undetected');
     return saved === 'available' || saved === 'unavailable' ? saved : 'undetected';
   });
+  const [pressureInputReports, setPressureInputReports] = useState(() =>
+    normalizePressureInputReports(readJSON(PEN_PRESSURE_REPORTS_KEY, {})));
+  const reportPressureInput = useCallback((report: PressureInputReport) => {
+    setPressureInputReports((current) => mergePressureInputReport(current, report));
+  }, []);
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
   const [filesOpen, setFilesOpen] = useState(false);
   const [mainToolbarCustomizeOpen, setMainToolbarCustomizeOpen] = useState(false);
@@ -873,6 +883,34 @@ function Workspace({
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
   const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
     normalizeQuickColors(readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS)));
+  const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() => {
+    const brushColors: Partial<Record<Brush, string>> = {};
+    const brushWidths: Partial<Record<Brush, number>> = {};
+    const brushLevels: Partial<Record<Brush, number>> = {};
+    for (const preset of penPresets) {
+      if (brushColors[preset.brush] == null) {
+        brushColors[preset.brush] = preset.color;
+        brushWidths[preset.brush] = preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!;
+        brushLevels[preset.brush] = preset.level;
+      }
+    }
+    const activePreset = penPresets[activePenPreset];
+    brushColors[prefs.brush] = prefs.ink;
+    brushWidths[prefs.brush] = activePreset?.brush === prefs.brush
+      ? activePreset.width ?? BRUSH_WIDTHS[prefs.brush][prefs.level]!
+      : BRUSH_WIDTHS[prefs.brush][prefs.level]!;
+    brushLevels[prefs.brush] = prefs.level;
+    const fallback = defaultDrawingToolSettings({
+      brushColors,
+      brushWidths,
+      brushLevels,
+      highlightColor: prefs.toolColors.highlight || prefs.hl,
+      highlightWidth: prefs.toolSizes.highlight,
+      highlightOpacity: prefs.highlightOpacity,
+    });
+    return normalizeDrawingToolSettings(readJSON(DRAWING_TOOL_SETTINGS_KEY, null), fallback);
+  });
+  const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
   const pagePad = 12;
   const bottomPad = 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
@@ -1074,7 +1112,9 @@ function Workspace({
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(QUICK_COLORS_KEY, quickColors), [quickColors]);
+  useEffect(() => writeJSON(DRAWING_TOOL_SETTINGS_KEY, drawingToolSettings), [drawingToolSettings]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
+  useEffect(() => writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports), [pressureInputReports]);
   useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);
   useEffect(() => {
     let active = true;
@@ -2332,8 +2372,8 @@ function Workspace({
       const { exportPresentationPdf, exportPresentationPptx } = await import('@/lib/pptx-export');
       const readPageAnnotations = (slide: number) => getAnnotations(annKey(docId, 'page', slide));
       const bytes = format === 'pdf'
-        ? await exportPresentationPdf(pptxRenderer, readPageAnnotations)
-        : await exportPresentationPptx(pptxRenderer, readPageAnnotations);
+        ? await exportPresentationPdf(pptxRenderer, readPageAnnotations, undefined, highlightBehindInk)
+        : await exportPresentationPptx(pptxRenderer, readPageAnnotations, undefined, highlightBehindInk);
       const ext = format === 'pdf' ? 'pdf' : 'pptx';
       const stableBytes = new Uint8Array(bytes.length);
       stableBytes.set(bytes);
@@ -2349,7 +2389,7 @@ function Workspace({
     } finally {
       setPptxExportBusy(null);
     }
-  }, [docId, flush, meta, pptxRenderer, t, toast]);
+  }, [docId, flush, highlightBehindInk, meta, pptxRenderer, t, toast]);
 
   const exportPdfAnnotations = useCallback(async (requestedPages: number[]) => {
     if (meta?.kind !== 'pdf' || !pdf) return;
@@ -2367,6 +2407,7 @@ function Workspace({
         pages,
         (number) => getAnnotations(annKey(docId, 'page', number)),
         (done, total) => setPdfAnnotationExportProgress({ done, total }),
+        highlightBehindInk,
       );
       const buffer = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(buffer).set(bytes);
@@ -2385,7 +2426,7 @@ function Workspace({
     } finally {
       setPdfAnnotationExportBusy(false);
     }
-  }, [docId, flush, meta, pageCount, pdf, t, toast]);
+  }, [docId, flush, highlightBehindInk, meta, pageCount, pdf, t, toast]);
 
   const exportWhiteboard = useCallback(async (format: WhiteboardExportFormat, selectedPages: number[]) => {
     if (!meta || layer !== 'board' || !sizes) return;
@@ -2412,7 +2453,7 @@ function Workspace({
         ruled: boardRuled,
         lineSpacing: boardLineSpacing,
         lineColor: boardLineColor,
-      }, format, meta.title);
+      }, format, meta.title, highlightBehindInk);
       const buffer = new ArrayBuffer(result.bytes.byteLength);
       new Uint8Array(buffer).set(result.bytes);
       downloadLocalFile(buffer, result.mimeType, result.filename);
@@ -2429,7 +2470,7 @@ function Workspace({
     }
   }, [
     boardBackground, boardCustomColor, boardLineColor, boardLineSpacing, boardRuled, boardPageDimensions.height, boardPageDimensions.width,
-    docId, flush, getAnnotations, layer, meta, pageCount, sizes, t, toast, whiteboardDisplay.orientation,
+    docId, flush, getAnnotations, highlightBehindInk, layer, meta, pageCount, sizes, t, toast, whiteboardDisplay.orientation,
   ]);
 
   const deleteSelected = useCallback(() => {
@@ -2487,20 +2528,21 @@ function Workspace({
 
   /* ---------- tool props ---------- */
   const isShape = SHAPE_TOOLS.includes(prefs.tool);
-  const activeColor = prefs.tool === 'highlight' ? prefs.toolColors.highlight
-    : isShape ? prefs.toolColors.shape
-      : prefs.tool === 'text' ? prefs.toolColors.text
-        : prefs.ink;
-  const widths = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight
+  const drawingProfileId: DrawingProfileId = prefs.tool === 'highlight' ? 'highlight' : prefs.brush;
+  const drawingProfile = drawingToolSettings.profiles[drawingProfileId];
+  const activeColor = isShape ? prefs.toolColors.shape
+    : prefs.tool === 'text' ? prefs.toolColors.text
+      : (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.color : prefs.ink;
+  const widths = (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.quickWidths
     : prefs.tool === 'text' ? SIZE_LEVELS.text
       : isShape ? SIZE_LEVELS.shape
         : prefs.tool === 'eraser' ? [6, 12, 20, 32]
           : BRUSH_WIDTHS[prefs.brush];
-  const preciseWidth = prefs.tool === 'highlight' ? prefs.toolSizes.highlight
+  const preciseWidth = (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.width
     : prefs.tool === 'eraser' ? prefs.toolSizes.eraser
       : isShape ? prefs.toolSizes.shape
         : prefs.tool === 'text' ? prefs.toolSizes.text
-          : penPresets[activePenPreset]?.width ?? BRUSH_WIDTHS[prefs.brush][prefs.level];
+          : BRUSH_WIDTHS[prefs.brush][prefs.level];
   const [widthMin, widthMax] = prefs.tool === 'highlight' ? [1, 80]
     : prefs.tool === 'eraser' ? [2, 128]
       : prefs.tool === 'text' ? [6, 96]
@@ -2509,7 +2551,32 @@ function Workspace({
   const strokeWidth = preciseWidth;
   const textSize = prefs.toolSizes.text;
   const palette = prefs.tool === 'highlight' ? HIGHLIGHT_COLORS : INK_COLORS;
-  const updateActivePenPreset = (patch: Partial<PenPreset>) => setPenPresets((current) => current.map((preset, index) => index === activePenPreset ? { ...preset, ...patch } : preset));
+  const stabilizerRank = { low: 0, medium: 1, high: 2 } as const;
+  const profileStabilizer = drawingProfile.stabilization >= 60 ? 'high' : drawingProfile.stabilization >= 25 ? 'medium' : 'low';
+  const effectivePenSettings: PenSettings = {
+    ...penSettings,
+    smoothing: Math.min(100, penSettings.smoothing + drawingProfile.smoothing),
+    stabilizer: stabilizerRank[profileStabilizer] > stabilizerRank[penSettings.stabilizer] ? profileStabilizer : penSettings.stabilizer,
+  };
+  const updateActivePenPreset = (patch: Partial<PenPreset>) => setPenPresets((current) => current.map((preset, index) =>
+    index === activePenPreset && preset.brush === prefs.brush ? { ...preset, ...patch } : preset));
+  const updateDrawingProfile = (id: DrawingProfileId, patch: Partial<DrawingToolProfile>) => {
+    setDrawingToolSettings((current) => ({
+      ...current,
+      profiles: { ...current.profiles, [id]: { ...current.profiles[id], ...patch } },
+    }));
+    if (patch.color !== undefined) {
+      if (id === 'highlight') setPrefs((current) => ({
+        ...current, hl: patch.color!, toolColors: { ...current.toolColors, highlight: patch.color! },
+      }));
+      else if (prefs.tool === 'pen' && prefs.brush === id) setPrefs((current) => ({ ...current, ink: patch.color! }));
+      if (id !== 'highlight' && prefs.tool === 'pen' && prefs.brush === id) updateActivePenPreset({ color: patch.color });
+    }
+    if (id === 'highlight' && prefs.tool === 'highlight' && patch.opacity !== undefined) {
+      setPrefs((current) => ({ ...current, highlightOpacity: patch.opacity! }));
+    }
+  };
+  const updateActiveDrawingProfile = (patch: Partial<DrawingToolProfile>) => updateDrawingProfile(drawingProfileId, patch);
 
   const setTool = useCallback((tool: Tool) => {
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
@@ -2542,6 +2609,7 @@ function Workspace({
         : p.tool === 'text'
           ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
           : { ...p, ink: c });
+    if (prefs.tool === 'pen' || prefs.tool === 'highlight') updateActiveDrawingProfile({ color: c });
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
   const pickQuickColor = (c: string) => {
@@ -2552,13 +2620,41 @@ function Workspace({
         : p.tool === 'text'
           ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
           : { ...p, ink: c });
+    if (prefs.tool === 'pen' || prefs.tool === 'highlight') updateActiveDrawingProfile({ color: c });
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
   const pickPenColor = (c: string) => {
     setPrefs((current) => ({ ...current, ink: c }));
+    updateActiveDrawingProfile({ color: c });
     updateActivePenPreset({ color: c });
   };
+  const pickQuickSize = (index: number) => {
+    const slot = Math.max(0, Math.min(2, Math.floor(index))) as 0 | 1 | 2;
+    const size = drawingProfile.quickWidths[slot];
+    updateActiveDrawingProfile({ activeQuickWidth: slot, width: size });
+    if (sel.ids.length) {
+      const selected = new Set(sel.ids);
+      commit(sel.key, (cache.current.get(sel.key) ?? []).map((object) =>
+        selected.has(object.id)
+          && ((prefs.tool === 'highlight' && object.type === 'highlight')
+            || (prefs.tool === 'pen' && object.type === 'pen' && (object.brush ?? 'pen') === prefs.brush))
+          ? { ...object, width: size }
+          : object));
+    }
+    const level = prefs.tool === 'highlight'
+      ? SIZE_LEVELS.highlight.reduce((best, value, i, list) => Math.abs(value - size) < Math.abs(list[best]! - size) ? i : best, 0)
+      : BRUSH_WIDTHS[prefs.brush].reduce((best, value, i, list) => Math.abs(value - size) < Math.abs(list[best]! - size) ? i : best, 0);
+    setPrefs((current) => ({
+      ...current, level,
+      ...(current.tool === 'highlight' ? { toolSizes: { ...current.toolSizes, highlight: size } } : {}),
+    }));
+    if (prefs.tool === 'pen') updateActivePenPreset({ width: size, level });
+  };
   const pickLevel = (lv: number) => {
+    if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
+      pickQuickSize(lv);
+      return;
+    }
     if (sel.ids.length) {
       const s = new Set(sel.ids);
       commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => {
@@ -2577,7 +2673,6 @@ function Workspace({
       else if (p.tool === 'text') toolSizes.text = SIZE_LEVELS.text[lv]!;
       return { ...p, level: lv, toolSizes };
     });
-    if (prefs.tool === 'pen') updateActivePenPreset({ level: lv, width: BRUSH_WIDTHS[prefs.brush][lv] });
   };
   const pickPreciseWidth = (rawWidth: number) => {
     const nextWidth = Math.round(Math.max(widthMin, Math.min(widthMax, rawWidth)) * 10) / 10;
@@ -2592,15 +2687,21 @@ function Workspace({
         return object;
       }));
     }
-    if (prefs.tool === 'pen') {
-      const level = BRUSH_WIDTHS[prefs.brush].reduce((best, width, index, list) =>
-        Math.abs(width - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
-      setPrefs((current) => ({ ...current, level }));
-      updateActivePenPreset({ width: nextWidth, level });
+    if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
+      const quickWidths = [...drawingProfile.quickWidths] as [number, number, number];
+      quickWidths[drawingProfile.activeQuickWidth] = nextWidth;
+      const levelValues = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight : BRUSH_WIDTHS[prefs.brush];
+      const level = levelValues.reduce((best, value, index, list) =>
+        Math.abs(value - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
+      updateActiveDrawingProfile({ width: nextWidth, quickWidths });
+      setPrefs((current) => ({
+        ...current, level,
+        ...(current.tool === 'highlight' ? { toolSizes: { ...current.toolSizes, highlight: nextWidth } } : {}),
+      }));
+      if (prefs.tool === 'pen') updateActivePenPreset({ width: nextWidth, level });
       return;
     }
-    const sizeLevels = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight
-      : prefs.tool === 'eraser' ? [6, 12, 20, 32]
+    const sizeLevels = prefs.tool === 'eraser' ? [6, 12, 20, 32]
         : prefs.tool === 'text' ? SIZE_LEVELS.text
           : SIZE_LEVELS.shape;
     const level = sizeLevels.reduce((best, width, index, list) =>
@@ -2617,16 +2718,48 @@ function Workspace({
       },
     }));
   };
+  const pickProfileQuickSize = (id: DrawingProfileId, index: number) => {
+    if ((prefs.tool === 'pen' && id === prefs.brush) || (prefs.tool === 'highlight' && id === 'highlight')) {
+      pickQuickSize(index);
+      return;
+    }
+    const profile = drawingToolSettings.profiles[id];
+    const slot = Math.max(0, Math.min(2, Math.floor(index))) as 0 | 1 | 2;
+    updateDrawingProfile(id, { activeQuickWidth: slot, width: profile.quickWidths[slot] });
+  };
+  const pickProfilePreciseWidth = (id: DrawingProfileId, rawWidth: number) => {
+    const profile = drawingToolSettings.profiles[id];
+    const [min, max] = id === 'highlight' ? [1, 80] : id === 'marker' ? [1, 48] : [0.3, 24];
+    const nextWidth = Math.round(Math.max(min, Math.min(max, rawWidth)) * 10) / 10;
+    if ((prefs.tool === 'pen' && id === prefs.brush) || (prefs.tool === 'highlight' && id === 'highlight')) {
+      pickPreciseWidth(nextWidth);
+      return;
+    }
+    const quickWidths = [...profile.quickWidths] as [number, number, number];
+    quickWidths[profile.activeQuickWidth] = nextWidth;
+    updateDrawingProfile(id, { width: nextWidth, quickWidths });
+  };
   const pickBrush = (b: Brush) => {
-    const nextWidth = penPresets[activePenPreset]?.width ?? BRUSH_WIDTHS[b][prefs.level];
+    const profile = drawingToolSettings.profiles[b];
     const level = BRUSH_WIDTHS[b].reduce((best, width, index, list) =>
-      Math.abs(width - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
-    setPrefs((p) => ({ ...p, brush: b, tool: 'pen', level }));
-    updateActivePenPreset({ brush: b, level, width: nextWidth });
+      Math.abs(width - profile.width) < Math.abs(list[best]! - profile.width) ? index : best, 0);
+    setPrefs((p) => ({ ...p, brush: b, tool: 'pen', ink: profile.color, level }));
   };
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
     if (!preset) return;
+    const profile = drawingToolSettings.profiles[preset.brush];
+    const quickSlot = closestQuickWidth(preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!, profile.quickWidths);
+    const quickWidths = [...profile.quickWidths] as [number, number, number];
+    const width = preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!;
+    quickWidths[quickSlot] = width;
+    setDrawingToolSettings((current) => ({
+      ...current,
+      profiles: {
+        ...current.profiles,
+        [preset.brush]: { ...current.profiles[preset.brush], color: preset.color, width, quickWidths, activeQuickWidth: quickSlot },
+      },
+    }));
     setActivePenPreset(index);
     setPrefs((p) => ({ ...p, tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level }));
     setSel({ key: '', ids: [] });
@@ -3377,9 +3510,12 @@ function Workspace({
                     eraserPressureEnabled={prefs.eraserPressureEnabled}
                     pressureCapability={pressureCapability}
                     presenter={presenterOn}
-                    penSettings={penSettings}
+                    penSettings={effectivePenSettings}
+                    drawingProfile={drawingProfile}
+                    highlightBehindInk={highlightBehindInk}
                     smartShapeSettings={smartShapeSettings}
                     onPressureCapability={setPressureCapability}
+                    onPressureReport={reportPressureInput}
                     brush={prefs.brush}
                     color={activeColor}
                     width={strokeWidth}
@@ -3433,16 +3569,20 @@ function Workspace({
               changeMode(inputMode === 'write' ? 'scroll' : 'write');
             }}
             className={cn(
-              'theme-chrome workspace-mode fixed z-[46] flex h-10 items-center gap-2 rounded-full border px-3 shadow-lg backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              'theme-chrome workspace-mode fixed z-[46] grid size-9 place-items-center rounded-xl border shadow-md backdrop-blur-md transition-[transform,background-color,border-color,color] duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
               inputMode === 'write'
-                ? 'border-[hsl(var(--petrol)/.65)] bg-[hsl(221_46%_7%/.9)] text-[hsl(184_55%_75%)]'
-                : 'border-border/80 bg-[hsl(221_46%_7%/.88)] text-foreground hover:bg-secondary',
+                ? 'border-[hsl(var(--petrol)/.8)] bg-[hsl(var(--petrol)/.22)] text-[hsl(184_65%_78%)] shadow-[0_4px_16px_hsl(221_46%_7%/.42)]'
+                : 'border-[hsl(var(--gold)/.75)] bg-[hsl(221_46%_7%/.92)] text-[hsl(var(--gold))] shadow-[0_4px_16px_hsl(221_46%_7%/.42)] hover:bg-secondary',
             )}
             style={{ left: modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
           >
-            {inputMode === 'write' ? <PenLine className="size-4" /> : <Hand className="size-4" />}
-            <span className="text-[11px] font-semibold">{inputMode === 'write' ? 'WRITE · كتابة' : 'SCROLL · تمرير'}</span>
-            <span aria-hidden="true" className={cn('size-1.5 rounded-full', inputMode === 'write' ? 'bg-[hsl(var(--petrol))]' : 'bg-[hsl(var(--gold))]')} />
+            {inputMode === 'write'
+              ? <PenLine aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
+              : <Hand aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />}
+            <span aria-hidden="true" className={cn(
+              'absolute bottom-1 end-1 size-1.5 rounded-full ring-2 ring-[hsl(221_46%_7%/.9)]',
+              inputMode === 'write' ? 'bg-[hsl(var(--petrol))]' : 'bg-[hsl(var(--gold))]',
+            )} />
           </button>
         )}
 
@@ -3488,7 +3628,7 @@ function Workspace({
             shape={prefs.shape}
             color={activeColor}
             palette={palette}
-            level={prefs.level}
+            level={prefs.tool === 'pen' || prefs.tool === 'highlight' ? drawingProfile.activeQuickWidth : prefs.level}
             widths={widths}
             preciseWidth={preciseWidth}
             widthMin={widthMin}
@@ -3497,8 +3637,15 @@ function Workspace({
             quickColors={quickColors}
             onQuickColors={setQuickColors}
             onQuickColor={pickQuickColor}
-            highlightOpacity={prefs.highlightOpacity}
-            onHighlightOpacity={(highlightOpacity) => setPrefs((current) => ({ ...current, highlightOpacity }))}
+            drawingProfile={drawingProfile}
+            drawingProfiles={drawingToolSettings.profiles}
+            onDrawingProfileChange={updateDrawingProfile}
+            onProfileQuickSize={pickProfileQuickSize}
+            onProfilePreciseWidth={pickProfilePreciseWidth}
+            pressureCapability={pressureCapability}
+            pressureModeEnabled={penSettings.pressureMode === 'auto'}
+            highlightOpacity={drawingProfile.opacity}
+            onHighlightOpacity={(opacity) => updateActiveDrawingProfile({ opacity })}
             selCount={sel.ids.length}
             canUndo={canUndo}
             canRedo={canRedo}
@@ -3516,7 +3663,7 @@ function Workspace({
             onTeacherTools={() => setTeacherMenuOpen((open) => !open)}
             penPresets={penPresets}
             activePenPreset={activePenPreset}
-            penColor={prefs.ink}
+            penColor={drawingToolSettings.profiles[prefs.brush].color}
             onPenPreset={choosePenPreset}
             eraserMode={prefs.eraserMode}
             onEraserMode={(mode) => setPrefs((current) => ({ ...current, eraserMode: mode }))}
@@ -3738,7 +3885,9 @@ interface SlotProps {
   pressureCapability: PressureCapability;
   boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
-  penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
+  penSettings: PenSettings; drawingProfile: DrawingToolProfile; highlightBehindInk: boolean;
+  onPressureCapability: (capability: PressureCapability) => void;
+  onPressureReport: (report: PressureInputReport) => void;
   smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
@@ -3809,7 +3958,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
                 {background}
-                {showPptxAnnotations && p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.pageW} h={p.pageH} />}
+                {showPptxAnnotations && p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.pageW} h={p.pageH} highlightBehindInk={p.highlightBehindInk} />}
               </div>
             )}
           </>
@@ -3841,10 +3990,13 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onSelect={selectHere}
             onCommit={commitHere}
             penSettings={p.penSettings}
+            drawingProfile={p.drawingProfile}
+            highlightBehindInk={p.highlightBehindInk}
             smartShapeSettings={p.smartShapeSettings}
             onPressureCapability={p.onPressureCapability}
+            onPressureReport={p.onPressureReport}
           />
-        ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} /> : null}
+        ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} highlightBehindInk={p.highlightBehindInk} /> : null}
         {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.geometryTools?.tool && (
           <GeometryToolOverlay
             state={p.geometryTools}

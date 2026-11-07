@@ -32,8 +32,8 @@ export interface WhiteboardExportResult {
 type ImageFormat = 'png' | 'jpg';
 type OutputFormat = 'pdf' | ImageFormat;
 
-function svgForAnnotations(objects: AnnObj[], width: number, height: number) {
-  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects, w: width, h: height }));
+function svgForAnnotations(objects: AnnObj[], width: number, height: number, highlightBehindInk = false) {
+  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects, w: width, h: height, highlightBehindInk }));
   return markup.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" `);
 }
 
@@ -61,6 +61,7 @@ async function renderPage(
   page: WhiteboardExportPage,
   appearance: WhiteboardExportAppearance,
   format: 'image/png' | 'image/jpeg',
+  highlightBehindInk: boolean,
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const size = whiteboardPageSize(appearance.orientation, {
     width: page.sourceWidth,
@@ -92,7 +93,7 @@ async function renderPage(
     context.restore();
   }
 
-  const svg = await bitmapFromSvg(svgForAnnotations(page.objects, page.sourceWidth, page.sourceHeight));
+  const svg = await bitmapFromSvg(svgForAnnotations(page.objects, page.sourceWidth, page.sourceHeight, highlightBehindInk));
   try {
     context.drawImage(svg, 0, 0, width, height);
   } finally {
@@ -119,13 +120,14 @@ export async function createWhiteboardExport(
   appearance: WhiteboardExportAppearance,
   format: OutputFormat,
   title: string,
+  highlightBehindInk = false,
 ): Promise<WhiteboardExportResult> {
   if (!pages.length) throw new Error('اختر صفحة واحدة على الأقل');
   const baseName = safeBaseName(title);
   if (format === 'pdf') {
     const rendered = [];
     for (const page of pages) {
-      const image = await renderPage(page, appearance, 'image/jpeg');
+      const image = await renderPage(page, appearance, 'image/jpeg', highlightBehindInk);
       const pageSize = whiteboardPageSize(appearance.orientation, {
         width: page.sourceWidth,
         height: page.sourceHeight,
@@ -149,7 +151,7 @@ export async function createWhiteboardExport(
   const extension = format;
   const entries: Array<{ name: string; data: Uint8Array }> = [];
   for (const page of pages) {
-    const image = await renderPage(page, appearance, mimeType);
+    const image = await renderPage(page, appearance, mimeType, highlightBehindInk);
     entries.push({
       name: `${baseName}-board-page-${String(page.boardPage).padStart(3, '0')}.${extension}`,
       data: new Uint8Array(await image.blob.arrayBuffer()),
