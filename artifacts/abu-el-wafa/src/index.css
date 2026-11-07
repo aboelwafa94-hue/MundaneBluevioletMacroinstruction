@@ -1021,3 +1021,99 @@
   border-color: hsl(var(--border) / .72);
   box-shadow: 0 1px 2px hsl(220 35% 4% / .045);
 }
+
+/* Floating annotation controls: one consistent rhythm across toolbar, dock and
+   their independently themed popovers. Surfaces remain overlay-only. */
+.toolbar-surface {
+  border-color: hsl(190 26% 35% / .78);
+  background: hsl(220 39% 10% / .88);
+  color: hsl(40 28% 92%);
+  box-shadow: 0 8px 22px hsl(222 60% 2% / .34), inset 0 1px 0 hsl(0 0% 100% / .055);
+}
+.toolbar-surface .toolbar-action {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.toolbar-surface .toolbar-action:is([aria-pressed="true"], [aria-expanded="true"]) {
+  border-color: hsl(var(--gold) / .56);
+  background: hsl(var(--petrol) / .28);
+  color: hsl(40 40% 96%);
+  box-shadow: inset 0 -2px 0 hsl(var(--gold) / .9);
+}
+.toolbar-surface .toolbar-action:not([aria-pressed="true"]):not([aria-expanded="true"]):hover,
+.toolbar-surface button:not(.toolbar-action):hover {
+  border-color: hsl(var(--petrol) / .42);
+  background-color: hsl(var(--petrol) / .17);
+  color: hsl(40 38% 95%);
+}
+.toolbar-surface button:focus-visible,
+.toolbar-popover-surface button:focus-visible,
+.toolbar-popover-surface input:focus-visible,
+.toolbar-popover-surface select:focus-visible {
+  outline: 2px solid hsl(var(--gold) / .92);
+  outline-offset: 2px;
+}
+.toolbar-popover-surface {
+  border-radius: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / .38) transparent;
+}
+.toolbar-popover-surface[data-toolbar-theme="light"] {
+  border-color: hsl(218 22% 74% / .96);
+  background: hsl(42 35% 98% / .99);
+  box-shadow: 0 9px 24px hsl(220 40% 14% / .14), inset 0 1px 0 hsl(0 0% 100% / .92);
+}
+.toolbar-popover-surface[data-toolbar-theme="dark"] {
+  border-color: hsl(190 25% 31% / .92);
+  background: hsl(220 38% 11% / .99);
+  box-shadow: 0 10px 26px hsl(222 60% 2% / .34), inset 0 1px 0 hsl(0 0% 100% / .055);
+}
+.toolbar-popover-surface [data-testid="toolbar-popover-heading"] {
+  min-height: 28px;
+  align-items: center;
+  border-color: hsl(var(--border) / .78);
+}
+.toolbar-popover-surface :is(button, select, input[type="range"]) {
+  accent-color: hsl(var(--petrol));
+}
+.toolbar-popover-surface button:not([class*="rounded-full"]):not([class*="size-"]) {
+  border-radius: 8px;
+}
+.toolbar-surface[data-toolbar-theme="light"] {
+  border-color: hsl(218 20% 72% / .96);
+  background: hsl(42 33% 98% / .96);
+  color: hsl(220 40% 14%);
+  box-shadow: 0 7px 20px hsl(220 40% 14% / .12), inset 0 1px 0 hsl(0 0% 100% / .86);
+}
+.toolbar-surface[data-toolbar-theme="light"] .toolbar-action { color: hsl(220 30% 28%); }
+.toolbar-surface[data-toolbar-theme="light"] .toolbar-action:is([aria-pressed="true"], [aria-expanded="true"]) {
+  border-color: hsl(41 54% 43% / .72);
+  background: hsl(184 42% 91%);
+  color: hsl(184 64% 23%);
+  box-shadow: inset 0 -2px 0 hsl(41 55% 49% / .9);
+}
+.toolbar-surface[data-toolbar-theme="light"] .toolbar-action:not([aria-pressed="true"]):not([aria-expanded="true"]):hover,
+.toolbar-surface[data-toolbar-theme="light"] button:not(.toolbar-action):hover {
+  border-color: hsl(184 40% 68% / .9);
+  background-color: hsl(184 42% 93%);
+  color: hsl(220 40% 14%);
+}
+.toolbar-compact.toolbar-horizontal-scroll {
+  scroll-padding-inline: 8px;
+}
+.toolbar-compact.toolbar-horizontal-scroll .toolbar-action {
+  width: 34px;
+  height: 34px;
+  flex-basis: 34px;
+}
+@media (max-width: 520px) {
+  .toolbar-popover-surface {
+    max-width: calc(100vw - 16px);
+    padding: 8px;
+  }
+  .drawing-options-panel {
+    width: min(17rem, calc(100vw - 32px));
+    max-height: min(68dvh, 460px);
+  }
+}

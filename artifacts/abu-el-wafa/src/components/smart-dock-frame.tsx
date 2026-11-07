@@ -361,13 +361,12 @@ export function SmartDockFrame({
           gap: var(--dock-gap);
           padding: var(--dock-pad);
           max-width: calc(100vw - 12px);
-          max-height: calc(100vh - 12px);
-          border: 1px solid hsl(190 24% 36% / .72);
+          max-height: calc(100dvh - 12px);
+          border: 1px solid hsl(190 24% 36% / .62);
           border-radius: var(--dock-radius);
           background: hsl(219 39% 11% / var(--dock-alpha));
           color: hsl(42 28% 92%);
-          box-shadow: 0 8px 24px hsl(220 48% 3% / .4), inset 0 1px 0 hsl(0 0% 100% / .055);
-          backdrop-filter: blur(10px);
+          box-shadow: 0 6px 18px hsl(220 48% 3% / .32), inset 0 1px 0 hsl(0 0% 100% / .055);
           transform-origin: center;
           touch-action: auto;
           transition: opacity 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
@@ -388,12 +387,12 @@ export function SmartDockFrame({
           transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
         }
         .smart-dock-grip {
-          width: 15px;
-          height: 27px;
-          border-radius: 5px;
+          width: 22px;
+          height: 30px;
+          border-radius: 7px;
           cursor: grab;
         }
-        .smart-dock-frame.is-vertical .smart-dock-grip { width: 27px; height: 15px; }
+        .smart-dock-frame.is-vertical .smart-dock-grip { width: 30px; height: 22px; }
         .smart-dock-grip:active { cursor: grabbing; }
         .smart-dock-grip svg { width: 14px; height: 14px; }
         .smart-dock-children {
@@ -406,8 +405,8 @@ export function SmartDockFrame({
           gap: var(--dock-gap);
           min-width: 0;
           zoom: var(--dock-control-scale);
-          max-width: calc(100vw - 64px);
-          max-height: calc(100dvh - 64px);
+          max-width: calc(100vw - 48px);
+          max-height: calc(100dvh - 48px);
           overflow: visible;
         }
         .smart-dock-children.is-horizontal-scroll {
@@ -430,7 +429,7 @@ export function SmartDockFrame({
           background: hsl(41 55% 57% / .55);
         }
         .smart-dock-frame.is-vertical .smart-dock-children { flex-flow: column wrap; }
-        .smart-dock-frame.is-vertical .smart-dock-children { max-height: calc(100dvh - 64px); max-width: calc(100vw - 64px); }
+        .smart-dock-frame.is-vertical .smart-dock-children { max-height: calc(100dvh - 48px); max-width: calc(100vw - 48px); }
         .smart-dock-children > * { flex: 0 0 auto; }
         .smart-dock-frame .toolbar-action { width: var(--dock-icon-size); height: var(--dock-icon-size); }
         .smart-dock-frame .toolbar-action > svg { width: calc(var(--dock-icon-size) * .78); height: calc(var(--dock-icon-size) * .78); }
@@ -445,7 +444,7 @@ export function SmartDockFrame({
         .smart-dock-frame.is-vertical .smart-dock-divider { width: 20px; height: 1px; margin: 1px 0; }
         .smart-dock-frame-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 1px; }
         .smart-dock-frame.is-vertical .smart-dock-frame-actions { flex-direction: column; }
-        .smart-dock-action { width: 23px; height: 23px; border-radius: 6px; }
+        .smart-dock-action { width: 28px; height: 28px; border-radius: 8px; }
         .smart-dock-action svg { width: 13px; height: 13px; }
         .smart-dock-reveal {
           position: relative;
@@ -478,10 +477,10 @@ export function SmartDockFrame({
           background: hsl(41 55% 57% / .72);
         }
         .smart-dock-frame[data-toolbar-theme="light"] {
-          border-color: hsl(218 20% 70% / .92);
+          border-color: hsl(218 20% 70% / .84);
           background: hsl(42 33% 98% / var(--dock-alpha));
           color: hsl(220 40% 14%);
-          box-shadow: 0 8px 24px hsl(220 40% 14% / .14), inset 0 1px 0 hsl(0 0% 100% / .82);
+          box-shadow: 0 6px 18px hsl(220 40% 14% / .12), inset 0 1px 0 hsl(0 0% 100% / .82);
         }
         .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-grip,
         .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-action {
