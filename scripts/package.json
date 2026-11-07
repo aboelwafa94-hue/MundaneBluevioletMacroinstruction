@@ -6,6 +6,7 @@
   "scripts": {
     "hello": "tsx ./src/hello.ts",
     "check-study-workspace-scroll": "node ./src/check-split-scroll-stability.mjs",
+    "check-long-pdf-rendering": "node ./src/check-long-pdf-rendering.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
