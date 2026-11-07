@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canStartGeometryPointer, clientToPagePoint, compassPoints, geometryLockChange, isGeometryDrawEnabled,
-  normalizeDegrees, pointOnCircle, projectToGuide, shortestAngleDelta, snapDegrees,
+  canStartGeometryPointer, clientToPagePoint, compassPoints, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
+  normalizeDegrees, pointOnCircle, projectToGuide, rulerLengthFromPoint, shortestAngleDelta, snapDegrees,
 } from './geometry-tools.mjs';
 
 test('snaps guide angles to the configured increment and wraps at 360', () => {
@@ -14,6 +14,32 @@ test('snaps guide angles to the configured increment and wraps at 360', () => {
 test('projects a pen point onto the ruler axis without changing the guide', () => {
   const projected = projectToGuide({ x: 6, y: 9 }, { x: 1, y: 2 }, 0);
   assert.deepEqual(projected, { x: 6, y: 2 });
+});
+
+test('ruler endpoint handle changes length along the ruler axis at any rotation', () => {
+  const center = { x: 100, y: 200 };
+  assert.equal(rulerLengthFromPoint({ x: 180, y: 200 }, center, 0, 20), 160);
+  assert.equal(rulerLengthFromPoint({ x: 100, y: 260 }, center, Math.PI / 2, 20), 120);
+  assert.equal(rulerLengthFromPoint({ x: 80, y: 200 }, center, 0, 20), 20);
+});
+
+test('ruler drawing keeps the selected pen, marker or highlighter annotation style', () => {
+  const points = [0, 4, 10, 4];
+  assert.deepEqual(createRulerStroke({
+    id: 'pen-line', points, color: '#123456', width: 3, brush: 'pencil', opacity: 100, roundness: 85,
+  }), {
+    id: 'pen-line', type: 'pen', points, color: '#123456', width: 3, brush: 'pencil', opacity: 1, roundness: 85,
+  });
+  assert.deepEqual(createRulerStroke({
+    id: 'marker-line', points, color: '#ff0000', width: 12, brush: 'marker', opacity: 72, roundness: 0,
+  }), {
+    id: 'marker-line', type: 'pen', points, color: '#ff0000', width: 12, brush: 'marker', opacity: 0.72, roundness: 0,
+  });
+  assert.deepEqual(createRulerStroke({
+    id: 'highlight-line', points, color: '#ffee00', width: 18, brush: 'pen', highlight: true, opacity: 45,
+  }), {
+    id: 'highlight-line', type: 'highlight', points, color: '#ffee00', width: 18, opacity: 0.45, roundness: 100,
+  });
 });
 
 test('maps pointer coordinates consistently through zoom and scroll offsets', () => {

@@ -5,6 +5,31 @@ export function projectToGuide(
   origin: { x: number; y: number },
   angleRadians: number,
 ): { x: number; y: number };
+export function rulerLengthFromPoint(
+  point: { x: number; y: number },
+  origin: { x: number; y: number },
+  angleRadians: number,
+  minimumLength: number,
+): number;
+export function createRulerStroke(options: {
+  id: string;
+  points: number[];
+  color: string;
+  width: number;
+  brush?: 'pen' | 'pencil' | 'marker' | 'fountain';
+  highlight?: boolean;
+  opacity?: number;
+  roundness?: number;
+}): {
+  id: string;
+  type: 'pen' | 'highlight';
+  points: number[];
+  color: string;
+  width: number;
+  brush?: 'pen' | 'pencil' | 'marker' | 'fountain';
+  opacity: number;
+  roundness: number;
+};
 export function clientToPagePoint(
   clientX: number,
   clientY: number,

@@ -18,6 +18,27 @@ export function projectToGuide(point, origin, angleRadians) {
   };
 }
 
+export function rulerLengthFromPoint(point, origin, angleRadians, minimumLength) {
+  const projection = (point.x - origin.x) * Math.cos(angleRadians)
+    + (point.y - origin.y) * Math.sin(angleRadians);
+  return Math.max(minimumLength, projection * 2);
+}
+
+export function createRulerStroke({ id, points, color, width, brush = 'pen', highlight = false, opacity = 100, roundness = 100 }) {
+  const stroke = {
+    id,
+    type: highlight ? 'highlight' : 'pen',
+    color,
+    width,
+    points,
+    brush: highlight ? undefined : brush,
+    roundness,
+    opacity: Math.max(0, Math.min(100, opacity)) / 100,
+  };
+  if (stroke.brush === undefined) delete stroke.brush;
+  return stroke;
+}
+
 export function clientToPagePoint(clientX, clientY, rect, pageWidth, pageHeight) {
   const left = Number.isFinite(rect?.left) ? rect.left : 0;
   const top = Number.isFinite(rect?.top) ? rect.top : 0;
