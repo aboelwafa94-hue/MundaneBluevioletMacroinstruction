@@ -9,6 +9,7 @@ import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
+import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
@@ -139,6 +140,10 @@ interface Props {
   scaleY?: number;
   tool: Tool;
   eraserMode: EraserMode;
+  eraserOnlyHighlighter: boolean;
+  eraserSensitivity: number;
+  eraserPressureEnabled: boolean;
+  pressureCapability: PressureCapability;
   color: string;
   width: number;
   highlightOpacity: number;
@@ -198,70 +203,9 @@ function finalizeStroke(d: StrokeObj, g: Gesture, scale: number, settings: PenSe
 }
 
 type Point2 = { x: number; y: number };
-const pointSegmentDistance = (p: Point2, a: Point2, b: Point2) => {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const length = dx * dx + dy * dy;
-  const t = length ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0;
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
-};
-const orientation = (a: Point2, b: Point2, c: Point2) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-const onSegment = (a: Point2, b: Point2, p: Point2) => (
-  p.x >= Math.min(a.x, b.x) - 1e-9 && p.x <= Math.max(a.x, b.x) + 1e-9
-  && p.y >= Math.min(a.y, b.y) - 1e-9 && p.y <= Math.max(a.y, b.y) + 1e-9
-);
-function segmentDistance(a: Point2, b: Point2, c: Point2, d: Point2) {
-  const o1 = orientation(a, b, c), o2 = orientation(a, b, d), o3 = orientation(c, d, a), o4 = orientation(c, d, b);
-  const crosses = (o1 * o2 < 0 && o3 * o4 < 0)
-    || (Math.abs(o1) < 1e-9 && onSegment(a, b, c))
-    || (Math.abs(o2) < 1e-9 && onSegment(a, b, d))
-    || (Math.abs(o3) < 1e-9 && onSegment(c, d, a))
-    || (Math.abs(o4) < 1e-9 && onSegment(c, d, b));
-  if (crosses) return 0;
-  return Math.min(pointSegmentDistance(a, c, d), pointSegmentDistance(b, c, d), pointSegmentDistance(c, a, b), pointSegmentDistance(d, a, b));
-}
-function eraseStrokeArea(stroke: StrokeObj, path: Point2[], radius: number): StrokeObj[] {
-  const count = Math.floor(stroke.points.length / 2);
-  if (!count || !path.length) return [stroke];
-  const hit = new Set<number>();
-  const breaks = new Set(stroke.breaks ?? []);
-  const effectiveRadius = radius + stroke.width / 2;
-  const pathSegments = path.slice(1).map((end, index) => [path[index], end] as const);
-  const strokePoint = (index: number): Point2 => ({ x: stroke.points[index * 2], y: stroke.points[index * 2 + 1] });
-  for (let index = 0; index < count; index++) {
-    const point = strokePoint(index);
-    const close = path.length === 1
-      ? Math.hypot(point.x - path[0].x, point.y - path[0].y) <= effectiveRadius
-      : pathSegments.some(([start, end]) => pointSegmentDistance(point, start, end) <= effectiveRadius);
-    if (close) hit.add(index);
-  }
-  for (let index = 1; index < count; index++) {
-    if (breaks.has(index)) continue;
-    const a = strokePoint(index - 1), b = strokePoint(index);
-    const touches = path.length === 1
-      ? pointSegmentDistance(path[0], a, b) <= effectiveRadius
-      : pathSegments.some(([start, end]) => segmentDistance(a, b, start, end) <= effectiveRadius);
-    if (touches) { hit.add(index - 1); hit.add(index); }
-  }
-  if (!hit.size) return [stroke];
+type EraserSample = Point2 & { radius: number };
 
-  const runs: { points: number[]; widths?: number[] }[] = [];
-  let points: number[] = [], widths: number[] | undefined = stroke.widths ? [] : undefined;
-  const finishRun = () => {
-    if (points.length >= 4) runs.push({ points, ...(widths ? { widths } : {}) });
-    points = [];
-    widths = stroke.widths ? [] : undefined;
-  };
-  for (let index = 0; index < count; index++) {
-    if (breaks.has(index) || hit.has(index)) finishRun();
-    if (hit.has(index)) continue;
-    points.push(stroke.points[index * 2], stroke.points[index * 2 + 1]);
-    if (widths) widths.push(stroke.widths![index]);
-  }
-  finishRun();
-  return runs.map((run) => ({ ...stroke, id: uid(), points: run.points, ...(run.widths ? { widths: run.widths } : {}), breaks: undefined }));
-}
-
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability, smartShapeSettings }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, onPressureCapability, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -274,6 +218,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const [lasso, setLasso] = useState<number[] | null>(null);
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null);
   const [resizePreview, setResizePreview] = useState<AnnObj | null>(null);
+  const [eraserCursor, setEraserCursor] = useState<EraserSample | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
@@ -283,10 +228,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const restoreTimer = useRef<number | null>(null);
   const [restoreStroke, setRestoreStroke] = useState<{ id: string; stroke: StrokeObj } | null>(null);
   const erasingRef = useRef<Set<string>>(new Set());
-  const areaErasePathRef = useRef<Point2[]>([]);
+  const areaErasePathRef = useRef<EraserSample[]>([]);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const editingRef = useRef<Editing | null>(null);
   editingRef.current = editing;
+  const eraserScaleX = (scaleX ?? scale) / Math.max(0.0001, scale);
+  const eraserScaleY = (scaleY ?? scale) / Math.max(0.0001, scale);
 
   const clearSmartShapeTimer = () => {
     if (smartShapeTimer.current !== null) window.clearTimeout(smartShapeTimer.current);
@@ -432,7 +379,9 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     } else if (pointerTool === 'eraser') {
       erasingRef.current = new Set();
       areaErasePathRef.current = [];
-      eraseAt(p.x, p.y);
+      const radius = eraserRadiusFor(e.nativeEvent);
+      setEraserCursor({ x: p.x, y: p.y, radius });
+      eraseAt(p.x, p.y, radius);
     } else if (pointerTool === 'select') {
       const resizable = selected.length === 1 ? objects.find((object) => object.id === selected[0]) : undefined;
       const initialBox = teacherResizeBox(resizable);
@@ -469,19 +418,31 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     }
   };
 
-  const eraseAt = (x: number, y: number) => {
+  const eraserRadiusFor = (event: PointerEvent) => {
+    const usePressure = eraserPressureEnabled && pressureCapability === 'available'
+      && event.pointerType === 'pen' && Number.isFinite(event.pressure) && event.pressure > 0;
+    const pressureFactor = usePressure ? 0.5 + Math.max(0, Math.min(1, event.pressure)) * 0.5 : 1;
+    return Math.max(1, width * pressureFactor / 2);
+  };
+
+  const eraseAt = (x: number, y: number, radius: number) => {
     if (eraserMode === 'area') {
-      const point = { x, y };
+      const point = { x, y, radius };
       const path = areaErasePathRef.current;
       const previous = path[path.length - 1];
-      if (!previous || Math.hypot(point.x - previous.x, point.y - previous.y) >= Math.max(1.5 / scale, width * 0.15)) path.push(point);
-      else path[path.length - 1] = point;
+      const previousMetric = previous
+        ? { ...previous, x: previous.x * eraserScaleX, y: previous.y * eraserScaleY }
+        : null;
+      const pointMetric = { ...point, x: point.x * eraserScaleX, y: point.y * eraserScaleY };
+      path.push(...sampleEraserSweep(previousMetric, pointMetric, eraserSensitivity).map((sample) => ({
+        ...sample, x: sample.x / eraserScaleX, y: sample.y / eraserScaleY,
+      })));
       return;
     }
     let changed = false;
     for (const o of objectsRef.current) {
-      if (eraserMode === 'stroke' && o.type !== 'pen' && o.type !== 'highlight') continue;
-      if (!erasingRef.current.has(o.id) && hitTest(o, x, y, Math.max(tol, width / 2))) {
+      if (!isEraserTarget(o, eraserMode, eraserOnlyHighlighter)) continue;
+      if (!erasingRef.current.has(o.id) && hitTest(o, x, y, Math.max(tol, radius))) {
         erasingRef.current.add(o.id);
         changed = true;
       }
@@ -490,6 +451,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (interactive && tool === 'eraser' && !activePointer.current) {
+      const point = toPage(e);
+      setEraserCursor({ ...point, radius: eraserRadiusFor(e.nativeEvent) });
+    }
     if (!interactive || activePointer.current?.id !== e.pointerId) return;
     const g = gesture.current;
     if (!g) return;
@@ -573,7 +538,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         setDraft(nd);
       }
     } else if (g.kind === 'eraser') {
-      for (const ev of list) { const q = toPage(ev); eraseAt(q.x, q.y); }
+      for (const ev of list) {
+        const q = toPage(ev);
+        const radius = eraserRadiusFor(ev);
+        setEraserCursor({ ...q, radius });
+        eraseAt(q.x, q.y, radius);
+      }
     } else if (g.kind === 'resize' && g.resize) {
       const { start, box, handle } = g.resize;
       const nextBox = resizeBoxFromHandle(box, handle, p, start.type === 'image' && !!start.lockAspectRatio, 12 / Math.max(scale, 0.5));
@@ -625,11 +595,21 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       if (eraserMode === 'area') {
         const path = areaErasePathRef.current;
         areaErasePathRef.current = [];
-        const radius = Math.max(tol, width / 2);
         const next: AnnObj[] = [];
         for (const obj of objectsRef.current) {
-          if (obj.type === 'pen' || obj.type === 'highlight') next.push(...eraseStrokeArea(obj, path, radius));
-          else if (!path.some((point) => hitTest(obj, point.x, point.y, radius))) next.push(obj);
+          if ((obj.type === 'pen' || obj.type === 'highlight') && isEraserTarget(obj, 'area', eraserOnlyHighlighter)) {
+            const metricStroke = {
+              ...obj,
+              points: obj.points.map((value, index) => value * (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
+            };
+            const metricPath = path.map((sample) => ({
+              ...sample, x: sample.x * eraserScaleX, y: sample.y * eraserScaleY,
+            }));
+            next.push(...eraseStrokePartially(metricStroke, metricPath, uid).map((piece) => ({
+              ...piece,
+              points: piece.points.map((value, index) => value / (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
+            })));
+          } else next.push(obj);
         }
         if (next.length !== objectsRef.current.length || next.some((obj, index) => obj !== objectsRef.current[index])) commitObjects(next);
       } else if (ids.size) commitObjects(objectsRef.current.filter((o) => !ids.has(o.id)));
@@ -659,6 +639,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     draftRef.current = null;
     originalStrokeRef.current = null;
     erasingRef.current = new Set();
+    areaErasePathRef.current = [];
     setDraft(null);
     setErasing(new Set());
     setLasso(null);
@@ -729,6 +710,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         onPointerUp={onPointerUp}
         onPointerCancel={cancelPointer}
         onLostPointerCapture={cancelPointer}
+        onPointerLeave={() => { if (!activePointer.current) setEraserCursor(null); }}
         onDoubleClick={onDoubleClick}
       >
         {visible.map((o) =>
@@ -740,6 +722,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}
         {draft && <AnnShape o={draft} />}
+        {interactive && tool === 'eraser' && eraserCursor && (
+          <ellipse data-testid="eraser-cursor" cx={eraserCursor.x} cy={eraserCursor.y}
+            rx={eraserCursor.radius / eraserScaleX} ry={eraserCursor.radius / eraserScaleY}
+            fill="rgba(15, 110, 115, 0.10)" stroke="#0f6e73" strokeWidth={1.25 / Math.max(scale, 0.5)}
+            strokeDasharray={`${3 / Math.max(scale, 0.5)} ${2 / Math.max(scale, 0.5)}`} pointerEvents="none" />
+        )}
         {activeSelectionBox && tool === 'select' && (
           <g transform={drag ? `translate(${drag.dx} ${drag.dy})` : undefined} pointerEvents="none">
             {objects.filter((o) => selSet.has(o.id)).map((o) => {

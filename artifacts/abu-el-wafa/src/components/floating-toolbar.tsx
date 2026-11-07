@@ -111,6 +111,11 @@ export interface FloatingToolbarProps {
   preciseWidth: number; widthMin: number; widthMax: number; onPreciseWidth: (width: number) => void;
   quickColors: [string, string, string]; onQuickColors: (colors: [string, string, string]) => void; onQuickColor: (color: string) => void;
   selCount: number; canUndo: boolean; canRedo: boolean; canClear: boolean; clearLabel: string;
+  eraserOnlyHighlighter: boolean; onEraserOnlyHighlighter: (enabled: boolean) => void;
+  eraserSensitivity: number; onEraserSensitivity: (value: number) => void;
+  eraserPressureEnabled: boolean; eraserPressureAvailable: boolean; onEraserPressureEnabled: (enabled: boolean) => void;
+  canManagePdfAnnotations: boolean; hasPdfAnnotationRecovery: boolean;
+  onClearPdfPage: () => void; onClearAllPdfAnnotations: () => void; onRestorePdfAnnotations: () => void; onExportAnnotatedPdf: () => void;
   state: ToolbarState; onState: (s: ToolbarState) => void;
   presentation: ToolbarPresentation; onPresentation: (s: ToolbarPresentation) => void;
   smartDock: SmartDockConfig; onSmartDock: (config: SmartDockConfig) => void;
@@ -133,6 +138,104 @@ export interface FloatingToolbarProps {
   onHideToolbar: () => void;
 }
 type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | 'utility' | null;
+
+function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: () => void }) {
+  const { t } = useSettings();
+  const modes: Array<{ value: EraserMode; ar: string; en: string }> = [
+    { value: 'area', ar: 'جزئي', en: 'Partial' },
+    { value: 'stroke', ar: 'ضربة كاملة', en: 'Stroke' },
+    { value: 'object', ar: 'عنصر كامل', en: 'Object' },
+  ];
+  const previewSize = Math.max(18, Math.min(44, p.preciseWidth * 1.2));
+  return (
+    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(280px,78vw)] space-y-2">
+      <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('وضع الممحاة', 'Eraser mode')}>
+        {modes.map((mode) => (
+          <button key={mode.value} type="button" role="radio" aria-checked={p.eraserMode === mode.value}
+            data-testid={`eraser-type-${mode.value}`} onClick={() => p.onEraserMode(mode.value)}
+            className={cn('min-h-8 rounded-lg border px-1 text-[10px]', p.eraserMode === mode.value ? 'border-[hsl(var(--gold))] bg-secondary text-foreground' : 'border-border text-muted-foreground')}>
+            {t(mode.ar, mode.en)}
+          </button>
+        ))}
+      </div>
+      <p className="text-[10px] leading-relaxed text-muted-foreground">
+        {p.eraserMode === 'area'
+          ? t('يمسح الجزء الواقع داخل الدائرة فقط من ضربة القلم أو الماركر.', 'Removes only the stroke portion inside the eraser circle.')
+          : p.eraserMode === 'stroke'
+            ? t('يلمس ضربة قلم أو ماركر فيحذفها كاملة دون حذف العناصر المجاورة.', 'Touch a pen or highlighter stroke to remove that whole stroke.')
+            : t('يحذف العنصر المضاف كاملًا عند لمسه، مثل شكل أو نص أو قصاصة.', 'Removes an entire added object when touched, such as a shape, text, or cutout.')}
+      </p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 gap-1">
+          {p.widths.map((value, index) => (
+            <button key={value} type="button" data-testid={`eraser-size-${index}`} aria-label={`${t('حجم الممحاة', 'Eraser size')} ${value}`}
+              aria-pressed={p.level === index} onClick={() => p.onLevel(index)}
+              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-secondary">
+              <span className="rounded-full bg-current" style={{ width: 3 + value / 2, height: 3 + value / 2 }} />
+            </button>
+          ))}
+        </div>
+        <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-background/70" aria-label={t('معاينة حجم الممحاة', 'Eraser size preview')}>
+          <span data-testid="eraser-size-preview" className="rounded-full border border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)]"
+            style={{ width: previewSize, height: previewSize }} />
+        </div>
+      </div>
+      <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
+        testId="eraser-precise-size" label={t('قطر الممحاة بدقة', 'Precise eraser diameter')} color={p.color} compact />
+      <label className="flex min-h-8 items-center gap-2 rounded-md px-1 text-xs">
+        <input type="checkbox" data-testid="eraser-only-highlighter" checked={p.eraserOnlyHighlighter}
+          onChange={(event) => p.onEraserOnlyHighlighter(event.currentTarget.checked)} className="accent-[hsl(var(--petrol))]" />
+        <span>{t('مسح الماركر فقط', 'Only erase highlighter')}</span>
+      </label>
+      <label className="block space-y-1 rounded-md border border-border/70 p-2 text-[10px]">
+        <span className="flex items-center justify-between gap-2">
+          <span>{t('استجابة تتبّع الحركة', 'Motion tracking sensitivity')}</span>
+          <output className="font-mono-num">{p.eraserSensitivity}%</output>
+        </span>
+        <input type="range" min="50" max="200" step="10" value={p.eraserSensitivity}
+          data-testid="eraser-sensitivity" aria-label={t('استجابة تتبّع حركة الممحاة', 'Eraser motion tracking sensitivity')}
+          onChange={(event) => p.onEraserSensitivity(Number(event.currentTarget.value))}
+          className="w-full accent-[hsl(var(--petrol))]" />
+        <span className="block leading-relaxed text-muted-foreground">
+          {t('تؤثر على كثافة تتبّع الحركة فقط، ولا تغيّر قطر الدائرة.', 'Changes movement sampling only; it does not change the eraser diameter.')}
+        </span>
+      </label>
+      {p.eraserPressureAvailable ? (
+        <label className="flex min-h-8 items-center gap-2 rounded-md px-1 text-xs">
+          <input type="checkbox" data-testid="eraser-pressure-sensitive" checked={p.eraserPressureEnabled}
+            onChange={(event) => p.onEraserPressureEnabled(event.currentTarget.checked)} className="accent-[hsl(var(--petrol))]" />
+          <span>{t('تغيير القطر حسب ضغط القلم', 'Pressure-sensitive diameter')}</span>
+        </label>
+      ) : (
+        <p data-testid="eraser-pressure-unavailable" className="rounded-md bg-secondary/60 px-2 py-1.5 text-[10px] leading-relaxed text-muted-foreground">
+          {t('حساسية الضغط غير مفعّلة: لم تُرصد بيانات ضغط متغيرة وموثوقة من القلم.', 'Pressure sensitivity is unavailable until the stylus reports reliable variable pressure.')}
+        </p>
+      )}
+      {p.canManagePdfAnnotations && (
+        <div className="grid gap-1 border-t border-border/70 pt-2">
+          <button type="button" data-testid="eraser-clear-current-page" onClick={() => { p.onClearPdfPage(); onClose(); }}
+            className="min-h-8 rounded-md bg-secondary px-2 text-start text-xs hover:bg-secondary/80">
+            {t('مسح تعليقات صفحة PDF الحالية…', 'Clear current PDF page annotations…')}
+          </button>
+          <button type="button" data-testid="eraser-clear-all-pdf-pages" onClick={() => { p.onClearAllPdfAnnotations(); onClose(); }}
+            className="min-h-8 rounded-md border border-destructive/40 px-2 text-start text-xs text-destructive hover:bg-destructive/10">
+            {t('مسح تعليقات كل صفحات PDF…', 'Clear annotations on all PDF pages…')}
+          </button>
+          {p.hasPdfAnnotationRecovery && (
+            <button type="button" data-testid="eraser-restore-pdf-annotations" onClick={() => { p.onRestorePdfAnnotations(); onClose(); }}
+              className="min-h-8 rounded-md border border-[hsl(var(--gold)/.65)] px-2 text-start text-xs hover:bg-[hsl(var(--gold)/.10)]">
+              {t('استعادة آخر مسح شامل', 'Restore last full clear')}
+            </button>
+          )}
+          <button type="button" data-testid="eraser-export-annotated-pdf" onClick={() => { p.onExportAnnotatedPdf(); onClose(); }}
+            className="min-h-8 rounded-md bg-[hsl(var(--petrol))] px-2 text-start text-xs text-white hover:brightness-110">
+            {t('تصدير PDF مع التعليقات…', 'Export annotated PDF…')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function FloatingToolbar(p: FloatingToolbarProps) {
   const { t } = useSettings();
@@ -386,7 +489,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: p.presentation.order.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}><Eraser className="size-[18px] toolbar-scalable-icon" /></TBtn>
           <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
-          {fly === 'eraser' && <Flyout style={flyPos} label={t('خيارات الممحاة', 'Eraser options')}><div className="flex gap-1"><button type="button" data-testid="eraser-type-stroke" aria-pressed={p.eraserMode === 'stroke'} onClick={() => p.onEraserMode('stroke')} className={cn('h-8 rounded-lg px-2 text-xs', p.eraserMode === 'stroke' ? 'bg-primary text-primary-foreground' : 'bg-secondary')}>{t('الحبر فقط', 'Ink strokes')}</button><button type="button" data-testid="eraser-type-object" aria-pressed={p.eraserMode === 'object'} onClick={() => p.onEraserMode('object')} className={cn('h-8 rounded-lg px-2 text-xs', p.eraserMode === 'object' ? 'bg-primary text-primary-foreground' : 'bg-secondary')}>{t('كل العناصر', 'All objects')}</button></div><div className="mt-2 flex gap-1">{p.widths.map((w, i) => <button key={w} type="button" data-testid={`eraser-size-${i}`} aria-pressed={p.level === i} onClick={() => { p.onLevel(i); setFly(null); }} className="grid size-8 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + w / 2, height: 3 + w / 2 }} /></button>)}</div><ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth} testId="eraser-precise-size" label={t('حجم الممحاة بدقة', 'Precise eraser size')} color={p.color} compact /></Flyout>}
+          {fly === 'eraser' && <Flyout style={flyPos} label={t('خيارات الممحاة', 'Eraser options')}><EraserOptionsPanel p={p} onClose={() => setFly(null)} /></Flyout>}
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('shapes') && 'hidden')} style={{ order: p.presentation.order.indexOf('shapes') + 1 }}>
@@ -764,19 +867,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
         </label>
       </div>
     );
-    if (kind === 'eraser') return (
-      <div className="w-48 space-y-2">
-        <div className="flex gap-1">
-          <button type="button" data-testid="smart-dock-eraser-stroke" aria-pressed={p.eraserMode === 'stroke'} onClick={() => p.onEraserMode('stroke')} className="h-7 rounded-md bg-secondary px-2 text-[10px]">{t('الحبر فقط', 'Ink')}</button>
-          <button type="button" data-testid="smart-dock-eraser-object" aria-pressed={p.eraserMode === 'object'} onClick={() => p.onEraserMode('object')} className="h-7 rounded-md bg-secondary px-2 text-[10px]">{t('كل العناصر', 'Objects')}</button>
-        </div>
-        <div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button" aria-label={`${t('حجم الممحاة', 'Eraser size')} ${width}`}
-          aria-pressed={p.level === index} data-testid={`smart-dock-eraser-size-${index}`} onClick={() => p.onLevel(index)}
-          className="grid size-7 place-items-center rounded-md hover:bg-secondary"><span className="rounded-full bg-current" style={{ width: 3 + width / 2, height: 3 + width / 2 }} /></button>)}</div>
-        <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-          testId="smart-dock-eraser-precise-size" label={t('حجم الممحاة بدقة', 'Precise eraser size')} color={p.color} compact />
-      </div>
-    );
+    if (kind === 'eraser') return <EraserOptionsPanel p={p} onClose={() => setFly(null)} />;
     if (kind === 'shape') return (
       <div className="flex gap-1">
         {(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => {
@@ -1317,9 +1408,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
            <output className="w-8 text-end font-mono-num">{p.highlightOpacity}%</output>
          </label>
        </div>}
-       {fly === 'eraser' && <div className="space-y-3">
-         <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('نوع الممحاة', 'Eraser type')}>{(['stroke', 'area', 'object'] as const).map((kind) => <button key={kind} type="button" role="radio" aria-checked={p.eraserMode === kind} data-testid={`eraser-type-${kind}`} onClick={() => p.onEraserMode(kind)} className={cn('h-9 rounded-lg border text-[10px]', p.eraserMode === kind ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>{kind === 'stroke' ? t('خط', 'Stroke') : kind === 'area' ? t('مساحة', 'Area') : t('عنصر', 'Object')}</button>)}</div>{widths}
-       </div>}
+        {fly === 'eraser' && <EraserOptionsPanel p={p} onClose={close} />}
         {fly === 'shape' && <div className="space-y-3">
           <div className="grid grid-cols-2 gap-1">{(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => { const Icon = SHAPE_META[shape].icon; return <button key={shape} type="button" data-testid={`radial-shape-${shape}`} aria-pressed={p.shape === shape} onClick={() => { p.onShape(shape); if (p.presentation.autoClose) close(); }} className={cn('flex h-10 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.shape === shape && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(SHAPE_META[shape].ar, SHAPE_META[shape].en)}</button>; })}</div>
           {colorOptions('radial')}

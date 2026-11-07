@@ -12,6 +12,9 @@ const defaults: ToolPreferences = {
   brush: 'pen',
   shape: 'line',
   eraserMode: 'stroke',
+  eraserOnlyHighlighter: false,
+  eraserPressureEnabled: false,
+  eraserSensitivity: 100,
   highlightOpacity: 40,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: '#facc15', shape: '#111827', text: '#111827' },
@@ -30,6 +33,21 @@ test('precise sizes are finite and clamped to safe per-tool ranges', () => {
     toolSizes: { highlight: 120, eraser: -1, shape: 1.37, text: Number.NaN },
   }, defaults);
   assert.deepEqual(normalized.toolSizes, { highlight: 80, eraser: 2, shape: 1.4, text: 16 });
+});
+
+test('eraser preferences migrate safely and preserve explicit local choices', () => {
+  assert.equal(normalizeToolPreferences({}, defaults).eraserSensitivity, 100);
+  assert.deepEqual(
+    {
+      mode: normalizeToolPreferences({ eraserMode: 'area', eraserOnlyHighlighter: true, eraserPressureEnabled: true, eraserSensitivity: 175 }, defaults).eraserMode,
+      onlyHighlighter: normalizeToolPreferences({ eraserMode: 'area', eraserOnlyHighlighter: true, eraserPressureEnabled: true, eraserSensitivity: 175 }, defaults).eraserOnlyHighlighter,
+      pressure: normalizeToolPreferences({ eraserMode: 'area', eraserOnlyHighlighter: true, eraserPressureEnabled: true, eraserSensitivity: 175 }, defaults).eraserPressureEnabled,
+      sensitivity: normalizeToolPreferences({ eraserMode: 'area', eraserOnlyHighlighter: true, eraserPressureEnabled: true, eraserSensitivity: 175 }, defaults).eraserSensitivity,
+    },
+    { mode: 'area', onlyHighlighter: true, pressure: true, sensitivity: 175 },
+  );
+  assert.equal(normalizeToolPreferences({ eraserSensitivity: Number.NaN }, defaults).eraserSensitivity, 100);
+  assert.equal(normalizeToolPreferences({ eraserSensitivity: 900 }, defaults).eraserSensitivity, 200);
 });
 
 test('per-tool colors are independently normalized without changing other tools', () => {

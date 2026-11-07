@@ -369,6 +369,94 @@ export async function restorePresentationAnnotations(docId: string): Promise<{
   return result;
 }
 
+const pdfRecoveryKey = (docId: string) => `${docId}::recycle::pdf-annotations`;
+type PdfAnnotationRecovery = {
+  kind: 'pdf-annotation-recovery';
+  snapshots: RecoverySnapshot[];
+};
+
+export async function hasPdfAnnotationRecovery(docId: string): Promise<boolean> {
+  const record = await run(['annotations'], 'readonly', (tx) =>
+    req(tx.objectStore('annotations').get(pdfRecoveryKey(docId)) as IDBRequest<PdfAnnotationRecovery | undefined>));
+  return Array.isArray(record?.snapshots) && record.snapshots.length > 0;
+}
+
+/** Saves a bounded recovery snapshot, then clears only this PDF's page annotations. */
+export async function clearPdfAnnotations(docId: string): Promise<{
+  clearedCount: number;
+  recoveryCount: number;
+  entries: Array<[string, AnnObj[]]>;
+}> {
+  return run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('annotations');
+    const range = IDBKeyRange.bound(`${docId}::`, `${docId}::\uffff`);
+    const [keys, values] = await Promise.all([req(store.getAllKeys(range)), req(store.getAll(range))]);
+    const entries = keys.flatMap((key, index) => {
+      if (typeof key !== 'string' || !key.startsWith(`${docId}::page::`)) return [];
+      const value = values[index] as StoredAnnotation | undefined;
+      return value && Array.isArray(value.objects) ? [[key, value] as [string, StoredAnnotation]] : [];
+    });
+    if (!entries.length) {
+      const current = await req(store.get(pdfRecoveryKey(docId)) as IDBRequest<PdfAnnotationRecovery | undefined>);
+      return { clearedCount: 0, recoveryCount: current?.snapshots?.length ?? 0, entries: [] };
+    }
+
+    const recoveryId = pdfRecoveryKey(docId);
+    const current = await req(store.get(recoveryId) as IDBRequest<PdfAnnotationRecovery | undefined>);
+    const snapshots = [
+      ...(Array.isArray(current?.snapshots) ? current.snapshots : []),
+      { createdAt: Date.now(), entries },
+    ].slice(-PRESENTATION_RECOVERY_LIMIT);
+    await req(store.put({ kind: 'pdf-annotation-recovery', snapshots } satisfies PdfAnnotationRecovery, recoveryId));
+    for (const [key] of entries) await req(store.delete(key));
+
+    const docs = tx.objectStore('docs');
+    const meta = await req(docs.get(docId) as IDBRequest<DocMeta | undefined>);
+    if (meta) await req(docs.put({ ...meta, updatedAt: Date.now() }));
+    return {
+      clearedCount: entries.length,
+      recoveryCount: snapshots.length,
+      entries: entries.map(([key, value]) => [key, value.objects]),
+    };
+  });
+}
+
+/** Restores the latest local PDF annotation snapshot without overwriting newer annotations. */
+export async function restorePdfAnnotations(docId: string): Promise<{
+  restoredCount: number;
+  recoveryCount: number;
+  entries: Array<[string, AnnObj[]]>;
+  beforeEntries: Array<[string, AnnObj[]]>;
+}> {
+  return run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('annotations');
+    const recoveryId = pdfRecoveryKey(docId);
+    const record = await req(store.get(recoveryId) as IDBRequest<PdfAnnotationRecovery | undefined>);
+    const snapshots = Array.isArray(record?.snapshots) ? record.snapshots.slice() : [];
+    const latest = snapshots.pop();
+    if (!latest) return { restoredCount: 0, recoveryCount: 0, entries: [], beforeEntries: [] };
+
+    const restoredEntries: Array<[string, AnnObj[]]> = [];
+    const beforeEntries: Array<[string, AnnObj[]]> = [];
+    for (const [annotationKey, value] of latest.entries) {
+      if (typeof annotationKey !== 'string' || !annotationKey.startsWith(`${docId}::page::`) || !value || !Array.isArray(value.objects)) continue;
+      const current = await req(store.get(annotationKey) as IDBRequest<StoredAnnotation | undefined>);
+      const currentObjects = Array.isArray(current?.objects) ? current.objects : [];
+      beforeEntries.push([annotationKey, currentObjects]);
+      const currentIds = new Set(currentObjects.map((item) => item.id));
+      const merged = [...currentObjects, ...value.objects.filter((item) => !currentIds.has(item.id))];
+      await req(store.put({ objects: merged, updatedAt: Date.now() } satisfies StoredAnnotation, annotationKey));
+      restoredEntries.push([annotationKey, merged]);
+    }
+    if (snapshots.length) await req(store.put({ kind: 'pdf-annotation-recovery', snapshots } satisfies PdfAnnotationRecovery, recoveryId));
+    else await req(store.delete(recoveryId));
+    const docs = tx.objectStore('docs');
+    const meta = await req(docs.get(docId) as IDBRequest<DocMeta | undefined>);
+    if (meta) await req(docs.put({ ...meta, updatedAt: Date.now() }));
+    return { restoredCount: restoredEntries.length, recoveryCount: snapshots.length, entries: restoredEntries, beforeEntries };
+  });
+}
+
 export async function clearAllData() {
   await run(['docs', 'blobs', 'annotations', 'folders'], 'readwrite', async (tx) => {
     for (const s of ['docs', 'blobs', 'annotations', 'folders']) await req(tx.objectStore(s).clear());

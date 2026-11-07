@@ -12,6 +12,9 @@ export interface ToolPreferences {
   brush: Brush;
   shape: ShapeTool;
   eraserMode: EraserMode;
+  eraserOnlyHighlighter: boolean;
+  eraserPressureEnabled: boolean;
+  eraserSensitivity: number;
   highlightOpacity: number;
   toolSizes: {
     highlight: number;
@@ -62,6 +65,9 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     brush: BRUSHES.includes(candidate.brush as Brush) ? candidate.brush as Brush : fallback.brush,
     shape: SHAPES.includes(candidate.shape as ShapeTool) ? candidate.shape as ShapeTool : fallback.shape,
     eraserMode: ERASER_MODES.includes(candidate.eraserMode as EraserMode) ? candidate.eraserMode as EraserMode : fallback.eraserMode,
+    eraserOnlyHighlighter: typeof candidate.eraserOnlyHighlighter === 'boolean' ? candidate.eraserOnlyHighlighter : fallback.eraserOnlyHighlighter,
+    eraserPressureEnabled: typeof candidate.eraserPressureEnabled === 'boolean' ? candidate.eraserPressureEnabled : fallback.eraserPressureEnabled,
+    eraserSensitivity: normalizedSize(candidate.eraserSensitivity, fallback.eraserSensitivity, 50, 200),
     highlightOpacity: typeof opacity === 'number' && Number.isFinite(opacity)
       ? Math.max(0, Math.min(100, opacity))
       : fallback.highlightOpacity,
