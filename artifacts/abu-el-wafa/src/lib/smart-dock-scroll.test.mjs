@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+const appRoot = resolve(import.meta.dirname, '../..');
+
+test('Smart Dock children scroll horizontally without changing vertical dock layout', async () => {
+  const source = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
+  assert.match(source, /className=\{`smart-dock-children\$\{!isVertical \? ' is-horizontal-scroll' : ''\}/);
+  assert.match(source, /data-horizontal-scroll=\{!isVertical \? 'true' : 'false'\}/);
+  assert.match(source, /\.smart-dock-children\.is-horizontal-scroll\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;[^}]*touch-action:\s*none;/s);
+  assert.match(source, /\.smart-dock-frame\.is-vertical \.smart-dock-children \{ flex-flow: column wrap; \}/);
+});
+
+test('Smart Dock waits for real horizontal movement and suppresses the click only after dragging', async () => {
+  const source = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
+  assert.match(source, /threshold:\s*6/);
+  assert.match(source, /if \(!next\.dragging\) return;/);
+  assert.match(source, /suppressClickRef\.current = true/);
+  assert.match(source, /onClickCapture=\{onChildrenClickCapture\}/);
+  assert.match(source, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);/);
+  assert.match(source, /allowInteractiveTargets:\s*true,\s*allowTouch:\s*true/);
+  assert.match(source, /viewport\.scrollWidth <= viewport\.clientWidth \+ 1/);
+});

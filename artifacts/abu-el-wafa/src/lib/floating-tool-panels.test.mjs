@@ -22,6 +22,23 @@ test('drawing panels keep per-tool settings, quick colors, and quick thickness c
   assert.match(drawingPanel, /p\.onProfilePreciseWidth\(profileId,\s*width\)/);
 });
 
+test('drawing tool settings panels reduce spacing without removing any setting group', async () => {
+  const [component, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  const panel = component.slice(component.indexOf('function DrawingToolOptionsPanel'), component.indexOf('export function FloatingToolbar'));
+  assert.match(panel, /className="drawing-options-panel[^"]*space-y-1\.5/);
+  for (const section of ['drawing-tip-section', 'drawing-color-section', 'drawing-size-section', 'drawing-opacity-section', 'drawing-pressure-section']) {
+    assert.match(panel, new RegExp(`data-testid="${section}"`));
+  }
+  assert.match(panel, /profile\.quickWidths\.map/);
+  assert.match(panel, /pressureSensitivity/);
+  assert.match(panel, /roundness/);
+  assert.match(panel, /profile\.opacity/);
+  assert.match(css, /\.drawing-options-panel\s*\{[^}]*scrollbar-width:\s*thin/s);
+});
+
 test('eraser actions remain grouped and keep their existing callbacks', async () => {
   const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   const eraserPanel = source.slice(

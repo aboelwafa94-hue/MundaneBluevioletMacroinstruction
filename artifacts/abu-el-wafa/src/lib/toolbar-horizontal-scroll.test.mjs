@@ -26,7 +26,11 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(css, /scrollbar-width:\s*thin/);
   assert.match(css, /\.toolbar-horizontal-scroll > \* \{ flex-shrink: 0; \}/);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-classic-only \{ display: inline-flex; \}/);
-  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator \{ display: block; \}/);
+  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator\s*\{[^}]*display:\s*block;/s);
+  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator\s*\{[^}]*height:\s*20px;[^}]*margin-inline:\s*3px;/s);
+  assert.match(css, /\[data-toolbar-theme="dark"\]\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\[aria-pressed="true"\]/);
+  assert.match(css, /\[data-toolbar-theme="light"\]\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\[aria-pressed="true"\]/);
+  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px;/s);
 });
 
 test('compact toolbar menus are portaled outside the scroller and keep quick-color themes', async () => {

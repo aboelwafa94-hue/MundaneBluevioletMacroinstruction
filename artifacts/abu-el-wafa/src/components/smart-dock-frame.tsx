@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type KeyboardEvent } from 'react';
 import { Grip, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
+import { shouldStartToolbarPan, toolbarPanPosition } from '@/lib/toolbar-scroll';
 
 export type SmartDockEdge = 'top' | 'bottom' | 'left' | 'right';
 export type SmartDockState = 'expanded' | 'compact' | 'collapsed';
@@ -26,6 +27,7 @@ export interface SmartDockFrameProps {
 
 type Position = { x: number; y: number };
 type Drag = { pointerId: number; offsetX: number; offsetY: number };
+type Pan = { pointerId: number; startX: number; startScrollLeft: number; direction: 'ltr' | 'rtl'; dragging: boolean };
 
 const EDGES: SmartDockEdge[] = ['top', 'right', 'bottom', 'left'];
 
@@ -64,9 +66,14 @@ export function SmartDockFrame({
   const { t } = useSettings();
   const frameRef = useRef<HTMLDivElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
+  const childrenRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
+  const panRef = useRef<Pan | null>(null);
+  const panCleanupRef = useRef<(() => void) | null>(null);
+  const suppressClickRef = useRef(false);
   const [dragPosition, setDragPosition] = useState<Position | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [scrollDragging, setScrollDragging] = useState(false);
   const isVertical = edge === 'left' || edge === 'right';
   const alpha = clamp(Number.isFinite(opacity) ? opacity : 100, 10, 100) / 100;
   const savedEdgeStyle: CSSProperties = edge === 'top' && position.x > 0
@@ -93,6 +100,82 @@ export function SmartDockFrame({
     // free-drag position when it accepts a new edge.
     setDragPosition(null);
   }, [edge]);
+  useEffect(() => () => panCleanupRef.current?.(), []);
+
+  const onChildrenPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const isFormControl = Boolean(target?.closest('input, select, textarea, [contenteditable="true"], [data-toolbar-no-pan]'));
+    const viewport = event.currentTarget;
+    if (isVertical || viewport.scrollWidth <= viewport.clientWidth + 1 || !shouldStartToolbarPan({
+      pointerType: event.pointerType,
+      button: event.button,
+      isPrimary: event.isPrimary,
+      isInteractiveTarget: isFormControl,
+      allowInteractiveTargets: true,
+      allowTouch: true,
+    })) return;
+    suppressClickRef.current = false;
+    panRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScrollLeft: viewport.scrollLeft,
+      direction: getComputedStyle(viewport).direction === 'rtl' ? 'rtl' : 'ltr',
+      dragging: false,
+    };
+
+    const move = (nativeEvent: globalThis.PointerEvent) => {
+      const pan = panRef.current;
+      const current = childrenRef.current;
+      if (!pan || pan.pointerId !== nativeEvent.pointerId || !current) return;
+      const next = toolbarPanPosition({
+        startX: pan.startX,
+        currentX: nativeEvent.clientX,
+        startScrollLeft: pan.startScrollLeft,
+        direction: pan.direction,
+        threshold: 6,
+        alreadyDragging: pan.dragging,
+      });
+      if (!next.dragging) return;
+      if (!pan.dragging) {
+        pan.dragging = true;
+        setScrollDragging(true);
+      }
+      current.scrollLeft = next.scrollLeft;
+      nativeEvent.preventDefault();
+      nativeEvent.stopPropagation();
+    };
+    const finish = (nativeEvent: globalThis.PointerEvent) => {
+      const pan = panRef.current;
+      if (!pan || pan.pointerId !== nativeEvent.pointerId) return;
+      if (pan.dragging) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => { suppressClickRef.current = false; }, 500);
+        nativeEvent.preventDefault();
+        nativeEvent.stopPropagation();
+      }
+      panRef.current = null;
+      setScrollDragging(false);
+      panCleanupRef.current?.();
+      panCleanupRef.current = null;
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+    };
+    panCleanupRef.current?.();
+    panCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+  };
+
+  const onChildrenClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const currentRect = () => frameRef.current?.getBoundingClientRect();
 
@@ -216,7 +299,16 @@ export function SmartDockFrame({
       >
         <Grip aria-hidden="true" />
       </button>
-      <div className="smart-dock-children" data-testid="smart-dock-children">
+      <div
+        ref={childrenRef}
+        className={`smart-dock-children${!isVertical ? ' is-horizontal-scroll' : ''}${scrollDragging ? ' is-panning' : ''}`}
+        data-testid="smart-dock-children"
+        data-horizontal-scroll={!isVertical ? 'true' : 'false'}
+        data-panning={scrollDragging ? 'true' : 'false'}
+        aria-label={!isVertical ? t('اسحب أفقيًا للوصول إلى بقية الأدوات', 'Drag horizontally to reach more tools') : undefined}
+        onPointerDown={onChildrenPointerDown}
+        onClickCapture={onChildrenClickCapture}
+      >
         {children}
       </div>
       <span className="smart-dock-divider" aria-hidden="true" />
@@ -317,6 +409,25 @@ export function SmartDockFrame({
           max-width: calc(100vw - 64px);
           max-height: calc(100dvh - 64px);
           overflow: visible;
+        }
+        .smart-dock-children.is-horizontal-scroll {
+          flex-wrap: nowrap;
+          justify-content: flex-start;
+          overflow-x: auto;
+          overflow-y: hidden;
+          overscroll-behavior-x: contain;
+          touch-action: none;
+          user-select: none;
+          cursor: grab;
+          scrollbar-width: thin;
+          scrollbar-color: hsl(41 55% 57% / .55) transparent;
+        }
+        .smart-dock-children.is-horizontal-scroll.is-panning { cursor: grabbing; }
+        .smart-dock-children.is-horizontal-scroll > * { flex: 0 0 auto; }
+        .smart-dock-children.is-horizontal-scroll::-webkit-scrollbar { height: 3px; }
+        .smart-dock-children.is-horizontal-scroll::-webkit-scrollbar-thumb {
+          border-radius: 3px;
+          background: hsl(41 55% 57% / .55);
         }
         .smart-dock-frame.is-vertical .smart-dock-children { flex-flow: column wrap; }
         .smart-dock-frame.is-vertical .smart-dock-children { max-height: calc(100dvh - 64px); max-width: calc(100vw - 64px); }

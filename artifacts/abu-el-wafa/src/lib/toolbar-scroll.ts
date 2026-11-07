@@ -3,11 +3,15 @@ export function shouldStartToolbarPan(input: {
   button: number;
   isPrimary: boolean;
   isInteractiveTarget: boolean;
+  allowInteractiveTargets?: boolean;
+  allowTouch?: boolean;
 }): boolean {
-  return (input.pointerType === 'mouse' || input.pointerType === 'pen')
+  const supportedPointer = input.pointerType === 'mouse' || input.pointerType === 'pen'
+    || (input.allowTouch === true && input.pointerType === 'touch');
+  return supportedPointer
     && input.button === 0
     && input.isPrimary
-    && !input.isInteractiveTarget;
+    && (input.allowInteractiveTargets === true || !input.isInteractiveTarget);
 }
 
 export function toolbarWheelDelta(input: {

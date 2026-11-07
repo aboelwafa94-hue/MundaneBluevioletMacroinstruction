@@ -940,4 +940,54 @@
 .toolbar-compact .toolbar-compact-swatches,
 .toolbar-compact .toolbar-compact-width { display: flex; }
 .toolbar-compact.toolbar-horizontal-scroll .toolbar-classic-only { display: inline-flex; }
-.toolbar-compact.toolbar-horizontal-scroll .toolbar-separator { display: block; }
+.toolbar-compact.toolbar-horizontal-scroll .toolbar-separator {
+  display: block;
+  width: 1px;
+  height: 20px;
+  margin-inline: 3px;
+  flex: 0 0 1px;
+  opacity: .82;
+}
+.toolbar-compact.toolbar-horizontal-scroll .toolbar-action {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+[data-toolbar-theme="dark"].toolbar-compact.toolbar-horizontal-scroll .toolbar-separator {
+  background: hsl(190 24% 42% / .78);
+}
+[data-toolbar-theme="light"].toolbar-compact.toolbar-horizontal-scroll .toolbar-separator {
+  background: hsl(218 18% 70% / .9);
+}
+[data-toolbar-theme="dark"].toolbar-compact.toolbar-horizontal-scroll .toolbar-action[aria-pressed="true"] {
+  border-color: hsl(41 55% 57% / .7);
+  background: hsl(174 42% 22% / .96);
+  color: hsl(174 60% 88%);
+  box-shadow: inset 0 -2px 0 hsl(41 55% 57% / .9), 0 1px 5px hsl(220 48% 3% / .22);
+}
+[data-toolbar-theme="light"].toolbar-compact.toolbar-horizontal-scroll .toolbar-action[aria-pressed="true"] {
+  border-color: hsl(41 54% 48% / .82);
+  background: hsl(174 58% 35%);
+  color: hsl(0 0% 100%);
+  box-shadow: inset 0 -2px 0 hsl(41 55% 57%), 0 1px 4px hsl(220 30% 8% / .14);
+}
+[data-toolbar-theme="dark"].toolbar-compact.toolbar-horizontal-scroll .toolbar-action:not([aria-pressed="true"]):hover {
+  border-color: hsl(184 42% 42% / .45);
+  background: hsl(184 42% 24% / .72);
+}
+[data-toolbar-theme="light"].toolbar-compact.toolbar-horizontal-scroll .toolbar-action:not([aria-pressed="true"]):hover {
+  border-color: hsl(184 45% 70% / .9);
+  background: hsl(184 44% 92%);
+  color: hsl(184 65% 24%);
+}
+
+.drawing-options-panel {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / .35) transparent;
+}
+.drawing-options-panel > section {
+  border-color: hsl(var(--border) / .72);
+  box-shadow: 0 1px 2px hsl(220 35% 4% / .045);
+}
