@@ -156,7 +156,7 @@ export function PageSettingsPanel({
                   {toggle(t('حفظ التكبير وموضع القراءة عند تغيير حجم النافذة', 'Preserve zoom and reading position on resize'),
                     t('لكل مستند بصورة مستقلة.', 'Remembered separately for each document.'),
                     settings.preserveViewOnResize, (value) => patch('preserveViewOnResize', value), 'toggle-preserve-view-on-resize')}
-                  <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-500">{t('يعرض ملء الشاشة صفحة PDF الحالية فقط. وضع الملء يحافظ على النسبة ويتيح تحريك الجزء المقصوص، بينما التمديد خيار يدوي منفصل. يُستعاد عرض القراءة السابق عند الخروج.', 'PDF fullscreen shows only the current page. Fill preserves aspect ratio and allows panning over cropped edges; Stretch is a separate manual choice. Your previous reading view is restored on exit.')}</p>
+                  <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-500">{t('يعرض ملء الشاشة صفحات PDF كلها متتابعة رأسيًا لتتمكن من التمرير خلال الملف كاملًا. وضع الملء يحافظ على نسبة الصفحات ويتيح تحريك الجزء المقصوص، بينما التمديد خيار يدوي منفصل. يُستعاد عرض القراءة السابق عند الخروج.', 'PDF fullscreen keeps every page in a continuous vertical flow so you can scroll through the whole document. Fill preserves page proportions and allows panning over cropped edges; Stretch is a separate manual choice. Your previous reading view is restored on exit.')}</p>
                 </div>}
 
                 <div className="space-y-2 border-t border-slate-200 pt-5">
