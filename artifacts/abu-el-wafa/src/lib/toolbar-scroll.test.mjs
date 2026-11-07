@@ -25,6 +25,23 @@ test('toolbar pan accepts primary mouse and single-pointer pen input only on bla
   }), false);
 });
 
+test('Smart Dock may begin a single-pointer pan on a tool button without treating it as a click', () => {
+  for (const pointerType of ['mouse', 'pen', 'touch']) {
+    assert.equal(shouldStartToolbarPan({
+      pointerType, button: 0, isPrimary: true, isInteractiveTarget: true,
+      allowInteractiveTargets: true, allowTouch: true,
+    }), true);
+  }
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'pen', button: 2, isPrimary: true, isInteractiveTarget: true,
+    allowInteractiveTargets: true, allowTouch: true,
+  }), false);
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'touch', button: 0, isPrimary: false, isInteractiveTarget: true,
+    allowInteractiveTargets: true, allowTouch: true,
+  }), false);
+});
+
 test('toolbar wheel input converts vertical or horizontal scrolling without hijacking zoom', () => {
   assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 80, shiftKey: false, ctrlKey: false }), 80);
   assert.equal(toolbarWheelDelta({ deltaX: -35, deltaY: 4, shiftKey: false, ctrlKey: false }), -35);

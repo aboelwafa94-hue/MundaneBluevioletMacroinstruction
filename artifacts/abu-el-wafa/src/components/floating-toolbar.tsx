@@ -270,19 +270,19 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
       ? t('الإدخال الأخير لا يرسل ضغطًا متغيرًا؛ السمك اليدوي يعمل كالمعتاد.', 'The last input reports no variable pressure; manual thickness remains available.')
       : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
   return (
-    <div data-testid={`drawing-options-${profileKind}`} className="max-h-[min(72dvh,540px)] w-[min(17rem,calc(100vw-24px))] space-y-2.5 overflow-y-auto overscroll-contain pe-1">
+    <div data-testid={`drawing-options-${profileKind}`} className="drawing-options-panel max-h-[min(72dvh,540px)] w-[min(17rem,calc(100vw-24px))] space-y-1.5 overflow-y-auto overscroll-contain pe-1">
       {!isHighlight && <>
-        <section data-testid="drawing-tip-section" className="space-y-1.5">
+        <section data-testid="drawing-tip-section" className="space-y-1">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('نوع رأس القلم', 'Pen tip')}</h4>
         <div className="grid grid-cols-2 gap-1">
           {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
             const MetaIcon = BRUSH_META[brush].icon;
             return <button key={brush} type="button" data-testid={`brush-${brush}`} aria-pressed={p.brush === brush}
               onClick={() => p.onBrush(brush)}
-              className={cn('flex min-h-9 items-center gap-2 rounded-lg px-2 text-start text-[11px]', p.brush === brush ? 'bg-secondary text-foreground ring-1 ring-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary')}>
+              className={cn('flex min-h-8 items-center gap-1.5 rounded-md border border-transparent px-1.5 text-start text-[10.5px] transition-colors', p.brush === brush ? 'border-[hsl(var(--petrol)/.55)] bg-secondary text-foreground ring-1 ring-[hsl(var(--petrol)/.25)]' : 'text-muted-foreground hover:bg-secondary')}>
               <MetaIcon className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}</span>
-              <svg viewBox="0 0 80 30" className="h-6 w-14 shrink-0 rounded bg-[hsl(var(--paper))]" aria-hidden>
+              <svg viewBox="0 0 80 30" className="h-5 w-12 shrink-0 rounded bg-[hsl(var(--paper))]" aria-hidden>
                 <AnnShape o={{ id: brush, type: 'pen', brush, color: profile.color, width: brush === 'marker' ? 5 : brush === 'pencil' ? 1.8 : 2.4, points: SAMPLE, widths: brush === 'fountain' ? SAMPLE_W : undefined }} />
               </svg>
             </button>;
@@ -291,13 +291,13 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
         <div className="flex gap-1" role="group" aria-label={t('إعدادات القلم المسبقة', 'Pen presets')}>
           {[0, 1, 2].map((index) => <button key={index} type="button" data-testid={`pen-preset-${index + 1}`}
             aria-pressed={p.activePenPreset === index} onClick={() => p.onPenPreset(index)}
-            className={cn('h-7 flex-1 rounded-lg border text-[10px]', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>
+            className={cn('h-6 flex-1 rounded-md border text-[10px]', p.activePenPreset === index ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>
             {t(`قلم ${index + 1}`, `Pen ${index + 1}`)}
           </button>)}
         </div>
         </section>
       </>}
-      <section data-testid="drawing-color-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-2">
+      <section data-testid="drawing-color-section" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1.5">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الألوان', 'Colors')}</h4>
         <div className="flex items-center gap-2" role="radiogroup" aria-label={t('الألوان السريعة المفضلة', 'Favorite quick colors')}>
           {p.quickColors.map((color, index) => <button key={`${color}-${index}`} type="button" role="radio"
@@ -318,15 +318,15 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           onChange={(color) => change({ color })}
           testId={`custom-${profileKind}-color`} label={t('لون مخصص', 'Custom color')} />
       </section>
-      <section data-testid="drawing-size-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-2">
+      <section data-testid="drawing-size-section" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1.5">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <div className="flex items-center justify-between text-[11px]"><span>{t('ثلاثة أحجام سريعة', 'Three quick sizes')}</span><output className="font-mono-num">{profile.width.toFixed(1)}</output></div>
         <div className="flex gap-1" role="group" aria-label={t('أحجام الخط السريعة', 'Quick stroke sizes')}>
           {profile.quickWidths.map((value, index) => <button key={index} type="button" data-testid={`${profileKind}-quick-width-${index}`}
             aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
           onClick={() => p.onProfileQuickSize(profileId, index)}
-            className={cn('grid h-8 flex-1 place-items-center rounded-md border border-border hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
+            className={cn('grid h-7 flex-1 place-items-center rounded-md border border-border transition-colors hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
             <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
           </button>)}
         </div>
@@ -335,7 +335,7 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           testId={`${profileKind}-precise-width`} label={t('سُمك دقيق للحجم النشط', 'Fine thickness for active size')} color={profile.color} compact />
       </div>
       </section>
-      <section data-testid="drawing-opacity-section" className="space-y-2 rounded-lg border border-border/70 bg-background/30 p-2">
+      <section data-testid="drawing-opacity-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الشفافية وشكل الرأس', 'Opacity & tip shape')}</h4>
       <div className="space-y-1">
         <label className="flex items-center justify-between gap-2 text-[11px]">
@@ -352,14 +352,14 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           {[{ value: 0, ar: 'إزميلي', en: 'Chisel' }, { value: 100, ar: 'مستدير', en: 'Round' }].map((option) => (
             <button key={option.value} type="button" data-testid={`${profileKind}-roundness-${option.value}`}
               aria-pressed={profile.roundness === option.value} onClick={() => change({ roundness: option.value })}
-              className={cn('h-7 rounded-md border text-[10px]', profile.roundness === option.value ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>
+              className={cn('h-6 rounded-md border text-[10px] transition-colors', profile.roundness === option.value ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border')}>
               {t(option.ar, option.en)}
             </button>
           ))}
         </div>
       </div>}
       </section>
-      <section data-testid="drawing-pressure-section" className="space-y-2 rounded-lg border border-border/70 bg-background/30 p-2">
+      <section data-testid="drawing-pressure-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
       <h4 className="text-[10px] font-semibold text-muted-foreground">{t('استجابة القلم', 'Pen response')}</h4>
       <div className="space-y-1">
         <div className="flex items-center justify-between text-[11px]">
@@ -373,7 +373,7 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           className="w-full accent-[hsl(var(--petrol))] disabled:opacity-40" />
         <p data-testid={`${profileKind}-pressure-status`} className="text-[10px] leading-relaxed text-muted-foreground">{pressureLabel}</p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-1.5">
         <label className="space-y-1 text-[10px]">
           <span className="flex justify-between"><span>{t('إضافة تنعيم للأداة', 'Additional tool smoothing')}</span><output>{profile.smoothing}%</output></span>
           <input data-testid={`${profileKind}-smoothing`} type="range" min={0} max={100} step={1} value={profile.smoothing}
