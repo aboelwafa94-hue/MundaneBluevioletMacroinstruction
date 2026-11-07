@@ -660,8 +660,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         onLostPointerCapture={horizontalScroll ? stopToolbarScrollPointer : undefined}
         onKeyDown={horizontalScroll ? onToolbarScrollKeyDown : undefined}
         className={cn(
-        'toolbar-surface flex items-center gap-0.5 p-0.5 rounded-xl border border-[hsl(218_30%_22%/0.8)] bg-[hsl(221_46%_8%/0.78)] backdrop-blur-md',
-        'shadow-[0_16px_40px_-14px_hsl(222_60%_2%/0.9),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
+        'toolbar-surface flex items-center gap-1 p-1 rounded-xl border border-[hsl(218_30%_22%/0.8)] bg-[hsl(221_46%_8%/0.78)]',
+        'shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
         vertical ? 'flex-col flex-wrap max-h-[calc(100dvh-90px)]'
           : horizontalScroll
             ? 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start w-[min(1100px,calc(100vw-24px))] max-w-[calc(100vw-24px)]'
@@ -716,7 +716,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             active={p.presenterOn} onClick={p.onTogglePresenter} className={cn(p.presenterOn && 'bg-[hsl(5_70%_45%)] text-[hsl(40_40%_97%)] shadow-[inset_0_-2px_0_hsl(var(--gold))] hover:bg-[hsl(5_70%_50%)]')}>
             <Crosshair className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
-          <button type="button" data-testid="options-pointer" aria-label={t('خيارات مؤشر العرض', 'Pointer options')} aria-expanded={fly === 'pointer'} onClick={() => toggle('pointer')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          <button type="button" data-testid="options-pointer" aria-label={t('خيارات مؤشر العرض', 'Pointer options')} aria-expanded={fly === 'pointer'} onClick={() => toggle('pointer')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'pointer' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('خيارات مؤشر العرض', 'Pointer options')} anchorToTrigger={horizontalScroll}><div className="grid gap-2"><p className="text-xs text-muted-foreground">{t('المؤشر لا يرسم على الصفحة.', 'The presenter pointer never draws on the page.')}</p><button type="button" data-testid="button-pointer-toggle" onClick={() => { p.onTogglePresenter(); setFly(null); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{p.presenterOn ? t('إيقاف المؤشر', 'Turn pointer off') : t('تشغيل المؤشر', 'Turn pointer on')}</button><button type="button" data-testid="button-pointer-dot-toggle" onClick={() => { p.onToggleDot(); setFly(null); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{p.dotVisible ? t('إخفاء النقطة', 'Hide dot') : t('إظهار النقطة', 'Show dot')}</button><button type="button" data-testid="button-pointer-settings" onClick={() => { setFly(null); p.onOpenSettings(); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{t('خيارات الليزر والحجم واللون…', 'Laser, size & color options…')}</button></div></Flyout>}
         </div>
         {p.presenterOn && (
@@ -735,7 +735,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             active={p.tool === 'pen'} onClick={() => p.tool === 'pen' ? toggle('pen') : p.onTool('pen')}>
             <BrushI className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
-          <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'pen' && (
             <Flyout theme={p.presentation.theme} style={flyPos} label={t('إعدادات القلم', 'Pen settings')} anchorToTrigger={horizontalScroll}><DrawingToolOptionsPanel p={p} profileKind="pen" /></Flyout>
           )}
@@ -743,12 +743,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
         <div className={cn('relative flex items-center', !barToolVisible('highlight') && 'hidden')} style={{ order: p.presentation.order.indexOf('highlight') + 1 }}>
           <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => p.tool === 'highlight' ? toggle('highlight') : p.onTool('highlight')}><Highlighter className="size-[18px] toolbar-scalable-icon" /></TBtn>
-          <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'highlight' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={horizontalScroll}><DrawingToolOptionsPanel p={p} profileKind="highlight" /></Flyout>}
         </div>
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: p.presentation.order.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}><Eraser className="size-[18px] toolbar-scalable-icon" /></TBtn>
-          <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'eraser' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('خيارات الممحاة', 'Eraser options')} anchorToTrigger={horizontalScroll}><EraserOptionsPanel p={p} onClose={() => setFly(null)} /></Flyout>}
         </div>
 
@@ -757,7 +757,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             active={isShape} onClick={() => p.onTool(p.shape)}>
             <ShapeIcon className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
-          <button type="button" data-testid="options-shape" aria-label={t('خيارات الأشكال', 'Shape options')} aria-expanded={fly === 'shape'} onClick={() => toggle('shape')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          <button type="button" data-testid="options-shape" aria-label={t('خيارات الأشكال', 'Shape options')} aria-expanded={fly === 'shape'} onClick={() => toggle('shape')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'shape' && (
             <Flyout theme={p.presentation.theme} style={flyPos} label={t('الأشكال', 'Shapes')} anchorToTrigger={horizontalScroll}>
               <div className={cn('flex gap-1', vertical && 'flex-col')}>
@@ -903,7 +903,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <TBtn side={tipSide} testId="button-hide-toolbar" label={t('إخفاء الشريط', 'Hide toolbar')} shortcut={p.keys.toolbar} onClick={() => { setFly(null); p.onState({ ...p.state, hidden: true }); }}><EyeOff className="size-[17px] toolbar-scalable-icon" /></TBtn>
       </div>
       {p.state.collapsed && (
-        <div className="flex items-center gap-1 rounded-xl border border-[hsl(218_30%_22%/0.8)] bg-[hsl(221_46%_8%/0.78)] p-1 shadow-[0_16px_40px_-14px_hsl(222_60%_2%/0.9)] backdrop-blur-md">
+        <div className="flex items-center gap-1 rounded-xl border border-[hsl(218_30%_22%/0.8)] bg-[hsl(221_46%_8%/0.78)] p-1 shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72)]">
           <button type="button" data-testid="button-toolbar-grip-collapsed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
             onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
             className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary touch-none cursor-grab active:cursor-grabbing">
@@ -1218,7 +1218,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
       </TBtn>
       {options && <button type="button" data-testid={`smart-dock-options-${id}`} aria-label={`${label} · ${t('الخيارات', 'options')}`}
         aria-expanded={fly === options} onClick={() => toggleFly(options)}
-        className="grid size-3 place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground">
+         className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ChevronDown className="size-2.5" />
       </button>}
       {fly === options && options && <div data-testid={`smart-dock-submenu-${id}`}><Flyout theme={p.presentation.theme} portal style={flyStyle} label={`${label} · ${t('الخيارات', 'options')}`}>{renderFlyout(options)}</Flyout></div>}

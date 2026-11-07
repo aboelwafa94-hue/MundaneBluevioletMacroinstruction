@@ -15,6 +15,14 @@ test('toolbar popovers define readable surfaces for both toolbar appearances', a
   assert.match(css, /--secondary:\s*218 32% 17%/);
 });
 
+test('toolbar active states stay distinct and popovers fit compact screens', async () => {
+  const css = await readFile(resolve(appRoot, 'src/index.css'), 'utf8');
+  assert.match(css, /\.toolbar-surface \.toolbar-action:is\(\[aria-pressed="true"\], \[aria-expanded="true"\]\)/);
+  assert.match(css, /\.toolbar-surface \.toolbar-action:not\(\[aria-pressed="true"\]\):not\(\[aria-expanded="true"\]\):hover/);
+  assert.match(css, /@media \(max-width:\s*520px\)[\s\S]*?\.drawing-options-panel/);
+  assert.match(css, /\.toolbar-popover-surface \[data-testid="toolbar-popover-heading"\]/);
+});
+
 test('radial option panels are portaled outside the opacity-controlled toolbar', async () => {
   const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(source, /style=\{\{\s*\.\.\.radialPos,[\s\S]*?opacity:\s*p\.presentation\.opacity\s*\/\s*100\s*\}\}/);
