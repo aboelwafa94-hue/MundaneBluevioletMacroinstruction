@@ -2576,13 +2576,6 @@ function Workspace({
           <MainToolbarCustomizer open={mainToolbarCustomizeOpen} onOpenChange={setMainToolbarCustomizeOpen} items={mainToolbarItems} onItemsChange={onMainToolbarItemsChange} t={t} />
         </div>
       </header>}
-      {shortcutOwner && meta?.kind === 'pdf' && isFs && (
-        <div className="absolute end-3 top-3 z-[52]">
-          <IconBtn testId="button-open-teacher-tools-fullscreen" label={t('أدوات المعلم', 'Teaching tools')}
-            active={teacherMenuOpen || !!teacherSelectionMode} expanded={teacherMenuOpen}
-            onClick={() => setTeacherMenuOpen((open) => !open)}><ClipboardCheck className="size-4" /></IconBtn>
-        </div>
-      )}
       <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} onClose={() => setTeacherMenuOpen(false)} onSelect={startTeacherAction} />
       <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
 
@@ -2705,28 +2698,36 @@ function Workspace({
           </div>
         )}
         {isFs && shortcutOwner && (
-          <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
-            aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
-            className="theme-chrome absolute left-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
-            title={t('الملفات السابقة', 'Previous files')}>
-            <FolderOpen className="size-4" />
-          </button>
-        )}
-        {isFs && shortcutOwner && (
-          <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
-            onClick={backToLibrary}
-            className="theme-chrome absolute left-14 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
-            title={t('العودة إلى المكتبة', 'Back to library')}>
-            <ArrowLeft className="size-4 rtl:rotate-180" />
-          </button>
-        )}
-        {isFs && shortcutOwner && meta?.kind === 'pdf' && (
-          <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
-            aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
-            className="theme-chrome absolute end-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
-            title={t('أدوات القياس الهندسية', 'Geometry tools')}>
-            <Ruler className="size-4" />
-          </button>
+          <div data-testid="fullscreen-top-utility-controls" dir="ltr"
+            className="pointer-events-auto absolute left-3 top-3 z-[45] flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+            <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
+              aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
+              className="theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
+              title={t('الملفات السابقة', 'Previous files')}>
+              <FolderOpen className="size-4" />
+            </button>
+            <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
+              onClick={backToLibrary}
+              className="theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
+              title={t('العودة إلى المكتبة', 'Back to library')}>
+              <ArrowLeft className="size-4 rtl:rotate-180" />
+            </button>
+            {meta?.kind === 'pdf' && <>
+              <button type="button" data-testid="button-open-teacher-tools-fullscreen" aria-label={t('أدوات المعلم', 'Teaching tools')}
+                aria-pressed={teacherMenuOpen || !!teacherSelectionMode} aria-expanded={teacherMenuOpen}
+                onClick={() => setTeacherMenuOpen((open) => !open)}
+                className={cn('theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary', (teacherMenuOpen || !!teacherSelectionMode) && 'bg-primary text-primary-foreground')}
+                title={t('أدوات المعلم', 'Teaching tools')}>
+                <ClipboardCheck className="size-4" />
+              </button>
+              <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
+                aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
+                className={cn('theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary', geometryPanelOpen && 'bg-primary text-primary-foreground')}
+                title={t('أدوات القياس الهندسية', 'Geometry tools')}>
+                <Ruler className="size-4" />
+              </button>
+            </>}
+          </div>
         )}
         {meta?.kind === 'pptx' && pptxRenderer && (
           <Dialog open={pptxActionsOpen} onOpenChange={setPptxActionsOpen}>

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+const workspaceSource = readFileSync(
+  fileURLToPath(new URL('../pages/workspace.tsx', import.meta.url)),
+  'utf8',
+);
+
+test('fullscreen file, back, teacher, and geometry controls share one responsive row', () => {
+  const controlGroup = workspaceSource.match(
+    /<div data-testid="fullscreen-top-utility-controls"[\s\S]*?<\/div>/,
+  )?.[0];
+
+  assert.ok(controlGroup, 'expected a shared fullscreen utility-control group');
+  for (const testId of [
+    'button-fullscreen-files',
+    'button-fullscreen-back-library',
+    'button-open-teacher-tools-fullscreen',
+    'button-geometry-tools-fullscreen',
+  ]) {
+    assert.ok(controlGroup.includes(`data-testid="${testId}"`), `${testId} must be in the shared group`);
+  }
+  assert.match(controlGroup, /absolute left-3 top-3[\s\S]*sm:flex-row/);
+  assert.equal(
+    (workspaceSource.match(/data-testid="button-open-teacher-tools-fullscreen"/g) ?? []).length,
+    1,
+    'teacher tools must not be rendered as a second overlapping fullscreen button',
+  );
+  assert.equal(
+    (workspaceSource.match(/data-testid="button-geometry-tools-fullscreen"/g) ?? []).length,
+    1,
+    'geometry tools must not be rendered as a second overlapping fullscreen button',
+  );
+});
