@@ -2,11 +2,12 @@ export type WorkspaceLayer = 'page' | 'board';
 export type WhiteboardOrientation = 'original' | 'portrait' | 'landscape';
 export type WhiteboardDisplayMode = 'fit-page' | 'full-screen' | 'stretch';
 export type ScrollAxis = 'vertical' | 'horizontal';
+export type LayerFitMode = 'width' | 'page' | 'fill' | 'stretch' | null;
 
 export interface LayerViewState {
   page: number;
   zoom: number;
-  fit: 'width' | 'page' | null;
+  fit: LayerFitMode;
   scrollTop: number;
   scrollLeft: number;
   anchorPage?: number;
@@ -66,7 +67,9 @@ export function normalizeLayerView(value: unknown, fallback: LayerViewState = DE
   return {
     page: Math.max(1, Math.floor(finite(input.page, fallback.page))),
     zoom: Math.max(0.2, Math.min(4, finite(input.zoom, fallback.zoom))),
-    fit: input.fit === 'width' || input.fit === 'page' ? input.fit : input.fit === null ? null : fallback.fit,
+    fit: input.fit === 'width' || input.fit === 'page' || input.fit === 'fill' || input.fit === 'stretch'
+      ? input.fit
+      : input.fit === null ? null : fallback.fit,
     scrollTop: Math.max(0, finite(input.scrollTop, fallback.scrollTop)),
     scrollLeft: Math.max(0, finite(input.scrollLeft, fallback.scrollLeft)),
     ...(Number.isFinite(input.anchorPage) ? { anchorPage: Math.max(1, Math.floor(input.anchorPage!)) } : {}),

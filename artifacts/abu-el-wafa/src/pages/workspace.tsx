@@ -45,13 +45,18 @@ import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, DEFAULT_WHITEBOARD_DISPLAY, layerViewFor, normalizeBoardPageReferences,
   normalizeLayerView, normalizeWhiteboardDisplaySettings, setBoardPageReference, sourcePageForBoardPage,
   whiteboardDisplaySettingsKey, whiteboardPageSize,
-  type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode, type WhiteboardOrientation,
+  type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode, type WhiteboardOrientation,
 } from '@/lib/whiteboard-state';
 import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
+import {
+  computePdfDisplayGeometry, pageAnchorAtViewportCenter, pageAnchorAtViewportPoint,
+  scrollPageAnchorToViewportPoint, scrollToPageAnchor,
+  type PdfDisplayFit, type PdfPageAnchor,
+} from '@/lib/pdf-display-geometry';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
@@ -133,7 +138,11 @@ const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
   );
 };
 
-interface Layout { tops: number[]; lefts: number[]; hs: number[]; ws: number[]; total: number; totalWidth: number; maxW: number; maxPtW: number; horizontal: boolean }
+interface Layout {
+  tops: number[]; lefts: number[]; hs: number[]; ws: number[];
+  scaleXs: number[]; scaleYs: number[]; renderScales: number[];
+  total: number; totalWidth: number; maxW: number; maxPtW: number; horizontal: boolean;
+}
 interface HistEntry { key: string; before: AnnObj[]; after: AnnObj[] }
 
 /** Largest index whose top <= y (0 if none). */
@@ -709,6 +718,18 @@ function Workspace({
   const [fileQuery, setFileQuery] = useState('');
   const [isFs, setIsFs] = useState(() => !!document.fullscreenElement);
   const previousFullscreen = useRef(isFs);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<Layout | null>(null);
+  const fullscreenEntryAnchor = useRef<PdfPageAnchor | null>(null);
+  const fullscreenAnchor = useRef<PdfPageAnchor>({ x: 0.5, y: 0.5 });
+  const pendingFullscreenAnchor = useRef<PdfPageAnchor | null>(null);
+  const pendingZoomAnchor = useRef<{
+    page: number; anchor: PdfPageAnchor; viewportX: number; viewportY: number;
+  } | null>(null);
+  const pendingNormalScrollRestore = useRef<{ pageChanged: boolean; scrollTop: number; scrollLeft: number } | null>(null);
+  const fullscreenSessionView = useRef<{
+    docId: string; page: number; zoom: number; fit: LayerFitMode; anchor: PdfPageAnchor;
+  } | null>(null);
   useEffect(() => {
     const on = () => setIsFs(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', on);
@@ -728,7 +749,19 @@ function Workspace({
   // documentElement is the fullscreen root so toolbar, dialogs (portals) and calculator stay visible.
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-    else document.documentElement.requestFullscreen?.().catch(() => undefined);
+    else {
+      const container = containerRef.current;
+      const slot = container?.querySelector<HTMLElement>('[data-current-page="true"]');
+      if (container && slot) {
+        const viewport = container.getBoundingClientRect();
+        const pageRect = slot.getBoundingClientRect();
+        fullscreenEntryAnchor.current = {
+          x: Math.max(0, Math.min(1, (viewport.left + viewport.width / 2 - pageRect.left) / Math.max(1, pageRect.width))),
+          y: Math.max(0, Math.min(1, (viewport.top + viewport.height / 2 - pageRect.top) / Math.max(1, pageRect.height))),
+        };
+      }
+      document.documentElement.requestFullscreen?.().catch(() => undefined);
+    }
   }, []);
   const togglePresenter = useCallback(() => {
     if (!presenterOn) { setPresenterOn(true); remote.setPresenter({ visible: true }); }
@@ -762,17 +795,42 @@ function Workspace({
     setExamQuestionOpen(false);
   }, [docId]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
+  const isPdfFullscreen = isFs && layer === 'page' && meta?.kind === 'pdf';
+  const isPdfFullscreenRef = useRef(isPdfFullscreen);
+  isPdfFullscreenRef.current = isPdfFullscreen;
   const initialZoom = initialLayerView.zoom;
   const [zoom, setZoom] = useState(initialZoom);
-  const [fit, setFit] = useState<'width' | 'page' | null>(hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
+  const [fit, setFit] = useState<LayerFitMode>(hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
   const [fitRequest, setFitRequest] = useState(0);
   const fitApplied = useRef(false);
   const lastFitRequest = useRef(-1);
-  const fullscreenRestoreView = useRef<{ layer: Layer; zoom: number; fit: 'width' | 'page' | null } | null>(null);
-  const applyFitMode = useCallback((nextFit: 'width' | 'page') => {
+  const fullscreenRestoreView = useRef<{
+    layer: Layer; zoom: number; fit: LayerFitMode; page: number; scrollTop: number; scrollLeft: number;
+  } | null>(null);
+  const captureCurrentPdfAnchor = useCallback((): PdfPageAnchor => {
+    const el = containerRef.current;
+    const currentLayout = layoutRef.current;
+    if (!el || !currentLayout) return fullscreenAnchor.current;
+    const index = Math.max(0, Math.min(page - 1, currentLayout.ws.length - 1));
+    return pageAnchorAtViewportCenter({
+      pageLeft: currentLayout.lefts[index] ?? 0,
+      pageTop: currentLayout.tops[index] ?? 0,
+      pageWidth: currentLayout.ws[index] ?? 1,
+      pageHeight: currentLayout.hs[index] ?? 1,
+      scrollLeft: el.scrollLeft,
+      scrollTop: el.scrollTop,
+      viewportWidth: el.clientWidth,
+      viewportHeight: el.clientHeight,
+    });
+  }, [page]);
+  const applyFitMode = useCallback((nextFit: Exclude<LayerFitMode, null>) => {
+    if (isPdfFullscreen) {
+      pendingZoomAnchor.current = null;
+      pendingFullscreenAnchor.current = captureCurrentPdfAnchor();
+    }
     setFit(nextFit);
     setFitRequest((request) => request + 1);
-  }, []);
+  }, [captureCurrentPdfAnchor, isPdfFullscreen]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
     readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
@@ -806,7 +864,6 @@ function Workspace({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [annTick, setAnnTick] = useState(0);
   const [, setHistTick] = useState(0);
-  const containerRef = useRef<HTMLDivElement>(null);
   const wheelTargetRef = useRef<{ top: number; left: number } | null>(null);
   const wheelRafRef = useRef(0);
   const lastWheelAtRef = useRef(0);
@@ -866,10 +923,9 @@ function Workspace({
   const sizeCacheTimer = useRef<number | null>(null);
   const sizesRef = useRef(sizes);
   sizesRef.current = sizes;
-  const layoutRef = useRef<Layout | null>(null);
   onScrollContainerRef.current = onScrollContainer;
   const scheduleViewSave = useCallback(() => {
-    if (!viewReadyRef.current) return;
+    if (!viewReadyRef.current || isPdfFullscreen) return;
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
     viewSaveTimer.current = window.setTimeout(() => {
       viewSaveTimer.current = null;
@@ -885,7 +941,7 @@ function Workspace({
       viewDataRef.current = saved;
       writeJSON(viewKey(docId), saved);
     }, 280);
-  }, [docId]);
+  }, [docId, isPdfFullscreen]);
 
   useEffect(() => {
     const issues = [
@@ -914,28 +970,83 @@ function Workspace({
   useEffect(() => {
     if (isFs) setTb((current) => current.hidden ? { ...current, hidden: false } : current);
   }, [isFs]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isFs && !previousFullscreen.current) {
-      fullscreenRestoreView.current = { layer, zoom, fit };
-      applyFitMode(layer === 'board' ? 'page' : 'width');
+      const el = containerRef.current;
+      fullscreenRestoreView.current = {
+        layer, zoom, fit, page,
+        scrollTop: el?.scrollTop ?? viewDataRef.current.scrollTop,
+        scrollLeft: el?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0,
+      };
+      if (layer === 'board') {
+        applyFitMode('page');
+      } else if (meta?.kind === 'pdf') {
+        const saved = fullscreenSessionView.current;
+        if (saved?.docId === docId && saved.page === page) {
+          setFit(saved.fit);
+          setZoom(saved.zoom);
+          pendingFullscreenAnchor.current = saved.anchor;
+        } else {
+          setFit('fill');
+          setFitRequest((request) => request + 1);
+          pendingFullscreenAnchor.current = fullscreenEntryAnchor.current ?? { x: 0.5, y: 0.5 };
+        }
+        fullscreenEntryAnchor.current = null;
+        fitApplied.current = false;
+      } else {
+        applyFitMode('width');
+      }
     } else if (!isFs && previousFullscreen.current && fullscreenRestoreView.current) {
+      const el = containerRef.current;
       const previousView = fullscreenRestoreView.current;
       fullscreenRestoreView.current = null;
+      if (previousView.layer === 'page' && meta?.kind === 'pdf') {
+        fullscreenSessionView.current = { docId, page, zoom, fit, anchor: fullscreenAnchor.current };
+        pendingNormalScrollRestore.current = {
+          pageChanged: page !== previousView.page,
+          scrollTop: previousView.scrollTop,
+          scrollLeft: previousView.scrollLeft,
+        };
+      }
       const restoredFit = previousView.layer === 'board'
         ? whiteboardDisplay.displayMode === 'stretch' ? null : 'page'
         : previousView.fit;
-      const restored = { ...layerViewsRef.current[previousView.layer], zoom: previousView.zoom, fit: restoredFit };
+      const restored = {
+        ...layerViewsRef.current[previousView.layer],
+        page,
+        zoom: previousView.zoom,
+        fit: restoredFit,
+        ...(page === previousView.page ? { scrollTop: previousView.scrollTop, scrollLeft: previousView.scrollLeft } : {}),
+      };
       const nextViews = { ...layerViewsRef.current, [previousView.layer]: restored };
       layerViewsRef.current = nextViews;
-      viewDataRef.current = { ...viewDataRef.current, layerViews: nextViews };
+      viewDataRef.current = { ...viewDataRef.current, ...restored, layerViews: nextViews };
       if (layer === previousView.layer) {
         setFit(restoredFit);
         setZoom(previousView.zoom);
       }
       fitApplied.current = false;
+      if (el && page === previousView.page) {
+        el.scrollTop = previousView.scrollTop;
+        el.scrollLeft = previousView.scrollLeft;
+      } else if (el && layoutRef.current) {
+        const currentLayout = layoutRef.current;
+        const index = Math.max(0, Math.min(page - 1, currentLayout.tops.length - 1));
+        if (currentLayout.horizontal) {
+          el.scrollLeft = Math.max(0, Math.min(
+            currentLayout.totalWidth - el.clientWidth,
+            (Math.max(box.w, currentLayout.totalWidth) - currentLayout.maxW) / 2 + currentLayout.lefts[index] - 12,
+          ));
+        } else {
+          el.scrollTop = Math.max(0, Math.min(
+            currentLayout.total - el.clientHeight,
+            currentLayout.tops[index] - 12,
+          ));
+        }
+      }
     }
     previousFullscreen.current = isFs;
-  }, [isFs, applyFitMode, layer, whiteboardDisplay.displayMode]);
+  }, [isFs, applyFitMode, layer, whiteboardDisplay.displayMode, page, zoom, fit, meta?.kind, docId, box.w]);
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(QUICK_COLORS_KEY, quickColors), [quickColors]);
@@ -959,7 +1070,7 @@ function Workspace({
   }, [docId, pane]);
   useEffect(() => () => {
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
-    if (!viewReadyRef.current) return;
+    if (!viewReadyRef.current || isPdfFullscreenRef.current) return;
     const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
     const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
     const current = normalizeLayerView({
@@ -1196,6 +1307,9 @@ function Workspace({
     const stretchedHeight = Math.max(1, box.h - pagePad - bottomPad) * zoom;
     const ws = pages.map((size) => Math.round(stretch ? stretchedWidth : size.w * zoom));
     const hs = pages.map((size) => Math.round(stretch ? stretchedHeight : size.h * zoom));
+    const scaleXs = pages.map(() => zoom);
+    const scaleYs = pages.map(() => zoom);
+    const renderScales = pages.map(() => zoom);
     const tops = Array.from({ length: sizes.length }, () => 0);
     const lefts = Array.from({ length: sizes.length }, () => 0);
     const spread = layer === 'page' && pageSettings.turnMode === 'spread';
@@ -1206,6 +1320,26 @@ function Workspace({
         (pageSettings.scrollDirection === 'auto' && pages[0].w > pages[0].h)
       );
     let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
+    if (isPdfFullscreen && pages[page - 1]) {
+      const index = page - 1;
+      const displayMode: PdfDisplayFit = fit === 'width' || fit === 'page' || fit === 'fill' || fit === 'stretch'
+        ? fit : 'manual';
+      const geometry = computePdfDisplayGeometry(
+        pages[index].w, pages[index].h, box.w, box.h, displayMode, zoom,
+      );
+      ws[index] = Math.round(geometry.width);
+      hs[index] = Math.round(geometry.height);
+      scaleXs[index] = geometry.scaleX;
+      scaleYs[index] = geometry.scaleY;
+      renderScales[index] = Math.max(geometry.scaleX, geometry.scaleY);
+      tops[index] = geometry.top;
+      lefts[index] = geometry.left;
+      maxPtW = pages[index].w;
+      maxW = geometry.width;
+      total = geometry.contentHeight;
+      totalWidth = geometry.contentWidth;
+      return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
+    }
     if (horizontal) {
       const maxH = Math.max(...hs, 1);
       let x = 12;
@@ -1252,8 +1386,8 @@ function Workspace({
       total = y - GAP + bottomPad;
       totalWidth = maxW + 24;
     }
-    return { tops, lefts, hs, ws, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [sizes, zoom, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, boardPageDimensions.width, boardPageDimensions.height, box.w, box.h]);
+    return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
+  }, [sizes, zoom, fit, page, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, boardPageDimensions.width, boardPageDimensions.height, box.w, box.h]);
   layoutRef.current = layout;
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
@@ -1295,8 +1429,18 @@ function Workspace({
     if (!fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
-    if (layer === 'page' && pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
-    if (fit === 'width') {
+    if (layer === 'page' && !isFs && pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
+    if (isPdfFullscreen && fit === 'stretch') {
+      setZoom(1);
+    } else if (isPdfFullscreen) {
+      const source = sizes[pageRef.current - 1] ?? sizes[0];
+      const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
+      const pageWidth = rotated ? source.h : source.w;
+      const pageHeight = rotated ? source.w : source.h;
+      const displayMode: PdfDisplayFit = fit === 'width' || fit === 'page' || fit === 'fill' ? fit : 'fill';
+      const geometry = computePdfDisplayGeometry(pageWidth, pageHeight, box.w, box.h, displayMode);
+      setZoom(Math.max(0.2, Math.min(12, geometry.scale)));
+    } else if (fit === 'width') {
       const horizontalInset = isFs ? 0 : 24;
       setZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / maxPtW)));
     } else {
@@ -1307,9 +1451,61 @@ function Workspace({
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
-  }, [fit, fitRequest, isFs, preserveZoomOnResize, pageSettings.preserveViewOnResize, sizes, box, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, page, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
-  const zoomBy = useCallback((f: number) => { setFit(null); setZoom((z) => Math.max(0.25, Math.min(4, Math.round(z * f * 100) / 100))); }, []);
+  const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
+    const el = containerRef.current;
+    const slot = el?.querySelector<HTMLElement>(`[data-testid="page-slot-${page}"]`);
+    if (!el || !slot) return;
+    const viewport = el.getBoundingClientRect();
+    const pageRect = slot.getBoundingClientRect();
+    const clientX = point?.clientX ?? viewport.left + el.clientWidth / 2;
+    const clientY = point?.clientY ?? viewport.top + el.clientHeight / 2;
+    pendingZoomAnchor.current = {
+      page,
+      anchor: pageAnchorAtViewportPoint({
+        pageLeft: el.scrollLeft + pageRect.left - viewport.left,
+        pageTop: el.scrollTop + pageRect.top - viewport.top,
+        pageWidth: pageRect.width,
+        pageHeight: pageRect.height,
+        scrollLeft: el.scrollLeft,
+        scrollTop: el.scrollTop,
+        viewportX: clientX - viewport.left,
+        viewportY: clientY - viewport.top,
+      }),
+      viewportX: clientX - viewport.left,
+      viewportY: clientY - viewport.top,
+    };
+    if (isPdfFullscreen) pendingFullscreenAnchor.current = null;
+  }, [isPdfFullscreen, page]);
+  const zoomBy = useCallback((f: number, point?: { clientX: number; clientY: number }) => {
+    queueZoomAnchor(point);
+    setFit(null);
+    setZoom((z) => Math.max(0.25, Math.min(isPdfFullscreen ? 12 : 4, Math.round(z * f * 100) / 100)));
+  }, [isPdfFullscreen, queueZoomAnchor]);
+  const recenterPdfPage = useCallback(() => {
+    if (!isPdfFullscreen) return;
+    const el = containerRef.current;
+    const currentLayout = layoutRef.current;
+    if (!el || !currentLayout) return;
+    const index = page - 1;
+    pendingZoomAnchor.current = null;
+    pendingFullscreenAnchor.current = null;
+    const scroll = scrollToPageAnchor({
+      pageLeft: currentLayout.lefts[index] ?? 0,
+      pageTop: currentLayout.tops[index] ?? 0,
+      pageWidth: currentLayout.ws[index] ?? 1,
+      pageHeight: currentLayout.hs[index] ?? 1,
+      anchor: { x: 0.5, y: 0.5 },
+      viewportWidth: el.clientWidth,
+      viewportHeight: el.clientHeight,
+      contentWidth: currentLayout.totalWidth,
+      contentHeight: currentLayout.total,
+    });
+    el.scrollLeft = scroll.left;
+    el.scrollTop = scroll.top;
+    fullscreenAnchor.current = { x: 0.5, y: 0.5 };
+  }, [isPdfFullscreen, page]);
   pinchZoomRef.current = zoomBy;
 
   /* ---------- scroll tracking: visible range + active page ---------- */
@@ -1323,6 +1519,22 @@ function Workspace({
   const measure = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
+    if (isPdfFullscreen) {
+      const index = Math.max(0, Math.min(page - 1, Lo.ws.length - 1));
+      fullscreenAnchor.current = pageAnchorAtViewportCenter({
+        pageLeft: Lo.lefts[index] ?? 0,
+        pageTop: Lo.tops[index] ?? 0,
+        pageWidth: Lo.ws[index] ?? 1,
+        pageHeight: Lo.hs[index] ?? 1,
+        scrollLeft: el.scrollLeft,
+        scrollTop: el.scrollTop,
+        viewportWidth: el.clientWidth,
+        viewportHeight: el.clientHeight,
+      });
+      anchor.current = { i: index, off: fullscreenAnchor.current.y };
+      setRange((r) => r.vf === index && r.vl === index ? r : { vf: index, vl: index });
+      return;
+    }
     const position = Lo.horizontal ? el.scrollLeft : el.scrollTop;
     const viewport = Lo.horizontal ? el.clientWidth || 1 : el.clientHeight || 1;
     const starts = Lo.horizontal ? Lo.lefts : Lo.tops;
@@ -1344,7 +1556,7 @@ function Workspace({
     anchor.current = { i: vf, off: (position - starts[vf]) / Math.max(1, extents[vf]) };
     setRange((r) => (r.vf === vf && r.vl === vl ? r : { vf, vl }));
     if (performance.now() > navLock.current) { navTarget.current = null; setPage(cur + 1); }
-  }, [activeTurnMode, page]);
+  }, [activeTurnMode, isPdfFullscreen, page]);
   const onScroll = useCallback(() => {
     if (containerRef.current) {
       viewDataRef.current.scrollTop = containerRef.current.scrollTop;
@@ -1358,17 +1570,62 @@ function Workspace({
       const el = containerRef.current;
       const currentLayout = layoutRef.current;
       if (el && currentLayout) {
-        viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft, ...viewAnchor(currentLayout, el.scrollTop, el.scrollLeft) };
+        viewDataRef.current = {
+          ...viewDataRef.current,
+          scrollTop: el.scrollTop,
+          scrollLeft: el.scrollLeft,
+          ...(isPdfFullscreen ? { anchorPage: page, anchorOffset: fullscreenAnchor.current.y } : viewAnchor(currentLayout, el.scrollTop, el.scrollLeft)),
+        };
       }
     });
-  }, [measure, scheduleViewSave]);
+  }, [isPdfFullscreen, measure, page, scheduleViewSave]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
   // Keep the reading position stable across zoom, fit and lazily discovered page sizes.
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el || !layout) return;
-    if (!didInit.current) {
+    if (isPdfFullscreen) {
+      didInit.current = true;
+      const index = Math.max(0, Math.min(page - 1, layout.ws.length - 1));
+      const innerWidth = Math.max(box.w, layout.totalWidth);
+      const pendingZoom = pendingZoomAnchor.current;
+      if (pendingZoom?.page === page) {
+        const positionLeft = layout.lefts[index] ?? 0;
+        const positionTop = layout.tops[index] ?? 0;
+        el.scrollLeft = Math.max(0, Math.min(
+          layout.totalWidth - el.clientWidth,
+          positionLeft + pendingZoom.anchor.x * layout.ws[index] - pendingZoom.viewportX,
+        ));
+        el.scrollTop = Math.max(0, Math.min(
+          layout.total - el.clientHeight,
+          positionTop + pendingZoom.anchor.y * layout.hs[index] - pendingZoom.viewportY,
+        ));
+        fullscreenAnchor.current = pendingZoom.anchor;
+        pendingZoomAnchor.current = null;
+      } else {
+        const requestedAnchor = pendingFullscreenAnchor.current ?? fullscreenAnchor.current;
+        const scroll = scrollToPageAnchor({
+          pageLeft: layout.lefts[index] ?? 0,
+          pageTop: layout.tops[index] ?? 0,
+          pageWidth: layout.ws[index] ?? 1,
+          pageHeight: layout.hs[index] ?? 1,
+          anchor: requestedAnchor,
+          viewportWidth: el.clientWidth,
+          viewportHeight: el.clientHeight,
+          contentWidth: layout.totalWidth,
+          contentHeight: layout.total,
+        });
+        el.scrollLeft = scroll.left;
+        el.scrollTop = scroll.top;
+        fullscreenAnchor.current = requestedAnchor;
+        pendingFullscreenAnchor.current = null;
+      }
+      viewReadyRef.current = true;
+      setViewReady(true);
+      viewDataRef.current.scrollTop = el.scrollTop;
+      viewDataRef.current.scrollLeft = el.scrollLeft;
+    } else if (!didInit.current) {
       if (!box.h) return;
       didInit.current = true;
       const savedAnchorPage = Number.isFinite(initialLayerView.anchorPage)
@@ -1391,6 +1648,44 @@ function Workspace({
       viewDataRef.current.scrollTop = el.scrollTop;
       viewDataRef.current.scrollLeft = el.scrollLeft;
       setViewReady(true);
+    } else if (pendingNormalScrollRestore.current) {
+      const restore = pendingNormalScrollRestore.current;
+      pendingNormalScrollRestore.current = null;
+      if (restore.pageChanged) {
+        const index = Math.max(0, Math.min(page - 1, layout.tops.length - 1));
+        if (layout.horizontal) {
+          const target = Math.max(0, (innerW - layout.maxW) / 2 + layout.lefts[index] - 12);
+          el.scrollLeft = Math.min(target, layout.totalWidth - el.clientWidth);
+        } else {
+          el.scrollTop = Math.max(0, Math.min(layout.total - el.clientHeight, layout.tops[index] - 12));
+        }
+      } else {
+        el.scrollTop = Math.max(0, Math.min(layout.total - el.clientHeight, restore.scrollTop));
+        el.scrollLeft = Math.max(0, Math.min(layout.totalWidth - el.clientWidth, restore.scrollLeft));
+      }
+    } else if (pendingZoomAnchor.current?.page === page) {
+      const pending = pendingZoomAnchor.current;
+      const index = page - 1;
+      const horizontalOrSpread = layout.horizontal || activeTurnMode === 'spread';
+      const left = horizontalOrSpread
+        ? (Math.max(box.w, layout.totalWidth) - layout.maxW) / 2 + layout.lefts[index]
+        : (Math.max(box.w, layout.totalWidth) - layout.ws[index]) / 2;
+      const scroll = scrollPageAnchorToViewportPoint({
+        pageLeft: left,
+        pageTop: layout.tops[index],
+        pageWidth: layout.ws[index],
+        pageHeight: layout.hs[index],
+        anchor: pending.anchor,
+        viewportX: pending.viewportX,
+        viewportY: pending.viewportY,
+        viewportWidth: el.clientWidth,
+        viewportHeight: el.clientHeight,
+        contentWidth: layout.totalWidth,
+        contentHeight: layout.total,
+      });
+      el.scrollLeft = scroll.left;
+      el.scrollTop = scroll.top;
+      pendingZoomAnchor.current = null;
     } else if (navTarget.current != null && performance.now() < navLock.current) {
       if (layout.horizontal) el.scrollLeft = Math.max(0, layout.lefts[navTarget.current] - 12);
       else el.scrollTop = Math.max(0, layout.tops[navTarget.current] - 12);
@@ -1409,13 +1704,27 @@ function Workspace({
     measure();
     const position = viewAnchor(layout, el.scrollTop, el.scrollLeft);
     viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft, ...position };
-  }, [layout, box.h, box.w, measure, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft]);
+  }, [layout, box.h, box.w, measure, isPdfFullscreen, page, activeTurnMode, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!Lo) return;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo.tops.length);
     if (meta?.kind === 'pdf') beginPdfTiming('pageJump', docId, next);
+    if (isPdfFullscreen) {
+      pendingZoomAnchor.current = null;
+      pendingFullscreenAnchor.current = fullscreenAnchor.current;
+      navTarget.current = null;
+      cancelWheelMotion();
+      setPage(next);
+      setPageInput(String(next));
+      rememberLayerView({ page: next });
+      requestAnimationFrame(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
+        if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
+      });
+      return;
+    }
     const horizontal = Lo.horizontal;
     const position = horizontal ? Lo.lefts[next - 1] : Lo.tops[next - 1];
     const extent = horizontal ? Lo.totalWidth : Lo.total;
@@ -1435,7 +1744,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [cancelWheelMotion, docId, meta?.kind, rememberLayerView]);
+  }, [cancelWheelMotion, docId, isPdfFullscreen, meta?.kind, rememberLayerView]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     const element = containerRef.current;
@@ -2248,7 +2557,7 @@ function Workspace({
       if (event.ctrlKey) {
         event.preventDefault();
         cancelWheelMotion();
-        zoomBy(event.deltaY < 0 ? 1.08 : 1 / 1.08);
+        zoomBy(event.deltaY < 0 ? 1.08 : 1 / 1.08, { clientX: event.clientX, clientY: event.clientY });
         return;
       }
 
@@ -2257,7 +2566,7 @@ function Workspace({
       let dx = event.deltaX * unit;
       let dy = event.deltaY * unit;
       if (event.shiftKey && dx === 0) { dx = dy; dy = 0; }
-      else if (scrollAxis === 'horizontal' && dy !== 0) { dx += dy; dy = 0; }
+      else if (!isPdfFullscreen && scrollAxis === 'horizontal' && dy !== 0) { dx += dy; dy = 0; }
       if (!dx && !dy) return;
       event.preventDefault();
 
@@ -2290,7 +2599,7 @@ function Workspace({
       el.removeEventListener('wheel', onWheel);
       cancelWheelMotion();
     };
-  }, [animateScrollTarget, cancelWheelMotion, meta, scrollAxis, zoomBy]);
+  }, [animateScrollTarget, cancelWheelMotion, isPdfFullscreen, meta, scrollAxis, zoomBy]);
 
   useEffect(() => {
     if (activeScrollSettings.smooth || !wheelTargetRef.current) return;
@@ -2383,9 +2692,15 @@ function Workspace({
   }
 
   const innerW = Math.max(box.w, layout?.totalWidth ?? 0);
-  const framePadding = renderNeighborPages ? 3 : 0;
-  const frameFrom = Math.max(0, range.vf - framePadding);
-  const frameTo = Math.min(pageCount - 1, range.vl + framePadding);
+  const visibleScale = isPdfFullscreen && layout
+    ? Math.sqrt((layout.scaleXs[page - 1] ?? zoom) * (layout.scaleYs[page - 1] ?? zoom))
+    : zoom;
+  const zoomLabel = isPdfFullscreen && fit === 'stretch'
+    ? t('تمديد', 'Stretch')
+    : `${Math.round(visibleScale * 100)}%`;
+  const framePadding = renderNeighborPages && !isPdfFullscreen ? 3 : 0;
+  const frameFrom = isPdfFullscreen ? page - 1 : Math.max(0, range.vf - framePadding);
+  const frameTo = isPdfFullscreen ? page - 1 : Math.min(pageCount - 1, range.vl + framePadding);
   const slots: number[] = [];
   if (layout) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
   const canUndo = undoStack.current.length > 0;
@@ -2463,7 +2778,7 @@ function Workspace({
   };
 
   return (
-      <div className={cn('relative flex min-h-0 flex-col bg-background', embedded ? 'h-full' : 'h-[100dvh]')}>
+      <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
       {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="theme-chrome z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
         {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
@@ -2512,7 +2827,7 @@ function Workspace({
 
         {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
-          <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{Math.round(zoom * 100)}%</span>
+          <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{zoomLabel}</span>
           <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
           <div className="hidden items-center gap-0.5 sm:flex">
             <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
@@ -2607,10 +2922,16 @@ function Workspace({
                     <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
                     <span className="mx-0.5 h-6 w-px bg-border" />
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
-                    <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{Math.round(zoom * 100)}%</span>
+                    <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{zoomLabel}</span>
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
+                    {meta?.kind === 'pdf' && <>
+                      <IconBtn testId="button-fit-fill" label={t('ملء مساحة العرض مع الحفاظ على النسبة وقص قابل للتحريك', 'Fill viewport proportionally; pan to see cropped edges')} active={fit === 'fill'} onClick={() => applyFitMode('fill')}><Maximize2 className="size-4" /></IconBtn>
+                      <IconBtn testId="button-fit-stretch" label={t('تمديد الصفحة صراحةً مع تغيير النسبة', 'Stretch page explicitly and change its aspect ratio')} active={fit === 'stretch'} onClick={() => applyFitMode('stretch')}><StretchHorizontal className="size-4" /></IconBtn>
+                      <span className="mx-0.5 h-6 w-px bg-border" />
+                      <IconBtn testId="button-fullscreen-recenter" label={t('إعادة توسيط الصفحة دون تغيير التكبير', 'Recenter page without changing zoom')} onClick={recenterPdfPage}><Crosshair className="size-4" /></IconBtn>
+                    </>}
                   </>
                 )}
                 {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}
@@ -2775,8 +3096,8 @@ function Workspace({
           />
         )}
         <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers}
-          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
-          className={cn('absolute overflow-auto', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
+          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: isPdfFullscreen || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
+          className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout ? (
             <div className="p-7 flex flex-col items-center gap-7">
@@ -2803,16 +3124,21 @@ function Workspace({
                     annK={k}
                     renderMaxDpr={renderMaxDpr}
                     top={layout.tops[i]}
-                    left={Math.round(layout.horizontal || activeTurnMode === 'spread'
-                      ? (innerW - layout.maxW) / 2 + layout.lefts[i]
-                      : (innerW - layout.ws[i]) / 2)}
+                    left={Math.round(isPdfFullscreen
+                      ? layout.lefts[i]
+                      : layout.horizontal || activeTurnMode === 'spread'
+                        ? (innerW - layout.maxW) / 2 + layout.lefts[i]
+                        : (innerW - layout.ws[i]) / 2)}
                     cssW={layout.ws[i]}
                     cssH={layout.hs[i]}
                     rotation={layer === 'board' ? 0 : pageSettings.rotation}
                     snap={activeTurnMode !== 'continuous'}
                     pageW={sz.w}
                     pageH={sz.h}
-                    zoom={zoom}
+                    zoom={layer === 'page' ? Math.sqrt(layout.scaleXs[i] * layout.scaleYs[i]) : zoom}
+                    annotationScaleX={layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270) ? layout.scaleYs[i] : layout.scaleXs[i]}
+                    annotationScaleY={layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270) ? layout.scaleXs[i] : layout.scaleYs[i]}
+                    pdfRenderScale={meta!.kind === 'pdf' ? layout.renderScales[i] : undefined}
                     layer={layer}
                     kind={meta!.kind}
                     imageNoteUrl={meta!.imageNote ? imageNoteUrl : null}
@@ -3154,6 +3480,7 @@ interface SlotProps {
   smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
+  annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number;
   rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
@@ -3177,7 +3504,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       ? <img src={p.imageNoteUrl} alt="" draggable={false} className="absolute inset-0 size-full object-fill" />
       : <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
     : p.live && p.pdf
-      ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
+      ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
       : p.live && p.pptxRenderer
         ? <PptxSlideCanvas renderer={p.pptxRenderer} pageNumber={p.n} pageWidth={p.pageW} zoom={p.zoom} maxDpr={p.renderMaxDpr} onError={p.onError} onRendered={p.onPageRendered} />
       : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
@@ -3234,8 +3561,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             scale={p.layer === 'board'
               ? Math.sqrt((p.cssW / Math.max(1, p.pageW)) * (p.cssH / Math.max(1, p.pageH)))
               : p.zoom}
-            scaleX={p.layer === 'board' ? p.cssW / Math.max(1, p.pageW) : p.zoom}
-            scaleY={p.layer === 'board' ? p.cssH / Math.max(1, p.pageH) : p.zoom}
+            scaleX={p.layer === 'board' ? p.cssW / Math.max(1, p.pageW) : p.annotationScaleX}
+            scaleY={p.layer === 'board' ? p.cssH / Math.max(1, p.pageH) : p.annotationScaleY}
             tool={p.tool}
             eraserMode={p.eraserMode}
             brush={p.brush}
