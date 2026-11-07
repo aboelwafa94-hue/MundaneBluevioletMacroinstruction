@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  computePdfDisplayGeometry,
+  pageAnchorAtViewportCenter,
+  pageAnchorAtViewportPoint,
+  scrollPageAnchorToViewportPoint,
+  scrollToPageAnchor,
+} from './pdf-display-geometry';
+import { normalizeLayerView } from './whiteboard-state';
+
+describe('PDF display geometry', () => {
+  it('fits portrait, landscape, long, and unusual pages without changing their ratio', () => {
+    const pages = [
+      [595, 842],
+      [842, 595],
+      [400, 1600],
+      [1700, 500],
+    ];
+    for (const [width, height] of pages) {
+      const fit = computePdfDisplayGeometry(width, height, 1360, 760, 'page');
+      assert.ok(Math.abs(fit.width / fit.height - width / height) < 1e-8);
+      assert.ok(fit.width <= 1360);
+      assert.ok(fit.height <= 760);
+    }
+  });
+
+  it('fills the viewport proportionally and exposes crop as a two-axis pan range', () => {
+    const fill = computePdfDisplayGeometry(595, 842, 1360, 760, 'fill');
+    assert.ok(Math.abs(fill.width / fill.height - 595 / 842) < 1e-8);
+    assert.ok(fill.width >= 1360);
+    assert.ok(fill.height >= 760);
+    assert.ok(Math.abs(fill.contentWidth - 1360) < 1e-8);
+    assert.ok(fill.contentHeight - 760 > 0);
+  });
+
+  it('keeps Stretch explicit and independent from proportional fit modes', () => {
+    const stretched = computePdfDisplayGeometry(595, 842, 1360, 760, 'stretch');
+    assert.ok(Math.abs(stretched.width - 1360) < 1e-8);
+    assert.ok(Math.abs(stretched.height - 760) < 1e-8);
+    assert.ok(Math.abs(stretched.width / stretched.height - 595 / 842) > 0.01);
+    const fill = computePdfDisplayGeometry(595, 842, 1360, 760, 'fill');
+    assert.ok(Math.abs(fill.width / 595 - fill.height / 842) < 1e-8);
+  });
+
+  it('recenters without changing zoom and preserves a page point through zoom changes', () => {
+    const initial = computePdfDisplayGeometry(1700, 500, 1360, 760, 'fill');
+    const centered = scrollToPageAnchor({
+      pageLeft: initial.left, pageTop: initial.top, pageWidth: initial.width, pageHeight: initial.height,
+      anchor: { x: 0.5, y: 0.5 }, viewportWidth: 1360, viewportHeight: 760,
+      contentWidth: initial.contentWidth, contentHeight: initial.contentHeight,
+    });
+    assert.ok(Math.abs(centered.left - (initial.contentWidth - 1360) / 2) < 1e-8);
+    assert.ok(Math.abs(centered.top - (initial.contentHeight - 760) / 2) < 1e-8);
+
+    const anchor = pageAnchorAtViewportCenter({
+      pageLeft: initial.left, pageTop: initial.top, pageWidth: initial.width, pageHeight: initial.height,
+      scrollLeft: 90, scrollTop: 0, viewportWidth: 1360, viewportHeight: 760,
+    });
+    const zoomed = computePdfDisplayGeometry(1700, 500, 1360, 760, 'manual', initial.scale * 1.25);
+    const restored = scrollToPageAnchor({
+      pageLeft: zoomed.left, pageTop: zoomed.top, pageWidth: zoomed.width, pageHeight: zoomed.height,
+      anchor, viewportWidth: 1360, viewportHeight: 760,
+      contentWidth: zoomed.contentWidth, contentHeight: zoomed.contentHeight,
+    });
+    const preserved = pageAnchorAtViewportCenter({
+      pageLeft: zoomed.left, pageTop: zoomed.top, pageWidth: zoomed.width, pageHeight: zoomed.height,
+      scrollLeft: restored.left, scrollTop: restored.top, viewportWidth: 1360, viewportHeight: 760,
+    });
+    assert.ok(Math.abs(preserved.x - anchor.x) < 1e-8);
+    assert.ok(Math.abs(preserved.y - anchor.y) < 1e-8);
+  });
+
+  it('keeps the point beneath an arbitrary zoom cursor stationary', () => {
+    const initial = computePdfDisplayGeometry(1700, 500, 1360, 760, 'manual', 1.5);
+    const viewportPoint = { x: 425, y: 280 };
+    const anchor = pageAnchorAtViewportPoint({
+      pageLeft: initial.left, pageTop: initial.top, pageWidth: initial.width, pageHeight: initial.height,
+      scrollLeft: 90, scrollTop: 65, viewportX: viewportPoint.x, viewportY: viewportPoint.y,
+    });
+    const zoomed = computePdfDisplayGeometry(1700, 500, 1360, 760, 'manual', 1.8);
+    const scroll = scrollPageAnchorToViewportPoint({
+      pageLeft: zoomed.left, pageTop: zoomed.top, pageWidth: zoomed.width, pageHeight: zoomed.height,
+      anchor, viewportX: viewportPoint.x, viewportY: viewportPoint.y,
+      viewportWidth: 1360, viewportHeight: 760,
+      contentWidth: zoomed.contentWidth, contentHeight: zoomed.contentHeight,
+    });
+    const preserved = pageAnchorAtViewportPoint({
+      pageLeft: zoomed.left, pageTop: zoomed.top, pageWidth: zoomed.width, pageHeight: zoomed.height,
+      scrollLeft: scroll.left, scrollTop: scroll.top,
+      viewportX: viewportPoint.x, viewportY: viewportPoint.y,
+    });
+    assert.ok(Math.abs(preserved.x - anchor.x) < 1e-8);
+    assert.ok(Math.abs(preserved.y - anchor.y) < 1e-8);
+  });
+
+  it('normalizes the proportional Fill and explicit Stretch modes as distinct saved view choices', () => {
+    assert.equal(normalizeLayerView({ fit: 'fill' }).fit, 'fill');
+    assert.equal(normalizeLayerView({ fit: 'stretch' }).fit, 'stretch');
+    assert.equal(normalizeLayerView({ fit: 'unknown' }).fit, null);
+  });
+});
