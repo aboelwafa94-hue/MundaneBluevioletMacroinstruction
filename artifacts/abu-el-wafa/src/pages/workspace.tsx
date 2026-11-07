@@ -8,6 +8,7 @@ import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
 import { PptxDocumentActions } from '@/components/pptx-document-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/dialogs';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
@@ -15,13 +16,14 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
+import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
 import { GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
 import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type TeacherAction } from '@/components/teacher-tools';
 import { TeacherSelectionOverlay } from '@/components/teacher-selection-overlay';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
 import {
-  annKey, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPresentationAnnotationRecovery, uid,
+  annKey, clearPdfAnnotations, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, restorePdfAnnotations, uid,
   listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
@@ -29,6 +31,7 @@ import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-ca
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
+import { parsePageSelection } from '@/lib/whiteboard-state';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
@@ -51,6 +54,7 @@ import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whitebo
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
+import { historyChanges } from '@/lib/annotation-history.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
 import {
   computePdfContinuousPageLayout, computePdfDisplayGeometry, getVisiblePdfPageRange,
@@ -119,7 +123,7 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
 });
 const DEFAULT_PREFS: ToolPrefs = {
   tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line',
-  eraserMode: 'stroke', highlightOpacity: 40,
+  eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: HIGHLIGHT_COLORS[0], shape: INK_COLORS[0], text: INK_COLORS[0] },
 };
@@ -144,7 +148,8 @@ interface Layout {
   scaleXs: number[]; scaleYs: number[]; renderScales: number[];
   total: number; totalWidth: number; maxW: number; maxPtW: number; horizontal: boolean;
 }
-interface HistEntry { key: string; before: AnnObj[]; after: AnnObj[] }
+interface HistChange { key: string; before: AnnObj[]; after: AnnObj[] }
+interface HistEntry extends HistChange { grouped?: HistChange[] }
 
 /** Largest index whose top <= y (0 if none). */
 function lastStart(tops: number[], y: number) {
@@ -783,10 +788,15 @@ function Workspace({
   const [pptxAnnotationsVisible, setPptxAnnotationsVisible] = useState(() =>
     readJSON<unknown>(pptxAnnotationsKey, true) !== false);
   const [hasPptxRecovery, setHasPptxRecovery] = useState(false);
+  const [hasPdfRecovery, setHasPdfRecovery] = useState(false);
   const [pptxActionsOpen, setPptxActionsOpen] = useState(false);
   const [pptxExportBusy, setPptxExportBusy] = useState<null | 'pdf' | 'pptx'>(null);
   const [whiteboardExportOpen, setWhiteboardExportOpen] = useState(false);
   const [whiteboardExportBusy, setWhiteboardExportBusy] = useState(false);
+  const [pdfAnnotationExportOpen, setPdfAnnotationExportOpen] = useState(false);
+  const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
+  const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
+  const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
   const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
@@ -1074,6 +1084,17 @@ function Workspace({
       if (active) setHasPptxRecovery(available);
     }).catch(() => {
       if (active) setHasPptxRecovery(false);
+    });
+    return () => { active = false; };
+  }, [docId, meta?.kind]);
+  useEffect(() => {
+    let active = true;
+    setHasPdfRecovery(false);
+    if (meta?.kind !== 'pdf') return () => { active = false; };
+    void hasPdfAnnotationRecovery(docId).then((available) => {
+      if (active) setHasPdfRecovery(available);
+    }).catch(() => {
+      if (active) setHasPdfRecovery(false);
     });
     return () => { active = false; };
   }, [docId, meta?.kind]);
@@ -2007,6 +2028,16 @@ function Workspace({
     apply(k, next);
   }, [apply]);
 
+  const commitGroup = useCallback((rawChanges: HistChange[]) => {
+    const changes = rawChanges.filter((change) => change.before !== change.after);
+    if (!changes.length) return;
+    const first = changes[0]!;
+    undoStack.current.push({ ...first, grouped: changes });
+    if (undoStack.current.length > 200) undoStack.current.shift();
+    redoStack.current = [];
+    for (const change of changes) apply(change.key, change.after);
+  }, [apply]);
+
   const revealKey = useCallback((k: string) => {
     const [, lyr, pg] = k.split('::');
     const n = Number(pg);
@@ -2016,17 +2047,17 @@ function Workspace({
     const e = undoStack.current.pop();
     if (!e) return;
     redoStack.current.push(e);
-    apply(e.key, e.before);
+    for (const change of historyChanges(e, 'undo')) apply(change.key, change.objects);
     setSel({ key: '', ids: [] });
-    revealKey(e.key);
+    if (!e.grouped) revealKey(e.key);
   }, [apply, revealKey]);
   const redo = useCallback(() => {
     const e = redoStack.current.pop();
     if (!e) return;
     undoStack.current.push(e);
-    apply(e.key, e.after);
+    for (const change of historyChanges(e, 'redo')) apply(change.key, change.objects);
     setSel({ key: '', ids: [] });
-    revealKey(e.key);
+    if (!e.grouped) revealKey(e.key);
   }, [apply, revealKey]);
 
   const loadAnnotationRecord = useCallback(async (key: string) => {
@@ -2225,6 +2256,74 @@ function Workspace({
     }
   }, [docId, flush, meta?.kind, t, toast]);
 
+  const clearPdfCurrentPage = useCallback(async () => {
+    if (meta?.kind !== 'pdf' || layer !== 'page') return;
+    try {
+      await flush();
+      const key = annKey(docId, 'page', page);
+      const before = await loadAnnotationRecord(key);
+      if (before.length) commit(key, []);
+      setSel({ key: '', ids: [] });
+      toast({ title: t('تم مسح تعليقات صفحة PDF الحالية', 'Current PDF page annotations cleared') });
+    } catch (error) {
+      toast({ title: t('تعذر مسح تعليقات الصفحة', 'Could not clear page annotations'), description: (error as Error)?.message, variant: 'destructive' });
+    }
+  }, [commit, docId, flush, layer, loadAnnotationRecord, meta?.kind, page, t, toast]);
+
+  const clearAllPdfAnnotations = useCallback(async () => {
+    if (meta?.kind !== 'pdf') return;
+    try {
+      await flush();
+      const result = await clearPdfAnnotations(docId);
+      const changes = result.entries.map(([key, before]) => ({ key, before, after: [] as AnnObj[] }));
+      for (const [key] of result.entries) {
+        cache.current.set(key, []);
+        pending.current.delete(key);
+        loading.current.delete(key);
+      }
+      commitGroup(changes);
+      setHasPdfRecovery(result.recoveryCount > 0);
+      setSel({ key: '', ids: [] });
+      setAnnTick((tick) => tick + 1);
+      setHistTick((tick) => tick + 1);
+      toast({
+        title: t('تم مسح تعليقات ملف PDF', 'PDF annotations cleared'),
+        description: result.clearedCount
+          ? t('تم حفظ نسخة استعادة محلية. يمكنك الاسترجاع من خيارات الممحاة أو استخدام تراجع.', 'A local recovery copy was saved. Restore it from eraser options or use Undo.')
+          : t('لم توجد تعليقات محفوظة في صفحات هذا الملف.', 'There were no saved annotations on this PDF.'),
+      });
+    } catch (error) {
+      toast({ title: t('تعذر مسح تعليقات PDF', 'Could not clear PDF annotations'), description: (error as Error)?.message, variant: 'destructive' });
+    }
+  }, [commitGroup, docId, flush, meta?.kind, t, toast]);
+
+  const restoreClearedPdfAnnotations = useCallback(async () => {
+    if (meta?.kind !== 'pdf') return;
+    try {
+      await flush();
+      const result = await restorePdfAnnotations(docId);
+      const beforeMap = new Map(result.beforeEntries);
+      const changes = result.entries.map(([key, after]) => ({ key, before: beforeMap.get(key) ?? [], after }));
+      commitGroup(changes);
+      setHasPdfRecovery(result.recoveryCount > 0);
+      setSel({ key: '', ids: [] });
+      toast({
+        title: t('تمت استعادة تعليقات PDF', 'PDF annotations restored'),
+        description: t(`استُعيدت تعليقات ${result.restoredCount} صفحة.`, `Restored annotations for ${result.restoredCount} page(s).`),
+      });
+    } catch (error) {
+      toast({ title: t('تعذرت استعادة التعليقات', 'Could not restore annotations'), description: (error as Error)?.message, variant: 'destructive' });
+    }
+  }, [commitGroup, docId, flush, meta?.kind, t, toast]);
+
+  const requestClearCurrentAnnotations = useCallback(() => {
+    if (meta?.kind === 'pdf' && layer === 'page') setAnnotationClearPrompt('page');
+    else {
+      commit(annKey(docId, layer, page), []);
+      setSel({ key: '', ids: [] });
+    }
+  }, [commit, docId, layer, meta?.kind, page]);
+
   const exportPptxDocument = useCallback(async (format: 'pdf' | 'pptx') => {
     if (meta?.kind !== 'pptx' || !pptxRenderer) return;
     setPptxExportBusy(format);
@@ -2251,6 +2350,42 @@ function Workspace({
       setPptxExportBusy(null);
     }
   }, [docId, flush, meta, pptxRenderer, t, toast]);
+
+  const exportPdfAnnotations = useCallback(async (requestedPages: number[]) => {
+    if (meta?.kind !== 'pdf' || !pdf) return;
+    const pages = [...new Set(requestedPages)]
+      .filter((number) => Number.isInteger(number) && number >= 1 && number <= pageCount)
+      .sort((a, b) => a - b);
+    if (!pages.length) return;
+    setPdfAnnotationExportBusy(true);
+    setPdfAnnotationExportProgress({ done: 0, total: pages.length });
+    try {
+      await flush();
+      const { exportAnnotatedPdf } = await import('@/lib/pdf-annotation-export');
+      const bytes = await exportAnnotatedPdf(
+        pdf,
+        pages,
+        (number) => getAnnotations(annKey(docId, 'page', number)),
+        (done, total) => setPdfAnnotationExportProgress({ done, total }),
+      );
+      const buffer = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(buffer).set(bytes);
+      downloadLocalFile(buffer, 'application/pdf', safePptxDownloadName(meta.title, 'annotated.pdf'));
+      setPdfAnnotationExportOpen(false);
+      toast({
+        title: t('تم تصدير نسخة PDF', 'PDF copy exported'),
+        description: t('حُفظت نسخة مستقلة بالتعليقات، وبقي الملف الأصلي وتعليقاته القابلة للتعديل كما هي.', 'A separate copy with annotations was saved; the original PDF and editable annotations remain unchanged.'),
+      });
+    } catch (error) {
+      toast({
+        title: t('تعذر تصدير PDF', 'PDF export failed'),
+        description: error instanceof Error ? error.message : t('حدث خطأ غير متوقع', 'Unexpected error'),
+        variant: 'destructive',
+      });
+    } finally {
+      setPdfAnnotationExportBusy(false);
+    }
+  }, [docId, flush, meta, pageCount, pdf, t, toast]);
 
   const exportWhiteboard = useCallback(async (format: WhiteboardExportFormat, selectedPages: number[]) => {
     if (!meta || layer !== 'board' || !sizes) return;
@@ -3237,6 +3372,10 @@ function Workspace({
                     tool={prefs.tool}
                     inputMode={inputMode}
                     eraserMode={prefs.eraserMode}
+                    eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
+                    eraserSensitivity={prefs.eraserSensitivity}
+                    eraserPressureEnabled={prefs.eraserPressureEnabled}
+                    pressureCapability={pressureCapability}
                     presenter={presenterOn}
                     penSettings={penSettings}
                     smartShapeSettings={smartShapeSettings}
@@ -3381,6 +3520,21 @@ function Workspace({
             onPenPreset={choosePenPreset}
             eraserMode={prefs.eraserMode}
             onEraserMode={(mode) => setPrefs((current) => ({ ...current, eraserMode: mode }))}
+            eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
+            onEraserOnlyHighlighter={(enabled) => setPrefs((current) => ({ ...current, eraserOnlyHighlighter: enabled }))}
+            eraserSensitivity={prefs.eraserSensitivity}
+            onEraserSensitivity={(value) => setPrefs((current) => ({ ...current, eraserSensitivity: value }))}
+            eraserPressureEnabled={prefs.eraserPressureEnabled}
+            eraserPressureAvailable={pressureCapability === 'available'}
+            onEraserPressureEnabled={(enabled) => setPrefs((current) => ({
+              ...current, eraserPressureEnabled: pressureCapability === 'available' && enabled,
+            }))}
+            canManagePdfAnnotations={meta.kind === 'pdf' && layer === 'page'}
+            hasPdfAnnotationRecovery={hasPdfRecovery}
+            onClearPdfPage={() => setAnnotationClearPrompt('page')}
+            onClearAllPdfAnnotations={() => setAnnotationClearPrompt('pdf')}
+            onRestorePdfAnnotations={() => { void restoreClearedPdfAnnotations(); }}
+            onExportAnnotatedPdf={() => setPdfAnnotationExportOpen(true)}
             onTool={setTool}
             onBrush={pickBrush}
             onShape={(s) => setTool(s)}
@@ -3390,7 +3544,7 @@ function Workspace({
             onUndo={undo}
             onRedo={redo}
             onDelete={deleteSelected}
-            onClear={() => { commit(currentKey, []); setSel({ key: '', ids: [] }); }}
+            onClear={requestClearCurrentAnnotations}
             keys={keys}
             presenterOn={presenterOn}
             dotVisible={dotVisible}
@@ -3479,6 +3633,31 @@ function Workspace({
             onExport={(format, pages) => { void exportWhiteboard(format, pages); }}
           />
         )}
+        <PdfAnnotationExportDialog
+          open={pdfAnnotationExportOpen}
+          onOpenChange={setPdfAnnotationExportOpen}
+          page={page}
+          pageCount={pageCount}
+          busy={pdfAnnotationExportBusy}
+          progress={pdfAnnotationExportProgress}
+          onExport={(pages) => { void exportPdfAnnotations(pages); }}
+        />
+        <ConfirmDialog
+          open={annotationClearPrompt === 'page'}
+          onOpenChange={(open) => { if (!open) setAnnotationClearPrompt(null); }}
+          title={t('مسح تعليقات صفحة PDF الحالية؟', 'Clear annotations on this PDF page?')}
+          description={t('سيتم حذف التعليقات المضافة لهذه الصفحة فقط، ولن يتغير محتوى PDF أو تعليقات الصفحات الأخرى. يمكنك استخدام «تراجع» لاستعادتها.', 'Only annotations on this page will be cleared. The PDF content and annotations on other pages stay unchanged. Use Undo to restore them.')}
+          confirmLabel={t('مسح تعليقات الصفحة', 'Clear page annotations')}
+          onConfirm={() => { setAnnotationClearPrompt(null); void clearPdfCurrentPage(); }}
+        />
+        <ConfirmDialog
+          open={annotationClearPrompt === 'pdf'}
+          onOpenChange={(open) => { if (!open) setAnnotationClearPrompt(null); }}
+          title={t('مسح تعليقات ملف PDF بالكامل؟', 'Clear all annotations in this PDF?')}
+          description={t('سيشمل المسح التعليقات المضافة على جميع صفحات ملف PDF الحالي فقط. لن يُحذف الملف أو محتواه أو السبورة. سيُحفظ سجل استعادة محلي، ويمكن التراجع عن العملية.', 'This clears user annotations on every page of this PDF only. It does not delete the PDF, its page content, or the whiteboard. A local recovery snapshot is saved, and the action can be undone.')}
+          confirmLabel={t('مسح تعليقات جميع الصفحات', 'Clear all page annotations')}
+          onConfirm={() => { setAnnotationClearPrompt(null); void clearAllPdfAnnotations(); }}
+        />
         {layout && !isFs && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
@@ -3555,6 +3734,8 @@ interface SlotProps {
   onTeacherSelectionCancel: () => void;
   inputMode: InputMode; presenter: boolean;
   eraserMode: EraserMode;
+  eraserOnlyHighlighter: boolean; eraserSensitivity: number; eraserPressureEnabled: boolean;
+  pressureCapability: PressureCapability;
   boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   penSettings: PenSettings; onPressureCapability: (capability: PressureCapability) => void;
@@ -3646,6 +3827,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             scaleY={p.layer === 'board' ? p.cssH / Math.max(1, p.pageH) : p.annotationScaleY}
             tool={p.tool}
             eraserMode={p.eraserMode}
+            eraserOnlyHighlighter={p.eraserOnlyHighlighter}
+            eraserSensitivity={p.eraserSensitivity}
+            eraserPressureEnabled={p.eraserPressureEnabled}
+            pressureCapability={p.pressureCapability}
             brush={p.brush}
             color={p.color}
             width={p.width}
