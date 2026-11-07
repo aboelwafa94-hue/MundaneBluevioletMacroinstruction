@@ -22,6 +22,7 @@ import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/li
 import { recordPdfImportFailure } from '@/lib/pdf-runtime-diagnostics';
 import { friendlyPptxError, inspectPptx, isPptxFilename } from '@/lib/pptx';
 import { isLibraryQuickActionAvailable, runLibraryQuickAction } from '@/lib/library-quick-actions.mjs';
+import { matchesLibrarySearch, normalizeLibrarySearchText } from '@/lib/library-search';
 import type { AnnObj } from '@/lib/annotations';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
@@ -95,7 +96,6 @@ function useLibrary() {
   return { docs, folders, loading, error, reload: load };
 }
 
-const normAr = (s: string) => s.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 const folderPathLabel = (folder: Folder | undefined, folders: Folder[]) => {
   if (!folder) return '';
   const parts = [folder.name];
@@ -193,6 +193,10 @@ export default function Library() {
     }
     return path;
   }, [activeFolder, folders]);
+  const folderLabels = useMemo(
+    () => new Map<string, string>(folders.map((folder) => [folder.id, folderPathLabel(folder, folders)])),
+    [folders],
+  );
   const canGoBack = !!folderId || scope !== 'library' || kind !== 'all' || !!query.trim();
   const goBack = () => {
     if (folderId) {
@@ -238,8 +242,7 @@ export default function Library() {
     if (scope === 'recent') list = list.filter((d) => d.openedAt);
     if (scope === 'library' && folderId && !query.trim()) list = list.filter((d) => d.folderId === folderId);
     if (kind === 'pdf' || kind === 'pptx' || kind === 'note') list = list.filter((d) => d.kind === kind);
-    const q = normAr(query.trim());
-    if (q) list = list.filter((d) => normAr(d.title).includes(q));
+    if (query.trim()) list = list.filter((d) => matchesLibrarySearch(d.title, folderLabels.get(d.folderId ?? '') ?? '', query));
     if (scope === 'recent') return list.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 24);
     const by: Record<Sort, (a: DocMeta, b: DocMeta) => number> = {
       opened: (a, b) => (b.openedAt ?? b.createdAt) - (a.openedAt ?? a.createdAt),
@@ -249,7 +252,7 @@ export default function Library() {
       size: (a, b) => b.size - a.size,
     };
     return list.sort(by[sort]);
-  }, [docs, scope, folderId, kind, query, sort]);
+  }, [docs, scope, folderId, kind, query, sort, folderLabels]);
 
   const recent = useMemo(() => docs.filter((d) => d.openedAt).sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 4), [docs]);
 
@@ -387,7 +390,7 @@ export default function Library() {
     const baseName = second.title.replace(/\.(pdf|pptx)$/i, '').trim().slice(0, 48) || t('ملفات مجمّعة', 'Grouped documents');
     let name = baseName;
     let suffix = 2;
-    while (folders.some((folder) => (folder.parentId ?? null) === parentId && normAr(folder.name) === normAr(name))) {
+    while (folders.some((folder) => (folder.parentId ?? null) === parentId && normalizeLibrarySearchText(folder.name) === normalizeLibrarySearchText(name))) {
       name = `${baseName} (${suffix++})`;
     }
     const folder: Folder = { id: uid(), name, createdAt: Date.now(), parentId };
@@ -539,9 +542,9 @@ export default function Library() {
             </div>
             <div className="relative flex-1 min-w-[200px] max-w-md">
               <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <input data-testid="input-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث في كل المجلدات…', 'Search all folders…')}
+              <input data-testid="input-search" aria-label={t('البحث في الملفات والمجلدات', 'Search documents and folders')} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث باسم الملف أو المجلد…', 'Search by file or folder name…')}
                 className="w-full h-10 rounded-xl bg-card border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors placeholder:text-muted-foreground" />
-              {query && <button data-testid="button-clear-search" onClick={() => setQuery('')} className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-secondary"><X className="size-3.5" /></button>}
+              {query && <button data-testid="button-clear-search" aria-label={t('مسح البحث', 'Clear search')} onClick={() => setQuery('')} className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-secondary"><X className="size-3.5" /></button>}
             </div>
             {scope !== 'recent' && !showFolderGrid && (
               <DropdownMenu dir="rtl">
@@ -605,7 +608,7 @@ export default function Library() {
               <button data-testid="button-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="rounded-xl border border-dashed border-input hover:border-[hsl(var(--gold))] hover:text-[hsl(var(--gold))] text-muted-foreground min-h-[150px] flex flex-col items-center justify-center gap-2 transition-colors">
                 <FolderPlus className="size-6" /><L ar={folderId ? 'مجلد فرعي جديد' : 'مجلد جديد'} en={folderId ? 'New subfolder' : 'New folder'} />
               </button>
-              {folders.filter((f) => (f.parentId ?? null) === folderId && normAr(f.name).includes(normAr(query.trim()))).map((f, i) => {
+              {folders.filter((f) => (f.parentId ?? null) === folderId && normalizeLibrarySearchText(f.name).includes(normalizeLibrarySearchText(query.trim()))).map((f, i) => {
                 const inside = docs.filter((d) => d.folderId === f.id).slice(0, 3);
                 return (
                   <div key={f.id} className={cn('group relative rise', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')} style={{ animationDelay: `${i * 30}ms` }}
@@ -627,7 +630,17 @@ export default function Library() {
             <>
               {scope === 'library' && kind === 'all' && !folderId && !query && recent.length > 0 && (
                 <section className="mb-9">
-                  <h2 className="text-sm text-muted-foreground mb-3 flex items-center gap-2"><BookOpen className="size-4 text-[hsl(var(--gold))]" /><L ar="تابع من حيث توقفت" en="Continue where you left off" inline /></h2>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h2 className="text-sm text-muted-foreground flex items-center gap-2"><BookOpen className="size-4 text-[hsl(var(--gold))]" /><L ar="تابع من حيث توقفت" en="Continue where you left off" inline /></h2>
+                    <button
+                      type="button"
+                      data-testid="button-view-all-recent"
+                      onClick={() => { setScope('recent'); setFolderId(null); setKind('all'); }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Clock className="size-3.5" /><L ar="كل الملفات الأخيرة" en="All recent files" inline />
+                    </button>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                     {recent.map((d) => (
                       <button key={d.id} data-testid={`card-recent-${d.id}`} onClick={() => openDocument(d.id)} className="group flex items-center gap-3 p-2.5 rounded-xl bg-card border border-border hover:border-[hsl(184_40%_35%)] text-start transition-colors">
