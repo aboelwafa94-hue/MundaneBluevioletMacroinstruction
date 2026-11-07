@@ -537,6 +537,28 @@
   width: var(--toolbar-icon-size, 18px);
   height: var(--toolbar-icon-size, 18px);
 }
+.toolbar-horizontal-scroll {
+  min-height: 42px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--gold) / .58) transparent;
+  cursor: grab;
+}
+.toolbar-horizontal-scroll > * { flex-shrink: 0; }
+.toolbar-horizontal-scroll:focus-visible {
+  outline: 2px solid hsl(var(--gold) / .85);
+  outline-offset: 2px;
+}
+.toolbar-horizontal-scroll--dragging { cursor: grabbing; user-select: none; }
+.toolbar-horizontal-scroll::-webkit-scrollbar { height: 4px; }
+.toolbar-horizontal-scroll::-webkit-scrollbar-track { background: transparent; }
+.toolbar-horizontal-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: hsl(var(--gold) / .58);
+}
 .radial-classic-tool-label {
   max-width: 100%;
   overflow: hidden;
@@ -867,10 +889,55 @@
 [data-toolbar-size="small"] .toolbar-action { transform: scale(.9); }
 [data-toolbar-size="large"] .toolbar-action { transform: scale(1.12); }
 
-/* The compact toolbar keeps the annotation essentials visible and replaces
-   expanded color/width pickers with a quick palette and three size presets. */
+/* Tool option panels follow the toolbar's own appearance, independently of
+   the application theme and the opacity applied to its toolbar surface. */
+.toolbar-popover-surface[data-toolbar-theme="light"] {
+  --background: 42 33% 97%;
+  --foreground: 220 40% 14%;
+  --border: 218 22% 80%;
+  --card: 42 36% 99%;
+  --card-foreground: 220 40% 14%;
+  --popover: 42 36% 99%;
+  --popover-foreground: 220 40% 14%;
+  --secondary: 38 22% 91%;
+  --secondary-foreground: 220 40% 16%;
+  --muted: 38 22% 92%;
+  --muted-foreground: 218 15% 42%;
+  --input: 218 22% 78%;
+  --ring: 184 60% 36%;
+  color-scheme: light;
+  color: hsl(220 40% 14%);
+  border: 1px solid hsl(218 20% 78% / .94);
+  background: hsl(42 36% 99% / .99);
+  box-shadow: 0 12px 30px hsl(220 40% 14% / .16), inset 0 1px 0 hsl(0 0% 100% / .9);
+}
+.toolbar-popover-surface[data-toolbar-theme="dark"] {
+  --background: 220 42% 9%;
+  --foreground: 40 28% 91%;
+  --border: 218 30% 22%;
+  --card: 219 38% 12%;
+  --card-foreground: 40 28% 91%;
+  --popover: 219 40% 13%;
+  --popover-foreground: 40 28% 91%;
+  --secondary: 218 32% 17%;
+  --secondary-foreground: 40 28% 91%;
+  --muted: 218 32% 15%;
+  --muted-foreground: 216 16% 70%;
+  --input: 218 28% 24%;
+  --ring: 184 60% 42%;
+  color-scheme: dark;
+  color: hsl(40 28% 91%);
+  border: 1px solid hsl(218 30% 27% / .94);
+  background: hsl(219 40% 12% / .99);
+  box-shadow: 0 14px 34px hsl(222 60% 2% / .42), inset 0 1px 0 hsl(0 0% 100% / .055);
+}
+
+/* Legacy compact keeps annotation essentials visible. The scrollable variant
+   exposes the full control set without wrapping or shrinking its buttons. */
 .toolbar-compact .toolbar-classic-only { display: none; }
 .toolbar-compact .toolbar-classic-only.toolbar-classic-essential { display: inline-flex; }
 .toolbar-compact .toolbar-separator { display: none; }
 .toolbar-compact .toolbar-compact-swatches,
 .toolbar-compact .toolbar-compact-width { display: flex; }
+.toolbar-compact.toolbar-horizontal-scroll .toolbar-classic-only { display: inline-flex; }
+.toolbar-compact.toolbar-horizontal-scroll .toolbar-separator { display: block; }

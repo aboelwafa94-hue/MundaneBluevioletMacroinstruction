@@ -43,7 +43,7 @@ import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
 import { DEFAULT_QUICK_COLORS, normalizeQuickColors, QUICK_COLORS_KEY } from '@/lib/quick-colors';
 import {
-  closestQuickWidth, defaultDrawingToolSettings, DRAWING_TOOL_SETTINGS_KEY, normalizeDrawingToolSettings,
+  closestQuickWidth, defaultDrawingToolSettings, DRAWING_TOOL_SETTINGS_KEY, normalizeDrawingToolSettings, replaceQuickWidthSlot,
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
 import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
@@ -2688,8 +2688,7 @@ function Workspace({
       }));
     }
     if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
-      const quickWidths = [...drawingProfile.quickWidths] as [number, number, number];
-      quickWidths[drawingProfile.activeQuickWidth] = nextWidth;
+      const quickWidths = replaceQuickWidthSlot(drawingProfile.quickWidths, drawingProfile.activeQuickWidth, nextWidth);
       const levelValues = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight : BRUSH_WIDTHS[prefs.brush];
       const level = levelValues.reduce((best, value, index, list) =>
         Math.abs(value - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
@@ -2735,8 +2734,7 @@ function Workspace({
       pickPreciseWidth(nextWidth);
       return;
     }
-    const quickWidths = [...profile.quickWidths] as [number, number, number];
-    quickWidths[profile.activeQuickWidth] = nextWidth;
+    const quickWidths = replaceQuickWidthSlot(profile.quickWidths, profile.activeQuickWidth, nextWidth);
     updateDrawingProfile(id, { width: nextWidth, quickWidths });
   };
   const pickBrush = (b: Brush) => {
@@ -2750,9 +2748,8 @@ function Workspace({
     if (!preset) return;
     const profile = drawingToolSettings.profiles[preset.brush];
     const quickSlot = closestQuickWidth(preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!, profile.quickWidths);
-    const quickWidths = [...profile.quickWidths] as [number, number, number];
     const width = preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!;
-    quickWidths[quickSlot] = width;
+    const quickWidths = replaceQuickWidthSlot(profile.quickWidths, quickSlot, width);
     setDrawingToolSettings((current) => ({
       ...current,
       profiles: {

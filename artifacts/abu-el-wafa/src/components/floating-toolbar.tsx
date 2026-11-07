@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eraser, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
+  Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eraser, Eye, GripHorizontal, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenLine, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck,
 } from 'lucide-react';
@@ -20,6 +20,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
+import { shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 
 export type Dock = 'top' | 'bottom' | 'left' | 'right' | 'float';
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -155,7 +156,9 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
   ];
   const previewSize = Math.max(18, Math.min(44, p.preciseWidth * 1.2));
   return (
-    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(280px,78vw)] space-y-2">
+    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(280px,78vw)] space-y-2.5">
+      <section data-testid="eraser-mode-section" className="space-y-1.5">
+      <h4 className="text-[10px] font-semibold text-muted-foreground">{t('أوضاع المسح', 'Erase modes')}</h4>
       <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('وضع الممحاة', 'Eraser mode')}>
         {modes.map((mode) => (
           <button key={mode.value} type="button" role="radio" aria-checked={p.eraserMode === mode.value}
@@ -165,6 +168,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
           </button>
         ))}
       </div>
+      </section>
       <p className="text-[10px] leading-relaxed text-muted-foreground">
         {p.eraserMode === 'area'
           ? t('يمسح الجزء الواقع داخل الدائرة فقط من ضربة القلم أو الماركر.', 'Removes only the stroke portion inside the eraser circle.')
@@ -172,6 +176,8 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
             ? t('يلمس ضربة قلم أو ماركر فيحذفها كاملة دون حذف العناصر المجاورة.', 'Touch a pen or highlighter stroke to remove that whole stroke.')
             : t('يحذف العنصر المضاف كاملًا عند لمسه، مثل شكل أو نص أو قصاصة.', 'Removes an entire added object when touched, such as a shape, text, or cutout.')}
       </p>
+      <section data-testid="eraser-size-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/35 p-2">
+        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الحجم والاستجابة', 'Size & response')}</h4>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 gap-1">
           {p.widths.map((value, index) => (
@@ -189,6 +195,9 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
       </div>
       <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
         testId="eraser-precise-size" label={t('قطر الممحاة بدقة', 'Precise eraser diameter')} color={p.color} compact />
+      </section>
+      <section data-testid="eraser-scope-section" className="space-y-1.5">
+      <h4 className="text-[10px] font-semibold text-muted-foreground">{t('نطاق الممحاة', 'Eraser scope')}</h4>
       <label className="flex min-h-8 items-center gap-2 rounded-md px-1 text-xs">
         <input type="checkbox" data-testid="eraser-only-highlighter" checked={p.eraserOnlyHighlighter}
           onChange={(event) => p.onEraserOnlyHighlighter(event.currentTarget.checked)} className="accent-[hsl(var(--petrol))]" />
@@ -218,8 +227,10 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
           {t('حساسية الضغط غير مفعّلة: لم تُرصد بيانات ضغط متغيرة وموثوقة من القلم.', 'Pressure sensitivity is unavailable until the stylus reports reliable variable pressure.')}
         </p>
       )}
+      </section>
       {p.canManagePdfAnnotations && (
-        <div className="grid gap-1 border-t border-border/70 pt-2">
+        <section data-testid="eraser-document-section" className="grid gap-1 border-t border-border/70 pt-2">
+          <h4 className="mb-0.5 text-[10px] font-semibold text-muted-foreground">{t('تعليقات المستند', 'Document annotations')}</h4>
           <button type="button" data-testid="eraser-clear-current-page" onClick={() => { p.onClearPdfPage(); onClose(); }}
             className="min-h-8 rounded-md bg-secondary px-2 text-start text-xs hover:bg-secondary/80">
             {t('مسح تعليقات صفحة PDF الحالية…', 'Clear current PDF page annotations…')}
@@ -238,7 +249,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
             className="min-h-8 rounded-md bg-[hsl(var(--petrol))] px-2 text-start text-xs text-white hover:brightness-110">
             {t('تصدير PDF مع التعليقات…', 'Export annotated PDF…')}
           </button>
-        </div>
+        </section>
       )}
     </div>
   );
@@ -259,8 +270,10 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
       ? t('الإدخال الأخير لا يرسل ضغطًا متغيرًا؛ السمك اليدوي يعمل كالمعتاد.', 'The last input reports no variable pressure; manual thickness remains available.')
       : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
   return (
-    <div data-testid={`drawing-options-${profileKind}`} className="max-h-[min(72dvh,540px)] w-[min(17rem,calc(100vw-24px))] space-y-3 overflow-y-auto overscroll-contain pe-1">
+    <div data-testid={`drawing-options-${profileKind}`} className="max-h-[min(72dvh,540px)] w-[min(17rem,calc(100vw-24px))] space-y-2.5 overflow-y-auto overscroll-contain pe-1">
       {!isHighlight && <>
+        <section data-testid="drawing-tip-section" className="space-y-1.5">
+        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('نوع رأس القلم', 'Pen tip')}</h4>
         <div className="grid grid-cols-2 gap-1">
           {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
             const MetaIcon = BRUSH_META[brush].icon;
@@ -282,16 +295,31 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
             {t(`قلم ${index + 1}`, `Pen ${index + 1}`)}
           </button>)}
         </div>
+        </section>
       </>}
-      <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لون الأداة', 'Tool color')}>
-        {(isHighlight ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
-          aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
-          onClick={() => change({ color })}
-          className={cn('size-6 rounded-full', profile.color === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}
-      </div>
-      <CustomColorPicker value={profile.color}
+      <section data-testid="drawing-color-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-2">
+        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الألوان', 'Colors')}</h4>
+        <div className="flex items-center gap-2" role="radiogroup" aria-label={t('الألوان السريعة المفضلة', 'Favorite quick colors')}>
+          {p.quickColors.map((color, index) => <button key={`${color}-${index}`} type="button" role="radio"
+            aria-label={`${t('لون سريع', 'Quick color')} ${index + 1}`} aria-checked={profile.color.toLowerCase() === color.toLowerCase()}
+            data-testid={`${profileKind}-favorite-color-${index}`} onClick={() => p.onDrawingProfileChange(profileId, { color })}
+            className={cn('size-6 shrink-0 rounded-full border border-black/10 shadow-sm transition-transform hover:scale-110',
+              profile.color.toLowerCase() === color.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')}
+            style={{ background: color }} />)}
+          <span className="text-[10px] text-muted-foreground">{t('سريعة', 'Quick')}</span>
+        </div>
+        <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لوحة الألوان', 'Color palette')}>
+          {(isHighlight ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
+            aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
+            onClick={() => change({ color })}
+            className={cn('size-6 rounded-full border border-black/10 transition-transform hover:scale-110', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
+        </div>
+        <CustomColorPicker value={profile.color}
           onChange={(color) => change({ color })}
-        testId={`custom-${profileKind}-color`} label={t('لون مخصص', 'Custom color')} />
+          testId={`custom-${profileKind}-color`} label={t('لون مخصص', 'Custom color')} />
+      </section>
+      <section data-testid="drawing-size-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-2">
+        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-[11px]"><span>{t('ثلاثة أحجام سريعة', 'Three quick sizes')}</span><output className="font-mono-num">{profile.width.toFixed(1)}</output></div>
         <div className="flex gap-1" role="group" aria-label={t('أحجام الخط السريعة', 'Quick stroke sizes')}>
@@ -306,6 +334,9 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           max={isHighlight ? 80 : p.brush === 'marker' ? 48 : 24} onChange={(width) => p.onProfilePreciseWidth(profileId, width)}
           testId={`${profileKind}-precise-width`} label={t('سُمك دقيق للحجم النشط', 'Fine thickness for active size')} color={profile.color} compact />
       </div>
+      </section>
+      <section data-testid="drawing-opacity-section" className="space-y-2 rounded-lg border border-border/70 bg-background/30 p-2">
+        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الشفافية وشكل الرأس', 'Opacity & tip shape')}</h4>
       <div className="space-y-1">
         <label className="flex items-center justify-between gap-2 text-[11px]">
           <span>{t('الشفافية', 'Opacity')}</span><output>{Math.round(profile.opacity)}%</output>
@@ -327,7 +358,10 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           ))}
         </div>
       </div>}
-      <div className="space-y-1 rounded-lg border border-border/70 bg-background/40 p-2">
+      </section>
+      <section data-testid="drawing-pressure-section" className="space-y-2 rounded-lg border border-border/70 bg-background/30 p-2">
+      <h4 className="text-[10px] font-semibold text-muted-foreground">{t('استجابة القلم', 'Pen response')}</h4>
+      <div className="space-y-1">
         <div className="flex items-center justify-between text-[11px]">
           <span>{t('حساسية الضغط الحقيقي', 'Real pressure sensitivity')}</span>
           <output>{Math.round(profile.pressureSensitivity)}%</output>
@@ -367,6 +401,7 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           <span>{t('رسم التظليل بخطوط مستقيمة', 'Draw highlighter as straight lines')}</span>
         </label>
       </div>}
+      </section>
     </div>
   );
 }
@@ -374,11 +409,15 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
 export function FloatingToolbar(p: FloatingToolbarProps) {
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
+  const scrollViewportRef = useRef<HTMLDivElement>(null);
   const [fly, setFly] = useState<Fly>(null);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
+  const [toolbarPanning, setToolbarPanning] = useState(false);
+  const toolbarPanRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number; direction: 'ltr' | 'rtl'; dragging: boolean } | null>(null);
   const dragInfo = useRef<{ ox: number; oy: number; pw: number; ph: number; w: number; h: number; px: number; py: number } | null>(null);
   const { dock } = p.state;
   const vertical = dock === 'left' || dock === 'right';
+  const horizontalScroll = p.state.style === 'compact' && !vertical;
   const tipSide = dock === 'top' ? 'bottom' : dock === 'bottom' ? 'top' : dock === 'left' ? 'right' : dock === 'right' ? 'left' : 'bottom';
 
   useEffect(() => {
@@ -386,14 +425,95 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const onDown = (e: PointerEvent) => {
       const target = e.target;
       const insideMenu = target instanceof Element && target.closest('[data-testid="radial-tool-options"]');
-      const insideSmartDock = target instanceof Element && target.closest('[data-testid="smart-dock-frame"], [data-toolbar-flyout="smart-dock"]');
-      if (!rootRef.current?.contains(target as Node) && !insideMenu && !insideSmartDock) setFly(null);
+      const insidePortaledMenu = target instanceof Element && target.closest('[data-testid="smart-dock-frame"], [data-toolbar-flyout="smart-dock"], [data-toolbar-flyout="compact"]');
+      if (!rootRef.current?.contains(target as Node) && !insideMenu && !insidePortaledMenu) setFly(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
   }, [fly]);
+  useEffect(() => {
+    if (!horizontalScroll) return;
+    const viewport = scrollViewportRef.current;
+    if (!viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      if (viewport.scrollWidth <= viewport.clientWidth + 1) return;
+      const delta = toolbarWheelDelta({
+        deltaX: event.deltaX, deltaY: event.deltaY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
+      });
+      if (delta === null) return;
+      const isRtl = getComputedStyle(viewport).direction === 'rtl';
+      const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const minScroll = isRtl ? -maxScroll : 0;
+      const maxScrollLeft = isRtl ? 0 : maxScroll;
+      const nextScrollLeft = viewport.scrollLeft + (isRtl ? -delta : delta);
+      viewport.scrollLeft = Math.max(minScroll, Math.min(maxScrollLeft, nextScrollLeft));
+      event.preventDefault();
+    };
+    viewport.addEventListener('wheel', onWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', onWheel);
+  }, [horizontalScroll]);
+
+  const onToolbarScrollPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const target = event.target;
+    const element = target instanceof Element ? target : null;
+    const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
+    const isInteractiveTarget = !isScrollHandle && Boolean(element
+      ?.closest('button, input, select, textarea, a, [role="button"], [contenteditable="true"]'));
+    if (!shouldStartToolbarPan({
+      pointerType: event.pointerType,
+      button: event.button,
+      isPrimary: event.isPrimary,
+      isInteractiveTarget,
+    })) return;
+    toolbarPanRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScrollLeft: event.currentTarget.scrollLeft,
+      direction: getComputedStyle(event.currentTarget).direction === 'rtl' ? 'rtl' : 'ltr',
+      dragging: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onToolbarScrollPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pan = toolbarPanRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    const next = toolbarPanPosition({
+      startX: pan.startX,
+      currentX: event.clientX,
+      startScrollLeft: pan.startScrollLeft,
+      direction: pan.direction,
+      threshold: 6,
+      alreadyDragging: pan.dragging,
+    });
+    if (!pan.dragging && next.dragging) {
+      pan.dragging = true;
+      setToolbarPanning(true);
+    }
+    if (!next.dragging) return;
+    event.currentTarget.scrollLeft = next.scrollLeft;
+    event.preventDefault();
+  };
+  const stopToolbarScrollPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (toolbarPanRef.current?.pointerId !== event.pointerId) return;
+    toolbarPanRef.current = null;
+    setToolbarPanning(false);
+  };
+  const onToolbarScrollKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    const viewport = scrollViewportRef.current;
+    if (!viewport) return;
+    const step = event.shiftKey ? viewport.clientWidth * 0.8 : 80;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const isRtl = getComputedStyle(viewport).direction === 'rtl';
+      const direction = event.key === 'ArrowLeft' ? -1 : 1;
+      const delta = direction * step * (isRtl ? -1 : 1);
+      const endPosition = isRtl ? -viewport.scrollWidth : viewport.scrollWidth;
+      viewport.scrollTo({ left: event.key === 'Home' ? 0 : event.key === 'End' ? endPosition : viewport.scrollLeft + delta, behavior: 'smooth' });
+    }
+  };
   useEffect(() => {
     if (!p.smartDock.autoHide || p.state.style !== 'smart-dock' || p.state.hidden
       || p.smartDock.state !== 'compact' || fly) return;
@@ -520,20 +640,44 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       data-toolbar-collapsed={p.state.collapsed}
       data-toolbar-style={p.state.style}
       data-toolbar-theme={p.presentation.theme}
+      data-toolbar-dock={dock}
+      data-toolbar-scrollable={horizontalScroll}
       role="toolbar"
       aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'floating-toolbar-root absolute z-30 select-none', !drag && 'transition-[top,left,right,bottom] duration-200')}
       style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px` } as CSSProperties}
     >
-      <div className={cn(
+      <div
+        ref={horizontalScroll ? scrollViewportRef : undefined}
+        data-testid={horizontalScroll ? 'toolbar-scroll-viewport' : undefined}
+        tabIndex={horizontalScroll ? 0 : undefined}
+        aria-label={horizontalScroll ? t('أدوات التعليق القابلة للتمرير أفقيًا', 'Horizontally scrollable annotation tools') : undefined}
+        onPointerDown={horizontalScroll ? onToolbarScrollPointerDown : undefined}
+        onPointerMove={horizontalScroll ? onToolbarScrollPointerMove : undefined}
+        onPointerUp={horizontalScroll ? stopToolbarScrollPointer : undefined}
+        onPointerCancel={horizontalScroll ? stopToolbarScrollPointer : undefined}
+        onLostPointerCapture={horizontalScroll ? stopToolbarScrollPointer : undefined}
+        onKeyDown={horizontalScroll ? onToolbarScrollKeyDown : undefined}
+        className={cn(
         'toolbar-surface flex items-center gap-0.5 p-0.5 rounded-xl border border-[hsl(218_30%_22%/0.8)] bg-[hsl(221_46%_8%/0.78)] backdrop-blur-md',
         'shadow-[0_16px_40px_-14px_hsl(222_60%_2%/0.9),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
-        vertical ? 'flex-col flex-wrap max-h-[calc(100dvh-90px)]' : 'flex-row flex-wrap justify-center max-w-[calc(100vw-24px)] min-[900px]:w-max min-[900px]:flex-nowrap',
+        vertical ? 'flex-col flex-wrap max-h-[calc(100dvh-90px)]'
+          : horizontalScroll
+            ? 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start w-[min(1100px,calc(100vw-24px))] max-w-[calc(100vw-24px)]'
+            : 'flex-row flex-wrap justify-center max-w-[calc(100vw-24px)] min-[900px]:w-max min-[900px]:flex-nowrap',
         p.state.style === 'compact' && 'toolbar-compact',
         p.state.collapsed && 'hidden',
         drag && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
-      )} data-toolbar-style={p.state.style} data-toolbar-size={p.presentation.size} data-toolbar-theme={p.presentation.theme} style={{ opacity: p.presentation.opacity / 100 }}>
+        toolbarPanning && 'toolbar-horizontal-scroll--dragging',
+      )}
+        data-toolbar-style={p.state.style}
+        data-toolbar-size={p.presentation.size}
+        data-toolbar-theme={p.presentation.theme}
+        data-toolbar-scrollable={horizontalScroll}
+        data-toolbar-panning={toolbarPanning}
+        style={{ opacity: p.presentation.opacity / 100 }}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
@@ -544,6 +688,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TooltipTrigger>
           <TooltipContent side={tipSide}>{t('اسحب للتحريك؛ أفلته قرب حافة للالتصاق', 'Drag; drop near an edge to dock')}</TooltipContent>
         </Tooltip>
+        {horizontalScroll && (
+          <button type="button" data-toolbar-scroll-handle data-testid="button-toolbar-scroll-handle"
+            aria-label={t('اسحب لإظهار بقية الأدوات أفقيًا', 'Drag to reveal more tools horizontally')}
+            title={t('اسحب لإظهار بقية الأدوات أفقيًا', 'Drag to reveal more tools horizontally')}
+            className="grid h-8 w-5 shrink-0 cursor-ew-resize place-items-center rounded-md text-[hsl(216_16%_58%)] hover:bg-secondary hover:text-[hsl(var(--gold))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]">
+            <GripHorizontal className="size-4" />
+          </button>
+        )}
 
         <TBtn
           side={tipSide}
@@ -565,7 +717,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             <Crosshair className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
           <button type="button" data-testid="options-pointer" aria-label={t('خيارات مؤشر العرض', 'Pointer options')} aria-expanded={fly === 'pointer'} onClick={() => toggle('pointer')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
-          {fly === 'pointer' && <Flyout style={flyPos} label={t('خيارات مؤشر العرض', 'Pointer options')}><div className="grid gap-2"><p className="text-xs text-muted-foreground">{t('المؤشر لا يرسم على الصفحة.', 'The presenter pointer never draws on the page.')}</p><button type="button" data-testid="button-pointer-toggle" onClick={() => { p.onTogglePresenter(); setFly(null); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{p.presenterOn ? t('إيقاف المؤشر', 'Turn pointer off') : t('تشغيل المؤشر', 'Turn pointer on')}</button><button type="button" data-testid="button-pointer-dot-toggle" onClick={() => { p.onToggleDot(); setFly(null); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{p.dotVisible ? t('إخفاء النقطة', 'Hide dot') : t('إظهار النقطة', 'Show dot')}</button><button type="button" data-testid="button-pointer-settings" onClick={() => { setFly(null); p.onOpenSettings(); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{t('خيارات الليزر والحجم واللون…', 'Laser, size & color options…')}</button></div></Flyout>}
+          {fly === 'pointer' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('خيارات مؤشر العرض', 'Pointer options')} anchorToTrigger={horizontalScroll}><div className="grid gap-2"><p className="text-xs text-muted-foreground">{t('المؤشر لا يرسم على الصفحة.', 'The presenter pointer never draws on the page.')}</p><button type="button" data-testid="button-pointer-toggle" onClick={() => { p.onTogglePresenter(); setFly(null); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{p.presenterOn ? t('إيقاف المؤشر', 'Turn pointer off') : t('تشغيل المؤشر', 'Turn pointer on')}</button><button type="button" data-testid="button-pointer-dot-toggle" onClick={() => { p.onToggleDot(); setFly(null); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{p.dotVisible ? t('إخفاء النقطة', 'Hide dot') : t('إظهار النقطة', 'Show dot')}</button><button type="button" data-testid="button-pointer-settings" onClick={() => { setFly(null); p.onOpenSettings(); }} className="h-9 rounded-lg bg-secondary px-3 text-xs">{t('خيارات الليزر والحجم واللون…', 'Laser, size & color options…')}</button></div></Flyout>}
         </div>
         {p.presenterOn && (
           <TBtn side={tipSide} testId="button-pointer-dot" label={p.dotVisible ? t('إخفاء النقطة', 'Dismiss dot') : t('إظهار النقطة', 'Show dot')} shortcut={p.dotVisible ? p.keys.clearLaser : p.keys.toggleLaser} active={p.dotVisible} onClick={p.onToggleDot} className="toolbar-classic-only">
@@ -585,19 +737,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TBtn>
           <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'pen' && (
-            <Flyout style={flyPos} label={t('إعدادات القلم', 'Pen settings')}><DrawingToolOptionsPanel p={p} profileKind="pen" /></Flyout>
+            <Flyout theme={p.presentation.theme} style={flyPos} label={t('إعدادات القلم', 'Pen settings')} anchorToTrigger={horizontalScroll}><DrawingToolOptionsPanel p={p} profileKind="pen" /></Flyout>
           )}
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('highlight') && 'hidden')} style={{ order: p.presentation.order.indexOf('highlight') + 1 }}>
           <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => p.tool === 'highlight' ? toggle('highlight') : p.onTool('highlight')}><Highlighter className="size-[18px] toolbar-scalable-icon" /></TBtn>
           <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
-          {fly === 'highlight' && <Flyout style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')}><DrawingToolOptionsPanel p={p} profileKind="highlight" /></Flyout>}
+          {fly === 'highlight' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={horizontalScroll}><DrawingToolOptionsPanel p={p} profileKind="highlight" /></Flyout>}
         </div>
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: p.presentation.order.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}><Eraser className="size-[18px] toolbar-scalable-icon" /></TBtn>
           <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
-          {fly === 'eraser' && <Flyout style={flyPos} label={t('خيارات الممحاة', 'Eraser options')}><EraserOptionsPanel p={p} onClose={() => setFly(null)} /></Flyout>}
+          {fly === 'eraser' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('خيارات الممحاة', 'Eraser options')} anchorToTrigger={horizontalScroll}><EraserOptionsPanel p={p} onClose={() => setFly(null)} /></Flyout>}
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('shapes') && 'hidden')} style={{ order: p.presentation.order.indexOf('shapes') + 1 }}>
@@ -607,7 +759,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TBtn>
           <button type="button" data-testid="options-shape" aria-label={t('خيارات الأشكال', 'Shape options')} aria-expanded={fly === 'shape'} onClick={() => toggle('shape')} className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'shape' && (
-            <Flyout style={flyPos} label={t('الأشكال', 'Shapes')}>
+            <Flyout theme={p.presentation.theme} style={flyPos} label={t('الأشكال', 'Shapes')} anchorToTrigger={horizontalScroll}>
               <div className={cn('flex gap-1', vertical && 'flex-col')}>
                 {(Object.keys(SHAPE_META) as ShapeTool[]).map((s) => {
                   const m = SHAPE_META[s];
@@ -635,6 +787,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <Sep />
 
         <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor}
+          theme={p.presentation.theme} portalMenus={horizontalScroll}
           activeColor={p.color} orientation={vertical ? 'vertical' : 'horizontal'}
           side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
         <div className="toolbar-compact-width hidden items-center gap-0.5 px-1" role="group" aria-label={t('سماكة سريعة', 'Quick stroke widths')}>
@@ -649,7 +802,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             className={cn('toolbar-compact-width-toggle grid size-7 place-items-center rounded-md hover:bg-secondary', fly === 'width' && 'bg-secondary text-[hsl(var(--gold))]')}>
             <SlidersHorizontal className="size-4" />
           </button>
-          {fly === 'width' && <Flyout style={flyPos} label={t('السماكة الدقيقة', 'Precise thickness')}>
+          {fly === 'width' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('السماكة الدقيقة', 'Precise thickness')} anchorToTrigger={horizontalScroll}>
             <div className="flex gap-1" role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
               {quickSizeIndexes.map((lv) => <button key={lv} type="button" role="radio" aria-checked={p.level === lv}
                 data-testid={`compact-size-${lv}`} onClick={() => { p.onLevel(lv); setFly(null); }}
@@ -667,7 +820,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             <span className="size-5 rounded-full ring-2 ring-[hsl(218_30%_30%)]" style={{ background: p.color }} />
           </TBtn>
           {fly === 'color' && (
-            <Flyout style={flyPos} label={t('الألوان', 'Colors')}>
+            <Flyout theme={p.presentation.theme} style={flyPos} label={t('الألوان', 'Colors')} anchorToTrigger={horizontalScroll}>
               <div className="grid grid-cols-4 gap-2 p-0.5" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
                 {p.palette.map((c) => (
                   <button key={c} type="button" role="radio" aria-checked={p.color === c} aria-label={c} data-testid={`color-${c.slice(1)}`} onClick={() => { p.onColor(c); setFly(null); }}
@@ -688,7 +841,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               : <span className="rounded-full bg-current" style={{ width: 5 + p.level * 3, height: 5 + p.level * 3 }} />}
           </TBtn>
           {fly === 'width' && (
-            <Flyout style={flyPos} label={t('السماكة', 'Stroke width')}>
+            <Flyout theme={p.presentation.theme} style={flyPos} label={t('السماكة', 'Stroke width')} anchorToTrigger={horizontalScroll}>
               <div className={cn('flex gap-1', vertical && 'flex-col')} role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
                 {[0, 1, 2, 3].map((lv) => (
                   <button key={lv} type="button" role="radio" aria-checked={p.level === lv} data-testid={`size-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} onClick={() => { p.onLevel(lv); setFly(null); }}
@@ -719,7 +872,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <div className="relative toolbar-classic-only">
           <TBtn side={tipSide} testId="button-toolbar-dock" label={t('موضع الشريط', 'Toolbar position')} expanded={fly === 'dock'} onClick={() => toggle('dock')}><Move className="size-[17px] toolbar-scalable-icon" /></TBtn>
           {fly === 'dock' && (
-            <Flyout style={flyPos} label={t('موضع الشريط', 'Toolbar position')}>
+            <Flyout theme={p.presentation.theme} style={flyPos} label={t('موضع الشريط', 'Toolbar position')} anchorToTrigger={horizontalScroll}>
               <div className="grid grid-cols-3 gap-1 w-[132px]">
                 <span />
                 <DockBtn label={t('أعلى', 'Top')} id="top" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d }); setFly(null); }}><PanelTop className="size-4" /></DockBtn>
@@ -761,6 +914,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             {p.inputMode === 'write' ? 'WRITE · كتابة' : 'SCROLL · تمرير'}
           </button>
           <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
+            theme={p.presentation.theme}
             testPrefix="compact" side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
           <button type="button" data-testid="button-toolbar-expand" aria-label={t('فتح شريط الأدوات', 'Expand toolbar')} onClick={() => p.onState({ ...p.state, collapsed: false })}
             className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary">
@@ -772,14 +926,76 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   );
 }
 
-function Flyout({ children, style, label, portal = false }: { children: ReactNode; style: CSSProperties; label: string; portal?: boolean }) {
+function Flyout({
+  children, style, label, theme, portal = false, anchorToTrigger = false,
+}: {
+  children: ReactNode;
+  style: CSSProperties;
+  label: string;
+  theme: ToolbarTheme;
+  portal?: boolean;
+  anchorToTrigger?: boolean;
+}) {
+  const anchorMarkerRef = useRef<HTMLSpanElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [anchorPosition, setAnchorPosition] = useState<CSSProperties>({ top: 8, left: 8, visibility: 'hidden' });
+
+  useLayoutEffect(() => {
+    if (!anchorToTrigger) return;
+    const updatePosition = () => {
+      const anchor = anchorMarkerRef.current?.parentElement?.getBoundingClientRect();
+      if (!anchor) return;
+      const dock = anchorMarkerRef.current?.closest<HTMLElement>('[data-toolbar-dock]')?.dataset.toolbarDock;
+      const preferredSide = dock === 'bottom' ? 'top'
+        : dock === 'left' ? 'right'
+          : dock === 'right' ? 'left'
+            : dock === 'float' && anchor.bottom + (panelRef.current?.offsetHeight ?? 320) > window.innerHeight - 8 ? 'top' : 'bottom';
+      const panel = panelRef.current?.getBoundingClientRect();
+      const position = toolbarPopoverPosition({
+        anchor, panelWidth: panel?.width ?? 280, panelHeight: panel?.height ?? 320,
+        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+        preferredSide,
+      });
+      setAnchorPosition({ position: 'fixed', left: position.left, top: position.top, visibility: 'visible' });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    const observer = panelRef.current && typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updatePosition)
+      : null;
+    if (observer && panelRef.current) observer.observe(panelRef.current);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      observer?.disconnect();
+    };
+  }, [anchorToTrigger, children, label, style, theme]);
+
   const content = (
-    <div role="dialog" aria-label={label} data-toolbar-flyout={portal ? 'smart-dock' : undefined} className={`absolute ${portal ? 'z-[1300]' : 'z-40'}`} style={style}>
-      <div className="rise max-h-[78dvh] max-w-[92vw] overflow-y-auto p-2 rounded-xl border border-[hsl(218_30%_24%)] bg-[hsl(219_40%_13%/0.98)] shadow-[0_20px_44px_-16px_hsl(222_60%_2%/0.95)]">
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label={label}
+      data-toolbar-flyout={anchorToTrigger ? 'compact' : portal ? 'smart-dock' : undefined}
+      className={cn(anchorToTrigger ? 'fixed z-[1300]' : `absolute ${portal ? 'z-[1300]' : 'z-40'}`)}
+      style={anchorToTrigger ? anchorPosition : style}
+    >
+      <div data-toolbar-theme={theme} className="toolbar-popover-surface rise max-h-[78dvh] max-w-[92vw] overflow-y-auto p-2 rounded-xl border shadow-xl">
+        <div data-testid="toolbar-popover-heading" className="mb-2 flex items-center gap-2 border-b border-border/70 pb-1.5">
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[hsl(var(--petrol))]" />
+          <h3 className="text-xs font-semibold">{label}</h3>
+        </div>
         {children}
       </div>
     </div>
   );
+  if (anchorToTrigger) {
+    return <>
+      <span ref={anchorMarkerRef} aria-hidden="true" className="pointer-events-none absolute size-px opacity-0" />
+      {createPortal(content, document.body)}
+    </>;
+  }
   return portal ? createPortal(content, document.body) : content;
 }
 
@@ -808,6 +1024,7 @@ function CustomColorPicker({ value, onChange, testId, label }: {
 
 function QuickColorRack({
   colors, onColorsChange, onApply, activeColor, orientation = 'horizontal', side = 'top', testPrefix = 'toolbar',
+  theme = 'dark', portalMenus = false,
 }: {
   colors: [string, string, string];
   onColorsChange: (colors: [string, string, string]) => void;
@@ -816,6 +1033,8 @@ function QuickColorRack({
   orientation?: 'horizontal' | 'vertical';
   side?: 'left' | 'right' | 'top' | 'bottom';
   testPrefix?: string;
+  theme?: ToolbarTheme;
+  portalMenus?: boolean;
 }) {
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -823,7 +1042,9 @@ function QuickColorRack({
   useEffect(() => {
     if (editingSlot === null) return;
     const onPointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setEditingSlot(null);
+      const target = event.target;
+      const insidePortaledMenu = portalMenus && target instanceof Element && target.closest('[data-toolbar-flyout="compact"]');
+      if (!rootRef.current?.contains(target as Node) && !insidePortaledMenu) setEditingSlot(null);
     };
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setEditingSlot(null); };
     document.addEventListener('pointerdown', onPointer);
@@ -832,7 +1053,7 @@ function QuickColorRack({
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [editingSlot]);
+  }, [editingSlot, portalMenus]);
   const palette = [...new Set([...INK_COLORS, ...HIGHLIGHT_COLORS])];
   const flyStyle: CSSProperties = side === 'left'
     ? { right: 'calc(100% + 8px)', top: 0 }
@@ -850,43 +1071,58 @@ function QuickColorRack({
   };
 
   return (
-    <div ref={rootRef} data-testid={`${testPrefix}-quick-colors`} role="group" aria-label={t('ألوان سريعة', 'Quick colors')}
-      className={cn('relative flex shrink-0 items-center gap-1 rounded-full border border-[hsl(218_30%_30%/0.75)] bg-[hsl(221_46%_7%/0.76)] px-1.5 py-1 shadow-sm', orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
+    <div ref={rootRef} data-toolbar-theme={theme} data-testid={`${testPrefix}-quick-colors`} role="group" aria-label={t('ألوان سريعة', 'Quick colors')}
+      className={cn(
+        'relative flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-1 shadow-sm',
+        theme === 'light'
+          ? 'border-[hsl(220_16%_78%/0.9)] bg-[hsl(42_36%_99%/0.96)]'
+          : 'border-[hsl(218_30%_30%/0.75)] bg-[hsl(221_46%_7%/0.76)]',
+        orientation === 'vertical' ? 'flex-col' : 'flex-row',
+      )}>
       {colors.map((color, index) => (
         <div className="relative flex items-center gap-px" key={`quick-${index}`}>
           <button type="button" data-testid={`${testPrefix}-quick-color-slot-${index + 1}`}
             aria-label={t(`تطبيق اللون السريع ${index + 1}`, `Apply quick color ${index + 1}`)}
             aria-pressed={activeColor.toLowerCase() === color.toLowerCase()}
             onClick={() => onApply(color)}
-            className={cn('size-6 rounded-full border border-white/40 shadow-sm transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', activeColor.toLowerCase() === color.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-[hsl(221_46%_8%)]')}
+            className={cn(
+              'size-6 rounded-full border shadow-sm transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              theme === 'light' ? 'border-black/20' : 'border-white/40',
+              activeColor.toLowerCase() === color.toLowerCase()
+                && (theme === 'light' ? 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-white' : 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-[hsl(221_46%_8%)]'),
+            )}
             style={{ background: color }} />
           <button type="button" data-testid={`${testPrefix}-quick-color-edit-${index + 1}`}
             aria-label={t(`تغيير اللون السريع ${index + 1}`, `Edit quick color ${index + 1}`)}
             aria-expanded={editingSlot === index}
             onClick={() => setEditingSlot((current) => current === index ? null : index)}
-            className="grid size-4 shrink-0 place-items-center rounded-full bg-[hsl(221_46%_4%/0.85)] text-[hsl(var(--gold))] hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]">
+            className={cn(
+              'grid size-4 shrink-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              theme === 'light'
+                ? 'border border-black/10 bg-[hsl(220_16%_92%)] text-[hsl(220_30%_25%)] hover:bg-[hsl(220_16%_86%)]'
+                : 'bg-[hsl(221_46%_4%/0.85)] text-[hsl(var(--gold))] hover:bg-secondary',
+            )}>
             <ChevronDown className="size-2.5" />
           </button>
           {editingSlot === index && (
-            <div role="dialog" aria-label={t(`ألوان الخانة ${index + 1}`, `Color slot ${index + 1}`)}
-              data-testid={`${testPrefix}-quick-color-palette-${index + 1}`}
-              className="absolute z-[1300] max-h-[min(70vh,420px)] w-52 overflow-y-auto rounded-xl border border-[hsl(218_30%_27%)] bg-[hsl(219_40%_12%)] p-2.5 text-foreground shadow-xl"
-              style={flyStyle}>
-              <p className="mb-2 text-xs font-semibold">{t(`اختيار لون للخانة ${index + 1}`, `Choose color for slot ${index + 1}`)}</p>
-              <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label={t('لوحة الألوان الكاملة', 'Full color palette')}>
-                {palette.map((option) => (
-                  <button key={option} type="button" role="radio" aria-label={option} aria-checked={color.toLowerCase() === option.toLowerCase()}
-                    data-testid={`${testPrefix}-quick-color-choice-${option.slice(1)}`}
-                    onClick={() => setSlotColor(index, option)}
-                    className={cn('size-6 rounded-full border border-white/20', color.toLowerCase() === option.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-[hsl(219_40%_12%)]')}
-                    style={{ background: option }} />
-                ))}
+            <Flyout theme={theme} style={flyStyle} label={t(`ألوان الخانة ${index + 1}`, `Color slot ${index + 1}`)} anchorToTrigger={portalMenus}>
+              <div data-testid={`${testPrefix}-quick-color-palette-${index + 1}`} className="w-[min(240px,76vw)]">
+                <p className="mb-2 text-xs font-semibold">{t(`اختيار لون للخانة ${index + 1}`, `Choose color for slot ${index + 1}`)}</p>
+                <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label={t('لوحة الألوان الكاملة', 'Full color palette')}>
+                  {palette.map((option) => (
+                    <button key={option} type="button" role="radio" aria-label={option} aria-checked={color.toLowerCase() === option.toLowerCase()}
+                      data-testid={`${testPrefix}-quick-color-choice-${option.slice(1)}`}
+                      onClick={() => setSlotColor(index, option)}
+                      className={cn('size-6 rounded-full border border-black/10', color.toLowerCase() === option.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-[hsl(var(--card))]')}
+                      style={{ background: option }} />
+                  ))}
+                </div>
+                <div className="mt-2">
+                  <CustomColorPicker value={color} onChange={(custom) => setSlotColor(index, custom)}
+                    testId={`${testPrefix}-quick-color-custom-${index + 1}`} label={t('لون مخصص', 'Custom color')} />
+                </div>
               </div>
-              <div className="mt-2">
-                <CustomColorPicker value={color} onChange={(custom) => setSlotColor(index, custom)}
-                  testId={`${testPrefix}-quick-color-custom-${index + 1}`} label={t('لون مخصص', 'Custom color')} />
-              </div>
-            </div>
+            </Flyout>
           )}
         </div>
       ))}
@@ -985,7 +1221,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
         className="grid size-3 place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ChevronDown className="size-2.5" />
       </button>}
-      {fly === options && options && <div data-testid={`smart-dock-submenu-${id}`}><Flyout portal style={flyStyle} label={`${label} · ${t('الخيارات', 'options')}`}>{renderFlyout(options)}</Flyout></div>}
+      {fly === options && options && <div data-testid={`smart-dock-submenu-${id}`}><Flyout theme={p.presentation.theme} portal style={flyStyle} label={`${label} · ${t('الخيارات', 'options')}`}>{renderFlyout(options)}</Flyout></div>}
     </div>
   );
 
@@ -1058,6 +1294,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
       onReveal={() => { p.onState({ ...p.state, hidden: false }); setFly(null); }}
     >
       <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor}
+        theme={p.presentation.theme}
         activeColor={p.color} orientation={p.smartDock.edge === 'left' || p.smartDock.edge === 'right' ? 'vertical' : 'horizontal'}
         side={p.smartDock.edge === 'right' ? 'left' : p.smartDock.edge === 'left' ? 'right' : p.smartDock.edge === 'bottom' ? 'top' : 'bottom'}
         testPrefix="smart-dock" />
@@ -1415,12 +1652,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         className="absolute -bottom-7 grid size-6 place-items-center rounded-full bg-[hsl(220_40%_12%)] text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>}
       {!open && <div className="absolute start-[60px] top-1">
         <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
+          theme={p.presentation.theme}
           testPrefix="radial-closed" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
       </div>}
     </div>
     {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(420px,calc(100vw-16px))] -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border shadow-md"
       style={{ top: openSize + 6 }}>
       <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
+        theme={p.presentation.theme}
         testPrefix="radial" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
       <span aria-hidden className="h-4 w-px bg-border/80" />
       <button type="button" data-testid="radial-input-mode" aria-label={`${t(p.inputMode === 'write' ? 'وضع الكتابة — اضغط للسحب' : 'وضع السحب — اضغط للكتابة', p.inputMode === 'write' ? 'WRITE mode — click for SCROLL' : 'SCROLL mode — click for WRITE')}`}
@@ -1445,9 +1684,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    </div>
    {open && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
+       className="toolbar-popover-surface fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl"
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} dir="rtl"
-        className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl border border-[hsl(218_30%_27%)] bg-[hsl(219_40%_12%)] p-3 shadow-xl')}
-       style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
+        style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
         <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : t('المؤشر', 'Pointer')}</strong>
          <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button></div>
         {fly === 'utility' && <div className="grid grid-cols-4 gap-1">
