@@ -21,15 +21,16 @@ import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIcon
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
 import { shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 
-export type Dock = 'top' | 'bottom' | 'left' | 'right' | 'float';
+export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
 export type ToolbarTheme = 'dark' | 'light';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
 export interface PenPreset { brush: Brush; color: string; level: number; width?: number }
-export interface ToolbarState { dock: Dock; x: number; y: number; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
-export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, hidden: false, collapsed: false, style: 'matepad' };
+export interface ToolbarState { dock: Dock; x: number; y: number; positioned: boolean; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
+export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; locked: boolean; autoClose: boolean;
   theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[];
@@ -549,13 +550,17 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const onGripUp = (e: React.PointerEvent) => {
     const d = dragInfo.current; dragInfo.current = null;
     if (!d || !drag) { setDrag(null); return; }
-    const cx = e.clientX - d.px, cy = e.clientY - d.py, SNAP = 64;
-    let next: Dock = 'float';
-    if (cy < SNAP) next = 'top';
-    else if (cy > d.ph - SNAP) next = 'bottom';
-    else if (cx < SNAP) next = 'left';
-    else if (cx > d.pw - SNAP) next = 'right';
-    p.onState({ ...p.state, dock: next, x: drag.x, y: drag.y });
+    const next = resolveToolbarDragDrop({
+      pointerX: e.clientX - d.px,
+      pointerY: e.clientY - d.py,
+      offsetX: d.ox,
+      offsetY: d.oy,
+      parentWidth: d.pw,
+      parentHeight: d.ph,
+      toolbarWidth: d.w,
+      toolbarHeight: d.h,
+    });
+    p.onState({ ...p.state, ...next });
     setDrag(null);
   };
   useEffect(() => {
@@ -581,17 +586,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const r = el?.getBoundingClientRect();
     const bx = dock === 'float' ? p.state.x : (r ? r.left - pb.left : 0);
     const by = dock === 'float' ? p.state.y : (r ? r.top - pb.top : 0);
-    p.onState({ ...p.state, dock: 'float', x: Math.max(0, Math.min(pb.width - 60, bx + v[0])), y: Math.max(0, Math.min(pb.height - 40, by + v[1])) });
+    p.onState({ ...p.state, dock: 'float', x: Math.max(0, Math.min(pb.width - 60, bx + v[0])), y: Math.max(0, Math.min(pb.height - 40, by + v[1])), positioned: true });
   };
 
   /* ---------- placement ---------- */
-  let pos: CSSProperties;
-  if (drag) pos = { left: drag.x, top: drag.y };
-  else if (dock === 'top') pos = { top: p.fullscreen ? 48 : 12, left: '50%', transform: 'translateX(-50%)' };
-  else if (dock === 'bottom') pos = { bottom: 16, left: '50%', transform: 'translateX(-50%)' };
-  else if (dock === 'left') pos = { left: 12, top: '50%', transform: 'translateY(-50%)' };
-  else if (dock === 'right') pos = { right: 16, top: '50%', transform: 'translateY(-50%)' };
-  else pos = { left: `min(${p.state.x}px, calc(100% - 64px))`, top: `min(${p.state.y}px, calc(100% - 52px))` };
+  const pos = toolbarPositionStyle(p.state, p.fullscreen, drag) as CSSProperties;
 
   const below = dock !== 'bottom' && !(dock === 'float' && p.state.y > 320);
   const flyPos: CSSProperties = dock === 'left' ? { left: 'calc(100% + 10px)', top: '50%', transform: 'translateY(-50%)' }
