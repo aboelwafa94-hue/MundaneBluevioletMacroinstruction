@@ -3,8 +3,9 @@ import type { CSSProperties, ReactNode } from "react";
 import {
   ArrowRight, BookOpen, Calculator, ChevronLeft, ChevronRight, Clock3, CloudOff,
   FilePlus2, FileText, Folder, FolderOpen, Highlighter, Home, Image, Minus,
-  MoreHorizontal, MousePointer2, Move, PenLine, Plus, Search, Settings2, Shapes,
+  Maximize2, MoreHorizontal, MousePointer2, Move, PenLine, Plus, Search, Settings2, Shapes,
   ShieldCheck, SlidersHorizontal, Star, Sun, Moon, StickyNote, Type, Undo2, Redo2, X,
+  ZoomIn, ZoomOut, Presentation, PanelRight, ArrowUpDown,
 } from "lucide-react";
 import "./preview-page.css";
 
@@ -73,7 +74,7 @@ export default function AbuElWafaPreviewPage() {
   const [documents, setDocuments] = useState(startingDocuments);
   const [activeFilter, setActiveFilter] = useState("الكل");
   const [query, setQuery] = useState("");
-  const [openedDocument, setOpenedDocument] = useState<DocumentItem | null>(null);
+  const [openedDocument, setOpenedDocument] = useState<DocumentItem | null>(startingDocuments[0]);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeTool, setActiveTool] = useState("pen");
@@ -82,6 +83,10 @@ export default function AbuElWafaPreviewPage() {
   const [pageNumber, setPageNumber] = useState(4);
   const [railTab, setRailTab] = useState("المحتويات");
   const [toast, setToast] = useState("");
+  const [inputMode, setInputMode] = useState<"write" | "scroll">("write");
+  const [workspaceMode, setWorkspaceMode] = useState<"pdf" | "board">("pdf");
+  const [zoom, setZoom] = useState(100);
+  const [railVisible, setRailVisible] = useState(false);
 
   const notify = (message: string) => {
     setToast(message);
@@ -446,9 +451,9 @@ export default function AbuElWafaPreviewPage() {
             </div>
 
             <div className="document-stage">
-              <section className="page-well" aria-label="معاينة الصفحة">
+              <section className={`page-well${workspaceMode === "board" ? " is-board" : ""}`} aria-label={workspaceMode === "pdf" ? "معاينة صفحة PDF" : "معاينة السبورة البيضاء"}>
                 <button type="button" className="page-nav prev" data-testid="button-page-previous" aria-label="الصفحة السابقة" onClick={() => setPageNumber((page) => Math.max(1, page - 1))}><ChevronRight /></button>
-                <article className="page-paper" data-testid="mock-document-page">
+                {workspaceMode === "pdf" ? <article className="page-paper" data-testid="mock-document-page" style={{ transform: `scale(${zoom / 100})` }}>
                   <div className="paper-topline">
                     <span className="paper-emblem"><BookOpen /> ابوالوفا · الرياضيات</span>
                     <span>الصف الأول الإعدادي</span>
@@ -473,11 +478,20 @@ export default function AbuElWafaPreviewPage() {
                   <div className="formula-box">١/٢ &lt; ٢/٣ &lt; ٣/٤</div>
                   <div className="paper-footer"><span>مادة الرياضيات</span><span>مراجعة وتدريب</span></div>
                   <span className="page-number">{pageNumber}</span>
-                </article>
+                </article> : <article className="board-paper" data-testid="mock-whiteboard">
+                  <div className="board-heading"><span className="board-mark"><Presentation /></span><div><strong>سبورة الشرح</strong><span>مساحة بيضاء للدرس الحالي</span></div></div>
+                  <div className="board-grid" aria-hidden="true" />
+                  <div className="board-note">اكتب فكرتك هنا</div>
+                  <span className="board-caption">مساحة نموذجية — لا يتم حفظ أي تغييرات</span>
+                </article>}
                 <button type="button" className="page-nav next" data-testid="button-page-next" aria-label="الصفحة التالية" onClick={() => setPageNumber((page) => Math.min(openedDocument.pages, page + 1))}><ChevronLeft /></button>
+                <div className="input-mode-switch" role="group" aria-label="وضع الإدخال">
+                  <button type="button" className={inputMode === "write" ? "active" : ""} data-testid="input-mode-write" aria-pressed={inputMode === "write"} onClick={() => setInputMode("write")}><PenLine /><span>كتابة</span></button>
+                  <button type="button" className={inputMode === "scroll" ? "active" : ""} data-testid="input-mode-scroll" aria-pressed={inputMode === "scroll"} onClick={() => setInputMode("scroll")}><ArrowUpDown /><span>تمرير</span></button>
+                </div>
               </section>
 
-              <aside className="workspace-rail" aria-label="لوحة المستند">
+              {railVisible && <aside className="workspace-rail" aria-label="لوحة المستند">
                 <div className="rail-tabs">
                   {["المحتويات", "الصفحات"].map((tab) => (
                     <button type="button" key={tab} className={`rail-tab${railTab === tab ? " active" : ""}`} data-testid={`tab-${tab}`} aria-pressed={railTab === tab} onClick={() => setRailTab(tab)}>{tab}</button>
@@ -505,8 +519,20 @@ export default function AbuElWafaPreviewPage() {
                     ))}
                   </div>
                 )}
-              </aside>
+              </aside>}
             </div>
+            <nav className="workspace-controls" aria-label="عناصر التحكم في مساحة العمل">
+              <div className="workspace-control-group" role="group" aria-label="التكبير">
+                <button type="button" data-testid="button-zoom-out" aria-label="تصغير الصفحة" onClick={() => setZoom((value) => Math.max(60, value - 10))}><ZoomOut /></button>
+                <output data-testid="text-zoom-level">{zoom}٪</output>
+                <button type="button" data-testid="button-zoom-in" aria-label="تكبير الصفحة" onClick={() => setZoom((value) => Math.min(150, value + 10))}><ZoomIn /></button>
+              </div>
+              <span className="workspace-control-divider" />
+              <button type="button" className={`workspace-view-toggle${workspaceMode === "board" ? " selected" : ""}`} data-testid="button-toggle-board" aria-pressed={workspaceMode === "board"} onClick={() => setWorkspaceMode((mode) => mode === "pdf" ? "board" : "pdf")}><Presentation /><span>{workspaceMode === "pdf" ? "السبورة البيضاء" : "العودة إلى PDF"}</span></button>
+              <button type="button" className="workspace-icon-control" data-testid="button-toggle-rail" aria-label={railVisible ? "إخفاء لوحة المستند" : "إظهار لوحة المستند"} aria-pressed={railVisible} onClick={() => setRailVisible((visible) => !visible)}><PanelRight /></button>
+              <button type="button" className="workspace-icon-control" data-testid="button-preview-fullscreen" aria-label="معاينة ملء الشاشة" onClick={() => notify("ملء الشاشة غير مفعّل في المعاينة")}><Maximize2 /></button>
+              <span className="workspace-page-status" data-testid="text-page-status">صفحة {pageNumber} من {openedDocument.pages}</span>
+            </nav>
             <footer className="preview-footer">
               <span><ShieldCheck size={14} /> معاينة محلية ببيانات نموذجية — لا يتم حفظ أي تغييرات</span>
               <div className="theme-toggle" role="group" aria-label="مظهر المعاينة">
