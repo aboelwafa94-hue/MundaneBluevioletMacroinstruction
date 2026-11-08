@@ -1,0 +1,411 @@
+.aew-preview {
+  --p-bg: #101c2a;
+  --p-shell: #142334;
+  --p-surface: #192b3c;
+  --p-surface-2: #203447;
+  --p-line: rgba(191, 211, 219, .13);
+  --p-ink: #e8e9df;
+  --p-muted: #a3b2b8;
+  --p-petrol: #247d7b;
+  --p-petrol-soft: rgba(51, 155, 148, .15);
+  --p-gold: #d4b36f;
+  --p-paper: #f4f0e6;
+  --p-paper-ink: #28333b;
+  min-height: 100dvh;
+  direction: rtl;
+  color: var(--p-ink);
+  background:
+    radial-gradient(ellipse at 14% -8%, rgba(39, 117, 122, .18), transparent 40%),
+    var(--p-bg);
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  transition: background-color .22s ease, color .22s ease;
+}
+
+.aew-preview[data-theme="light"] {
+  --p-bg: #ebe9df;
+  --p-shell: #f5f3eb;
+  --p-surface: #fbfaf5;
+  --p-surface-2: #e9e8df;
+  --p-line: rgba(35, 57, 68, .14);
+  --p-ink: #20313c;
+  --p-muted: #687982;
+  --p-petrol: #1b7776;
+  --p-petrol-soft: rgba(37, 126, 123, .11);
+  --p-gold: #a67c32;
+  background:
+    radial-gradient(ellipse at 14% -8%, rgba(39, 117, 122, .10), transparent 40%),
+    var(--p-bg);
+}
+
+.aew-preview * { box-sizing: border-box; }
+.aew-preview button, .aew-preview input { font: inherit; }
+.aew-preview button { color: inherit; }
+.aew-preview button:focus-visible, .aew-preview input:focus-visible {
+  outline: 2px solid var(--p-gold);
+  outline-offset: 2px;
+}
+.aew-preview button { cursor: pointer; }
+
+.aew-preview .preview-frame {
+  width: min(1500px, 100%);
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 18px clamp(14px, 2.6vw, 38px) 26px;
+}
+.aew-preview .preview-notice {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 12px;
+  color: var(--p-gold);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .015em;
+}
+.aew-preview .preview-notice::before,
+.aew-preview .preview-notice::after {
+  content: "";
+  width: 28px;
+  height: 1px;
+  background: currentColor;
+  opacity: .48;
+}
+.aew-preview .app-bar {
+  display: flex;
+  align-items: center;
+  min-height: 66px;
+  gap: 18px;
+  padding: 10px 18px;
+  border: 1px solid var(--p-line);
+  border-radius: 16px;
+  background: var(--p-shell);
+  box-shadow: 0 12px 34px rgba(2, 12, 22, .13);
+}
+.aew-preview .brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 225px;
+}
+.aew-preview .brand-seal {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(212, 179, 111, .55);
+  border-radius: 12px;
+  color: var(--p-gold);
+  background: linear-gradient(145deg, rgba(212, 179, 111, .14), rgba(36, 125, 123, .13));
+}
+.aew-preview .brand-seal svg { width: 22px; height: 22px; }
+.aew-preview .brand-name { font-family: "Noto Naskh Arabic", Georgia, serif; font-size: 18px; font-weight: 700; line-height: 1.15; }
+.aew-preview .brand-subtitle { margin-top: 3px; color: var(--p-muted); font-size: 10px; letter-spacing: .04em; }
+.aew-preview .bar-divider { width: 1px; height: 30px; background: var(--p-line); }
+.aew-preview .bar-context { min-width: 0; flex: 1; }
+.aew-preview .context-kicker { color: var(--p-muted); font-size: 11px; }
+.aew-preview .context-title { overflow: hidden; margin-top: 2px; font-size: 14px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.aew-preview .bar-actions { display: flex; align-items: center; gap: 8px; }
+.aew-preview .icon-button, .aew-preview .secondary-button, .aew-preview .primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--p-line);
+  border-radius: 10px;
+  background: transparent;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.aew-preview .icon-button { width: 38px; height: 38px; color: var(--p-muted); }
+.aew-preview .icon-button:hover, .aew-preview .secondary-button:hover { border-color: rgba(212,179,111,.5); background: var(--p-surface-2); color: var(--p-ink); }
+.aew-preview .icon-button svg { width: 17px; height: 17px; }
+.aew-preview .primary-button {
+  min-height: 40px;
+  padding: 0 15px;
+  border-color: transparent;
+  color: #f8f5eb;
+  background: var(--p-petrol);
+  font-weight: 650;
+}
+.aew-preview .primary-button:hover { transform: translateY(-1px); background: #2b8e8a; }
+.aew-preview[data-theme="light"] .primary-button { color: #fff; }
+.aew-preview .primary-button svg, .aew-preview .secondary-button svg { width: 17px; height: 17px; }
+.aew-preview .secondary-button { min-height: 38px; padding: 0 13px; color: var(--p-ink); }
+.aew-preview .settings-trigger { color: var(--p-gold); border-color: rgba(212,179,111,.28); }
+.aew-preview .settings-trigger:hover { color: var(--p-gold); background: rgba(212,179,111,.1); }
+
+.aew-preview .library-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 22px;
+  margin-top: 22px;
+}
+.aew-preview .library-sidebar {
+  align-self: start;
+  padding: 18px 12px;
+  border: 1px solid var(--p-line);
+  border-radius: 16px;
+  background: var(--p-shell);
+}
+.aew-preview .side-label { margin: 0 10px 9px; color: var(--p-muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.aew-preview .nav-list { display: grid; gap: 4px; margin-bottom: 21px; }
+.aew-preview .nav-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 11px;
+  padding: 10px 11px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--p-muted);
+  background: transparent;
+  text-align: right;
+}
+.aew-preview .nav-item:hover { background: var(--p-surface-2); color: var(--p-ink); }
+.aew-preview .nav-item.is-active { color: var(--p-ink); background: var(--p-petrol-soft); box-shadow: inset -2px 0 var(--p-petrol); }
+.aew-preview .nav-item svg { width: 17px; height: 17px; }
+.aew-preview .nav-count { margin-inline-start: auto; color: var(--p-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.aew-preview .folder-heading { display: flex; align-items: center; justify-content: space-between; margin: 0 9px 8px; }
+.aew-preview .folder-heading .side-label { margin: 0; }
+.aew-preview .mini-add { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--p-line); border-radius: 7px; background: transparent; color: var(--p-muted); }
+.aew-preview .mini-add svg { width: 14px; height: 14px; }
+.aew-preview .storage-note { margin: 20px 7px 0; padding: 12px; border: 1px solid var(--p-line); border-radius: 11px; background: var(--p-surface); }
+.aew-preview .storage-line { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
+.aew-preview .storage-line strong { color: var(--p-ink); font-weight: 600; }
+.aew-preview .storage-line span { color: var(--p-muted); }
+.aew-preview .storage-track { height: 4px; margin-top: 10px; overflow: hidden; border-radius: 99px; background: var(--p-surface-2); }
+.aew-preview .storage-fill { width: 36%; height: 100%; border-radius: inherit; background: var(--p-gold); }
+.aew-preview .storage-caption { margin-top: 7px; color: var(--p-muted); font-size: 10px; }
+
+.aew-preview .library-main { min-width: 0; }
+.aew-preview .library-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 5px 0 21px;
+}
+.aew-preview .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--p-gold); font-size: 11px; font-weight: 650; }
+.aew-preview .eyebrow::before { content: ""; width: 18px; height: 1px; background: currentColor; }
+.aew-preview h1, .aew-preview h2, .aew-preview p { margin-top: 0; }
+.aew-preview h1 { margin-bottom: 4px; font-family: "Noto Naskh Arabic", Georgia, serif; font-size: clamp(25px, 3vw, 34px); font-weight: 700; line-height: 1.35; }
+.aew-preview .heading-sub { margin: 0; color: var(--p-muted); font-size: 12px; }
+.aew-preview .search-row { display: flex; gap: 9px; margin-bottom: 19px; }
+.aew-preview .search-box { position: relative; flex: 1; min-width: 160px; }
+.aew-preview .search-box svg { position: absolute; top: 50%; right: 13px; width: 17px; height: 17px; transform: translateY(-50%); color: var(--p-muted); pointer-events: none; }
+.aew-preview .search-box input { width: 100%; height: 42px; padding: 0 40px 0 14px; border: 1px solid var(--p-line); border-radius: 10px; color: var(--p-ink); background: var(--p-shell); }
+.aew-preview .search-box input::placeholder { color: var(--p-muted); }
+.aew-preview .filter-button { min-width: 104px; }
+.aew-preview .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 18px 0 10px; }
+.aew-preview .section-heading h2 { margin: 0; font-family: "Noto Naskh Arabic", Georgia, serif; font-size: 18px; font-weight: 700; }
+.aew-preview .section-meta { color: var(--p-muted); font-size: 11px; }
+.aew-preview .recent-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+.aew-preview .recent-card {
+  position: relative;
+  display: flex;
+  min-height: 114px;
+  gap: 11px;
+  padding: 13px;
+  overflow: hidden;
+  border: 1px solid var(--p-line);
+  border-radius: 13px;
+  background: var(--p-shell);
+  cursor: pointer;
+  transition: transform .18s ease, border-color .18s ease;
+}
+.aew-preview .recent-card:hover, .aew-preview .file-row:hover { transform: translateY(-2px); border-color: rgba(212,179,111,.48); }
+.aew-preview .recent-card::after { position: absolute; bottom: 0; left: 0; width: 42%; height: 2px; content: ""; background: var(--card-accent, var(--p-petrol)); opacity: .7; }
+.aew-preview .file-mark { display: grid; flex: 0 0 39px; place-items: center; height: 45px; border-radius: 9px; color: var(--p-gold); background: rgba(212,179,111,.12); }
+.aew-preview .file-mark svg { width: 20px; height: 20px; }
+.aew-preview .recent-copy, .aew-preview .file-copy { min-width: 0; flex: 1; }
+.aew-preview .file-title { display: block; overflow: hidden; color: var(--p-ink); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.aew-preview .recent-card .file-title { font-size: 12px; }
+.aew-preview .file-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; color: var(--p-muted); font-size: 10px; }
+.aew-preview .recent-page { margin-top: 10px; color: var(--p-muted); font-size: 10px; }
+.aew-preview .favorite-button { display: grid; flex: 0 0 29px; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 7px; color: var(--p-muted); background: transparent; }
+.aew-preview .favorite-button:hover { background: var(--p-surface-2); }
+.aew-preview .favorite-button.is-favorite { color: var(--p-gold); }
+.aew-preview .favorite-button svg { width: 16px; height: 16px; }
+.aew-preview .files-panel { overflow: hidden; border: 1px solid var(--p-line); border-radius: 13px; background: var(--p-shell); }
+.aew-preview .file-list-head, .aew-preview .file-row { display: grid; grid-template-columns: minmax(190px, 1.5fr) minmax(95px, .7fr) minmax(80px, .6fr) 36px; align-items: center; gap: 13px; }
+.aew-preview .file-list-head { padding: 10px 15px; border-bottom: 1px solid var(--p-line); color: var(--p-muted); font-size: 10px; }
+.aew-preview .file-row { min-height: 68px; padding: 9px 15px; border-bottom: 1px solid var(--p-line); cursor: pointer; transition: background .14s ease, transform .18s ease, border-color .18s ease; }
+.aew-preview .file-row:last-child { border-bottom: 0; }
+.aew-preview .file-row:hover { background: var(--p-surface); }
+.aew-preview .file-info { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.aew-preview .file-info .file-mark { flex-basis: 36px; width: 36px; height: 39px; }
+.aew-preview .file-info .file-mark svg { width: 18px; height: 18px; }
+.aew-preview .type-chip { display: inline-flex; align-items: center; gap: 5px; color: var(--p-muted); font-size: 10px; }
+.aew-preview .type-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--p-gold); }
+.aew-preview .updated, .aew-preview .file-size { color: var(--p-muted); font-size: 11px; }
+.aew-preview .row-actions { display: flex; justify-content: end; }
+.aew-preview .empty-state { display: grid; min-height: 170px; place-content: center; justify-items: center; gap: 7px; color: var(--p-muted); text-align: center; }
+.aew-preview .empty-state svg { width: 28px; height: 28px; color: var(--p-gold); }
+.aew-preview .empty-state strong { color: var(--p-ink); }
+
+.aew-preview .workspace-wrap { margin-top: 18px; }
+.aew-preview .workspace-bar { gap: 14px; }
+.aew-preview .back-button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 10px; border: 1px solid transparent; border-radius: 9px; color: var(--p-muted); background: transparent; }
+.aew-preview .back-button:hover { border-color: var(--p-line); color: var(--p-ink); }
+.aew-preview .back-button svg { width: 16px; height: 16px; }
+.aew-preview .doc-crumb { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.aew-preview .doc-crumb .crumb-icon { display: grid; flex: 0 0 36px; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--p-gold); background: rgba(212,179,111,.12); }
+.aew-preview .doc-crumb svg { width: 18px; height: 18px; }
+.aew-preview .doc-title { overflow: hidden; max-width: 460px; text-overflow: ellipsis; white-space: nowrap; }
+.aew-preview .doc-subtitle { color: var(--p-muted); font-size: 10px; }
+.aew-preview .toolbar-shell { margin-top: 14px; padding: 8px 10px 6px; border: 1px solid rgba(72, 148, 145, .28); border-radius: 13px; background: #142a34; box-shadow: 0 10px 24px rgba(2,12,22,.16); }
+.aew-preview[data-theme="light"] .toolbar-shell { background: #e0e9e5; border-color: rgba(36,125,123,.3); }
+.aew-preview .toolbar-scroll { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 1px 0 7px; scrollbar-width: thin; scrollbar-color: rgba(212,179,111,.55) transparent; }
+.aew-preview .tool-group { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; padding: 3px; border: 1px solid rgba(114,168,166,.2); border-radius: 9px; background: rgba(8,25,32,.25); }
+.aew-preview[data-theme="light"] .tool-group { background: rgba(255,255,255,.4); }
+.aew-preview .tool-group-label { align-self: stretch; display: flex; align-items: center; padding: 0 9px 0 6px; border-inline-start: 1px solid rgba(114,168,166,.2); color: var(--p-muted); font-size: 9px; white-space: nowrap; }
+.aew-preview .tool-button { display: grid; flex: 0 0 36px; justify-items: center; align-content: center; gap: 2px; width: 36px; height: 39px; border: 1px solid transparent; border-radius: 7px; color: var(--p-muted); background: transparent; }
+.aew-preview .tool-button:hover { color: var(--p-ink); background: rgba(255,255,255,.07); }
+.aew-preview .tool-button.is-selected { border-color: rgba(212,179,111,.56); color: var(--p-gold); background: rgba(212,179,111,.13); }
+.aew-preview .tool-button svg { width: 17px; height: 17px; }
+.aew-preview .tool-button span { font-size: 8px; line-height: 1; white-space: nowrap; }
+.aew-preview .tool-color { width: 13px; height: 13px; border: 1px solid rgba(255,255,255,.7); border-radius: 50%; }
+.aew-preview .settings-row { display: flex; min-height: 45px; align-items: center; justify-content: space-between; gap: 12px; margin-top: 9px; padding: 6px 12px; border: 1px solid var(--p-line); border-radius: 10px; background: var(--p-shell); }
+.aew-preview .setting-context { display: flex; align-items: center; gap: 9px; min-width: 125px; }
+.aew-preview .active-tool-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--p-gold); font-size: 11px; font-weight: 650; }
+.aew-preview .active-tool-tag svg { width: 15px; height: 15px; }
+.aew-preview .settings-controls { display: flex; align-items: center; justify-content: end; gap: 10px; flex: 1; }
+.aew-preview .setting-label { color: var(--p-muted); font-size: 10px; }
+.aew-preview .setting-select { min-height: 30px; padding: 3px 9px; border: 1px solid var(--p-line); border-radius: 7px; color: var(--p-ink); background: var(--p-surface); font-size: 11px; }
+.aew-preview .size-control { display: flex; align-items: center; gap: 7px; }
+.aew-preview .size-control input { width: 80px; accent-color: var(--p-petrol); }
+.aew-preview .size-value { min-width: 25px; color: var(--p-muted); direction: ltr; font: 11px ui-monospace, monospace; }
+.aew-preview .color-picker { display: flex; align-items: center; gap: 5px; }
+.aew-preview .color-dot { width: 19px; height: 19px; padding: 0; border: 2px solid transparent; border-radius: 50%; }
+.aew-preview .color-dot.is-chosen { border-color: var(--p-ink); box-shadow: 0 0 0 1px var(--p-surface); }
+
+.aew-preview .document-stage { display: grid; grid-template-columns: minmax(0, 1fr) 238px; gap: 14px; min-height: 570px; margin-top: 13px; }
+.aew-preview .page-well { position: relative; display: grid; place-items: start center; min-width: 0; min-height: 570px; padding: 28px; overflow: hidden; border: 1px solid var(--p-line); border-radius: 14px; background: var(--p-surface-2); }
+.aew-preview .page-paper {
+  position: relative;
+  width: min(100%, 650px);
+  min-height: 760px;
+  padding: 45px clamp(26px, 5vw, 66px);
+  border: 1px solid rgba(69, 65, 51, .12);
+  color: var(--p-paper-ink);
+  background: var(--p-paper);
+  box-shadow: 0 16px 35px rgba(8, 16, 23, .18);
+  text-align: right;
+}
+.aew-preview .paper-topline { display: flex; align-items: center; justify-content: space-between; padding-bottom: 14px; border-bottom: 1px solid rgba(43, 65, 70, .18); color: #68767a; font-size: 10px; }
+.aew-preview .paper-emblem { display: flex; align-items: center; gap: 7px; color: #397c79; font-weight: 700; }
+.aew-preview .paper-emblem svg { width: 16px; height: 16px; }
+.aew-preview .paper-title { margin: 27px 0 9px; color: #243b47; font-family: "Noto Naskh Arabic", Georgia, serif; font-size: 23px; font-weight: 700; text-align: center; }
+.aew-preview .paper-subtitle { margin: 0 0 27px; color: #748083; font-size: 11px; text-align: center; }
+.aew-preview .lesson-band { margin: 18px 0 15px; padding: 8px 13px; border-right: 3px solid #357f7b; color: #2c565d; background: rgba(53,127,123,.08); font-weight: 700; }
+.aew-preview .paper-paragraph { margin: 0 0 14px; color: #45565b; font-family: "Noto Naskh Arabic", Georgia, serif; font-size: 15px; line-height: 2.05; }
+.aew-preview .formula-box { margin: 17px 0; padding: 16px; border: 1px dashed rgba(53,127,123,.42); border-radius: 8px; color: #264f59; background: rgba(53,127,123,.045); font-family: Georgia, serif; font-size: 19px; text-align: center; direction: ltr; }
+.aew-preview .paper-footer { display: flex; justify-content: space-between; margin-top: 32px; padding-top: 12px; border-top: 1px solid rgba(43,65,70,.16); color: #889194; font-size: 10px; }
+.aew-preview .page-number { position: absolute; bottom: 16px; left: 50%; color: #889194; font-size: 10px; transform: translateX(-50%); }
+.aew-preview .page-nav { position: absolute; z-index: 1; top: 50%; display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid var(--p-line); border-radius: 50%; color: var(--p-ink); background: var(--p-shell); transform: translateY(-50%); }
+.aew-preview .page-nav:hover { border-color: var(--p-gold); color: var(--p-gold); }
+.aew-preview .page-nav svg { width: 17px; height: 17px; }
+.aew-preview .page-nav.prev { right: 10px; }
+.aew-preview .page-nav.next { left: 10px; }
+.aew-preview .workspace-rail { align-self: start; overflow: hidden; border: 1px solid var(--p-line); border-radius: 13px; background: var(--p-shell); }
+.aew-preview .rail-tabs { display: flex; border-bottom: 1px solid var(--p-line); }
+.aew-preview .rail-tab { flex: 1; padding: 12px 5px; border: 0; border-bottom: 2px solid transparent; color: var(--p-muted); background: transparent; font-size: 11px; }
+.aew-preview .rail-tab.active { border-bottom-color: var(--p-gold); color: var(--p-ink); }
+.aew-preview .rail-content { padding: 15px; }
+.aew-preview .rail-content h3 { margin: 0 0 12px; font-size: 12px; }
+.aew-preview .outline-item { display: flex; align-items: center; gap: 8px; padding: 9px 7px; border-radius: 7px; color: var(--p-muted); font-size: 11px; }
+.aew-preview .outline-item.active { color: var(--p-ink); background: var(--p-petrol-soft); }
+.aew-preview .outline-item span { color: var(--p-gold); font-size: 9px; }
+.aew-preview .page-preview { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 10px; border: 1px solid var(--p-line); border-radius: 9px; background: var(--p-surface); }
+.aew-preview .mini-page { display: grid; flex: 0 0 36px; place-items: center; height: 46px; border: 1px solid #d2d0c7; border-radius: 4px; color: #557477; background: #f4f0e6; font-size: 11px; }
+.aew-preview .page-preview strong { display: block; font-size: 11px; }
+.aew-preview .page-preview span { color: var(--p-muted); font-size: 10px; }
+.aew-preview .preview-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 11px; color: var(--p-muted); font-size: 10px; }
+.aew-preview .theme-toggle { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--p-line); border-radius: 9px; background: var(--p-shell); }
+.aew-preview .theme-choice { display: flex; align-items: center; gap: 5px; min-height: 27px; padding: 0 8px; border: 0; border-radius: 6px; color: var(--p-muted); background: transparent; font-size: 10px; }
+.aew-preview .theme-choice.active { color: var(--p-ink); background: var(--p-surface-2); }
+.aew-preview .theme-choice svg { width: 13px; height: 13px; }
+
+.aew-preview .settings-backdrop { position: fixed; z-index: 20; inset: 0; display: flex; justify-content: flex-start; background: rgba(5,12,19,.48); }
+.aew-preview .settings-panel { width: min(360px, 92vw); height: 100%; padding: 23px; border-inline-end: 1px solid var(--p-line); background: var(--p-shell); box-shadow: 12px 0 40px rgba(2,12,22,.24); animation: aew-panel-in .2s ease-out both; }
+.aew-preview .panel-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 23px; }
+.aew-preview .panel-heading h2 { margin: 0; font-family: "Noto Naskh Arabic", Georgia, serif; font-size: 22px; }
+.aew-preview .panel-section { padding: 16px 0; border-top: 1px solid var(--p-line); }
+.aew-preview .panel-section h3 { margin: 0 0 5px; font-size: 13px; }
+.aew-preview .panel-section p { margin: 0; color: var(--p-muted); font-size: 11px; }
+.aew-preview .panel-option { display: flex; align-items: center; justify-content: space-between; margin-top: 15px; }
+.aew-preview .panel-switch { display: flex; gap: 6px; }
+.aew-preview .panel-switch button { min-height: 30px; padding: 0 10px; border: 1px solid var(--p-line); border-radius: 7px; color: var(--p-muted); background: transparent; font-size: 11px; }
+.aew-preview .panel-switch button.active { border-color: rgba(36,125,123,.42); color: var(--p-ink); background: var(--p-petrol-soft); }
+.aew-preview .demo-toast { position: fixed; z-index: 30; right: 50%; bottom: 22px; padding: 9px 14px; border: 1px solid var(--p-line); border-radius: 9px; color: var(--p-ink); background: var(--p-shell); box-shadow: 0 8px 24px rgba(0,0,0,.2); transform: translateX(50%); animation: aew-panel-in .18s ease-out both; }
+@keyframes aew-panel-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+
+@media (max-width: 900px) {
+  .aew-preview .library-layout { grid-template-columns: 190px minmax(0,1fr); gap: 14px; }
+  .aew-preview .recent-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .aew-preview .recent-card:last-child { display: none; }
+  .aew-preview .document-stage { grid-template-columns: minmax(0,1fr); }
+  .aew-preview .workspace-rail { display: none; }
+}
+@media (max-width: 650px) {
+  .aew-preview .preview-frame { padding: 11px 10px 20px; }
+  .aew-preview .app-bar { min-height: 58px; gap: 9px; padding: 8px 10px; border-radius: 12px; }
+  .aew-preview .brand-lockup { min-width: 0; gap: 8px; }
+  .aew-preview .brand-seal { width: 35px; height: 35px; border-radius: 10px; }
+  .aew-preview .brand-name { font-size: 15px; }
+  .aew-preview .brand-subtitle { font-size: 9px; }
+  .aew-preview .bar-divider { display: none; }
+  .aew-preview .bar-context { display: none; }
+  .aew-preview .bar-actions { margin-inline-start: auto; }
+  .aew-preview .primary-button { min-height: 36px; padding: 0 10px; font-size: 11px; }
+  .aew-preview .primary-button svg { width: 15px; }
+  .aew-preview .icon-button { width: 35px; height: 35px; }
+  .aew-preview .library-layout { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .aew-preview .library-sidebar { width: 100%; padding: 9px; }
+  .aew-preview .side-label, .aew-preview .folder-heading, .aew-preview .storage-note { display: none; }
+  .aew-preview .nav-list { display: flex; gap: 5px; margin: 0; overflow-x: auto; }
+  .aew-preview .nav-item { flex: 0 0 auto; width: auto; gap: 7px; padding: 8px 10px; font-size: 11px; }
+  .aew-preview .nav-item svg { width: 15px; height: 15px; }
+  .aew-preview .nav-count { display: none; }
+  .aew-preview .library-heading { align-items: flex-start; margin: 7px 0 14px; }
+  .aew-preview h1 { font-size: 26px; }
+  .aew-preview .heading-sub { max-width: 245px; font-size: 11px; }
+  .aew-preview .library-heading > .primary-button { align-self: center; width: 40px; min-width: 40px; padding: 0; overflow: hidden; font-size: 0; gap: 0; }
+  .aew-preview .library-heading > .primary-button svg { width: 19px; height: 19px; }
+  .aew-preview .search-row { gap: 6px; }
+  .aew-preview .search-box input { height: 40px; }
+  .aew-preview .filter-button { min-width: 40px; width: 40px; padding: 0; font-size: 0; gap: 0; }
+  .aew-preview .filter-button svg { width: 17px; }
+  .aew-preview .recent-strip { grid-template-columns: minmax(0,1fr); }
+  .aew-preview .recent-card { min-height: 86px; }
+  .aew-preview .recent-card:nth-child(n+2) { display: none; }
+  .aew-preview .file-list-head { display: none; }
+  .aew-preview .file-row { grid-template-columns: minmax(0,1fr) 30px; gap: 6px; padding: 10px; }
+  .aew-preview .file-row > .type-chip, .aew-preview .file-row > .updated, .aew-preview .file-row > .file-size { display: none; }
+  .aew-preview .file-row .row-actions { grid-column: 2; grid-row: 1; }
+  .aew-preview .file-info { grid-column: 1; grid-row: 1; }
+  .aew-preview .file-info .file-mark { flex-basis: 34px; width: 34px; }
+  .aew-preview .workspace-wrap { margin-top: 10px; }
+  .aew-preview .back-button { padding: 6px; font-size: 0; }
+  .aew-preview .doc-crumb { flex: 1; }
+  .aew-preview .doc-title { max-width: 45vw; font-size: 12px; }
+  .aew-preview .toolbar-shell { margin-top: 10px; padding: 7px 7px 4px; }
+  .aew-preview .tool-group-label { padding-inline: 7px 4px; }
+  .aew-preview .settings-row { align-items: flex-start; flex-direction: column; gap: 6px; padding: 8px; }
+  .aew-preview .settings-controls { width: 100%; justify-content: space-between; gap: 6px; }
+  .aew-preview .setting-select { min-height: 28px; padding-inline: 6px; }
+  .aew-preview .size-control input { width: 56px; }
+  .aew-preview .document-stage { min-height: 460px; margin-top: 9px; }
+  .aew-preview .page-well { min-height: 460px; padding: 13px 20px; border-radius: 10px; }
+  .aew-preview .page-paper { min-height: 610px; padding: 28px 22px; }
+  .aew-preview .paper-title { font-size: 19px; }
+  .aew-preview .paper-paragraph { font-size: 13px; }
+  .aew-preview .formula-box { font-size: 16px; }
+  .aew-preview .preview-footer { align-items: flex-start; }
+  .aew-preview .preview-footer > span { max-width: 52%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aew-preview *, .aew-preview *::before, .aew-preview *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
