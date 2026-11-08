@@ -86,6 +86,7 @@ import {
   type PageSettings,
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
+import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -863,7 +864,10 @@ function Workspace({
     readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
     DEFAULT_PREFS,
   ));
-  const [tb, setTb] = useState<ToolbarState>(() => ({ ...DEFAULT_TOOLBAR, ...readJSON<Partial<ToolbarState>>(TB_KEY, {}) }));
+  const [tb, setTb] = useState<ToolbarState>(() => {
+    const saved = readJSON<Partial<ToolbarState>>(TB_KEY, {});
+    return { ...DEFAULT_TOOLBAR, ...saved, ...normalizeToolbarPosition(saved) };
+  });
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() => normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
   const [smartDock, setSmartDockState] = useState<SmartDockConfig>(() => normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   const setSmartDock = useCallback((next: SmartDockConfig) => setSmartDockState(normalizeSmartDock(next)), []);
