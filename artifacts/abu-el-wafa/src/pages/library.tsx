@@ -428,7 +428,7 @@ export default function Library() {
 
   return (
     <div
-      className="grain min-h-[100dvh] flex bg-background"
+      className="grain aew-app-wallpaper-surface min-h-[100dvh] flex bg-background"
       onDragEnter={onDragEnter}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
       onDragLeave={onDragLeave}

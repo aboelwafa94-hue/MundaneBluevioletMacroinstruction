@@ -50,7 +50,7 @@ import {
   storageEstimate,
 } from '@/lib/db';
 import {
-  DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type Settings,
+  DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 
@@ -150,6 +150,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'confirm-delete', categoryId: 'general', title: 'تأكيد قبل الحذف', description: 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.' },
   { id: 'board-background', categoryId: 'general', title: 'خلفية السبورة', description: 'اختيار السبورة البيضاء أو السوداء.' },
   { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'تغيير ألوان واجهة التطبيق.' },
+  { id: 'theme-wallpapers', categoryId: 'appearance', title: 'صورة خلفية لكل سمة', description: 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.' },
   { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
   { id: 'density', categoryId: 'appearance', title: 'كثافة الواجهة', description: 'اختيار المسافات المريحة أو المدمجة.' },
   { id: 'font-scale', categoryId: 'appearance', title: 'حجم النص', description: 'تكبير أو تصغير عناصر الواجهة النصية.' },
@@ -267,7 +268,8 @@ export default function SettingsCenterPage() {
   const desktopRuntime = isTauri();
   const [, navigate] = useLocation();
   const { toast } = useToast();
-  const { t, setValue, ...settings } = useSettings();
+  const settingsApi = useSettings();
+  const { t, setValue, ...settings } = settingsApi;
   const remote = useRemote();
   const [, , resetTactInputShortcuts] = useTactInputShortcutSettings();
   const calc = useCalculator();
@@ -290,6 +292,7 @@ export default function SettingsCenterPage() {
   const [storage, setStorage] = useState<Awaited<ReturnType<typeof storageEstimate>>>(null);
   const [storageBusy, setStorageBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
 
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
@@ -424,6 +427,51 @@ export default function SettingsCenterPage() {
     setValue(key, value);
     markSaved();
   };
+  const saveWallpaperFile = async (theme: AppTheme, file: File) => {
+    const acceptedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!acceptedTypes.includes(file.type)) {
+      toast({ title: 'صيغة صورة غير مدعومة', description: 'اختر صورة PNG أو JPG أو WebP.', variant: 'destructive' });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: 'الصورة أكبر من الحد المسموح', description: 'الحد الأقصى لصورة الخلفية 6 ميجابايت.', variant: 'destructive' });
+      return;
+    }
+    setWallpaperSaving(theme);
+    try {
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(file);
+        const pixelCount = bitmap.width * bitmap.height;
+        bitmap.close();
+        if (pixelCount > 24_000_000) {
+          throw new Error('أبعاد الصورة كبيرة جدًا. اختر صورة أصغر من 24 ميجابكسل.');
+        }
+      }
+      await settingsApi.saveThemeWallpaper(theme, file);
+      markSaved();
+      toast({ title: `تم حفظ خلفية الثيم ${theme === 'dark' ? 'الداكن' : 'الفاتح'} محليًا` });
+    } catch (error) {
+      toast({
+        title: 'تعذر حفظ صورة الخلفية',
+        description: error instanceof Error ? error.message : 'حدث خطأ أثناء الحفظ المحلي.',
+        variant: 'destructive',
+      });
+    } finally {
+      setWallpaperSaving(null);
+    }
+  };
+  const removeWallpaper = async (theme: AppTheme) => {
+    setWallpaperSaving(theme);
+    try {
+      await settingsApi.clearThemeWallpaper(theme);
+      markSaved();
+      toast({ title: 'تمت استعادة الخلفية الافتراضية' });
+    } catch {
+      toast({ title: 'تعذر إزالة صورة الخلفية', variant: 'destructive' });
+    } finally {
+      setWallpaperSaving(null);
+    }
+  };
   const updateScroll = (patch: Partial<typeof scrollSettings>) => {
     setScrollSettings({ ...scrollSettings, ...patch });
     markSaved();
@@ -553,6 +601,7 @@ export default function SettingsCenterPage() {
         break;
       case 'appearance':
         updateSetting('theme', DEFAULT_SETTINGS.theme);
+        updateSetting('themeWallpaperOverlay', DEFAULT_SETTINGS.themeWallpaperOverlay);
         updateSetting('accent', DEFAULT_SETTINGS.accent);
         updateSetting('density', DEFAULT_SETTINGS.density);
         updateSetting('fontScale', DEFAULT_SETTINGS.fontScale);
@@ -737,6 +786,80 @@ export default function SettingsCenterPage() {
           <SettingCard id="theme" title="سمة الواجهة" description="تغيير ألوان الواجهة دون تغيير خلفية ملفات PDF.">
             <ChoiceButtons value={settings.theme} testPrefix="theme" onChange={(value) => updateSetting('theme', value as Settings['theme'])}
               options={[{ value: 'dark', label: 'داكنة' }, { value: 'light', label: 'فاتحة' }]} />
+          </SettingCard>
+          <SettingCard id="theme-wallpapers" title="صورة خلفية التطبيق" description="تظهر خلف المكتبة والإعدادات فقط. لا تتغير صفحات PDF أو السبورة أو التعليقات. تُحفظ الصور على هذا الجهاز، بحد أقصى 6 ميجابايت للصورة.">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([
+                { theme: 'light', label: 'الثيم الفاتح' },
+                { theme: 'dark', label: 'الثيم الداكن' },
+              ] as Array<{ theme: AppTheme; label: string }>).map(({ theme, label }) => {
+                const wallpaperUrl = settingsApi.themeWallpaperUrls[theme];
+                const isSaving = wallpaperSaving === theme;
+                return (
+                  <section key={theme} data-testid={`theme-wallpaper-card-${theme}`} className="space-y-3 rounded-xl border border-border/80 bg-background/40 p-3">
+                    <div className="flex items-center gap-3">
+                      <div
+                        data-testid={`theme-wallpaper-preview-${theme}`}
+                        aria-label={wallpaperUrl ? `معاينة خلفية ${label}` : `الخلفية الافتراضية ${label}`}
+                        className="h-14 w-20 shrink-0 rounded-lg border border-border bg-cover bg-center"
+                        style={{
+                          backgroundImage: wallpaperUrl
+                            ? `linear-gradient(${theme === 'dark' ? 'rgba(7,17,29,.46)' : 'rgba(248,246,239,.56)'}, ${theme === 'dark' ? 'rgba(7,17,29,.46)' : 'rgba(248,246,239,.56)'}), url("${wallpaperUrl}")`
+                            : theme === 'dark'
+                              ? 'linear-gradient(135deg, #101c2a, #247d7b)'
+                              : 'linear-gradient(135deg, #f4f0e6, #78aaa3)',
+                        }}
+                      />
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-medium">{label}</h4>
+                        <p className="text-xs text-muted-foreground">{wallpaperUrl ? 'صورة محفوظة محليًا' : 'استخدم المظهر الافتراضي'}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-xs transition-colors hover:bg-secondary">
+                        <Upload className="size-4" />
+                        <span>{isSaving ? 'جارٍ الحفظ…' : wallpaperUrl ? 'تغيير الصورة' : 'اختيار صورة'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          data-testid={`input-theme-wallpaper-${theme}`}
+                          aria-label={`اختيار صورة خلفية للثيم ${label}`}
+                          disabled={wallpaperSaving !== null}
+                          className="sr-only"
+                          onChange={(event) => {
+                            const file = event.currentTarget.files?.[0];
+                            event.currentTarget.value = '';
+                            if (file) void saveWallpaperFile(theme, file);
+                          }}
+                        />
+                      </label>
+                      {wallpaperUrl && (
+                        <button
+                          type="button"
+                          data-testid={`button-reset-theme-wallpaper-${theme}`}
+                          disabled={wallpaperSaving !== null}
+                          onClick={() => void removeWallpaper(theme)}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                        >
+                          <RotateCcw className="size-3.5" />استعادة الافتراضية
+                        </button>
+                      )}
+                    </div>
+                    {wallpaperUrl && (
+                      <RangeField
+                        testId={`slider-theme-wallpaper-overlay-${theme}`}
+                        label="تعتيم الصورة لتحسين وضوح الواجهة"
+                        value={settings.themeWallpaperOverlay[theme]}
+                        min={0}
+                        max={85}
+                        step={5}
+                        onChange={(value) => updateSetting('themeWallpaperOverlay', { ...settings.themeWallpaperOverlay, [theme]: value })}
+                      />
+                    )}
+                  </section>
+                );
+              })}
+            </div>
           </SettingCard>
           <SettingCard id="accent" title="لون الواجهة">
             <ChoiceButtons value={settings.accent} testPrefix="accent" onChange={(value) => updateSetting('accent', value as Settings['accent'])}

@@ -84,7 +84,7 @@ export function SettingsCenterShell({
     <div
       dir="rtl"
       data-testid="settings-center-shell"
-      className="grain min-h-[100dvh] bg-background text-foreground"
+      className="grain aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground"
     >
       <header className="relative z-[2] flex min-h-[4.25rem] items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-2.5 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">

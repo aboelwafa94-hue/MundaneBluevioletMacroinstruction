@@ -42,6 +42,8 @@ export interface Folder {
 export type Layer = 'page' | 'board';
 
 const DB_NAME = 'abu-el-wafa-studio';
+const THEME_WALLPAPER_KEY = 'aew:theme-wallpaper:';
+export type ThemeWallpaper = 'dark' | 'light';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 export function openDb(): Promise<IDBDatabase> {
@@ -173,6 +175,15 @@ export async function deleteDoc(id: string) {
 }
 export async function getBlob(id: string): Promise<Blob | undefined> {
   return run(['blobs'], 'readonly', (tx) => req(tx.objectStore('blobs').get(id) as IDBRequest<Blob | undefined>));
+}
+export async function getThemeWallpaper(theme: ThemeWallpaper): Promise<Blob | undefined> {
+  return getBlob(`${THEME_WALLPAPER_KEY}${theme}`);
+}
+export async function saveThemeWallpaper(theme: ThemeWallpaper, blob: Blob): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').put(blob, `${THEME_WALLPAPER_KEY}${theme}`)));
+}
+export async function deleteThemeWallpaper(theme: ThemeWallpaper): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(`${THEME_WALLPAPER_KEY}${theme}`)));
 }
 
 /* ---------- folders ---------- */
@@ -459,7 +470,14 @@ export async function restorePdfAnnotations(docId: string): Promise<{
 
 export async function clearAllData() {
   await run(['docs', 'blobs', 'annotations', 'folders'], 'readwrite', async (tx) => {
-    for (const s of ['docs', 'blobs', 'annotations', 'folders']) await req(tx.objectStore(s).clear());
+    for (const s of ['docs', 'annotations', 'folders']) await req(tx.objectStore(s).clear());
+    const blobs = tx.objectStore('blobs');
+    const keys = await req(blobs.getAllKeys());
+    for (const key of keys) {
+      if (typeof key !== 'string' || !key.startsWith(THEME_WALLPAPER_KEY)) {
+        await req(blobs.delete(key));
+      }
+    }
   });
   invalidatePdfCaches();
   emit();
