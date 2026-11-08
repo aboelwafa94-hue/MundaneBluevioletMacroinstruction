@@ -9,6 +9,25 @@ const pause = (ms = 180) => page.waitForTimeout(ms);
 const paneReader = (pane) => pane.getByTestId('workspace-scroll');
 const panePage = (pane) => pane.getByTestId('input-page-number');
 const paneZoom = (pane) => pane.getByTestId('text-zoom');
+const makePdf = (pageSizes) => {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pageSizes.map((_, index) => `${3 + index * 2} 0 R`).join(' ')}] /Count ${pageSizes.length} >>`,
+  ];
+  pageSizes.forEach(([width, height], index) => {
+    const content = `0.1 0.5 0.5 RG 2 w 40 50 ${width - 80} ${height - 100} re S\n`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << >> /Contents ${4 + index * 2} 0 R >>`);
+    objects.push(`<< /Length ${content.length} >>\nstream\n${content}endstream`);
+  });
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, index) => { offsets.push(Buffer.byteLength(pdf)); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(pdf);
+};
 
 try {
   await page.addInitScript(() => localStorage.setItem('aew:scroll-settings', JSON.stringify({
@@ -222,8 +241,91 @@ try {
   await goToPage(floatingSecondary, 3);
   assert.equal(await panePage(floatingPrimary).inputValue(), '2', 'Floating page navigation does not change the primary document');
 
+  const compareIds = await page.evaluate(async (pdfBytes) => {
+    const db = await import('/src/lib/db.ts');
+    const primaryId = decodeURIComponent(location.pathname.split('/').pop() ?? '');
+    const source = await db.getDoc(primaryId);
+    if (!source) throw new Error('The comparison source PDF is not available in local storage');
+    const compareId = crypto.randomUUID();
+    const now = Date.now();
+    await db.createDoc({ ...source, id: compareId, title: 'Compare scroll geometry', createdAt: now, updatedAt: now, openedAt: now },
+      new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' }));
+    return { primaryId, compareId };
+  }, Array.from(makePdf([[420, 900], [800, 600], [520, 780], [680, 540]])));
+  await page.waitForFunction((id) => [...document.querySelectorAll('[data-testid="select-add-workspace-document"] option')].some((option) => option.value === id),
+    compareIds.compareId);
+
+  await byTestId('select-workspace-mode').selectOption('compare');
+  await waitReady(primary);
+  await waitReady(secondary);
+  await secondary.click({ position: { x: 30, y: 30 } });
+  await byTestId('select-add-workspace-document').selectOption(compareIds.compareId);
+  await waitReady(secondary);
+  const compareMaxima = await Promise.all([scrollState(primary), scrollState(secondary)]);
+  assert.notEqual(compareMaxima[0].max, compareMaxima[1].max,
+    'Compare PDFs have different scroll ranges from their page dimensions and zoom');
+  assert.notEqual(await paneZoom(primary).textContent(), await paneZoom(secondary).textContent(),
+    'Compare PDFs retain independent zoom levels');
+
+  await setTop(primary, 360);
+  await setTop(secondary, 1040);
+  await pause(300);
+  const independentSecondaryTop = (await scrollState(secondary)).top;
+  await wheel(primary, 70);
+  assert.ok(Math.abs((await scrollState(secondary)).top - independentSecondaryTop) < 2,
+    'With Compare sync disabled, primary wheel input leaves the secondary position unchanged');
+  const independentPrimaryTop = (await scrollState(primary)).top;
+  await wheel(secondary, 70);
+  assert.ok(Math.abs((await scrollState(primary)).top - independentPrimaryTop) < 2,
+    'With Compare sync disabled, secondary wheel input leaves the primary position unchanged');
+
+  await byTestId('checkbox-sync-scroll').check();
+  await wheel(primary, 70);
+  await assertSynced();
+  await wheel(secondary, 70);
+  await assertSynced();
+  await goToPage(primary, 2);
+  await pause(450);
+  await assertSynced();
+  await goToPage(secondary, 3);
+  await pause(450);
+  await assertSynced();
+
+  await byTestId('checkbox-sync-scroll').uncheck();
+  await setTop(primary, 360);
+  await setTop(secondary, 1040);
+  await pause(450);
+  const compareAnchorsBeforeSwap = await page.evaluate(({ first, second }) => ({
+    first: JSON.parse(localStorage.getItem(`aew:view:${first}`) ?? '{}'),
+    second: JSON.parse(localStorage.getItem(`aew:view:${second}`) ?? '{}'),
+  }), { first: compareIds.primaryId, second: compareIds.compareId });
+  assert.notEqual(compareAnchorsBeforeSwap.first.anchorPage, compareAnchorsBeforeSwap.second.anchorPage,
+    'Compare PDFs keep distinct reading anchors before their panes are swapped');
+  await byTestId('button-swap-panes').click();
+  await waitReady(primary);
+  await waitReady(secondary);
+  const compareAnchorsAfterSwap = await page.evaluate(({ first, second }) => ({
+    first: JSON.parse(localStorage.getItem(`aew:view:${first}`) ?? '{}'),
+    second: JSON.parse(localStorage.getItem(`aew:view:${second}`) ?? '{}'),
+  }), { first: compareIds.primaryId, second: compareIds.compareId });
+  assert.equal(compareAnchorsAfterSwap.first.anchorPage, compareAnchorsBeforeSwap.first.anchorPage,
+    'Swapping Compare panes keeps the primary document’s saved reading position');
+  assert.equal(compareAnchorsAfterSwap.second.anchorPage, compareAnchorsBeforeSwap.second.anchorPage,
+    'Swapping Compare panes keeps the secondary document’s saved reading position');
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitReady(primary);
+  await waitReady(secondary);
+  const compareAnchorsAfterReload = await page.evaluate(({ first, second }) => ({
+    first: JSON.parse(localStorage.getItem(`aew:view:${first}`) ?? '{}'),
+    second: JSON.parse(localStorage.getItem(`aew:view:${second}`) ?? '{}'),
+  }), { first: compareIds.primaryId, second: compareIds.compareId });
+  assert.equal(compareAnchorsAfterReload.first.anchorPage, compareAnchorsBeforeSwap.first.anchorPage,
+    'Reloading Compare does not assign another PDF’s saved position');
+  assert.equal(compareAnchorsAfterReload.second.anchorPage, compareAnchorsBeforeSwap.second.anchorPage,
+    'Reloading Compare preserves the other PDF’s saved position');
+
   assert.deepEqual(await page.locator('[data-testid="text-render-error"]').count(), 0, 'Neither PDF should report a render error');
-  console.log('PASS split/floating wheel and page sync, shared scroll preferences, per-file zoom/position, and page-aligned annotations');
+  console.log('PASS split/floating/compare scrolling, compare sync and pane swaps, shared scroll preferences, per-file zoom/position, and page-aligned annotations');
 } finally {
   await browser.close();
 }
