@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
@@ -11,10 +11,6 @@ import Library from '@/pages/library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import { StartupSplash } from '@/components/startup-splash';
-
-const DevUiPreviewPage = import.meta.env.DEV
-  ? lazy(() => import('./ui-preview/preview-page'))
-  : null;
 
 function Router() {
   return (
@@ -30,18 +26,6 @@ function Router() {
 }
 
 function RoutedApplication() {
-  const [location] = useLocation();
-
-  // Keep the design prototype outside production app providers so it cannot
-  // touch user settings, calculator state, or production data services.
-  if (import.meta.env.DEV && location === '/__ui-preview' && DevUiPreviewPage) {
-    return (
-      <Suspense fallback={<div className="min-h-screen bg-[#101c2a]" />}>
-        <DevUiPreviewPage />
-      </Suspense>
-    );
-  }
-
   return (
     <SettingsProvider>
       <TooltipProvider delayDuration={350}>

@@ -320,6 +320,29 @@
 }
 :root[data-aew-theme="light"] *::-webkit-scrollbar-thumb { background: hsl(218 18% 67%); }
 
+/* Keep the Lucide family crisp and consistent across every app screen. */
+svg.lucide,
+svg.annotation-tool-icon {
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button[aria-pressed="true"] > svg.lucide,
+button[aria-pressed="true"] > svg.annotation-tool-icon {
+  stroke-width: 2.05;
+}
+
+/* Theme wallpapers only show through the library and settings shell surfaces. */
+.aew-app-wallpaper-surface { background-color: hsl(var(--background)); }
+:root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface {
+  background-image:
+    linear-gradient(var(--aew-app-wallpaper-overlay, transparent), var(--aew-app-wallpaper-overlay, transparent)),
+    var(--aew-app-wallpaper, none);
+  background-attachment: fixed;
+  background-position: center;
+  background-size: cover;
+}
+
 /**
  * Using the elevate system.
  * Automatic contrast adjustment.

@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eraser, Eye, GripHorizontal, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
-  PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenLine, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
+  Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripHorizontal, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
+  PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
@@ -22,6 +22,7 @@ import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-se
 import type { PressureCapability } from '@/lib/pen-settings';
 import { shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
+import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -93,8 +94,9 @@ export const TOOL_KEYS: Array<{ id: Tool; key: string }> = [
   { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' },
 ];
 
-export const BRUSH_META: Record<Brush, { icon: typeof PenLine; ar: string; en: string }> = {
-  pen: { icon: PenLine, ar: 'قلم حبر', en: 'Ballpoint pen' },
+type ToolbarIconComponent = ComponentType<SVGProps<SVGSVGElement>>;
+export const BRUSH_META: Record<Brush, { icon: ToolbarIconComponent; ar: string; en: string }> = {
+  pen: { icon: AnnotationPenIcon, ar: 'قلم حبر', en: 'Ballpoint pen' },
   pencil: { icon: Pencil, ar: 'قلم رصاص', en: 'Pencil' },
   marker: { icon: BrushIcon, ar: 'قلم عريض (ماركر)', en: 'Marker' },
   fountain: { icon: PenTool, ar: 'قلم ريشة', en: 'Fountain pen' },
@@ -707,7 +709,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
           className={cn(p.inputMode === 'scroll' && 'bg-[hsl(184_50%_15%)] text-[hsl(184_55%_75%)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]', p.presenterOn && 'opacity-60')}
         >
-          {p.inputMode === 'write' ? <PenLine className="size-[18px] toolbar-scalable-icon" /> : <Hand className="size-[18px] toolbar-scalable-icon" />}
+          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-[18px] toolbar-scalable-icon" /> : <Hand className="size-[18px] toolbar-scalable-icon" />}
         </TBtn>
 
         <div className="relative flex items-center">
@@ -746,7 +748,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           {fly === 'highlight' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={horizontalScroll}><DrawingToolOptionsPanel p={p} profileKind="highlight" /></Flyout>}
         </div>
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: p.presentation.order.indexOf('eraser') + 1 }}>
-          <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}><Eraser className="size-[18px] toolbar-scalable-icon" /></TBtn>
+          <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}><AnnotationEraserIcon className="size-[18px] toolbar-scalable-icon" /></TBtn>
           <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'eraser' && <Flyout theme={p.presentation.theme} style={flyPos} label={t('خيارات الممحاة', 'Eraser options')} anchorToTrigger={horizontalScroll}><EraserOptionsPanel p={p} onClose={() => setFly(null)} /></Flyout>}
         </div>
@@ -1129,11 +1131,11 @@ function QuickColorRack({
   );
 }
 
-const TOOL_META: Record<ToolbarItem, { icon: typeof MousePointer2; ar: string; en: string; key: string }> = {
+const TOOL_META: Record<ToolbarItem, { icon: ToolbarIconComponent; ar: string; en: string; key: string }> = {
   select: { icon: MousePointer2, ar: 'تحديد', en: 'Select', key: 'S' },
-  pen: { icon: PenLine, ar: 'قلم', en: 'Pen', key: 'P' },
+  pen: { icon: AnnotationPenIcon, ar: 'قلم', en: 'Pen', key: 'P' },
   highlight: { icon: Highlighter, ar: 'تظليل', en: 'Highlighter', key: 'H' },
-  eraser: { icon: Eraser, ar: 'ممحاة', en: 'Eraser', key: 'E' },
+  eraser: { icon: AnnotationEraserIcon, ar: 'ممحاة', en: 'Eraser', key: 'E' },
   text: { icon: Type, ar: 'نص', en: 'Text', key: 'T' },
   shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes', key: '' },
   teacherTools: { icon: ClipboardCheck, ar: 'أدوات المعلم', en: 'Teacher tools', key: '' },
@@ -1234,7 +1236,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
       case 'mode':
         return <span key={`${entry}-${index}`} data-dock-item={entry}><TBtn side={tipSide} testId="smart-dock-tool-mode" label={p.inputMode === 'write' ? t('وضع الكتابة', 'Write mode') : t('وضع التمرير', 'Scroll mode')}
           shortcut={p.keys.toggleMode} active={p.inputMode === 'write'} onClick={() => { p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'); afterAction(true); }} className="!size-[var(--dock-icon-size)] !rounded-md">
-          {p.inputMode === 'write' ? <PenLine className="size-4" /> : <Hand className="size-4" />}</TBtn></span>;
+          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}</TBtn></span>;
       case 'select': return mainButton(entry, metadata.ar, <MousePointer2 className="size-4" />, () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
       case 'pen': return mainButton(entry, metadata.ar, <SmartBrushIcon className="size-4" />, () => {
         if (p.tool === 'pen') toggleFly('pen');
@@ -1244,7 +1246,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
         if (p.tool === 'highlight') toggleFly('highlight');
         else { p.onTool('highlight'); afterAction(true); }
       }, 'highlight', p.tool === 'highlight', shortcut);
-      case 'eraser': return mainButton(entry, metadata.ar, <Eraser className="size-4" />, () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
+      case 'eraser': return mainButton(entry, metadata.ar, <AnnotationEraserIcon className="size-4" />, () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
       case 'shapes': return mainButton(entry, metadata.ar, <Shapes className="size-4" />, () => { p.onTool(p.shape); afterAction(true); }, 'shape', activeShape, shortcut);
       case 'text': return mainButton(entry, metadata.ar, <Type className="size-4" />, () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
       case 'color': return mainButton(entry, metadata.ar, <span className="size-4 rounded-full border border-white/30" style={{ background: p.color }} />, () => toggleFly('color'), 'color');
@@ -1385,7 +1387,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     setFlyPosition({ left: screenLeft, top: screenTop, side });
   }, [open, fly, flyAnchor, viewport]);
   type RadialEntry = {
-    id: string; label: string; icon: typeof MousePointer2; active?: boolean;
+    id: string; label: string; icon: ToolbarIconComponent; active?: boolean;
     option?: Fly; testId: string; disabled?: boolean; onClick: () => void;
   };
   const toolEntry = (tool: ToolbarItem): RadialEntry => {
@@ -1643,7 +1645,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       </>}
       {!open && <button type="button" data-testid="button-radial-open" aria-label={t('فتح أدوات التعليق', 'Open annotation tools')} onClick={() => setOpen(true)}
         className="relative grid size-12 place-items-center rounded-full border border-[hsl(var(--gold)/0.42)] bg-[hsl(220_40%_12%)] text-[hsl(var(--gold))] shadow-lg">
-        {p.inputMode === 'write' ? <PenLine className="size-5" /> : <Hand className="size-5" />}
+        {p.inputMode === 'write' ? <AnnotationPenIcon className="size-5" /> : <Hand className="size-5" />}
         <span className="absolute -bottom-1 rounded-full bg-[hsl(220_40%_8%)] px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-[hsl(var(--petrol))]">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
       </button>}
       {!open && <button type="button" data-testid="button-radial-grip-closed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
@@ -1664,7 +1666,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       <button type="button" data-testid="radial-input-mode" aria-label={`${t(p.inputMode === 'write' ? 'وضع الكتابة — اضغط للسحب' : 'وضع السحب — اضغط للكتابة', p.inputMode === 'write' ? 'WRITE mode — click for SCROLL' : 'SCROLL mode — click for WRITE')}`}
         onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
         className={cn('radial-mode-switch flex h-7 items-center gap-1 rounded-full px-2 text-[9px] font-semibold tracking-wide', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}>
-        {p.inputMode === 'write' ? <PenLine className="size-3.5" /> : <Hand className="size-3.5" />}<span>{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
+        {p.inputMode === 'write' ? <AnnotationPenIcon className="size-3.5" /> : <Hand className="size-3.5" />}<span>{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
       </button>
       <span aria-hidden className="h-4 w-px bg-border/80" />
       {isMate && <button type="button" data-testid="radial-page-prev" aria-label={t('مجموعة الأدوات السابقة', 'Previous tool group')} onClick={() => changePage(page - 1)}

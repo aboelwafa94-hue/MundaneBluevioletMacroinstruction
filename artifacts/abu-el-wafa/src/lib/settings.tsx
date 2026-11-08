@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { deleteThemeWallpaper, getThemeWallpaper, saveThemeWallpaper, type ThemeWallpaper } from './db';
 
 export type BoardBackground = 'light' | 'dark' | 'custom';
 export type AppTheme = 'dark' | 'light';
@@ -14,6 +15,7 @@ export interface Settings {
   boardLineSpacing: number;
   boardLineColor: string;
   theme: AppTheme;
+  themeWallpaperOverlay: Record<AppTheme, number>;
   accent: AppAccent;
   density: InterfaceDensity;
   fontScale: number;
@@ -23,6 +25,9 @@ export interface Settings {
 interface Ctx extends Settings {
   setEnglish: (v: boolean) => void;
   setBoardBackground: (v: BoardBackground) => void;
+  themeWallpaperUrls: Record<AppTheme, string | null>;
+  saveThemeWallpaper: (theme: ThemeWallpaper, blob: Blob) => Promise<void>;
+  clearThemeWallpaper: (theme: ThemeWallpaper) => Promise<void>;
   setValue: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   t: (ar: string, en: string) => string;
 }
@@ -36,12 +41,18 @@ export const DEFAULT_SETTINGS: Settings = {
   boardLineSpacing: 32,
   boardLineColor: '#c4d5df',
   theme: 'dark',
+  themeWallpaperOverlay: { dark: 48, light: 58 },
   accent: 'petrol',
   density: 'comfortable',
   fontScale: 100,
   startupBehavior: 'library',
   confirmBeforeDelete: true,
 };
+function normalizeWallpaperOverlay(value: unknown, fallback: number) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.max(0, Math.min(85, value)))
+    : fallback;
+}
 const SettingsCtx = createContext<Ctx | null>(null);
 
 export function readJSON<T>(key: string, fallback: T): T {
@@ -75,6 +86,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       boardLineColor: typeof saved.boardLineColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardLineColor)
         ? saved.boardLineColor : DEFAULT_SETTINGS.boardLineColor,
       theme: saved.theme === 'light' ? 'light' : 'dark',
+      themeWallpaperOverlay: {
+        dark: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.dark, DEFAULT_SETTINGS.themeWallpaperOverlay.dark),
+        light: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.light, DEFAULT_SETTINGS.themeWallpaperOverlay.light),
+      },
       accent: saved.accent === 'blue' || saved.accent === 'gold' ? saved.accent : 'petrol',
       density: saved.density === 'compact' ? 'compact' : 'comfortable',
       fontScale: Number.isFinite(saved.fontScale) ? Math.max(90, Math.min(110, saved.fontScale!)) : 100,
@@ -82,6 +97,46 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       confirmBeforeDelete: saved.confirmBeforeDelete !== false,
     };
   });
+  const [themeWallpaperUrls, setThemeWallpaperUrls] = useState<Record<AppTheme, string | null>>({ dark: null, light: null });
+  const wallpaperUrlsRef = useRef<Record<AppTheme, string | null>>({ dark: null, light: null });
+  const wallpaperRequestRef = useRef<Record<AppTheme, number>>({ dark: 0, light: 0 });
+  const replaceWallpaperUrl = useCallback((theme: AppTheme, nextUrl: string | null) => {
+    const previousUrl = wallpaperUrlsRef.current[theme];
+    if (previousUrl && previousUrl !== nextUrl) URL.revokeObjectURL(previousUrl);
+    const next = { ...wallpaperUrlsRef.current, [theme]: nextUrl };
+    wallpaperUrlsRef.current = next;
+    setThemeWallpaperUrls(next);
+  }, []);
+  useEffect(() => {
+    for (const theme of ['dark', 'light'] as const) {
+      const requestId = ++wallpaperRequestRef.current[theme];
+      void getThemeWallpaper(theme).then((blob) => {
+        if (requestId !== wallpaperRequestRef.current[theme] || !blob) return;
+        replaceWallpaperUrl(theme, URL.createObjectURL(blob));
+      }).catch(() => {
+        // A missing/unavailable wallpaper must not prevent the app from opening.
+      });
+    }
+  }, [replaceWallpaperUrl]);
+  useEffect(() => () => {
+    for (const url of Object.values(wallpaperUrlsRef.current)) if (url) URL.revokeObjectURL(url);
+    const root = document.documentElement;
+    root.style.removeProperty('--aew-app-wallpaper');
+    root.style.removeProperty('--aew-app-wallpaper-overlay');
+    delete root.dataset.aewWallpaperActive;
+  }, []);
+  const persistThemeWallpaper = useCallback(async (theme: ThemeWallpaper, blob: Blob) => {
+    const requestId = ++wallpaperRequestRef.current[theme];
+    await saveThemeWallpaper(theme, blob);
+    if (requestId === wallpaperRequestRef.current[theme]) {
+      replaceWallpaperUrl(theme, URL.createObjectURL(blob));
+    }
+  }, [replaceWallpaperUrl]);
+  const removeThemeWallpaper = useCallback(async (theme: ThemeWallpaper) => {
+    const requestId = ++wallpaperRequestRef.current[theme];
+    await deleteThemeWallpaper(theme);
+    if (requestId === wallpaperRequestRef.current[theme]) replaceWallpaperUrl(theme, null);
+  }, [replaceWallpaperUrl]);
   useEffect(() => writeJSON(KEY, s), [s]);
   useEffect(() => {
     const root = document.documentElement;
@@ -90,14 +145,25 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     root.dataset.aewDensity = s.density;
     root.classList.toggle('dark', s.theme === 'dark');
     root.style.fontSize = `${s.fontScale}%`;
-  }, [s.theme, s.accent, s.density, s.fontScale]);
+    const wallpaperUrl = themeWallpaperUrls[s.theme];
+    const wallpaperOverlay = s.themeWallpaperOverlay[s.theme] / 100;
+    root.style.setProperty('--aew-app-wallpaper', wallpaperUrl ? `url("${wallpaperUrl}")` : 'none');
+    root.style.setProperty(
+      '--aew-app-wallpaper-overlay',
+      s.theme === 'dark' ? `rgba(7, 17, 29, ${wallpaperOverlay})` : `rgba(248, 246, 239, ${wallpaperOverlay})`,
+    );
+    root.dataset.aewWallpaperActive = wallpaperUrl ? 'true' : 'false';
+  }, [s.theme, s.accent, s.density, s.fontScale, s.themeWallpaperOverlay, themeWallpaperUrls]);
   const setEnglish = useCallback((english: boolean) => setS((p) => ({ ...p, english })), []);
   const setBoardBackground = useCallback((boardBackground: BoardBackground) => setS((p) => ({ ...p, boardBackground })), []);
   const setValue = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
     setS((p) => ({ ...p, [key]: value }));
   }, []);
   const t = useCallback((ar: string, en: string) => (s.english ? `${ar} · ${en}` : ar), [s.english]);
-  return <SettingsCtx.Provider value={{ ...s, setEnglish, setBoardBackground, setValue, t }}>{children}</SettingsCtx.Provider>;
+  return <SettingsCtx.Provider value={{
+    ...s, setEnglish, setBoardBackground, setValue, t,
+    themeWallpaperUrls, saveThemeWallpaper: persistThemeWallpaper, clearThemeWallpaper: removeThemeWallpaper,
+  }}>{children}</SettingsCtx.Provider>;
 }
 
 export function useSettings() {
