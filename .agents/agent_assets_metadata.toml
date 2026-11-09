@@ -14,3 +14,17 @@ mtime_ms = 1793604637557
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/5eda79a3-825d-4823-af18-703be0e3d385/c945663e-a687-44ec-b04b-b98461bc1c1b"
 storage_version_token = "1793604669181936"
 content_type = "application/pdf"
+
+[[outputs]]
+id = "jVHAjE7jts-U5eGmtKqEY"
+uri = "file://generated-artifacts/android/abu-el-wafa-studio-arm64-debug-pen-finger-routing-20261109.zip"
+type = "unspecified"
+title = "تحميل APK Android لاختبار القلم والإصبع"
+description = "حزمة ZIP بحجم 55 MB؛ فك الضغط أولًا لتحصل على APK ARM64 بحجم 141,757,706 بايت. نسخة Debug موقعة للتجربة فقط."
+logical_id = "8142cac1-1ee0-42c1-bc08-b91be640e37a"
+content_hash = "sha256:1b07f9a03fc130b854bdaedfb686b2248b58f5cfe4612ed50b442df05f8eba45"
+size = 56760904
+mtime_ms = 1794260482370
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/8142cac1-1ee0-42c1-bc08-b91be640e37a/e91e0740-0213-4ff1-adef-8406c87c55e6"
+storage_version_token = "1794260494020139"
+content_type = "application/octet-stream"

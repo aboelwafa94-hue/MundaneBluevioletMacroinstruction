@@ -57,6 +57,7 @@ import {
 import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
+import { isTauri } from '@tauri-apps/api/core';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { historyChanges } from '@/lib/annotation-history.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
@@ -72,7 +73,7 @@ import {
   normalizePressureInputReports, PEN_DEVICE_PRESSURE_REPORTS_KEY, PEN_PRESSURE_REPORTS_KEY,
   type PressureInputReport,
 } from '@/lib/pen-pressure-diagnostics';
-import { INPUT_DEVICE_PROFILE_KEY, normalizeInputDeviceProfile } from '@/lib/input-adapters';
+import { detectRuntimeInputEnvironment, INPUT_DEVICE_PROFILE_KEY, normalizeInputDeviceProfile } from '@/lib/input-adapters';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
@@ -542,6 +543,10 @@ function Workspace({
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
 }) {
   const [, navigate] = useLocation();
+  const androidAutoInputRouting = useMemo(() => {
+    const environment = detectRuntimeInputEnvironment(undefined, isTauri());
+    return environment.platform === 'android' && environment.runtime === 'tauri';
+  }, []);
   const backToLibrary = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate('/');
@@ -683,6 +688,7 @@ function Workspace({
     shortcutOwner,
     layer === 'board' ? whiteboardDisplay.scrollAxis : undefined,
     updateWhiteboardAxis,
+    androidAutoInputRouting,
   );
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
@@ -3544,6 +3550,7 @@ function Workspace({
                     overlayObjs={layer === 'board' && overlay ? cache.current.get(annKey(docId, 'page', n)) : undefined}
                     tool={prefs.tool}
                     inputMode={inputMode}
+                    androidAutoInputRouting={androidAutoInputRouting}
                     eraserMode={prefs.eraserMode}
                     eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
                     eraserSensitivity={prefs.eraserSensitivity}
@@ -3588,12 +3595,16 @@ function Workspace({
             data-testid="button-pen-scroll-write-toggle"
             data-input-mode={inputMode}
             aria-pressed={inputMode === 'write'}
-            aria-label={inputMode === 'write'
-              ? t('التبديل إلى تمرير الصفحة بالقلم', 'Switch to scroll the page with the pen')
-              : t('التبديل إلى الكتابة بالقلم', 'Switch to writing with the pen')}
-            title={inputMode === 'write'
-              ? t('وضع الكتابة بالقلم نشط — اضغط لتحريك الصفحة بالقلم', 'Pen writing is active — tap to scroll with the pen')
-              : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
+            aria-label={androidAutoInputRouting
+              ? t('على Android: القلم للكتابة والإصبع للتمرير تلقائيًا؛ يغيّر هذا الزر وضع الماوس', 'Android routes pen to writing and finger to scrolling; this button changes mouse mode')
+              : inputMode === 'write'
+                ? t('التبديل إلى تمرير الصفحة بالقلم', 'Switch to scroll the page with the pen')
+                : t('التبديل إلى الكتابة بالقلم', 'Switch to writing with the pen')}
+            title={androidAutoInputRouting
+              ? t('القلم يكتب والإصبع يمرّر تلقائيًا. هذا الزر يغيّر وضع الماوس فقط.', 'Pen writes and finger scrolls automatically. This button changes mouse mode only.')
+              : inputMode === 'write'
+                ? t('وضع الكتابة بالقلم نشط — اضغط لتحريك الصفحة بالقلم', 'Pen writing is active — tap to scroll with the pen')
+                : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
             onPointerDown={onModeButtonPointerDown}
             onPointerMove={onModeButtonPointerMove}
             onPointerUp={finishModeButtonPointer}
@@ -3919,7 +3930,7 @@ interface SlotProps {
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
   onTeacherSelectionCancel: () => void;
-  inputMode: InputMode; presenter: boolean;
+  inputMode: InputMode; androidAutoInputRouting: boolean; presenter: boolean;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean; eraserSensitivity: number; eraserPressureEnabled: boolean;
   pressureCapability: PressureCapability;
@@ -4027,6 +4038,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             textSize={p.textSize}
             selected={p.selected}
             interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+            androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
             onSelect={selectHere}
             onCommit={commitHere}
             penSettings={p.penSettings}
