@@ -37,7 +37,15 @@ function verifyMapCompatibilityPrelude(source, assetName) {
   const implementation = install >= 0 ? install : fallback;
   assert.ok(pdfjsUsage > implementation, `${assetName} Map compatibility is not evaluated before PDF.js usage`);
 }
+
+function verifyIteratorCompatibility(source, assetName) {
+  const iteratorPolyfill = source.indexOf('Abstract class Iterator not directly constructable');
+  const iteratorJoin = source.indexOf('Iterator.prototype.join');
+  assert.ok(iteratorPolyfill >= 0, `${assetName} is missing the legacy Iterator polyfill`);
+  assert.ok(iteratorJoin > iteratorPolyfill, `${assetName} accesses Iterator.prototype.join before the Iterator polyfill`);
+}
 verifyMapCompatibilityPrelude(workerSource, workerAssets[0]);
+verifyIteratorCompatibility(workerSource, workerAssets[0]);
 
 const mainAssets = readdirSync(assetsDirectory).filter((name) => /^index-.+\.js$/.test(name));
 const mainCompatibilityAssets = mainAssets.filter((name) => {
@@ -49,5 +57,6 @@ for (const assetName of mainCompatibilityAssets) {
   const source = readFileSync(join(assetsDirectory, assetName), 'utf8');
   verifyCompatibilityPrelude(source, assetName);
   verifyMapCompatibilityPrelude(source, assetName);
+  verifyIteratorCompatibility(source, assetName);
 }
-console.log(`Verified Uint8Array.toHex and Map.getOrInsertComputed compatibility in ${mainCompatibilityAssets.join(', ')} and ${workerAssets[0]}`);
+console.log(`Verified Uint8Array.toHex, Map.getOrInsertComputed, and Iterator compatibility in ${mainCompatibilityAssets.join(', ')} and ${workerAssets[0]}`);

@@ -63,18 +63,21 @@ test('toHex compatibility recovers from a throwing prototype accessor', () => {
   }
 });
 
-test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => {
+test('legacy PDF.js imports PDFs when the runtime lacks Iterator, Uint8Array.toHex, and Map.getOrInsertComputed', async () => {
   const descriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
   const mapDescriptor = Object.getOwnPropertyDescriptor(Map.prototype, 'getOrInsertComputed');
+  const iteratorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Iterator');
   try {
     delete Uint8Array.prototype.toHex;
     delete Map.prototype.getOrInsertComputed;
+    assert.equal(Reflect.deleteProperty(globalThis, 'Iterator'), true);
     assert.equal(installMapGetOrInsertComputed(), true);
     assert.equal(installUint8ArrayToHex(), true);
     assert.equal(new Uint8Array([0, 15, 16, 255]).toHex(), '000f10ff');
 
-    const pdfjs = await import('pdfjs-dist');
-    pdfjs.GlobalWorkerOptions.workerSrc = import.meta.resolve('pdfjs-dist/build/pdf.worker.mjs');
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    assert.equal(typeof globalThis.Iterator, 'function', 'the legacy PDF.js entry must provide Iterator when the runtime does not');
+    pdfjs.GlobalWorkerOptions.workerSrc = import.meta.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
 
     for (const testPdf of [
       { filename: 'امتحان علوم ع 1 ترم أول 2027.pdf', width: 300, height: 400 },
@@ -101,6 +104,8 @@ test('PDF.js imports PDFs when the WebView lacks Uint8Array.toHex', async () => 
     else delete Uint8Array.prototype.toHex;
     if (mapDescriptor) Object.defineProperty(Map.prototype, 'getOrInsertComputed', mapDescriptor);
     else delete Map.prototype.getOrInsertComputed;
+    if (iteratorDescriptor) Object.defineProperty(globalThis, 'Iterator', iteratorDescriptor);
+    else Reflect.deleteProperty(globalThis, 'Iterator');
   }
 });
 
@@ -109,12 +114,13 @@ test('PDF.js compatibility prelude is evaluated before either PDF.js entry point
   const workerSource = readFileSync(new URL('./pdf-worker-entry.ts', import.meta.url), 'utf8');
   const mainMapPrelude = pdfSource.indexOf("from './map-get-or-insert-computed.js'");
   const mainPrelude = pdfSource.indexOf("from './uint8array-to-hex.js'");
-  const mainPdfJs = pdfSource.indexOf("from 'pdfjs-dist'");
+  const mainPdfJs = pdfSource.indexOf("from 'pdfjs-dist/legacy/build/pdf.mjs'");
   const workerMapPrelude = workerSource.indexOf("import './map-get-or-insert-computed.js'");
   const workerPrelude = workerSource.indexOf("import './uint8array-to-hex.js'");
-  const pdfWorker = workerSource.indexOf("import 'pdfjs-dist/build/pdf.worker.min.mjs'");
+  const pdfWorker = workerSource.indexOf("import 'pdfjs-dist/legacy/build/pdf.worker.min.mjs'");
   assert.ok(mainMapPrelude >= 0 && mainPdfJs > mainMapPrelude);
   assert.ok(mainPrelude >= 0 && mainPdfJs > mainPrelude);
   assert.ok(workerMapPrelude >= 0 && pdfWorker > workerMapPrelude);
   assert.ok(workerPrelude >= 0 && pdfWorker > workerPrelude);
+  assert.ok(mainPdfJs >= 0 && pdfWorker >= 0, 'main PDF.js and worker must both use the legacy build');
 });
