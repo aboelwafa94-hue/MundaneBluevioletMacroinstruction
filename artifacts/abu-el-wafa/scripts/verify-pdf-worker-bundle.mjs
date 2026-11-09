@@ -44,8 +44,17 @@ function verifyIteratorCompatibility(source, assetName) {
   assert.ok(iteratorPolyfill >= 0, `${assetName} is missing the legacy Iterator polyfill`);
   assert.ok(iteratorJoin > iteratorPolyfill, `${assetName} accesses Iterator.prototype.join before the Iterator polyfill`);
 }
+
+function verifyPromiseWithResolversCompatibility(source, assetName) {
+  const polyfill = source.indexOf('Object.defineProperty(Promise,"withResolvers"');
+  const usage = source.indexOf('Promise.withResolvers()', polyfill + 1);
+  assert.ok(polyfill >= 0, `${assetName} is missing Promise.withResolvers compatibility`);
+  assert.ok(usage > polyfill, `${assetName} uses Promise.withResolvers before its compatibility initializer`);
+}
+
 verifyMapCompatibilityPrelude(workerSource, workerAssets[0]);
 verifyIteratorCompatibility(workerSource, workerAssets[0]);
+verifyPromiseWithResolversCompatibility(workerSource, workerAssets[0]);
 
 const mainAssets = readdirSync(assetsDirectory).filter((name) => /^index-.+\.js$/.test(name));
 const mainCompatibilityAssets = mainAssets.filter((name) => {
@@ -58,5 +67,6 @@ for (const assetName of mainCompatibilityAssets) {
   verifyCompatibilityPrelude(source, assetName);
   verifyMapCompatibilityPrelude(source, assetName);
   verifyIteratorCompatibility(source, assetName);
+  verifyPromiseWithResolversCompatibility(source, assetName);
 }
-console.log(`Verified Uint8Array.toHex, Map.getOrInsertComputed, and Iterator compatibility in ${mainCompatibilityAssets.join(', ')} and ${workerAssets[0]}`);
+console.log(`Verified Promise.withResolvers, Uint8Array.toHex, Map.getOrInsertComputed, and Iterator compatibility in ${mainCompatibilityAssets.join(', ')} and ${workerAssets[0]}`);

@@ -4,6 +4,7 @@
  */
 import { installUint8ArrayToHex, nativeUint8ArrayToHexAvailable, uint8ArrayToHexWorks } from './uint8array-to-hex.js';
 import { installMapGetOrInsertComputed, mapGetOrInsertComputedWorks, nativeMapGetOrInsertComputedAvailable } from './map-get-or-insert-computed.js';
+import { installPromiseWithResolvers } from './promise-with-resolvers.js';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from './pdf-worker-entry.ts?worker&url';
@@ -45,6 +46,9 @@ export function getPdfRuntimeInfo() {
 }
 
 export function openPdf(data: ArrayBuffer): PDFDocumentLoadingTask {
+  if (!installPromiseWithResolvers()) {
+    throw new Error('PDF_PROMISE_WITH_RESOLVERS_COMPATIBILITY_UNAVAILABLE');
+  }
   if (!installMapGetOrInsertComputed()) {
     throw new Error('PDF_MAP_GET_OR_INSERT_COMPUTED_COMPATIBILITY_UNAVAILABLE');
   }
@@ -97,6 +101,9 @@ export async function inspectPdf(file: Blob): Promise<{ pageCount: number; thumb
 
 export function friendlyPdfError(e: unknown): string {
   const message = (e as { message?: unknown })?.message;
+  if (typeof message === 'string' && /Promise\.withResolvers\s+is not a function|PDF_PROMISE_WITH_RESOLVERS_COMPATIBILITY_UNAVAILABLE/i.test(message)) {
+    return 'محرك WebView لا يوفّر توافق Promise المطلوب لقراءة PDF.js. أُضيف توافق محلي؛ إذا استمر الخطأ أرسل تقرير تشخيص PDF من الإعدادات.';
+  }
   if (typeof message === 'string' && /getOrInsertComputed\s+is not a function|PDF_MAP_GET_OR_INSERT_COMPUTED_COMPATIBILITY_UNAVAILABLE/i.test(message)) {
     return 'تعذر توافق عرض PDF.js مع محرك WebView2 على هذا الجهاز. حدّث Microsoft Edge WebView2 Runtime ثم أعد فتح التطبيق؛ لم تتغير ملفاتك أو إعداداتك.';
   }
