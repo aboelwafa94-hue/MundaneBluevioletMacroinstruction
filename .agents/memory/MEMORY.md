@@ -15,3 +15,4 @@
 - [Visual customization scope](visual-customization-scope.md) — theme wallpapers stay local and out of PDF/whiteboard; icon refresh must preserve behavior and layout.
 - [Cross-tab scroll test harness](cross-tab-scroll-test-harness.md) — dispatch wheel events in the reader tab, foreground it for smooth animation, and close it before shared-layout checks.
 - [Windows installer downloads](windows-installer-downloads.md) — stage Tauri's checksum-verified NSIS tools in the local cache; Windows runners repeatedly timed out on GitHub release assets.
+- [Tauri Android builds on Replit](tauri-android-replit.md) — pass Vite build variables explicitly and validate APK ZIPs with Python plus Android signing tools.

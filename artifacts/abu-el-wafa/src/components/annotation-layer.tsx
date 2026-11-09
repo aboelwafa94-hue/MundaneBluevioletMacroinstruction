@@ -12,6 +12,7 @@ import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/te
 import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
 import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
+import { detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
@@ -197,6 +198,7 @@ interface Editing { id: string; x: number; y: number; value: string; isNew: bool
 interface Gesture {
   kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; fx?: number; fy?: number;
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
+  tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
 }
 
@@ -277,6 +279,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const textRef = useRef<HTMLTextAreaElement>(null);
   const editingRef = useRef<Editing | null>(null);
   editingRef.current = editing;
+  const inputAdapter = useMemo(() => {
+    const environment = detectRuntimeInputEnvironment();
+    return getPlatformInputAdapter(environment.platform);
+  }, []);
+  const penHoverReported = useRef(false);
   const eraserScaleX = (scaleX ?? scale) / Math.max(0.0001, scale);
   const eraserScaleY = (scaleY ?? scale) / Math.max(0.0001, scale);
 
@@ -400,10 +407,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     const pointerTool = penEraser ? 'eraser' : tool;
     const p = toPage(e);
     try { svgRef.current!.setPointerCapture(e.pointerId); } catch { /* Some browser or synthetic pointer events cannot be captured. */ }
+    const inputSample = inputAdapter.read(e.nativeEvent);
     const pressure = e.nativeEvent.pressure;
     gesture.current = {
       kind: pointerTool, sx: p.x, sy: p.y, moved: false, lx: e.clientX, ly: e.clientY, fx: p.x, fy: p.y,
       pointerType: e.pointerType,
+      tiltObserved: inputSample.tiltObserved,
       ...(Number.isFinite(pressure)
         ? { pressureMin: pressure, pressureMax: pressure, ...(e.pointerType === 'pen' && pressure > 0 && penSettings.pressureMode === 'auto' ? { pressureFactor: penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity) } : {}) }
         : {}),
@@ -496,6 +505,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const inputSample = inputAdapter.read(e.nativeEvent);
+    if (interactive && inputSample.hovering && !penHoverReported.current) {
+      penHoverReported.current = true;
+      onPressureReport(pressureReportForInput('pen', [], Date.now(), { hoverObserved: true }));
+    }
     if (interactive && tool === 'eraser' && !activePointer.current) {
       const point = toPage(e);
       setEraserCursor({ ...point, radius: eraserRadiusFor(e.nativeEvent) });
@@ -523,6 +537,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         const breaks = d.breaks ? d.breaks.slice() : [];
         const minStep = penSampleDistance(penSettings) / Math.max(scale, 0.5);
         for (const ev of list) {
+          const eventSample = inputAdapter.read(ev);
+          if (eventSample.tiltObserved) g.tiltObserved = true;
           const raw = toPage(ev);
           const gapPx = Math.hypot(ev.clientX - (g.lx ?? ev.clientX), ev.clientY - (g.ly ?? ev.clientY));
           const startsNewSegment = gapPx > penSettings.maxGapPx && pts.length >= 2;
@@ -613,7 +629,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       draftRef.current = null;
       setDraft(null);
       if (g.pointerType) {
-        const pressureReport = pressureReportForInput(g.pointerType, [g.pressureMin, g.pressureMax].filter((value): value is number => typeof value === 'number'));
+        const pressureReport = pressureReportForInput(
+          g.pointerType,
+          [g.pressureMin, g.pressureMax].filter((value): value is number => typeof value === 'number'),
+          Date.now(),
+          { tiltObserved: g.tiltObserved },
+        );
         onPressureReport(pressureReport);
       }
       if (g.pointerType === 'pen') {
@@ -709,7 +730,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     const d = draftRef.current;
     if (d && gesture.current) {
       const currentGesture = gesture.current;
-      reportInput(pressureReportForInput(currentGesture.pointerType, [currentGesture.pressureMin, currentGesture.pressureMax].filter((value): value is number => typeof value === 'number')));
+      reportInput(pressureReportForInput(
+        currentGesture.pointerType,
+        [currentGesture.pressureMin, currentGesture.pressureMax].filter((value): value is number => typeof value === 'number'),
+        Date.now(),
+        { tiltObserved: currentGesture.tiltObserved },
+      ));
       if (currentGesture.pointerType === 'pen') {
         reportPressure(hasVariablePressure(currentGesture) ? 'available' : 'undetected');
       }

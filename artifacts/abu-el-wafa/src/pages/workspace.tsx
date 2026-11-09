@@ -67,7 +67,12 @@ import {
   type PdfDisplayFit, type PdfPageAnchor,
 } from '@/lib/pdf-display-geometry';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
-import { mergePressureInputReport, normalizePressureInputReports, PEN_PRESSURE_REPORTS_KEY, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
+import {
+  mergeDevicePressureInputReport, mergePressureInputReport, normalizeDevicePressureInputReports,
+  normalizePressureInputReports, PEN_DEVICE_PRESSURE_REPORTS_KEY, PEN_PRESSURE_REPORTS_KEY,
+  type PressureInputReport,
+} from '@/lib/pen-pressure-diagnostics';
+import { INPUT_DEVICE_PROFILE_KEY, normalizeInputDeviceProfile } from '@/lib/input-adapters';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
@@ -703,10 +708,32 @@ function Workspace({
   });
   const [pressureInputReports, setPressureInputReports] = useState(() =>
     normalizePressureInputReports(readJSON(PEN_PRESSURE_REPORTS_KEY, {})));
+  const [devicePressureInputReports, setDevicePressureInputReports] = useState(() =>
+    normalizeDevicePressureInputReports(
+      readJSON(PEN_DEVICE_PRESSURE_REPORTS_KEY, {}),
+      readJSON(PEN_PRESSURE_REPORTS_KEY, {}),
+    ));
+  const [inputDeviceProfile, setInputDeviceProfile] = useState(() =>
+    normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
   const reportPressureInput = useCallback((report: PressureInputReport) => {
     setPressureInputReports((current) => mergePressureInputReport(current, report));
+    const profile = normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto'));
+    setDevicePressureInputReports((current) => mergeDevicePressureInputReport(current, profile, report));
   }, []);
+  useEffect(() => {
+    const refresh = () => setInputDeviceProfile(normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
+    window.addEventListener('aew:input-device-profile-change', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('aew:input-device-profile-change', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+  useEffect(() => { writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports); }, [pressureInputReports]);
+  useEffect(() => { writeJSON(PEN_DEVICE_PRESSURE_REPORTS_KEY, devicePressureInputReports); }, [devicePressureInputReports]);
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
+  const activePressureCapability: PressureCapability =
+    devicePressureInputReports[inputDeviceProfile]?.pen?.status === 'variable' ? 'available' : 'undetected';
   const [filesOpen, setFilesOpen] = useState(false);
   const [mainToolbarCustomizeOpen, setMainToolbarCustomizeOpen] = useState(false);
   const [toolbarViewportWidth, setToolbarViewportWidth] = useState(1440);
@@ -3521,7 +3548,7 @@ function Workspace({
                     eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
                     eraserSensitivity={prefs.eraserSensitivity}
                     eraserPressureEnabled={prefs.eraserPressureEnabled}
-                    pressureCapability={pressureCapability}
+                    pressureCapability={activePressureCapability}
                     presenter={presenterOn}
                     penSettings={effectivePenSettings}
                     drawingProfile={drawingProfile}
