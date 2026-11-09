@@ -4,7 +4,7 @@
  */
 import { installUint8ArrayToHex, nativeUint8ArrayToHexAvailable, uint8ArrayToHexWorks } from './uint8array-to-hex.js';
 import { installMapGetOrInsertComputed, mapGetOrInsertComputedWorks, nativeMapGetOrInsertComputedAvailable } from './map-get-or-insert-computed.js';
-import * as pdfjs from 'pdfjs-dist';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from './pdf-worker-entry.ts?worker&url';
 

@@ -50,6 +50,10 @@ test('Map compatibility validates callback and receiver and does not insert afte
 test('PDF.js runtime compatibility is installed before the main module and worker', () => {
   const pdfSource = readFileSync(new URL('./pdf.ts', import.meta.url), 'utf8');
   const workerSource = readFileSync(new URL('./pdf-worker-entry.ts', import.meta.url), 'utf8');
-  assert.ok(pdfSource.indexOf("from './map-get-or-insert-computed.js'") < pdfSource.indexOf("from 'pdfjs-dist'"));
-  assert.ok(workerSource.indexOf("import './map-get-or-insert-computed.js'") < workerSource.indexOf("import 'pdfjs-dist/build/pdf.worker.min.mjs'"));
+  const mainPdfJs = pdfSource.indexOf("from 'pdfjs-dist/legacy/build/pdf.mjs'");
+  const pdfWorker = workerSource.indexOf("import 'pdfjs-dist/legacy/build/pdf.worker.min.mjs'");
+  assert.ok(mainPdfJs > pdfSource.indexOf("from './map-get-or-insert-computed.js'"));
+  assert.ok(mainPdfJs > pdfSource.indexOf("from './uint8array-to-hex.js'"));
+  assert.ok(pdfWorker > workerSource.indexOf("import './map-get-or-insert-computed.js'"));
+  assert.ok(pdfWorker > workerSource.indexOf("import './uint8array-to-hex.js'"));
 });
