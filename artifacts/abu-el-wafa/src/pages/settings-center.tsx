@@ -35,14 +35,21 @@ import {
   type PressureInputReport,
 } from '@/lib/pen-pressure-diagnostics';
 import {
-  detectRuntimeInputEnvironment, INPUT_DEVICE_PROFILE_KEY, INPUT_DEVICE_PROFILES,
+  detectRuntimeInputEnvironment, INPUT_DEVICE_PROFILE_KEY, inputDeviceProfilesForRuntime,
+  INPUT_DEVICE_PROFILES,
   normalizeInputDeviceProfile, type InputDeviceProfile,
 } from '@/lib/input-adapters';
+import {
+  DEFAULT_ANDROID_INPUT_PREFERENCES, normalizeAndroidInputPreferences,
+  readAndroidInputPreferences, writeAndroidInputPreferences,
+  ANDROID_INPUT_PREFERENCES_EVENT,
+  type AndroidInputPreferences,
+} from '@/lib/android-input-preferences';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
-import { resetInputModeButtonPosition } from '@/lib/tact-input-shortcuts';
+import { resetInputModeButtonPosition, TACT_GESTURE_ACTIONS } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
@@ -353,9 +360,9 @@ export default function SettingsCenterPage() {
     ));
   const [inputDeviceProfile, setInputDeviceProfile] = useState<InputDeviceProfile>(() =>
     normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
-  const availableInputProfiles = isAndroidTauri
-    ? INPUT_DEVICE_PROFILES.filter((profile) => ['auto', 'huawei-m-pencil', 'mouse-touch', 'other'].includes(profile.value))
-    : INPUT_DEVICE_PROFILES;
+  const [androidInputPreferences, setAndroidInputPreferences] = useState(() =>
+    readAndroidInputPreferences(typeof window === 'undefined' ? null : window.localStorage));
+  const availableInputProfiles = inputDeviceProfilesForRuntime(detectedInputRuntime);
   const effectiveInputDeviceProfile = availableInputProfiles.some((profile) => profile.value === inputDeviceProfile)
     ? inputDeviceProfile
     : 'auto';
@@ -484,6 +491,20 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
 
   const markSaved = () => setSaveAt(Date.now());
+  const updateAndroidInputPreferences = (patch: {
+    fingerWritingEnabled?: boolean;
+    penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
+  }) => {
+    const next = normalizeAndroidInputPreferences({
+      ...androidInputPreferences,
+      ...patch,
+      penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
+    });
+    setAndroidInputPreferences(next);
+    writeAndroidInputPreferences(window.localStorage, next);
+    window.dispatchEvent(new Event(ANDROID_INPUT_PREFERENCES_EVENT));
+    markSaved();
+  };
   const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setValue(key, value);
     markSaved();
@@ -691,7 +712,8 @@ export default function SettingsCenterPage() {
         break;
       case 'tact':
         setPenSettings({ ...DEFAULT_PEN_SETTINGS });
-        if (!isAndroidTauri) resetTactInputShortcuts();
+        if (isAndroidTauri) updateAndroidInputPreferences(DEFAULT_ANDROID_INPUT_PREFERENCES);
+        else resetTactInputShortcuts();
         resetInputModeButtonPosition(window.localStorage);
         window.dispatchEvent(new Event('aew:input-mode-button-position-change'));
         break;
@@ -1326,6 +1348,63 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
+          {isAndroidTauri && (
+            <>
+              <SettingCard id="android-finger-writing" title="الكتابة بالإصبع" description="إعداد مستقل عن القلم؛ يمكنك التبديل بين التمرير والكتابة بزر WRITE / SCROLL العائم.">
+                <ToggleField
+                  testId="toggle-android-finger-writing"
+                  label="السماح بكتابة الإصبع"
+                  description={androidInputPreferences.fingerWritingEnabled
+                    ? 'عند تشغيل WRITE يكتب الإصبع، وعند SCROLL يمرّر. القلم يظل يكتب دائمًا، وتُحجب لمسات الإصبع المتزامنة مع تماس القلم داخل التطبيق.'
+                    : 'الإصبع يمرّر فقط كما في الوضع الحالي. تشغيل الخيار يجعل الإصبع يتبع WRITE / SCROLL؛ القلم يظل قادرًا على الكتابة.'}
+                  checked={androidInputPreferences.fingerWritingEnabled}
+                  onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
+                />
+              </SettingCard>
+              <SettingCard id="android-pen-shortcut" title="اختصار النقر المزدوج بطرف القلم" description="يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.">
+                <div className="space-y-3">
+                  <ToggleField
+                    testId="toggle-android-pen-double-tap"
+                    label="تفعيل الاختصار"
+                    description="عند تفعيله، تُؤجّل النقرة القصيرة حتى يتضح هل هي نقرة مفردة أم مزدوجة؛ حركة الكتابة تبدأ فور تجاوز حد الحركة."
+                    checked={androidInputPreferences.penDoubleTap.enabled}
+                    onChange={(enabled) => updateAndroidInputPreferences({ penDoubleTap: { enabled } })}
+                  />
+                  <label className="grid gap-1.5 text-sm">
+                    <span>الإجراء عند النقر المزدوج</span>
+                    <select
+                      data-testid="select-android-pen-double-tap-action"
+                      value={androidInputPreferences.penDoubleTap.action}
+                      onChange={(event) => updateAndroidInputPreferences({
+                        penDoubleTap: { action: event.target.value as AndroidInputPreferences['penDoubleTap']['action'] },
+                      })}
+                      disabled={!androidInputPreferences.penDoubleTap.enabled}
+                      className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
+                    >
+                      {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{action.ar}</option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-xs">
+                    <span className="flex justify-between">
+                      <span>الفاصل الأقصى بين النقرتين</span>
+                      <span className="font-mono-num">{androidInputPreferences.penDoubleTap.windowMs} ms</span>
+                    </span>
+                    <input
+                      data-testid="slider-android-pen-double-tap-window"
+                      type="range" min={180} max={500} step={20}
+                      value={androidInputPreferences.penDoubleTap.windowMs}
+                      disabled={!androidInputPreferences.penDoubleTap.enabled}
+                      onChange={(event) => updateAndroidInputPreferences({ penDoubleTap: { windowMs: Number(event.target.value) } })}
+                      className="w-full accent-[hsl(var(--petrol))] disabled:opacity-50"
+                    />
+                  </label>
+                  <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
+                    لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.
+                  </p>
+                </div>
+              </SettingCard>
+            </>
+          )}
           <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">
             <div className="space-y-4">
               <ChoiceButtons value={penSettings.speedPreset} testPrefix="pen-speed" onChange={(value) => updatePen({ speedPreset: value as PenSettings['speedPreset'] })}

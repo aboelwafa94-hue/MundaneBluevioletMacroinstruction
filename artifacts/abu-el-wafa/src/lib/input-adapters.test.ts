@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  detectRuntimeInputEnvironment, getPlatformInputAdapter, normalizeInputDeviceProfile,
+  detectRuntimeInputEnvironment, getPlatformInputAdapter, inputDeviceProfilesForRuntime, normalizeInputDeviceProfile,
   resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact,
 } from './input-adapters';
+import {
+  ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
+  normalizeAndroidInputPreferences, readAndroidInputPreferences,
+  shouldRecognizeAndroidPenDoubleTap, writeAndroidInputPreferences,
+} from './android-input-preferences';
 
 test('detects Android and Windows from runtime independently from device profile', () => {
   assert.deepEqual(
@@ -16,6 +21,9 @@ test('detects Android and Windows from runtime independently from device profile
   );
   assert.equal(normalizeInputDeviceProfile('huawei-m-pencil'), 'huawei-m-pencil');
   assert.equal(normalizeInputDeviceProfile('android'), 'auto');
+  const androidProfiles = inputDeviceProfilesForRuntime({ platform: 'android', runtime: 'tauri' }).map(({ value }) => value);
+  assert.deepEqual(androidProfiles, ['auto', 'huawei-m-pencil', 'mouse-touch', 'other']);
+  assert.equal(inputDeviceProfilesForRuntime({ platform: 'windows', runtime: 'tauri' }).some(({ value }) => value === 'tact'), true);
 });
 
 test('reports only pointer capabilities actually present in a pen event', () => {
@@ -50,6 +58,47 @@ test('Android automatic routing sends stylus to ink and touch to scrolling only 
   assert.equal(resolvePointerInteractionMode('write', 'mouse', true), 'write');
   assert.equal(resolvePointerInteractionMode('scroll', 'pen', false), 'scroll');
   assert.equal(resolvePointerInteractionMode('write', 'touch', false), 'write');
+});
+
+test('Android finger writing is a local opt-in and does not change Windows pointer routing', () => {
+  assert.equal(resolvePointerInteractionMode('write', 'touch', true), 'scroll');
+  assert.equal(resolvePointerInteractionMode('write', 'touch', true, true), 'write');
+  assert.equal(resolvePointerInteractionMode('scroll', 'touch', true, true), 'scroll');
+  assert.equal(resolvePointerInteractionMode('write', 'touch', false, true), 'write');
+  assert.equal(resolvePointerInteractionMode('scroll', 'pen', true, true), 'write');
+});
+
+test('Android input preferences persist safely and clamp the pen shortcut settings', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  const selected = normalizeAndroidInputPreferences({
+    fingerWritingEnabled: true,
+    penDoubleTap: { enabled: true, action: 'undo', windowMs: 1000 },
+  });
+  assert.equal(selected.penDoubleTap.windowMs, 500);
+  writeAndroidInputPreferences(storage, selected);
+  assert.equal(values.has(ANDROID_INPUT_PREFERENCES_KEY), true);
+  assert.deepEqual(readAndroidInputPreferences(storage), selected);
+  assert.deepEqual(normalizeAndroidInputPreferences(null), DEFAULT_ANDROID_INPUT_PREFERENCES);
+});
+
+test('Android pen double tap accepts only short nearby stylus taps within the chosen interval', () => {
+  const first = { x: 100, y: 80, startedAt: 1000, endedAt: 1050 };
+  assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
+    x: 110, y: 84, startedAt: 1200, endedAt: 1250,
+  }), true);
+  assert.equal(shouldRecognizeAndroidPenDoubleTap(false, 300, first, {
+    x: 100, y: 80, startedAt: 1200, endedAt: 1250,
+  }), false);
+  assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
+    x: 200, y: 80, startedAt: 1200, endedAt: 1250,
+  }), false);
+  assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
+    x: 100, y: 80, startedAt: 1400, endedAt: 1450,
+  }), false);
 });
 
 test('Android auto routing blocks touch only during active stylus contact', () => {

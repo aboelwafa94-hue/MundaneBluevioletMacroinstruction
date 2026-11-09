@@ -28,3 +28,17 @@ mtime_ms = 1794260482370
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/8142cac1-1ee0-42c1-bc08-b91be640e37a/e91e0740-0213-4ff1-adef-8406c87c55e6"
 storage_version_token = "1794260494020139"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "W4uFUFKrRmWQH3e0CHddr"
+uri = "file://generated-artifacts/android/abu-el-wafa-studio-arm64-debug-android-input-20261110.zip"
+type = "unspecified"
+title = "Abu El Wafa Studio — Android ARM64 APK download"
+description = "ملف مضغوط يحتوي APK Debug ARM64 الجديد. فك الضغط قبل التثبيت؛ التحقق الفعلي على MatePad ما زال مطلوبًا."
+logical_id = "618a0580-eed4-408c-90b9-e332cbf8a25b"
+content_hash = "sha256:7199306804f1f302164b4702e34fbe4751c5ea3d85a0053abc85462b3b52828e"
+size = 61160963
+mtime_ms = 1794262958969
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/618a0580-eed4-408c-90b9-e332cbf8a25b/4e3065c8-ac89-4a90-96e8-d44e23576048"
+storage_version_token = "1794263046643693"
+content_type = "application/octet-stream"
