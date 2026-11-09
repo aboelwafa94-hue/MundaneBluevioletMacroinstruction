@@ -146,15 +146,65 @@ try {
   await setTop(primary, 430);
   await setTop(secondary, 980);
   await pause(450);
+  const zoomBeforeSettings = [await paneZoom(primary).textContent(), await paneZoom(secondary).textContent()];
+
+  // Keep a separate reader open while the first tab edits shared settings.
+  const readerTab = await context.newPage();
+  await readerTab.goto(`http://localhost:80/document/${encodeURIComponent(ids.primaryId)}`, { waitUntil: 'networkidle' });
+  const readerPrimary = readerTab.getByTestId('workspace-pane-primary');
+  const readerScroll = paneReader(readerPrimary);
+  await readerScroll.waitFor();
+  await readerTab.waitForFunction(() =>
+    document.querySelector('[data-testid="workspace-pane-primary"] [data-testid="workspace-scroll"]')
+      ?.getAttribute('data-view-ready') === 'true');
+  await readerPrimary.locator('canvas[data-testid^="canvas-pdf-page-"]').first().waitFor();
+
+  const measureReaderWheelBurst = async () => {
+    await setTop(readerPrimary, 500);
+    await pause(240);
+    return readerScroll.evaluate(async (node) => {
+      const start = node.scrollTop;
+      for (const deltaY of [35, 35, 35]) {
+        node.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      return node.scrollTop - start;
+    });
+  };
+  const baselineWheelDistance = await measureReaderWheelBurst();
+  const baselineReaderState = await scrollState(readerPrimary);
+  assert.ok(baselineWheelDistance > 0,
+    `A second-tab reader responds to the initial wheel settings (distance=${baselineWheelDistance}, top=${baselineReaderState.top}, max=${baselineReaderState.max})`);
+  await setTop(readerPrimary, 430);
+  await pause(450);
   const viewBeforeSettings = await page.evaluate(({ first, second }) => ({
     first: JSON.parse(localStorage.getItem(`aew:view:${first}`) ?? '{}'),
     second: JSON.parse(localStorage.getItem(`aew:view:${second}`) ?? '{}'),
   }), { first: ids.primaryId, second: ids.secondaryId });
-  const zoomBeforeSettings = [await paneZoom(primary).textContent(), await paneZoom(secondary).textContent()];
+
+  const assertReaderViewUnchanged = async (before, label) => {
+    const current = {
+      top: (await scrollState(readerPrimary)).top,
+      page: await panePage(readerPrimary).inputValue(),
+      zoom: await paneZoom(readerPrimary).textContent(),
+    };
+    assert.ok(Math.abs(current.top - before.top) < 2, `${label} leaves the other tab's scroll position unchanged`);
+    assert.equal(current.page, before.page, `${label} leaves the other tab on the same page`);
+    assert.equal(current.zoom, before.zoom, `${label} leaves the other tab's zoom unchanged`);
+  };
+  const captureReaderView = async () => ({
+    top: (await scrollState(readerPrimary)).top,
+    page: await panePage(readerPrimary).inputValue(),
+    zoom: await paneZoom(readerPrimary).textContent(),
+  });
+
   await paneReader(secondary).click({ position: { x: 20, y: 20 } });
+  await page.bringToFront();
   await secondary.getByTestId('button-main-toolbar-overflow').click();
   await byTestId('button-open-scroll-settings').click();
   await page.waitForURL(/\/settings\?/);
+  let readerViewBeforeChange = await captureReaderView();
   await byTestId('scroll-preset-turbo').click();
   const sensitivitySlider = byTestId('slider-scroll-sensitivity');
   await sensitivitySlider.focus();
@@ -164,6 +214,46 @@ try {
     const settings = JSON.parse(localStorage.getItem('aew:scroll-settings') ?? '{}');
     return settings.preset === 'turbo' && settings.sensitivity === 200;
   });
+  await assertReaderViewUnchanged(readerViewBeforeChange, 'Changing speed and sensitivity');
+  const fasterWheelDistance = await measureReaderWheelBurst();
+  assert.ok(fasterWheelDistance > baselineWheelDistance * 1.7,
+    `The open reader applies the new speed and sensitivity (${baselineWheelDistance} → ${fasterWheelDistance})`);
+  await setTop(readerPrimary, 430);
+  await pause(450);
+
+  const accelerationToggle = byTestId('toggle-scroll-acceleration');
+  readerViewBeforeChange = await captureReaderView();
+  if (!(await accelerationToggle.isChecked())) await accelerationToggle.check();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('aew:scroll-settings') ?? '{}').acceleration === true);
+  await assertReaderViewUnchanged(readerViewBeforeChange, 'Changing acceleration');
+  const acceleratedWheelDistance = await measureReaderWheelBurst();
+  assert.ok(acceleratedWheelDistance > fasterWheelDistance * 1.08,
+    `The open reader applies acceleration to wheel bursts (${fasterWheelDistance} → ${acceleratedWheelDistance})`);
+  await setTop(readerPrimary, 430);
+  await pause(450);
+
+  const smoothToggle = byTestId('toggle-scroll-smooth');
+  readerViewBeforeChange = await captureReaderView();
+  if (!(await smoothToggle.isChecked())) await smoothToggle.check();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('aew:scroll-settings') ?? '{}').smooth === true);
+  await assertReaderViewUnchanged(readerViewBeforeChange, 'Changing smooth scrolling');
+  await readerTab.bringToFront();
+  await setTop(readerPrimary, 430);
+  await pause(240);
+  const smoothStart = (await scrollState(readerPrimary)).top;
+  const smoothImmediate = await readerScroll.evaluate((node) => {
+    node.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+    return node.scrollTop;
+  });
+  await pause(350);
+  const smoothSettled = (await scrollState(readerPrimary)).top;
+  assert.ok(Math.abs(smoothImmediate - smoothStart) < 1,
+    'Smooth scrolling does not jump immediately to its final wheel position');
+  assert.ok(smoothSettled > smoothImmediate + 1,
+    `The other reader advances gradually after the wheel event (${smoothImmediate} → ${smoothSettled})`);
+  await setTop(readerPrimary, 430);
+  await pause(450);
+
   await page.goBack({ waitUntil: 'networkidle' });
   await page.waitForURL(new RegExp(`/document/${ids.primaryId}`));
   await waitReady(primary);
@@ -176,10 +266,12 @@ try {
   for (const [before, after] of [[viewBeforeSettings.first, viewAfterSettings.first], [viewBeforeSettings.second, viewAfterSettings.second]]) {
     assert.equal(after.anchorPage, before.anchorPage, 'Changing shared scroll preferences does not change a document’s page position');
     assert.ok(Math.abs(after.anchorOffset - before.anchorOffset) < 0.04,
-      'Changing shared scroll preferences does not materially change the within-page position');
+      `Changing shared scroll preferences does not materially change the within-page position (${before.anchorOffset} → ${after.anchorOffset})`);
   }
   assert.equal(await paneZoom(primary).textContent(), zoomBeforeSettings[0], 'Shared scroll settings leave primary zoom unchanged');
   assert.equal(await paneZoom(secondary).textContent(), zoomBeforeSettings[1], 'Shared scroll settings leave secondary zoom unchanged');
+  await readerTab.close();
+  await page.bringToFront();
 
   await setTop(primary, 430);
   await setTop(secondary, 980);
@@ -325,7 +417,7 @@ try {
     'Reloading Compare preserves the other PDF’s saved position');
 
   assert.deepEqual(await page.locator('[data-testid="text-render-error"]').count(), 0, 'Neither PDF should report a render error');
-  console.log('PASS split/floating/compare scrolling, compare sync and pane swaps, shared scroll preferences, per-file zoom/position, and page-aligned annotations');
+  console.log('PASS split/floating/compare scrolling, compare sync and pane swaps, cross-tab scroll preferences and wheel response, per-file zoom/position, and page-aligned annotations');
 } finally {
   await browser.close();
 }
