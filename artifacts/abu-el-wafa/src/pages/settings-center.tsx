@@ -29,7 +29,15 @@ import {
   DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, TACT_OPTIMIZED_SETTINGS, normalizePenSettings,
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
-import { mergePressureInputReport, normalizePressureInputReports, PEN_PRESSURE_REPORTS_KEY, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
+import {
+  mergeDevicePressureInputReport, mergePressureInputReport, normalizeDevicePressureInputReports,
+  normalizePressureInputReports, PEN_DEVICE_PRESSURE_REPORTS_KEY, PEN_PRESSURE_REPORTS_KEY,
+  type PressureInputReport,
+} from '@/lib/pen-pressure-diagnostics';
+import {
+  detectRuntimeInputEnvironment, INPUT_DEVICE_PROFILE_KEY, INPUT_DEVICE_PROFILES,
+  normalizeInputDeviceProfile, type InputDeviceProfile,
+} from '@/lib/input-adapters';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
@@ -301,9 +309,21 @@ export default function SettingsCenterPage() {
   });
   const [pressureInputReports, setPressureInputReports] = useState(() =>
     normalizePressureInputReports(readJSON(PEN_PRESSURE_REPORTS_KEY, {})));
+  const [devicePressureInputReports, setDevicePressureInputReports] = useState(() =>
+    normalizeDevicePressureInputReports(
+      readJSON(PEN_DEVICE_PRESSURE_REPORTS_KEY, {}),
+      readJSON(PEN_PRESSURE_REPORTS_KEY, {}),
+    ));
+  const [inputDeviceProfile, setInputDeviceProfile] = useState<InputDeviceProfile>(() =>
+    normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
+  const detectedInputRuntime = useMemo(
+    () => detectRuntimeInputEnvironment(undefined, isTauri()),
+    [],
+  );
   const reportPressureInput = (report: PressureInputReport) => {
     setPressureInputReports((current) => mergePressureInputReport(current, report));
-    if (report.pointerType === 'pen') {
+    setDevicePressureInputReports((current) => mergeDevicePressureInputReport(current, inputDeviceProfile, report));
+    if (report.pointerType === 'pen' && report.samples > 0) {
       setPressureCapability(report.status === 'variable' ? 'available' : 'undetected');
     }
   };
@@ -408,6 +428,8 @@ export default function SettingsCenterPage() {
   }, [smartShapeSettings]);
   useEffect(() => { writeJSON('aew:pen-capability', pressureCapability); }, [pressureCapability]);
   useEffect(() => { writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports); }, [pressureInputReports]);
+  useEffect(() => { writeJSON(PEN_DEVICE_PRESSURE_REPORTS_KEY, devicePressureInputReports); }, [devicePressureInputReports]);
+  useEffect(() => { writeJSON(INPUT_DEVICE_PROFILE_KEY, inputDeviceProfile); }, [inputDeviceProfile]);
   useEffect(() => { writeJSON(TOOLBAR_KEY, toolbar); }, [toolbar]);
   useEffect(() => { writeJSON(TOOLBAR_PRESENTATION_KEY, toolbarPresentation); }, [toolbarPresentation]);
   useEffect(() => { writeJSON(SMART_DOCK_KEY, smartDock); }, [smartDock]);
@@ -1217,6 +1239,46 @@ export default function SettingsCenterPage() {
       }
       case 'tact': return (
         <div className="space-y-3" data-testid="pen-settings-dialog">
+          <SettingCard id="input-device-profile" title="النظام وملف تعريف جهاز الإدخال" description="يحدد ملف الجهاز تفضيلك فقط؛ لا يغيّر نظام التشغيل ولا يفعّل قدرات لم يرسلها الجهاز.">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/50 px-3 py-2 text-sm">
+                <span>النظام المكتشف</span>
+                <span className="font-medium" data-testid="text-detected-input-platform">
+                  {detectedInputRuntime.platform === 'android' ? 'Android'
+                    : detectedInputRuntime.platform === 'windows' ? 'Windows'
+                      : detectedInputRuntime.platform === 'macos' ? 'macOS'
+                        : detectedInputRuntime.platform === 'linux' ? 'Linux' : 'غير معروف'}
+                  {' · '}{detectedInputRuntime.runtime === 'tauri' ? 'تطبيق Tauri' : 'متصفح'}
+                </span>
+              </div>
+              <label className="grid gap-1.5 text-sm">
+                <span>ملف الجهاز المستخدم</span>
+                <select
+                  data-testid="select-input-device-profile"
+                  value={inputDeviceProfile}
+                  onChange={(event) => {
+                    const next = normalizeInputDeviceProfile(event.target.value);
+                    setInputDeviceProfile(next);
+                    writeJSON(INPUT_DEVICE_PROFILE_KEY, next);
+                    window.dispatchEvent(new Event('aew:input-device-profile-change'));
+                    markSaved();
+                  }}
+                  className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground"
+                >
+                  {INPUT_DEVICE_PROFILES.map((profile) => <option key={profile.value} value={profile.value}>{profile.label}</option>)}
+                </select>
+              </label>
+              <div className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed">
+                <p>نوع الإدخال الحقيقي يأتي من Pointer Events. قد يظهر TACT كفأرة إذا لم يعرّف Windows القلم كـ pen؛ اختيار TACT هنا لا يغيّر هذا النوع ولا يحاكي الضغط.</p>
+                <p className="mt-2 text-muted-foreground">
+                  {devicePressureInputReports[inputDeviceProfile]?.pen?.status === 'variable' ? 'رُصد ضغط متغير فعلي لهذا الملف.' : 'لم يُرصد ضغط متغير لهذا الملف؛ سيبقى السمك يدويًا وثابتًا.'}
+                  {' · '}{devicePressureInputReports[inputDeviceProfile]?.pen?.tiltObserved ? 'رُصد ميل قلم في حدث فعلي.' : 'لم يُرصد ميل قلم فعلي لهذا الملف.'}
+                  {' · '}{devicePressureInputReports[inputDeviceProfile]?.pen?.hoverObserved ? 'رُصد تحويم قلم.' : 'لم يُرصد تحويم قلم لهذا الملف.'}
+                </p>
+                <p className="mt-2 text-muted-foreground">رفض راحة اليد مسؤولية النظام/الجهاز؛ لا يضيف التطبيق محاكاة له. اختبار الجهاز الحقيقي مطلوب لتأكيد كل قدرة.</p>
+              </div>
+            </div>
+          </SettingCard>
           <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">
             <div className="space-y-4">
               <ChoiceButtons value={penSettings.speedPreset} testPrefix="pen-speed" onChange={(value) => updatePen({ speedPreset: value as PenSettings['speedPreset'] })}
@@ -1241,7 +1303,7 @@ export default function SettingsCenterPage() {
                 <p className="mt-1 text-muted-foreground">التطبيق لا يستطيع معرفة الشركة المصنّعة؛ قد يظهر TACT كفأرة. سجّل اختبار Wacom وTACT كلًا على حدة ولا يُستخدم الضغط إلا مع pointerType=pen وضغط متغير فعلي.</p>
                 <div className="mt-2 grid gap-1 font-mono-num text-[11px]">
                   {(['pen', 'mouse', 'touch'] as const).map((kind) => {
-                    const report = pressureInputReports[kind];
+                    const report = devicePressureInputReports[inputDeviceProfile]?.[kind];
                     const state = !report ? 'لم يُختبر' : report.status === 'variable' ? 'ضغط متغير مرصود' : report.status === 'not-applicable' ? 'لا يُستخدم الضغط' : 'لم يظهر ضغط متغير';
                     return <div key={kind} data-testid={`pressure-status-${kind}`} className="flex justify-between gap-2"><span>{kind}</span><span>{state}{report?.min != null && report.max != null ? ` · ${report.min.toFixed(2)}–${report.max.toFixed(2)}` : ''}</span></div>;
                   })}

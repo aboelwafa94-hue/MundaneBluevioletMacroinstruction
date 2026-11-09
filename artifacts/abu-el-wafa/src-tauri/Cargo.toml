@@ -12,7 +12,7 @@ name = "abu_el_wafa_studio_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = "2.7.4"
+tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
-tauri = "2.12.5"
+tauri = { version = "2.12.5", features = [] }
