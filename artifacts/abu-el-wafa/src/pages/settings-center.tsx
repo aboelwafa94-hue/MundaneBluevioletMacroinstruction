@@ -287,7 +287,44 @@ export default function SettingsCenterPage() {
   const docId = params.get('doc');
   const requestedReturn = params.get('from') ?? '/';
   const returnTo = requestedReturn.startsWith('/') && !requestedReturn.startsWith('/settings') ? requestedReturn : '/';
-  const validSections = useMemo(() => new Set(navGroups.flatMap((group) => group.items.map((item) => item.id))), []);
+  const detectedInputRuntime = useMemo(
+    () => detectRuntimeInputEnvironment(undefined, isTauri()),
+    [],
+  );
+  const isAndroidTauri = detectedInputRuntime.platform === 'android' && detectedInputRuntime.runtime === 'tauri';
+  const platformNavGroups = useMemo(() => {
+    if (!isAndroidTauri) return navGroups;
+    return navGroups
+      .map((group) => {
+        if (group.id === 'controls') {
+          return { ...group, items: group.items.filter((item) => item.id !== 'shortcuts') };
+        }
+        if (group.id === 'reading') {
+          return {
+            ...group,
+            items: group.items.map((item) => item.id === 'tact'
+              ? { ...item, label: 'القلم واللمس', description: 'Huawei M-Pencil واللمس والضغط الفعلي' }
+              : item),
+          };
+        }
+        return group;
+      })
+      .filter((group) => group.items.length > 0);
+  }, [isAndroidTauri]);
+  const platformSearchIndex = useMemo(() => {
+    if (!isAndroidTauri) return searchIndex;
+    return searchIndex
+      .filter((item) => item.categoryId !== 'shortcuts' && item.id !== 'tact-input-shortcuts')
+      .map((item) => item.id === 'tact-speed'
+        ? { ...item, title: 'سرعة القلم والتنعيم', description: 'ضبط استجابة قلم Android وتنعيم المسار.' }
+        : item.id === 'tact-pressure'
+          ? { ...item, title: 'ضغط القلم', description: 'استخدام بيانات الضغط الفعلية التي يرسلها القلم فقط.' }
+          : item);
+  }, [isAndroidTauri]);
+  const validSections = useMemo(
+    () => new Set(platformNavGroups.flatMap((group) => group.items.map((item) => item.id))),
+    [platformNavGroups],
+  );
   const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
   const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
   const [query, setQuery] = useState('');
@@ -316,13 +353,15 @@ export default function SettingsCenterPage() {
     ));
   const [inputDeviceProfile, setInputDeviceProfile] = useState<InputDeviceProfile>(() =>
     normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
-  const detectedInputRuntime = useMemo(
-    () => detectRuntimeInputEnvironment(undefined, isTauri()),
-    [],
-  );
+  const availableInputProfiles = isAndroidTauri
+    ? INPUT_DEVICE_PROFILES.filter((profile) => ['auto', 'huawei-m-pencil', 'mouse-touch', 'other'].includes(profile.value))
+    : INPUT_DEVICE_PROFILES;
+  const effectiveInputDeviceProfile = availableInputProfiles.some((profile) => profile.value === inputDeviceProfile)
+    ? inputDeviceProfile
+    : 'auto';
   const reportPressureInput = (report: PressureInputReport) => {
     setPressureInputReports((current) => mergePressureInputReport(current, report));
-    setDevicePressureInputReports((current) => mergeDevicePressureInputReport(current, inputDeviceProfile, report));
+    setDevicePressureInputReports((current) => mergeDevicePressureInputReport(current, effectiveInputDeviceProfile, report));
     if (report.pointerType === 'pen' && report.samples > 0) {
       setPressureCapability(report.status === 'variable' ? 'available' : 'undetected');
     }
@@ -389,12 +428,12 @@ export default function SettingsCenterPage() {
   });
 
   useEffect(() => {
-    const results = searchIndex;
+    const results = platformSearchIndex;
     if (!query.trim()) return;
     // Keep search results and category selection responsive while the user types.
     const best = results.filter((item) => normalizeText(`${item.title} ${item.description}`).includes(normalizeText(query)));
     if (best.length === 1) setActiveSection(best[0]!.categoryId);
-  }, [query]);
+  }, [query, platformSearchIndex]);
   useEffect(() => {
     const issues = [
       ...inspectAndPreserveInvalidColors({ storageKey: 'aew:tools', source: 'global-tool-prefs', fields: ['ink', 'hl'] }),
@@ -575,8 +614,8 @@ export default function SettingsCenterPage() {
   const filteredResults = useMemo(() => {
     const term = normalizeText(query.trim());
     if (!term) return [];
-    return searchIndex.filter((item) => normalizeText(`${item.title} ${item.description}`).includes(term));
-  }, [query]);
+    return platformSearchIndex.filter((item) => normalizeText(`${item.title} ${item.description}`).includes(term));
+  }, [query, platformSearchIndex]);
   const estimate = () => {
     setStorageBusy(true);
     storageEstimate().then(setStorage).catch(() => setStorage(null)).finally(() => setStorageBusy(false));
@@ -652,7 +691,7 @@ export default function SettingsCenterPage() {
         break;
       case 'tact':
         setPenSettings({ ...DEFAULT_PEN_SETTINGS });
-        resetTactInputShortcuts();
+        if (!isAndroidTauri) resetTactInputShortcuts();
         resetInputModeButtonPosition(window.localStorage);
         window.dispatchEvent(new Event('aew:input-mode-button-position-change'));
         break;
@@ -739,7 +778,7 @@ export default function SettingsCenterPage() {
   };
 
   const searchProps = {
-    navigationSections: navGroups,
+    navigationSections: platformNavGroups,
     activeSectionId: activeSection,
     onActiveSectionChange: (sectionId: string) => { setActiveSection(sectionId); setFocusTarget(null); },
     searchQuery: query,
@@ -754,7 +793,7 @@ export default function SettingsCenterPage() {
     localSaveStatus: saveAt ? t('محفوظ محليًا الآن', 'Saved locally just now') : t('حفظ تلقائي محلي · لا اتصال مطلوب', 'Local autosave · no connection needed'),
   };
 
-  const activeLabel = navGroups.flatMap((group) => group.items).find((item) => item.id === activeSection)?.label;
+  const activeLabel = platformNavGroups.flatMap((group) => group.items).find((item) => item.id === activeSection)?.label;
   const descriptions: Record<string, string> = {
     general: 'إعدادات عامة محفوظة على هذا الجهاز، منفصلة عن موضع كل مستند وتعليقاته.',
     appearance: 'خصص ألوان ومسافات الواجهة. تتطبق التغييرات فورًا وتحفظ محليًا.',
@@ -763,7 +802,9 @@ export default function SettingsCenterPage() {
     annotation: docId ? 'إعدادات الأداة لهذه الوثيقة منفصلة عن التعليقات المحفوظة عليها.' : 'الإعدادات العامة للأقلام تحفظ على الجهاز، بينما ألوان وأدوات كل مستند تبقى مرتبطة به.',
     radial: 'اختر تخطيطًا دائريًا أو أفقيًا. إعدادات Smart Dock وترتيبه مستقلة ولا تتغير عند التبديل.',
     'toolbar-customize': 'اضبط Smart Dock وحده. موضعه وترتيبه وحجمه محفوظة محليًا، وإعدادات الراديال تبقى منفصلة.',
-    tact: 'هذه الإعدادات منفصلة عن وضع SCROLL / WRITE. لا يُستخدم ضغط متغير إلا إذا أرسله الجهاز فعلًا.',
+    tact: isAndroidTauri
+      ? 'إعدادات قلم Android واللمس منفصلة عن إعدادات أجهزة Windows. لا يُفترض وجود الضغط أو قدرات القلم؛ تُستخدم فقط إذا أبلغ عنها الجهاز فعليًا.'
+      : 'هذه الإعدادات منفصلة عن وضع SCROLL / WRITE. لا يُستخدم ضغط متغير إلا إذا أرسله الجهاز فعلًا.',
     shortcuts: 'التقط المفاتيح التي يبلغ عنها Windows أو المتصفح فقط. التعيينات والتعارضات تحفظ محليًا.',
     calculator: 'تغيير طريقة العرض لا يمسح التعبير أو Ans أو الذاكرة أو سجل العمليات.',
     workspace: 'ترتيب اللوحات والتبويبات إعداد عام؛ حالة الصفحة والتكبير لكل مستند تبقى مستقلة.',
@@ -1169,8 +1210,10 @@ export default function SettingsCenterPage() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-muted-foreground">التغييرات تُحفظ تلقائيًا على هذا الجهاز، ولا تغيّر تخطيط Huawei أو إعدادات الاختصارات.</p>
-                  <button type="button" data-testid="button-smart-dock-shortcuts" onClick={() => setActiveSection('shortcuts')}
-                    className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تخصيص الاختصارات</button>
+                  {!isAndroidTauri && (
+                    <button type="button" data-testid="button-smart-dock-shortcuts" onClick={() => setActiveSection('shortcuts')}
+                      className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تخصيص الاختصارات</button>
+                  )}
                 </div>
                 <div className="rounded-xl border border-border bg-secondary p-4">
                   <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground"><span>معاينة مباشرة</span><span>{smartDock.edge === 'top' || smartDock.edge === 'bottom' ? 'أفقي' : 'رأسي'} · {smartDock.opacity}%</span></div>
@@ -1239,7 +1282,9 @@ export default function SettingsCenterPage() {
       }
       case 'tact': return (
         <div className="space-y-3" data-testid="pen-settings-dialog">
-          <SettingCard id="input-device-profile" title="النظام وملف تعريف جهاز الإدخال" description="يحدد ملف الجهاز تفضيلك فقط؛ لا يغيّر نظام التشغيل ولا يفعّل قدرات لم يرسلها الجهاز.">
+          <SettingCard id="input-device-profile" title="النظام وملف تعريف جهاز الإدخال" description={isAndroidTauri
+            ? 'يعرض Android ملفات تعريف التابلت واللمس فقط. اختيار الملف لا يغيّر نظام التشغيل ولا يفعّل قدرات غير مرسلة.'
+            : 'يحدد ملف الجهاز تفضيلك فقط؛ لا يغيّر نظام التشغيل ولا يفعّل قدرات لم يرسلها الجهاز.'}>
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/50 px-3 py-2 text-sm">
                 <span>النظام المكتشف</span>
@@ -1255,7 +1300,7 @@ export default function SettingsCenterPage() {
                 <span>ملف الجهاز المستخدم</span>
                 <select
                   data-testid="select-input-device-profile"
-                  value={inputDeviceProfile}
+                  value={effectiveInputDeviceProfile}
                   onChange={(event) => {
                     const next = normalizeInputDeviceProfile(event.target.value);
                     setInputDeviceProfile(next);
@@ -1265,15 +1310,17 @@ export default function SettingsCenterPage() {
                   }}
                   className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground"
                 >
-                  {INPUT_DEVICE_PROFILES.map((profile) => <option key={profile.value} value={profile.value}>{profile.label}</option>)}
+                  {availableInputProfiles.map((profile) => <option key={profile.value} value={profile.value}>{profile.label}</option>)}
                 </select>
               </label>
               <div className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed">
-                <p>نوع الإدخال الحقيقي يأتي من Pointer Events. قد يظهر TACT كفأرة إذا لم يعرّف Windows القلم كـ pen؛ اختيار TACT هنا لا يغيّر هذا النوع ولا يحاكي الضغط.</p>
+                <p>{isAndroidTauri
+                  ? 'يظهر هنا Huawei M-Pencil وملفات اللمس فقط. ملفات Wacom وTACT وInterac الخاصة بـWindows لا تُعرض أو تُستخدم في نسخة Android.'
+                  : 'نوع الإدخال الحقيقي يأتي من Pointer Events. قد يظهر TACT كفأرة إذا لم يعرّف Windows القلم كـ pen؛ اختيار TACT هنا لا يغيّر هذا النوع ولا يحاكي الضغط.'}</p>
                 <p className="mt-2 text-muted-foreground">
-                  {devicePressureInputReports[inputDeviceProfile]?.pen?.status === 'variable' ? 'رُصد ضغط متغير فعلي لهذا الملف.' : 'لم يُرصد ضغط متغير لهذا الملف؛ سيبقى السمك يدويًا وثابتًا.'}
-                  {' · '}{devicePressureInputReports[inputDeviceProfile]?.pen?.tiltObserved ? 'رُصد ميل قلم في حدث فعلي.' : 'لم يُرصد ميل قلم فعلي لهذا الملف.'}
-                  {' · '}{devicePressureInputReports[inputDeviceProfile]?.pen?.hoverObserved ? 'رُصد تحويم قلم.' : 'لم يُرصد تحويم قلم لهذا الملف.'}
+                  {devicePressureInputReports[effectiveInputDeviceProfile]?.pen?.status === 'variable' ? 'رُصد ضغط متغير فعلي لهذا الملف.' : 'لم يُرصد ضغط متغير لهذا الملف؛ سيبقى السمك يدويًا وثابتًا.'}
+                  {' · '}{devicePressureInputReports[effectiveInputDeviceProfile]?.pen?.tiltObserved ? 'رُصد ميل قلم في حدث فعلي.' : 'لم يُرصد ميل قلم فعلي لهذا الملف.'}
+                  {' · '}{devicePressureInputReports[effectiveInputDeviceProfile]?.pen?.hoverObserved ? 'رُصد تحويم قلم.' : 'لم يُرصد تحويم قلم لهذا الملف.'}
                 </p>
                 <p className="mt-2 text-muted-foreground">رفض راحة اليد مسؤولية النظام/الجهاز؛ لا يضيف التطبيق محاكاة له. اختبار الجهاز الحقيقي مطلوب لتأكيد كل قدرة.</p>
               </div>
@@ -1290,8 +1337,8 @@ export default function SettingsCenterPage() {
               <ToggleField testId="toggle-pen-handwriting-enhancement" label="تحسين الكتابة" checked={penSettings.handwritingEnhancement} onChange={(v) => updatePen({ handwritingEnhancement: v })} />
             </div>
           </SettingCard>
-          <TactInputShortcutsSettings onSettingsChange={markSaved} />
-          <SettingCard id="tact-pressure" title="الضغط وإصلاح الفجوات">
+          {!isAndroidTauri && <TactInputShortcutsSettings onSettingsChange={markSaved} />}
+          <SettingCard id="tact-pressure" title={isAndroidTauri ? 'حساسية ضغط القلم وإصلاح الفجوات' : 'الضغط وإصلاح الفجوات'}>
             <div className="space-y-3">
               <ChoiceButtons value={penSettings.pressureMode} testPrefix="pen-pressure" onChange={(value) => updatePen({ pressureMode: value as PenSettings['pressureMode'] })}
                 options={[{ value: 'auto', label: 'تلقائي' }, { value: 'off', label: 'إيقاف' }]} />
@@ -1311,7 +1358,9 @@ export default function SettingsCenterPage() {
               </div>
               <ToggleField testId="toggle-pen-gap-repair" label="إصلاح الفجوات الصغيرة" description="داخل ضغطة متصلة فقط؛ رفع القلم يبدأ خطًا جديدًا دائمًا." checked={penSettings.gapRepair} onChange={(v) => updatePen({ gapRepair: v })} />
               <RangeField testId="slider-pen-gap-limit" label="أقصى فجوة قبل فصل المسار" value={penSettings.maxGapPx} min={4} max={64} suffix=" px" onChange={(v) => updatePen({ maxGapPx: v })} />
-              <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
+              {!isAndroidTauri && (
+                <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
+              )}
             </div>
           </SettingCard>
           <div data-setting-id="pen-test" className="scroll-mt-8">

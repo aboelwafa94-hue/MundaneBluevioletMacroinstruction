@@ -63,14 +63,21 @@ test('toHex compatibility recovers from a throwing prototype accessor', () => {
   }
 });
 
-test('legacy PDF.js imports PDFs when the runtime lacks Iterator, Uint8Array.toHex, and Map.getOrInsertComputed', async () => {
+test('legacy PDF.js imports PDFs when the runtime lacks Iterator, Promise.withResolvers, Uint8Array.toHex, and Map.getOrInsertComputed', async () => {
   const descriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
   const mapDescriptor = Object.getOwnPropertyDescriptor(Map.prototype, 'getOrInsertComputed');
   const iteratorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Iterator');
+  const promiseWithResolversDescriptor = Object.getOwnPropertyDescriptor(Promise, 'withResolvers');
   try {
     delete Uint8Array.prototype.toHex;
     delete Map.prototype.getOrInsertComputed;
+    assert.equal(Reflect.deleteProperty(Promise, 'withResolvers'), true);
     assert.equal(Reflect.deleteProperty(globalThis, 'Iterator'), true);
+    const promiseCompatibility = await import('./promise-with-resolvers.js');
+    assert.equal(promiseCompatibility.installPromiseWithResolvers(), true);
+    const capability = Promise.withResolvers();
+    capability.resolve('resolved');
+    assert.equal(await capability.promise, 'resolved');
     assert.equal(installMapGetOrInsertComputed(), true);
     assert.equal(installUint8ArrayToHex(), true);
     assert.equal(new Uint8Array([0, 15, 16, 255]).toHex(), '000f10ff');
@@ -104,6 +111,8 @@ test('legacy PDF.js imports PDFs when the runtime lacks Iterator, Uint8Array.toH
     else delete Uint8Array.prototype.toHex;
     if (mapDescriptor) Object.defineProperty(Map.prototype, 'getOrInsertComputed', mapDescriptor);
     else delete Map.prototype.getOrInsertComputed;
+    if (promiseWithResolversDescriptor) Object.defineProperty(Promise, 'withResolvers', promiseWithResolversDescriptor);
+    else Reflect.deleteProperty(Promise, 'withResolvers');
     if (iteratorDescriptor) Object.defineProperty(globalThis, 'Iterator', iteratorDescriptor);
     else Reflect.deleteProperty(globalThis, 'Iterator');
   }
@@ -114,12 +123,16 @@ test('PDF.js compatibility prelude is evaluated before either PDF.js entry point
   const workerSource = readFileSync(new URL('./pdf-worker-entry.ts', import.meta.url), 'utf8');
   const mainMapPrelude = pdfSource.indexOf("from './map-get-or-insert-computed.js'");
   const mainPrelude = pdfSource.indexOf("from './uint8array-to-hex.js'");
+  const mainPromisePrelude = pdfSource.indexOf("from './promise-with-resolvers.js'");
   const mainPdfJs = pdfSource.indexOf("from 'pdfjs-dist/legacy/build/pdf.mjs'");
+  const workerPromisePrelude = workerSource.indexOf("import './promise-with-resolvers.js'");
   const workerMapPrelude = workerSource.indexOf("import './map-get-or-insert-computed.js'");
   const workerPrelude = workerSource.indexOf("import './uint8array-to-hex.js'");
   const pdfWorker = workerSource.indexOf("import 'pdfjs-dist/legacy/build/pdf.worker.min.mjs'");
   assert.ok(mainMapPrelude >= 0 && mainPdfJs > mainMapPrelude);
   assert.ok(mainPrelude >= 0 && mainPdfJs > mainPrelude);
+  assert.ok(mainPromisePrelude >= 0 && mainPdfJs > mainPromisePrelude);
+  assert.ok(workerPromisePrelude >= 0 && pdfWorker > workerPromisePrelude);
   assert.ok(workerMapPrelude >= 0 && pdfWorker > workerMapPrelude);
   assert.ok(workerPrelude >= 0 && pdfWorker > workerPrelude);
   assert.ok(mainPdfJs >= 0 && pdfWorker >= 0, 'main PDF.js and worker must both use the legacy build');
