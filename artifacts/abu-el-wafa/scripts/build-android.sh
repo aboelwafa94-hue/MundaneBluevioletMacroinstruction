@@ -66,7 +66,12 @@ if [[ -z "$APK_SOURCE" || ! -f "$APK_SOURCE" ]]; then
 fi
 
 OUTPUT_DIR="$WORKSPACE_ROOT/generated-artifacts/android"
-OUTPUT_APK="$OUTPUT_DIR/abu-el-wafa-studio-arm64-debug.apk"
+APK_OUTPUT_NAME="${ANDROID_APK_OUTPUT_NAME:-abu-el-wafa-studio-arm64-debug.apk}"
+if [[ ! "$APK_OUTPUT_NAME" =~ ^[A-Za-z0-9._-]+\.apk$ ]]; then
+  echo "ANDROID_APK_OUTPUT_NAME must be a simple .apk filename." >&2
+  exit 1
+fi
+OUTPUT_APK="$OUTPUT_DIR/$APK_OUTPUT_NAME"
 mkdir -p "$OUTPUT_DIR"
 cp "$APK_SOURCE" "$OUTPUT_APK"
 python3 - "$OUTPUT_APK" <<'PY'

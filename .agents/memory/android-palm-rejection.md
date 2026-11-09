@@ -16,3 +16,15 @@ The user confirmed the palm remained on the screen during the stylus strokes in 
 **Why:** The user requires real Huawei M-Pencil palm rejection on the Android APK, with finger navigation preserved and no change to Windows WRITE/SCROLL behavior; false claims or generic touch suppression are not acceptable.
 
 **How to apply:** Keep any native input handling Android-only. Correlate controlled palm-contact tests with native `MotionEvent` and app events before applying rejection; rate-limit logging of single-pointer moves and hover moves when extending diagnostics. If Huawei does not supply cancellation signals, identify the device/OS limitation or verify a supported public Huawei API rather than inferring palms from size, position, or `pointerType`.
+
+**Platform isolation:** Android-only input preferences, gesture handling, and settings must stay gated to the Android Tauri runtime. Do not change Windows WRITE/SCROLL behavior, TACT/Wacom settings, or the Windows build for an Android tablet feature; use a separate Android preference key and preserve existing Windows settings.
+
+**Why:** The user explicitly wants Android tablet work without risking the Windows application or its established input workflow.
+
+**How to apply:** Keep the Android preference and event route separate, and verify the Windows resolver still returns the selected mode unchanged whenever Android auto-routing is off.
+
+**Stylus tip double-tap:** When tip taps are used for a configurable shortcut, buffer a short stationary first tap until the double-tap interval expires; replay it as a normal dot if no second tap arrives. Start a stroke immediately when motion crosses the tap threshold.
+
+**Why:** A tip tap and a deliberate single-dot mark are indistinguishable until the double-tap interval passes; the delay is the tradeoff that prevents shortcut taps from leaving ink.
+
+**How to apply:** Make the shortcut opt-in, expose the interval, and tell users that isolated dots are delayed while it is enabled. Do not delay strokes after meaningful movement or enable any shortcut by default.

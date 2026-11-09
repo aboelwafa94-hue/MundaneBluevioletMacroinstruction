@@ -16,6 +16,11 @@ export const INPUT_DEVICE_PROFILES: Array<{ value: InputDeviceProfile; label: st
 ];
 export const INPUT_DEVICE_PROFILE_VALUES: InputDeviceProfile[] = INPUT_DEVICE_PROFILES.map(({ value }) => value);
 
+export function inputDeviceProfilesForRuntime(environment: RuntimeInputEnvironment) {
+  if (environment.platform !== 'android' || environment.runtime !== 'tauri') return INPUT_DEVICE_PROFILES;
+  return INPUT_DEVICE_PROFILES.filter((profile) => ['auto', 'huawei-m-pencil', 'mouse-touch', 'other'].includes(profile.value));
+}
+
 export interface RuntimeInputEnvironment {
   platform: RuntimePlatform;
   runtime: InputRuntime;
@@ -27,10 +32,11 @@ export function resolvePointerInteractionMode(
   selectedMode: PointerInteractionMode,
   pointerType: string,
   androidAutoRouting: boolean,
+  androidFingerWritingEnabled = false,
 ): PointerInteractionMode {
   if (!androidAutoRouting) return selectedMode;
   if (pointerType === 'pen') return 'write';
-  if (pointerType === 'touch') return 'scroll';
+  if (pointerType === 'touch') return androidFingerWritingEnabled ? selectedMode : 'scroll';
   return selectedMode;
 }
 
