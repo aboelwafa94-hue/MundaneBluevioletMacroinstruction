@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
+import { resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact } from '@/lib/input-adapters';
 import {
   canStartTactGesture,
   DEFAULT_TACT_INPUT_SHORTCUTS,
@@ -61,6 +62,7 @@ export function useInputMode(
   tactGesturesAvailable = true,
   scrollAxisOverride?: ScrollAxis,
   onScrollAxisOverrideChange?: (axis: ScrollAxis) => void,
+  androidAutoRouting = false,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const modeRef = useRef<InputMode>(mode);
@@ -155,21 +157,25 @@ export function useInputMode(
   const changeMode = useCallback((next: InputMode) => {
     clearGestureState();
     pan.current = null;
-    pen.current = null;
-    touches.current.clear();
-    blockedTouches.current.clear();
-    pinchIds.current = null;
-    pinchDistance.current = 0;
+    if (!androidAutoRouting) {
+      pen.current = null;
+      touches.current.clear();
+      blockedTouches.current.clear();
+      pinchIds.current = null;
+      pinchDistance.current = 0;
+    }
     flushPinchZoom();
     setMode(next);
-  }, [clearGestureState, flushPinchZoom]);
+  }, [androidAutoRouting, clearGestureState, flushPinchZoom]);
   const onPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select,[contenteditable="true"]')) return;
     if (gestureCandidate.current && gestureCandidate.current.id !== e.pointerId) clearGestureState();
+    const pointerMode = resolvePointerInteractionMode(modeRef.current, e.pointerType, androidAutoRouting);
     if (e.pointerType === 'touch') {
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY, target: e.target });
-      if (blockedTouches.current.size) {
+      if (blockedTouches.current.size || shouldBlockTouchDuringStylusContact(e.pointerType, pen.current !== null, androidAutoRouting)) {
         blockedTouches.current.add(e.pointerId);
+        pan.current = null;
         e.preventDefault();
         e.stopPropagation();
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
@@ -186,7 +192,7 @@ export function useInputMode(
         pan.current = null;
         e.preventDefault();
         e.stopPropagation();
-        if (mode === 'write' && first.target instanceof Element) {
+        if (pointerMode === 'write' && first.target instanceof Element) {
           preserveCancel.current = firstId;
           try {
             first.target.dispatchEvent(new PointerEvent('pointercancel', {
@@ -200,20 +206,29 @@ export function useInputMode(
         return;
       }
     }
-    if (mode === 'write') {
+    if (pointerMode === 'write') {
       clearGestureState();
       // Suppress concurrent fallback contacts only while a real pen is down.
       // This is not hardware palm rejection; fallback touch remains usable alone.
       if (pen.current !== null && e.pointerType !== 'pen') {
         e.preventDefault(); e.stopPropagation(); return;
       }
-      if (e.pointerType === 'pen') pen.current = e.pointerId;
+      if (e.pointerType === 'pen') {
+        pen.current = e.pointerId;
+        if (androidAutoRouting) {
+          for (const touchId of touches.current.keys()) blockedTouches.current.add(touchId);
+          pan.current = null;
+          pinchIds.current = null;
+          pinchDistance.current = 0;
+          flushPinchZoom();
+        }
+      }
       return;
     }
     const primaryButton = e.button === 0 && e.isPrimary;
     const supportsGesture = gestureAvailableRef.current
       && !pan.current
-      && canStartTactGesture(mode, e.pointerType, primaryButton, gestureSettingsRef.current);
+      && canStartTactGesture(pointerMode, e.pointerType, primaryButton, gestureSettingsRef.current);
     if (supportsGesture && (e.pointerType === 'pen' || e.pointerType === 'mouse')) {
       clearGestureState(false);
       const startedAt = performance.now();
@@ -251,7 +266,7 @@ export function useInputMode(
           gestureActionRef.current?.(gestureSettingsRef.current.longPress.action);
         }, settings.longPressMs);
       }
-    } else if (mode === 'scroll') {
+    } else if (pointerMode === 'scroll') {
       previousTap.current = null;
     }
     if (!freeMovingRef.current) {
@@ -293,7 +308,8 @@ export function useInputMode(
         clearGestureState();
       }
     }
-    if (mode === 'write') {
+    const pointerMode = resolvePointerInteractionMode(modeRef.current, e.pointerType, androidAutoRouting);
+    if (pointerMode === 'write') {
       if (pen.current !== null && e.pointerType !== 'pen') { e.preventDefault(); e.stopPropagation(); }
       return;
     }

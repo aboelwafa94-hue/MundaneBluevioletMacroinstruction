@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   detectRuntimeInputEnvironment, getPlatformInputAdapter, normalizeInputDeviceProfile,
+  resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact,
 } from './input-adapters';
 
 test('detects Android and Windows from runtime independently from device profile', () => {
@@ -41,4 +42,19 @@ test('does not infer stylus pressure or tilt for mouse, touch, or an unreported 
     adapter.read({ pointerType: 'touch', pressure: 0.9, type: 'pointerdown', buttons: 1 }),
     { platform: 'windows', pointerType: 'touch', pressure: null, tiltX: null, tiltY: null, tiltObserved: false, hovering: false },
   );
+});
+
+test('Android automatic routing sends stylus to ink and touch to scrolling only when enabled', () => {
+  assert.equal(resolvePointerInteractionMode('scroll', 'pen', true), 'write');
+  assert.equal(resolvePointerInteractionMode('write', 'touch', true), 'scroll');
+  assert.equal(resolvePointerInteractionMode('write', 'mouse', true), 'write');
+  assert.equal(resolvePointerInteractionMode('scroll', 'pen', false), 'scroll');
+  assert.equal(resolvePointerInteractionMode('write', 'touch', false), 'write');
+});
+
+test('Android auto routing blocks touch only during active stylus contact', () => {
+  assert.equal(shouldBlockTouchDuringStylusContact('touch', true, true), true);
+  assert.equal(shouldBlockTouchDuringStylusContact('touch', false, true), false);
+  assert.equal(shouldBlockTouchDuringStylusContact('pen', true, true), false);
+  assert.equal(shouldBlockTouchDuringStylusContact('touch', true, false), false);
 });

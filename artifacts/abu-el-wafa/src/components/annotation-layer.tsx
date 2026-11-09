@@ -184,6 +184,7 @@ interface Props {
   brush?: Brush;
   selected: string[];
   interactive: boolean;
+  androidAutoInputRouting: boolean;
   onSelect: (ids: string[]) => void;
   onCommit: (next: AnnObj[]) => void;
   penSettings: PenSettings;
@@ -252,7 +253,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -269,6 +270,9 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const [editing, setEditing] = useState<Editing | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
+  const canUseAnnotationPointer = (pointerType: string) => androidAutoInputRouting
+    ? pointerType === 'pen' || (pointerType === 'mouse' && interactive)
+    : interactive;
   const draftRef = useRef<AnnObj | null>(null);
   const smartShapeTimer = useRef<number | null>(null);
   const originalStrokeRef = useRef<StrokeObj | null>(null);
@@ -388,7 +392,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
-    if (!interactive || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    if (!canUseAnnotationPointer(e.pointerType) || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
     if (e.target instanceof Element && e.target.closest('[data-exam-choice]')) return;
     clearSmartShapeTimer();
     originalStrokeRef.current = null;
@@ -506,15 +510,16 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const inputSample = inputAdapter.read(e.nativeEvent);
-    if (interactive && inputSample.hovering && !penHoverReported.current) {
+    const pointerInteractive = canUseAnnotationPointer(e.pointerType);
+    if (pointerInteractive && inputSample.hovering && !penHoverReported.current) {
       penHoverReported.current = true;
       onPressureReport(pressureReportForInput('pen', [], Date.now(), { hoverObserved: true }));
     }
-    if (interactive && tool === 'eraser' && !activePointer.current) {
+    if (pointerInteractive && tool === 'eraser' && !activePointer.current) {
       const point = toPage(e);
       setEraserCursor({ ...point, radius: eraserRadiusFor(e.nativeEvent) });
     }
-    if (!interactive || activePointer.current?.id !== e.pointerId) return;
+    if (!pointerInteractive || activePointer.current?.id !== e.pointerId) return;
     const g = gesture.current;
     if (!g) return;
     e.preventDefault();
@@ -773,14 +778,14 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const displaySelectedTeacher = resizePreview && resizePreview.id === selectedTeacher?.id ? resizePreview : selectedTeacher;
   const displaySelectedTeacherBox = teacherResizeBox(displaySelectedTeacher);
   const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
-  const cursor = !interactive ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair';
+  const cursor = !interactive && !androidAutoInputRouting ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair';
 
   return (
     <div className="absolute inset-0">
       <svg
         ref={svgRef}
         data-testid="annotation-surface"
-        data-interactive={interactive ? 'true' : 'false'}
+        data-interactive={interactive || androidAutoInputRouting ? 'true' : 'false'}
         data-tool={tool}
         className="absolute inset-0 w-full h-full touch-none select-none"
         style={{ cursor, pointerEvents: 'all' }}
@@ -802,7 +807,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           ),
         )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}
-        {interactive && tool === 'eraser' && eraserCursor && (
+        {(interactive || androidAutoInputRouting) && tool === 'eraser' && eraserCursor && (
           <ellipse data-testid="eraser-cursor" cx={eraserCursor.x} cy={eraserCursor.y}
             rx={eraserCursor.radius / eraserScaleX} ry={eraserCursor.radius / eraserScaleY}
             fill="rgba(15, 110, 115, 0.10)" stroke="#0f6e73" strokeWidth={1.25 / Math.max(scale, 0.5)}

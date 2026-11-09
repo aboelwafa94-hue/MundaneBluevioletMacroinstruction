@@ -21,6 +21,27 @@ export interface RuntimeInputEnvironment {
   runtime: InputRuntime;
 }
 
+export type PointerInteractionMode = 'scroll' | 'write';
+
+export function resolvePointerInteractionMode(
+  selectedMode: PointerInteractionMode,
+  pointerType: string,
+  androidAutoRouting: boolean,
+): PointerInteractionMode {
+  if (!androidAutoRouting) return selectedMode;
+  if (pointerType === 'pen') return 'write';
+  if (pointerType === 'touch') return 'scroll';
+  return selectedMode;
+}
+
+export function shouldBlockTouchDuringStylusContact(
+  pointerType: string,
+  stylusContactActive: boolean,
+  androidAutoRouting: boolean,
+): boolean {
+  return androidAutoRouting && pointerType === 'touch' && stylusContactActive;
+}
+
 export interface PointerEventLike {
   pointerType?: unknown;
   pressure?: unknown;
