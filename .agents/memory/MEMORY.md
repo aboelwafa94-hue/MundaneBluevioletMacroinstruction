@@ -13,3 +13,4 @@
 - [Workspace bottom controls](workspace-bottom-controls.md) — left-anchor the fullscreen dock; keep only board, calculator, page settings, and its reveal handle when collapsed.
 - [Subagent merge verification](subagent-merge-verification.md) — after delegated changes, inspect file contents and HEAD before inferring uncommitted edits were lost.
 - [Visual customization scope](visual-customization-scope.md) — theme wallpapers stay local and out of PDF/whiteboard; icon refresh must preserve behavior and layout.
+- [Cross-tab scroll test harness](cross-tab-scroll-test-harness.md) — dispatch wheel events in the reader tab, foreground it for smooth animation, and close it before shared-layout checks.
