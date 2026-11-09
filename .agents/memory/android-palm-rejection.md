@@ -1,0 +1,10 @@
+---
+name: Android palm rejection
+description: Android M-Pencil palm rejection must use native cancellation signals and MatePad validation.
+---
+
+Treat real palm rejection as an Android-native capability, not a JavaScript `pointerType` filter. Android `MotionEvent` cancellation signals can identify unintended touches when the device/OS actually supplies them; Android 13+ also provides `FLAG_CANCELED` on relevant cancellation/pointer-up events. The WebView pointer API does not expose that native flag directly.
+
+**Why:** The user requires real Huawei M-Pencil palm rejection on the Android APK, with finger navigation preserved and no change to Windows WRITE/SCROLL behavior; false claims or generic touch suppression are not acceptable.
+
+**How to apply:** Keep any native input handling Android-only. Inspect native `MotionEvent` action, tool types, SDK version, and cancellation flags on MatePad 12X before applying rejection. If Huawei does not supply cancellation signals, identify the device/OS limitation or a supported Huawei API rather than inferring palms from size, position, or `pointerType`.
