@@ -1,5 +1,6 @@
 - [Toolbar docking layout](toolbar-docking-layout.md) — toolbar positions stay as translucent overlays and never reserve PDF reading space.
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
+- [Android palm rejection](android-palm-rejection.md) — use native cancellation signals and real MatePad validation; never change Windows WRITE/SCROLL.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 also needs `Map.getOrInsertComputed`; install both compatibility methods in app and worker realms.
