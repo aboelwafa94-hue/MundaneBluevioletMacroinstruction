@@ -1706,6 +1706,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         open ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0',
       )} style={{ transitionDuration: `${animationMs}ms` }}
         onPointerDown={isMate && open ? onMateRingPointerDown : undefined}
+        onClickCapture={isMate && open ? onMateRingClickCapture : undefined}
       >
         {open && isMate && <svg aria-hidden="true" className="radial-matepad-c-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
           <path className="radial-matepad-c-track" d="M84.4 34 A38 38 0 1 0 31 83" />
@@ -1792,8 +1793,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         {p.inputMode === 'write' ? <AnnotationPenIcon className="size-3.5" /> : <Hand className="size-3.5" />}<span>{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
       </button>
       <span aria-hidden className="h-4 w-px bg-border/80" />
-      {isMate && <button type="button" data-testid="radial-page-prev" aria-label={t('مجموعة الأدوات السابقة', 'Previous tool group')} onClick={() => changePage(page - 1)}
-        className="radial-page-control grid size-6 shrink-0 place-items-center rounded-full border"><ChevronLeft className="size-3.5" /></button>}
        {isMate
          ? <span data-testid="radial-page-indicator" aria-label={t(`مجموعة الأدوات ${page + 1} من 3`, `Tool group ${page + 1} of 3`)}
              title={t('اسحب أفقيًا على القوس لتبديل مجموعات الأدوات', 'Swipe horizontally on the arc to switch tool groups')}
@@ -1804,8 +1803,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
          : <span data-testid="radial-page-indicator" dir="ltr"
              className="whitespace-nowrap text-[9px] font-mono-num font-semibold text-foreground">{page + 1} / 3</span>}
       {!isMate && <span className="whitespace-nowrap text-[9px] text-muted-foreground">{pageLabels[page]}</span>}
-      {isMate && <button type="button" data-testid="radial-page-next" aria-label={t('مجموعة الأدوات التالية', 'Next tool group')} onClick={() => changePage(page + 1)}
-        className="radial-page-control grid size-6 shrink-0 place-items-center rounded-full border"><ChevronRight className="size-3.5" /></button>}
       {page === 2 && <>
         <span aria-hidden className="h-4 w-px bg-border/80" />
         <button type="button" data-testid="radial-utility-menu" aria-label={t('أدوات إضافية', 'More toolbar actions')}

@@ -20,8 +20,14 @@ test('Huawei radial switches tool groups with swipes over the arc or tools and w
   assert.match(component, /ring\.addEventListener\('wheel', onMateRingWheel, \{ passive: false \}\)/);
   assert.match(component, /radialToolPageStep\(\{ deltaX: gesture\.distance, threshold: 48 \}\)/);
   assert.match(component, /page === group \? 'bg-\[hsl\(var\(--gold\)\)\]'/);
-  assert.match(component, /\{!isMate && <button type="button" data-testid="radial-page-prev"/);
+  assert.match(component, /\{!isMate && <>\s*<button type="button" data-testid="radial-page-prev"/);
   assert.match(component, /data-testid="radial-page-indicator"/);
+  const utilityRailStart = component.indexOf('className="radial-utility-rail');
+  const utilityMenuStart = component.indexOf('data-testid="radial-utility-menu"', utilityRailStart);
+  assert.notEqual(utilityRailStart, -1);
+  assert.notEqual(utilityMenuStart, -1);
+  const utilityRail = component.slice(utilityRailStart, utilityMenuStart);
+  assert.doesNotMatch(utilityRail, /data-testid="radial-page-(?:prev|next)"/);
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*pan-y;/s);
 });
 
