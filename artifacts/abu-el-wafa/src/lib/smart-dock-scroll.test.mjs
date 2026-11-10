@@ -34,3 +34,13 @@ test('Smart Dock waits for real horizontal movement and suppresses the click onl
   assert.match(source, /allowInteractiveTargets:\s*true,\s*allowTouch:\s*true/);
   assert.match(source, /viewport\.scrollWidth <= viewport\.clientWidth \+ 1/);
 });
+
+test('Smart Dock wheel scrolls only its overflowing horizontal tool row', async () => {
+  const source = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
+  assert.match(source, /addEventListener\('wheel', onChildrenWheel, \{ passive: false \}\)/);
+  assert.match(source, /if \(isVertical \|\| viewport\.scrollWidth <= viewport\.clientWidth \+ 1\) return/);
+  assert.match(source, /toolbarWheelDelta\(\{[\s\S]*?ctrlKey: event\.ctrlKey/);
+  assert.match(source, /viewport\.scrollLeft \+ \(isRtl \? -delta : delta\)/);
+  assert.match(source, /if \(nextScrollLeft === viewport\.scrollLeft\) return/);
+  assert.match(source, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);/);
+});

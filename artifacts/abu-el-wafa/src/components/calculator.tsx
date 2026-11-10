@@ -115,7 +115,7 @@ const ROWS: KeyDef[][] = [
   [{ id: 'hyp', label: 'HYP', kind: 'fn' }, { id: 'sin', label: 'sin', shift: 'sin⁻¹', kind: 'fn' }, { id: 'cos', label: 'cos', shift: 'cos⁻¹', kind: 'fn' }, { id: 'tan', label: 'tan', shift: 'tan⁻¹', kind: 'fn' }, { id: 'npr', label: 'nPr', shift: 'GCD', kind: 'fn' }, { id: 'ncr', label: 'nCr', shift: 'LCM', kind: 'fn' }],
   [{ id: 'pi', label: 'π', shift: 'CONST', kind: 'fn' }, { id: 'e', label: 'e', kind: 'fn' }, { id: '(', label: '(', kind: 'fn' }, { id: ')', label: ')', kind: 'fn' }, { id: 'x', label: 'x', kind: 'fn' }, { id: 'ans', label: 'Ans', shift: 'PreAns', kind: 'fn' }],
 ];
-const MEM_ROW: KeyDef[] = [{ id: 'mc', label: 'MC', kind: 'mem' }, { id: 'mr', label: 'RCL', kind: 'mem' }, { id: 'm+', label: 'M+', kind: 'mem' }, { id: 'm-', label: 'M−', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }, { id: 'eng', label: 'ENG', kind: 'mem' }];
+const MEM_ROW: KeyDef[] = [{ id: 'mc', label: 'MC', kind: 'mem' }, { id: 'mr', label: 'RCL', kind: 'mem' }, { id: 'm+', label: 'M+', kind: 'mem' }, { id: 'm-', label: 'M−', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }];
 const ALPHA_ROW: KeyDef[] = [{ id: 'A', label: 'A', kind: 'mem' }, { id: 'B', label: 'B', kind: 'mem' }, { id: 'C', label: 'C', kind: 'mem' }, { id: 'D', label: 'D', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }, { id: 'preAns', label: 'PreAns', kind: 'mem' }];
 const PAD: KeyDef[][] = [
   [{ id: '7', label: '7', shift: 'CONST', alpha: 'MATRIX', kind: 'num' }, { id: '8', label: '8', shift: 'CONV', alpha: 'VECTOR', kind: 'num' }, { id: '9', label: '9', shift: 'SI', alpha: 'FUNC', kind: 'num' }, { id: 'del', label: 'DEL', kind: 'ctl' }, { id: 'ac', label: 'AC', kind: 'ctl' }],
@@ -462,7 +462,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     switch (realId) {
       case 'mode': setSt((s) => ({ ...s, mode: s.mode === 'deg' ? 'rad' : 'deg' })); return;
       case 'sd': setSt((s) => ({ ...s, fraction: !s.fraction, dms: false, engineering: false })); return;
-      case 'eng': setSt((s) => ({ ...s, engineering: !s.engineering, dms: false })); return;
+      case 'eng': setSt((s) => ({ ...s, engineering: !s.engineering, fraction: false, dms: false })); return;
       case 'calc': case '=': equals(); return;
       case 'solve': insert('solve(,2)', 6); return;
       case 'integral': insert('integral(,0,1)', 9); return;
@@ -850,7 +850,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
                 <button type="button" data-testid="calc-setting-dms" aria-pressed={st.dms} onMouseDown={(e) => e.preventDefault()} onClick={() => press('dms')}>{st.dms ? t('إيقاف صيغة درجات/دقائق/ثوانٍ', 'Turn DMS format off') : t('صيغة درجات/دقائق/ثوانٍ', 'Degrees/minutes/seconds format')}</button>
               </div>
             )}
-            <div className="calculator-controls grid grid-cols-7 gap-1.5">
+            <div className="calculator-controls grid grid-cols-8 gap-1.5">
               <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('calculator-control calculator-shift', shift && 'is-active')}>SHIFT</button>
               <button type="button" data-testid="calc-key-alpha" onMouseDown={(e) => e.preventDefault()} onClick={() => press('alpha')} className={cn('calculator-control calculator-alpha', alpha && 'is-active')}>ALPHA</button>
               <button type="button" data-testid="calc-key-left" aria-label={t('تحريك المؤشر لليسار', 'Move cursor left')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(-1)} className="calculator-control calculator-caret"><ArrowLeft className="size-4 mx-auto" /></button>
@@ -858,6 +858,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
               <button type="button" data-testid="calc-key-fraction-up" aria-label={t('الانتقال إلى البسط', 'Move to numerator')} title={t('البسط', 'Numerator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('numerator')} className="calculator-control calculator-caret"><ArrowUp className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-fraction-down" aria-label={t('الانتقال إلى المقام', 'Move to denominator')} title={t('المقام', 'Denominator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('denominator')} className="calculator-control calculator-caret"><ArrowDown className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-sd" aria-pressed={st.fraction} onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')} className={cn('calculator-control calculator-sd-control', st.fraction && 'is-active')} title={st.fraction ? t('تغيير النتيجة إلى عدد عشري', 'Convert result to decimal') : t('تغيير النتيجة إلى كسر', 'Convert result to fraction')}>S⇔D</button>
+              <button type="button" data-testid="calc-key-eng" aria-pressed={st.engineering} aria-label={t('تبديل الصيغة الهندسية', 'Toggle engineering notation')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')} className={cn('calculator-control calculator-eng-control', st.engineering && 'is-active')} title={st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering notation off') : t('عرض النتيجة بالترميز الهندسي', 'Show result in engineering notation')}>ENG</button>
             </div>
             {showModeMenu ? (
               <div className="calculator-mode-menu rounded-lg border border-border p-2">
@@ -895,7 +896,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
                     {ROWS.map((r, i) => <div key={i} className="calculator-science-row">{r.map(renderKey)}</div>)}
                   </div>
                   <div className="calculator-scientific-side">
-                    <div className="calculator-memory">{(alpha ? ALPHA_ROW : MEM_ROW).map(renderKey)}</div>
+                    <div className={cn('calculator-memory', !alpha && 'calculator-memory--standard')}>{(alpha ? ALPHA_ROW : MEM_ROW).map(renderKey)}</div>
                     {renderNumberPad()}
                   </div>
                 </div>

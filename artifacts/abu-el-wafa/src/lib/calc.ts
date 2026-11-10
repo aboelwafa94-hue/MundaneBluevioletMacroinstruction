@@ -232,7 +232,7 @@ export function formatResult(x: number, asFraction: boolean, engineering = false
   if (engineering && x !== 0) {
     const exponent = Math.floor(Math.log10(Math.abs(x)) / 3) * 3;
     const mantissa = Number((x / 10 ** exponent).toPrecision(9));
-    return `${mantissa}×10^${exponent}`;
+    return `${mantissa} × 10^${exponent}`;
   }
   if (Math.abs(x) >= 1e12 || (x !== 0 && Math.abs(x) < 1e-9)) return x.toExponential(9).replace(/\.?0+e/, 'e');
   return String(Number(x.toPrecision(12)));
