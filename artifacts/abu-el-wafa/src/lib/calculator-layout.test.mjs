@@ -9,8 +9,8 @@ import {
   resolveCalculatorKeypadMode,
 } from './calculator-layout.ts';
 
-test('scientific mode is the compact full-keypad default size', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 440, h: 450 });
+test('scientific mode is the slightly narrower compact full-keypad default size', () => {
+  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 420, h: 450 });
 });
 
 test('basic mode remains a smaller optional keypad layout', () => {
@@ -21,10 +21,10 @@ test('fit remains bounded by a smaller viewport', () => {
   assert.deepEqual(fittedCalculatorSize({ width: 390, height: 480 }, 'scientific'), { w: 374, h: 450 });
 });
 
-test('scientific keypad cannot be resized below the full-layout minimum on desktop', () => {
+test('scientific keypad can be narrowed modestly without dropping below a usable minimum', () => {
   const viewport = { width: 1024, height: 576 };
-  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 390, h: 420 });
-  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 390, h: 420 });
+  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 360, h: 420 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 360, h: 420 });
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 410, h: 470 }), { w: 410, h: 470 });
 });
 
@@ -46,8 +46,8 @@ test('narrow scientific calculators keep the keypad in a tall single-column layo
 
 test('small screens constrain the keypad minimum to the available viewport', () => {
   const viewport = { width: 390, height: 480 };
-  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 374, h: 420 });
-  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 374, h: 420 });
+  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 360, h: 420 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 360, h: 420 });
 });
 
 test('legacy default-basic storage migrates to full scientific, but an explicit basic choice persists', () => {
@@ -64,6 +64,7 @@ test('keypad layout choices live in calculator settings and preserve saved calcu
   assert.match(source, /data-testid="calc-setting-keypad-basic"/);
   assert.match(source, /data-testid="calc-setting-keypad-scientific"/);
   assert.match(source, /data-testid="button-calc-fit"/);
+  assert.doesNotMatch(source, /calculator-fit-hint|calculator-scientific-fit|Adjust the calculator width in settings/);
   assert.match(source, /const merged = \{ \.\.\.defaults, \.\.\.saved, \.\.\.patch \}/);
   assert.match(source, /keypadMode: resolveCalculatorKeypadMode\(merged\.keypadMode, merged\.keypadModeExplicit\)/);
   assert.match(source, /\.\.\.st, expr, result, error, shift, alpha, sto, showHist, selection/);

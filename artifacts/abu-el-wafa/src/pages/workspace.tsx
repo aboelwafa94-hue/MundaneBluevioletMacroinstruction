@@ -3764,6 +3764,7 @@ function Workspace({
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
             onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
+            androidRuntime={androidAutoInputRouting}
             onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
             totalPages={pageCount}

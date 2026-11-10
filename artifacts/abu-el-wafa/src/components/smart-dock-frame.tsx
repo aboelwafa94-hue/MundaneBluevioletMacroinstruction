@@ -18,6 +18,7 @@ export interface SmartDockFrameProps {
   size: SmartDockSize;
   spacing: number;
   iconSize: number;
+  topInset?: number;
   children: ReactNode;
   onDock?: (edge: SmartDockEdge, x: number, y: number) => void;
   onMove?: (x: number, y: number) => void;
@@ -35,8 +36,8 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
-function edgeStyle(edge: SmartDockEdge): CSSProperties {
-  if (edge === 'top') return { top: 0, left: '50%', transform: 'translateX(-50%)' };
+function edgeStyle(edge: SmartDockEdge, topInset = 0): CSSProperties {
+  if (edge === 'top') return { top: topInset, left: '50%', transform: 'translateX(-50%)' };
   if (edge === 'bottom') return { bottom: 0, left: '50%', transform: 'translateX(-50%)' };
   if (edge === 'left') return { left: 0, top: '50%', transform: 'translateY(-50%)' };
   return { right: 0, top: '50%', transform: 'translateY(-50%)' };
@@ -57,6 +58,7 @@ export function SmartDockFrame({
   size,
   spacing,
   iconSize,
+  topInset = 0,
   children,
   onDock,
   onMove,
@@ -75,14 +77,18 @@ export function SmartDockFrame({
   const [dragging, setDragging] = useState(false);
   const [scrollDragging, setScrollDragging] = useState(false);
   const isVertical = edge === 'left' || edge === 'right';
-  const alpha = clamp(Number.isFinite(opacity) ? opacity : 100, 10, 100) / 100;
+  const alpha = clamp(Number.isFinite(opacity) ? opacity : 100, 0, 100) / 100;
+  const safeTop = Math.max(0, Number.isFinite(topInset) ? topInset : 0);
+  const savedVerticalTop = safeTop > 0
+    ? `max(${safeTop}px, min(${position.y}px, calc(100dvh - 100%)))`
+    : `min(${position.y}px, calc(100dvh - 100%))`;
   const savedEdgeStyle: CSSProperties = edge === 'top' && position.x > 0
-    ? { top: 0, left: `min(${position.x}px, calc(100vw - 100%))`, transform: 'none' }
+    ? { top: safeTop, left: `min(${position.x}px, calc(100vw - 100%))`, transform: 'none' }
     : edge === 'bottom' && position.x > 0
       ? { bottom: 0, left: `min(${position.x}px, calc(100vw - 100%))`, transform: 'none' }
       : (edge === 'left' || edge === 'right') && position.y > 0
-        ? { [edge]: 0, top: `min(${position.y}px, calc(100dvh - 100%))`, transform: 'none' }
-        : edgeStyle(edge);
+        ? { [edge]: 0, top: savedVerticalTop, transform: 'none' }
+        : edgeStyle(edge, safeTop);
   const dockStyle: CSSProperties = {
     '--dock-alpha': alpha,
     '--dock-gap': `${Math.max(0, spacing)}px`,
@@ -196,7 +202,7 @@ export function SmartDockFrame({
     const rect = currentRect();
     if (!rect) return;
     const x = clamp(event.clientX - drag.offsetX, 0, window.innerWidth - rect.width);
-    const y = clamp(event.clientY - drag.offsetY, 0, window.innerHeight - rect.height);
+    const y = clamp(event.clientY - drag.offsetY, safeTop, window.innerHeight - rect.height);
     setDragPosition({ x, y });
   };
 
@@ -209,14 +215,16 @@ export function SmartDockFrame({
     if (!rect) return;
 
     const distances = [
-      { edge: 'top' as const, distance: rect.top },
+      { edge: 'top' as const, distance: Math.max(0, rect.top - safeTop) },
       { edge: 'right' as const, distance: window.innerWidth - rect.right },
       { edge: 'bottom' as const, distance: window.innerHeight - rect.bottom },
       { edge: 'left' as const, distance: rect.left },
     ];
     const nearest = distances.reduce((best, item) => item.distance < best.distance ? item : best);
     const x = nearest.edge === 'left' ? 0 : nearest.edge === 'right' ? window.innerWidth - rect.width : clamp(rect.left, 0, window.innerWidth - rect.width);
-    const y = nearest.edge === 'top' ? 0 : nearest.edge === 'bottom' ? window.innerHeight - rect.height : clamp(rect.top, 0, window.innerHeight - rect.height);
+    const y = nearest.edge === 'top' ? safeTop : nearest.edge === 'bottom'
+      ? window.innerHeight - rect.height
+      : clamp(rect.top, safeTop, window.innerHeight - rect.height);
     setDragPosition({ x, y });
     onDock?.(nearest.edge, x, y);
   };
@@ -231,7 +239,11 @@ export function SmartDockFrame({
   const snapTo = (nextEdge: SmartDockEdge) => {
     const rect = currentRect();
     const x = nextEdge === 'left' ? 0 : nextEdge === 'right' ? Math.max(0, window.innerWidth - (rect?.width ?? 0)) : Math.max(0, rect?.left ?? 0);
-    const y = nextEdge === 'top' ? 0 : nextEdge === 'bottom' ? Math.max(0, window.innerHeight - (rect?.height ?? 0)) : Math.max(0, rect?.top ?? 0);
+    const y = nextEdge === 'top' ? safeTop : nextEdge === 'bottom'
+      ? Math.max(0, window.innerHeight - (rect?.height ?? 0))
+      : safeTop > 0
+        ? clamp(rect?.top ?? safeTop, safeTop, window.innerHeight - (rect?.height ?? 0))
+        : Math.max(0, rect?.top ?? 0);
     setDragPosition({ x, y });
     onDock?.(nextEdge, x, y);
   };
@@ -257,7 +269,7 @@ export function SmartDockFrame({
     if (!delta) return;
     event.preventDefault();
     const x = clamp(rect.left + delta.x, 0, window.innerWidth - rect.width);
-    const y = clamp(rect.top + delta.y, 0, window.innerHeight - rect.height);
+    const y = clamp(rect.top + delta.y, safeTop, window.innerHeight - rect.height);
     setDragPosition({ x, y });
     onMove?.(x, y);
   };

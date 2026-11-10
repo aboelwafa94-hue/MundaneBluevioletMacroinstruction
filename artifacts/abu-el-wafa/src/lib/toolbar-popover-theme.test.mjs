@@ -23,9 +23,10 @@ test('toolbar active states stay distinct and popovers fit compact screens', asy
   assert.match(css, /\.toolbar-popover-surface \[data-testid="toolbar-popover-heading"\]/);
 });
 
-test('radial option panels are portaled outside the opacity-controlled toolbar', async () => {
+test('radial option panels are independent of the toolbar background opacity', async () => {
   const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
-  assert.match(source, /style=\{\{\s*\.\.\.radialPos,[\s\S]*?opacity:\s*p\.presentation\.opacity\s*\/\s*100\s*\}\}/);
+  assert.match(source, /style=\{\{\s*\.\.\.radialPos,[\s\S]*?'--toolbar-surface-opacity':\s*p\.presentation\.opacity\s*\/\s*100\s*\}\s*as CSSProperties\}/);
+  assert.doesNotMatch(source, /opacity:\s*p\.presentation\.opacity\s*\/\s*100/);
   assert.match(source, /open\s*&&\s*fly\s*&&\s*createPortal\([\s\S]*?data-testid="radial-tool-options"[\s\S]*?className="toolbar-popover-surface fixed/);
   assert.match(source, /data-toolbar-theme=\{p\.presentation\.theme\}/);
   const popupMarkup = source.slice(source.lastIndexOf('data-testid="radial-tool-options"'));
