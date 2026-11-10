@@ -28,6 +28,15 @@ export function toolbarWheelDelta(input: {
   return Math.abs(x) >= Math.abs(y) ? x : y;
 }
 
+export function radialToolPageStep(input: {
+  deltaX: number;
+  threshold?: number;
+}): -1 | 1 | null {
+  const deltaX = Number.isFinite(input.deltaX) ? input.deltaX : 0;
+  if (Math.abs(deltaX) < Math.max(1, input.threshold ?? 36)) return null;
+  return deltaX < 0 ? 1 : -1;
+}
+
 export function toolbarPanPosition(input: {
   startX: number;
   currentX: number;

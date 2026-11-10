@@ -394,6 +394,7 @@
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 5px;
 }
+.calculator-memory--standard { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .calculator-key {
   height: 37px;
   border: 1px solid transparent;

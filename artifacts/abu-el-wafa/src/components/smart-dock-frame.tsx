@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type KeyboardEvent } from 'react';
 import { Grip, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
-import { shouldStartToolbarPan, toolbarPanPosition } from '@/lib/toolbar-scroll';
+import { shouldStartToolbarPan, toolbarPanPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 
 export type SmartDockEdge = 'top' | 'bottom' | 'left' | 'right';
 export type SmartDockState = 'expanded' | 'compact' | 'collapsed';
@@ -183,6 +183,40 @@ export function SmartDockFrame({
     event.stopPropagation();
   };
 
+  const onChildrenWheel = useCallback((event: globalThis.WheelEvent) => {
+    const viewport = childrenRef.current;
+    if (!viewport) return;
+    if (isVertical || viewport.scrollWidth <= viewport.clientWidth + 1) return;
+    const rawDelta = toolbarWheelDelta({
+      deltaX: event.deltaX,
+      deltaY: event.deltaY,
+      shiftKey: event.shiftKey,
+      ctrlKey: event.ctrlKey,
+    });
+    if (rawDelta === null) return;
+    const unitScale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientWidth : 1;
+    const delta = rawDelta * unitScale;
+    const isRtl = getComputedStyle(viewport).direction === 'rtl';
+    const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const minScroll = isRtl ? -maxScroll : 0;
+    const maxScrollLeft = isRtl ? 0 : maxScroll;
+    const nextScrollLeft = Math.max(
+      minScroll,
+      Math.min(maxScrollLeft, viewport.scrollLeft + (isRtl ? -delta : delta)),
+    );
+    if (nextScrollLeft === viewport.scrollLeft) return;
+    viewport.scrollLeft = nextScrollLeft;
+    event.preventDefault();
+    event.stopPropagation();
+  }, [isVertical]);
+  useEffect(() => {
+    if (isVertical) return;
+    const viewport = childrenRef.current;
+    if (!viewport) return;
+    viewport.addEventListener('wheel', onChildrenWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', onChildrenWheel);
+  }, [isVertical, onChildrenWheel]);
+
   const currentRect = () => frameRef.current?.getBoundingClientRect();
 
   const startDrag = (event: PointerEvent<HTMLButtonElement>) => {
@@ -317,7 +351,7 @@ export function SmartDockFrame({
         data-testid="smart-dock-children"
         data-horizontal-scroll={!isVertical ? 'true' : 'false'}
         data-panning={scrollDragging ? 'true' : 'false'}
-        aria-label={!isVertical ? t('اسحب أفقيًا للوصول إلى بقية الأدوات', 'Drag horizontally to reach more tools') : undefined}
+        aria-label={!isVertical ? t('اسحب أو مرّر أفقيًا للوصول إلى بقية الأدوات', 'Drag or scroll horizontally to reach more tools') : undefined}
         onPointerDown={onChildrenPointerDown}
         onClickCapture={onChildrenClickCapture}
       >

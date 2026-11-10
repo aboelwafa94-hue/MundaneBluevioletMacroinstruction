@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripHorizontal, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
@@ -20,7 +20,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
-import { shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { radialToolPageStep, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 
@@ -1320,6 +1320,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
   const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' } | null>(null);
   const flyRef = useRef<HTMLDivElement>(null);
+  const radialRingRef = useRef<HTMLDivElement>(null);
+  const radialSwipeRef = useRef<{ pointerId: number; startX: number; startY: number } | null>(null);
+  const radialWheelRef = useRef({ distance: 0, lastPageAt: 0 });
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
   const isClassic = p.state.style === 'classic';
@@ -1473,7 +1476,73 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : page === 1 ? shapeEntries : utilityEntries;
   const visiblePageEntries = p.fullscreen ? pageEntries.filter((entry) => entry.id !== 'calculator' && entry.id !== 'files') : pageEntries;
   const pageLabels = [t('تعليق', 'Annotate'), t('أشكال', 'Shapes'), t('عرض', 'Present')];
-  const changePage = (next: number) => { setPage((next + 3) % 3); setFly(null); };
+  const changePage = useCallback((next: number) => { setPage((next + 3) % 3); setFly(null); }, [setFly]);
+  const onMateRingPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'touch' || !event.isPrimary || event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('button, [data-radial-entry], [data-testid="radial-tool-options"]')) return;
+    radialSwipeRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      radialSwipeRef.current = null;
+    }
+  };
+  const finishMateRingPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = radialSwipeRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    radialSwipeRef.current = null;
+    const deltaX = event.clientX - start.startX;
+    const deltaY = event.clientY - start.startY;
+    const horizontal = Math.abs(deltaX) >= Math.abs(deltaY);
+    const step = horizontal ? radialToolPageStep({ deltaX }) : null;
+    if (step !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      changePage(page + step);
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+  const cancelMateRingPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = radialSwipeRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    radialSwipeRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+  const onMateRingWheel = useCallback((event: globalThis.WheelEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('button, [data-radial-entry], [data-testid="radial-tool-options"]')) return;
+    const rawDelta = toolbarWheelDelta({
+      deltaX: event.deltaX,
+      deltaY: event.deltaY,
+      shiftKey: event.shiftKey,
+      ctrlKey: event.ctrlKey,
+    });
+    if (rawDelta === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const now = performance.now();
+    const gesture = radialWheelRef.current;
+    if (now - gesture.lastPageAt > 300) gesture.distance = 0;
+    const unitScale = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? viewport.height : 1;
+    gesture.distance -= rawDelta * unitScale;
+    const step = radialToolPageStep({ deltaX: gesture.distance, threshold: 48 });
+    if (step !== null && now - gesture.lastPageAt >= 220) {
+      gesture.distance = 0;
+      gesture.lastPageAt = now;
+      changePage(page + step);
+    }
+  }, [changePage, isMate, open, page, viewport.height]);
+  useEffect(() => {
+    const ring = radialRingRef.current;
+    if (!isMate || !open || !ring) return;
+    ring.addEventListener('wheel', onMateRingWheel, { passive: false });
+    return () => ring.removeEventListener('wheel', onMateRingWheel);
+  }, [isMate, onMateRingWheel, open]);
   const colorOptions = (prefix: string) => {
     const penPalette = prefix === 'pen' || (prefix === 'radial' && p.tool === 'pen');
     const selectedColor = penPalette ? p.penColor : p.color;
@@ -1581,11 +1650,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isClassic ? openSize : undefined} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>
-      <div aria-hidden={!open} className={cn(
+      <div ref={isMate ? radialRingRef : undefined} aria-hidden={!open} data-testid={isMate ? 'radial-matepad-c-ring' : undefined} className={cn(
         'absolute inset-0 rounded-full border shadow-[0_14px_34px_-16px_hsl(222_60%_2%/0.9)] transition-[opacity,transform] ease-out',
         isMate ? 'radial-matepad-c-ring' : 'radial-classic',
         open ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0',
-      )} style={{ transitionDuration: `${animationMs}ms` }}>
+      )} style={{ transitionDuration: `${animationMs}ms` }}
+        onPointerDown={isMate && open ? onMateRingPointerDown : undefined}
+        onPointerUp={isMate && open ? finishMateRingPointer : undefined}
+        onPointerCancel={isMate && open ? cancelMateRingPointer : undefined}
+      >
         {open && isMate && <svg aria-hidden="true" className="radial-matepad-c-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
           <path className="radial-matepad-c-track" d="M84.4 34 A38 38 0 1 0 31 83" />
           <path className="radial-matepad-c-face" d="M84.4 34 A38 38 0 1 0 31 83" />
@@ -1673,7 +1746,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       <span aria-hidden className="h-4 w-px bg-border/80" />
       {isMate && <button type="button" data-testid="radial-page-prev" aria-label={t('مجموعة الأدوات السابقة', 'Previous tool group')} onClick={() => changePage(page - 1)}
         className="radial-page-control grid size-6 shrink-0 place-items-center rounded-full border"><ChevronLeft className="size-3.5" /></button>}
-      <span data-testid="radial-page-indicator" dir="ltr" className="whitespace-nowrap text-[9px] font-mono-num font-semibold text-foreground">{page + 1} / 3</span>
+       <span data-testid="radial-page-indicator" dir="ltr" title={isMate ? t('اسحب أفقيًا على القوس لتبديل مجموعات الأدوات', 'Swipe horizontally on the arc to switch tool groups') : undefined}
+         className="whitespace-nowrap text-[9px] font-mono-num font-semibold text-foreground">{page + 1} / 3</span>
       {!isMate && <span className="whitespace-nowrap text-[9px] text-muted-foreground">{pageLabels[page]}</span>}
       {isMate && <button type="button" data-testid="radial-page-next" aria-label={t('مجموعة الأدوات التالية', 'Next tool group')} onClick={() => changePage(page + 1)}
         className="radial-page-control grid size-6 shrink-0 place-items-center rounded-full border"><ChevronRight className="size-3.5" /></button>}

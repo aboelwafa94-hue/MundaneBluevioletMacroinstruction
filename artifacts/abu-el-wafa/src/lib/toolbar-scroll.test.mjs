@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   shouldStartToolbarPan,
+  radialToolPageStep,
   toolbarPanPosition,
   toolbarPopoverPosition,
   toolbarWheelDelta,
@@ -48,6 +49,13 @@ test('toolbar wheel input converts vertical or horizontal scrolling without hija
   assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 45, shiftKey: true, ctrlKey: false }), 45);
   assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 45, shiftKey: false, ctrlKey: true }), null);
   assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 0, shiftKey: false, ctrlKey: false }), null);
+});
+
+test('radial horizontal swipes map left to next and right to previous after a deliberate threshold', () => {
+  assert.equal(radialToolPageStep({ deltaX: -40 }), 1);
+  assert.equal(radialToolPageStep({ deltaX: 40 }), -1);
+  assert.equal(radialToolPageStep({ deltaX: -15 }), null);
+  assert.equal(radialToolPageStep({ deltaX: Number.NaN }), null);
 });
 
 test('toolbar drag waits for a deliberate threshold and reverses drag into scroll position', () => {
