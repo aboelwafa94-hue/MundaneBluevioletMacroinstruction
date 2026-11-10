@@ -86,3 +86,40 @@ export function toolbarPositionStyle(
     top: `min(${state.y}px, calc(100% - 52px))`,
   };
 }
+
+export interface ToolbarScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Returns a temporary upward offset for a bottom-docked toolbar when its
+ * unshifted screen rectangle intersects a fixed bottom control. The caller
+ * retains its saved dock coordinates and applies this offset only to layout.
+ */
+export function toolbarBottomObstructionOffset(input: {
+  toolbar: ToolbarScreenRect;
+  obstruction: ToolbarScreenRect | null;
+  currentOffset?: number;
+  gap?: number;
+  safeTop?: number;
+}): number {
+  const { toolbar, obstruction } = input;
+  if (!obstruction) return 0;
+
+  const horizontalOverlap = toolbar.left < obstruction.right && toolbar.right > obstruction.left;
+  if (!horizontalOverlap) return 0;
+
+  const currentOffset = Math.max(0, Number.isFinite(input.currentOffset) ? input.currentOffset! : 0);
+  const baseTop = toolbar.top + currentOffset;
+  const baseBottom = toolbar.bottom + currentOffset;
+  if (baseBottom <= obstruction.top || baseTop >= obstruction.bottom) return 0;
+
+  const gap = Math.max(0, Number.isFinite(input.gap) ? input.gap! : 12);
+  const safeTop = Math.max(0, Number.isFinite(input.safeTop) ? input.safeTop! : 8);
+  const requiredOffset = baseBottom - obstruction.top + gap;
+  const availableOffset = Math.max(0, baseTop - safeTop);
+  return Math.min(requiredOffset, availableOffset);
+}

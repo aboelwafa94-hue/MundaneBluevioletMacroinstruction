@@ -217,7 +217,7 @@ function renderExpression(source: string, depth: number, offset: number, options
           >{renderExpression(numerator.source, numerator.depth, numerator.sourceOffset, numeratorOptions)}</span>
           <span className="calc-fraction-rule" />
           <span
-            className={`calc-fraction-denominator calc-fraction-part${options.activeFraction?.slashIndex === slashIndex && options.activeFraction.part === 'denominator' ? ' is-active' : ''}`}
+            className={`calc-fraction-denominator calc-fraction-part${denominator.source.includes('^') ? ' has-exponent' : ''}${options.activeFraction?.slashIndex === slashIndex && options.activeFraction.part === 'denominator' ? ' is-active' : ''}`}
             role={options.onFractionPartSelect ? 'button' : undefined}
             tabIndex={options.onFractionPartSelect ? 0 : undefined}
             aria-label={options.onFractionPartSelect ? 'المقام / Denominator' : undefined}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Poin
 import { ArrowLeftRight, Grip, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
 import { shouldStartToolbarPan, toolbarPanPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { toolbarBottomObstructionOffset } from '@/lib/toolbar-position';
 
 export type SmartDockEdge = 'top' | 'bottom' | 'left' | 'right';
 export type SmartDockState = 'expanded' | 'compact' | 'collapsed';
@@ -19,6 +20,7 @@ export interface SmartDockFrameProps {
   spacing: number;
   iconSize: number;
   topInset?: number;
+  avoidBottomControls?: boolean;
   children: ReactNode;
   onDock?: (edge: SmartDockEdge, x: number, y: number) => void;
   onMove?: (x: number, y: number) => void;
@@ -59,6 +61,7 @@ export function SmartDockFrame({
   spacing,
   iconSize,
   topInset = 0,
+  avoidBottomControls = false,
   children,
   onDock,
   onMove,
@@ -77,6 +80,8 @@ export function SmartDockFrame({
   const [dragging, setDragging] = useState(false);
   const [scrollDragging, setScrollDragging] = useState(false);
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
+  const [bottomObstructionOffset, setBottomObstructionOffset] = useState(0);
+  const bottomObstructionOffsetRef = useRef(0);
   const isVertical = edge === 'left' || edge === 'right';
   const alpha = clamp(Number.isFinite(opacity) ? opacity : 100, 0, 100) / 100;
   const safeTop = Math.max(0, Number.isFinite(topInset) ? topInset : 0);
@@ -101,6 +106,9 @@ export function SmartDockFrame({
     ...(dragPosition
       ? { left: dragPosition.x, top: dragPosition.y, transform: 'none' }
       : savedEdgeStyle),
+    ...(!dragPosition && edge === 'bottom' && bottomObstructionOffset > 0
+      ? { bottom: bottomObstructionOffset }
+      : {}),
   } as CSSProperties;
 
   useEffect(() => {
@@ -109,6 +117,43 @@ export function SmartDockFrame({
     setDragPosition(null);
   }, [edge]);
   useEffect(() => () => panCleanupRef.current?.(), []);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    const controls = avoidBottomControls
+      ? document.querySelector<HTMLElement>('[data-testid="fullscreen-reader-controls"]')
+      : null;
+    const updateOffset = () => {
+      if (!frame || !avoidBottomControls || edge !== 'bottom' || dragging || !controls) {
+        bottomObstructionOffsetRef.current = 0;
+        setBottomObstructionOffset((current) => current === 0 ? current : 0);
+        return;
+      }
+      const offset = toolbarBottomObstructionOffset({
+        toolbar: frame.getBoundingClientRect(),
+        obstruction: controls.getBoundingClientRect(),
+        currentOffset: bottomObstructionOffsetRef.current,
+        gap: 12,
+        safeTop: safeTop + 8,
+      });
+      if (Math.abs(offset - bottomObstructionOffsetRef.current) < 1) return;
+      bottomObstructionOffsetRef.current = offset;
+      setBottomObstructionOffset(offset);
+    };
+
+    updateOffset();
+    if (!frame || !controls || !avoidBottomControls || edge !== 'bottom') return;
+    const resizeObserver = new ResizeObserver(updateOffset);
+    resizeObserver.observe(frame);
+    resizeObserver.observe(controls);
+    window.addEventListener('resize', updateOffset);
+    window.visualViewport?.addEventListener('resize', updateOffset);
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', updateOffset);
+      window.visualViewport?.removeEventListener('resize', updateOffset);
+    };
+  }, [avoidBottomControls, dragging, edge, safeTop]);
 
   const updateHorizontalOverflow = useCallback(() => {
     const viewport = childrenRef.current;
@@ -455,7 +500,7 @@ export function SmartDockFrame({
           box-shadow: 0 6px 18px hsl(220 48% 3% / .32), inset 0 1px 0 hsl(0 0% 100% / .055);
           transform-origin: center;
           touch-action: auto;
-          transition: opacity 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+          transition: opacity 120ms ease, border-color 120ms ease, box-shadow 120ms ease, bottom 140ms ease;
         }
         .smart-dock-frame.is-vertical { flex-direction: column; }
         .smart-dock-frame.is-dragging { cursor: grabbing; border-color: hsl(41 55% 57% / .85); }

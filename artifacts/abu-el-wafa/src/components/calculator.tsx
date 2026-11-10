@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, GripVertical, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
 import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
@@ -11,7 +11,9 @@ import {
   fittedCalculatorSize,
   maximumCalculatorSize,
   minimumCalculatorSize,
+  resizeCalculatorFromDrag,
   resolveCalculatorKeypadMode,
+  type CalculatorResizeAxis,
   type CalculatorKeypadMode,
 } from '@/lib/calculator-layout';
 import { CalculatorScanWorkflow, requestCalculatorScreenCapture } from './calculator-scan-workflow';
@@ -226,6 +228,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const [flash, setFlash] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const justEval = useRef(st.justEvaluated);
   const requestScreenCapture = useCallback(() => requestCalculatorScreenCapture(), []);
   const openScanner = useCallback(() => {
@@ -310,25 +313,52 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
       };
     });
   };
-  const startResize = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const startResize = (e: React.PointerEvent<HTMLButtonElement>, axis: CalculatorResizeAxis) => {
+    if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = boxRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const startX = e.clientX, startY = e.clientY, startW = rect.width, startH = rect.height;
+    resizeCleanupRef.current?.();
+    const pointerId = e.pointerId;
+    const target = e.currentTarget;
+    try {
+      target.setPointerCapture(pointerId);
+    } catch {
+      // The window listeners below remain the fallback for WebViews without capture support.
+    }
+    const startX = e.clientX, startY = e.clientY;
+    const startSize = { w: rect.width, h: rect.height };
     const move = (event: PointerEvent) => {
-      const size = clampSize({ w: startW + event.clientX - startX, h: startH + event.clientY - startY });
+      if (event.pointerId !== pointerId) return;
+      event.preventDefault();
+      const size = resizeCalculatorFromDrag({
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        mode: st.keypadMode,
+        start: startSize,
+        deltaX: event.clientX - startX,
+        deltaY: event.clientY - startY,
+        axis,
+      });
       setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
     };
-    const up = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
+      resizeCleanupRef.current = null;
     };
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      cleanup();
+    };
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   };
+  useEffect(() => () => resizeCleanupRef.current?.(), []);
   useEffect(() => {
     if (!visible) {
       setInputFocused(false);
@@ -641,6 +671,9 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
   const display = error ?? (result
     ? st.dms ? formatDms(result.value, st.mode) : formatResult(result.value, st.fraction, st.engineering, st.engineeringExponentShift)
     : '0');
+  const resultFontSize = Math.max(16, Math.min(34,
+    ((st.size?.w ?? defaultSize.w) - 44) / (Math.max(1, display.length) * 0.62),
+  ));
 
   const keyClass = (k: KeyDef) => cn(
     'calculator-key relative rounded-md select-none outline-none',
@@ -691,6 +724,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         className="calculator-shell fixed z-[60] rounded-xl"
         style={{ left: pos.x, top: pos.y, width: st.size?.w ?? defaultSize.w, height: st.size?.h ?? defaultSize.h }}
       >
+      <div className="calculator-content">
       <div onPointerDown={startDrag} className="calculator-header flex items-center gap-1 px-2 h-9 cursor-grab active:cursor-grabbing border-b border-border touch-none">
         <GripHorizontal className="size-4 text-muted-foreground" />
         <span dir="rtl" className="text-[13px] text-muted-foreground flex-1">{english ? 'الحاسبة · Calculator' : 'الآلة الحاسبة'}</span>
@@ -794,7 +828,8 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
              autoComplete="off"
              className="calculator-expression-input sr-only"
            />
-           <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight', error && 'text-[hsl(5_60%_40%)] text-xl', flash > 0 && !error && 'rise')}>
+            <div key={flash} data-testid="text-calc-result" style={{ '--calc-result-font-size': `${resultFontSize}px` } as CSSProperties}
+              className={cn('text-end font-mono-num text-[26px] leading-tight', error && 'text-[hsl(5_60%_40%)] text-xl', flash > 0 && !error && 'rise')}>
              {renderMathExpression(display)}
           </div>
         </div>
@@ -933,7 +968,18 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
           {alpha && <span>A={formatResult(st.vars.A, false)} B={formatResult(st.vars.B, false)}</span>}
         </div>
       </div>
-      <button type="button" data-testid="button-calc-resize" aria-label={t('اسحب لتغيير حجم الحاسبة', 'Drag to resize calculator')} title={t('اسحب لتغيير الحجم', 'Drag to resize')} onPointerDown={startResize} className="calculator-resize-handle">
+      </div>
+      <button type="button" data-testid="button-calc-resize-width" aria-label={t('اسحب يمينًا أو يسارًا لتغيير عرض الحاسبة', 'Drag horizontally to resize calculator width')}
+        title={t('اسحب لتغيير العرض', 'Drag to resize width')} onPointerDown={(event) => startResize(event, 'horizontal')} className="calculator-resize-edge calculator-resize-width">
+        <GripVertical aria-hidden="true" className="size-3.5" />
+      </button>
+      <button type="button" data-testid="button-calc-resize-height" aria-label={t('اسحب لتغيير ارتفاع الحاسبة', 'Drag to resize calculator height')}
+        title={t('اسحب لتغيير الارتفاع', 'Drag to resize height')} onPointerDown={(event) => startResize(event, 'vertical')} className="calculator-resize-edge calculator-resize-height">
+        <GripHorizontal aria-hidden="true" className="size-3.5" />
+      </button>
+      <button type="button" data-testid="button-calc-resize" aria-label={t('اسحب من الزاوية لتغيير العرض والارتفاع معًا', 'Drag the corner to resize width and height together')}
+        title={t('اسحب الزاوية لتغيير العرض والارتفاع معًا', 'Drag corner to resize width and height together')}
+        onPointerDown={(event) => startResize(event, 'corner')} className="calculator-resize-handle">
         <MoveDiagonal className="size-3.5" />
       </button>
       </div>

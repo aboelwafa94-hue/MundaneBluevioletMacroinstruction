@@ -38,10 +38,18 @@ test('powers render with a raised exponent while retaining editable source index
   assert.equal((html.match(/calc-expression-fraction/g) ?? []).length, 1);
   assert.equal((html.match(/calc-expression-exponent/g) ?? []).length, 2);
   assert.match(html, /<sup class="calc-expression-exponent">/);
+  assert.match(html, /calc-fraction-denominator[^"]*has-exponent/);
   assert.match(html, /data-calc-expression-index="9"/);
   assert.match(html, /data-calc-expression-index="22"/);
   assert.doesNotMatch(html, />\^</);
   assert.doesNotMatch(html, />\(<\/span>/);
+});
+
+test('fraction and result styles reserve visible space for exponents', async () => {
+  const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
+  assert.match(styles, /grid-template-rows: minmax\(1\.3em, auto\) 2px minmax\(1\.3em, auto\)/);
+  assert.match(styles, /\.calc-fraction-denominator\.has-exponent \{ padding-top: \.32em; \}/);
+  assert.match(styles, /text-calc-result"\] \.calc-expression-exponent/);
 });
 
 test('scientific result notation renders its exponent as superscript', () => {

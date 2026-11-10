@@ -29,6 +29,19 @@ test('Android fullscreen Smart Dock keeps its top edge below the edge-to-edge st
   assert.match(workspace, /androidRuntime=\{androidAutoInputRouting\}/);
 });
 
+test('fullscreen bottom Smart Dock avoids page controls without persisting the temporary offset', async () => {
+  const frame = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
+  const toolbar = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
+  assert.match(frame, /avoidBottomControls\?: boolean/);
+  assert.match(frame, /document\.querySelector<HTMLElement>\('\[data-testid="fullscreen-reader-controls"\]'\)/);
+  assert.match(frame, /toolbarBottomObstructionOffset\(\{[\s\S]*?currentOffset:\s*bottomObstructionOffsetRef\.current/);
+  assert.match(frame, /setBottomObstructionOffset\(offset\)/);
+  assert.match(frame, /bottomObstructionOffset > 0\s*\?\s*\{ bottom: bottomObstructionOffset \}/);
+  assert.match(toolbar, /avoidBottomControls=\{p\.fullscreen\}/);
+  assert.match(workspace, /data-testid="fullscreen-reader-controls"/);
+});
+
 test('Smart Dock waits for real horizontal movement and suppresses the click only after dragging', async () => {
   const source = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
   assert.match(source, /threshold:\s*6/);
