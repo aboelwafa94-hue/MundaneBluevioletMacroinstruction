@@ -197,17 +197,6 @@ export function useInputMode(
       if (target.hasPointerCapture(activePan.id)) target.releasePointerCapture(activePan.id);
     } catch { /* The browser may already have released the capture. */ }
   }, []);
-  const resetWindowsInput = useCallback(() => {
-    releasePanCapture();
-    clearGestureState();
-    pen.current = null;
-    touches.current.clear();
-    blockedTouches.current.clear();
-    pinchIds.current = null;
-    pinchDistance.current = 0;
-    flushPinchZoom();
-    window.dispatchEvent(new Event('aew:windows-input-reset'));
-  }, [clearGestureState, flushPinchZoom, releasePanCapture]);
   const flushPendingAndroidPenTap = useCallback(() => {
     const pending = androidPendingPenTap.current;
     if (!pending) return;
@@ -245,6 +234,17 @@ export function useInputMode(
       zoomCallback.current?.(factor);
     }
   }, []);
+  const resetWindowsInput = useCallback(() => {
+    releasePanCapture();
+    clearGestureState();
+    pen.current = null;
+    touches.current.clear();
+    blockedTouches.current.clear();
+    pinchIds.current = null;
+    pinchDistance.current = 0;
+    flushPinchZoom();
+    window.dispatchEvent(new Event('aew:windows-input-reset'));
+  }, [clearGestureState, flushPinchZoom, releasePanCapture]);
   const queuePinchZoom = useCallback((factor: number) => {
     if (!Number.isFinite(factor) || factor <= 0) return;
     pendingZoom.current *= factor;
@@ -281,7 +281,8 @@ export function useInputMode(
 
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
   const setScrollAxis = useCallback((next: ScrollAxis) => {
-    pan.current = null;
+    if (windowsDesktopInput) releasePanCapture();
+    else pan.current = null;
     const normalized = normalizeAxis(next);
     if (scrollAxisOverride !== undefined) {
       if (normalized !== scrollAxisOverride) onScrollAxisOverrideChange?.(normalized);
@@ -291,8 +292,11 @@ export function useInputMode(
     axisSnapshot = normalized;
     writeJSON(AXIS_KEY, { axis: normalized });
     axisSubscribers.forEach((subscriber) => subscriber());
-  }, [scrollAxisOverride, onScrollAxisOverrideChange]);
-  useEffect(() => { pan.current = null; }, [scrollAxis]);
+  }, [onScrollAxisOverrideChange, releasePanCapture, scrollAxisOverride, windowsDesktopInput]);
+  useEffect(() => {
+    if (windowsDesktopInput) releasePanCapture();
+    else pan.current = null;
+  }, [releasePanCapture, scrollAxis, windowsDesktopInput]);
   const changeMode = useCallback((next: InputMode) => {
     clearGestureState();
     if (windowsDesktopInput) releasePanCapture();
@@ -667,7 +671,7 @@ export function useInputMode(
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     } catch { /* Pointer capture may already have been released by the browser. */ }
   };
-  return { mode, changeMode, scrollAxis, setScrollAxis, pointerHandlers: {
+  return { mode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers: {
     onPointerDownCapture, onPointerMoveCapture,
     onPointerUpCapture: finishPointer, onPointerCancelCapture: finishPointer,
     onLostPointerCapture: finishPointer,

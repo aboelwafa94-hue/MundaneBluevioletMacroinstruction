@@ -677,7 +677,7 @@ function Workspace({
       if (clearModeButtonClickTimerRef.current != null) window.clearTimeout(clearModeButtonClickTimerRef.current);
     };
   }, [clampModeButtonPosition]);
-  const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, pointerHandlers } = useInputMode(
+  const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers } = useInputMode(
     (factor) => pinchZoomRef.current(factor),
     activeScrollSettings,
     pageSettings.dragResistance,
@@ -2927,6 +2927,7 @@ function Workspace({
     const onWheel = (event: WheelEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest('input,textarea,button,select,[role="dialog"],[data-testid="calculator"]')) return;
+      if (windowsDesktopInput && inputMode === 'scroll') resetWindowsInput();
       const settings = activeScrollSettingsRef.current;
       if (event.ctrlKey) {
         event.preventDefault();
@@ -2973,7 +2974,7 @@ function Workspace({
       el.removeEventListener('wheel', onWheel);
       cancelWheelMotion();
     };
-  }, [animateScrollTarget, cancelWheelMotion, isPdfFullscreen, meta, scrollAxis, zoomBy]);
+  }, [animateScrollTarget, cancelWheelMotion, inputMode, isPdfFullscreen, meta, resetWindowsInput, scrollAxis, windowsDesktopInput, zoomBy]);
 
   useEffect(() => {
     if (activeScrollSettings.smooth || !wheelTargetRef.current) return;
