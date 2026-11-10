@@ -4080,6 +4080,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pageWidth={p.pageW}
             pageHeight={p.pageH}
             rotation={p.rotation}
+            allowTouch={p.windowsDesktopInput && p.teacherSelectionMode === 'crop'}
             onComplete={(points) => p.onTeacherSelectionComplete(p.teacherSelectionMode!, points, p.n, p.pageW, p.pageH, p.rotation)}
             onCancel={p.onTeacherSelectionCancel}
           />

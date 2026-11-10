@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { normalizeSelection, selectionBounds } from '@/lib/teacher-tools.mjs';
+import { canStartTeacherSelectionPointer, normalizeSelection, selectionBounds } from '@/lib/teacher-tools.mjs';
 
 type SelectionShape = 'rectangle' | 'freehand';
 interface Props {
@@ -7,6 +7,7 @@ interface Props {
   pageWidth: number;
   pageHeight: number;
   rotation: number;
+  allowTouch?: boolean;
   onComplete: (points: number[]) => void;
   onCancel: () => void;
 }
@@ -23,7 +24,7 @@ function visualToPage(clientX: number, clientY: number, rect: DOMRect, pageWidth
   }
 }
 
-export function TeacherSelectionOverlay({ purpose, pageWidth, pageHeight, rotation, onComplete, onCancel }: Props) {
+export function TeacherSelectionOverlay({ purpose, pageWidth, pageHeight, rotation, allowTouch = false, onComplete, onCancel }: Props) {
   const [shape, setShape] = useState<SelectionShape>('rectangle');
   const [points, setPoints] = useState<number[]>([]);
   const active = useRef<ActiveSelection | null>(null);
@@ -37,7 +38,15 @@ export function TeacherSelectionOverlay({ purpose, pageWidth, pageHeight, rotati
   }, [onCancel]);
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.button !== 0 || active.current) return;
+    // On Windows, some tablet drivers expose the active pen through the touch
+    // pointer stream. Keep all page input inside this modal selection surface.
+    if (allowTouch) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!canStartTeacherSelectionPointer(event.pointerType, event.button, event.isPrimary, true) || active.current) return;
+    } else if (!canStartTeacherSelectionPointer(event.pointerType, event.button, event.isPrimary) || active.current) {
+      return;
+    }
     event.preventDefault(); event.stopPropagation();
     const point = visualToPage(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect(), pageWidth, pageHeight, rotation);
     active.current = { pointerId: event.pointerId, points: [point.x, point.y] };
@@ -76,6 +85,9 @@ export function TeacherSelectionOverlay({ purpose, pageWidth, pageHeight, rotati
     if (active.current?.pointerId !== event.pointerId) return;
     active.current = null;
     setPoints([]);
+    // A canceled Windows tablet contact must not leave the transparent
+    // selection layer covering the PDF with no active gesture.
+    if (allowTouch) onCancel();
   };
 
   const currentBounds = selectionBounds(points);

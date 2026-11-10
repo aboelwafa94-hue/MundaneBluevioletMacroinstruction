@@ -615,8 +615,18 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     }
   };
 
+  const exactFraction = result && !error && st.fraction
+    ? formatResult(result.value, true)
+    : null;
+  const fractionApproximation = exactFraction?.includes('/') && result && !error
+    ? formatResult(
+      result.value,
+      false,
+      st.engineering || Math.abs(result.value) >= 1e6 || (result.value !== 0 && Math.abs(result.value) < 1e-3),
+    )
+    : null;
   const display = error ?? (result
-    ? st.dms ? formatDms(result.value, st.mode) : formatResult(result.value, st.fraction, st.engineering)
+    ? st.dms ? formatDms(result.value, st.mode) : exactFraction ?? formatResult(result.value, false, st.engineering)
     : '0');
 
   const keyClass = (k: KeyDef) => cn(
@@ -771,8 +781,13 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
              autoComplete="off"
              className="calculator-expression-input sr-only"
            />
-           <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight', error && 'text-[hsl(5_60%_40%)] text-xl', flash > 0 && !error && 'rise')}>
-             {renderMathExpression(display)}
+           <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight', error && 'text-[hsl(5_60%_40%)] text-xl', fractionApproximation && 'has-fraction-approximation', flash > 0 && !error && 'rise')}>
+             <span className="calculator-result-main">{renderMathExpression(display)}</span>
+             {fractionApproximation && (
+               <span data-testid="text-calc-result-approximation" className="calculator-result-approximation">
+                 = {renderMathExpression(fractionApproximation)}
+               </span>
+             )}
           </div>
         </div>
 

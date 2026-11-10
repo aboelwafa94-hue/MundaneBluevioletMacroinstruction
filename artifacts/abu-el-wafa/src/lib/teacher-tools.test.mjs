@@ -2,8 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  cropCanvasToPng, normalizeSelection, resizeBoxFromHandle, scalePointsToBox, selectionBounds, validateExamQuestion,
+  canStartTeacherSelectionPointer, cropCanvasToPng, normalizeSelection, resizeBoxFromHandle, scalePointsToBox, selectionBounds, validateExamQuestion,
 } from './teacher-tools.mjs';
+
+test('teacher selection accepts a TACT touch pointer only in the Windows selection flow', () => {
+  assert.equal(canStartTeacherSelectionPointer('pen', 0, true), true);
+  assert.equal(canStartTeacherSelectionPointer('mouse', 0, true), true);
+  assert.equal(canStartTeacherSelectionPointer('touch', 0, true), false);
+  assert.equal(canStartTeacherSelectionPointer('touch', 0, true, true), true);
+  assert.equal(canStartTeacherSelectionPointer('touch', 0, false, true), false);
+  assert.equal(canStartTeacherSelectionPointer('touch', 1, true, true), false);
+  assert.equal(canStartTeacherSelectionPointer('unknown', 0, true, true), false);
+});
 
 test('selection bounds are finite and selections clamp to page bounds', () => {
   assert.deepEqual(selectionBounds([10, 20, 60, 20, 60, 70, 10, 70]), { x: 10, y: 20, w: 50, h: 50 });
@@ -77,8 +87,10 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(workspace, /cropCanvasToPng/);
   assert.match(workspace, /annKey\(docId, 'board', boardPage\)/);
   assert.match(workspace, /annKey\(docId, 'page', pageNumber\)/);
-  assert.match(selection, /pointerType !== 'mouse' && event\.pointerType !== 'pen'/);
+  assert.match(selection, /canStartTeacherSelectionPointer\(event\.pointerType, event\.button, event\.isPrimary, true\)/);
+  assert.match(selection, /if \(allowTouch\) onCancel\(\)/);
   assert.match(workspace, /shouldYieldWorkspacePointerToTeacherSelection/);
+  assert.match(workspace, /allowTouch=\{p\.windowsDesktopInput && p\.teacherSelectionMode === 'crop'\}/);
   assert.match(workspace, /\.\.\.\(!yieldToTeacherSelection \? pointerHandlers : \{\}\)/);
   assert.match(workspace, /windowsDesktopInput && inputMode === 'scroll'\) resetWindowsInput\(\)/);
   assert.match(inputMode, /if \(!windowsDesktopInput\) return;/);

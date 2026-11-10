@@ -128,25 +128,35 @@
 .calc-expression-term,
 .calc-expression-group { display: inline-flex; align-items: center; white-space: nowrap; }
 .calc-expression-operator { padding: 0 .24em; color: #386b69; }
+.calc-expression-power { display: inline-flex; align-items: flex-start; white-space: nowrap; }
+.calc-expression-exponent {
+  margin-inline-start: .015em;
+  margin-top: -.16em;
+  font-size: .62em;
+  font-weight: 650;
+  line-height: .9;
+  vertical-align: super;
+}
 [data-calc-expression-index] { cursor: text; }
 .calc-expression-char-selected { border-radius: 2px; background: rgb(190 154 72 / 25%); }
 .calc-expression-fraction {
   display: inline-grid;
-  grid-template-rows: auto 1px auto;
+  grid-template-rows: minmax(1.12em, auto) 1.5px minmax(1.12em, auto);
   align-items: center;
   justify-items: stretch;
-  min-width: .8em;
-  margin: 0 .12em;
+  min-width: 1em;
+  margin: .08em .18em;
+  padding: .04em .06em;
   vertical-align: middle;
-  line-height: 1.05;
+  line-height: 1.12;
   white-space: nowrap;
 }
 .calc-fraction-numerator,
 .calc-fraction-denominator {
-  min-height: 1em;
-  padding: 0 .18em;
+  min-height: 1.12em;
+  padding: 0 .28em;
   text-align: center;
-  line-height: 1.05;
+  line-height: 1.12;
 }
 .calc-fraction-part {
   border-radius: 3px;
@@ -163,8 +173,8 @@
 }
 .calc-fraction-rule {
   width: 100%;
-  min-width: .8em;
-  height: 1px;
+  min-width: 1em;
+  height: 1.5px;
   background: currentColor;
   opacity: .82;
 }
@@ -179,8 +189,10 @@
 @keyframes calculator-caret-blink { to { visibility: hidden; } }
 .calculator-display [data-testid="text-calc-result"] {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
   min-height: 30px;
   overflow-x: auto;
   overflow-y: visible;
@@ -190,6 +202,20 @@
   line-height: 1.05;
   white-space: nowrap;
 }
+.calculator-result-main,
+.calculator-result-approximation {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  white-space: nowrap;
+}
+.calculator-result-approximation {
+  color: #526d75;
+  font-size: .54em;
+  line-height: 1.1;
+}
+.calculator-display [data-testid="text-calc-result"].has-fraction-approximation { min-height: 52px; }
 .calculator-history-expression,
 .calculator-history-result { overflow-x: auto; white-space: nowrap; }
 .calculator-history-expression { max-height: 36px; }

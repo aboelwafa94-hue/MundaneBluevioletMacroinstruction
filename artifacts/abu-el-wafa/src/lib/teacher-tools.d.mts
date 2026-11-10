@@ -1,5 +1,6 @@
 export interface TeacherBounds { x: number; y: number; w: number; h: number }
 export function selectionBounds(points: number[]): TeacherBounds | null;
+export function canStartTeacherSelectionPointer(pointerType: string, button: number, isPrimary: boolean, allowTouch?: boolean): boolean;
 export function normalizeSelection(points: number[], pageWidth: number, pageHeight: number, minArea?: number): { points: number[]; bounds: TeacherBounds } | null;
 export function resizeBoxFromHandle(start: TeacherBounds, handle: string, pointer: { x: number; y: number }, lockRatio?: boolean, minSize?: number): TeacherBounds;
 export function scalePointsToBox(points: number[], start: TeacherBounds, next: TeacherBounds): number[];

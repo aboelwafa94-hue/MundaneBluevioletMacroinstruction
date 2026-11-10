@@ -221,17 +221,19 @@ export function evaluate(expr: string, mode: AngleMode, vars: CalcVars): number 
 }
 
 export function formatResult(x: number, asFraction: boolean, engineering = false): string {
-  if (asFraction && !Number.isInteger(x) && Math.abs(x) < 1e9) {
+  if (asFraction && !Number.isInteger(x) && Math.abs(x) <= Number.MAX_SAFE_INTEGER) {
     try {
       const f = math.fraction(x);
       const s = math.format(f, { fraction: 'ratio' }) as string;
-      const [, den] = s.split('/');
-      if (den && Number(den) <= 100000) return s;
+      const [num, den] = s.split('/');
+      if (den && Number(den) <= 100000 && Number.isSafeInteger(Number(num))) return s;
     } catch { /* fall through to decimal */ }
   }
   if (engineering && x !== 0) {
     const exponent = Math.floor(Math.log10(Math.abs(x)) / 3) * 3;
-    const mantissa = Number((x / 10 ** exponent).toPrecision(9));
+    const scale = 10 ** exponent;
+    if (!Number.isFinite(scale) || scale === 0) return x.toExponential(10).replace(/\.?0+e/, 'e');
+    const mantissa = Number((x / scale).toPrecision(11));
     return `${mantissa} × 10^${exponent}`;
   }
   if (Math.abs(x) >= 1e12 || (x !== 0 && Math.abs(x) < 1e-9)) return x.toExponential(9).replace(/\.?0+e/, 'e');

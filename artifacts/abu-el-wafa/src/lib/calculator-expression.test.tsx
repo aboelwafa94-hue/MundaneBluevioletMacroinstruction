@@ -33,6 +33,23 @@ test('a fraction remains visually stacked while its outer input group is unfinis
   assert.doesNotMatch(html, /1\.13\*10\^\(5\)\/\(1\.1/);
 });
 
+test('powers render with a raised exponent while retaining editable source indexes', () => {
+  const html = markup('(1.2*10^(5))/(1.3*10^(-5))');
+  assert.equal((html.match(/calc-expression-fraction/g) ?? []).length, 1);
+  assert.equal((html.match(/calc-expression-exponent/g) ?? []).length, 2);
+  assert.match(html, /<sup class="calc-expression-exponent">/);
+  assert.match(html, /data-calc-expression-index="9"/);
+  assert.match(html, /data-calc-expression-index="22"/);
+  assert.doesNotMatch(html, />\^</);
+  assert.doesNotMatch(html, />\(<\/span>/);
+});
+
+test('scientific result notation renders its exponent as superscript', () => {
+  const html = markup('9.2307692308 × 10^9');
+  assert.match(html, /calc-expression-exponent/);
+  assert.match(html, /<sup class="calc-expression-exponent">/);
+});
+
 test('click targets inside fraction templates provide caret positions for numerator and denominator', () => {
   const selectable = markup('3/4', {
     activeFraction: { slashIndex: 1, part: 'denominator' },
