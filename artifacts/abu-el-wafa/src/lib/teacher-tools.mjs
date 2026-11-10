@@ -11,6 +11,11 @@ export function selectionBounds(points) {
   return Number.isFinite(w * h) ? { x, y, w, h } : null;
 }
 
+export function canStartTeacherSelectionPointer(pointerType, button, isPrimary, allowTouch = false) {
+  return isPrimary === true && button === 0
+    && (pointerType === 'mouse' || pointerType === 'pen' || (allowTouch && pointerType === 'touch'));
+}
+
 export function normalizeSelection(points, pageWidth, pageHeight, minArea = 9) {
   const width = Number(pageWidth), height = Number(pageHeight);
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;

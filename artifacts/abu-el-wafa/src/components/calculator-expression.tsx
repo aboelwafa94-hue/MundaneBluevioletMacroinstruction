@@ -230,6 +230,19 @@ function renderExpression(source: string, depth: number, offset: number, options
     );
   }
 
+  const powerIndex = lastTopLevelOperator(source, '^');
+  if (powerIndex > 0) {
+    const exponent = renderFractionPart(source.slice(powerIndex + 1), depth, offset + powerIndex + 1);
+    return (
+      <span className="calc-expression-power">
+        {renderExpression(source.slice(0, powerIndex), depth + 1, offset, options)}
+        <sup className="calc-expression-exponent">
+          {renderExpression(exponent.source, exponent.depth, exponent.sourceOffset, options)}
+        </sup>
+      </span>
+    );
+  }
+
   const pieces: ReactNode[] = [];
   let plainStart = 0;
   for (let i = 0; i < source.length; i++) {
