@@ -73,7 +73,7 @@ import {
   normalizePressureInputReports, PEN_DEVICE_PRESSURE_REPORTS_KEY, PEN_PRESSURE_REPORTS_KEY,
   type PressureInputReport,
 } from '@/lib/pen-pressure-diagnostics';
-import { detectRuntimeInputEnvironment, INPUT_DEVICE_PROFILE_KEY, normalizeInputDeviceProfile } from '@/lib/input-adapters';
+import { detectRuntimeInputEnvironment, INPUT_DEVICE_PROFILE_KEY, normalizeInputDeviceProfile, shouldYieldWorkspacePointerToTeacherSelection } from '@/lib/input-adapters';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
@@ -543,10 +543,9 @@ function Workspace({
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
 }) {
   const [, navigate] = useLocation();
-  const androidAutoInputRouting = useMemo(() => {
-    const environment = detectRuntimeInputEnvironment(undefined, isTauri());
-    return environment.platform === 'android' && environment.runtime === 'tauri';
-  }, []);
+  const runtimeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
+  const androidAutoInputRouting = runtimeInputEnvironment.platform === 'android' && runtimeInputEnvironment.runtime === 'tauri';
+  const windowsDesktopInput = runtimeInputEnvironment.platform === 'windows' && runtimeInputEnvironment.runtime === 'tauri';
   const backToLibrary = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate('/');
@@ -689,6 +688,7 @@ function Workspace({
     layer === 'board' ? whiteboardDisplay.scrollAxis : undefined,
     updateWhiteboardAxis,
     androidAutoInputRouting,
+    windowsDesktopInput,
   );
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
@@ -3036,14 +3036,17 @@ function Workspace({
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     } catch { /* The browser may already have released this pointer. */ }
   };
+  const yieldToTeacherSelection = shouldYieldWorkspacePointerToTeacherSelection(
+    !!teacherSelectionMode, runtimeInputEnvironment,
+  );
   const surfaceHandlers = presenterOn ? {
     onPointerDownCapture: stopPress, onPointerUpCapture: stopPress, onClickCapture: stopPress,
     onDoubleClickCapture: stopPress, onContextMenuCapture: stopPress, onMouseDownCapture: stopPress,
   } : {
-    ...pointerHandlers,
+    ...(!yieldToTeacherSelection ? pointerHandlers : {}),
     onPointerDownCapture: (event: ReactPointerEvent<HTMLDivElement>) => {
       cancelWheelMotion();
-      pointerHandlers.onPointerDownCapture(event);
+      if (!yieldToTeacherSelection) pointerHandlers.onPointerDownCapture(event);
     },
   };
   const surfaceCursor = presenterOn ? (dotVisible ? 'none' : 'default') : inputMode === 'scroll' ? 'grab' : undefined;
@@ -3510,6 +3513,7 @@ function Workspace({
                     teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
                     onTeacherSelectionComplete={finishTeacherSelection}
                     onTeacherSelectionCancel={() => setTeacherSelectionMode(null)}
+                    windowsDesktopInput={windowsDesktopInput}
                     n={n}
                     annK={k}
                     renderMaxDpr={renderMaxDpr}
@@ -3930,6 +3934,7 @@ interface SlotProps {
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
   onTeacherSelectionCancel: () => void;
+  windowsDesktopInput: boolean;
   inputMode: InputMode; androidAutoInputRouting: boolean; presenter: boolean;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean; eraserSensitivity: number; eraserPressureEnabled: boolean;
@@ -4039,6 +4044,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             selected={p.selected}
             interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
             androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+            windowsDesktopInput={p.windowsDesktopInput}
             onSelect={selectHere}
             onCommit={commitHere}
             penSettings={p.penSettings}

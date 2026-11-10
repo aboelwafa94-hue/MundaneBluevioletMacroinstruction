@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   detectRuntimeInputEnvironment, getPlatformInputAdapter, inputDeviceProfilesForRuntime, normalizeInputDeviceProfile,
-  resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact,
+  resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
 import {
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
@@ -106,4 +106,11 @@ test('Android auto routing blocks touch only during active stylus contact', () =
   assert.equal(shouldBlockTouchDuringStylusContact('touch', false, true), false);
   assert.equal(shouldBlockTouchDuringStylusContact('pen', true, true), false);
   assert.equal(shouldBlockTouchDuringStylusContact('touch', true, false), false);
+});
+
+test('teacher selection receives workspace pointer events only on the Windows desktop app', () => {
+  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true, { platform: 'windows', runtime: 'tauri' }), true);
+  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(false, { platform: 'windows', runtime: 'tauri' }), false);
+  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true, { platform: 'android', runtime: 'tauri' }), false);
+  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true, { platform: 'windows', runtime: 'web' }), false);
 });
