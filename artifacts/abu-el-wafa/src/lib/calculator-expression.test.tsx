@@ -24,6 +24,15 @@ test('incomplete and nested division expressions remain renderable', () => {
   assert.match(markup('3/4/5'), /calc-expression-fraction/);
 });
 
+test('a fraction remains visually stacked while its outer input group is unfinished', () => {
+  const html = markup('((1.13*10^(5))/(1.1*10^(6))');
+  assert.match(html, /calc-expression-fraction/);
+  assert.match(html, /calc-fraction-numerator/);
+  assert.match(html, /calc-fraction-denominator/);
+  assert.match(html, /calc-expression-operator/);
+  assert.doesNotMatch(html, /1\.13\*10\^\(5\)\/\(1\.1/);
+});
+
 test('click targets inside fraction templates provide caret positions for numerator and denominator', () => {
   const selectable = markup('3/4', {
     activeFraction: { slashIndex: 1, part: 'denominator' },
