@@ -39,13 +39,15 @@ export function toolbarWheelDelta(input: {
   return Math.abs(x) >= Math.abs(y) ? x : y;
 }
 
-export function radialToolPageStep(input: {
+export function radialToolScrollSteps(input: {
   deltaX: number;
   threshold?: number;
-}): -1 | 1 | null {
+}): number | null {
   const deltaX = Number.isFinite(input.deltaX) ? input.deltaX : 0;
-  if (Math.abs(deltaX) < Math.max(1, input.threshold ?? 36)) return null;
-  return deltaX < 0 ? 1 : -1;
+  const threshold = Math.max(1, input.threshold ?? 48);
+  if (Math.abs(deltaX) < threshold) return null;
+  const steps = Math.max(1, Math.round(Math.abs(deltaX) / threshold));
+  return deltaX < 0 ? steps : -steps;
 }
 
 export function toolbarPanPosition(input: {

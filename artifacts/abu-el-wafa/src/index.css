@@ -826,6 +826,22 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(0 0% 92%);
   box-shadow: 0 5px 14px hsl(222 60% 2% / .24);
 }
+.radial-scroll-track {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: hsl(0 0% 100% / .24);
+}
+.radial-scroll-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: hsl(var(--gold));
+  transition: margin 120ms ease, width 120ms ease;
+}
 .radial-mode-switch {
   border: 1px solid hsl(0 0% 100% / .12);
 }
@@ -899,6 +915,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 [data-toolbar-theme="light"] .radial-center-surface {
   background-color: hsl(0 0% 98% / var(--toolbar-surface-opacity, .98));
+}
+[data-toolbar-theme="light"] .radial-scroll-track {
+  background: hsl(220 20% 35% / .22);
 }
 [data-toolbar-theme="light"] .radial-c-center-button { color: hsl(221 38% 15%); }
 [data-toolbar-theme="light"] .radial-c-center-ring { border-color: hsl(221 38% 15% / .76); }

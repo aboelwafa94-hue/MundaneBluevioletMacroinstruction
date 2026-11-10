@@ -1114,6 +1114,8 @@ export default function SettingsCenterPage() {
               <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
                 <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"
                   onChange={(matepad) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, matepad } })} />
+                <RangeField testId="range-matepad-radial-size" label="الحجم الكلي لـ Huawei Radial" value={toolbarPresentation.matepadRadialSize} min={144} max={420} suffix=" px"
+                  onChange={(matepadRadialSize) => updateToolbarPresentation({ matepadRadialSize })} />
                 <RangeField testId="range-classic-radial-icon-size" label="أيقونات الراديال المقسّم" value={toolbarPresentation.iconSizes.radial} min={12} max={32} suffix=" px"
                   onChange={(radial) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, radial } })} />
                 <RangeField testId="range-floating-bar-icon-size" label="أيقونات Floating Bar" value={toolbarPresentation.iconSizes.dock} min={12} max={32} suffix=" px"
