@@ -63,11 +63,12 @@ test('exam questions require a prompt, at least two options, and a valid manuall
 });
 
 test('teaching actions are wired into PDF workspace selection, local annotations, and reveal controls', async () => {
-  const [workspace, annotationLayer, selection, teachingMenu] = await Promise.all([
+  const [workspace, annotationLayer, selection, teachingMenu, inputMode] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/teacher-selection-overlay.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/teacher-tools.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8'),
   ]);
   assert.match(teachingMenu, /teacher-tool-\$\{id\}/);
   assert.match(teachingMenu, /id: 'crop'/);
@@ -77,6 +78,12 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(workspace, /annKey\(docId, 'board', boardPage\)/);
   assert.match(workspace, /annKey\(docId, 'page', pageNumber\)/);
   assert.match(selection, /pointerType !== 'mouse' && event\.pointerType !== 'pen'/);
+  assert.match(workspace, /shouldYieldWorkspacePointerToTeacherSelection/);
+  assert.match(workspace, /\.\.\.\(!yieldToTeacherSelection \? pointerHandlers : \{\}\)/);
+  assert.match(workspace, /windowsDesktopInput && inputMode === 'scroll'\) resetWindowsInput\(\)/);
+  assert.match(inputMode, /if \(!windowsDesktopInput\) return;/);
+  assert.match(inputMode, /aew:windows-input-reset/);
+  assert.match(annotationLayer, /windowsDesktopInput/);
   assert.match(annotationLayer, /button-toggle-solution-cover/);
   assert.match(annotationLayer, /button-toggle-exam-answer/);
   assert.match(annotationLayer, /button-toggle-exam-original-solution/);

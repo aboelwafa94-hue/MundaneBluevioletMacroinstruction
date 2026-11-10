@@ -185,6 +185,7 @@ interface Props {
   selected: string[];
   interactive: boolean;
   androidAutoInputRouting: boolean;
+  windowsDesktopInput: boolean;
   onSelect: (ids: string[]) => void;
   onCommit: (next: AnnObj[]) => void;
   penSettings: PenSettings;
@@ -253,7 +254,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, windowsDesktopInput, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -723,6 +724,52 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     setDrag(null);
     setResizePreview(null);
   };
+
+  useEffect(() => {
+    if (!windowsDesktopInput) return;
+    const resetInterruptedPointer = () => {
+      const active = activePointer.current;
+      if (!active) return;
+      clearSmartShapeTimer();
+      const currentGesture = gesture.current;
+      const currentDraft = draftRef.current;
+      if (currentGesture && currentDraft) {
+        onPressureReport(pressureReportForInput(
+          currentGesture.pointerType,
+          [currentGesture.pressureMin, currentGesture.pressureMax].filter((value): value is number => typeof value === 'number'),
+          Date.now(),
+          { tiltObserved: currentGesture.tiltObserved },
+        ));
+        if (currentGesture.pointerType === 'pen') {
+          onPressureCapability(hasVariablePressure(currentGesture) ? 'available' : 'undetected');
+        }
+        if (originalStrokeRef.current) {
+          commitObjects([...objectsRef.current, finalizeStroke(originalStrokeRef.current, currentGesture, scale, penSettings)]);
+        } else if (currentDraft.type === 'pen' || currentDraft.type === 'highlight') {
+          commitObjects([...objectsRef.current, finalizeDrawingStroke(currentDraft, currentGesture, scale, penSettings, drawingProfile)]);
+        } else if ('x2' in currentDraft && Math.hypot(currentDraft.x2 - currentDraft.x1, currentDraft.y2 - currentDraft.y1) > 2 / scale) {
+          commitObjects([...objectsRef.current, currentDraft]);
+        }
+      }
+      try {
+        if (svgRef.current?.hasPointerCapture(active.id)) svgRef.current.releasePointerCapture(active.id);
+      } catch { /* The browser may already have released the capture. */ }
+      activePointer.current = null;
+      gesture.current = null;
+      draftRef.current = null;
+      originalStrokeRef.current = null;
+      erasingRef.current = new Set();
+      areaErasePathRef.current = [];
+      setDraft(null);
+      setErasing(new Set());
+      setLasso(null);
+      setDrag(null);
+      setResizePreview(null);
+      setEraserCursor(null);
+    };
+    window.addEventListener('aew:windows-input-reset', resetInterruptedPointer);
+    return () => window.removeEventListener('aew:windows-input-reset', resetInterruptedPointer);
+  }, [windowsDesktopInput, scale, penSettings, drawingProfile, onPressureCapability, onPressureReport]);
 
   // If the layer unmounts mid-gesture (scrolled away, layer switch, document change)
   // commit the in-flight stroke/shape/text so nothing is lost or written elsewhere.
