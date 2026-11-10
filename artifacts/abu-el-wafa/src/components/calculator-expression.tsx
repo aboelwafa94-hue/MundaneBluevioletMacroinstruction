@@ -76,6 +76,19 @@ function outerGroupEnd(source: string) {
   return -1;
 }
 
+function hasOnlyUnclosedLeadingGroup(source: string) {
+  if (!source.startsWith('(')) return false;
+  const openGroups: number[] = [];
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === '(') openGroups.push(i);
+    else if (source[i] === ')') {
+      if (!openGroups.length) return false;
+      openGroups.pop();
+    }
+  }
+  return openGroups.length === 1 && openGroups[0] === 0;
+}
+
 function lastTopLevelOperator(source: string, operators: string) {
   let depth = 0;
   let found = -1;
@@ -136,6 +149,17 @@ function renderExpression(source: string, depth: number, offset: number, options
   if (depth >= MAX_DISPLAY_DEPTH || source.length > MAX_DISPLAY_LENGTH) return source;
 
   const groupEnd = outerGroupEnd(source);
+  // While users are entering a grouped fraction, the outer parenthesis may be
+  // temporarily unclosed. Keep that character editable, but still render the
+  // complete division inside it as a stacked numerator and denominator.
+  if (hasOnlyUnclosedLeadingGroup(source) && /[\/÷]/.test(source.slice(1))) {
+    return (
+      <span className="calc-expression-group">
+        {renderPlainText('(', offset, options)}
+        {renderExpression(source.slice(1), depth + 1, offset + 1, options)}
+      </span>
+    );
+  }
   if (groupEnd === source.length - 1) {
     return <span className="calc-expression-group">{renderPlainText('(', offset, options)}<span>{renderExpression(source.slice(1, -1), depth + 1, offset + 1, options)}</span>{renderPlainText(')', offset + source.length - 1, options)}</span>;
   }
