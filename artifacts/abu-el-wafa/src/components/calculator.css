@@ -228,30 +228,6 @@
 .calculator-scientific-side .calculator-key--num,
 .calculator-scientific-side .calculator-key--op { height: 42px; }
 .calculator-body > [data-testid="text-calc-result"] { flex: 0 0 auto; }
-.calculator-fit-hint {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 1px solid #d9cba5;
-  border-radius: 8px;
-  background: #f5efdf;
-  padding: 6px 8px;
-  color: #68552d;
-  font-size: 10px;
-}
-.calculator-fit-hint button {
-  flex: 0 0 auto;
-  border: 1px solid #b79b5e;
-  border-radius: 6px;
-  background: #fffaf0;
-  padding: 4px 8px;
-  color: #594719;
-  font-size: 10px;
-  font-weight: 700;
-}
-.calculator-fit-hint button:hover { background: #eee2c6; }
-.calculator-fit-hint button:focus-visible { outline: 2px solid var(--calc-petrol); outline-offset: 2px; }
 .calculator-top-tools {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -934,7 +910,6 @@
     grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
     align-items: start;
   }
-  .calculator-fit-hint { display: none; }
 }
 @container (max-width: 499px) {
   .calculator-scientific-layout { grid-template-columns: minmax(0, 1fr); }

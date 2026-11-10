@@ -1110,7 +1110,7 @@ export default function SettingsCenterPage() {
           </SettingCard>
           <SettingCard id="toolbar-opacity" title="الحجم والشفافية والموضع">
             <div className="space-y-4">
-              <RangeField testId="input-toolbar-opacity" label="الشفافية" value={toolbarPresentation.opacity} min={10} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
+              <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
               <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
                 <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"
                   onChange={(matepad) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, matepad } })} />
@@ -1215,7 +1215,7 @@ export default function SettingsCenterPage() {
                   <ToggleField testId="toggle-smart-dock-lock" label="قفل موضع الشريط" checked={smartDock.locked}
                     onChange={(locked) => updateSmartDock({ locked })} />
                 </div>
-                <RangeField testId="range-smart-dock-opacity" label="الشفافية" value={smartDock.opacity} min={10} max={100} onChange={(opacity) => updateSmartDock({ opacity })} />
+                <RangeField testId="range-smart-dock-opacity" label="شفافية الخلفية" value={smartDock.opacity} min={0} max={100} onChange={(opacity) => updateSmartDock({ opacity })} />
                 <RangeField testId="range-smart-dock-spacing" label="المسافة بين الأدوات" value={smartDock.spacing} min={0} max={12} suffix=" px" onChange={(spacing) => updateSmartDock({ spacing })} />
                 <RangeField testId="range-smart-dock-icon-size" label="حجم أيقونات Smart Dock" value={smartDock.iconSize} min={12} max={32} suffix=" px" onChange={(iconSize) => updateSmartDock({ iconSize })} />
                 <div className="flex flex-wrap gap-2">

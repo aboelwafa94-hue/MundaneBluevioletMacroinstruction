@@ -547,7 +547,13 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           if (eventSample.tiltObserved) g.tiltObserved = true;
           const raw = toPage(ev);
           const gapPx = Math.hypot(ev.clientX - (g.lx ?? ev.clientX), ev.clientY - (g.ly ?? ev.clientY));
-          const startsNewSegment = gapPx > penSettings.maxGapPx && pts.length >= 2;
+          // Android WebView may deliver sparse stylus moves during fast strokes.
+          // Keep a single native pen contact connected there instead of turning
+          // those ordinary event gaps into visible dots. Preserve the desktop
+          // gap guard unchanged.
+          const startsNewSegment = !androidAutoInputRouting
+            && gapPx > penSettings.maxGapPx
+            && pts.length >= 2;
           if (g.pointerType === ev.pointerType && Number.isFinite(ev.pressure)) {
             g.pressureMin = Math.min(g.pressureMin ?? ev.pressure, ev.pressure);
             g.pressureMax = Math.max(g.pressureMax ?? ev.pressure, ev.pressure);

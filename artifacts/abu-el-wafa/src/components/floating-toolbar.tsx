@@ -73,7 +73,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     if (normalized && !barTools.includes(normalized)) barTools.push(normalized);
   }
   return {
-    opacity: Number.isFinite(value?.opacity) ? Math.max(10, Math.min(100, Number(value!.opacity))) : DEFAULT_TOOLBAR_PRESENTATION.opacity,
+    opacity: Number.isFinite(value?.opacity) ? Math.max(0, Math.min(100, Number(value!.opacity))) : DEFAULT_TOOLBAR_PRESENTATION.opacity,
     size: value?.size === 'small' || value?.size === 'large' ? value.size : DEFAULT_TOOLBAR_PRESENTATION.size,
     classicRadialSize: Number.isFinite(value?.classicRadialSize)
       ? Math.max(220, Math.min(480, Math.round(Number(value!.classicRadialSize))))
@@ -144,6 +144,7 @@ export interface FloatingToolbarProps {
   filesOpen: boolean; onToggleFiles: () => void;
   calculatorOpen: boolean; onToggleCalculator: () => void;
   onToggleBoard: () => void;
+  androidRuntime: boolean;
   onOpenScrollSettings: () => void;
   currentPage: number; totalPages: number; onNextPage: () => void; onPrevPage: () => void;
   onHideToolbar: () => void;
@@ -661,7 +662,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         onLostPointerCapture={horizontalScroll ? stopToolbarScrollPointer : undefined}
         onKeyDown={horizontalScroll ? onToolbarScrollKeyDown : undefined}
         className={cn(
-        'toolbar-surface flex items-center gap-1 p-1 rounded-xl border border-[hsl(218_30%_22%/0.8)] bg-[hsl(221_46%_8%/0.78)]',
+        'toolbar-surface flex items-center gap-1 p-1 rounded-xl border border-[hsl(218_30%_22%/0.8)]',
         'shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
         vertical ? 'flex-col flex-wrap max-h-[calc(100dvh-90px)]'
           : horizontalScroll
@@ -677,7 +678,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-theme={p.presentation.theme}
         data-toolbar-scrollable={horizontalScroll}
         data-toolbar-panning={toolbarPanning}
-        style={{ opacity: p.presentation.opacity / 100 }}
+        style={{ '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
       >
         <Tooltip>
           <TooltipTrigger asChild>
@@ -1286,6 +1287,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
       size={p.smartDock.size}
       spacing={p.smartDock.spacing}
       iconSize={p.smartDock.iconSize}
+      topInset={p.androidRuntime && p.fullscreen ? 32 : 0}
       onDock={(edge, x, y) => p.onSmartDock({ ...p.smartDock, edge, position: { x, y } })}
       onMove={(x, y) => p.onSmartDock({ ...p.smartDock, position: { x, y } })}
       onState={(state) => {
@@ -1575,7 +1577,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   };
 
   return <>
-    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, opacity: p.presentation.opacity / 100 }}
+    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isClassic ? openSize : undefined} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>

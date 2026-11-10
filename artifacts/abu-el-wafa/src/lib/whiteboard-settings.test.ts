@@ -34,6 +34,8 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /onOrientationChange=\{changeWhiteboardOrientation\}/);
   assert.match(workspace, /onDisplayModeChange=\{changeWhiteboardDisplayMode\}/);
   assert.match(workspace, /if \(nextLayer === 'board' && !document\.fullscreenElement\) toggleFullscreen\(\)/);
+  assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : 'page'/);
+  assert.match(workspace, /if \(layer === 'board'\) \{\s*applyFitMode\('page'\)/);
   assert.match(workspace, /onSourcePageChange=\{\(sourcePage\) => updateBoardSourceReference\(page, sourcePage\)\}/);
   assert.match(workspace, /<WhiteboardExportDialog/);
   assert.match(workspace, /layerViews: nextViews/);

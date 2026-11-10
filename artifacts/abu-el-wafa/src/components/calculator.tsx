@@ -891,10 +891,6 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
                 </div>
               ) : (
                 <div id="calculator-scientific-panel" role="group" aria-label={t('لوحة الأزرار العلمية الكاملة', 'Full scientific keypad')} data-testid="calculator-scientific-panel" className="calculator-scientific-layout">
-                  <div className="calculator-fit-hint">
-                    <span>{t('يمكنك ضبط عرض الآلة من الإعدادات لتناسب الشاشة.', 'Adjust the calculator width in settings to fit your screen.')}</span>
-                    <button type="button" onClick={fitToScreen} data-testid="calculator-scientific-fit">{t('ملاءمة', 'Fit')}</button>
-                  </div>
                   <div className="calculator-science">
                     {ROWS.map((r, i) => <div key={i} className="calculator-science-row">{r.map(renderKey)}</div>)}
                   </div>

@@ -13,6 +13,17 @@ test('Smart Dock children scroll horizontally without changing vertical dock lay
   assert.match(source, /\.smart-dock-frame\.is-vertical \.smart-dock-children \{ flex-flow: column wrap; \}/);
 });
 
+test('Android fullscreen Smart Dock keeps its top edge below the edge-to-edge status bar', async () => {
+  const frame = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
+  const toolbar = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
+  assert.match(frame, /topInset\?: number/);
+  assert.match(frame, /top: safeTop/);
+  assert.match(frame, /clamp\(event\.clientY - drag\.offsetY, safeTop,/);
+  assert.match(toolbar, /topInset=\{p\.androidRuntime && p\.fullscreen \? 32 : 0\}/);
+  assert.match(workspace, /androidRuntime=\{androidAutoInputRouting\}/);
+});
+
 test('Smart Dock waits for real horizontal movement and suppresses the click only after dragging', async () => {
   const source = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
   assert.match(source, /threshold:\s*6/);
