@@ -7,6 +7,7 @@ import {
   maximumCalculatorSize,
   minimumCalculatorSize,
   resolveCalculatorKeypadMode,
+  resizeCalculatorFromDrag,
 } from './calculator-layout.ts';
 
 test('scientific mode is the slightly narrower compact full-keypad default size', () => {
@@ -28,6 +29,27 @@ test('scientific keypad can be narrowed modestly without dropping below a usable
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 410, h: 470 }), { w: 410, h: 470 });
 });
 
+test('calculator edge handles resize one dimension and the corner preserves proportions', async () => {
+  const viewport = { width: 1024, height: 900 };
+  const start = { w: 420, h: 450 };
+  assert.deepEqual(resizeCalculatorFromDrag({
+    viewport, mode: 'scientific', start, deltaX: 80, deltaY: 35, axis: 'horizontal',
+  }), { w: 500, h: 450 });
+  assert.deepEqual(resizeCalculatorFromDrag({
+    viewport, mode: 'scientific', start, deltaX: 80, deltaY: 60, axis: 'vertical',
+  }), { w: 420, h: 510 });
+  const corner = resizeCalculatorFromDrag({
+    viewport, mode: 'scientific', start, deltaX: 42, deltaY: 45, axis: 'corner',
+  });
+  assert.deepEqual(corner, { w: 462, h: 495 });
+  assert.equal(corner.w / corner.h, start.w / start.h);
+
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /data-testid="button-calc-resize-width"/);
+  assert.match(source, /data-testid="button-calc-resize-height"/);
+  assert.match(source, /onPointerDown=\{\(event\) => startResize\(event, 'corner'\)\}/);
+});
+
 test('calculator exposes a separate width range for precise narrowing', async () => {
   const viewport = { width: 1024, height: 576 };
   assert.deepEqual(maximumCalculatorSize(viewport), { w: 760, h: 560 });
@@ -36,6 +58,13 @@ test('calculator exposes a separate width range for precise narrowing', async ()
   assert.match(source, /setCalculatorDimension\('w', Number\(event\.currentTarget\.value\)\)/);
   assert.match(source, /const current = st\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
   assert.match(source, /localStorage\.setItem\(KEY, JSON\.stringify\(\{\s+\.\.\.st/);
+});
+
+test('calculator result panel reserves room for raised exponents and is enlarged', async () => {
+  const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.calculator-display\s*\{\s*min-height:\s*clamp\(124px, 18dvh, 152px\)/);
+  assert.match(styles, /text-calc-result"\]\s*\{[^}]*min-height:\s*44px[^}]*line-height:\s*1\.28/s);
+  assert.match(styles, /text-calc-result"\] \.calc-expression-exponent\s*\{[^}]*font-size:\s*\.72em/s);
 });
 
 test('narrow scientific calculators keep the keypad in a tall single-column layout', async () => {

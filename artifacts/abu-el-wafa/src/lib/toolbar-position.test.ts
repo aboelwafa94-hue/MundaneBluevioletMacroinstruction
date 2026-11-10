@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   normalizeToolbarPosition,
   resolveToolbarDragDrop,
+  toolbarBottomObstructionOffset,
   toolbarPositionStyle,
 } from './toolbar-position';
 
@@ -51,4 +52,39 @@ test('free-floating toolbar retains both coordinates after normalization', () =>
     left: 'min(360px, calc(100% - 64px))',
     top: 'min(140px, calc(100% - 52px))',
   });
+});
+
+test('bottom dock moves above overlapping fullscreen controls without changing saved placement', () => {
+  const toolbar = { left: 200, top: 600, right: 700, bottom: 660 };
+  const controls = { left: 12, top: 630, right: 250, bottom: 684 };
+  const saved = { dock: 'bottom', x: 80, y: 80, positioned: false };
+
+  assert.equal(toolbarBottomObstructionOffset({
+    toolbar,
+    obstruction: controls,
+    gap: 12,
+    safeTop: 8,
+  }), 42);
+  assert.deepEqual(saved, { dock: 'bottom', x: 80, y: 80, positioned: false });
+});
+
+test('bottom dock does not move when controls do not overlap horizontally or vertically', () => {
+  const toolbar = { left: 280, top: 600, right: 780, bottom: 660 };
+  assert.equal(toolbarBottomObstructionOffset({
+    toolbar,
+    obstruction: { left: 12, top: 630, right: 250, bottom: 684 },
+  }), 0);
+  assert.equal(toolbarBottomObstructionOffset({
+    toolbar,
+    obstruction: { left: 12, top: 670, right: 350, bottom: 710 },
+  }), 0);
+  assert.equal(toolbarBottomObstructionOffset({ toolbar, obstruction: null }), 0);
+});
+
+test('bottom dock returns the same temporary offset after it has already moved', () => {
+  assert.equal(toolbarBottomObstructionOffset({
+    toolbar: { left: 200, top: 558, right: 700, bottom: 618 },
+    obstruction: { left: 12, top: 630, right: 250, bottom: 684 },
+    currentOffset: 42,
+  }), 42);
 });

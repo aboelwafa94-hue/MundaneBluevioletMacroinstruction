@@ -1288,6 +1288,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
       spacing={p.smartDock.spacing}
       iconSize={p.smartDock.iconSize}
       topInset={p.androidRuntime && p.fullscreen ? 32 : 0}
+      avoidBottomControls={p.fullscreen}
       onDock={(edge, x, y) => p.onSmartDock({ ...p.smartDock, edge, position: { x, y } })}
       onMove={(x, y) => p.onSmartDock({ ...p.smartDock, position: { x, y } })}
       onState={(state) => {

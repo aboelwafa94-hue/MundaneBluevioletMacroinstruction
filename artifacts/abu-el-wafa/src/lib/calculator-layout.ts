@@ -5,6 +5,8 @@ export interface CalculatorSize {
   h: number;
 }
 
+export type CalculatorResizeAxis = 'horizontal' | 'vertical' | 'corner';
+
 export function resolveCalculatorKeypadMode(
   savedMode: unknown,
   explicitChoice: boolean,
@@ -47,6 +49,35 @@ export function constrainCalculatorSize(
     w: Math.round(Math.min(available.w, Math.max(minimum.w, width))),
     h: Math.round(Math.min(available.h, Math.max(minimum.h, height))),
   };
+}
+
+export function resizeCalculatorFromDrag(input: {
+  viewport: { width: number; height: number };
+  mode: CalculatorKeypadMode;
+  start: CalculatorSize;
+  deltaX: number;
+  deltaY: number;
+  axis: CalculatorResizeAxis;
+}): CalculatorSize {
+  const start = constrainCalculatorSize(input.viewport, input.mode, input.start);
+  const deltaX = Number.isFinite(input.deltaX) ? input.deltaX : 0;
+  const deltaY = Number.isFinite(input.deltaY) ? input.deltaY : 0;
+  let requested: CalculatorSize;
+
+  if (input.axis === 'horizontal') {
+    requested = { w: start.w + deltaX, h: start.h };
+  } else if (input.axis === 'vertical') {
+    requested = { w: start.w, h: start.h + deltaY };
+  } else {
+    const horizontalScale = deltaX / start.w;
+    const verticalScale = deltaY / start.h;
+    const scale = Math.max(0.05, 1 + (
+      Math.abs(horizontalScale) >= Math.abs(verticalScale) ? horizontalScale : verticalScale
+    ));
+    requested = { w: start.w * scale, h: start.h * scale };
+  }
+
+  return constrainCalculatorSize(input.viewport, input.mode, requested);
 }
 
 export function fittedCalculatorSize(
