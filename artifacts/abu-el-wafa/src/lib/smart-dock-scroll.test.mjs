@@ -9,6 +9,11 @@ test('Smart Dock children scroll horizontally without changing vertical dock lay
   const source = await readFile(resolve(appRoot, 'src/components/smart-dock-frame.tsx'), 'utf8');
   assert.match(source, /className=\{`smart-dock-children\$\{!isVertical \? ' is-horizontal-scroll' : ''\}/);
   assert.match(source, /data-horizontal-scroll=\{!isVertical \? 'true' : 'false'\}/);
+  assert.match(source, /--dock-tools-window': `\$\{Math\.ceil\(\(Math\.max\(12, iconSize\) \+ Math\.max\(0, spacing\)\) \* 8 \+ 12\)\}px`/);
+  assert.match(source, /max-width:\s*min\(var\(--dock-tools-window\), calc\(100vw - 112px\)\)/);
+  assert.match(source, /data-overflowing=\{hasHorizontalOverflow \? 'true' : 'false'\}/);
+  assert.match(source, /!isVertical && hasHorizontalOverflow && \([\s\S]*?ArrowLeftRight/);
+  assert.match(source, /scrollbar-width:\s*auto/);
   assert.match(source, /\.smart-dock-children\.is-horizontal-scroll\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;[^}]*touch-action:\s*none;/s);
   assert.match(source, /\.smart-dock-frame\.is-vertical \.smart-dock-children \{ flex-flow: column wrap; \}/);
 });

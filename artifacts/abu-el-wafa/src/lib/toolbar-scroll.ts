@@ -14,6 +14,17 @@ export function shouldStartToolbarPan(input: {
     && (input.allowInteractiveTargets === true || !input.isInteractiveTarget);
 }
 
+export function shouldStartRadialSwipe(input: {
+  pointerType: string;
+  button: number;
+  isPrimary: boolean;
+  isIgnoredTarget: boolean;
+}): boolean {
+  const supportedPointer = input.pointerType === 'mouse' || input.pointerType === 'pen'
+    || input.pointerType === 'touch';
+  return supportedPointer && input.button === 0 && input.isPrimary && !input.isIgnoredTarget;
+}
+
 export function toolbarWheelDelta(input: {
   deltaX: number;
   deltaY: number;

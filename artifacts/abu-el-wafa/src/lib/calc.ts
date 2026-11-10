@@ -220,7 +220,21 @@ export function evaluate(expr: string, mode: AngleMode, vars: CalcVars): number 
   return clean(value);
 }
 
-export function formatResult(x: number, asFraction: boolean, engineering = false): string {
+function shiftMantissaDecimal(mantissa: string, exponentDelta: number) {
+  const negative = mantissa.startsWith('-');
+  const unsigned = negative ? mantissa.slice(1) : mantissa;
+  const [integer, fraction = ''] = unsigned.split('.');
+  const digits = integer + fraction;
+  const decimalPosition = integer.length - exponentDelta;
+  let shifted: string;
+  if (decimalPosition <= 0) shifted = `0.${'0'.repeat(-decimalPosition)}${digits}`;
+  else if (decimalPosition >= digits.length) shifted = digits + '0'.repeat(decimalPosition - digits.length);
+  else shifted = `${digits.slice(0, decimalPosition)}.${digits.slice(decimalPosition)}`;
+  shifted = shifted.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  return `${negative ? '-' : ''}${shifted}`;
+}
+
+export function formatResult(x: number, asFraction: boolean, engineering = false, engineeringExponentShift = 0): string {
   if (asFraction && !Number.isInteger(x) && Math.abs(x) <= Number.MAX_SAFE_INTEGER) {
     try {
       const f = math.fraction(x);
@@ -230,11 +244,13 @@ export function formatResult(x: number, asFraction: boolean, engineering = false
     } catch { /* fall through to decimal */ }
   }
   if (engineering && x !== 0) {
-    const exponent = Math.floor(Math.log10(Math.abs(x)) / 3) * 3;
-    const scale = 10 ** exponent;
-    if (!Number.isFinite(scale) || scale === 0) return x.toExponential(10).replace(/\.?0+e/, 'e');
-    const mantissa = Number((x / scale).toPrecision(11));
-    return `${mantissa} × 10^${exponent}`;
+    const [mantissa, baseExponentText] = x.toExponential(10).split('e');
+    const baseExponent = Number(baseExponentText);
+    const safeShift = Number.isFinite(engineeringExponentShift)
+      ? Math.max(-200, Math.min(200, Math.trunc(engineeringExponentShift)))
+      : 0;
+    const exponent = baseExponent + safeShift;
+    return `${shiftMantissaDecimal(mantissa, exponent - baseExponent)} × 10^${exponent}`;
   }
   if (Math.abs(x) >= 1e12 || (x !== 0 && Math.abs(x) < 1e-9)) return x.toExponential(9).replace(/\.?0+e/, 'e');
   return String(Number(x.toPrecision(12)));
