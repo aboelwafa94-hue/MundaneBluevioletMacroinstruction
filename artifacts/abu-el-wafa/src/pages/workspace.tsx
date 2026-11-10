@@ -1957,7 +1957,8 @@ function Workspace({
     setFit(target.fit);
     setFitRequest((request) => request + 1);
     fitApplied.current = false;
-  }, [cancelWheelMotion, fit, layer, page, pageCount, pageSettings.fitMode, whiteboardDisplay.displayMode, zoom]);
+    if (nextLayer === 'board' && !document.fullscreenElement) toggleFullscreen();
+  }, [cancelWheelMotion, fit, layer, page, pageCount, pageSettings.fitMode, toggleFullscreen, whiteboardDisplay.displayMode, zoom]);
 
   const changeWhiteboardOrientation = useCallback((orientation: WhiteboardOrientation) => {
     updateWhiteboardDisplay({ orientation });
