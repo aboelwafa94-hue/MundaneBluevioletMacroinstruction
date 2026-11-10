@@ -126,6 +126,7 @@ export function useInputMode(
   scrollAxisOverride?: ScrollAxis,
   onScrollAxisOverrideChange?: (axis: ScrollAxis) => void,
   androidAutoRouting = false,
+  windowsDesktopInput = false,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const [androidInputPreferences, setAndroidInputPreferences] = useState<AndroidInputPreferences>(() => {
@@ -139,6 +140,7 @@ export function useInputMode(
   const storedScrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
   const scrollAxis = scrollAxisOverride ?? storedScrollAxis;
   const pan = useRef<{ id: number; lastX: number; lastY: number; lastAt: number; burst: number } | null>(null);
+  const panCaptureTarget = useRef<HTMLDivElement | null>(null);
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
   const dragResistanceRef = useRef(dragResistance);
@@ -185,6 +187,27 @@ export function useInputMode(
     gestureCandidate.current = null;
     if (clearPreviousTap) previousTap.current = null;
   }, []);
+  const releasePanCapture = useCallback(() => {
+    const activePan = pan.current;
+    const target = panCaptureTarget.current;
+    pan.current = null;
+    panCaptureTarget.current = null;
+    if (!activePan || !target) return;
+    try {
+      if (target.hasPointerCapture(activePan.id)) target.releasePointerCapture(activePan.id);
+    } catch { /* The browser may already have released the capture. */ }
+  }, []);
+  const resetWindowsInput = useCallback(() => {
+    releasePanCapture();
+    clearGestureState();
+    pen.current = null;
+    touches.current.clear();
+    blockedTouches.current.clear();
+    pinchIds.current = null;
+    pinchDistance.current = 0;
+    flushPinchZoom();
+    window.dispatchEvent(new Event('aew:windows-input-reset'));
+  }, [clearGestureState, flushPinchZoom, releasePanCapture]);
   const flushPendingAndroidPenTap = useCallback(() => {
     const pending = androidPendingPenTap.current;
     if (!pending) return;
@@ -243,6 +266,19 @@ export function useInputMode(
     clearGestureState();
   }, [mode, tactGestureSettings, tactGesturesAvailable, clearGestureState]);
 
+  useEffect(() => {
+    if (!windowsDesktopInput) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') resetWindowsInput();
+    };
+    window.addEventListener('blur', resetWindowsInput);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', resetWindowsInput);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [resetWindowsInput, windowsDesktopInput]);
+
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
   const setScrollAxis = useCallback((next: ScrollAxis) => {
     pan.current = null;
@@ -259,7 +295,8 @@ export function useInputMode(
   useEffect(() => { pan.current = null; }, [scrollAxis]);
   const changeMode = useCallback((next: InputMode) => {
     clearGestureState();
-    pan.current = null;
+    if (windowsDesktopInput) releasePanCapture();
+    else pan.current = null;
     if (!androidAutoRouting) {
       pen.current = null;
       touches.current.clear();
@@ -269,7 +306,7 @@ export function useInputMode(
     }
     flushPinchZoom();
     setMode(next);
-  }, [androidAutoRouting, clearGestureState, flushPinchZoom]);
+  }, [androidAutoRouting, clearGestureState, flushPinchZoom, releasePanCapture, windowsDesktopInput]);
   const cancelConcurrentTouches = () => {
     for (const [touchId, point] of [...touches.current.entries()]) {
       blockedTouches.current.add(touchId);
@@ -447,6 +484,7 @@ export function useInputMode(
     e.preventDefault();
     if (e.button !== 0 || pan.current || (e.pointerType === 'touch' && !e.isPrimary)) return;
     pan.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, lastAt: performance.now(), burst: 0 };
+    if (windowsDesktopInput) panCaptureTarget.current = e.currentTarget;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
   };
   const onPointerMoveCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -624,6 +662,7 @@ export function useInputMode(
     if (pen.current === e.pointerId) pen.current = null;
     if (pan.current?.id !== e.pointerId) return;
     pan.current = null;
+    panCaptureTarget.current = null;
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     } catch { /* Pointer capture may already have been released by the browser. */ }
