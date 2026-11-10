@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   shouldStartToolbarPan,
+  shouldStartRadialSwipe,
   radialToolPageStep,
   toolbarPanPosition,
   toolbarPopoverPosition,
@@ -56,6 +57,23 @@ test('radial horizontal swipes map left to next and right to previous after a de
   assert.equal(radialToolPageStep({ deltaX: 40 }), -1);
   assert.equal(radialToolPageStep({ deltaX: -15 }), null);
   assert.equal(radialToolPageStep({ deltaX: Number.NaN }), null);
+});
+
+test('Huawei radial swipe accepts primary mouse, pen, and touch but not option controls', () => {
+  for (const pointerType of ['mouse', 'pen', 'touch']) {
+    assert.equal(shouldStartRadialSwipe({
+      pointerType, button: 0, isPrimary: true, isIgnoredTarget: false,
+    }), true);
+  }
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: true,
+  }), false);
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'mouse', button: 2, isPrimary: true, isIgnoredTarget: false,
+  }), false);
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'touch', button: 0, isPrimary: false, isIgnoredTarget: false,
+  }), false);
 });
 
 test('toolbar drag waits for a deliberate threshold and reverses drag into scroll position', () => {

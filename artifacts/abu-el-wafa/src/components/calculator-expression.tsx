@@ -143,7 +143,16 @@ export function fractionNavigationCursor(expression: string, slashIndex: number,
 }
 
 function renderExpression(source: string, depth: number, offset: number, options: ExpressionRenderOptions): ReactNode {
-  if (!source) return <span className="calc-expression-empty">&nbsp;</span>;
+  if (!source) {
+    const showCaret = !!options.inputFocused && !!options.selection
+      && options.selection.start === options.selection.end && options.selection.start === offset;
+    return (
+      <span className="calc-expression-empty">
+        {showCaret && <span className="calculator-expression-caret" aria-hidden="true" />}
+        &nbsp;
+      </span>
+    );
+  }
   // Keep malformed/very complex input visible as text instead of letting a
   // deeply nested or long expression monopolize the UI thread.
   if (depth >= MAX_DISPLAY_DEPTH || source.length > MAX_DISPLAY_LENGTH) return source;

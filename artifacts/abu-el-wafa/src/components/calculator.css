@@ -124,7 +124,7 @@
   font-size: 16px;
 }
 .calculator-expression-placeholder,
-.calc-expression-empty { color: #718985; opacity: .9; }
+.calc-expression-empty { display: inline-flex; min-width: .25em; align-items: center; color: #718985; opacity: .9; }
 .calc-expression-term,
 .calc-expression-group { display: inline-flex; align-items: center; white-space: nowrap; }
 .calc-expression-operator { padding: 0 .24em; color: #386b69; }
@@ -189,10 +189,8 @@
 @keyframes calculator-caret-blink { to { visibility: hidden; } }
 .calculator-display [data-testid="text-calc-result"] {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 1px;
+  align-items: center;
+  justify-content: flex-end;
   min-height: 30px;
   overflow-x: auto;
   overflow-y: visible;
@@ -202,20 +200,6 @@
   line-height: 1.05;
   white-space: nowrap;
 }
-.calculator-result-main,
-.calculator-result-approximation {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: visible;
-  white-space: nowrap;
-}
-.calculator-result-approximation {
-  color: #526d75;
-  font-size: .54em;
-  line-height: 1.1;
-}
-.calculator-display [data-testid="text-calc-result"].has-fraction-approximation { min-height: 52px; }
 .calculator-history-expression,
 .calculator-history-result { overflow-x: auto; white-space: nowrap; }
 .calculator-history-expression { max-height: 36px; }

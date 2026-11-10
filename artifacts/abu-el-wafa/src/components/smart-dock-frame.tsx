@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type KeyboardEvent } from 'react';
-import { Grip, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from 'lucide-react';
+import { ArrowLeftRight, Grip, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
 import { shouldStartToolbarPan, toolbarPanPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 
@@ -76,6 +76,7 @@ export function SmartDockFrame({
   const [dragPosition, setDragPosition] = useState<Position | null>(null);
   const [dragging, setDragging] = useState(false);
   const [scrollDragging, setScrollDragging] = useState(false);
+  const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
   const isVertical = edge === 'left' || edge === 'right';
   const alpha = clamp(Number.isFinite(opacity) ? opacity : 100, 0, 100) / 100;
   const safeTop = Math.max(0, Number.isFinite(topInset) ? topInset : 0);
@@ -93,6 +94,7 @@ export function SmartDockFrame({
     '--dock-alpha': alpha,
     '--dock-gap': `${Math.max(0, spacing)}px`,
     '--dock-icon-size': `${Math.max(12, iconSize)}px`,
+    '--dock-tools-window': `${Math.ceil((Math.max(12, iconSize) + Math.max(0, spacing)) * 8 + 12)}px`,
     '--dock-pad': state === 'compact' ? '2px' : size === 'large' ? '4px' : '3px',
     '--dock-radius': size === 'large' ? '12px' : '10px',
     '--dock-control-scale': state === 'compact' ? 0.88 : size === 'small' ? 0.94 : size === 'large' ? 1.08 : 1,
@@ -107,6 +109,38 @@ export function SmartDockFrame({
     setDragPosition(null);
   }, [edge]);
   useEffect(() => () => panCleanupRef.current?.(), []);
+
+  const updateHorizontalOverflow = useCallback(() => {
+    const viewport = childrenRef.current;
+    setHasHorizontalOverflow(Boolean(
+      !isVertical && viewport && viewport.scrollWidth > viewport.clientWidth + 1,
+    ));
+  }, [isVertical]);
+
+  useEffect(() => {
+    const viewport = childrenRef.current;
+    if (!viewport || isVertical) {
+      setHasHorizontalOverflow(false);
+      return;
+    }
+    updateHorizontalOverflow();
+    const resizeObserver = new ResizeObserver(updateHorizontalOverflow);
+    resizeObserver.observe(viewport);
+    for (const child of Array.from(viewport.children)) resizeObserver.observe(child);
+    const mutationObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          if (node instanceof Element) resizeObserver.observe(node);
+        }
+      }
+      updateHorizontalOverflow();
+    });
+    mutationObserver.observe(viewport, { childList: true });
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+    };
+  }, [isVertical, updateHorizontalOverflow]);
 
   const onChildrenPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -350,6 +384,7 @@ export function SmartDockFrame({
         className={`smart-dock-children${!isVertical ? ' is-horizontal-scroll' : ''}${scrollDragging ? ' is-panning' : ''}`}
         data-testid="smart-dock-children"
         data-horizontal-scroll={!isVertical ? 'true' : 'false'}
+        data-overflowing={hasHorizontalOverflow ? 'true' : 'false'}
         data-panning={scrollDragging ? 'true' : 'false'}
         aria-label={!isVertical ? t('اسحب أو مرّر أفقيًا للوصول إلى بقية الأدوات', 'Drag or scroll horizontally to reach more tools') : undefined}
         onPointerDown={onChildrenPointerDown}
@@ -357,6 +392,11 @@ export function SmartDockFrame({
       >
         {children}
       </div>
+      {!isVertical && hasHorizontalOverflow && (
+        <span className="smart-dock-scroll-hint" aria-hidden="true">
+          <ArrowLeftRight />
+        </span>
+      )}
       <span className="smart-dock-divider" aria-hidden="true" />
       <div className="smart-dock-frame-actions">
         <button
@@ -460,20 +500,36 @@ export function SmartDockFrame({
           justify-content: flex-start;
           overflow-x: auto;
           overflow-y: hidden;
+          max-width: min(var(--dock-tools-window), calc(100vw - 112px));
           overscroll-behavior-x: contain;
           touch-action: none;
           user-select: none;
           cursor: grab;
-          scrollbar-width: thin;
-          scrollbar-color: hsl(41 55% 57% / .55) transparent;
+          scrollbar-width: auto;
+          scrollbar-color: hsl(41 62% 64% / .82) hsl(41 55% 57% / .12);
         }
         .smart-dock-children.is-horizontal-scroll.is-panning { cursor: grabbing; }
         .smart-dock-children.is-horizontal-scroll > * { flex: 0 0 auto; }
-        .smart-dock-children.is-horizontal-scroll::-webkit-scrollbar { height: 3px; }
+        .smart-dock-children.is-horizontal-scroll::-webkit-scrollbar { height: 4px; }
         .smart-dock-children.is-horizontal-scroll::-webkit-scrollbar-thumb {
           border-radius: 3px;
-          background: hsl(41 55% 57% / .55);
+          background: hsl(41 62% 64% / .82);
         }
+        .smart-dock-children.is-horizontal-scroll::-webkit-scrollbar-track {
+          border-radius: 3px;
+          background: hsl(41 55% 57% / .12);
+        }
+        .smart-dock-scroll-hint {
+          display: inline-flex;
+          flex: 0 0 auto;
+          align-items: center;
+          justify-content: center;
+          width: 14px;
+          height: 18px;
+          color: hsl(41 62% 68% / .9);
+          pointer-events: none;
+        }
+        .smart-dock-scroll-hint svg { width: 12px; height: 12px; }
         .smart-dock-frame.is-vertical .smart-dock-children { flex-flow: column wrap; }
         .smart-dock-frame.is-vertical .smart-dock-children { max-height: calc(100dvh - 48px); max-width: calc(100vw - 48px); }
         .smart-dock-children > * { flex: 0 0 auto; }
@@ -538,6 +594,15 @@ export function SmartDockFrame({
         }
         .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-config-divider.is-group {
           background: hsl(41 52% 48% / .78);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-scroll-hint {
+          color: hsl(41 63% 38% / .92);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-children.is-horizontal-scroll {
+          scrollbar-color: hsl(41 52% 45% / .78) hsl(41 40% 50% / .12);
+        }
+        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-children.is-horizontal-scroll::-webkit-scrollbar-thumb {
+          background: hsl(41 52% 45% / .78);
         }
         .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-reveal {
           border-color: hsl(218 20% 70% / .92);

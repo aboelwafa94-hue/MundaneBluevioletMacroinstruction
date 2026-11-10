@@ -5,7 +5,7 @@ import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
-import { toggleExpressionSign } from '@/lib/calculator-controls';
+import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, type CalculatorResultFormat } from '@/lib/calculator-controls';
 import {
   constrainCalculatorSize,
   fittedCalculatorSize,
@@ -73,7 +73,7 @@ interface Persist {
   mode: AngleMode; fraction: boolean; vars: CalcVars; history: HistItem[];
   pos: { x: number; y: number } | null; size: { w: number; h: number } | null;
   expr: string; result: { value: number } | null; error: string | null;
-  shift: boolean; alpha: boolean; sto: boolean; hyp: boolean; dms: boolean; engineering: boolean;
+  shift: boolean; alpha: boolean; sto: boolean; hyp: boolean; dms: boolean; engineering: boolean; engineeringExponentShift: number;
   showHist: boolean; justEvaluated: boolean;
   selection: { start: number; end: number };
   keypadMode: CalculatorKeypadMode;
@@ -84,7 +84,7 @@ const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
 const defaults: Persist = {
   mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null, size: null,
   expr: '', result: null, error: null, shift: false, alpha: false, sto: false, hyp: false,
-  dms: false, engineering: false, showHist: false,
+  dms: false, engineering: false, engineeringExponentShift: 0, showHist: false,
   justEvaluated: false, selection: { start: 0, end: 0 },
   keypadMode: 'scientific',
   keypadModeExplicit: false,
@@ -96,6 +96,7 @@ function mergePersistedCalculator(saved: Partial<Persist>, patch: Partial<Persis
     ...merged,
     keypadMode: resolveCalculatorKeypadMode(merged.keypadMode, merged.keypadModeExplicit),
     keypadModeExplicit: merged.keypadModeExplicit === true,
+    engineeringExponentShift: normalizeEngineeringExponentShift(merged.engineeringExponentShift),
     vars: { ...defaults.vars, ...saved.vars, ...patch.vars },
   };
 }
@@ -127,9 +128,9 @@ const PAD: KeyDef[][] = [
 const INSERT: Record<string, string> = {
   sin: 'sin(', cos: 'cos(', tan: 'tan(', asin: 'asin(', acos: 'acos(', atan: 'atan(',
   sinh: 'sinh(', cosh: 'cosh(', tanh: 'tanh(', asinh: 'asinh(', acosh: 'acosh(', atanh: 'atanh(',
-  log: 'log(', ln: 'ln(', '10x': '10^(', ex: 'e^(', pow: '^(', root: 'root(', sqrt: 'sqrt(', cbrt: 'cbrt(',
+  log: 'log(', ln: 'ln(', '10x': '10^', ex: 'e^', pow: '^', root: 'root(', sqrt: 'sqrt(', cbrt: 'cbrt(',
   sq: '^2', cube: '^3', fact: '!', abs: 'abs(', npr: 'nPr(', ncr: 'nCr(', gcd: 'gcd(', lcm: 'lcm(', pi: 'pi', e: 'e', inv: '^(-1)',
-  '(': '(', ')': ')', ',': ',', '.': '.', exp: '*10^(', ans: 'Ans', mr: 'M',
+  '(': '(', ')': ')', ',': ',', '.': '.', exp: '*10^', ans: 'Ans', mr: 'M',
   '/': '/', '*': '*', '-': '-', '+': '+',
 };
 const SHIFT_MAP: Record<string, string> = {
@@ -410,12 +411,18 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
 
   const equals = () => {
     if (!expr.trim()) return;
+    const freshEvaluation = !justEval.current;
     const v = compute(expr);
     if (v === null) return;
     setResult({ value: v });
     setFlash((f) => f + 1);
     justEval.current = true;
-    setSt((s) => ({ ...s, vars: { ...s.vars, Ans: v }, history: [{ expr, value: v }, ...s.history.filter((h) => h.expr !== expr)].slice(0, 40) }));
+    setSt((s) => ({
+      ...s,
+      engineeringExponentShift: freshEvaluation ? 0 : s.engineeringExponentShift,
+      vars: { ...s.vars, Ans: v },
+      history: [{ expr, value: v }, ...s.history.filter((h) => h.expr !== expr)].slice(0, 40),
+    }));
   };
 
   const calculateScannedExpression = (source: string) => {
@@ -438,6 +445,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     justEval.current = true;
     setSt((current) => ({
       ...current,
+      engineeringExponentShift: 0,
       vars: { ...current.vars, Ans: value },
       history: [{ expr: scanned, value }, ...current.history.filter((item) => item.expr !== scanned)].slice(0, 40),
     }));
@@ -445,12 +453,15 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
 
   const memValue = () => (expr.trim() && !justEval.current ? compute(expr) : result?.value ?? st.vars.Ans);
 
+  const currentResultFormat = (current: Pick<Persist, 'fraction' | 'engineering'>): CalculatorResultFormat => (
+    current.engineering ? 'engineering' : current.fraction ? 'fraction' : 'decimal'
+  );
   const press = (id: string) => {
     if (id === 'shift') { setShift((v) => !v); setAlpha(false); return; }
     if (id === 'alpha') { setAlpha((v) => !v); setShift(false); setSto(false); return; }
     if (id === 'mode-menu') { setModeCategory(null); setShowModeMenu((v) => !v); return; }
     if (id === 'hyp') { setSt((s) => ({ ...s, hyp: !s.hyp })); return; }
-    if (id === 'dms') { setSt((s) => ({ ...s, dms: !s.dms, engineering: false })); return; }
+    if (id === 'dms') { setSt((s) => ({ ...s, dms: !s.dms, engineering: false, engineeringExponentShift: 0 })); return; }
     const hyperbolicId = st.hyp && ({ sin: 'sinh', cos: 'cosh', tan: 'tanh' } as Record<string, string>)[id]
       ? ({ sin: 'sinh', cos: 'cosh', tan: 'tanh' } as Record<string, string>)[id]
       : id;
@@ -461,8 +472,19 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     if (alpha && ALPHA_MAP[id]) setAlpha(false);
     switch (realId) {
       case 'mode': setSt((s) => ({ ...s, mode: s.mode === 'deg' ? 'rad' : 'deg' })); return;
-      case 'sd': setSt((s) => ({ ...s, fraction: !s.fraction, dms: false, engineering: false })); return;
-      case 'eng': setSt((s) => ({ ...s, engineering: !s.engineering, fraction: false, dms: false })); return;
+      case 'sd': setSt((s) => {
+        const format = toggleFractionDecimalFormat(currentResultFormat(s));
+        return { ...s, fraction: format === 'fraction', engineering: format === 'engineering', engineeringExponentShift: 0, dms: false };
+      }); return;
+      case 'eng': {
+        if (currentResultFormat(st) === 'engineering') {
+          setSt((s) => ({ ...s, engineeringExponentShift: nextEngineeringExponentShift(s.engineeringExponentShift) }));
+          return;
+        }
+        const format = toggleEngineeringFormat(currentResultFormat(st));
+        setSt((s) => ({ ...s, fraction: format === 'fraction', engineering: format === 'engineering', engineeringExponentShift: 0, dms: false }));
+        return;
+      }
       case 'calc': case '=': equals(); return;
       case 'solve': insert('solve(,2)', 6); return;
       case 'integral': insert('integral(,0,1)', 9); return;
@@ -479,6 +501,7 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         setResult(null);
         setError(null);
         setActiveFraction(null);
+        setSt((s) => ({ ...s, engineeringExponentShift: 0 }));
         setSelection({ start: 0, end: 0 });
         justEval.current = false;
         return;
@@ -615,18 +638,8 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
     }
   };
 
-  const exactFraction = result && !error && st.fraction
-    ? formatResult(result.value, true)
-    : null;
-  const fractionApproximation = exactFraction?.includes('/') && result && !error
-    ? formatResult(
-      result.value,
-      false,
-      st.engineering || Math.abs(result.value) >= 1e6 || (result.value !== 0 && Math.abs(result.value) < 1e-3),
-    )
-    : null;
   const display = error ?? (result
-    ? st.dms ? formatDms(result.value, st.mode) : exactFraction ?? formatResult(result.value, false, st.engineering)
+    ? st.dms ? formatDms(result.value, st.mode) : formatResult(result.value, st.fraction, st.engineering, st.engineeringExponentShift)
     : '0');
 
   const keyClass = (k: KeyDef) => cn(
@@ -781,13 +794,8 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
              autoComplete="off"
              className="calculator-expression-input sr-only"
            />
-           <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight', error && 'text-[hsl(5_60%_40%)] text-xl', fractionApproximation && 'has-fraction-approximation', flash > 0 && !error && 'rise')}>
-             <span className="calculator-result-main">{renderMathExpression(display)}</span>
-             {fractionApproximation && (
-               <span data-testid="text-calc-result-approximation" className="calculator-result-approximation">
-                 = {renderMathExpression(fractionApproximation)}
-               </span>
-             )}
+           <div key={flash} data-testid="text-calc-result" className={cn('text-end font-mono-num text-[26px] leading-tight', error && 'text-[hsl(5_60%_40%)] text-xl', flash > 0 && !error && 'rise')}>
+             {renderMathExpression(display)}
           </div>
         </div>
 
@@ -802,13 +810,13 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
               {st.history.map((h, i) => (
                 <button key={i} type="button" data-testid={`button-calc-history-${i}`} title={t('متابعة من هذه النتيجة أو تعديل العملية', 'Continue from this result or edit expression')} onClick={() => {
                   setExpr(h.expr); setResult({ value: h.value }); setError(null);
-                  setSt((s) => ({ ...s, vars: { ...s.vars, Ans: h.value } }));
+                  setSt((s) => ({ ...s, engineeringExponentShift: 0, vars: { ...s.vars, Ans: h.value } }));
                   justEval.current = true; setShowHist(false);
                   setSelection({ start: h.expr.length, end: h.expr.length });
                    requestAnimationFrame(() => inputRef.current?.setSelectionRange(h.expr.length, h.expr.length));
                 }} className="w-full text-start px-3 py-2 border-b border-border/60 hover:bg-secondary/60">
                    <div className="calculator-history-expression font-mono-num text-xs text-muted-foreground">{renderMathExpression(h.expr)}</div>
-                    <div className="calculator-history-result font-mono-num text-sm text-[hsl(var(--gold))]"><span>= </span>{renderMathExpression(formatResult(h.value, st.fraction, st.engineering))}</div>
+                    <div className="calculator-history-result font-mono-num text-sm text-[hsl(var(--gold))]"><span>= </span>{renderMathExpression(formatResult(h.value, st.fraction, st.engineering, st.engineeringExponentShift))}</div>
                 </button>
               ))}
             </div>

@@ -50,6 +50,22 @@ test('scientific result notation renders its exponent as superscript', () => {
   assert.match(html, /<sup class="calc-expression-exponent">/);
 });
 
+test('entering a power inside a fraction keeps the denominator stacked and hides grouping parentheses', () => {
+  const incomplete = markup('3/(1.5*10^)');
+  const complete = markup('3/(1.5*10^2)');
+  assert.match(incomplete, /calc-expression-fraction/);
+  assert.match(incomplete, /calc-expression-power/);
+  assert.match(complete, /calc-fraction-denominator/);
+  assert.match(complete, /calc-expression-exponent/);
+  assert.doesNotMatch(complete, />\(<\/span>/);
+  assert.doesNotMatch(complete, />\^</);
+});
+
+test('an unfinished exponent keeps the visible caret inside the superscript', () => {
+  const html = markup('10^', { inputFocused: true, selection: { start: 3, end: 3 } });
+  assert.match(html, /<sup class="calc-expression-exponent"><span class="calc-expression-empty"><span class="calculator-expression-caret"/);
+});
+
 test('click targets inside fraction templates provide caret positions for numerator and denominator', () => {
   const selectable = markup('3/4', {
     activeFraction: { slashIndex: 1, part: 'denominator' },
