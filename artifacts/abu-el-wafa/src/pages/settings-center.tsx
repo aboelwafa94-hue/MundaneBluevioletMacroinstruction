@@ -18,6 +18,10 @@ import { useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, DEFAULT_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
+import {
+  DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
+  WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
+} from '@/lib/workspace-file-drawer';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
   pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
@@ -146,7 +150,7 @@ const navGroups: SettingsNavigationSection[] = [
     items: [
       { id: 'shortcuts', label: 'الاختصارات والتحكم', description: 'لوحة المفاتيح وAir Mouse ومؤشر العرض', icon: Keyboard },
       { id: 'calculator', label: 'الآلة الحاسبة', description: 'الدرجات والكسور والسجل والذاكرة', icon: CalculatorIcon },
-      { id: 'workspace', label: 'مساحة العمل', description: 'التبويبات والتقسيم والملفات العائمة', icon: LayoutGrid },
+      { id: 'workspace', label: 'مساحة العمل', description: 'التبويبات والتقسيم والملفات العائمة والسحب من الحواف', icon: LayoutGrid },
     ],
   },
   {
@@ -193,6 +197,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'calc-history', categoryId: 'calculator', title: 'سجل الآلة الحاسبة', description: 'إظهار السجل والمتابعة من نتيجة سابقة.' },
   { id: 'workspace-mode', categoryId: 'workspace', title: 'وضع مساحة العمل', description: 'مستند واحد أو تقسيم أو عائم أو مقارنة.' },
   { id: 'workspace-ratio', categoryId: 'workspace', title: 'نسبة تقسيم المستندات', description: 'تحديد اتجاه التقسيم وحجم كل لوحة.' },
+  { id: 'workspace-file-drawer', categoryId: 'workspace', title: 'درج الملفات والسحب من الحافة', description: 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.' },
   { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
   { id: 'pdf-diagnostics', categoryId: 'performance', title: 'قياسات سرعة PDF', description: 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.' },
   { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
@@ -424,6 +429,8 @@ export default function SettingsCenterPage() {
     ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}),
     floating: { ...DEFAULT_WORKSPACE.floating, ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}).floating },
   }));
+  const [workspaceFileDrawer, setWorkspaceFileDrawer] = useState<WorkspaceFileDrawerSettings>(() =>
+    normalizeWorkspaceFileDrawerSettings(readJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS)));
   const [calculatorPrefs, setCalculatorPrefs] = useState<CalculatorPreferences>(() => {
     const saved = readJSON<Partial<CalculatorPreferences>>(CALCULATOR_KEY, {});
     return {
@@ -489,6 +496,7 @@ export default function SettingsCenterPage() {
   useEffect(() => subscribePdfRuntimeDiagnostics(() => setRuntimeDiagnostics(readPdfRuntimeEvents())), []);
   useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
+  useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawer); }, [workspaceFileDrawer]);
 
   const markSaved = () => setSaveAt(Date.now());
   const updateAndroidInputPreferences = (patch: {
@@ -726,6 +734,7 @@ export default function SettingsCenterPage() {
         setWorkspace((current) => ({
           ...DEFAULT_WORKSPACE, openIds: current.openIds, primaryId: current.primaryId,
         }));
+        setWorkspaceFileDrawer({ ...DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS });
         break;
       case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE }); break;
       default: break;
@@ -1516,6 +1525,25 @@ export default function SettingsCenterPage() {
               <RangeField testId="slider-workspace-floating-opacity" label="الشفافية" value={workspace.floating.opacity} min={10} max={100} onChange={(opacity) => setWorkspace((current) => ({ ...current, floating: { ...current.floating, opacity } }))} />
               <ToggleField testId="toggle-workspace-floating-pinned" label="تثبيت النافذة العائمة فوق المستند" checked={workspace.floating.pinned} onChange={(pinned) => setWorkspace((current) => ({ ...current, floating: { ...current.floating, pinned } }))} />
               <p className="text-xs text-muted-foreground">السحب وتغيير الحجم والتنقل المستقل تتم من شريط النافذة في مساحة العمل.</p>
+            </div>
+          </SettingCard>
+          <SettingCard id="workspace-file-drawer" title="طريقة فتح درج الملفات"
+            description="أيقونة ملفات المكتبة الحالية تظل ظاهرة. سحب القلم من الحافة لا يفتح الدرج حتى لا يتعارض مع الكتابة.">
+            <div className="space-y-4">
+              <ChoiceButtons value={workspaceFileDrawer.mode} testPrefix="workspace-file-drawer-mode"
+                onChange={(mode) => setWorkspaceFileDrawer((current) => ({ ...current, mode }))}
+                options={[{ value: 'handle', label: 'مقبض جانبي' }, { value: 'edge', label: 'سحب من الحافة' }]} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <SelectField label="السحب من الحافة اليمنى يفتح" value={workspaceFileDrawer.rightAction} testId="select-file-drawer-right-action"
+                  onChange={(rightAction) => setWorkspaceFileDrawer((current) => ({ ...current, rightAction: rightAction as WorkspaceFileDrawerSettings['rightAction'] }))}
+                  options={[{ value: 'library', label: 'ملفات المكتبة' }, { value: 'open-documents', label: 'الملفات المفتوحة' }, { value: 'none', label: 'بدون إجراء' }]} />
+                <SelectField label="السحب من الحافة اليسرى يفتح" value={workspaceFileDrawer.leftAction} testId="select-file-drawer-left-action"
+                  onChange={(leftAction) => setWorkspaceFileDrawer((current) => ({ ...current, leftAction: leftAction as WorkspaceFileDrawerSettings['leftAction'] }))}
+                  options={[{ value: 'open-documents', label: 'الملفات المفتوحة' }, { value: 'library', label: 'ملفات المكتبة' }, { value: 'none', label: 'بدون إجراء' }]} />
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                في وضع المقبض يظهر سهم على كل جهة مفعّلة. وفي وضع الحافة ابدأ السحب من أي ارتفاع على الشريط الجانبي الضيق؛ اتجاه الحركة للداخل يفتح القائمة.
+              </p>
             </div>
           </SettingCard>
         </div>
