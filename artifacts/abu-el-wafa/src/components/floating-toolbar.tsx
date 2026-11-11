@@ -34,12 +34,12 @@ export interface PenPreset { brush: Brush; color: string; level: number; width?:
 export interface ToolbarState { dock: Dock; x: number; y: number; positioned: boolean; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
-  opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; locked: boolean; autoClose: boolean;
+  opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; locked: boolean; autoClose: boolean;
   theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[];
   iconSizes: ToolbarIconSizes;
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
-  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
+  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
@@ -85,6 +85,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     matepadRadialClosedSize: Number.isFinite(value?.matepadRadialClosedSize)
       ? Math.max(64, Math.min(120, Math.round(Number(value!.matepadRadialClosedSize))))
       : DEFAULT_TOOLBAR_PRESENTATION.matepadRadialClosedSize,
+    matepadIconSpacing: Number.isFinite(value?.matepadIconSpacing)
+      ? Math.max(80, Math.min(150, Math.round(Number(value!.matepadIconSpacing) / 5) * 5))
+      : DEFAULT_TOOLBAR_PRESENTATION.matepadIconSpacing,
     locked: typeof value?.locked === 'boolean' ? value.locked : DEFAULT_TOOLBAR_PRESENTATION.locked,
     autoClose: typeof value?.autoClose === 'boolean' ? value.autoClose : DEFAULT_TOOLBAR_PRESENTATION.autoClose,
     theme: value?.theme === 'light' ? 'light' : 'dark',
@@ -1350,9 +1353,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const openLimit = Math.max(144, Math.min(viewport.width - 24, viewport.height - 60));
   const openSize = Math.min(preferredOpenSize, openLimit);
   const closedMateScale = p.presentation.matepadRadialClosedSize / 82;
+  const mateSpacingFactor = p.presentation.matepadIconSpacing / 100;
+  const closedMateOrbitRadius = Math.round(31 * mateSpacingFactor);
+  const closedMateCenterX = 22;
+  const closedMateCenterY = closedMateOrbitRadius + 10;
+  const closedMateBaseWidth = Math.max(70, closedMateCenterX + closedMateOrbitRadius + 15);
+  const closedMateBaseHeight = closedMateOrbitRadius * 2 + 24;
   const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
-  const radialWidth = open ? openSize : isMate ? 70 * closedMateScale : 56;
-  const radialHeight = open ? openSize + 42 : isMate ? p.presentation.matepadRadialClosedSize : 56;
+  const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
+  const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
   const activeRadialColor = p.tool === 'pen' ? p.penColor : p.color;
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
   const CenterToolIcon = isShape
@@ -1555,7 +1564,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateToolArcStart = 100;
   const mateToolArcEnd = 260;
   const mateArcLength = orbitRadius * ((mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
-  const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / 36) + 1));
+  const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / (36 * mateSpacingFactor)) + 1));
   const mateMaxScrollStart = Math.max(0, mateEntries.length - mateVisibleCount);
   const normalizedMateScrollOffset = Math.max(0, Math.min(mateScrollOffset, mateMaxScrollStart));
   const mateFirstIndex = Math.max(0, Math.floor(normalizedMateScrollOffset));
@@ -1827,10 +1836,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   return <>
     <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
-      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
+      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{
-      width: open ? radialWidth : isMate ? 70 : radialWidth,
-      height: open ? openSize : isMate ? 82 : radialHeight,
+      width: open ? radialWidth : isMate ? closedMateBaseWidth : radialWidth,
+      height: open ? openSize : isMate ? closedMateBaseHeight : radialHeight,
       transform: !open && isMate ? `scale(${closedMateScale})` : undefined,
       transformOrigin: 'center',
       transition: `transform ${animationMs}ms ease-out`,
@@ -1945,13 +1954,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </div>}
       </>}
       {!open && isMate && <>
-        <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0" viewBox="0 0 70 82">
-          <path d="M34 12 A31 31 0 0 1 34 70" />
+        <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0"
+          viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
+          <path d={`M${closedMateOrbitRadius + 3} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 1 ${closedMateOrbitRadius + 3} ${closedMateOrbitRadius * 2 + 10}`} />
         </svg>
         {[0, 1, 2].map((index) => {
           const angle = [-68, -23, 23][index] * Math.PI / 180;
-          const x = 22 + Math.cos(angle) * 31;
-          const y = 41 + Math.sin(angle) * 31;
+          const x = closedMateCenterX + Math.cos(angle) * closedMateOrbitRadius;
+          const y = closedMateCenterY + Math.sin(angle) * closedMateOrbitRadius;
           const color = p.quickColors[index];
           return <button key={`closed-color-${index}`} type="button" data-radial-fixed-control
             data-testid={`radial-closed-color-${index + 1}`} aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
@@ -1969,8 +1979,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
           className={cn('radial-closed-mode absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
             p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}
-          style={{ left: 22 + Math.cos(68 * Math.PI / 180) * 31 - 14,
-            top: 41 + Math.sin(68 * Math.PI / 180) * 31 - 14 }}>
+          style={{ left: closedMateCenterX + Math.cos(68 * Math.PI / 180) * closedMateOrbitRadius - 14,
+            top: closedMateCenterY + Math.sin(68 * Math.PI / 180) * closedMateOrbitRadius - 14 }}>
           {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}
         </button>
         <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
@@ -1981,7 +1991,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           onKeyDown={onGripKey}
           className={cn('radial-closed-center absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
             p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
-          style={{ left: 4, top: 23 }}>
+          style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
           <CenterToolIcon aria-hidden="true" className="size-4" />
         </button>
       </>}
