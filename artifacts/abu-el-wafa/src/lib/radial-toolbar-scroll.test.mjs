@@ -49,8 +49,16 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /\{!isMate && <>\s*<button type="button" data-testid="radial-page-prev"/);
   assert.match(component, /: <span data-testid="radial-page-indicator" dir="ltr"/);
   assert.match(component, /isMate \? p\.presentation\.matepadRadialSize/);
+  assert.match(component, /matepadIconSpacing: number/);
+  assert.match(component, /matepadIconSpacing: Number\.isFinite\(value\?\.matepadIconSpacing\)/);
+  assert.match(component, /const mateSpacingFactor = p\.presentation\.matepadIconSpacing \/ 100/);
+  assert.match(component, /const closedMateOrbitRadius = Math\.round\(31 \* mateSpacingFactor\)/);
+  assert.match(component, /mateArcLength \/ \(36 \* mateSpacingFactor\)/);
+  assert.match(component, /data-radial-spacing=\{isMate \? p\.presentation\.matepadIconSpacing : undefined\}/);
   assert.match(settings, /testId="range-matepad-radial-size" label="حجم Huawei Radial وهو مفتوح"/);
   assert.match(settings, /testId="range-matepad-radial-closed-size" label="حجم Huawei Radial وهو مطوي"/);
+  assert.match(settings, /testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial"/);
+  assert.match(settings, /id: 'matepad-icon-spacing', categoryId: 'radial'/);
   assert.match(component, /matepadRadialClosedSize/);
   assert.match(component, /applyMateQuickColor\(color, event\)/);
   assert.match(component, /لوحة ألوان كاملة/);

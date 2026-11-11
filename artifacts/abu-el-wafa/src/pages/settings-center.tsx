@@ -183,6 +183,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.' },
   { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
+  { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
   { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
   { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
@@ -1117,12 +1118,14 @@ export default function SettingsCenterPage() {
             <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
               options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }, { value: 'smart-dock', label: 'Smart Dock' }]} />
           </SettingCard>
-          <SettingCard id="toolbar-opacity" title="الحجم والشفافية والموضع">
+          <SettingCard id="toolbar-opacity" title="حجم الأشرطة وشفافيتها وموضعها">
             <div className="space-y-4">
               <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
               <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
                 <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"
                   onChange={(matepad) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, matepad } })} />
+                <RangeField testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial" value={toolbarPresentation.matepadIconSpacing} min={80} max={150} step={5} suffix="%"
+                  onChange={(matepadIconSpacing) => updateToolbarPresentation({ matepadIconSpacing })} />
                 <RangeField testId="range-matepad-radial-size" label="حجم Huawei Radial وهو مفتوح" value={toolbarPresentation.matepadRadialSize} min={144} max={420} suffix=" px"
                   onChange={(matepadRadialSize) => updateToolbarPresentation({ matepadRadialSize })} />
                 <RangeField testId="range-matepad-radial-closed-size" label="حجم Huawei Radial وهو مطوي" value={toolbarPresentation.matepadRadialClosedSize} min={64} max={120} suffix=" px"
@@ -1133,6 +1136,9 @@ export default function SettingsCenterPage() {
                   onChange={(dock) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, dock } })} />
                 <p className="self-center text-xs leading-relaxed text-muted-foreground">حجم كل تخطيط مستقل ومحفوظ، بينما يحتفظ Smart Dock بحجمه الخاص في إعداداته.</p>
               </div>
+              <p data-testid="help-matepad-icon-spacing" className="text-xs leading-relaxed text-muted-foreground">
+                ارفع النسبة لتباعد الألوان وأيقونة WRITE/SCROLL والأدوات؛ وخفّضها لتقريبها. التغيير خاص بـ Huawei Radial ولا يغيّر Smart Dock أو الراديال المقسّم.
+              </p>
               <p className="text-xs text-muted-foreground">المقاسات الجاهزة بداية سريعة؛ حرّك المنزلق لتحديد الحجم بالبكسل بدقة.</p>
               <ChoiceButtons value={toolbar.style === 'classic'
                 ? toolbarPresentation.classicRadialSize <= 280 ? 'small' : toolbarPresentation.classicRadialSize <= 380 ? 'medium' : 'large'
@@ -1741,7 +1747,7 @@ export default function SettingsCenterPage() {
         title="مركز الإعدادات"
         description={descriptions[activeSection] ?? activeLabel ?? ''}
         searchLabel="ابحث عن إعداد"
-        searchPlaceholder="مثال: حجم القلم أو سرعة التمرير…"
+        searchPlaceholder="مثال: مسافة أيقونات الراديال أو حجم القلم أو سرعة التمرير…"
         noResultsLabel="لا توجد إعدادات مطابقة. جرّب كلمات مختلفة."
         resultsLabel="نتائج البحث"
       >
