@@ -188,6 +188,7 @@ export default function WorkspaceRoute() {
   const { t } = useSettings();
   const calculator = useCalculator();
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
+  const [floatingPdfFullscreen, setFloatingPdfFullscreen] = useState(false);
   useEffect(() => {
     const onFullscreenChange = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -209,6 +210,9 @@ export default function WorkspaceRoute() {
       floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
     };
   });
+  useEffect(() => {
+    setFloatingPdfFullscreen(false);
+  }, [layout.mode, layout.secondaryId]);
   const restoreFloatingPdf = useCallback(() => {
     setLayout((current) => ({ ...current, floating: { ...current.floating, hidden: false } }));
   }, []);
@@ -508,15 +512,25 @@ export default function WorkspaceRoute() {
       onPointerCancel={finishFloatingGesture}
       className="relative min-h-0 flex-1 overflow-hidden"
     >
-      {isFullscreen && layout.mode === 'floating' && layout.secondaryId && (
-        <button type="button" data-testid="button-fullscreen-floating-toggle"
-          aria-label={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
-          aria-pressed={!layout.floating.hidden}
-          title={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
-          onClick={() => patchLayout({ floating: { ...layout.floating, hidden: !layout.floating.hidden } })}
-          className="theme-chrome absolute right-3 top-3 z-[60] grid size-10 place-items-center rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] text-gold-contrast shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
-          <PictureInPicture2 className="size-[18px]" />
-        </button>
+      {layout.mode === 'floating' && layout.secondaryId && (
+        <div className="pointer-events-auto absolute end-3 top-3 z-[70] flex items-center gap-1.5">
+          <button type="button" data-testid="button-primary-pdf-fullscreen"
+            aria-label={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('تكبير الملف الأساسي إلى ملء الشاشة', 'Fullscreen primary PDF')}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('ملء شاشة الملف الأساسي', 'Fullscreen primary PDF')}
+            onClick={() => window.dispatchEvent(new Event('aew:toggle-primary-pdf-fullscreen'))}
+            className="theme-chrome grid size-10 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.84)] text-foreground shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
+            {isFullscreen ? <Minimize2 className="size-[18px]" /> : <Maximize2 className="size-[18px]" />}
+          </button>
+          {isFullscreen && <button type="button" data-testid="button-fullscreen-floating-toggle"
+            aria-label={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
+            aria-pressed={!layout.floating.hidden}
+            title={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
+            onClick={() => patchLayout({ floating: { ...layout.floating, hidden: !layout.floating.hidden } })}
+            className="theme-chrome grid size-10 place-items-center rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] text-gold-contrast shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
+            <PictureInPicture2 className="size-[18px]" />
+          </button>}
+        </div>
       )}
       {layout.mode === 'single' && renderPane(layout.primaryId || id || null, 'primary')}
       {(layout.mode === 'split' || layout.mode === 'compare') && (
@@ -537,18 +551,34 @@ export default function WorkspaceRoute() {
       {layout.mode === 'floating' && <>
         {renderPane(layout.primaryId || null, 'primary')}
         {!layout.floating.hidden && layout.secondaryId && (
-          <div ref={floatingWindowRef} data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} className="theme-chrome absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl"
-            style={{ left: layout.floating.x, top: layout.floating.y, width: layout.floating.width, height: layout.floating.height, zIndex: layout.floating.pinned ? 50 : 40 }}>
-            {!isFullscreen && <div data-testid="floating-pdf-titlebar" onPointerDown={startFloatingDrag}
-              className="theme-chrome flex h-9 shrink-0 touch-none items-center gap-1 border-b border-border bg-[hsl(221_46%_7%)] px-2 cursor-move">
+          <div ref={floatingWindowRef} data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} data-floating-fullscreen={floatingPdfFullscreen ? 'true' : 'false'} className={cn('theme-chrome absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl', floatingPdfFullscreen ? 'rounded-none' : 'rounded-xl')}
+            style={floatingPdfFullscreen
+              ? { inset: 0, zIndex: 60 }
+              : { left: layout.floating.x, top: layout.floating.y, width: layout.floating.width, height: layout.floating.height, zIndex: layout.floating.pinned ? 50 : 40 }}>
+            {(!isFullscreen || floatingPdfFullscreen) && <div data-testid="floating-pdf-titlebar" onPointerDown={floatingPdfFullscreen ? undefined : startFloatingDrag}
+              className={cn('theme-chrome flex h-9 shrink-0 items-center gap-1 border-b border-border bg-[hsl(221_46%_7%)] px-2', floatingPdfFullscreen ? 'cursor-default' : 'touch-none cursor-move')}>
               <Move className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-xs">{docsById.get(layout.secondaryId)?.title ?? t('ملف عائم', 'Floating PDF')}</span>
               <label className="flex items-center gap-1 text-[9px] text-muted-foreground"><span>%</span><input type="range" min="10" max="100" value={layout.floating.opacity} aria-label={t('شفافية الملف العائم', 'Floating PDF opacity')} data-testid="input-floating-opacity" onChange={(event) => patchLayout({ floating: { ...layout.floating, opacity: Number(event.target.value) } })} className="w-16 accent-[hsl(var(--gold))]" /></label>
+              <button type="button" data-testid="button-floating-pdf-fullscreen" aria-pressed={floatingPdfFullscreen}
+                aria-label={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+                title={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+                onPointerDown={(event) => event.stopPropagation()} onClick={() => setFloatingPdfFullscreen((value) => !value)}
+                className="grid size-7 place-items-center rounded-md hover:bg-secondary">
+                {floatingPdfFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              </button>
               <button type="button" data-testid="button-pin-floating" aria-pressed={layout.floating.pinned} aria-label={layout.floating.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')} onMouseDown={(event) => event.stopPropagation()} onClick={() => patchLayout({ floating: { ...layout.floating, pinned: !layout.floating.pinned } })} className={cn('grid size-7 place-items-center rounded-md hover:bg-secondary', layout.floating.pinned && 'text-[hsl(var(--gold))]')}><PanelTop className="size-3.5" /></button>
               <button type="button" data-testid="button-hide-floating" aria-label={t('إخفاء النافذة', 'Hide window')} onMouseDown={(event) => event.stopPropagation()} onClick={() => patchLayout({ floating: { ...layout.floating, hidden: true } })} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><Minus className="size-3.5" /></button>
               <button type="button" data-testid="button-close-floating" aria-label={t('إغلاق الملف العائم', 'Close floating PDF')} onMouseDown={(event) => event.stopPropagation()} onClick={closeSecondary} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button>
             </div>}
+            {isFullscreen && !floatingPdfFullscreen && <button type="button" data-testid="button-floating-pdf-fullscreen-overlay" aria-pressed={false}
+              aria-label={t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+              title={t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+              onClick={() => setFloatingPdfFullscreen(true)}
+              className="theme-chrome absolute end-2 top-2 z-[55] grid size-9 place-items-center rounded-lg border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.86)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
+              <Maximize2 className="size-4" />
+            </button>}
             <div className="min-h-0 flex-1" style={{ opacity: layout.floating.opacity / 100 }}>{renderPane(layout.secondaryId, 'secondary')}</div>
-            {!isFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onPointerDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 right-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
+            {!isFullscreen && !floatingPdfFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onPointerDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 right-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
           </div>
         )}
       </>}
@@ -843,6 +873,12 @@ function Workspace({
       document.documentElement.requestFullscreen?.().catch(() => undefined);
     }
   }, []);
+  useEffect(() => {
+    if (pane !== 'primary') return;
+    const onTogglePrimaryFullscreen = () => toggleFullscreen();
+    window.addEventListener('aew:toggle-primary-pdf-fullscreen', onTogglePrimaryFullscreen);
+    return () => window.removeEventListener('aew:toggle-primary-pdf-fullscreen', onTogglePrimaryFullscreen);
+  }, [pane, toggleFullscreen]);
   const togglePresenter = useCallback(() => {
     if (!presenterOn) { setPresenterOn(true); remote.setPresenter({ visible: true }); }
     else if (!remote.presenter.visible) remote.setPresenter({ visible: true });

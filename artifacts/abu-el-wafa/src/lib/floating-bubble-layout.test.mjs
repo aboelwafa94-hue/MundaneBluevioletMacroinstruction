@@ -44,6 +44,17 @@ test('primary PDF pointer interaction wires to auto-collapse and both windows ex
   assert.match(calculator, /aew:calculator-bubble-pinned/);
 });
 
+test('primary and floating PDFs have separate fullscreen controls and states', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen"/);
+  assert.match(workspace, /aew:toggle-primary-pdf-fullscreen/);
+  assert.match(workspace, /if \(pane !== 'primary'\) return;/);
+  assert.match(workspace, /data-testid="button-floating-pdf-fullscreen"/);
+  assert.match(workspace, /data-testid="button-floating-pdf-fullscreen-overlay"/);
+  assert.match(workspace, /data-floating-fullscreen=\{floatingPdfFullscreen \? 'true' : 'false'\}/);
+  assert.match(workspace, /inset: 0, zIndex: 60/);
+});
+
 test('ungrouped bubbles are separated and clamped even near a screen edge', () => {
   const [first, second] = separateFloatingBubblePositions(
     { x: 8, y: 100 },
