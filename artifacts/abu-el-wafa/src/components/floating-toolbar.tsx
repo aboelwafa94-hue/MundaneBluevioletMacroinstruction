@@ -20,7 +20,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
-import { radialToolScrollSteps, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 
@@ -152,7 +152,7 @@ export interface FloatingToolbarProps {
   currentPage: number; totalPages: number; onNextPage: () => void; onPrevPage: () => void;
   onHideToolbar: () => void;
 }
-type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | 'utility' | null;
+type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | 'utility' | 'quickColors' | null;
 
 function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: () => void }) {
   const { t } = useSettings();
@@ -1320,17 +1320,17 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const { t } = useSettings();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
-  const [mateScrollStart, setMateScrollStart] = useState(0);
+  const [mateScrollOffset, setMateScrollOffset] = useState(0);
+  const [mateToolArcVisible, setMateToolArcVisible] = useState(true);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
   const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' } | null>(null);
   const flyRef = useRef<HTMLDivElement>(null);
   const radialRingRef = useRef<HTMLDivElement>(null);
-  const radialSwipeRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
+  const radialSwipeRef = useRef<{ pointerId: number; startX: number; lastX: number; startY: number; dragging: boolean } | null>(null);
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
   const radialSuppressClickRef = useRef(false);
   const radialSuppressTimerRef = useRef<number | null>(null);
-  const radialWheelRef = useRef({ distance: 0, lastScrollAt: 0 });
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
   const isClassic = p.state.style === 'classic';
@@ -1434,10 +1434,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mainEntries: RadialEntry[] = p.presentation.order
     .filter((tool) => p.presentation.radialTools.includes(tool) && (p.canUseTeacherTools || tool !== 'teacherTools'))
     .map(toolEntry);
-  const paletteEntry: RadialEntry = {
-    id: 'palette', label: t('لون القلم', 'Ink color'), icon: CircleDot,
-    testId: 'radial-tool-palette', onClick: () => {},
-  };
   const hiddenToolEntries: RadialEntry[] = p.presentation.order
     .filter((tool) => !p.presentation.radialTools.includes(tool) && tool !== 'shapes' && tool !== 'teacherTools')
     .map(toolEntry);
@@ -1485,16 +1481,20 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     },
   ];
   const mateEntries = [
-    paletteEntry,
     ...mainEntries,
     ...shapeEntries,
     ...utilityEntries,
   ].filter((entry) => !(p.fullscreen && (entry.id === 'calculator' || entry.id === 'files')));
-  const mateArcLength = orbitRadius * (215 * Math.PI / 180);
+  const mateToolArcStart = 100;
+  const mateToolArcEnd = 260;
+  const mateArcLength = orbitRadius * ((mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
   const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / 36) + 1));
   const mateMaxScrollStart = Math.max(0, mateEntries.length - mateVisibleCount);
-  const normalizedMateScrollStart = Math.min(mateScrollStart, mateMaxScrollStart);
-  const visibleMateEntries = mateEntries.slice(normalizedMateScrollStart, normalizedMateScrollStart + mateVisibleCount);
+  const normalizedMateScrollOffset = Math.max(0, Math.min(mateScrollOffset, mateMaxScrollStart));
+  const mateFirstIndex = Math.max(0, Math.floor(normalizedMateScrollOffset));
+  const mateLastIndex = Math.min(mateEntries.length, Math.ceil(normalizedMateScrollOffset + mateVisibleCount));
+  const visibleMateEntries = mateEntries.slice(mateFirstIndex, mateLastIndex)
+    .map((entry, index) => ({ entry, index: mateFirstIndex + index }));
   const pageEntries = page === 0
     ? mainEntries
     : page === 1 ? shapeEntries : utilityEntries;
@@ -1503,7 +1503,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const changePage = useCallback((next: number) => { setPage((next + 3) % 3); setFly(null); }, [setFly]);
   const onMateRingPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
-    const isIgnoredTarget = Boolean(target?.closest('[data-radial-ignore-swipe], [data-testid="radial-tool-options"]'));
+    const isIgnoredTarget = Boolean(target?.closest('[data-radial-ignore-swipe], [data-radial-fixed-control], [data-testid="radial-tool-options"]'));
+    const ringBounds = radialRingRef.current?.getBoundingClientRect();
+    const isToolHalf = Boolean(ringBounds && event.clientX < ringBounds.left + ringBounds.width / 2);
+    if (!mateToolArcVisible || !isToolHalf) return;
     if (!shouldStartRadialSwipe({
       pointerType: event.pointerType,
       button: event.button,
@@ -1519,6 +1522,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     radialSwipeRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
+      lastX: event.clientX,
       startY: event.clientY,
       dragging: false,
     };
@@ -1537,6 +1541,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         start.dragging = true;
         nativeEvent.preventDefault();
         nativeEvent.stopPropagation();
+        const horizontalDelta = nativeEvent.clientX - start.lastX;
+        start.lastX = nativeEvent.clientX;
+        const scrollDelta = radialToolScrollDelta({ deltaX: horizontalDelta, itemExtent: 36 });
+        if (scrollDelta !== null) {
+          setMateScrollOffset((current) => Math.max(0, Math.min(mateMaxScrollStart, current + scrollDelta)));
+        }
       }
     };
     const onFinish = (nativeEvent: globalThis.PointerEvent) => {
@@ -1554,10 +1564,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         }, 500);
         nativeEvent.preventDefault();
         nativeEvent.stopPropagation();
-        const steps = radialToolScrollSteps({ deltaX });
-        if (steps !== null) {
-          setMateScrollStart((current) => Math.max(0, Math.min(mateMaxScrollStart, current + steps)));
-        }
       }
       cleanup();
     };
@@ -1583,7 +1589,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   };
   const onMateRingWheel = useCallback((event: globalThis.WheelEvent) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('[data-radial-ignore-swipe], [data-testid="radial-tool-options"]')) return;
+    const ringBounds = radialRingRef.current?.getBoundingClientRect();
+    const isToolHalf = Boolean(ringBounds && event.clientX < ringBounds.left + ringBounds.width / 2);
+    if (!mateToolArcVisible || !isToolHalf || target?.closest('[data-radial-ignore-swipe], [data-radial-fixed-control], [data-testid="radial-tool-options"]')) return;
     const rawDelta = toolbarWheelDelta({
       deltaX: event.deltaX,
       deltaY: event.deltaY,
@@ -1593,18 +1601,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (rawDelta === null) return;
     event.preventDefault();
     event.stopPropagation();
-    const now = performance.now();
-    const gesture = radialWheelRef.current;
-    if (now - gesture.lastScrollAt > 300) gesture.distance = 0;
     const unitScale = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? viewport.height : 1;
-    gesture.distance -= rawDelta * unitScale;
-    const steps = radialToolScrollSteps({ deltaX: gesture.distance, threshold: 48 });
-    if (steps !== null && now - gesture.lastScrollAt >= 220) {
-      gesture.distance = 0;
-      gesture.lastScrollAt = now;
-      setMateScrollStart((current) => Math.max(0, Math.min(mateMaxScrollStart, current + steps)));
+    const scrollDelta = radialToolScrollDelta({ deltaX: -rawDelta * unitScale, itemExtent: 80 });
+    if (scrollDelta !== null) {
+      setMateScrollOffset((current) => Math.max(0, Math.min(mateMaxScrollStart, current + scrollDelta)));
     }
-  }, [isMate, open, mateMaxScrollStart, viewport.height]);
+  }, [mateToolArcVisible, mateMaxScrollStart, viewport.height]);
   useEffect(() => {
     const ring = radialRingRef.current;
     if (!isMate || !open || !ring) return;
@@ -1649,13 +1651,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         }
       : pos;
 
-  const renderRadialEntry = (entry: RadialEntry, index: number) => {
-    const count = isMate ? visibleMateEntries.length : visiblePageEntries.length;
+  const renderRadialEntry = (entry: RadialEntry, index: number, mateIndex?: number) => {
     const angle = isMate
-      ? (-25 + (index / Math.max(1, count - 1)) * -215) * Math.PI / 180
+      ? (mateToolArcStart + ((mateIndex! - normalizedMateScrollOffset) / Math.max(1, mateVisibleCount - 1))
+        * (mateToolArcEnd - mateToolArcStart)) * Math.PI / 180
       : isClassic
-        ? -Math.PI / 2 + (index / count) * Math.PI * 2
-        : (index / count) * Math.PI * 2 + Math.PI / count;
+        ? -Math.PI / 2 + (index / visiblePageEntries.length) * Math.PI * 2
+        : (index / visiblePageEntries.length) * Math.PI * 2 + Math.PI / visiblePageEntries.length;
     const x = Math.cos(angle) * orbitRadius, y = Math.sin(angle) * orbitRadius;
     const Icon = entry.icon;
     const isPalette = entry.id === 'palette';
@@ -1712,11 +1714,35 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         <ChevronDown className="size-2.5" /></button>}
     </div>;
   };
+  const mateFixedControls = [
+    {
+      id: 'quick-colors-edit', angle: 12, label: t('تعديل الألوان السريعة', 'Edit quick colors'),
+      icon: <Pencil className="size-3.5" />,
+      action: (event: React.MouseEvent<HTMLButtonElement>) => toggleFly('quickColors', event),
+      active: fly === 'quickColors',
+    },
+    {
+      id: 'input-mode', angle: 40,
+      label: t(p.inputMode === 'write' ? 'وضع الكتابة، اضغط للتبديل إلى السحب' : 'وضع السحب، اضغط للتبديل إلى الكتابة',
+        p.inputMode === 'write' ? 'WRITE mode, click to switch to SCROLL' : 'SCROLL mode, click to switch to WRITE'),
+      icon: p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />,
+      action: () => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'),
+      active: false,
+    },
+    {
+      id: 'tool-arc-toggle', angle: 68,
+      label: t(mateToolArcVisible ? 'إخفاء قوس الأدوات' : 'إظهار قوس الأدوات',
+        mateToolArcVisible ? 'Hide tool arc' : 'Show tool arc'),
+      icon: mateToolArcVisible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />,
+      action: () => setMateToolArcVisible((visible) => !visible),
+      active: false,
+    },
+  ];
 
   return <>
     <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
-     data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-open={open} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
+      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>
       <div ref={isMate ? radialRingRef : undefined} aria-hidden={!open} data-testid={isMate ? 'radial-matepad-c-ring' : undefined} className={cn(
         'absolute inset-0 rounded-full border shadow-[0_14px_34px_-16px_hsl(222_60%_2%/0.9)] transition-[opacity,transform] ease-out',
@@ -1726,17 +1752,52 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         onPointerDown={isMate && open ? onMateRingPointerDown : undefined}
         onClickCapture={isMate && open ? onMateRingClickCapture : undefined}
       >
-        {open && isMate && <svg aria-hidden="true" className="radial-matepad-c-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <path className="radial-matepad-c-track" d="M84.4 34 A38 38 0 1 0 31 83" />
-          <path className="radial-matepad-c-face" d="M84.4 34 A38 38 0 1 0 31 83" />
-        </svg>}
-        {open && isMate && visibleMateEntries.map(renderRadialEntry)}
+         {open && isMate && <svg aria-hidden="true" className="radial-matepad-c-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+           {mateToolArcVisible && <>
+             <path className="radial-matepad-c-track" d="M37 86 A38 38 0 0 1 37 14" />
+             <path className="radial-matepad-c-face" d="M37 86 A38 38 0 0 1 37 14" />
+           </>}
+           <path className="radial-matepad-fixed-track" d="M63 14 A38 38 0 0 1 63 86" />
+           <path className="radial-matepad-fixed-face" d="M63 14 A38 38 0 0 1 63 86" />
+         </svg>}
+         {open && isMate && mateToolArcVisible && <div data-testid="radial-mate-tool-half" className="radial-mate-tool-half absolute inset-0 z-[2]">
+           {visibleMateEntries.map(({ entry, index }) => renderRadialEntry(entry, index, index))}
+         </div>}
+         {open && isMate && <>
+           {p.quickColors.map((color, index) => {
+             const angle = (-68 + index * 27) * Math.PI / 180;
+             const x = Math.cos(angle) * orbitRadius, y = Math.sin(angle) * orbitRadius;
+             return <button key={`mate-fixed-color-${index}`} type="button" data-radial-ignore-swipe data-radial-fixed-control
+               data-testid={`radial-fixed-color-${index + 1}`}
+               aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
+               aria-pressed={p.color.toLowerCase() === color.toLowerCase()}
+               onClick={() => p.onQuickColor(color)}
+               className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
+                 p.color.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
+               style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', backgroundColor: color }} />;
+           })}
+           {mateFixedControls.map((control) => {
+             const angle = control.angle * Math.PI / 180;
+             const x = Math.cos(angle) * orbitRadius, y = Math.sin(angle) * orbitRadius;
+             return <button key={control.id} type="button" data-radial-ignore-swipe data-radial-fixed-control
+               data-testid={`radial-${control.id}`} aria-label={control.label} title={control.label}
+               aria-pressed={control.id === 'tool-arc-toggle' ? mateToolArcVisible
+                 : control.id === 'input-mode' ? p.inputMode === 'write' : control.active}
+               onClick={control.action}
+               className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
+                 control.id === 'input-mode' && cn('size-8', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll'),
+                 control.active && 'radial-fixed-control-active')}
+               style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
+               {control.icon}
+             </button>;
+           })}
+         </>}
       </div>
       {open && isClassic && <>
         <div aria-hidden="true" className="radial-classic-inner"
           style={{ width: openSize * 0.76, height: openSize * 0.76 }} />
         <div data-testid="radial-classic-entry-layer" className="absolute inset-0 z-[2]">
-          {visiblePageEntries.map(renderRadialEntry)}
+          {visiblePageEntries.map((entry, index) => renderRadialEntry(entry, index))}
         </div>
       </>}
       {open && <>
@@ -1799,27 +1860,17 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           testPrefix="radial-closed" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
       </div>}
     </div>
-    {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(420px,calc(100vw-16px))] -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border shadow-md"
+    {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(240px,calc(100vw-16px))] -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border shadow-md"
       style={{ top: openSize + 6 }}>
-      <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
-        theme={p.presentation.theme}
-        testPrefix="radial" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
-      <span aria-hidden className="h-4 w-px bg-border/80" />
-      <button type="button" data-testid="radial-input-mode" aria-label={`${t(p.inputMode === 'write' ? 'وضع الكتابة — اضغط للسحب' : 'وضع السحب — اضغط للكتابة', p.inputMode === 'write' ? 'WRITE mode — click for SCROLL' : 'SCROLL mode — click for WRITE')}`}
-        onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
-        className={cn('radial-mode-switch flex h-7 items-center gap-1 rounded-full px-2 text-[9px] font-semibold tracking-wide', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}>
-        {p.inputMode === 'write' ? <AnnotationPenIcon className="size-3.5" /> : <Hand className="size-3.5" />}<span>{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
-      </button>
-      <span aria-hidden className="h-4 w-px bg-border/80" />
        {isMate
          ? mateMaxScrollStart > 0 && <span data-testid="radial-scroll-position" role="progressbar"
              aria-label={t('موضع الأدوات الظاهر', 'Visible tools position')}
-             aria-valuemin={0} aria-valuemax={mateMaxScrollStart} aria-valuenow={normalizedMateScrollStart}
-             title={t('اسحب على القوس يمينًا أو يسارًا لعرض بقية الأيقونات', 'Drag the arc left or right to reveal the remaining icons')}
+              aria-valuemin={0} aria-valuemax={mateMaxScrollStart} aria-valuenow={normalizedMateScrollOffset}
+              title={t('اسحب قوس الأدوات يمينًا أو يسارًا لعرض بقية الأيقونات', 'Drag the tool arc left or right to reveal more icons')}
              className="radial-scroll-track">
              <i style={{
                width: `${Math.max(18, (mateVisibleCount / mateEntries.length) * 100)}%`,
-               marginInlineStart: `${(normalizedMateScrollStart / mateMaxScrollStart) * (100 - Math.max(18, (mateVisibleCount / mateEntries.length) * 100))}%`,
+                marginInlineStart: `${(normalizedMateScrollOffset / mateMaxScrollStart) * (100 - Math.max(18, (mateVisibleCount / mateEntries.length) * 100))}%`,
              }} />
            </span>
          : <span data-testid="radial-page-indicator" dir="ltr"
@@ -1838,7 +1889,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
        className="toolbar-popover-surface fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl"
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} dir="rtl"
         style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
-        <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : t('المؤشر', 'Pointer')}</strong>
+         <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : t('المؤشر', 'Pointer')}</strong>
          <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button></div>
         {fly === 'utility' && <div className="grid grid-cols-4 gap-1">
           <button type="button" data-testid="radial-delete" aria-label={t('حذف المحدد', 'Delete selection')} title={t('حذف المحدد', 'Delete selection')} disabled={!p.selCount} onClick={p.onDelete} className="grid size-10 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><Trash2 className="size-4" /></button>
@@ -1850,6 +1901,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           <button type="button" data-testid="radial-scroll-settings" aria-label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} title={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => { setFly(null); p.onOpenScrollSettings(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><MoveVertical className="size-4" /></button>
           <button type="button" data-testid="radial-hide" aria-label={t('إخفاء الشريط', 'Hide toolbar')} title={t('إخفاء الشريط', 'Hide toolbar')} onClick={() => { setFly(null); p.onHideToolbar(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><EyeOff className="size-4" /></button>
         </div>}
+        {fly === 'quickColors' && <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
+          onApply={p.onQuickColor} activeColor={p.color} theme={p.presentation.theme}
+          testPrefix="radial-edit" side="bottom" />}
        {fly === 'pen' && <DrawingToolOptionsPanel p={p} profileKind="pen" />}
        {fly === 'highlight' && <DrawingToolOptionsPanel p={p} profileKind="highlight" />}
         {fly === 'eraser' && <EraserOptionsPanel p={p} onClose={close} />}

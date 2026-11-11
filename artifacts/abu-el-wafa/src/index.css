@@ -512,6 +512,28 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .radial-matepad-c-track { stroke: hsl(0 0% 7% / var(--toolbar-surface-opacity, .98)); stroke-width: 21; }
 .radial-matepad-c-face { stroke: hsl(0 0% 12% / var(--toolbar-surface-opacity, .99)); stroke-width: 18; }
+.radial-matepad-fixed-track,
+.radial-matepad-fixed-face {
+  fill: none;
+  stroke-linecap: round;
+}
+.radial-matepad-fixed-track { stroke: hsl(0 0% 7% / var(--toolbar-surface-opacity, .98)); stroke-width: 21; }
+.radial-matepad-fixed-face { stroke: hsl(0 0% 12% / var(--toolbar-surface-opacity, .99)); stroke-width: 18; }
+.radial-mate-tool-half {
+  clip-path: inset(0 50% 0 0);
+  touch-action: pan-y;
+}
+.radial-fixed-control {
+  border-color: hsl(0 0% 100% / .32);
+  background-color: hsl(220 20% 14% / .98);
+  color: hsl(0 0% 96%);
+  transition: box-shadow 120ms ease, transform 120ms ease;
+}
+.radial-fixed-control:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .34); }
+.radial-fixed-control-active {
+  border-color: hsl(var(--gold));
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .32);
+}
 .radial-classic {
   border-color: transparent !important;
   box-shadow: none !important;
@@ -858,6 +880,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 [data-toolbar-theme="light"] .radial-matepad-c-track { stroke: hsl(0 0% 83% / var(--toolbar-surface-opacity, .98)); }
 [data-toolbar-theme="light"] .radial-matepad-c-face { stroke: hsl(0 0% 96% / var(--toolbar-surface-opacity, .99)); }
+[data-toolbar-theme="light"] .radial-matepad-fixed-track { stroke: hsl(0 0% 83% / var(--toolbar-surface-opacity, .98)); }
+[data-toolbar-theme="light"] .radial-matepad-fixed-face { stroke: hsl(0 0% 96% / var(--toolbar-surface-opacity, .99)); }
 [data-toolbar-theme="light"] .radial-classic {
   background:
     repeating-conic-gradient(from -22.5deg, hsl(0 0% 97% / var(--toolbar-surface-opacity, .9)) 0deg 43deg, hsl(210 16% 80% / var(--toolbar-surface-opacity, .74)) 43deg 45deg),
@@ -890,6 +914,15 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-color: hsl(41 54% 48%);
   background: hsl(174 58% 35%);
   color: white;
+}
+[data-toolbar-theme="light"] .radial-fixed-control {
+  border-color: hsl(218 20% 68%);
+  background-color: hsl(0 0% 100% / .98);
+  color: hsl(221 38% 15%);
+}
+[data-toolbar-theme="light"] .radial-fixed-control-active {
+  border-color: hsl(41 54% 48%);
+  box-shadow: 0 0 0 2px hsl(41 54% 48% / .28);
 }
 [data-toolbar-theme="light"] .radial-mode-write {
   background: hsl(174 58% 35%);
