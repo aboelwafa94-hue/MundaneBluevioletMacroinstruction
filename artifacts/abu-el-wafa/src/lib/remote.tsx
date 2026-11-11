@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isTypingTarget, readJSON, writeJSON } from '@/lib/settings';
-import type { ArrowNavigationMode } from './air-keyboard-navigation.mjs';
+import { shouldRouteRemoteArrowFromFocusedButton, type ArrowNavigationMode } from './air-keyboard-navigation.mjs';
 
 /* ============================================================
  * Shortcut + remote bindings, presenter pointer settings and a
@@ -279,13 +279,25 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       if (isModifierOnly(e)) return;
       const actions = indexRef.current.get(comboId(comboFromEvent(e)));
       if (!actions) return;
-      const inCalculator = !!(e.target as HTMLElement)?.closest?.('[data-testid="calculator"]');
+      const target = e.target as HTMLElement | null;
+      const inCalculator = !!target?.closest?.('[data-testid="calculator"]');
       // A remote must be able to hide the focused calculator again. Never
       // intercept plain printable characters used to enter an expression.
       const calculatorToggle = inCalculator && actions.length === 1 && actions[0] === 'calculator'
         && (e.ctrlKey || e.altKey || e.metaKey || e.key.length > 1);
       if ((isTypingTarget(e.target) || inCalculator) && !calculatorToggle) return;
-      if (interactiveTarget(e.target) && !state.presenter.presentationMode && !calculatorToggle) return;
+      const focusedButton = !!target?.closest?.('button');
+      const arrowNavigationFromButton = actions.length === 1 && shouldRouteRemoteArrowFromFocusedButton({
+        key: e.key,
+        action: actions[0],
+        focusedButton,
+        editableTarget: isTypingTarget(e.target),
+        calculatorTarget: inCalculator,
+        dialogOpen: modalOpen(),
+        menuItemTarget: !!target?.closest?.('[role="menuitem"],[role="option"],[role="tab"]'),
+        sliderTarget: !!target?.closest?.('[role="slider"],input[type="range"]'),
+      });
+      if (interactiveTarget(e.target) && !state.presenter.presentationMode && !calculatorToggle && !arrowNavigationFromButton) return;
       // Ambiguous: two actions on one key -> never dispatch either.
       if (actions.length > 1) { e.preventDefault(); return; }
       const a = actions[0];

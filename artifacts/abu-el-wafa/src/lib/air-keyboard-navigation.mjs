@@ -1,4 +1,32 @@
 const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+const ARROW_NAVIGATION_ACTIONS = new Set([
+  'scrollUp', 'scrollDown', 'scrollLeft', 'scrollRight', 'nextPage', 'prevPage',
+]);
+
+/**
+ * Bluetooth remotes often leave keyboard focus on the last toolbar button.
+ * Let mapped arrow navigation win there, while preserving arrows in editors,
+ * dialogs, menus, and controls that have their own arrow-key behavior.
+ */
+export function shouldRouteRemoteArrowFromFocusedButton({
+  key,
+  action,
+  focusedButton = false,
+  editableTarget = false,
+  calculatorTarget = false,
+  dialogOpen = false,
+  menuItemTarget = false,
+  sliderTarget = false,
+} = {}) {
+  return ARROW_KEYS.has(key)
+    && ARROW_NAVIGATION_ACTIONS.has(action)
+    && focusedButton
+    && !editableTarget
+    && !calculatorTarget
+    && !dialogOpen
+    && !menuItemTarget
+    && !sliderTarget;
+}
 
 export function shouldIgnoreGlobalDocumentKeys({
   defaultPrevented = false,

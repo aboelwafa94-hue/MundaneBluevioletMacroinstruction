@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from './air-keyboard-navigation.mjs';
+import {
+  resolveArrowNavigation,
+  shouldIgnoreGlobalDocumentKeys,
+  shouldRouteRemoteArrowFromFocusedButton,
+} from './air-keyboard-navigation.mjs';
 
 test('smart vertical flow scrolls with vertical arrows and keeps horizontal panning available', () => {
   assert.equal(resolveArrowNavigation('ArrowUp', 'smart', 'vertical'), 'scrollUp');
@@ -37,6 +41,31 @@ test('pan mode overrides flow and pans in the physical arrow direction', () => {
 test('non-arrow keys are not intercepted by smart navigation', () => {
   assert.equal(resolveArrowNavigation('PageDown', 'smart', 'horizontal'), null);
   assert.equal(resolveArrowNavigation('a', 'page', 'vertical'), null);
+});
+
+test('mapped remote arrows navigate the PDF while focus remains on a toolbar button', () => {
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    assert.equal(shouldRouteRemoteArrowFromFocusedButton({
+      key,
+      action: 'scrollDown',
+      focusedButton: true,
+    }), true);
+  }
+  assert.equal(shouldRouteRemoteArrowFromFocusedButton({
+    key: 'ArrowRight',
+    action: 'nextPage',
+    focusedButton: true,
+  }), true);
+});
+
+test('remote arrows keep native behavior in editors, menus, dialogs, and sliders', () => {
+  const base = { key: 'ArrowDown', action: 'scrollDown', focusedButton: true };
+  for (const option of ['editableTarget', 'calculatorTarget', 'dialogOpen', 'menuItemTarget', 'sliderTarget']) {
+    assert.equal(shouldRouteRemoteArrowFromFocusedButton({ ...base, [option]: true }), false, `${option} should keep native behavior`);
+  }
+  assert.equal(shouldRouteRemoteArrowFromFocusedButton({ ...base, action: 'toolPen' }), false);
+  assert.equal(shouldRouteRemoteArrowFromFocusedButton({ ...base, key: 'Enter' }), false);
+  assert.equal(shouldRouteRemoteArrowFromFocusedButton({ ...base, focusedButton: false }), false);
 });
 
 test('document navigation yields to editable controls, dialogs, calculator, and captured shortcuts', () => {
