@@ -34,3 +34,15 @@ test('fullscreen file, back, teacher, and geometry controls share one responsive
     'geometry tools must not be rendered as a second overlapping fullscreen button',
   );
 });
+
+test('fullscreen exit stays visible at the upper-right even when the bottom bar is collapsed', () => {
+  const control = workspaceSource.match(
+    /<button type="button" data-testid="button-fullscreen-toggle-pinned"[\s\S]*?<\/button>/,
+  )?.[0];
+
+  assert.ok(control, 'expected a persistent fullscreen exit button');
+  assert.match(control, /absolute right-3 top-3/);
+  assert.match(control, /onClick=\{toggleFullscreen\}/);
+  assert.match(control, /<Minimize2/);
+  assert.match(workspaceSource, /\{isFs && shortcutOwner && \(\s*<button type="button" data-testid="button-fullscreen-toggle-pinned"/);
+});
