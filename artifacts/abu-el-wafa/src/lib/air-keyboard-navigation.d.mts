@@ -8,6 +8,17 @@ export type ArrowNavigationAction =
   | 'scrollUp'
   | 'scrollDown';
 
+export function shouldRouteRemoteArrowFromFocusedButton(options: {
+  key?: string;
+  action?: string;
+  focusedButton?: boolean;
+  editableTarget?: boolean;
+  calculatorTarget?: boolean;
+  dialogOpen?: boolean;
+  menuItemTarget?: boolean;
+  sliderTarget?: boolean;
+}): boolean;
+
 export function shouldIgnoreGlobalDocumentKeys(options?: {
   defaultPrevented?: boolean;
   isComposing?: boolean;
