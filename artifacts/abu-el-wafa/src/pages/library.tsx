@@ -27,6 +27,9 @@ import type { AnnObj } from '@/lib/annotations';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import {
+  drainIncomingPdfUris, incomingPdfFilename, subscribeToIncomingPdfUris,
+} from '@/lib/external-pdf-open';
 
 type Kind = 'all' | 'pdf' | 'pptx' | 'note' | 'folders';
 type Scope = 'library' | 'favorites' | 'recent';
@@ -257,9 +260,10 @@ export default function Library() {
   const recent = useMemo(() => docs.filter((d) => d.openedAt).sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 4), [docs]);
 
   /* ---------- actions ---------- */
-  const importFiles = async (files: File[]) => {
+  const importFiles = async (files: File[], options: { openAfterImport?: boolean } = {}) => {
     if (!files.length) return;
     let ok = 0;
+    let docToOpen: string | null = null;
     for (const f of files) {
       setImporting((l) => [...l, f.name]);
       try {
@@ -279,12 +283,15 @@ export default function Library() {
           throw new Error(t('اختر ملف PDF أو PowerPoint بصيغة PPTX', 'Choose a PDF or PowerPoint PPTX file'));
         }
         const now = Date.now();
+        const id = uid();
         await createDoc({
-          id: uid(), kind, title: f.name.replace(/\.(pdf|pptx)$/i, ''), createdAt: now, updatedAt: now, openedAt: null,
-          favorite: false, folderId: scope === 'library' ? folderId : null, pageCount, size: f.size, thumbnail, lastPage: 1,
+          id, kind, title: f.name.replace(/\.(pdf|pptx)$/i, ''), createdAt: now, updatedAt: now, openedAt: null,
+          favorite: false, folderId: options.openAfterImport ? null : scope === 'library' ? folderId : null,
+          pageCount, size: f.size, thumbnail, lastPage: 1,
           ...(kind === 'pptx' ? { pageWidth, pageHeight } : {}),
         }, f);
         ok++;
+        if (options.openAfterImport) docToOpen = id;
       } catch (e) {
         const pptxFile = isPptxFilename(f.name);
         if (!pptxFile) recordPdfImportFailure(e, 'library-import', getPdfRuntimeInfo());
@@ -295,7 +302,55 @@ export default function Library() {
       }
     }
     if (ok) toast({ title: ok === 1 ? t('تمت إضافة الملف إلى مكتبتك', 'File added') : t(`تمت إضافة ${ok} ملفات`, `${ok} files added`), description: t('محفوظ على هذا الجهاز فقط', 'Stored on this device only') });
+    if (docToOpen) navigate(`/document/${encodeURIComponent(docToOpen)}`);
   };
+
+  const importFilesRef = useRef(importFiles);
+  importFilesRef.current = importFiles;
+
+  useEffect(() => {
+    const isAndroidTauri = '__TAURI_INTERNALS__' in window && /Android/i.test(navigator.userAgent);
+    if (!isAndroidTauri) return;
+
+    let active = true;
+    let processing = false;
+    let queuedDuringProcessing = false;
+    const processIncomingPdfs = async () => {
+      if (processing) {
+        queuedDuringProcessing = true;
+        return;
+      }
+      processing = true;
+      do {
+        queuedDuringProcessing = false;
+        const uris = drainIncomingPdfUris();
+        for (const uri of uris) {
+          if (!active) break;
+          try {
+            const { readFile } = await import('@tauri-apps/plugin-fs');
+            const bytes = await readFile(uri);
+            const fileName = incomingPdfFilename(uri);
+            const file = new File([bytes], fileName, { type: 'application/pdf' });
+            await importFilesRef.current([file], { openAfterImport: true });
+          } catch {
+            toast({
+              title: t('تعذر فتح ملف PDF', 'Could not open PDF'),
+              description: t('تعذر قراءة الملف المحدد. أعد فتحه من مدير الملفات.', 'The selected file could not be read. Try opening it again from your file manager.'),
+              variant: 'destructive',
+            });
+          }
+        }
+      } while (active && queuedDuringProcessing);
+      processing = false;
+    };
+
+    const unsubscribe = subscribeToIncomingPdfUris(() => { void processIncomingPdfs(); });
+    void processIncomingPdfs();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [t, toast]);
 
   const importImages = async (files: File[]) => {
     if (!files.length) return;
