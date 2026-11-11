@@ -912,7 +912,10 @@ function Workspace({
       if (clearModeButtonClickTimerRef.current != null) window.clearTimeout(clearModeButtonClickTimerRef.current);
     };
   }, [clampModeButtonPosition]);
-  const { mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers } = useInputMode(
+  const {
+    mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers,
+    androidFingerWritingEnabled, toggleAndroidFingerWriting,
+  } = useInputMode(
     (factor) => pinchZoomRef.current(factor),
     activeScrollSettings,
     pageSettings.dragResistance,
@@ -925,6 +928,13 @@ function Workspace({
     androidAutoInputRouting,
     windowsDesktopInput,
   );
+  const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
+  const androidFingerModeStatus = androidFingerWritingEnabled
+    ? t('القلم واللمس', 'Pen + touch')
+    : t('القلم فقط', 'Pen only');
+  const androidFingerModeAction = androidFingerWritingEnabled
+    ? t('القلم والإصبع يكتبان كلٌ على حدة؛ تُحجب لمسات الإصبع أثناء تماس القلم. اضغط للقلم فقط.', 'Pen and touch can write separately; touch is suppressed while the pen is in contact. Tap for pen only.')
+    : t('القلم يكتب والإصبع للتصفح؛ اضغط للسماح بكتابة الإصبع', 'Pen writes and touch navigates; tap to allow finger writing');
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
   const hint = (a: ActionId) => (keys[a] ? ` (${keys[a]})` : '');
@@ -3654,15 +3664,23 @@ function Workspace({
               {!readerControls.collapsed && <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
                 <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
                 {layer === 'board' && <span className="text-[10px] font-semibold">{t('سبورة', 'Board')}</span>}
-                <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
-                  aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
+                <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode}
+                  data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
+                  aria-pressed={inputModeButtonPressed}
+                  aria-label={androidAutoInputRouting ? androidFingerModeAction : inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
                   onClick={(event) => {
-                    changeMode(inputMode === 'write' ? 'scroll' : 'write');
+                    if (androidAutoInputRouting) toggleAndroidFingerWriting();
+                    else changeMode(inputMode === 'write' ? 'scroll' : 'write');
                     event.currentTarget.blur();
                   }}
                   className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 font-semibold text-[hsl(var(--gold))] hover:bg-secondary hover:text-[hsl(var(--petrol))]">
-                  {inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
-                  <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
+                  {androidAutoInputRouting
+                    ? androidFingerWritingEnabled ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />
+                    : inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
+                  <span data-testid="status-input-mode">
+                    {androidAutoInputRouting ? androidFingerModeStatus : inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}
+                    {!androidAutoInputRouting && keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}
+                  </span>
                 </button>
                 {!readerControls.collapsed && <>
                   {isPdfFullscreen
@@ -3893,14 +3911,15 @@ function Workspace({
             type="button"
             data-testid="button-pen-scroll-write-toggle"
             data-input-mode={inputMode}
-            aria-pressed={inputMode === 'write'}
+            data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
+            aria-pressed={inputModeButtonPressed}
             aria-label={androidAutoInputRouting
-              ? t('على Android: القلم للكتابة والإصبع للتمرير تلقائيًا؛ يغيّر هذا الزر وضع الماوس', 'Android routes pen to writing and finger to scrolling; this button changes mouse mode')
+              ? androidFingerModeAction
               : inputMode === 'write'
                 ? t('التبديل إلى تمرير الصفحة بالقلم', 'Switch to scroll the page with the pen')
                 : t('التبديل إلى الكتابة بالقلم', 'Switch to writing with the pen')}
             title={androidAutoInputRouting
-              ? t('القلم يكتب والإصبع يمرّر تلقائيًا. هذا الزر يغيّر وضع الماوس فقط.', 'Pen writes and finger scrolls automatically. This button changes mouse mode only.')
+              ? androidFingerModeAction
               : inputMode === 'write'
                 ? t('وضع الكتابة بالقلم نشط — اضغط لتحريك الصفحة بالقلم', 'Pen writing is active — tap to scroll with the pen')
                 : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
@@ -3916,22 +3935,27 @@ function Workspace({
                 clearModeButtonClickTimerRef.current = null;
                 return;
               }
-              changeMode(inputMode === 'write' ? 'scroll' : 'write');
+              if (androidAutoInputRouting) toggleAndroidFingerWriting();
+              else changeMode(inputMode === 'write' ? 'scroll' : 'write');
             }}
             className={cn(
               'theme-chrome workspace-mode fixed z-[46] grid size-9 place-items-center rounded-xl border shadow-md backdrop-blur-md transition-[transform,background-color,border-color,color] duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
-              inputMode === 'write'
+              inputModeButtonPressed
                 ? 'border-[hsl(var(--petrol)/.8)] bg-[hsl(var(--petrol)/.22)] text-[hsl(184_65%_78%)] shadow-[0_4px_16px_hsl(221_46%_7%/.42)]'
                 : 'border-[hsl(var(--gold)/.75)] bg-[hsl(221_46%_7%/.92)] text-[hsl(var(--gold))] shadow-[0_4px_16px_hsl(221_46%_7%/.42)] hover:bg-secondary',
             )}
             style={{ left: modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
           >
-            {inputMode === 'write'
-              ? <PenLine aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
-              : <Hand aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />}
+            {androidAutoInputRouting
+              ? androidFingerWritingEnabled
+                ? <Hand aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
+                : <PenLine aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
+              : inputMode === 'write'
+                ? <PenLine aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
+                : <Hand aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />}
             <span aria-hidden="true" className={cn(
               'absolute bottom-1 end-1 size-1.5 rounded-full ring-2 ring-[hsl(221_46%_7%/.9)]',
-              inputMode === 'write' ? 'bg-[hsl(var(--petrol))]' : 'bg-[hsl(var(--gold))]',
+              inputModeButtonPressed ? 'bg-[hsl(var(--petrol))]' : 'bg-[hsl(var(--gold))]',
             )} />
           </button>
         )}
@@ -4171,15 +4195,23 @@ function Workspace({
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
-            <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode} aria-pressed={inputMode === 'write'}
-              aria-label={inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
+            <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode}
+              data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
+              aria-pressed={inputModeButtonPressed}
+              aria-label={androidAutoInputRouting ? androidFingerModeAction : inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
               onClick={(event) => {
-                changeMode(inputMode === 'write' ? 'scroll' : 'write');
+                if (androidAutoInputRouting) toggleAndroidFingerWriting();
+                else changeMode(inputMode === 'write' ? 'scroll' : 'write');
                 event.currentTarget.blur();
               }}
               className="pointer-events-auto inline-flex items-center gap-1.5 border-s border-border ps-2 font-semibold text-[hsl(var(--gold))] hover:text-[hsl(var(--petrol))]">
-              {inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
-              <span data-testid="status-input-mode">{inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}{keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}</span>
+              {androidAutoInputRouting
+                ? androidFingerWritingEnabled ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />
+                : inputMode === 'scroll' ? <Hand className="size-3.5" /> : <PenLine className="size-3.5" />}
+              <span data-testid="status-input-mode">
+                {androidAutoInputRouting ? androidFingerModeStatus : inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}
+                {!androidAutoInputRouting && keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}
+              </span>
             </button>
             {layer === 'board' && (
               <WhiteboardSettingsMenu

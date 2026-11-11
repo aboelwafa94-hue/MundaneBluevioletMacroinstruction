@@ -43,7 +43,7 @@ export function resolvePointerInteractionMode(
 ): PointerInteractionMode {
   if (!androidAutoRouting) return selectedMode;
   if (pointerType === 'pen') return 'write';
-  if (pointerType === 'touch') return androidFingerWritingEnabled ? selectedMode : 'scroll';
+  if (pointerType === 'touch') return androidFingerWritingEnabled ? 'write' : 'scroll';
   return selectedMode;
 }
 

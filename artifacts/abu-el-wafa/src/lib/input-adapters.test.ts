@@ -60,12 +60,14 @@ test('Android automatic routing sends stylus to ink and touch to scrolling only 
   assert.equal(resolvePointerInteractionMode('write', 'touch', false), 'write');
 });
 
-test('Android finger writing is a local opt-in and does not change Windows pointer routing', () => {
+test('Android pen-only and pen-plus-touch modes are independent from mouse and Windows routing', () => {
   assert.equal(resolvePointerInteractionMode('write', 'touch', true), 'scroll');
   assert.equal(resolvePointerInteractionMode('write', 'touch', true, true), 'write');
-  assert.equal(resolvePointerInteractionMode('scroll', 'touch', true, true), 'scroll');
+  assert.equal(resolvePointerInteractionMode('scroll', 'touch', true, true), 'write');
   assert.equal(resolvePointerInteractionMode('write', 'touch', false, true), 'write');
+  assert.equal(resolvePointerInteractionMode('scroll', 'touch', false, false), 'scroll');
   assert.equal(resolvePointerInteractionMode('scroll', 'pen', true, true), 'write');
+  assert.equal(resolvePointerInteractionMode('scroll', 'mouse', true, true), 'scroll');
 });
 
 test('Android input preferences persist safely and clamp the pen shortcut settings', () => {
