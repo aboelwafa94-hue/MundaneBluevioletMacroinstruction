@@ -16,3 +16,6 @@ tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
 tauri = { version = "2.12.5", features = [] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-fs = "2.7.1"

@@ -1,5 +1,7 @@
-import { type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -11,6 +13,58 @@ import Library from '@/pages/library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import { StartupSplash } from '@/components/startup-splash';
+import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
+
+function AndroidIncomingPdfBridge() {
+  const [location, navigate] = useLocation();
+  const currentLocation = useRef(location);
+  currentLocation.current = location;
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+
+  useEffect(() => {
+    const isAndroidTauri = '__TAURI_INTERNALS__' in window && /Android/i.test(navigator.userAgent);
+    if (!isAndroidTauri) return;
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const recentlyReceived = new Map<string, number>();
+    const receive = (uris: string[]) => {
+      if (disposed || !Array.isArray(uris)) return;
+      const now = Date.now();
+      const fresh = uris.filter((uri) => {
+        if (typeof uri !== 'string' || (!uri.startsWith('content://') && !uri.startsWith('file://'))) return false;
+        const previous = recentlyReceived.get(uri);
+        if (previous !== undefined && now - previous < 4000) return false;
+        recentlyReceived.set(uri, now);
+        return true;
+      });
+      if (!fresh.length) return;
+      queueIncomingPdfUris(fresh);
+      if (currentLocation.current !== '/') navigateRef.current('/');
+    };
+
+    void (async () => {
+      try {
+        unlisten = await listen<string[]>('opened-pdf-files', (event) => receive(event.payload));
+        if (disposed) {
+          unlisten();
+          return;
+        }
+        receive(await invoke<string[]>('take_opened_pdf_uris'));
+      } catch (error) {
+        console.error('Could not initialize Android PDF intent handling', error);
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  return null;
+}
 
 function Router() {
   return (
@@ -31,6 +85,7 @@ function RoutedApplication() {
       <TooltipProvider delayDuration={350}>
         <RemoteProvider>
           <CalculatorProvider>
+            <AndroidIncomingPdfBridge />
             <Router />
           </CalculatorProvider>
         </RemoteProvider>

@@ -1331,6 +1331,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
   const radialSuppressClickRef = useRef(false);
   const radialSuppressTimerRef = useRef<number | null>(null);
+  const closedCenterGestureRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
+  const radialCenterSuppressClickRef = useRef(false);
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
   const isClassic = p.state.style === 'classic';
@@ -1341,11 +1343,67 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const openLimit = Math.max(144, Math.min(viewport.width - 24, viewport.height - 60));
   const openSize = Math.min(preferredOpenSize, openLimit);
   const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
-  const radialWidth = open ? openSize : 56;
-  const radialHeight = open ? openSize + 42 : 56;
+  const radialWidth = open ? openSize : isMate ? 70 : 56;
+  const radialHeight = open ? openSize + 42 : isMate ? 82 : 56;
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
+  const CenterToolIcon = isShape
+    ? SHAPE_META[p.tool as ShapeTool].icon
+    : p.tool === 'pen' ? BRUSH_META[p.brush].icon : TOOL_META[p.tool as ToolbarItem].icon;
+  const centerToolLabel = isShape
+    ? t(SHAPE_META[p.tool as ShapeTool].ar, SHAPE_META[p.tool as ShapeTool].en)
+    : p.tool === 'pen' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
+      : t(TOOL_META[p.tool as ToolbarItem].ar, TOOL_META[p.tool as ToolbarItem].en);
   const animationMs = p.presentation.animationSpeed === 'fast' ? 120 : p.presentation.animationSpeed === 'slow' ? 360 : 220;
   const close = () => { setOpen(false); setFly(null); setFlyAnchor(null); setFlyPosition(null); };
+  const onRadialCenterPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (p.presentation.locked || event.button > 0) return;
+    closedCenterGestureRef.current = {
+      pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onRadialCenterPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const gesture = closedCenterGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >= 7) {
+      gesture.dragging = true;
+      onGripDown({
+        button: 0, pointerId: gesture.pointerId, clientX: gesture.startX, clientY: gesture.startY,
+        currentTarget: event.currentTarget,
+      } as unknown as React.PointerEvent<HTMLElement>);
+    }
+    if (gesture.dragging) {
+      event.preventDefault();
+      event.stopPropagation();
+      onGripMove(event);
+    }
+  };
+  const onRadialCenterPointerUp = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const gesture = closedCenterGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    closedCenterGestureRef.current = null;
+    if (!gesture.dragging) return;
+    radialCenterSuppressClickRef.current = true;
+    if (radialSuppressTimerRef.current !== null) window.clearTimeout(radialSuppressTimerRef.current);
+    radialSuppressTimerRef.current = window.setTimeout(() => {
+      radialCenterSuppressClickRef.current = false;
+      radialSuppressTimerRef.current = null;
+    }, 500);
+  };
+  const onRadialCenterClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (radialCenterSuppressClickRef.current) {
+      radialCenterSuppressClickRef.current = false;
+      if (radialSuppressTimerRef.current !== null) {
+        window.clearTimeout(radialSuppressTimerRef.current);
+        radialSuppressTimerRef.current = null;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (open) close();
+    else setOpen(true);
+  };
   const closeAfterSelection = () => { if (p.presentation.autoClose) close(); };
   const choose = (tool: ToolbarItem) => {
     if (tool === 'teacherTools') p.onTeacherTools();
@@ -1743,7 +1801,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
-    <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : 56, transitionDuration: `${animationMs}ms` }}>
+    <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : radialHeight, transitionDuration: `${animationMs}ms` }}>
       <div ref={isMate ? radialRingRef : undefined} aria-hidden={!open} data-testid={isMate ? 'radial-matepad-c-ring' : undefined} className={cn(
         'absolute inset-0 rounded-full border shadow-[0_14px_34px_-16px_hsl(222_60%_2%/0.9)] transition-[opacity,transform] ease-out',
         isMate ? 'radial-matepad-c-ring' : 'radial-classic',
@@ -1815,9 +1873,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               }} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
               className="radial-center-surface radial-c-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
               title={t('اسحب لتحريك الشريط؛ اضغط الدائرة للإغلاق', 'Drag to move; click the center to close')}>
-              <button type="button" data-testid="button-radial-close" aria-label={t('إغلاق الأدوات', 'Close tools')} onClick={close}
+              <button type="button" data-testid="button-radial-close"
+                aria-label={t(`إغلاق الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Close tools; current tool ${centerToolLabel}`)}
+                aria-expanded={open} title={centerToolLabel} onClick={onRadialCenterClick}
+                onPointerDown={onRadialCenterPointerDown} onPointerMove={onRadialCenterPointerMove}
+                onPointerUp={onRadialCenterPointerUp} onPointerCancel={onRadialCenterPointerUp}
+                onKeyDown={onGripKey}
                 className="radial-c-center-button grid size-7 place-items-center rounded-full">
                 <span aria-hidden="true" className="radial-c-center-ring" />
+                <CenterToolIcon aria-hidden="true" className="radial-c-center-tool-icon absolute size-4" />
                 <X aria-hidden="true" className="radial-c-center-x absolute size-4" />
               </button>
             </div>
@@ -1846,19 +1910,60 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 className="grid size-3.5 place-items-center rounded-full text-muted-foreground hover:text-[hsl(var(--gold))] touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-2.5" /></button>
             </div>}
       </>}
-      {!open && <button type="button" data-testid="button-radial-open" aria-label={t('فتح أدوات التعليق', 'Open annotation tools')} onClick={() => setOpen(true)}
-        className="relative grid size-12 place-items-center rounded-full border border-[hsl(var(--gold)/0.42)] bg-[hsl(220_40%_12%)] text-[hsl(var(--gold))] shadow-lg">
-        {p.inputMode === 'write' ? <AnnotationPenIcon className="size-5" /> : <Hand className="size-5" />}
-        <span className="absolute -bottom-1 rounded-full bg-[hsl(220_40%_8%)] px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-[hsl(var(--petrol))]">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
-      </button>}
-      {!open && <button type="button" data-testid="button-radial-grip-closed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
-        disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
-        className="absolute -bottom-7 grid size-6 place-items-center rounded-full bg-[hsl(220_40%_12%)] text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>}
-      {!open && <div className="absolute start-[60px] top-1">
-        <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
-          theme={p.presentation.theme}
-          testPrefix="radial-closed" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
-      </div>}
+      {!open && isMate && <>
+        <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0" viewBox="0 0 70 82">
+          <path d="M34 12 A31 31 0 0 1 34 70" />
+        </svg>
+        {[0, 1, 2].map((index) => {
+          const angle = [-68, -23, 23][index] * Math.PI / 180;
+          const x = 22 + Math.cos(angle) * 31;
+          const y = 41 + Math.sin(angle) * 31;
+          const color = p.quickColors[index];
+          return <button key={`closed-color-${index}`} type="button" data-radial-fixed-control
+            data-testid={`radial-closed-color-${index + 1}`} aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
+            aria-pressed={p.color.toLowerCase() === color.toLowerCase()} title={color} onClick={() => p.onQuickColor(color)}
+            className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
+              p.color.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
+            style={{ left: x - 11, top: y - 11, backgroundColor: color }} />;
+        })}
+        <button type="button" data-radial-fixed-control data-testid="radial-closed-input-mode"
+          aria-label={t(p.inputMode === 'write' ? 'وضع الكتابة؛ اضغط للتبديل إلى السحب' : 'وضع السحب؛ اضغط للتبديل إلى الكتابة',
+            p.inputMode === 'write' ? 'WRITE mode; click to switch to SCROLL' : 'SCROLL mode; click to switch to WRITE')}
+          aria-pressed={p.inputMode === 'write'}
+          onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
+          className={cn('radial-closed-mode absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
+            p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}
+          style={{ left: 22 + Math.cos(68 * Math.PI / 180) * 31 - 14,
+            top: 41 + Math.sin(68 * Math.PI / 180) * 31 - 14 }}>
+          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}
+        </button>
+        <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
+          title={t(`الأداة الحالية: ${centerToolLabel} — انقر للفتح أو اسحب للتحريك`, `Current tool: ${centerToolLabel} — click to open or drag to move`)}
+          aria-expanded={open} onClick={onRadialCenterClick}
+          onPointerDown={onRadialCenterPointerDown} onPointerMove={onRadialCenterPointerMove}
+          onPointerUp={onRadialCenterPointerUp} onPointerCancel={onRadialCenterPointerUp}
+          onKeyDown={onGripKey}
+          className={cn('radial-closed-center absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
+            p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
+          style={{ left: 4, top: 23 }}>
+          <CenterToolIcon aria-hidden="true" className="size-4" />
+        </button>
+      </>}
+      {!open && !isMate && <>
+        <button type="button" data-testid="button-radial-open" aria-label={t('فتح أدوات التعليق', 'Open annotation tools')} onClick={() => setOpen(true)}
+          className="relative grid size-12 place-items-center rounded-full border border-[hsl(var(--gold)/0.42)] bg-[hsl(220_40%_12%)] text-[hsl(var(--gold))] shadow-lg">
+          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-5" /> : <Hand className="size-5" />}
+          <span className="absolute -bottom-1 rounded-full bg-[hsl(220_40%_8%)] px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-[hsl(var(--petrol))]">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
+        </button>
+        <button type="button" data-testid="button-radial-grip-closed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
+          disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+          className="absolute -bottom-7 grid size-6 place-items-center rounded-full bg-[hsl(220_40%_12%)] text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>
+        <div className="absolute start-[60px] top-1">
+          <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
+            theme={p.presentation.theme}
+            testPrefix="radial-closed" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
+        </div>
+      </>}
     </div>
     {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(240px,calc(100vw-16px))] -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border shadow-md"
       style={{ top: openSize + 6 }}>

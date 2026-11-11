@@ -8,6 +8,8 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
 
 class MainActivity : TauriActivity() {
@@ -20,12 +22,24 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    hideStatusBarUntilSwiped()
+    window.decorView.post { hideStatusBarUntilSwiped() }
     if (isDebugBuild()) {
       Log.i(
         PALM_DIAGNOSTICS_TAG,
         "started sdk=${Build.VERSION.SDK_INT} manufacturer=${Build.MANUFACTURER} model=${Build.MODEL}"
       )
     }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    hideStatusBarUntilSwiped()
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) hideStatusBarUntilSwiped()
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -257,6 +271,13 @@ class MainActivity : TauriActivity() {
 
   private fun isDebugBuild(): Boolean =
     applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+  private fun hideStatusBarUntilSwiped() {
+    WindowInsetsControllerCompat(window, window.decorView).apply {
+      systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      hide(WindowInsetsCompat.Type.statusBars())
+    }
+  }
 
   companion object {
     private const val PALM_DIAGNOSTICS_TAG = "AEW_PALM_DIAG"

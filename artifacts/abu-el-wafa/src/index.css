@@ -820,6 +820,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(0 0% 96%);
   cursor: pointer;
 }
+.radial-c-center-tool-icon {
+  opacity: 1;
+  transition: opacity 120ms ease;
+}
 .radial-c-center-ring {
   width: 23px;
   height: 23px;
@@ -835,6 +839,29 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-c-center-button:focus-visible .radial-c-center-ring { opacity: .18; transform: scale(.8); }
 .radial-c-center-button:hover .radial-c-center-x,
 .radial-c-center-button:focus-visible .radial-c-center-x { opacity: 1; }
+.radial-c-center-button:hover .radial-c-center-tool-icon,
+.radial-c-center-button:focus-visible .radial-c-center-tool-icon { opacity: 0; }
+.radial-closed-half-arc { pointer-events: none; overflow: visible; }
+.radial-closed-half-arc path {
+  fill: none;
+  stroke: hsl(0 0% 12% / .96);
+  stroke-width: 14;
+  stroke-linecap: round;
+}
+.radial-closed-center {
+  border-color: hsl(41 58% 60% / .8);
+  background: hsl(220 28% 11% / .98);
+  color: hsl(41 60% 72%);
+  box-shadow: 0 4px 12px hsl(222 60% 2% / .35), inset 0 1px 0 hsl(0 0% 100% / .12);
+}
+.radial-closed-center:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .25), 0 4px 12px hsl(222 60% 2% / .35); }
+.radial-closed-color {
+  border-color: hsl(0 0% 100% / .68);
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .34);
+}
+.radial-closed-mode {
+  touch-action: manipulation;
+}
 .radial-page-control {
   border-color: hsl(0 0% 100% / .2);
   background: hsl(220 25% 10% / .94);
@@ -882,6 +909,13 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 [data-toolbar-theme="light"] .radial-matepad-c-face { stroke: hsl(0 0% 96% / var(--toolbar-surface-opacity, .99)); }
 [data-toolbar-theme="light"] .radial-matepad-fixed-track { stroke: hsl(0 0% 83% / var(--toolbar-surface-opacity, .98)); }
 [data-toolbar-theme="light"] .radial-matepad-fixed-face { stroke: hsl(0 0% 96% / var(--toolbar-surface-opacity, .99)); }
+[data-toolbar-theme="light"] .radial-closed-half-arc path { stroke: hsl(218 18% 85% / .98); }
+[data-toolbar-theme="light"] .radial-closed-center {
+  border-color: hsl(41 54% 48%);
+  background: hsl(0 0% 100% / .98);
+  color: hsl(221 38% 15%);
+}
+[data-toolbar-theme="light"] .radial-closed-color { border-color: hsl(0 0% 12% / .34); }
 [data-toolbar-theme="light"] .radial-classic {
   background:
     repeating-conic-gradient(from -22.5deg, hsl(0 0% 97% / var(--toolbar-surface-opacity, .9)) 0deg 43deg, hsl(210 16% 80% / var(--toolbar-surface-opacity, .74)) 43deg 45deg),
