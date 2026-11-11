@@ -21,6 +21,7 @@ import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIcon
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
 import { radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { isRepeatedQuickColorTap } from '@/lib/radial-color-actions.mjs';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 
@@ -33,12 +34,12 @@ export interface PenPreset { brush: Brush; color: string; level: number; width?:
 export interface ToolbarState { dock: Dock; x: number; y: number; positioned: boolean; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
-  opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; locked: boolean; autoClose: boolean;
+  opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; locked: boolean; autoClose: boolean;
   theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[];
   iconSizes: ToolbarIconSizes;
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
-  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
+  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
@@ -81,6 +82,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     matepadRadialSize: Number.isFinite(value?.matepadRadialSize)
       ? Math.max(144, Math.min(420, Math.round(Number(value!.matepadRadialSize))))
       : DEFAULT_TOOLBAR_PRESENTATION.matepadRadialSize,
+    matepadRadialClosedSize: Number.isFinite(value?.matepadRadialClosedSize)
+      ? Math.max(64, Math.min(120, Math.round(Number(value!.matepadRadialClosedSize))))
+      : DEFAULT_TOOLBAR_PRESENTATION.matepadRadialClosedSize,
     locked: typeof value?.locked === 'boolean' ? value.locked : DEFAULT_TOOLBAR_PRESENTATION.locked,
     autoClose: typeof value?.autoClose === 'boolean' ? value.autoClose : DEFAULT_TOOLBAR_PRESENTATION.autoClose,
     theme: value?.theme === 'light' ? 'light' : 'dark',
@@ -1012,9 +1016,11 @@ function CustomColorPicker({ value, onChange, testId, label }: {
 }) {
   const color = /^#[0-9a-f]{6}$/i.test(value) ? value : '#13213a';
   return (
-    <label className="relative inline-flex h-9 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-dashed border-border px-2 hover:border-[hsl(var(--gold))] hover:bg-secondary" title={label}>
+    <label className="relative inline-flex h-10 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-dashed border-border px-2 pb-1 hover:border-[hsl(var(--gold))] hover:bg-secondary" title={label}>
       <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-white/30 text-sm font-semibold text-white shadow-sm" style={{ background: color }}>+</span>
       <span className="truncate text-xs">{label}</span>
+      <span aria-hidden className="pointer-events-none absolute inset-x-2 bottom-1 h-1.5 rounded-full"
+        style={{ background: 'linear-gradient(90deg, #f04444, #ffb72b, #f3e84b, #39c968, #23b8d3, #4267ed, #9d55d5, #ef4f89)' }} />
       <input
         type="color"
         value={color}
@@ -1333,6 +1339,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialSuppressTimerRef = useRef<number | null>(null);
   const closedCenterGestureRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
   const radialCenterSuppressClickRef = useRef(false);
+  const lastMateQuickColorTapRef = useRef<string | null>(null);
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
   const isClassic = p.state.style === 'classic';
@@ -1342,9 +1349,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : p.presentation.size === 'small' ? 176 : p.presentation.size === 'large' ? 208 : 192;
   const openLimit = Math.max(144, Math.min(viewport.width - 24, viewport.height - 60));
   const openSize = Math.min(preferredOpenSize, openLimit);
+  const closedMateScale = p.presentation.matepadRadialClosedSize / 82;
   const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
-  const radialWidth = open ? openSize : isMate ? 70 : 56;
-  const radialHeight = open ? openSize + 42 : isMate ? 82 : 56;
+  const radialWidth = open ? openSize : isMate ? 70 * closedMateScale : 56;
+  const radialHeight = open ? openSize + 42 : isMate ? p.presentation.matepadRadialClosedSize : 56;
+  const activeRadialColor = p.tool === 'pen' ? p.penColor : p.color;
   const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
   const CenterToolIcon = isShape
     ? SHAPE_META[p.tool as ShapeTool].icon
@@ -1682,8 +1691,26 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           className={cn('size-8 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', selectedColor === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
           style={{ background: color }} />)}
       </div>
-      {penPalette && <CustomColorPicker value={p.penColor} onChange={(color) => { p.onPenColor(color); if (p.presentation.autoClose) close(); }} testId={`custom-pen-color-${prefix}`} label={t('لون مخصص', 'Custom color')} />}
+      <CustomColorPicker value={selectedColor} onChange={(color) => { selectColor(color); if (p.presentation.autoClose) close(); }}
+        testId={penPalette ? `custom-pen-color-${prefix}` : `custom-color-${prefix}`}
+        label={t('لوحة ألوان كاملة', 'Full color spectrum')} />
     </div>;
+  };
+  const applyMateQuickColor = (color: string, event: React.MouseEvent<HTMLButtonElement>) => {
+    if (fly === 'color') {
+      lastMateQuickColorTapRef.current = color.toLowerCase();
+      p.onQuickColor(color);
+      close();
+      return;
+    }
+    const repeatedTap = isRepeatedQuickColorTap(lastMateQuickColorTapRef.current, color);
+    lastMateQuickColorTapRef.current = color.toLowerCase();
+    if (repeatedTap) {
+      if (!open) setOpen(true);
+      toggleFly('color', event);
+      return;
+    }
+    p.onQuickColor(color);
   };
   const widths = <div className="space-y-2">
     <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('السماكة', 'Thickness')}>
@@ -1801,7 +1828,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
-    <div className="relative grid place-items-center" style={{ width: radialWidth, height: open ? openSize : radialHeight, transitionDuration: `${animationMs}ms` }}>
+    <div className="relative grid place-items-center" style={{
+      width: open ? radialWidth : isMate ? 70 : radialWidth,
+      height: open ? openSize : isMate ? 82 : radialHeight,
+      transform: !open && isMate ? `scale(${closedMateScale})` : undefined,
+      transformOrigin: 'center',
+      transition: `transform ${animationMs}ms ease-out`,
+    }}>
       <div ref={isMate ? radialRingRef : undefined} aria-hidden={!open} data-testid={isMate ? 'radial-matepad-c-ring' : undefined} className={cn(
         'absolute inset-0 rounded-full border shadow-[0_14px_34px_-16px_hsl(222_60%_2%/0.9)] transition-[opacity,transform] ease-out',
         isMate ? 'radial-matepad-c-ring' : 'radial-classic',
@@ -1828,10 +1861,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
              return <button key={`mate-fixed-color-${index}`} type="button" data-radial-ignore-swipe data-radial-fixed-control
                data-testid={`radial-fixed-color-${index + 1}`}
                aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
-               aria-pressed={p.color.toLowerCase() === color.toLowerCase()}
-               onClick={() => p.onQuickColor(color)}
+                aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
+                aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
+                onClick={(event) => applyMateQuickColor(color, event)}
                className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
-                 p.color.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
+                  activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
                style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', backgroundColor: color }} />;
            })}
            {mateFixedControls.map((control) => {
@@ -1921,9 +1955,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           const color = p.quickColors[index];
           return <button key={`closed-color-${index}`} type="button" data-radial-fixed-control
             data-testid={`radial-closed-color-${index + 1}`} aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
-            aria-pressed={p.color.toLowerCase() === color.toLowerCase()} title={color} onClick={() => p.onQuickColor(color)}
+             aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
+             aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
+             title={color} onClick={(event) => applyMateQuickColor(color, event)}
             className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
-              p.color.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
+               activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
             style={{ left: x - 11, top: y - 11, backgroundColor: color }} />;
         })}
         <button type="button" data-radial-fixed-control data-testid="radial-closed-input-mode"

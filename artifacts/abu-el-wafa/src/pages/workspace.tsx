@@ -22,6 +22,7 @@ import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type Teac
 import { TeacherSelectionOverlay } from '@/components/teacher-selection-overlay';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
 import { useCalculator } from '@/components/calculator';
+import { useFloatingBubble } from '@/components/floating-bubble-stack';
 import {
   annKey, clearPdfAnnotations, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, restorePdfAnnotations, uid,
   listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
@@ -206,6 +207,17 @@ export default function WorkspaceRoute() {
       floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
     };
   });
+  const restoreFloatingPdf = useCallback(() => {
+    setLayout((current) => ({ ...current, floating: { ...current.floating, hidden: false } }));
+  }, []);
+  const pdfBubble = useMemo(() => ({
+    id: 'pdf' as const,
+    kind: 'pdf' as const,
+    label: t('ملف PDF عائم', 'Floating PDF'),
+    visible: layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && !isFullscreen,
+    onOpen: restoreFloatingPdf,
+  }), [isFullscreen, layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
+  useFloatingBubble(pdfBubble);
   const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() =>
     normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS)),
   );
@@ -526,7 +538,6 @@ export default function WorkspaceRoute() {
             {!isFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onPointerDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 right-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
           </div>
         )}
-        {!isFullscreen && layout.floating.hidden && layout.secondaryId && <button type="button" data-testid="button-show-floating" onClick={() => patchLayout({ floating: { ...layout.floating, hidden: false } })} className="theme-chrome absolute bottom-4 end-4 z-40 rounded-full border border-border bg-[hsl(221_46%_7%/0.9)] px-3 py-2 text-xs shadow-lg">{t('إظهار الملف العائم', 'Show floating PDF')}</button>}
       </>}
     </div>
   </div>;

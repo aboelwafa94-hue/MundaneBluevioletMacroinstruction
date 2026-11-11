@@ -49,7 +49,11 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /\{!isMate && <>\s*<button type="button" data-testid="radial-page-prev"/);
   assert.match(component, /: <span data-testid="radial-page-indicator" dir="ltr"/);
   assert.match(component, /isMate \? p\.presentation\.matepadRadialSize/);
-  assert.match(settings, /testId="range-matepad-radial-size" label="الحجم الكلي لـ Huawei Radial"/);
+  assert.match(settings, /testId="range-matepad-radial-size" label="حجم Huawei Radial وهو مفتوح"/);
+  assert.match(settings, /testId="range-matepad-radial-closed-size" label="حجم Huawei Radial وهو مطوي"/);
+  assert.match(component, /matepadRadialClosedSize/);
+  assert.match(component, /applyMateQuickColor\(color, event\)/);
+  assert.match(component, /لوحة ألوان كاملة/);
   const utilityRailStart = component.indexOf('className="radial-utility-rail');
   const utilityMenuStart = component.indexOf('data-testid="radial-utility-menu"', utilityRailStart);
   assert.notEqual(utilityRailStart, -1);

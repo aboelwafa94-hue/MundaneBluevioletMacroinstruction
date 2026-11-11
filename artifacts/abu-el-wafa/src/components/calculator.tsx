@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, GripVertical, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
 import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
+import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-stack';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, type CalculatorResultFormat } from '@/lib/calculator-controls';
@@ -50,6 +51,7 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
   const [minimized, setMinimized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const toggle = useCallback(() => { setMinimized(false); setOpen((v) => !v); }, []);
+  const restore = useCallback(() => { setOpen(true); setMinimized(false); }, []);
   useEffect(() => {
     const onFullscreenChange = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -58,16 +60,26 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
   // Hotkey is dispatched by the unified remote/shortcut layer (default Alt+C, rebindable).
   useActionHandlers({ calculator: () => toggle() });
   return (
-    <Ctx.Provider value={{ open, toggle, setOpen }}>
-      {children}
-      <Calculator visible={open} onClose={() => { setOpen(false); setMinimized(false); }} onMinimize={() => { setOpen(false); setMinimized(true); }} />
-      {minimized && !open && !isFullscreen && (
-        <button type="button" data-testid="button-calc-restore" onClick={() => { setOpen(true); setMinimized(false); }} className="fixed bottom-5 left-5 z-[60] flex items-center gap-2 rounded-xl border border-border bg-secondary px-4 py-3 text-sm shadow-xl" title="استعادة الحاسبة · Restore calculator">
-          <CalcIcon className="size-4 text-primary" /> الحاسبة — متابعة
-        </button>
-      )}
-    </Ctx.Provider>
+    <FloatingBubbleProvider>
+      <Ctx.Provider value={{ open, toggle, setOpen }}>
+        {children}
+        <CalculatorRestoreBubble visible={minimized && !open && !isFullscreen} onOpen={restore} />
+        <Calculator visible={open} onClose={() => { setOpen(false); setMinimized(false); }} onMinimize={() => { setOpen(false); setMinimized(true); }} />
+      </Ctx.Provider>
+    </FloatingBubbleProvider>
   );
+}
+
+function CalculatorRestoreBubble({ visible, onOpen }: { visible: boolean; onOpen: () => void }) {
+  const bubble = useMemo(() => ({
+    id: 'calculator' as const,
+    kind: 'calculator' as const,
+    label: 'الآلة الحاسبة',
+    visible,
+    onOpen,
+  }), [onOpen, visible]);
+  useFloatingBubble(bubble);
+  return null;
 }
 
 interface HistItem { expr: string; value: number }
