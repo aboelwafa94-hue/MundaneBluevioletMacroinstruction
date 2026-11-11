@@ -55,6 +55,7 @@ import {
   whiteboardDisplaySettingsKey, whiteboardPageSize,
   type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode, type WhiteboardOrientation,
 } from '@/lib/whiteboard-state';
+import { shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
@@ -185,6 +186,7 @@ export default function WorkspaceRoute() {
   const id = params.id ?? '';
   const [, navigate] = useLocation();
   const { t } = useSettings();
+  const calculator = useCalculator();
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   useEffect(() => {
     const onFullscreenChange = () => setIsFullscreen(!!document.fullscreenElement);
@@ -210,13 +212,23 @@ export default function WorkspaceRoute() {
   const restoreFloatingPdf = useCallback(() => {
     setLayout((current) => ({ ...current, floating: { ...current.floating, hidden: false } }));
   }, []);
+  const collapseFloatingWindowsFromPrimaryPdf = useCallback(() => {
+    calculator.minimizeIfUnpinned();
+    setLayout((current) => {
+      if (!shouldAutoCollapseFloatingWindow({
+        primaryPdf: current.mode === 'floating' && !!current.secondaryId,
+        pinned: current.floating.pinned,
+      }) || current.floating.hidden) return current;
+      return { ...current, floating: { ...current.floating, hidden: true } };
+    });
+  }, [calculator.minimizeIfUnpinned]);
   const pdfBubble = useMemo(() => ({
     id: 'pdf' as const,
     kind: 'pdf' as const,
     label: t('ملف PDF عائم', 'Floating PDF'),
-    visible: layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && !isFullscreen,
+    visible: layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden,
     onOpen: restoreFloatingPdf,
-  }), [isFullscreen, layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
+  }), [layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
   useFloatingBubble(pdfBubble);
   const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() =>
     normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS)),
@@ -426,6 +438,7 @@ export default function WorkspaceRoute() {
     return <div key={`${pane}-${docId}`} data-testid={`workspace-pane-${pane}`} className="relative h-full min-h-0 min-w-0 overflow-hidden" onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
         preserveZoomOnResize={layout.mode !== 'single'}
+        onPrimaryPdfSurfaceInteract={pane === 'primary' ? collapseFloatingWindowsFromPrimaryPdf : undefined}
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
       {layout.mode !== 'single' && !isFullscreen && (
@@ -544,10 +557,11 @@ export default function WorkspaceRoute() {
 }
 
 function Workspace({
-  docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
+  docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll, preserveZoomOnResize = false, onPrimaryPdfSurfaceInteract,
   mainToolbarItems, onMainToolbarItemsChange,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; preserveZoomOnResize?: boolean;
+  onPrimaryPdfSurfaceInteract?: () => void;
   onScrollContainer?: (pane: WorkspacePane, node: HTMLDivElement | null) => void;
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
@@ -3062,6 +3076,7 @@ function Workspace({
       if (!yieldToTeacherSelection) pointerHandlers.onPointerDownCapture(event);
     },
   };
+  const { onPointerDownCapture: handleSurfacePointerDownCapture, ...surfaceHandlersWithoutPointerDownCapture } = surfaceHandlers;
   const surfaceCursor = presenterOn ? (dotVisible ? 'none' : 'default') : inputMode === 'scroll' ? 'grab' : undefined;
 
   /* ---------- render ---------- */
@@ -3501,7 +3516,10 @@ function Workspace({
             onRedo={redo}
           />
         )}
-        <div ref={containerRef} dir="ltr" onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlers}
+        <div ref={containerRef} dir="ltr" onPointerDownCapture={(event) => {
+          if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
+          handleSurfacePointerDownCapture?.(event);
+        }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: isPdfFullscreen || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
