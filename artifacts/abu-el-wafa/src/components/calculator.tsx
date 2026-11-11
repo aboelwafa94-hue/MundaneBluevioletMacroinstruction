@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, GripVertical, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, GripVertical, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Pin, PinOff, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
 import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
@@ -20,9 +20,18 @@ import {
 import { CalculatorScanWorkflow, requestCalculatorScreenCapture } from './calculator-scan-workflow';
 import type { DocumentScanSource } from '@/lib/calculator-scan';
 import './calculator.css';
+import { shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 
-interface CalcCtx { open: boolean; toggle: () => void; setOpen: (v: boolean) => void }
+interface CalcCtx {
+  open: boolean;
+  toggle: () => void;
+  setOpen: (v: boolean) => void;
+  pinned: boolean;
+  togglePinned: () => void;
+  minimizeIfUnpinned: () => void;
+}
 const Ctx = createContext<CalcCtx | null>(null);
+const CALCULATOR_BUBBLE_PIN_KEY = 'aew:calculator-bubble-pinned';
 
 function getCurrentDocumentScanSource(): DocumentScanSource | null {
   const slot = document.querySelector<HTMLElement>('[data-current-page="true"]');
@@ -49,22 +58,32 @@ export function useCalculator() {
 export function CalculatorProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  const [pinned, setPinned] = useState(() => readJSON<boolean>(CALCULATOR_BUBBLE_PIN_KEY, false));
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const toggle = useCallback(() => { setMinimized(false); setOpen((v) => !v); }, []);
   const restore = useCallback(() => { setOpen(true); setMinimized(false); }, []);
+  const togglePinned = useCallback(() => setPinned((value) => !value), []);
+  const minimizeIfUnpinned = useCallback(() => {
+    if (!shouldAutoCollapseFloatingWindow({ primaryPdf: true, pinned }) || !open) return;
+    setOpen(false);
+    setMinimized(true);
+  }, [open, pinned]);
   useEffect(() => {
     const onFullscreenChange = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
+  useEffect(() => { writeJSON(CALCULATOR_BUBBLE_PIN_KEY, pinned); }, [pinned]);
   // Hotkey is dispatched by the unified remote/shortcut layer (default Alt+C, rebindable).
   useActionHandlers({ calculator: () => toggle() });
   return (
     <FloatingBubbleProvider>
-      <Ctx.Provider value={{ open, toggle, setOpen }}>
+      <Ctx.Provider value={{ open, toggle, setOpen, pinned, togglePinned, minimizeIfUnpinned }}>
         {children}
-        <CalculatorRestoreBubble visible={minimized && !open && !isFullscreen} onOpen={restore} />
-        <Calculator visible={open} onClose={() => { setOpen(false); setMinimized(false); }} onMinimize={() => { setOpen(false); setMinimized(true); }} />
+        <CalculatorRestoreBubble visible={minimized && !open} onOpen={restore} />
+        <Calculator visible={open} pinned={pinned} onTogglePinned={togglePinned}
+          onClose={() => { setOpen(false); setMinimized(false); }}
+          onMinimize={() => { setOpen(false); setMinimized(true); }} />
       </Ctx.Provider>
     </FloatingBubbleProvider>
   );
@@ -212,7 +231,9 @@ const MODE_LABELS: Record<string, { ar: string; en: string }> = {
   si: { ar: 'ترميز هندسي', en: 'Engineering' }, help: { ar: 'أمثلة', en: 'Examples' },
 };
 
-function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClose: () => void; onMinimize: () => void }) {
+function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
+  visible: boolean; pinned: boolean; onTogglePinned: () => void; onClose: () => void; onMinimize: () => void;
+}) {
   const { t, english } = useSettings();
   // Merge the old memory/history-only record without discarding existing data.
   const [st, setSt] = useState<Persist>(() => {
@@ -744,6 +765,14 @@ function Calculator({ visible, onClose, onMinimize }: { visible: boolean; onClos
         <button type="button" data-testid="button-calc-fit" aria-label={t('ملاءمة الحاسبة للشاشة', 'Fit calculator to screen')} onClick={fitToScreen} className="p-1.5 rounded-md hover:bg-secondary" title={t('ملاءمة للشاشة', 'Fit to screen')}><Maximize2 className="size-4" /></button>
         <button type="button" data-testid="button-calc-size-down" aria-label={t('تصغير حجم الحاسبة', 'Reduce calculator size')} onClick={() => changeSize(-32, -24)} className="p-1 rounded-md hover:bg-secondary" title={t('حجم أصغر', 'Smaller')}><Minus className="size-3.5" /></button>
         <button type="button" data-testid="button-calc-size-up" aria-label={t('تكبير حجم الحاسبة', 'Increase calculator size')} onClick={() => changeSize(32, 24)} className="p-1 rounded-md hover:bg-secondary" title={t('حجم أكبر', 'Larger')}><Plus className="size-3.5" /></button>
+        <button type="button" data-testid="button-pin-calculator" aria-pressed={pinned}
+          aria-label={pinned ? t('إلغاء تثبيت الحاسبة', 'Unpin calculator') : t('تثبيت الحاسبة', 'Pin calculator')}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onTogglePinned}
+          className={cn('p-1.5 rounded-md hover:bg-secondary', pinned && 'text-[hsl(var(--gold))]')}
+          title={pinned ? t('تظل مفتوحة عند لمس ملف PDF الأساسي', 'Keep open when the primary PDF is touched') : t('تُطوى عند لمس ملف PDF الأساسي', 'Auto-collapse when the primary PDF is touched')}>
+          {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+        </button>
         <button type="button" data-testid="button-calc-minimize" aria-label={t('تصغير مع الاحتفاظ بالعمليات', 'Minimize and keep calculations')} onClick={onMinimize} className="p-1.5 rounded-md hover:bg-secondary" title={t('تصغير', 'Minimize')}><Minus className="size-4" /></button>
         <button type="button" data-testid="button-calc-close" aria-label={t('إخفاء الحاسبة دون مسح', 'Hide calculator without clearing')} onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إخفاء دون مسح', 'Hide without clearing')}><X className="size-4" /></button>
       </div>

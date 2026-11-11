@@ -12,6 +12,10 @@ export function floatingBubblesShouldGroup(first, second, threshold = 58) {
   return Math.hypot(first.x - second.x, first.y - second.y) <= threshold;
 }
 
+export function shouldAutoCollapseFloatingWindow({ primaryPdf = false, pinned = false } = {}) {
+  return primaryPdf && !pinned;
+}
+
 export function separateFloatingBubblePositions(point, viewport, bubbleSize = 48, gap = 6, margin = 8) {
   const center = clampFloatingBubblePosition(point, viewport, bubbleSize, margin);
   const horizontalRoom = viewport.width >= bubbleSize * 2 + gap + margin * 2;
