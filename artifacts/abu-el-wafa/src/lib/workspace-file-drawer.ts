@@ -1,0 +1,167 @@
+export type WorkspaceFileDrawerMode = 'handle' | 'edge';
+export type WorkspaceFileDrawerAction = 'library' | 'open-documents' | 'none';
+export type WorkspaceFileDrawerEdge = 'left' | 'right';
+
+export type WorkspaceFileDrawerSettings = {
+  mode: WorkspaceFileDrawerMode;
+  leftAction: WorkspaceFileDrawerAction;
+  rightAction: WorkspaceFileDrawerAction;
+};
+
+export const WORKSPACE_FILE_DRAWER_SETTINGS_KEY = 'aew:workspace-file-drawer';
+export const DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS: WorkspaceFileDrawerSettings = {
+  mode: 'edge',
+  leftAction: 'open-documents',
+  rightAction: 'library',
+};
+
+const drawerModes = new Set<WorkspaceFileDrawerMode>(['handle', 'edge']);
+const drawerActions = new Set<WorkspaceFileDrawerAction>(['library', 'open-documents', 'none']);
+
+export function normalizeWorkspaceFileDrawerSettings(value: unknown): WorkspaceFileDrawerSettings {
+  const saved = value && typeof value === 'object' ? value as Partial<WorkspaceFileDrawerSettings> : {};
+  return {
+    mode: drawerModes.has(saved.mode as WorkspaceFileDrawerMode)
+      ? saved.mode as WorkspaceFileDrawerMode
+      : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.mode,
+    leftAction: drawerActions.has(saved.leftAction as WorkspaceFileDrawerAction)
+      ? saved.leftAction as WorkspaceFileDrawerAction
+      : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.leftAction,
+    rightAction: drawerActions.has(saved.rightAction as WorkspaceFileDrawerAction)
+      ? saved.rightAction as WorkspaceFileDrawerAction
+      : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.rightAction,
+  };
+}
+
+export function workspaceFileDrawerActionForEdge(
+  settings: WorkspaceFileDrawerSettings,
+  edge: WorkspaceFileDrawerEdge,
+): WorkspaceFileDrawerAction {
+  return edge === 'left' ? settings.leftAction : settings.rightAction;
+}
+
+export type WorkspaceFileDropTarget =
+  | 'primary'
+  | 'floating'
+  | 'split-left'
+  | 'split-right'
+  | 'split-top'
+  | 'split-bottom'
+  | 'pane-primary'
+  | 'pane-secondary';
+
+export type WorkspaceFileRect = { left: number; top: number; right: number; bottom: number };
+
+function contains(rect: WorkspaceFileRect | null | undefined, x: number, y: number) {
+  return !!rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+export function resolveWorkspaceFileDropTarget(options: {
+  mode: 'single' | 'split' | 'floating' | 'compare';
+  x: number;
+  y: number;
+  canvas: WorkspaceFileRect;
+  floating?: WorkspaceFileRect | null;
+  primaryPane?: WorkspaceFileRect | null;
+  secondaryPane?: WorkspaceFileRect | null;
+  floatingVisible?: boolean;
+}): WorkspaceFileDropTarget {
+  const { mode, x, y, canvas } = options;
+  if (mode === 'floating' && options.floatingVisible && contains(options.floating, x, y)) return 'floating';
+  if (mode === 'split' || mode === 'compare') {
+    if (contains(options.primaryPane, x, y)) return 'pane-primary';
+    if (contains(options.secondaryPane, x, y)) return 'pane-secondary';
+    return 'pane-primary';
+  }
+
+  const width = Math.max(1, canvas.right - canvas.left);
+  const height = Math.max(1, canvas.bottom - canvas.top);
+  const relativeX = Math.max(0, Math.min(1, (x - canvas.left) / width));
+  const relativeY = Math.max(0, Math.min(1, (y - canvas.top) / height));
+  const edges = [
+    { distance: relativeX, target: 'split-left' as const },
+    { distance: 1 - relativeX, target: 'split-right' as const },
+    { distance: relativeY, target: 'split-top' as const },
+    { distance: 1 - relativeY, target: 'split-bottom' as const },
+  ].sort((a, b) => a.distance - b.distance);
+  const nearest = edges[0];
+  return nearest && nearest.distance <= 0.2 ? nearest.target : 'primary';
+}
+
+export type WorkspaceFileDropLayout = {
+  openIds: string[];
+  primaryId: string;
+  secondaryId: string | null;
+  activePane: 'primary' | 'secondary';
+  mode: 'single' | 'split' | 'floating' | 'compare';
+  orientation: 'vertical' | 'horizontal';
+  ratio: number;
+  syncScroll: boolean;
+  maximizedPane: 'primary' | 'secondary' | null;
+  floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
+};
+
+function addOpenId(openIds: string[], id: string) {
+  return openIds.includes(id) ? openIds : [...openIds, id];
+}
+
+export function applyWorkspaceFileDrop(
+  layout: WorkspaceFileDropLayout,
+  target: WorkspaceFileDropTarget,
+  droppedId: string,
+  isRtl: boolean,
+): WorkspaceFileDropLayout {
+  const openIds = addOpenId(layout.openIds, droppedId);
+  if (target === 'floating') {
+    if (layout.secondaryId === droppedId || layout.primaryId === droppedId) return layout;
+    return { ...layout, openIds, secondaryId: droppedId, activePane: 'secondary', maximizedPane: null };
+  }
+  if (target === 'primary') {
+    if (layout.primaryId === droppedId) return layout;
+    if (layout.mode === 'floating' && layout.secondaryId === droppedId) {
+      return { ...layout, openIds, primaryId: layout.secondaryId, secondaryId: layout.primaryId, activePane: 'primary', maximizedPane: null };
+    }
+    return { ...layout, openIds, primaryId: droppedId, activePane: 'primary', maximizedPane: null };
+  }
+  if (target === 'pane-primary' || target === 'pane-secondary') {
+    const pane = target === 'pane-primary' ? 'primary' : 'secondary';
+    const otherId = pane === 'primary' ? layout.secondaryId : layout.primaryId;
+    const paneId = pane === 'primary' ? layout.primaryId : layout.secondaryId;
+    if (paneId === droppedId) return layout;
+    if (otherId === droppedId) {
+      return {
+        ...layout,
+        openIds,
+        primaryId: layout.secondaryId ?? layout.primaryId,
+        secondaryId: layout.primaryId,
+        activePane: pane,
+        maximizedPane: null,
+      };
+    }
+    return {
+      ...layout,
+      openIds,
+      primaryId: pane === 'primary' ? droppedId : layout.primaryId,
+      secondaryId: pane === 'secondary' ? droppedId : layout.secondaryId,
+      activePane: pane,
+      maximizedPane: null,
+    };
+  }
+
+  if (layout.primaryId === droppedId) return layout;
+  const orientation = target === 'split-left' || target === 'split-right' ? 'vertical' : 'horizontal';
+  const newOnPrimary = target === 'split-top' || target === 'split-right' && isRtl || target === 'split-left' && !isRtl;
+  const primaryId = newOnPrimary ? droppedId : layout.primaryId;
+  const secondaryId = newOnPrimary ? layout.primaryId : droppedId;
+  return {
+    ...layout,
+    openIds,
+    primaryId,
+    secondaryId,
+    activePane: newOnPrimary ? 'primary' : 'secondary',
+    mode: 'split',
+    orientation,
+    ratio: 0.5,
+    maximizedPane: null,
+  };
+}
