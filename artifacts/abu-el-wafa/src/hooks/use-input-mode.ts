@@ -4,7 +4,8 @@ import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type S
 import { resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact } from '@/lib/input-adapters';
 import {
   ANDROID_INPUT_PREFERENCES_EVENT, DEFAULT_ANDROID_INPUT_PREFERENCES,
-  readAndroidInputPreferences, shouldRecognizeAndroidPenDoubleTap,
+  normalizeAndroidInputPreferences, readAndroidInputPreferences, shouldRecognizeAndroidPenDoubleTap,
+  writeAndroidInputPreferences,
   type AndroidInputPreferences, type AndroidPenTapSample,
 } from '@/lib/android-input-preferences';
 import {
@@ -156,6 +157,7 @@ export function useInputMode(
   const androidPendingPenTap = useRef<AndroidPendingPenTap | null>(null);
   const pinchIds = useRef<[number, number] | null>(null);
   const pinchDistance = useRef(0);
+  const pinchCenter = useRef<{ x: number; y: number; at: number } | null>(null);
   const preserveCancel = useRef<number | null>(null);
   const zoomCallback = useRef(onPinchZoom);
   zoomCallback.current = onPinchZoom;
@@ -280,6 +282,22 @@ export function useInputMode(
   }, [resetWindowsInput, windowsDesktopInput]);
 
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
+  const setAndroidFingerWritingEnabled = useCallback((enabled: boolean) => {
+    if (!androidAutoRouting) return;
+    if (androidInputPreferencesRef.current.fingerWritingEnabled === enabled) return;
+    const next = normalizeAndroidInputPreferences({
+      ...androidInputPreferencesRef.current,
+      fingerWritingEnabled: enabled,
+    });
+    androidInputPreferencesRef.current = next;
+    setAndroidInputPreferences(next);
+    writeAndroidInputPreferences(window.localStorage, next);
+    window.dispatchEvent(new Event(ANDROID_INPUT_PREFERENCES_EVENT));
+  }, [androidAutoRouting]);
+  const toggleAndroidFingerWriting = useCallback(
+    () => setAndroidFingerWritingEnabled(!androidInputPreferencesRef.current.fingerWritingEnabled),
+    [setAndroidFingerWritingEnabled],
+  );
   const setScrollAxis = useCallback((next: ScrollAxis) => {
     if (windowsDesktopInput) releasePanCapture();
     else pan.current = null;
@@ -307,6 +325,7 @@ export function useInputMode(
       blockedTouches.current.clear();
       pinchIds.current = null;
       pinchDistance.current = 0;
+      pinchCenter.current = null;
     }
     flushPinchZoom();
     setMode(next);
@@ -335,6 +354,7 @@ export function useInputMode(
     pan.current = null;
     pinchIds.current = null;
     pinchDistance.current = 0;
+    pinchCenter.current = null;
     flushPinchZoom();
   };
   const beginAndroidPenTap = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -401,6 +421,7 @@ export function useInputMode(
         blockedTouches.current.add(firstId);
         blockedTouches.current.add(secondId);
         pinchDistance.current = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
+        pinchCenter.current = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, at: performance.now() };
         pan.current = null;
         e.preventDefault();
         e.stopPropagation();
@@ -519,6 +540,22 @@ export function useInputMode(
             const distance = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
             if (pinchDistance.current > 0) queuePinchZoom(distance / pinchDistance.current);
             pinchDistance.current = distance;
+            const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            const previousCenter = pinchCenter.current;
+            const now = performance.now();
+            if (androidAutoRouting && previousCenter) {
+              const dx = previousCenter.x - center.x;
+              const dy = previousCenter.y - center.y;
+              const elapsed = now - previousCenter.at;
+              const settings = scrollSettingsRef.current;
+              const gain = scrollGain(settings) * (1 - dragResistanceRef.current / 100);
+              if (scrollAxisRef.current === 'horizontal') {
+                e.currentTarget.scrollLeft += dx * gain * gestureBoost(dx, elapsed, settings.acceleration);
+              } else {
+                e.currentTarget.scrollTop += dy * gain * gestureBoost(dy, elapsed, settings.acceleration);
+              }
+            }
+            pinchCenter.current = { ...center, at: now };
           }
         }
         return;
@@ -660,6 +697,7 @@ export function useInputMode(
       if (pinchIds.current && !pinchIds.current.every((id) => touches.current.has(id))) {
         pinchIds.current = null;
         pinchDistance.current = 0;
+        pinchCenter.current = null;
         flushPinchZoom();
       }
     }
@@ -671,9 +709,14 @@ export function useInputMode(
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     } catch { /* Pointer capture may already have been released by the browser. */ }
   };
-  return { mode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers: {
+  return {
+    mode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput,
+    androidFingerWritingEnabled: androidAutoRouting && androidInputPreferences.fingerWritingEnabled,
+    toggleAndroidFingerWriting,
+    pointerHandlers: {
     onPointerDownCapture, onPointerMoveCapture,
     onPointerUpCapture: finishPointer, onPointerCancelCapture: finishPointer,
     onLostPointerCapture: finishPointer,
-  } };
+    },
+  };
 }

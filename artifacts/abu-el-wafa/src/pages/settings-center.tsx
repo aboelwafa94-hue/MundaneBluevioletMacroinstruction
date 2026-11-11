@@ -1363,13 +1363,13 @@ export default function SettingsCenterPage() {
           </SettingCard>
           {isAndroidTauri && (
             <>
-              <SettingCard id="android-finger-writing" title="الكتابة بالإصبع" description="إعداد مستقل عن القلم؛ يمكنك التبديل بين التمرير والكتابة بزر WRITE / SCROLL العائم.">
+              <SettingCard id="android-finger-writing" title="القلم فقط أو القلم واللمس" description="يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.">
                 <ToggleField
                   testId="toggle-android-finger-writing"
-                  label="السماح بكتابة الإصبع"
+                  label={androidInputPreferences.fingerWritingEnabled ? 'القلم واللمس يكتبان' : 'القلم فقط، والإصبع للتصفح'}
                   description={androidInputPreferences.fingerWritingEnabled
-                    ? 'عند تشغيل WRITE يكتب الإصبع، وعند SCROLL يمرّر. القلم يظل يكتب دائمًا، وتُحجب لمسات الإصبع المتزامنة مع تماس القلم داخل التطبيق.'
-                    : 'الإصبع يمرّر فقط كما في الوضع الحالي. تشغيل الخيار يجعل الإصبع يتبع WRITE / SCROLL؛ القلم يظل قادرًا على الكتابة.'}
+                    ? 'يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.'
+                    : 'القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.'}
                   checked={androidInputPreferences.fingerWritingEnabled}
                   onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
                 />
