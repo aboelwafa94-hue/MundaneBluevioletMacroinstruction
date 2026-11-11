@@ -3753,6 +3753,15 @@ function Workspace({
             </>}
           </div>
         )}
+        {isFs && shortcutOwner && (
+          <button type="button" data-testid="button-fullscreen-toggle-pinned"
+            aria-label={t('الخروج من ملء الشاشة', 'Exit fullscreen')}
+            title={t('الخروج من ملء الشاشة', 'Exit fullscreen')}
+            onClick={toggleFullscreen}
+            className="theme-chrome pointer-events-auto absolute right-3 top-3 z-[55] grid size-10 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
+            <Minimize2 className="size-4" />
+          </button>
+        )}
         {meta?.kind === 'pptx' && pptxRenderer && (
           <Dialog open={pptxActionsOpen} onOpenChange={setPptxActionsOpen}>
             <DialogTrigger asChild>
