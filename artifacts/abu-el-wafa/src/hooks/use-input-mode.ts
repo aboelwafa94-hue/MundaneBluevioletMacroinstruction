@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
-import { resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact } from '@/lib/input-adapters';
+import {
+  resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
+} from '@/lib/input-adapters';
 import {
   ANDROID_INPUT_PREFERENCES_EVENT, DEFAULT_ANDROID_INPUT_PREFERENCES,
   normalizeAndroidInputPreferences, readAndroidInputPreferences, shouldRecognizeAndroidPenDoubleTap,
@@ -499,7 +501,12 @@ export function useInputMode(
     } else if (pointerMode === 'scroll') {
       previousTap.current = null;
     }
-    if (!freeMovingRef.current) {
+    if (!shouldAllowPointerPanning(
+      e.pointerType,
+      freeMovingRef.current,
+      androidAutoRouting,
+      androidInputPreferencesRef.current.fingerWritingEnabled,
+    )) {
       if (supportsGesture) {
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Some synthetic input cannot be captured. */ }
       }

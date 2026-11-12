@@ -17,4 +17,7 @@ test('Android touch setting persists locally and keeps the active-pen touch guar
   assert.match(inputMode, /writeAndroidInputPreferences\(window\.localStorage, next\)/);
   assert.match(inputMode, /shouldBlockTouchDuringStylusContact\(e\.pointerType, pen\.current !== null, androidAutoRouting\)/);
   assert.match(inputMode, /if \(androidAutoRouting && previousCenter\)/);
+  assert.match(inputMode, /shouldAllowPointerPanning\(/);
+  assert.match(workspace, /androidFingerWritingEnabled=\{androidFingerWritingEnabled\}/);
+  assert.match(workspace, /androidFingerWritingEnabled=\{p\.androidFingerWritingEnabled\}/);
 });

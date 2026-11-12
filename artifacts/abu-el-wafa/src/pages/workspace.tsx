@@ -3877,6 +3877,7 @@ function Workspace({
                     tool={prefs.tool}
                     inputMode={inputMode}
                     androidAutoInputRouting={androidAutoInputRouting}
+                    androidFingerWritingEnabled={androidFingerWritingEnabled}
                     eraserMode={prefs.eraserMode}
                     eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
                     eraserSensitivity={prefs.eraserSensitivity}
@@ -4283,7 +4284,7 @@ interface SlotProps {
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
   onTeacherSelectionCancel: () => void;
   windowsDesktopInput: boolean;
-  inputMode: InputMode; androidAutoInputRouting: boolean; presenter: boolean;
+  inputMode: InputMode; androidAutoInputRouting: boolean; androidFingerWritingEnabled: boolean; presenter: boolean;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean; eraserSensitivity: number; eraserPressureEnabled: boolean;
   pressureCapability: PressureCapability;
@@ -4392,6 +4393,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             selected={p.selected}
             interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
             androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+            androidFingerWritingEnabled={p.androidFingerWritingEnabled}
             windowsDesktopInput={p.windowsDesktopInput}
             onSelect={selectHere}
             onCommit={commitHere}

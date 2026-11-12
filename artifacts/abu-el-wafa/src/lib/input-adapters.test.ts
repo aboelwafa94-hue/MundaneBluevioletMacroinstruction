@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  detectRuntimeInputEnvironment, getPlatformInputAdapter, inputDeviceProfilesForRuntime, normalizeInputDeviceProfile,
-  resolvePointerInteractionMode, shouldBlockTouchDuringStylusContact, shouldYieldWorkspacePointerToTeacherSelection,
+  canUseAnnotationPointer, detectRuntimeInputEnvironment, getPlatformInputAdapter, inputDeviceProfilesForRuntime, normalizeInputDeviceProfile,
+  resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
 import {
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
@@ -108,6 +108,18 @@ test('Android auto routing blocks touch only during active stylus contact', () =
   assert.equal(shouldBlockTouchDuringStylusContact('touch', false, true), false);
   assert.equal(shouldBlockTouchDuringStylusContact('pen', true, true), false);
   assert.equal(shouldBlockTouchDuringStylusContact('touch', true, false), false);
+});
+
+test('Android finger writing is enabled only by its toggle and pen-only mode still permits finger panning', () => {
+  assert.equal(canUseAnnotationPointer('touch', true, false, false), false);
+  assert.equal(canUseAnnotationPointer('touch', true, true, false), true);
+  assert.equal(canUseAnnotationPointer('pen', true, false, false), true);
+  assert.equal(canUseAnnotationPointer('mouse', true, false, true), true);
+  assert.equal(canUseAnnotationPointer('touch', false, true, false), false);
+  assert.equal(shouldAllowPointerPanning('touch', false, true, false), true);
+  assert.equal(shouldAllowPointerPanning('touch', false, true, true), false);
+  assert.equal(shouldAllowPointerPanning('pen', false, true, false), false);
+  assert.equal(shouldAllowPointerPanning('touch', false, false, false), false);
 });
 
 test('teacher selection receives workspace pointer events only on the Windows desktop app', () => {

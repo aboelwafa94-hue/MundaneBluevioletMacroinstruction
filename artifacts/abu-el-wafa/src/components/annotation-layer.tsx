@@ -12,7 +12,7 @@ import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/te
 import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
 import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
-import { detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
+import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
@@ -185,6 +185,7 @@ interface Props {
   selected: string[];
   interactive: boolean;
   androidAutoInputRouting: boolean;
+  androidFingerWritingEnabled: boolean;
   windowsDesktopInput: boolean;
   onSelect: (ids: string[]) => void;
   onCommit: (next: AnnObj[]) => void;
@@ -254,7 +255,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, windowsDesktopInput, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -271,9 +272,9 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const [editing, setEditing] = useState<Editing | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
-  const canUseAnnotationPointer = (pointerType: string) => androidAutoInputRouting
-    ? pointerType === 'pen' || (pointerType === 'mouse' && interactive)
-    : interactive;
+  const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
+    pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
+  );
   const draftRef = useRef<AnnObj | null>(null);
   const smartShapeTimer = useRef<number | null>(null);
   const originalStrokeRef = useRef<StrokeObj | null>(null);
