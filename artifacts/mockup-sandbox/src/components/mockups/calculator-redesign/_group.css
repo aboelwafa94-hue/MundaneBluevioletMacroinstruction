@@ -1,0 +1,22 @@
+:root {
+  --background: 220 42% 9%;
+  --foreground: 40 28% 91%;
+  --border: 218 30% 19%;
+  --card: 219 38% 12%;
+  --card-foreground: 40 28% 91%;
+  --primary: 184 64% 33%;
+  --primary-foreground: 40 40% 97%;
+  --secondary: 218 32% 17%;
+  --secondary-foreground: 40 28% 91%;
+  --muted: 218 32% 15%;
+  --muted-foreground: 216 16% 63%;
+  --gold: 41 55% 57%;
+  --petrol: 184 64% 33%;
+  --paper: 42 33% 97%;
+  --ink: 220 40% 14%;
+  --app-font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  --app-font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius: 0.6rem;
+}
+
+.dark { color-scheme: dark; }
