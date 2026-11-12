@@ -410,6 +410,7 @@ export default function SettingsCenterPage() {
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
   const androidPageRenderEvents = isAndroidTauri ? readAndroidPdfPageRenderEvents() : [];
   const [isolatedPdfTest, setIsolatedPdfTest] = useState<IsolatedPdfTest | null>(null);
+  const [pdfRuntimeReportText, setPdfRuntimeReportText] = useState<string | null>(null);
   const [inputMode, setInputMode] = useState<InputMode>(() => {
     const saved = readJSON<InputMode | { mode?: InputMode }>(INPUT_MODE_KEY, 'scroll');
     return (typeof saved === 'string' ? saved : saved.mode) === 'write' ? 'write' : 'scroll';
@@ -669,7 +670,13 @@ export default function SettingsCenterPage() {
   };
   const downloadPdfRuntimeReport = () => {
     const report = pdfRuntimeReport(getPdfRuntimeInfo());
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    const text = JSON.stringify(report, null, 2);
+    if (isAndroidTauri) {
+      setPdfRuntimeReportText(text);
+      toast({ title: 'التقرير جاهز للنسخ', description: 'تعذر تنزيل ملف مباشرة من WebView؛ حدد نص التقرير وانسخه يدويًا.' });
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'abu-el-wafa-pdf-runtime-diagnostics.json';
@@ -678,12 +685,13 @@ export default function SettingsCenterPage() {
     toast({ title: 'تم تنزيل تقرير التشخيص محليًا', description: 'لا يتضمن اسم الملف أو محتوى PDF.' });
   };
   const copyPdfRuntimeReport = async () => {
+    const text = JSON.stringify(pdfRuntimeReport(getPdfRuntimeInfo()), null, 2);
     try {
-      const report = pdfRuntimeReport(getPdfRuntimeInfo());
-      await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      await navigator.clipboard.writeText(text);
       toast({ title: 'تم نسخ تقرير التشخيص', description: 'يمكنك لصقه هنا؛ لا يتضمن اسم الملف أو محتوى PDF.' });
     } catch {
-      toast({ title: 'تعذر نسخ التقرير', description: 'جرّب تنزيل التقرير أو استخدم سجل Logcat.' });
+      setPdfRuntimeReportText(text);
+      toast({ title: 'تعذر النسخ التلقائي', description: 'أظهرنا التقرير؛ اضغط مطولًا على النص ثم اختر نسخ.' });
     }
   };
   const sharePdfRuntimeReport = async () => {
@@ -696,14 +704,15 @@ export default function SettingsCenterPage() {
         share?: (data: ShareData) => Promise<void>;
       };
       if (!share.share || !share.canShare?.({ files: [file] })) {
-        downloadPdfRuntimeReport();
-        toast({ title: 'استخدم تنزيل المتصفح', description: 'المشاركة كملف غير متاحة في WebView الحالي.' });
+        setPdfRuntimeReportText(text);
+        toast({ title: 'المشاركة كملف غير متاحة', description: 'أظهرنا التقرير للنسخ اليدوي بدل تنزيل ملف غير مؤكد.' });
         return;
       }
       await share.share({ title: 'تقرير تشخيص PDF', files: [file] });
       toast({ title: 'اختر مكان حفظ التقرير', description: 'من قائمة المشاركة اختر تطبيق الملفات أو الحفظ على الجهاز.' });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
+      setPdfRuntimeReportText(JSON.stringify(pdfRuntimeReport(getPdfRuntimeInfo()), null, 2));
       toast({ title: 'تعذر فتح مشاركة التقرير', description: 'جرّب النسخ أو تنزيل التقرير.' });
     }
   };
@@ -1688,14 +1697,33 @@ export default function SettingsCenterPage() {
                   </>
                 )}
                 <button type="button" data-testid="button-export-pdf-runtime-report" onClick={downloadPdfRuntimeReport} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs hover:bg-secondary">
-                  <HardDrive className="size-4" />تنزيل تقرير التشخيص
+                  <HardDrive className="size-4" />{isAndroidTauri ? 'عرض التقرير للنسخ' : 'تنزيل تقرير التشخيص'}
                 </button>
               </div>
             </div>
             {isAndroidTauri && (
               <p className="mt-2 text-xs text-muted-foreground">
-                للحفظ على Android اختر «حفظ التقرير على الجهاز» ثم تطبيق الملفات ومجلد Downloads. إن لم يظهر خيار الحفظ، استخدم «نسخ التقرير».
+                للحفظ على Android جرّب «حفظ التقرير على الجهاز». إذا لم تتوفر المشاركة أو تعذر النسخ، افتح التقرير للنسخ واضغط مطولًا على النص.
               </p>
+            )}
+            {pdfRuntimeReportText && (
+              <div data-testid="pdf-runtime-report-preview" className="mt-3 space-y-2 rounded-lg border border-border bg-background/60 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium">تقرير تشخيص آمن للنسخ</p>
+                  <button type="button" onClick={() => setPdfRuntimeReportText(null)} className="min-h-8 rounded-md px-2 text-xs text-muted-foreground hover:bg-secondary">إخفاء</button>
+                </div>
+                <p className="text-xs text-muted-foreground">اضغط مطولًا داخل النص، اختر «تحديد الكل» ثم «نسخ». التقرير لا يحتوي على اسم الملف أو صفحات PDF نفسها.</p>
+                <textarea
+                  data-testid="textarea-pdf-runtime-report"
+                  aria-label="تقرير تشخيص PDF"
+                  readOnly
+                  value={pdfRuntimeReportText}
+                  onFocus={(event) => event.currentTarget.select()}
+                  rows={8}
+                  dir="ltr"
+                  className="w-full max-h-64 resize-y overflow-auto rounded-md border border-input bg-background p-2 font-mono text-[10px] leading-4"
+                />
+              </div>
             )}
             {isAndroidTauri && androidPageRenderEvents.length > 0 && (
               <ul data-testid="android-pdf-page-render-events" className="mt-3 space-y-1.5 border-t border-border pt-3 text-xs">
@@ -1710,6 +1738,7 @@ export default function SettingsCenterPage() {
                     <span className="font-mono-num">
                       {event.canvasWidth && event.canvasHeight ? `${event.canvasWidth}×${event.canvasHeight}px · ` : ''}
                       المقياس {event.renderScale?.toFixed(2) ?? event.scale.toFixed(2)}
+                      {event.nonWhitePixelRatio == null ? '' : ` · بكسلات غير بيضاء ${(event.nonWhitePixelRatio * 100).toFixed(1)}%`}
                       {event.durationMs != null ? ` · ${Math.round(event.durationMs)}ms` : ''}
                     </span>
                   </li>
