@@ -45,11 +45,27 @@ test('powers render with a raised exponent while retaining editable source index
   assert.doesNotMatch(html, />\(<\/span>/);
 });
 
+test('square and cube roots use clear radical notation while keeping input indexes', () => {
+  const squareRoot = markup('sqrt(9)', { onCharacterSelect: () => undefined });
+  assert.match(squareRoot, /calc-expression-root/);
+  assert.match(squareRoot, /data-calc-expression-index="0" data-calc-expression-length="4" class="calc-expression-root-sign[^"]*"[^>]*>√<\/span>/);
+  assert.match(squareRoot, /calc-expression-radicand[^>]*><span[^>]*data-calc-expression-index="5"[^>]*>9/);
+  assert.doesNotMatch(squareRoot, /sqrt\(/);
+
+  const cubeRoot = markup('cbrt(8)');
+  assert.match(cubeRoot, /calc-expression-root-sign[^"]*"[^>]*>∛<\/span>/);
+  assert.match(markup('sqrt(9', { inputFocused: true, selection: { start: 6, end: 6 } }), /calc-expression-radicand/);
+  assert.match(markup('sqrt(9)+2'), /calc-expression-root/);
+});
+
 test('fraction and result styles reserve visible space for exponents', async () => {
   const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
-  assert.match(styles, /grid-template-rows: minmax\(1\.3em, auto\) 2px minmax\(1\.3em, auto\)/);
+  assert.match(styles, /grid-template-rows: minmax\(1\.4em, auto\) 2px minmax\(1\.4em, auto\)/);
   assert.match(styles, /\.calc-fraction-denominator\.has-exponent \{ padding-top: \.32em; \}/);
+  assert.match(styles, /\.calc-expression-exponent\s*\{[^}]*font-size:\s*\.68em/s);
+  assert.match(styles, /\.calc-expression-radicand\s*\{[^}]*border-top:\s*1px solid currentColor/s);
   assert.match(styles, /text-calc-result"\] \.calc-expression-exponent/);
+  assert.match(styles, /\.calc-expression-radicand/);
 });
 
 test('scientific result notation renders its exponent as superscript', () => {

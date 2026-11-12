@@ -3,7 +3,32 @@
  * Wrapping compound expressions keeps operator precedence intact.
  */
 export type CalculatorResultFormat = 'fraction' | 'decimal' | 'engineering';
+export type CalculatorHistoryRecord = { expr: string; value: number };
 export const MAX_ENGINEERING_EXPONENT_SHIFT = 200;
+
+export function recordCalculatorHistory(
+  history: readonly CalculatorHistoryRecord[],
+  entry: CalculatorHistoryRecord,
+): CalculatorHistoryRecord[] {
+  return [{ ...entry }, ...history].slice(0, 40);
+}
+
+export function transcriptCalculatorHistory(
+  history: readonly CalculatorHistoryRecord[],
+  current: { expr: string; value: number | null; evaluated: boolean },
+): CalculatorHistoryRecord[] {
+  const chronological = [...history].reverse();
+  if (current.evaluated && current.value !== null) {
+    for (let index = chronological.length - 1; index >= 0; index--) {
+      const entry = chronological[index];
+      if (entry.expr === current.expr && entry.value === current.value) {
+        chronological.splice(index, 1);
+        break;
+      }
+    }
+  }
+  return chronological;
+}
 
 export function toggleFractionDecimalFormat(format: CalculatorResultFormat): CalculatorResultFormat {
   return format === 'fraction' ? 'decimal' : format === 'engineering' ? 'decimal' : 'fraction';

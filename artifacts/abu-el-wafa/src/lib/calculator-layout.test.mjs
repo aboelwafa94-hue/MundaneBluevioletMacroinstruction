@@ -138,6 +138,12 @@ test('calculator exposes resize and scrollable history on Android and Windows', 
   assert.match(source, /data-testid="calculator-height-setting"/);
   assert.match(source, /data-testid="calculator-history-list" tabIndex=\{0\}/);
   assert.match(styles, /\.calculator-history-list\s*\{[^}]*overflow-y:\s*auto[^}]*touch-action:\s*pan-y/s);
+  assert.match(source, /data-testid="calculator-inline-history-list"/);
+  assert.match(source, /transcriptCalculatorHistory\(st\.history/);
+  assert.match(source, /recordCalculatorHistory\(s\.history,\s*\{ expr, value: v \}\)/);
+  assert.match(styles, /\.calculator-history-transcript\s*\{[^}]*overflow-y:\s*auto[^}]*touch-action:\s*pan-y/s);
+  assert.match(styles, /\.calculator-display--with-history\s*\{[^}]*min-height:/);
   assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display\s*\{[^}]*min-height:\s*clamp\(172px, 26dvh, 232px\)/s);
+  assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display--with-history\s*\{[^}]*min-height:/s);
   assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display \[data-testid="text-calc-result"\]\s*\{[^}]*min-height:\s*66px/s);
 });

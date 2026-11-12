@@ -7,7 +7,7 @@ import { useActionHandlers } from '@/lib/remote';
 import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-stack';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
-import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, type CalculatorResultFormat } from '@/lib/calculator-controls';
+import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
 import {
   calculatorContentScale,
   constrainCalculatorSize,
@@ -264,6 +264,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   const [flash, setFlash] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const inlineHistoryRef = useRef<HTMLDivElement>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const justEval = useRef(st.justEvaluated);
   const requestScreenCapture = useCallback(() => requestCalculatorScreenCapture(), []);
@@ -493,7 +494,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
       ...s,
       engineeringExponentShift: freshEvaluation ? 0 : s.engineeringExponentShift,
       vars: { ...s.vars, Ans: v },
-      history: [{ expr, value: v }, ...s.history.filter((h) => h.expr !== expr)].slice(0, 40),
+      history: recordCalculatorHistory(s.history, { expr, value: v }),
     }));
   };
 
@@ -519,7 +520,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
       ...current,
       engineeringExponentShift: 0,
       vars: { ...current.vars, Ans: value },
-      history: [{ expr: scanned, value }, ...current.history.filter((item) => item.expr !== scanned)].slice(0, 40),
+      history: recordCalculatorHistory(current.history, { expr: scanned, value }),
     }));
   };
 
@@ -713,6 +714,26 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   const display = error ?? (result
     ? st.dms ? formatDms(result.value, st.mode) : formatResult(result.value, st.fraction, st.engineering, st.engineeringExponentShift)
     : '0');
+  const transcriptHistory = transcriptCalculatorHistory(st.history, {
+    expr,
+    value: result?.value ?? null,
+    evaluated: justEval.current,
+  });
+  useEffect(() => {
+    const historyList = inlineHistoryRef.current;
+    if (historyList) historyList.scrollTop = historyList.scrollHeight;
+  }, [transcriptHistory.length, st.history[0]]);
+
+  const restoreHistoryItem = (item: HistItem) => {
+    setExpr(item.expr);
+    setResult({ value: item.value });
+    setError(null);
+    setSt((current) => ({ ...current, engineeringExponentShift: 0, vars: { ...current.vars, Ans: item.value } }));
+    justEval.current = true;
+    setShowHist(false);
+    setSelection({ start: item.expr.length, end: item.expr.length });
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(item.expr.length, item.expr.length));
+  };
   const resultFontSize = Math.max(16, Math.min(34,
     ((st.size?.w ?? defaultSize.w) - 44) / (Math.max(1, display.length) * 0.62),
   ));
@@ -796,7 +817,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
 
       <div className={cn('calculator-body', showHist && isAndroidTauri && 'calculator-body--history')}>
         {storageError && <p role="alert" dir="rtl" className="text-xs text-amber-300">{t('تعذر الحفظ المحلي. لا تغلق التطبيق قبل إتاحة مساحة أو السماح بالتخزين.', 'Local save failed. Free storage or allow site storage before closing the app.')}</p>}
-        <div className="calculator-display rounded-lg px-3 py-2 shadow-inner">
+        <div className={cn('calculator-display rounded-lg px-3 py-2 shadow-inner', transcriptHistory.length > 0 && 'calculator-display--with-history')}>
           <div className="calculator-status-line" aria-label={t('حالة الآلة الحاسبة', 'Calculator status')}>
             <span className="calculator-status-chip">NORM</span>
             <span className="calculator-status-chip">MATH</span>
@@ -813,6 +834,36 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
             </span>
             <span className="calculator-status-angle">{st.mode === 'deg' ? 'DEG' : 'RAD'}</span>
           </div>
+          {transcriptHistory.length > 0 && (
+            <div
+              ref={inlineHistoryRef}
+              className="calculator-history-transcript"
+              role="list"
+              aria-label={t('الحسابات السابقة، اسحب لمراجعتها', 'Previous calculations; scroll to review')}
+              data-testid="calculator-inline-history-list"
+              tabIndex={0}
+            >
+              {transcriptHistory.map((item, index) => (
+                <button
+                  key={`${item.expr}:${item.value}:${index}`}
+                  type="button"
+                  role="listitem"
+                  data-testid={`button-calc-inline-history-${index}`}
+                  title={t('اضغط لإعادة هذه العملية إلى شاشة الحساب', 'Tap to return this calculation to the input')}
+                  onClick={() => restoreHistoryItem(item)}
+                  className="calculator-inline-history-item"
+                >
+                  <span className="calculator-inline-history-expression font-mono-num">{renderMathExpression(item.expr)}</span>
+                  <span className="calculator-inline-history-result font-mono-num">
+                    <span aria-hidden="true">= </span>
+                    {renderMathExpression(st.dms
+                      ? formatDms(item.value, st.mode)
+                      : formatResult(item.value, st.fraction, st.engineering, st.engineeringExponentShift))}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
            <div
              dir="ltr"
              className="calculator-expression-preview"
@@ -900,14 +951,8 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
             </div>
             <div className="calculator-history-list" role="list" aria-label={t('قائمة الحسابات السابقة، اسحب لمراجعتها', 'Previous calculations; scroll to review')} data-testid="calculator-history-list" tabIndex={0}>
               {st.history.length === 0 && <p dir="rtl" className="p-6 text-center text-sm text-muted-foreground">{t('لا توجد عمليات بعد. اضغط = لحفظ النتيجة هنا.', 'No calculations yet.')}</p>}
-              {st.history.map((h, i) => (
-                <button key={i} type="button" role="listitem" data-testid={`button-calc-history-${i}`} title={t('متابعة من هذه النتيجة أو تعديل العملية', 'Continue from this result or edit expression')} onClick={() => {
-                  setExpr(h.expr); setResult({ value: h.value }); setError(null);
-                  setSt((s) => ({ ...s, engineeringExponentShift: 0, vars: { ...s.vars, Ans: h.value } }));
-                  justEval.current = true; setShowHist(false);
-                  setSelection({ start: h.expr.length, end: h.expr.length });
-                   requestAnimationFrame(() => inputRef.current?.setSelectionRange(h.expr.length, h.expr.length));
-                }} className="w-full text-start px-3 py-2 border-b border-border/60 hover:bg-secondary/60">
+               {st.history.map((h, i) => (
+                 <button key={`${h.expr}:${h.value}:${i}`} type="button" role="listitem" data-testid={`button-calc-history-${i}`} title={t('متابعة من هذه النتيجة أو تعديل العملية', 'Continue from this result or edit expression')} onClick={() => restoreHistoryItem(h)} className="w-full text-start px-3 py-2 border-b border-border/60 hover:bg-secondary/60">
                    <div className="calculator-history-expression font-mono-num text-xs text-muted-foreground">{renderMathExpression(h.expr)}</div>
                     <div className="calculator-history-result font-mono-num text-sm text-[hsl(var(--gold))]"><span>= </span>{renderMathExpression(formatResult(h.value, st.fraction, st.engineering, st.engineeringExponentShift))}</div>
                 </button>
