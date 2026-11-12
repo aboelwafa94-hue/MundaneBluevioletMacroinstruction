@@ -56,3 +56,17 @@ mtime_ms = 1794297355106
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/bab46847-e9cc-498d-b38a-25b0fa2fdc9a/1a5de232-9822-4a56-8405-aba1309c1903"
 storage_version_token = "1794304004076029"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "8VhRRd03RAHaAZJ1ifue5"
+uri = "file://generated-artifacts/android/abu-el-wafa-studio-arm64-debug-android-pdf-page-diag-20261112-r1.zip"
+type = "unspecified"
+title = "تنزيل APK تشخيص Android (ZIP)"
+description = "ملف ZIP يحتوي APK ARM64 التشخيصي كاملًا. استخرج ملف APK على التابلت قبل التثبيت؛ SHA-256 للـ APK بعد الاستخراج: 79afce046c288a5a432086602e7a3f300435d2b66ba3bb8ecadd6b11a01334a1"
+logical_id = "b075dec3-8796-4547-917e-1030f810b4cb"
+content_hash = "sha256:6b05c65f15a68d98f3079097164308f2c89d60bf747ab44d3b4766938ba344ba"
+size = 58255658
+mtime_ms = 1794477131579
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/b075dec3-8796-4547-917e-1030f810b4cb/5f7c9930-5c7d-41d9-98cf-c84d2316b049"
+storage_version_token = "1794477167699333"
+content_type = "application/octet-stream"
