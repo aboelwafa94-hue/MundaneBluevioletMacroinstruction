@@ -1,0 +1,38 @@
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-secondary: hsl(var(--secondary));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-destructive: hsl(var(--destructive));
+}
+
+:root {
+  --background: 42 35% 98%;
+  --foreground: 220 40% 14%;
+  --border: 218 22% 74%;
+  --input: 218 22% 74%;
+  --secondary: 184 42% 91%;
+  --muted-foreground: 216 16% 43%;
+  --destructive: 5 64% 48%;
+  --gold: 41 54% 48%;
+  --petrol: 184 64% 33%;
+  --radius: 12px;
+  font-family: "IBM Plex Sans Arabic", sans-serif;
+}
+
+.eraser-panel-preview {
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid hsl(218 22% 74% / .96);
+  border-radius: 14px;
+  background: hsl(42 35% 98% / .99);
+  color: hsl(220 40% 14%);
+  box-shadow: 0 9px 24px hsl(220 40% 14% / .14), inset 0 1px 0 hsl(0 0% 100% / .92);
+  scrollbar-width: thin;
+}

@@ -170,20 +170,20 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
   ];
   const previewSize = Math.max(18, Math.min(44, p.preciseWidth * 1.2));
   return (
-    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(248px,78vw)] min-w-0 space-y-2.5">
+    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(360px,calc(100vw-20px))] min-w-0 space-y-2.5">
       <section data-testid="eraser-mode-section" className="space-y-1.5">
-      <h4 className="text-[10px] font-semibold text-muted-foreground">{t('أوضاع المسح', 'Erase modes')}</h4>
+      <h4 className="text-[11px] font-semibold text-muted-foreground">{t('أوضاع المسح', 'Erase modes')}</h4>
       <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('وضع الممحاة', 'Eraser mode')}>
         {modes.map((mode) => (
           <button key={mode.value} type="button" role="radio" aria-checked={p.eraserMode === mode.value}
             data-testid={`eraser-type-${mode.value}`} onClick={() => p.onEraserMode(mode.value)}
-            className={cn('min-h-8 rounded-lg border px-1 text-[10px]', p.eraserMode === mode.value ? 'border-[hsl(var(--gold))] bg-secondary text-foreground' : 'border-border text-muted-foreground')}>
+            className={cn('min-h-10 min-w-0 whitespace-normal rounded-lg border px-1.5 py-1 text-[11px] leading-tight', p.eraserMode === mode.value ? 'border-[hsl(var(--gold))] bg-secondary text-foreground' : 'border-border text-muted-foreground')}>
             {t(mode.ar, mode.en)}
           </button>
         ))}
       </div>
       </section>
-      <p className="text-[10px] leading-relaxed text-muted-foreground">
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
         {p.eraserMode === 'area'
           ? t('يمسح الجزء الواقع داخل الدائرة فقط من ضربة القلم أو الماركر.', 'Removes only the stroke portion inside the eraser circle.')
           : p.eraserMode === 'stroke'
@@ -192,8 +192,8 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
       </p>
       {p.canManagePdfAnnotations && (
         <section data-testid="eraser-page-clear-section" className="space-y-1 rounded-lg border border-destructive/35 bg-destructive/5 p-2">
-          <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الصفحة الحالية', 'Current page')}</h4>
-          <p className="text-[10px] leading-relaxed text-muted-foreground">
+        <h4 className="text-[11px] font-semibold text-muted-foreground">{t('الصفحة الحالية', 'Current page')}</h4>
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
             {t('يمسح التعليقات المضافة هنا فقط، دون محتوى PDF.', 'Clears added annotations here only, not PDF content.')}
           </p>
           <button type="button" data-testid="eraser-clear-current-page" onClick={() => { p.onClearPdfPage(); onClose(); }}
@@ -203,7 +203,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
         </section>
       )}
       <section data-testid="eraser-size-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/35 p-2">
-        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الحجم والاستجابة', 'Size & response')}</h4>
+        <h4 className="text-[11px] font-semibold text-muted-foreground">{t('الحجم والاستجابة', 'Size & response')}</h4>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 gap-1">
           {p.widths.map((value, index) => (
@@ -223,7 +223,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
         testId="eraser-precise-size" label={t('قطر الممحاة بدقة', 'Precise eraser diameter')} color={p.color} compact />
       </section>
       <section data-testid="eraser-scope-section" className="space-y-1.5">
-      <h4 className="text-[10px] font-semibold text-muted-foreground">{t('نطاق الممحاة', 'Eraser scope')}</h4>
+        <h4 className="text-[11px] font-semibold text-muted-foreground">{t('نطاق الممحاة', 'Eraser scope')}</h4>
       <label className="flex min-h-8 items-center gap-2 rounded-md px-1 text-xs">
         <input type="checkbox" data-testid="eraser-only-highlighter" checked={p.eraserOnlyHighlighter}
           onChange={(event) => p.onEraserOnlyHighlighter(event.currentTarget.checked)} className="accent-[hsl(var(--petrol))]" />
@@ -256,7 +256,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
       </section>
       {p.canManagePdfAnnotations && (
         <section data-testid="eraser-document-section" className="grid gap-1 border-t border-border/70 pt-2">
-          <h4 className="mb-0.5 text-[10px] font-semibold text-muted-foreground">{t('تعليقات المستند', 'Document annotations')}</h4>
+          <h4 className="mb-0.5 text-[11px] font-semibold text-muted-foreground">{t('تعليقات المستند', 'Document annotations')}</h4>
           <button type="button" data-testid="eraser-clear-all-pdf-pages" onClick={() => { p.onClearAllPdfAnnotations(); onClose(); }}
             className="min-h-8 rounded-md border border-destructive/40 px-2 text-start text-xs text-destructive hover:bg-destructive/10">
             {t('مسح تعليقات كل صفحات PDF…', 'Clear annotations on all PDF pages…')}
@@ -292,7 +292,7 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
       ? t('الإدخال الأخير لا يرسل ضغطًا متغيرًا؛ السمك اليدوي يعمل كالمعتاد.', 'The last input reports no variable pressure; manual thickness remains available.')
       : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
   return (
-    <div data-testid={`drawing-options-${profileKind}`} className="drawing-options-panel max-h-[min(72dvh,540px)] w-[min(17rem,calc(100vw-24px))] space-y-1.5 overflow-y-auto overscroll-contain pe-1">
+    <div data-testid={`drawing-options-${profileKind}`} className="drawing-options-panel max-h-[min(72dvh,540px)] w-[min(360px,calc(100vw-20px))] space-y-1.5 overflow-y-auto overscroll-contain pe-1">
       {!isHighlight && <>
         <section data-testid="drawing-tip-section" className="space-y-1">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('نوع رأس القلم', 'Pen tip')}</h4>
@@ -1001,7 +1001,7 @@ function Flyout({
       className={cn(anchorToTrigger ? 'fixed z-[1300]' : `absolute ${portal ? 'z-[1300]' : 'z-40'}`)}
       style={anchorToTrigger ? anchorPosition : style}
     >
-      <div data-toolbar-theme={theme} className="toolbar-popover-surface rise max-h-[78dvh] max-w-[92vw] overflow-y-auto p-2 rounded-xl border shadow-xl">
+      <div data-toolbar-theme={theme} className="toolbar-popover-surface rise max-h-[calc(100dvh-20px)] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain p-2 rounded-xl border shadow-xl">
         <div data-testid="toolbar-popover-heading" className="mb-2 flex items-center gap-2 border-b border-border/70 pb-1.5">
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[hsl(var(--petrol))]" />
           <h3 className="text-xs font-semibold">{label}</h3>
@@ -2056,7 +2056,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    </div>
    {open && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
-       className="toolbar-popover-surface fixed z-[120] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl"
+       className={cn(
+         'toolbar-popover-surface fixed z-[120] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl',
+         fly === 'eraser' || fly === 'pen' || fly === 'highlight'
+           ? 'w-[min(360px,calc(100vw-20px))]'
+           : 'w-60',
+       )}
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} dir="rtl"
         style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
          <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : t('المؤشر', 'Pointer')}</strong>

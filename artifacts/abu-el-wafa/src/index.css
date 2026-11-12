@@ -1171,6 +1171,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-radius: 14px;
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--muted-foreground) / .38) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 .toolbar-popover-surface[data-toolbar-theme="light"] {
   border-color: hsl(218 22% 74% / .96);
@@ -1226,7 +1228,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     padding: 8px;
   }
   .drawing-options-panel {
-    width: min(17rem, calc(100vw - 32px));
+    width: min(360px, calc(100vw - 20px));
     max-height: min(68dvh, 460px);
   }
 }
