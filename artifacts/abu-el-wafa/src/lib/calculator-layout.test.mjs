@@ -56,7 +56,7 @@ test('calculator exposes a separate width range for precise narrowing', async ()
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="calculator-width-setting"/);
   assert.match(source, /setCalculatorDimension\('w', Number\(event\.currentTarget\.value\)\)/);
-  assert.match(source, /const current = st\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
+  assert.match(source, /const current = isAndroidTauri \? visibleSize : st\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
   assert.match(source, /localStorage\.setItem\(KEY, JSON\.stringify\(\{\s+\.\.\.st/);
 });
 
@@ -79,6 +79,34 @@ test('small screens constrain the keypad minimum to the available viewport', () 
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 360, h: 420 });
 });
 
+test('Android minimum size cannot shrink below the fitted display-and-keypad size', () => {
+  const viewport = { width: 1024, height: 768 };
+  const androidMinimum = fittedCalculatorSize(viewport, 'scientific');
+  assert.deepEqual(androidMinimum, { w: 420, h: 450 });
+  assert.deepEqual(
+    constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }, androidMinimum),
+    androidMinimum,
+  );
+  assert.deepEqual(resizeCalculatorFromDrag({
+    viewport,
+    mode: 'scientific',
+    start: { w: 500, h: 600 },
+    deltaX: -200,
+    deltaY: -200,
+    axis: 'corner',
+    minimumSize: androidMinimum,
+  }), androidMinimum);
+  assert.deepEqual(resizeCalculatorFromDrag({
+    viewport,
+    mode: 'scientific',
+    start: { w: 500, h: 600 },
+    deltaX: -200,
+    deltaY: -200,
+    axis: 'corner',
+    minimumSize: { w: 500, h: 600 },
+  }), { w: 500, h: 600 });
+});
+
 test('legacy default-basic storage migrates to full scientific, but an explicit basic choice persists', () => {
   assert.equal(resolveCalculatorKeypadMode('basic', false), 'scientific');
   assert.equal(resolveCalculatorKeypadMode('basic', true), 'basic');
@@ -94,8 +122,21 @@ test('keypad layout choices live in calculator settings and preserve saved calcu
   assert.match(source, /data-testid="calc-setting-keypad-scientific"/);
   assert.match(source, /data-testid="button-calc-fit"/);
   assert.doesNotMatch(source, /calculator-fit-hint|calculator-scientific-fit|Adjust the calculator width in settings/);
+  assert.match(source, /const current = isAndroidTauri \? visibleSize : st\.size \?\? defaultSize/);
   assert.match(source, /const merged = \{ \.\.\.defaults, \.\.\.saved, \.\.\.patch \}/);
   assert.match(source, /keypadMode: resolveCalculatorKeypadMode\(merged\.keypadMode, merged\.keypadModeExplicit\)/);
   assert.match(source, /\.\.\.st, expr, result, error, shift, alpha, sto, showHist, selection/);
-  assert.match(source, /left: pos\.x, top: pos\.y, width: st\.size\?\.w \?\? defaultSize\.w, height: st\.size\?\.h \?\? defaultSize\.h/);
+  assert.match(source, /left: pos\.x, top: pos\.y, width: visibleSize\.w, height: visibleSize\.h/);
+});
+
+test('Android calculator keeps a fitted minimum and exposes a scrollable history list', async () => {
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
+  assert.match(source, /const isAndroidTauri = isTauri\(\) && \/android\/i\.test\(navigator\.userAgent\)/);
+  assert.match(source, /minimumSize: isAndroidTauri \? visibleSize : undefined/);
+  assert.match(source, /!isAndroidTauri && <>\s*<button[^>]*data-testid="button-calc-fit"/);
+  assert.match(source, /data-testid="calculator-history-list" tabIndex=\{0\}/);
+  assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-history-list\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display\s*\{[^}]*min-height:\s*clamp\(172px, 26dvh, 232px\)/s);
+  assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display \[data-testid="text-calc-result"\]\s*\{[^}]*min-height:\s*58px/s);
 });
