@@ -29,11 +29,16 @@ export function minimumCalculatorSize(
   mode: CalculatorKeypadMode,
 ): CalculatorSize {
   const available = availableCalculatorSize(viewport);
-  const minimum = mode === 'scientific' ? { w: 360, h: 420 } : { w: 320, h: 340 };
+  const minimum = mode === 'scientific' ? { w: 280, h: 280 } : { w: 260, h: 260 };
   return {
     w: Math.min(available.w, minimum.w),
     h: Math.min(available.h, minimum.h),
   };
+}
+
+export function calculatorContentScale(size: CalculatorSize, mode: CalculatorKeypadMode): number {
+  const base = mode === 'scientific' ? { w: 420, h: 450 } : { w: 380, h: 380 };
+  return Math.min(1, size.w / base.w, size.h / base.h);
 }
 
 export function constrainCalculatorSize(

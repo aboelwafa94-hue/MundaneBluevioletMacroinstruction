@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
+  calculatorContentScale,
   constrainCalculatorSize,
   fittedCalculatorSize,
   maximumCalculatorSize,
@@ -24,9 +25,11 @@ test('fit remains bounded by a smaller viewport', () => {
 
 test('scientific keypad can be narrowed modestly without dropping below a usable minimum', () => {
   const viewport = { width: 1024, height: 576 };
-  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 360, h: 420 });
-  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 360, h: 420 });
+  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 280, h: 280 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 260, h: 240 }), { w: 280, h: 280 });
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 410, h: 470 }), { w: 410, h: 470 });
+  assert.equal(calculatorContentScale({ w: 420, h: 450 }, 'scientific'), 1);
+  assert.ok(Math.abs(calculatorContentScale({ w: 280, h: 280 }, 'scientific') - 280 / 450) < 0.001);
 });
 
 test('calculator edge handles resize one dimension and the corner preserves proportions', async () => {
@@ -56,15 +59,15 @@ test('calculator exposes a separate width range for precise narrowing', async ()
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="calculator-width-setting"/);
   assert.match(source, /setCalculatorDimension\('w', Number\(event\.currentTarget\.value\)\)/);
-  assert.match(source, /const current = isAndroidTauri \? visibleSize : st\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
+  assert.match(source, /const current = st\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
   assert.match(source, /localStorage\.setItem\(KEY, JSON\.stringify\(\{\s+\.\.\.st/);
 });
 
 test('calculator result panel reserves room for raised exponents and is enlarged', async () => {
   const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
   assert.match(styles, /\.calculator-display\s*\{\s*min-height:\s*clamp\(124px, 18dvh, 152px\)/);
-  assert.match(styles, /text-calc-result"\]\s*\{[^}]*min-height:\s*44px[^}]*line-height:\s*1\.28/s);
-  assert.match(styles, /text-calc-result"\] \.calc-expression-exponent\s*\{[^}]*font-size:\s*\.72em/s);
+  assert.match(styles, /text-calc-result"\]\s*\{[^}]*min-height:\s*54px[^}]*line-height:\s*1\.28/s);
+  assert.match(styles, /text-calc-result"\] \.calc-expression-exponent\s*\{[^}]*font-size:\s*\.84em/s);
 });
 
 test('narrow scientific calculators keep the keypad in a tall single-column layout', async () => {
@@ -75,36 +78,32 @@ test('narrow scientific calculators keep the keypad in a tall single-column layo
 
 test('small screens constrain the keypad minimum to the available viewport', () => {
   const viewport = { width: 390, height: 480 };
-  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 360, h: 420 });
-  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }), { w: 360, h: 420 });
+  assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 280, h: 280 });
+  assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 260, h: 240 }), { w: 280, h: 280 });
 });
 
-test('Android minimum size cannot shrink below the fitted display-and-keypad size', () => {
+test('calculator shrinks below half the screen and scales all contents on both platforms', async () => {
   const viewport = { width: 1024, height: 768 };
-  const androidMinimum = fittedCalculatorSize(viewport, 'scientific');
-  assert.deepEqual(androidMinimum, { w: 420, h: 450 });
+  const minimum = minimumCalculatorSize(viewport, 'scientific');
+  assert.deepEqual(minimum, { w: 280, h: 280 });
+  assert.ok(minimum.w < viewport.width / 2);
+  assert.ok(minimum.h < viewport.height / 2);
   assert.deepEqual(
-    constrainCalculatorSize(viewport, 'scientific', { w: 320, h: 300 }, androidMinimum),
-    androidMinimum,
+    constrainCalculatorSize(viewport, 'scientific', { w: 260, h: 240 }),
+    minimum,
   );
   assert.deepEqual(resizeCalculatorFromDrag({
     viewport,
     mode: 'scientific',
-    start: { w: 500, h: 600 },
-    deltaX: -200,
-    deltaY: -200,
+    start: { w: 420, h: 450 },
+    deltaX: -180,
+    deltaY: -190,
     axis: 'corner',
-    minimumSize: androidMinimum,
-  }), androidMinimum);
-  assert.deepEqual(resizeCalculatorFromDrag({
-    viewport,
-    mode: 'scientific',
-    start: { w: 500, h: 600 },
-    deltaX: -200,
-    deltaY: -200,
-    axis: 'corner',
-    minimumSize: { w: 500, h: 600 },
-  }), { w: 500, h: 600 });
+  }), minimum);
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /width: visibleSize\.w \/ contentScale/);
+  assert.match(source, /height: visibleSize\.h \/ contentScale/);
+  assert.match(source, /transform: `scale\(\$\{contentScale\}\)`/);
 });
 
 test('legacy default-basic storage migrates to full scientific, but an explicit basic choice persists', () => {
@@ -122,21 +121,23 @@ test('keypad layout choices live in calculator settings and preserve saved calcu
   assert.match(source, /data-testid="calc-setting-keypad-scientific"/);
   assert.match(source, /data-testid="button-calc-fit"/);
   assert.doesNotMatch(source, /calculator-fit-hint|calculator-scientific-fit|Adjust the calculator width in settings/);
-  assert.match(source, /const current = isAndroidTauri \? visibleSize : st\.size \?\? defaultSize/);
+  assert.match(source, /const current = st\.size \?\? defaultSize/);
   assert.match(source, /const merged = \{ \.\.\.defaults, \.\.\.saved, \.\.\.patch \}/);
   assert.match(source, /keypadMode: resolveCalculatorKeypadMode\(merged\.keypadMode, merged\.keypadModeExplicit\)/);
   assert.match(source, /\.\.\.st, expr, result, error, shift, alpha, sto, showHist, selection/);
   assert.match(source, /left: pos\.x, top: pos\.y, width: visibleSize\.w, height: visibleSize\.h/);
 });
 
-test('Android calculator keeps a fitted minimum and exposes a scrollable history list', async () => {
+test('calculator exposes resize and scrollable history on Android and Windows', async () => {
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
   assert.match(source, /const isAndroidTauri = isTauri\(\) && \/android\/i\.test\(navigator\.userAgent\)/);
-  assert.match(source, /minimumSize: isAndroidTauri \? visibleSize : undefined/);
-  assert.match(source, /!isAndroidTauri && <>\s*<button[^>]*data-testid="button-calc-fit"/);
+  assert.doesNotMatch(source, /minimumSize: isAndroidTauri \? visibleSize/);
+  assert.match(source, /data-testid="button-calc-fit"/);
+  assert.match(source, /data-testid="calculator-width-setting"/);
+  assert.match(source, /data-testid="calculator-height-setting"/);
   assert.match(source, /data-testid="calculator-history-list" tabIndex=\{0\}/);
-  assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-history-list\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(styles, /\.calculator-history-list\s*\{[^}]*overflow-y:\s*auto[^}]*touch-action:\s*pan-y/s);
   assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display\s*\{[^}]*min-height:\s*clamp\(172px, 26dvh, 232px\)/s);
-  assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display \[data-testid="text-calc-result"\]\s*\{[^}]*min-height:\s*58px/s);
+  assert.match(styles, /\.calculator-shell\[data-android-tauri="true"\] \.calculator-display \[data-testid="text-calc-result"\]\s*\{[^}]*min-height:\s*66px/s);
 });

@@ -495,7 +495,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background: none;
   box-shadow: none !important;
   overflow: visible;
-  touch-action: pan-y;
+  touch-action: none;
 }
 .radial-matepad-c-svg {
   position: absolute;
@@ -521,7 +521,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-matepad-fixed-face { stroke: hsl(0 0% 12% / var(--toolbar-surface-opacity, .99)); stroke-width: 18; }
 .radial-mate-tool-half {
   clip-path: inset(0 50% 0 0);
-  touch-action: pan-y;
+  touch-action: none;
 }
 .radial-fixed-control {
   border-color: hsl(0 0% 100% / .32);

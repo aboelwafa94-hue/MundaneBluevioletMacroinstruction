@@ -1336,7 +1336,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' } | null>(null);
   const flyRef = useRef<HTMLDivElement>(null);
   const radialRingRef = useRef<HTMLDivElement>(null);
-  const radialSwipeRef = useRef<{ pointerId: number; startX: number; lastX: number; startY: number; dragging: boolean } | null>(null);
+  const radialToolHalfRef = useRef<HTMLDivElement>(null);
+  const radialSwipeRef = useRef<{
+    pointerId: number; startX: number; lastX: number; startY: number; lastY: number;
+    axis: 'horizontal' | 'vertical' | null; dragging: boolean;
+  } | null>(null);
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
   const radialSuppressClickRef = useRef(false);
   const radialSuppressTimerRef = useRef<number | null>(null);
@@ -1600,6 +1604,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       startX: event.clientX,
       lastX: event.clientX,
       startY: event.clientY,
+      lastY: event.clientY,
+      axis: null,
       dragging: false,
     };
     const cleanup = () => {
@@ -1613,13 +1619,18 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       if (!start || start.pointerId !== nativeEvent.pointerId) return;
       const deltaX = nativeEvent.clientX - start.startX;
       const deltaY = nativeEvent.clientY - start.startY;
-      if (Math.abs(deltaX) >= 36 && Math.abs(deltaX) >= Math.abs(deltaY)) {
+      if (!start.axis && Math.hypot(deltaX, deltaY) >= 14) {
+        start.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? 'horizontal' : 'vertical';
+      }
+      if (start.axis) {
         start.dragging = true;
         nativeEvent.preventDefault();
         nativeEvent.stopPropagation();
-        const horizontalDelta = nativeEvent.clientX - start.lastX;
+        const coordinate = start.axis === 'horizontal' ? nativeEvent.clientX : nativeEvent.clientY;
+        const previousCoordinate = start.axis === 'horizontal' ? start.lastX : start.lastY;
         start.lastX = nativeEvent.clientX;
-        const scrollDelta = radialToolScrollDelta({ deltaX: horizontalDelta, itemExtent: 36 });
+        start.lastY = nativeEvent.clientY;
+        const scrollDelta = radialToolScrollDelta({ deltaX: coordinate - previousCoordinate, itemExtent: 36 });
         if (scrollDelta !== null) {
           setMateScrollOffset((current) => Math.max(0, Math.min(mateMaxScrollStart, current + scrollDelta)));
         }
@@ -1631,7 +1642,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       const deltaX = nativeEvent.clientX - start.startX;
       const deltaY = nativeEvent.clientY - start.startY;
       radialSwipeRef.current = null;
-      const didDrag = start.dragging && Math.abs(deltaX) >= Math.abs(deltaY);
+      const didDrag = start.dragging;
       if (didDrag) {
         radialSuppressClickRef.current = true;
         radialSuppressTimerRef.current = window.setTimeout(() => {
@@ -1684,10 +1695,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     }
   }, [mateToolArcVisible, mateMaxScrollStart, viewport.height]);
   useEffect(() => {
-    const ring = radialRingRef.current;
-    if (!isMate || !open || !ring) return;
-    ring.addEventListener('wheel', onMateRingWheel, { passive: false });
-    return () => ring.removeEventListener('wheel', onMateRingWheel);
+    const toolHalf = radialToolHalfRef.current;
+    if (!isMate || !open || !toolHalf) return;
+    toolHalf.addEventListener('wheel', onMateRingWheel, { passive: false });
+    return () => toolHalf.removeEventListener('wheel', onMateRingWheel);
   }, [isMate, onMateRingWheel, open]);
   const colorOptions = (prefix: string) => {
     const penPalette = prefix === 'pen' || (prefix === 'radial' && p.tool === 'pen');
@@ -1849,8 +1860,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         isMate ? 'radial-matepad-c-ring' : 'radial-classic',
         open ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0',
       )} style={{ transitionDuration: `${animationMs}ms` }}
-        onPointerDown={isMate && open ? onMateRingPointerDown : undefined}
-        onClickCapture={isMate && open ? onMateRingClickCapture : undefined}
       >
          {open && isMate && <svg aria-hidden="true" className="radial-matepad-c-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
            {mateToolArcVisible && <>
@@ -1860,7 +1869,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
            <path className="radial-matepad-fixed-track" d="M63 14 A38 38 0 0 1 63 86" />
            <path className="radial-matepad-fixed-face" d="M63 14 A38 38 0 0 1 63 86" />
          </svg>}
-         {open && isMate && mateToolArcVisible && <div data-testid="radial-mate-tool-half" className="radial-mate-tool-half absolute inset-0 z-[2]">
+          {open && isMate && mateToolArcVisible && <div ref={radialToolHalfRef} data-testid="radial-mate-tool-half"
+            onPointerDown={onMateRingPointerDown} onClickCapture={onMateRingClickCapture}
+            className="radial-mate-tool-half absolute inset-0 z-[2]">
            {visibleMateEntries.map(({ entry, index }) => renderRadialEntry(entry, index, index))}
          </div>}
          {open && isMate && <>

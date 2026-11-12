@@ -11,15 +11,19 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
     readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
     readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
   ]);
-  assert.match(component, /onPointerDown=\{isMate && open \? onMateRingPointerDown : undefined\}/);
+  assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
+  assert.match(component, /onPointerDown=\{onMateRingPointerDown\} onClickCapture=\{onMateRingClickCapture\}/);
   assert.match(component, /shouldStartRadialSwipe\(\{[\s\S]*?pointerType: event\.pointerType,[\s\S]*?isIgnoredTarget,[\s\S]*?\}\)/);
+  assert.match(component, /Math\.hypot\(deltaX, deltaY\) >= 14/);
+  assert.match(component, /start\.axis === 'horizontal' \? nativeEvent\.clientX : nativeEvent\.clientY/);
+  assert.match(component, /const didDrag = start\.dragging/);
   assert.match(component, /window\.addEventListener\('pointermove', onMove, true\)/);
   assert.match(component, /window\.addEventListener\('pointerup', onFinish, true\)/);
-  assert.match(component, /onClickCapture=\{isMate && open \? onMateRingClickCapture : undefined\}/);
+  assert.match(component, /onPointerDown=\{onMateRingPointerDown\} onClickCapture=\{onMateRingClickCapture\}/);
   assert.match(component, /radialSuppressClickRef\.current = true/);
   assert.match(component, /data-radial-ignore-swipe/);
-  assert.match(component, /ring\.addEventListener\('wheel', onMateRingWheel, \{ passive: false \}\)/);
-  assert.match(component, /radialToolScrollDelta\(\{ deltaX: horizontalDelta, itemExtent: 36 \}\)/);
+  assert.match(component, /toolHalf\.addEventListener\('wheel', onMateRingWheel, \{ passive: false \}\)/);
+  assert.match(component, /radialToolScrollDelta\(\{ deltaX: coordinate - previousCoordinate, itemExtent: 36 \}\)/);
   assert.match(component, /radialToolScrollDelta\(\{ deltaX: -rawDelta \* unitScale, itemExtent: 80 \}\)/);
   assert.match(component, /const mateEntries = \[\s*\.\.\.mainEntries,\s*\.\.\.shapeEntries,\s*\.\.\.utilityEntries,/);
   assert.match(component, /mateEntries\.slice\(mateFirstIndex, mateLastIndex\)/);
@@ -68,13 +72,13 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.notEqual(utilityMenuStart, -1);
   const utilityRail = component.slice(utilityRailStart, utilityMenuStart);
   assert.doesNotMatch(utilityRail, /data-testid="radial-page-(?:prev|next)"/);
-  assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*pan-y;/s);
-  assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)/s);
+  assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
+  assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)[^}]*touch-action:\s*none/s);
   assert.match(css, /\.radial-scroll-track\s*\{/);
 });
 
 test('classic radial does not receive Huawei swipe or wheel handlers', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
-  assert.match(component, /onPointerDown=\{isMate && open \? onMateRingPointerDown : undefined\}/);
-  assert.match(component, /if \(!isMate \|\| !open \|\| !ring\) return/);
+  assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
+  assert.match(component, /if \(!isMate \|\| !open \|\| !toolHalf\) return/);
 });
