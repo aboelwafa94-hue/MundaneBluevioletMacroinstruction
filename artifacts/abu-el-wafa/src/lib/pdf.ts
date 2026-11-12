@@ -62,6 +62,7 @@ export function openPdf(data: ArrayBuffer): PDFDocumentLoadingTask {
   return pdfjs.getDocument({
     data,
     disableAutoFetch: true,
+    ...(isAndroidTauriRuntime() ? { canvasMaxAreaInBytes: 16_000_000 } : {}),
     cMapUrl: `${base}pdfjs/cmaps/`,
     cMapPacked: true,
     standardFontDataUrl: `${base}pdfjs/standard_fonts/`,
