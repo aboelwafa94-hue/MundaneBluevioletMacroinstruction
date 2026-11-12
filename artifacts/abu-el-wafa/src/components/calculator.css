@@ -76,6 +76,29 @@
   padding: 6px 7px 12px;
   background: var(--calc-paper);
 }
+.calculator-shell[data-android-tauri="true"] .calculator-body--history { overflow: hidden; }
+.calculator-shell[data-android-tauri="true"] .calculator-history-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.calculator-history-label,
+.calculator-history-count { display: none; }
+.calculator-shell[data-android-tauri="true"] .calculator-history-panel {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+.calculator-shell[data-android-tauri="true"] .calculator-history-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
 .calculator-display {
   min-height: clamp(124px, 18dvh, 152px);
   display: flex;
@@ -1004,6 +1027,48 @@
   .calculator-scientific-side .calculator-number-row { gap: 3px; padding-top: 2px; }
   .calculator-scientific-side .calculator-key--num,
   .calculator-scientific-side .calculator-key--op { height: 31px; font-size: 16px; }
+}
+.calculator-shell[data-android-tauri="true"] .calculator-display {
+  min-height: clamp(172px, 26dvh, 232px);
+  flex: 0 0 auto;
+  gap: 5px;
+}
+.calculator-shell[data-android-tauri="true"] .calculator-expression-preview {
+  min-height: 72px;
+  flex: 0 0 auto;
+  padding-block: 10px 8px;
+  line-height: 1.5;
+}
+.calculator-shell[data-android-tauri="true"] .calc-expression-fraction {
+  grid-template-rows: minmax(1.55em, auto) 2px minmax(1.55em, auto);
+  margin-block: .16em;
+  padding-block: .08em;
+}
+.calculator-shell[data-android-tauri="true"] .calc-fraction-numerator,
+.calculator-shell[data-android-tauri="true"] .calc-fraction-denominator {
+  min-height: 1.55em;
+}
+.calculator-shell[data-android-tauri="true"] .calculator-display [data-testid="text-calc-result"] {
+  min-height: 58px;
+  flex: 0 0 auto;
+  padding-block: 8px;
+}
+.calculator-shell[data-android-tauri="true"] .calculator-display [data-testid="text-calc-result"] .calc-expression-exponent {
+  margin-top: -.12em;
+}
+.calculator-shell[data-android-tauri="true"] .calculator-header .calculator-history-label,
+.calculator-shell[data-android-tauri="true"] .calculator-header .calculator-history-count {
+  display: inline;
+}
+.calculator-shell[data-android-tauri="true"] .calculator-history-count {
+  min-width: 1.25em;
+  border-radius: 999px;
+  background: #dce8e5;
+  padding: 1px 4px;
+  color: var(--calc-petrol-dark);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 @media (max-width: 760px) {
   .calculator-scan-overlay { padding: 0; }

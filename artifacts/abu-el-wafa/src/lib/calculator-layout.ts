@@ -40,9 +40,18 @@ export function constrainCalculatorSize(
   viewport: { width: number; height: number },
   mode: CalculatorKeypadMode,
   requested: CalculatorSize,
+  minimumOverride?: CalculatorSize,
 ): CalculatorSize {
   const available = availableCalculatorSize(viewport);
-  const minimum = minimumCalculatorSize(viewport, mode);
+  const baseMinimum = minimumCalculatorSize(viewport, mode);
+  const minimum = minimumOverride ? {
+    w: Number.isFinite(minimumOverride.w)
+      ? Math.min(available.w, Math.max(baseMinimum.w, Math.round(minimumOverride.w)))
+      : baseMinimum.w,
+    h: Number.isFinite(minimumOverride.h)
+      ? Math.min(available.h, Math.max(baseMinimum.h, Math.round(minimumOverride.h)))
+      : baseMinimum.h,
+  } : baseMinimum;
   const width = Number.isFinite(requested.w) ? requested.w : minimum.w;
   const height = Number.isFinite(requested.h) ? requested.h : minimum.h;
   return {
@@ -58,8 +67,9 @@ export function resizeCalculatorFromDrag(input: {
   deltaX: number;
   deltaY: number;
   axis: CalculatorResizeAxis;
+  minimumSize?: CalculatorSize;
 }): CalculatorSize {
-  const start = constrainCalculatorSize(input.viewport, input.mode, input.start);
+  const start = constrainCalculatorSize(input.viewport, input.mode, input.start, input.minimumSize);
   const deltaX = Number.isFinite(input.deltaX) ? input.deltaX : 0;
   const deltaY = Number.isFinite(input.deltaY) ? input.deltaY : 0;
   let requested: CalculatorSize;
@@ -77,7 +87,7 @@ export function resizeCalculatorFromDrag(input: {
     requested = { w: start.w * scale, h: start.h * scale };
   }
 
-  return constrainCalculatorSize(input.viewport, input.mode, requested);
+  return constrainCalculatorSize(input.viewport, input.mode, requested, input.minimumSize);
 }
 
 export function fittedCalculatorSize(
