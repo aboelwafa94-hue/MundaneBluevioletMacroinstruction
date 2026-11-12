@@ -70,3 +70,17 @@ mtime_ms = 1794477131579
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/b075dec3-8796-4547-917e-1030f810b4cb/aa853292-753e-46cc-9b2c-64900a333f1f"
 storage_version_token = "1794477516686847"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "6MzCvj5RWG6dsKOta2nVm"
+uri = "file://generated-artifacts/android/abu-el-wafa-studio-arm64-debug-android-pdf-direct-20261112-r2.zip"
+type = "unspecified"
+title = "Android APK R2 — تنزيل MatePad"
+description = "حمّل ملف ZIP وفك ضغطه، ثم ثبّت ملف APK الموجود بداخله. النسخة مخصّصة لاختبار إصلاح صفحات PDF البيضاء. تم فحص سلامة ZIP ومطابقة بصمة APK داخله للنسخة الأصلية؛ يلزم اختبار الملف الكبير على MatePad لتأكيد النتيجة."
+logical_id = "ce6016b6-73e6-4352-8813-8a0626b70386"
+content_hash = "sha256:9ade73952cf2d9f742f5e8c054fd4af791ceca8cdffe647aec6ffa0f556ea4a6"
+size = 58059000
+mtime_ms = 1794508780693
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/ce6016b6-73e6-4352-8813-8a0626b70386/37e124af-554d-4ea3-8cd8-713113728737"
+storage_version_token = "1794508793769040"
+content_type = "application/octet-stream"
