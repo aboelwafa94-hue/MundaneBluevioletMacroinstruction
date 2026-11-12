@@ -63,6 +63,33 @@ function renderPlainText(source: string, offset: number, options: ExpressionRend
   return <>{parts}</>;
 }
 
+function renderFunctionGlyph(sourceName: string, glyph: string, offset: number, options: ExpressionRenderOptions): ReactNode {
+  const selected = !!options.selection
+    && offset < options.selection.end
+    && offset + sourceName.length > options.selection.start;
+  const caretBefore = !!options.inputFocused && !!options.selection
+    && options.selection.start === options.selection.end && options.selection.start === offset;
+  return (
+    <>
+      {caretBefore && <span className="calculator-expression-caret" aria-hidden="true" />}
+      <span
+        data-calc-expression-index={offset}
+        data-calc-expression-length={sourceName.length}
+        className={`calc-expression-root-sign${selected ? ' calc-expression-char-selected' : ''}`}
+        title={sourceName}
+        aria-label={sourceName === 'sqrt' ? 'الجذر التربيعي / square root' : 'الجذر التكعيبي / cube root'}
+        onMouseDown={options.onCharacterSelect ? (event) => event.preventDefault() : undefined}
+        onClick={options.onCharacterSelect ? (event) => {
+          event.stopPropagation();
+          const rect = event.currentTarget.getBoundingClientRect();
+          const cursor = expressionCursorAtClick(offset, sourceName.length, event.clientX, rect.left, rect.width);
+          options.onCharacterSelect?.(cursor, options.characterFraction ?? null);
+        } : undefined}
+      >{glyph}</span>
+    </>
+  );
+}
+
 function outerGroupEnd(source: string) {
   if (source[0] !== '(') return -1;
   let depth = 0;
@@ -250,6 +277,26 @@ function renderExpression(source: string, depth: number, offset: number, options
         </sup>
       </span>
     );
+  }
+
+  const rootMatch = /^(sqrt|cbrt)\(/.exec(source);
+  if (rootMatch) {
+    const openIndex = rootMatch[1].length;
+    const callTail = source.slice(openIndex);
+    const closeInCall = outerGroupEnd(callTail);
+    const isClosedRoot = closeInCall === callTail.length - 1;
+    const isOpenRoot = closeInCall < 0;
+    if (isClosedRoot || isOpenRoot) {
+      const radicandEnd = isClosedRoot ? openIndex + closeInCall : source.length;
+      return (
+        <span className="calc-expression-root">
+          {renderFunctionGlyph(rootMatch[1], rootMatch[1] === 'sqrt' ? '√' : '∛', offset, options)}
+          <span className="calc-expression-radicand">
+            {renderExpression(source.slice(openIndex + 1, radicandEnd), depth + 1, offset + openIndex + 1, options)}
+          </span>
+        </span>
+      );
+    }
   }
 
   const pieces: ReactNode[] = [];

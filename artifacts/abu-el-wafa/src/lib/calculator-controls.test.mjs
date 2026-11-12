@@ -2,10 +2,24 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { MAX_ENGINEERING_EXPONENT_SHIFT, nextEngineeringExponentShift, normalizeEngineeringExponentShift, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat } from './calculator-controls.ts';
+import { MAX_ENGINEERING_EXPONENT_SHIFT, nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory } from './calculator-controls.ts';
 import { evaluate, formatResult } from './calc.ts';
 
 const vars = { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 };
+
+test('calculation history appends every result and exposes completed entries chronologically', () => {
+  const first = { expr: '2+3', value: 5 };
+  const second = { expr: '4*5', value: 20 };
+  const history = recordCalculatorHistory(recordCalculatorHistory([], first), second);
+
+  assert.deepEqual(history, [second, first]);
+  assert.deepEqual(transcriptCalculatorHistory(history, { expr: second.expr, value: second.value, evaluated: true }), [first]);
+  assert.deepEqual(transcriptCalculatorHistory(history, { expr: first.expr, value: first.value, evaluated: true }), [second]);
+  assert.deepEqual(transcriptCalculatorHistory(history, { expr: '6/2', value: null, evaluated: false }), [first, second]);
+  assert.equal(recordCalculatorHistory(history, first).length, 3);
+  assert.equal(Array.from({ length: 41 }).reduce((items, _, index) =>
+    recordCalculatorHistory(items, { expr: `${index}`, value: index }), []).length, 40);
+});
 
 test('sign control toggles simple and compound expressions without changing precedence', () => {
   assert.equal(toggleExpressionSign(''), '-');
