@@ -46,13 +46,23 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
     source.indexOf('function DrawingToolOptionsPanel'),
   );
 
+  assert.match(eraserPanel, /w-\[min\(248px,78vw\)\]/);
   assert.match(eraserPanel, /data-testid="eraser-mode-section"/);
+  assert.match(eraserPanel, /data-testid="eraser-page-clear-section"/);
   assert.match(eraserPanel, /data-testid="eraser-size-section"/);
   assert.match(eraserPanel, /data-testid="eraser-scope-section"/);
   assert.match(eraserPanel, /data-testid="eraser-document-section"/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearPdfPage\(\); onClose\(\); \}\}/);
+  assert.match(eraserPanel, /مسح كل تعليقات الصفحة الحالية/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearAllPdfAnnotations\(\); onClose\(\); \}\}/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
+});
+
+test('current-page clear remains page-scoped and undoable', async () => {
+  const source = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
+  assert.match(source, /Only annotations on this page will be cleared/);
+  assert.match(source, /Use Undo to restore them/);
+  assert.match(source, /commit\(key, \[\]\)/);
 });
 
 test('tool popovers have a visible heading without changing their dialog label', async () => {
