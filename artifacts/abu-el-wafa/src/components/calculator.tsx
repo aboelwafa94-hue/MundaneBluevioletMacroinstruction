@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, type CalculatorResultFormat } from '@/lib/calculator-controls';
 import {
+  calculatorContentScale,
   constrainCalculatorSize,
   fittedCalculatorSize,
   maximumCalculatorSize,
@@ -292,11 +293,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   }, []);
   const viewportSize = { width: window.innerWidth, height: window.innerHeight };
   const defaultSize = fittedCalculatorSize(viewportSize, st.keypadMode);
-  const baseMinimumSize = minimumCalculatorSize(viewportSize, st.keypadMode);
-  const minimumSize = isAndroidTauri ? {
-    w: Math.max(baseMinimumSize.w, st.size?.w ?? baseMinimumSize.w),
-    h: Math.max(baseMinimumSize.h, defaultSize.h, st.size?.h ?? 0),
-  } : baseMinimumSize;
+  const minimumSize = minimumCalculatorSize(viewportSize, st.keypadMode);
   const maximumSize = maximumCalculatorSize(viewportSize);
   const defaultPos = { x: 24, y: Math.max(8, window.innerHeight - defaultSize.h - 8) };
   const clampSize = useCallback((size: { w: number; h: number }) => (
@@ -304,10 +301,10 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
       { width: window.innerWidth, height: window.innerHeight },
       st.keypadMode,
       size,
-      isAndroidTauri ? minimumSize : undefined,
     )
-  ), [st.keypadMode, isAndroidTauri, minimumSize.w, minimumSize.h]);
+  ), [st.keypadMode]);
   const visibleSize = clampSize(st.size ?? defaultSize);
+  const contentScale = calculatorContentScale(visibleSize, st.keypadMode);
 
   useEffect(() => {
     try {
@@ -326,12 +323,12 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     return { x: Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - w - 8)), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
   }, [defaultSize.w, defaultSize.h]);
   const setCalculatorDimension = (dimension: 'w' | 'h', value: number) => {
-    const current = isAndroidTauri ? visibleSize : st.size ?? defaultSize;
+    const current = st.size ?? defaultSize;
     const size = clampSize({ ...current, [dimension]: value });
     setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
   };
   const changeSize = (dw: number, dh: number) => {
-    const current = isAndroidTauri ? visibleSize : st.size ?? defaultSize;
+    const current = st.size ?? defaultSize;
     const size = clampSize({ w: current.w + dw, h: current.h + dh });
     setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
   };
@@ -342,29 +339,11 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   const changeKeypadMode = (keypadMode: CalculatorKeypadMode) => {
     setSt((current) => {
       const viewport = { width: window.innerWidth, height: window.innerHeight };
-      const previousDefaultSize = fittedCalculatorSize(viewport, current.keypadMode);
-      const previousBaseMinimum = minimumCalculatorSize(viewport, current.keypadMode);
-      const previousSize = constrainCalculatorSize(
-        viewport,
-        current.keypadMode,
-        current.size ?? previousDefaultSize,
-        isAndroidTauri ? {
-          w: Math.max(previousBaseMinimum.w, current.size?.w ?? previousDefaultSize.w),
-          h: Math.max(previousBaseMinimum.h, previousDefaultSize.h, current.size?.h ?? 0),
-        } : undefined,
-      );
       const requested = current.size ?? fittedCalculatorSize(viewport, keypadMode);
-      const nextDefaultSize = fittedCalculatorSize(viewport, keypadMode);
-      const nextBaseMinimum = minimumCalculatorSize(viewport, keypadMode);
-      const nextMinimumSize = isAndroidTauri ? {
-        w: Math.max(nextBaseMinimum.w, previousSize.w),
-        h: Math.max(nextBaseMinimum.h, nextDefaultSize.h, previousSize.h),
-      } : undefined;
       const size = constrainCalculatorSize(
         viewport,
         keypadMode,
         requested,
-        nextMinimumSize,
       );
       const position = current.pos ?? { x: 24, y: Math.max(8, window.innerHeight - size.h - 8) };
       return {
@@ -402,7 +381,6 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         deltaX: event.clientX - startX,
         deltaY: event.clientY - startY,
         axis,
-        minimumSize: isAndroidTauri ? visibleSize : undefined,
       });
       setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
     };
@@ -789,17 +767,20 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         className="calculator-shell fixed z-[60] rounded-xl"
         style={{ left: pos.x, top: pos.y, width: visibleSize.w, height: visibleSize.h }}
       >
-      <div className="calculator-content">
+      <div className="calculator-content" style={{
+        width: visibleSize.w / contentScale,
+        height: visibleSize.h / contentScale,
+        transform: `scale(${contentScale})`,
+        transformOrigin: 'top left',
+      }}>
       <div onPointerDown={startDrag} className="calculator-header flex items-center gap-1 px-2 h-9 cursor-grab active:cursor-grabbing border-b border-border touch-none">
         <GripHorizontal className="size-4 text-muted-foreground" />
         <span dir="rtl" className="text-[13px] text-muted-foreground flex-1">{english ? 'الحاسبة · Calculator' : 'الآلة الحاسبة'}</span>
         <button type="button" data-testid="button-calc-history" aria-label={t(`سجل العمليات (${st.history.length})`, `Calculation history (${st.history.length})`)} aria-expanded={showHist} onClick={() => setShowHist((v) => !v)} className={cn('calculator-history-toggle p-1.5 rounded-md hover:bg-secondary', showHist && 'text-[hsl(var(--gold))]')} title={t(`سجل العمليات (${st.history.length})`, `Calculation history (${st.history.length})`)}>
           <History className="size-4" /><span className="calculator-history-label">{t('السجل', 'History')}</span><span className="calculator-history-count">{st.history.length}</span>
         </button>
-        {!isAndroidTauri && <>
-          <button type="button" data-testid="button-calc-fit" aria-label={t('ملاءمة الحاسبة للشاشة', 'Fit calculator to screen')} onClick={fitToScreen} className="p-1.5 rounded-md hover:bg-secondary" title={t('ملاءمة للشاشة', 'Fit to screen')}><Maximize2 className="size-4" /></button>
-          <button type="button" data-testid="button-calc-size-down" aria-label={t('تصغير حجم الحاسبة', 'Reduce calculator size')} onClick={() => changeSize(-32, -24)} className="p-1 rounded-md hover:bg-secondary" title={t('حجم أصغر', 'Smaller')}><Minus className="size-3.5" /></button>
-        </>}
+        <button type="button" data-testid="button-calc-fit" aria-label={t('ملاءمة الحاسبة للشاشة', 'Fit calculator to screen')} onClick={fitToScreen} className="p-1.5 rounded-md hover:bg-secondary" title={t('ملاءمة للشاشة', 'Fit to screen')}><Maximize2 className="size-4" /></button>
+        <button type="button" data-testid="button-calc-size-down" aria-label={t('تصغير حجم الحاسبة', 'Reduce calculator size')} onClick={() => changeSize(-32, -24)} className="p-1 rounded-md hover:bg-secondary" title={t('حجم أصغر', 'Smaller')}><Minus className="size-3.5" /></button>
         <button type="button" data-testid="button-calc-size-up" aria-label={t('تكبير حجم الحاسبة', 'Increase calculator size')} onClick={() => changeSize(32, 24)} className="p-1 rounded-md hover:bg-secondary" title={t('حجم أكبر', 'Larger')}><Plus className="size-3.5" /></button>
         <button type="button" data-testid="button-pin-calculator" aria-pressed={pinned}
           aria-label={pinned ? t('إلغاء تثبيت الحاسبة', 'Unpin calculator') : t('تثبيت الحاسبة', 'Pin calculator')}
@@ -912,12 +893,12 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         </div>
 
         {showHist ? (
-          <div className={cn(isAndroidTauri ? 'calculator-history-panel' : 'h-[296px] flex flex-col', 'rounded-lg border border-border')}>
+          <div className={cn('calculator-history-panel rounded-lg border border-border', !isAndroidTauri && 'h-[296px]')}>
             <div dir="rtl" className="flex items-center justify-between px-3 py-2 text-xs text-muted-foreground border-b border-border">
               <span>{t('سجل العمليات', 'History')} ({st.history.length})</span>
               <button type="button" data-testid="button-calc-clear-history" onClick={() => setSt((s) => ({ ...s, history: [] }))} disabled={!st.history.length} className="flex items-center gap-1 hover:text-foreground disabled:opacity-40"><Trash2 className="size-3.5" />{t('مسح', 'Clear')}</button>
             </div>
-            <div className={cn(isAndroidTauri ? 'calculator-history-list' : 'flex-1 overflow-auto')} role="list" aria-label={t('قائمة الحسابات السابقة، اسحب لمراجعتها', 'Previous calculations; scroll to review')} data-testid="calculator-history-list" tabIndex={0}>
+            <div className="calculator-history-list" role="list" aria-label={t('قائمة الحسابات السابقة، اسحب لمراجعتها', 'Previous calculations; scroll to review')} data-testid="calculator-history-list" tabIndex={0}>
               {st.history.length === 0 && <p dir="rtl" className="p-6 text-center text-sm text-muted-foreground">{t('لا توجد عمليات بعد. اضغط = لحفظ النتيجة هنا.', 'No calculations yet.')}</p>}
               {st.history.map((h, i) => (
                 <button key={i} type="button" role="listitem" data-testid={`button-calc-history-${i}`} title={t('متابعة من هذه النتيجة أو تعديل العملية', 'Continue from this result or edit expression')} onClick={() => {
@@ -959,7 +940,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
                     <button type="button" data-testid="calc-setting-keypad-scientific" aria-pressed={st.keypadMode === 'scientific'} onMouseDown={(e) => e.preventDefault()} onClick={() => changeKeypadMode('scientific')}>{t('كاملة · علمي', 'Full · Scientific')}</button>
                   </div>
                 </div>
-                {!isAndroidTauri && <div className="calculator-dimension-setting" dir="ltr">
+                <div className="calculator-dimension-setting" dir="ltr">
                   <label htmlFor="calculator-width-setting" dir="rtl">
                     <span>{t('عرض الآلة', 'Calculator width')}</span>
                     <output data-testid="calculator-width-value">{st.size?.w ?? defaultSize.w} px</output>
@@ -968,8 +949,8 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
                     aria-label={t('تضييق أو توسيع الآلة الحاسبة', 'Adjust calculator width')}
                     min={minimumSize.w} max={maximumSize.w} step={2} value={st.size?.w ?? defaultSize.w}
                     onChange={(event) => setCalculatorDimension('w', Number(event.currentTarget.value))} />
-                </div>}
-                {!isAndroidTauri && <div className="calculator-dimension-setting" dir="ltr">
+                </div>
+                <div className="calculator-dimension-setting" dir="ltr">
                   <label htmlFor="calculator-height-setting" dir="rtl">
                     <span>{t('ارتفاع الآلة', 'Calculator height')}</span>
                     <output data-testid="calculator-height-value">{st.size?.h ?? defaultSize.h} px</output>
@@ -978,7 +959,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
                     aria-label={t('تعديل ارتفاع الآلة الحاسبة', 'Adjust calculator height')}
                     min={minimumSize.h} max={maximumSize.h} step={2} value={st.size?.h ?? defaultSize.h}
                     onChange={(event) => setCalculatorDimension('h', Number(event.currentTarget.value))} />
-                </div>}
+                </div>
                 <button type="button" data-testid="calc-setting-angle" aria-pressed={st.mode === 'rad'} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')}>{st.mode === 'deg' ? 'DEG · ' : 'RAD · '}{t('وحدة الزوايا', 'Angle unit')}</button>
                 <button type="button" data-testid="calc-setting-fraction" aria-pressed={st.fraction} onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')}>{st.fraction ? t('عرض النتيجة ككسر', 'Show result as fraction') : t('عرض النتيجة كعدد عشري', 'Show result as decimal')}</button>
                 <button type="button" data-testid="calc-setting-engineering" aria-pressed={st.engineering} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')}>{st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering format off') : t('الترميز الهندسي', 'Engineering format')}</button>
@@ -1046,16 +1027,16 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         </div>
       </div>
       </div>
-      <button type="button" data-testid="button-calc-resize-width" aria-label={isAndroidTauri ? t('اسحب لتكبير عرض الحاسبة فقط', 'Drag to enlarge calculator width only') : t('اسحب يمينًا أو يسارًا لتغيير عرض الحاسبة', 'Drag horizontally to resize calculator width')}
-        title={isAndroidTauri ? t('التصغير غير متاح على Android', 'Shrinking is disabled on Android') : t('اسحب لتغيير العرض', 'Drag to resize width')} onPointerDown={(event) => startResize(event, 'horizontal')} className="calculator-resize-edge calculator-resize-width">
+      <button type="button" data-testid="button-calc-resize-width" aria-label={t('اسحب يمينًا أو يسارًا لتغيير عرض الحاسبة', 'Drag horizontally to resize calculator width')}
+        title={t('اسحب لتغيير العرض', 'Drag to resize width')} onPointerDown={(event) => startResize(event, 'horizontal')} className="calculator-resize-edge calculator-resize-width">
         <GripVertical aria-hidden="true" className="size-3.5" />
       </button>
-      <button type="button" data-testid="button-calc-resize-height" aria-label={isAndroidTauri ? t('اسحب لتكبير ارتفاع الحاسبة فقط', 'Drag to enlarge calculator height only') : t('اسحب لتغيير ارتفاع الحاسبة', 'Drag to resize calculator height')}
-        title={isAndroidTauri ? t('التصغير غير متاح على Android', 'Shrinking is disabled on Android') : t('اسحب لتغيير الارتفاع', 'Drag to resize height')} onPointerDown={(event) => startResize(event, 'vertical')} className="calculator-resize-edge calculator-resize-height">
+      <button type="button" data-testid="button-calc-resize-height" aria-label={t('اسحب لتغيير ارتفاع الحاسبة', 'Drag to resize calculator height')}
+        title={t('اسحب لتغيير الارتفاع', 'Drag to resize height')} onPointerDown={(event) => startResize(event, 'vertical')} className="calculator-resize-edge calculator-resize-height">
         <GripHorizontal aria-hidden="true" className="size-3.5" />
       </button>
-      <button type="button" data-testid="button-calc-resize" aria-label={isAndroidTauri ? t('اسحب من الزاوية لتكبير الآلة فقط', 'Drag the corner to enlarge the calculator only') : t('اسحب من الزاوية لتغيير العرض والارتفاع معًا', 'Drag the corner to resize width and height together')}
-        title={isAndroidTauri ? t('التصغير غير متاح على Android', 'Shrinking is disabled on Android') : t('اسحب الزاوية لتغيير العرض والارتفاع معًا', 'Drag corner to resize width and height together')}
+      <button type="button" data-testid="button-calc-resize" aria-label={t('اسحب من الزاوية لتغيير العرض والارتفاع معًا', 'Drag the corner to resize width and height together')}
+        title={t('اسحب الزاوية لتغيير العرض والارتفاع معًا', 'Drag corner to resize width and height together')}
         onPointerDown={(event) => startResize(event, 'corner')} className="calculator-resize-handle">
         <MoveDiagonal className="size-3.5" />
       </button>

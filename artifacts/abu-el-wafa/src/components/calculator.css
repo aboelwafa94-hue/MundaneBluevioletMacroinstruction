@@ -14,8 +14,8 @@
   --calc-key-face: #fbfcfc;
   --calc-key-low: #e5edeb;
   width: min(520px, calc(100vw - 16px));
-  min-width: min(320px, calc(100vw - 16px));
-  min-height: min(340px, calc(100dvh - 16px));
+  min-width: min(260px, calc(100vw - 16px));
+  min-height: min(260px, calc(100dvh - 16px));
   max-width: min(760px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: visible;
@@ -32,6 +32,9 @@
 
 .calculator-shell:not([hidden]) { display: flex; }
 .calculator-content {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -85,19 +88,20 @@
 }
 .calculator-history-label,
 .calculator-history-count { display: none; }
-.calculator-shell[data-android-tauri="true"] .calculator-history-panel {
+.calculator-history-panel {
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
 }
-.calculator-shell[data-android-tauri="true"] .calculator-history-list {
+.calculator-history-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
 }
 .calculator-display {
   min-height: clamp(124px, 18dvh, 152px);
@@ -224,20 +228,21 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  min-height: 44px;
+  min-height: 54px;
   min-width: 0;
   overflow-x: auto;
   overflow-y: visible;
   margin-top: auto;
   color: #173b3e;
-  padding-block: 3px;
+  padding-block: 7px;
   font-size: var(--calc-result-font-size, clamp(24px, 3.8vw, 32px));
   line-height: 1.28;
   white-space: nowrap;
 }
 .calculator-display [data-testid="text-calc-result"] .calc-expression-exponent {
-  margin-top: -.2em;
-  font-size: .72em;
+  margin-top: -.17em;
+  font-size: .84em;
+  font-weight: 750;
   line-height: 1.05;
 }
 .calculator-history-expression,
@@ -1049,12 +1054,12 @@
   min-height: 1.55em;
 }
 .calculator-shell[data-android-tauri="true"] .calculator-display [data-testid="text-calc-result"] {
-  min-height: 58px;
+  min-height: 66px;
   flex: 0 0 auto;
-  padding-block: 8px;
+  padding-block: 10px;
 }
 .calculator-shell[data-android-tauri="true"] .calculator-display [data-testid="text-calc-result"] .calc-expression-exponent {
-  margin-top: -.12em;
+  margin-top: -.17em;
 }
 .calculator-shell[data-android-tauri="true"] .calculator-header .calculator-history-label,
 .calculator-shell[data-android-tauri="true"] .calculator-header .calculator-history-count {
