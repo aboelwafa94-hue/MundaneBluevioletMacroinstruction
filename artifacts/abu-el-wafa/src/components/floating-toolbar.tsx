@@ -170,7 +170,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
   ];
   const previewSize = Math.max(18, Math.min(44, p.preciseWidth * 1.2));
   return (
-    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(280px,78vw)] space-y-2.5">
+    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(248px,78vw)] min-w-0 space-y-2.5">
       <section data-testid="eraser-mode-section" className="space-y-1.5">
       <h4 className="text-[10px] font-semibold text-muted-foreground">{t('أوضاع المسح', 'Erase modes')}</h4>
       <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('وضع الممحاة', 'Eraser mode')}>
@@ -190,6 +190,18 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
             ? t('يلمس ضربة قلم أو ماركر فيحذفها كاملة دون حذف العناصر المجاورة.', 'Touch a pen or highlighter stroke to remove that whole stroke.')
             : t('يحذف العنصر المضاف كاملًا عند لمسه، مثل شكل أو نص أو قصاصة.', 'Removes an entire added object when touched, such as a shape, text, or cutout.')}
       </p>
+      {p.canManagePdfAnnotations && (
+        <section data-testid="eraser-page-clear-section" className="space-y-1 rounded-lg border border-destructive/35 bg-destructive/5 p-2">
+          <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الصفحة الحالية', 'Current page')}</h4>
+          <p className="text-[10px] leading-relaxed text-muted-foreground">
+            {t('يمسح التعليقات المضافة هنا فقط، دون محتوى PDF.', 'Clears added annotations here only, not PDF content.')}
+          </p>
+          <button type="button" data-testid="eraser-clear-current-page" onClick={() => { p.onClearPdfPage(); onClose(); }}
+            className="min-h-9 w-full whitespace-normal rounded-md border border-destructive/55 bg-destructive/10 px-2 py-1 text-start text-[11px] font-semibold leading-relaxed text-destructive hover:bg-destructive/15">
+            {t('مسح كل تعليقات الصفحة الحالية…', 'Clear all annotations on this page…')}
+          </button>
+        </section>
+      )}
       <section data-testid="eraser-size-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/35 p-2">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الحجم والاستجابة', 'Size & response')}</h4>
       <div className="flex items-center justify-between gap-2">
@@ -245,10 +257,6 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
       {p.canManagePdfAnnotations && (
         <section data-testid="eraser-document-section" className="grid gap-1 border-t border-border/70 pt-2">
           <h4 className="mb-0.5 text-[10px] font-semibold text-muted-foreground">{t('تعليقات المستند', 'Document annotations')}</h4>
-          <button type="button" data-testid="eraser-clear-current-page" onClick={() => { p.onClearPdfPage(); onClose(); }}
-            className="min-h-8 rounded-md bg-secondary px-2 text-start text-xs hover:bg-secondary/80">
-            {t('مسح تعليقات صفحة PDF الحالية…', 'Clear current PDF page annotations…')}
-          </button>
           <button type="button" data-testid="eraser-clear-all-pdf-pages" onClick={() => { p.onClearAllPdfAnnotations(); onClose(); }}
             className="min-h-8 rounded-md border border-destructive/40 px-2 text-start text-xs text-destructive hover:bg-destructive/10">
             {t('مسح تعليقات كل صفحات PDF…', 'Clear annotations on all PDF pages…')}
