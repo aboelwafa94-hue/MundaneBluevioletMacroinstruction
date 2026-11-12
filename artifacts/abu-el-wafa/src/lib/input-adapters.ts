@@ -55,6 +55,27 @@ export function shouldBlockTouchDuringStylusContact(
   return androidAutoRouting && pointerType === 'touch' && stylusContactActive;
 }
 
+export function canUseAnnotationPointer(
+  pointerType: string,
+  androidAutoRouting: boolean,
+  androidFingerWritingEnabled: boolean,
+  interactive: boolean,
+): boolean {
+  if (!androidAutoRouting) return interactive;
+  return pointerType === 'pen'
+    || (pointerType === 'touch' && androidFingerWritingEnabled)
+    || (pointerType === 'mouse' && interactive);
+}
+
+export function shouldAllowPointerPanning(
+  pointerType: string,
+  freeMoving: boolean,
+  androidAutoRouting: boolean,
+  androidFingerWritingEnabled: boolean,
+): boolean {
+  return freeMoving || (androidAutoRouting && pointerType === 'touch' && !androidFingerWritingEnabled);
+}
+
 export interface PointerEventLike {
   pointerType?: unknown;
   pressure?: unknown;
