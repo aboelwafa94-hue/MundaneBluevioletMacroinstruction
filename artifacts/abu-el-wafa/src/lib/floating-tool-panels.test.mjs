@@ -29,6 +29,7 @@ test('drawing tool settings panels reduce spacing without removing any setting g
   ]);
   const panel = component.slice(component.indexOf('function DrawingToolOptionsPanel'), component.indexOf('export function FloatingToolbar'));
   assert.match(panel, /className="drawing-options-panel[^"]*space-y-1\.5/);
+  assert.match(panel, /w-\[min\(360px,calc\(100vw-20px\)\)\]/);
   for (const section of ['drawing-tip-section', 'drawing-color-section', 'drawing-size-section', 'drawing-opacity-section', 'drawing-pressure-section']) {
     assert.match(panel, new RegExp(`data-testid="${section}"`));
   }
@@ -40,13 +41,17 @@ test('drawing tool settings panels reduce spacing without removing any setting g
 });
 
 test('eraser actions remain grouped and keep their existing callbacks', async () => {
-  const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  const [source, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
   const eraserPanel = source.slice(
     source.indexOf('function EraserOptionsPanel'),
     source.indexOf('function DrawingToolOptionsPanel'),
   );
 
-  assert.match(eraserPanel, /w-\[min\(248px,78vw\)\]/);
+  assert.match(eraserPanel, /w-\[min\(360px,calc\(100vw-20px\)\)\]/);
+  assert.match(eraserPanel, /min-h-10 min-w-0 whitespace-normal/);
   assert.match(eraserPanel, /data-testid="eraser-mode-section"/);
   assert.match(eraserPanel, /data-testid="eraser-page-clear-section"/);
   assert.match(eraserPanel, /data-testid="eraser-size-section"/);
@@ -56,6 +61,10 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /مسح كل تعليقات الصفحة الحالية/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearAllPdfAnnotations\(\); onClose\(\); \}\}/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
+  assert.match(source, /max-h-\[calc\(100dvh-20px\)\][^"]*overflow-y-auto overscroll-contain/);
+  assert.match(source, /fly === 'eraser' \|\| fly === 'pen' \|\| fly === 'highlight'[\s\S]*?w-\[min\(360px,calc\(100vw-20px\)\)\]/);
+  assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
+  assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*overscroll-behavior:\s*contain/s);
 });
 
 test('current-page clear remains page-scoped and undoable', async () => {

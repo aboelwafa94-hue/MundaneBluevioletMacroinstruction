@@ -27,7 +27,7 @@ test('radial option panels are independent of the toolbar background opacity', a
   const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(source, /style=\{\{\s*\.\.\.radialPos,[\s\S]*?'--toolbar-surface-opacity':\s*p\.presentation\.opacity\s*\/\s*100\s*\}\s*as CSSProperties\}/);
   assert.doesNotMatch(source, /opacity:\s*p\.presentation\.opacity\s*\/\s*100/);
-  assert.match(source, /open\s*&&\s*fly\s*&&\s*createPortal\([\s\S]*?data-testid="radial-tool-options"[\s\S]*?className="toolbar-popover-surface fixed/);
+  assert.match(source, /open\s*&&\s*fly\s*&&\s*createPortal\([\s\S]*?data-testid="radial-tool-options"[\s\S]*?className=\{cn\([\s\S]*?toolbar-popover-surface fixed/);
   assert.match(source, /data-toolbar-theme=\{p\.presentation\.theme\}/);
   const popupMarkup = source.slice(source.lastIndexOf('data-testid="radial-tool-options"'));
   assert.doesNotMatch(popupMarkup.match(/style=\{\{[^}]+\}\}/)?.[0] ?? '', /opacity\s*:/);
