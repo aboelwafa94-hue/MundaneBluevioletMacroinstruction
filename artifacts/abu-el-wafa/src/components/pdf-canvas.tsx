@@ -7,6 +7,7 @@ import {
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
+const ANDROID_MAX_PIXELS = 2_500_000;
 const MAX_CONCURRENT = 2; // Core i5 3rd gen: two renders at a time keeps scrolling responsive
 const MAX_BITMAP_CACHE_BYTES = 20 * 1024 * 1024;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
@@ -228,13 +229,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
           onRenderedRef.current?.(pageNumber);
           return true;
         };
-        if (drawCached()) return;
+        if (!androidDiagnosticsEnabled && drawCached()) return;
         release = await acquire(priority, controller.signal);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
         }
-        if (drawCached()) return;
+        if (!androidDiagnosticsEnabled && drawCached()) return;
         page = await pdf.getPage(pageNumber);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
@@ -245,27 +246,31 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         baseHeight = base.height;
         onSizeRef.current?.(pageNumber, baseWidth, baseHeight);
         let renderScale = scale * effectiveDpr;
+        const maxPixels = androidDiagnosticsEnabled ? ANDROID_MAX_PIXELS : MAX_PIXELS;
         const pixels = baseWidth * baseHeight * renderScale * renderScale;
-        if (pixels > MAX_PIXELS) renderScale *= Math.sqrt(MAX_PIXELS / pixels);
+        if (pixels > maxPixels) renderScale *= Math.sqrt(maxPixels / pixels);
         actualRenderScale = renderScale;
         const viewport = page.getViewport({ scale: renderScale });
-        off = document.createElement('canvas');
-        off.width = Math.floor(viewport.width);
-        off.height = Math.floor(viewport.height);
-        task = page.render({ canvas: off, viewport });
+        const renderCanvas = androidDiagnosticsEnabled
+          ? ref.current
+          : (off = document.createElement('canvas'));
+        if (!renderCanvas) throw new Error('PDF_CANVAS_TARGET_NOT_READY');
+        renderCanvas.width = Math.floor(viewport.width);
+        renderCanvas.height = Math.floor(viewport.height);
+        task = page.render({ canvas: renderCanvas, viewport });
         await task.promise;
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
         }
         const c = ref.current;
-        let drawTargetReady = false;
-        if (c) {
-          c.width = off.width;
-          c.height = off.height;
+        let drawTargetReady = !!c && c === renderCanvas;
+        if (c && c !== renderCanvas) {
+          c.width = renderCanvas.width;
+          c.height = renderCanvas.height;
           const context = c.getContext('2d');
           if (context) {
-            context.drawImage(off, 0, 0);
+            context.drawImage(renderCanvas, 0, 0);
             drawTargetReady = true;
           }
         }
@@ -273,8 +278,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         recordAndroidPageEvent({
           phase: 'rendered',
           renderScale,
-          canvasWidth: off.width,
-          canvasHeight: off.height,
+          canvasWidth: renderCanvas.width,
+          canvasHeight: renderCanvas.height,
           visibleCanvasWidth: c?.width ?? 0,
           visibleCanvasHeight: c?.height ?? 0,
           drawTargetReady,
@@ -283,7 +288,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         });
         setBusy(false);
         onRenderedRef.current?.(pageNumber);
-        if (off.width * off.height * 4 <= MAX_BITMAP_CACHE_BYTES && typeof createImageBitmap === 'function') {
+        if (!androidDiagnosticsEnabled && off
+          && off.width * off.height * 4 <= MAX_BITMAP_CACHE_BYTES && typeof createImageBitmap === 'function') {
           bitmapSnapshot = createImageBitmap(off);
         }
       } catch (error) {

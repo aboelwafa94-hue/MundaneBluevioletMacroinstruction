@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { formatDistanceToNow } from 'date-fns';
 import { ar as arLocale } from 'date-fns/locale';
+import { isTauri } from '@tauri-apps/api/core';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
@@ -945,11 +946,20 @@ function NavItem({ icon: Icon, ar, en, active, count, onClick, testId }: { icon:
 
 function LocalStatus() {
   const { t } = useSettings();
+  const androidApp = isTauri() && /Android/i.test(navigator.userAgent);
+  const windowsApp = isTauri() && /Windows/i.test(navigator.userAgent);
+  const runtimeLabel = androidApp
+    ? t('تطبيق Android مثبت', 'Installed Android app')
+    : windowsApp
+      ? t('تطبيق Windows مثبت', 'Installed Windows app')
+      : isTauri()
+        ? t('تطبيق سطح مكتب مثبت', 'Installed desktop app')
+        : t('نسخة ويب تجريبية — ليست تطبيقًا مثبتًا', 'Web prototype — not an installed app');
   return (
     <div data-testid="status-local" className="status-local-surface rounded-lg p-3 text-xs space-y-1.5">
       <div className="flex items-center gap-2 theme-accent-icon font-medium"><HardDrive className="size-3.5" />{t('محفوظ على هذا الجهاز', 'Stored on this device')}</div>
       <p className="text-muted-foreground leading-relaxed">{t('لا رفع، لا حسابات، لا تتبع.', 'No upload, no accounts, no tracking.')}</p>
-      <div className="flex items-center gap-1.5 text-[10.5px] text-[hsl(var(--gold))]"><Sparkles className="size-3" />{t('نسخة ويب تجريبية — ليست EXE', 'Web prototype — not an EXE')}</div>
+      <div data-testid="status-app-runtime" className="flex items-center gap-1.5 text-[10.5px] text-[hsl(var(--gold))]"><Sparkles className="size-3" />{runtimeLabel}</div>
     </div>
   );
 }

@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const pdfCanvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+const pdfRuntime = readFileSync(new URL('./pdf.ts', import.meta.url), 'utf8');
+const library = readFileSync(new URL('../pages/library.tsx', import.meta.url), 'utf8');
+
+test('Android PDF rendering avoids the bitmap-copy cache and bounds large image memory', () => {
+  assert.match(pdfCanvas, /const renderCanvas = androidDiagnosticsEnabled\s*\?\s*ref\.current\s*:\s*\(off = document\.createElement\('canvas'\)\)/);
+  assert.match(pdfCanvas, /const maxPixels = androidDiagnosticsEnabled \? ANDROID_MAX_PIXELS : MAX_PIXELS/);
+  assert.match(pdfCanvas, /if \(!androidDiagnosticsEnabled && drawCached\(\)\) return/);
+  assert.match(pdfCanvas, /if \(!androidDiagnosticsEnabled && off\s+&&[\s\S]*?createImageBitmap\(off\)/);
+  assert.match(pdfRuntime, /isAndroidTauriRuntime\(\) \? \{ canvasMaxAreaInBytes: 16_000_000 \}/);
+});
+
+test('library status identifies Android and desktop builds instead of always saying web prototype', () => {
+  assert.match(library, /const androidApp = isTauri\(\) && \/Android\/i\.test\(navigator\.userAgent\)/);
+  assert.match(library, /const windowsApp = isTauri\(\) && \/Windows\/i\.test\(navigator\.userAgent\)/);
+  assert.match(library, /const runtimeLabel = androidApp[\s\S]*?windowsApp[\s\S]*?نسخة ويب تجريبية/);
+  assert.doesNotMatch(library, /t\('نسخة ويب تجريبية — ليست EXE', 'Web prototype — not an EXE'\)/);
+});
