@@ -34,6 +34,7 @@ export interface AndroidPdfPageRenderEvent {
   visibleCanvasHeight?: number;
   drawTargetReady?: boolean;
   cacheHit?: boolean;
+  nonWhitePixelRatio?: number;
   durationMs?: number;
   jsHeapUsedBytes?: number;
   errorName?: string;
@@ -163,6 +164,8 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(optionalSize(item.visibleCanvasHeight) != null ? { visibleCanvasHeight: optionalSize(item.visibleCanvasHeight) } : {}),
     ...(typeof item.drawTargetReady === 'boolean' ? { drawTargetReady: item.drawTargetReady } : {}),
     ...(typeof item.cacheHit === 'boolean' ? { cacheHit: item.cacheHit } : {}),
+    ...(Number.isFinite(item.nonWhitePixelRatio) && Number(item.nonWhitePixelRatio) >= 0 && Number(item.nonWhitePixelRatio) <= 1
+      ? { nonWhitePixelRatio: Math.round(Number(item.nonWhitePixelRatio) * 1000) / 1000 } : {}),
     ...(bounded(item.durationMs, 600_000) != null ? { durationMs: bounded(item.durationMs, 600_000) } : {}),
     ...(bounded(item.jsHeapUsedBytes, 1_000_000_000_000) != null
       ? { jsHeapUsedBytes: bounded(item.jsHeapUsedBytes, 1_000_000_000_000) } : {}),

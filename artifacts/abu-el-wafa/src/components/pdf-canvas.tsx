@@ -9,6 +9,32 @@ const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const MAX_CONCURRENT = 2; // Core i5 3rd gen: two renders at a time keeps scrolling responsive
 const MAX_BITMAP_CACHE_BYTES = 20 * 1024 * 1024;
+const PIXEL_DIAGNOSTIC_SIZE = 48;
+
+/** Store only an aggregate shade ratio; never retain sampled PDF pixels. */
+function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined {
+  const sample = document.createElement('canvas');
+  sample.width = PIXEL_DIAGNOSTIC_SIZE;
+  sample.height = PIXEL_DIAGNOSTIC_SIZE;
+  try {
+    const context = sample.getContext('2d', { willReadFrequently: true });
+    if (!context || !source.width || !source.height) return undefined;
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, PIXEL_DIAGNOSTIC_SIZE, PIXEL_DIAGNOSTIC_SIZE);
+    context.drawImage(source, 0, 0, PIXEL_DIAGNOSTIC_SIZE, PIXEL_DIAGNOSTIC_SIZE);
+    const { data } = context.getImageData(0, 0, PIXEL_DIAGNOSTIC_SIZE, PIXEL_DIAGNOSTIC_SIZE);
+    let nonWhite = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3] > 16 && (data[index] < 248 || data[index + 1] < 248 || data[index + 2] < 248)) nonWhite++;
+    }
+    return Math.round(nonWhite / (PIXEL_DIAGNOSTIC_SIZE * PIXEL_DIAGNOSTIC_SIZE) * 1000) / 1000;
+  } catch {
+    return undefined;
+  } finally {
+    sample.width = 0;
+    sample.height = 0;
+  }
+}
 
 type RenderJob = { priority: number; sequence: number; cancelled: boolean; start: () => void; cancel: () => void };
 let active = 0;
@@ -157,6 +183,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         visibleCanvasHeight?: number;
         drawTargetReady?: boolean;
         cacheHit?: boolean;
+        nonWhitePixelRatio?: number;
         errorName?: string;
       }) => {
         if (!androidDiagnosticsEnabled) return;
@@ -194,6 +221,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
             visibleCanvasHeight: canvas.height,
             drawTargetReady: !!context,
             cacheHit: true,
+            ...(androidDiagnosticsEnabled && canvas ? { nonWhitePixelRatio: sampleNonWhitePixelRatio(canvas) } : {}),
           });
           onSizeRef.current?.(pageNumber, cached.width, cached.height);
           setBusy(false);
@@ -241,6 +269,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
             drawTargetReady = true;
           }
         }
+        const nonWhitePixelRatio = androidDiagnosticsEnabled && c ? sampleNonWhitePixelRatio(c) : undefined;
         recordAndroidPageEvent({
           phase: 'rendered',
           renderScale,
@@ -250,6 +279,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
           visibleCanvasHeight: c?.height ?? 0,
           drawTargetReady,
           cacheHit: false,
+          ...(nonWhitePixelRatio != null ? { nonWhitePixelRatio } : {}),
         });
         setBusy(false);
         onRenderedRef.current?.(pageNumber);
