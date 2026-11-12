@@ -1,144 +1,33 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator, GripHorizontal, GripVertical,
-  History, Maximize2, Menu, Minus, MoreHorizontal, Pin, PinOff, Plus, ScanLine,
-  Settings2, Sigma, Trash2, X,
+  History, Maximize2, Menu, Minus, MoreHorizontal, Pin, PinOff, ScanLine,
+  Settings2, Sigma, X,
 } from "lucide-react";
 import "./_group.css";
 import "./_calculator-preview.css";
+import { formatDms, formatResult } from "../../../../../abu-el-wafa/src/lib/calc.ts";
+import {
+  ALPHA_MAP, ALPHA_ROW, INSERT, MEM_ROW, MODE_AUDIT, MODE_MENU, MODE_NAMES, PAD, ROWS,
+  SHIFT_MAP, consumeOneShotModifiers, evaluatePreviewExpression, pastePreviewExpression,
+  copyPreviewExpression, resolveKeyAction, type PreviewKey,
+} from "./calculator-preview-logic";
 
 type Variant = "current" | "proposed";
-type KeyDef = {
-  id: string;
-  label: string;
-  shift?: string;
-  alpha?: string;
-  kind?: "num" | "op" | "fn" | "ctl" | "eq" | "mem";
-};
-const ROWS: KeyDef[][] = [
-  [
-    { id: "calc", label: "CALC", shift: "SOLVE", kind: "fn" },
-    { id: "integral", label: "∫dx", kind: "fn" },
-    { id: "inv", label: "x⁻¹", kind: "fn" },
-    { id: "logBase", label: "logᵧ", kind: "fn" },
-    { id: "fraction", label: "x/y", kind: "fn" },
-    { id: "sqrt", label: "√x", shift: "∛x", kind: "fn" },
-  ],
-  [
-    { id: "sq", label: "x²", shift: "x³", kind: "fn" },
-    { id: "pow", label: "xʸ", shift: "ʸ√x", kind: "fn" },
-    { id: "log", label: "log", shift: "10ˣ", kind: "fn" },
-    { id: "ln", label: "ln", shift: "eˣ", kind: "fn" },
-    { id: "fact", label: "x!", shift: "|x|", kind: "fn" },
-    { id: "dms", label: "DMS", kind: "fn" },
-  ],
-  [
-    { id: "hyp", label: "HYP", kind: "fn" },
-    { id: "sin", label: "sin", shift: "sin⁻¹", kind: "fn" },
-    { id: "cos", label: "cos", shift: "cos⁻¹", kind: "fn" },
-    { id: "tan", label: "tan", shift: "tan⁻¹", kind: "fn" },
-    { id: "npr", label: "nPr", shift: "GCD", kind: "fn" },
-    { id: "ncr", label: "nCr", shift: "LCM", kind: "fn" },
-  ],
-  [
-    { id: "pi", label: "π", shift: "CONST", kind: "fn" },
-    { id: "e", label: "e", kind: "fn" },
-    { id: "(", label: "(", kind: "fn" },
-    { id: ")", label: ")", kind: "fn" },
-    { id: "x", label: "x", kind: "fn" },
-    { id: "ans", label: "Ans", shift: "PreAns", kind: "fn" },
-  ],
+type KeyDef = PreviewKey;
+type HistoryEntry = { expression: string; result: string };
+const INITIAL_HISTORY: HistoryEntry[] = [
+  { expression: "1.013 × 10^23", result: "1.013 × 10^23" },
+  { expression: "33233", result: "3.3233 × 10^4" },
+  { expression: "56262", result: "5.6262 × 10^4" },
+  { expression: "2 × 10^5 ÷ 2", result: "1 × 10^5" },
 ];
-const MEM_ROW: KeyDef[] = [
-  { id: "mc", label: "MC", kind: "mem" },
-  { id: "mr", label: "RCL", kind: "mem" },
-  { id: "m+", label: "M+", kind: "mem" },
-  { id: "m-", label: "M−", kind: "mem" },
-  { id: "sto", label: "STO", kind: "mem" },
-];
-const ALPHA_ROW: KeyDef[] = [
-  { id: "A", label: "A", kind: "mem" },
-  { id: "B", label: "B", kind: "mem" },
-  { id: "C", label: "C", kind: "mem" },
-  { id: "D", label: "D", kind: "mem" },
-  { id: "sto", label: "STO", kind: "mem" },
-  { id: "preAns", label: "PreAns", kind: "mem" },
-];
-const PAD: KeyDef[][] = [
-  [
-    { id: "7", label: "7", shift: "CONST", alpha: "MATRIX", kind: "num" },
-    { id: "8", label: "8", shift: "CONV", alpha: "VECTOR", kind: "num" },
-    { id: "9", label: "9", shift: "SI", alpha: "FUNC", kind: "num" },
-    { id: "del", label: "DEL", kind: "ctl" },
-    { id: "ac", label: "AC", kind: "ctl" },
-  ],
-  [
-    { id: "4", label: "4", shift: "MATRIX", kind: "num" },
-    { id: "5", label: "5", shift: "VECTOR", kind: "num" },
-    { id: "6", label: "6", shift: "FUNC", alpha: "HELP", kind: "num" },
-    { id: "*", label: "×", shift: "nPr", alpha: "GCD", kind: "op" },
-    { id: "/", label: "÷", shift: "nCr", alpha: "LCM", kind: "op" },
-  ],
-  [
-    { id: "1", label: "1", shift: "STAT", alpha: "STAT", kind: "num" },
-    { id: "2", label: "2", shift: "CMPLX", alpha: "CMPLX", kind: "num" },
-    { id: "3", label: "3", shift: "DISTR", alpha: "DISTR", kind: "num" },
-    { id: "+", label: "+", kind: "op" },
-    { id: "-", label: "−", kind: "op" },
-  ],
-  [
-    { id: "0", label: "0", shift: "COPY", kind: "num" },
-    { id: ".", label: ".", shift: "PASTE", kind: "num" },
-    { id: "exp", label: "Exp", shift: "π", kind: "op" },
-    { id: "ans", label: "Ans", kind: "op" },
-    { id: "=", label: "=", shift: "History", kind: "eq" },
-  ],
-];
-const SHIFT_MAP: Record<string, string> = {
-  sin: "asin", cos: "acos", tan: "atan", sinh: "asinh", cosh: "acosh", tanh: "atanh",
-  calc: "solve", log: "10x", ln: "ex", pow: "root", sqrt: "cbrt", sq: "cube",
-  fact: "abs", npr: "gcd", ncr: "lcm", "7": "constants", "8": "conversion",
-  "9": "si", "4": "matrix", "5": "vector", "6": "functions", "1": "statistics",
-  "2": "complex", "3": "distribution", "*": "npr", "/": "ncr", exp: "pi", ans: "preAns",
-};
-const ALPHA_MAP: Record<string, string> = {
-  "7": "matrix", "8": "vector", "9": "functions", "6": "help", "*": "gcd",
-  "/": "lcm", "1": "statistics", "2": "complex", "3": "distribution",
-};
-const INSERT: Record<string, string> = {
-  sin: "sin(", cos: "cos(", tan: "tan(", asin: "asin(", acos: "acos(", atan: "atan(",
-  sinh: "sinh(", cosh: "cosh(", tanh: "tanh(", asinh: "asinh(", acosh: "acosh(", atanh: "atanh(",
-  log: "log(", ln: "ln(", "10x": "10^", ex: "e^", pow: "^", root: "root(", sqrt: "sqrt(",
-  cbrt: "cbrt(", sq: "^2", cube: "^3", fact: "!", abs: "abs(", npr: "nPr(", ncr: "nCr(",
-  gcd: "gcd(", lcm: "lcm(", pi: "pi", e: "e", inv: "^(-1)", "(": "(", ")": ")", ".": ".",
-  exp: "*10^", ans: "Ans", mr: "M", "/": "/", "*": "*", "-": "-", "+": "+",
-};
-const MODE_MENU: Record<string, string[]> = {
-  matrix: ["det([[1,2],[3,4]])", "trace([[1,2],[3,4]])"],
-  vector: ["dot([1,2],[3,4])", "norm([3,4])"],
-  statistics: ["mean([1,2,3,4])", "median([1,2,3,4])", "std([1,2,3,4])"],
-  complex: ["abs(complex(3,4))", "re(complex(3,4))", "im(complex(3,4))"],
-  distribution: ["normalcdf(1.96,0,1)", "binompdf(10,5,0.5)"],
-  conversion: ["degToRad(180)", "radToDeg(pi)", "cmToIn(2.54)", "inToCm(1)"],
-  constants: ["pi", "e"],
-  functions: ["gcd(24,18)", "lcm(6,8)", "nPr(5,2)", "nCr(5,2)"],
-  si: ["ENG · 12345"],
-  help: ["integral(x^2,0,1)", "3/4"],
-};
-const MODE_NAMES: Record<string, string> = {
-  matrix: "المصفوفات", vector: "المتجهات", statistics: "الإحصاء", complex: "الأعداد المركبة",
-  distribution: "التوزيعات", conversion: "التحويلات", constants: "الثوابت",
-  functions: "الدوال", si: "ترميز SI", help: "المساعدة",
-};
-const UNWIRED_SHIFT_LABELS: Record<string, string> = {
-  integral: "d/dx", pi: "CONST", "0": "COPY", ".": "PASTE", "=": "History",
-};
-const HISTORY = [
-  { expression: <>1.013 × 10<sup>23</sup></>, result: <>1.013 × 10<sup>23</sup></> },
-  { expression: "33 233", result: <>3.3233 × 10<sup>4</sup></> },
-  { expression: "56 262", result: <>5.6262 × 10<sup>4</sup></> },
-  { expression: <>2 × 10<sup>5</sup> ÷ 2</>, result: <>1 × 10<sup>5</sup></> },
-];
+
+function renderMathDisplay(source: string) {
+  const match = source.match(/^(.*?)\s*(?:×\s*10\^|e)([+-]?\d+)$/i);
+  if (!match) return source;
+  return <>{match[1]} × 10<sup>{match[2]}</sup></>;
+}
 
 function keyIsActive(id: string, hyp: boolean, dms: boolean) {
   return (id === "hyp" && hyp) || (id === "dms" && dms);
@@ -160,6 +49,11 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
   const [engineeringStep, setEngineeringStep] = useState(0);
   const [angle, setAngle] = useState<"DEG" | "RAD">("DEG");
   const [expression, setExpression] = useState("2×10^5 ÷ 2×10^0");
+  const [result, setResult] = useState<number | null>(100000);
+  const [resultApproximate, setResultApproximate] = useState(false);
+  const [history, setHistory] = useState<HistoryEntry[]>(INITIAL_HISTORY);
+  const [calcVars, setCalcVars] = useState({ Ans: 100000, M: 0, A: 0, B: 0, C: 0, D: 0 });
+  const [storeArmed, setStoreArmed] = useState(false);
   const [notice, setNotice] = useState("واجهة المعاينة فقط؛ محرك الحسابات الأصلي لم يتغير.");
   const [warning, setWarning] = useState(false);
   const [category, setCategory] = useState("");
@@ -180,16 +74,52 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
   const panelWidth = Math.min(size.w, Math.max(290, viewport.w - 28));
   const panelHeight = Math.min(size.h, Math.max(560, viewport.h - 52));
 
-  const insert = (value: string) => {
-    setExpression((current) => `${current}${value}`);
+  const insert = (value: string, caretOffsetFromEnd = 0) => {
+    const input = inputRef.current;
+    const current = expression;
+    const start = input?.selectionStart ?? current.length;
+    const end = input?.selectionEnd ?? start;
+    const next = `${current.slice(0, start)}${value}${current.slice(end)}`;
+    const caret = start + value.length - caretOffsetFromEnd;
+    setExpression(next);
+    setResult(null);
+    setResultApproximate(false);
     setWarning(false);
     setCategory("");
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(caret, caret);
+    });
   };
   const showCategory = (name: string) => {
     setCategory(name);
     setShowMenu(true);
-    setNotice(`القائمة الحالية: ${MODE_NAMES[name] ?? name}`);
+    setNotice(`${MODE_NAMES[name] ?? name}: ${MODE_AUDIT[name] ?? ""}`);
     setWarning(false);
+  };
+  const executeCalculation = () => {
+    try {
+      const angleMode = angle === "DEG" ? "deg" : "rad";
+      const evaluated = evaluatePreviewExpression(expression, angleMode, calcVars);
+      const value = evaluated.value;
+      setResult(value);
+      setResultApproximate(evaluated.derivative);
+      setCalcVars((current) => ({ ...current, Ans: value }));
+      const formatted = dms
+        ? formatDms(value, angleMode)
+        : formatResult(value, fraction, engineering, engineeringStep);
+      setHistory((current) => [{ expression, result: `${evaluated.derivative ? "≈ " : ""}${formatted}` }, ...current].slice(0, 80));
+      setShowHistory(true);
+      setNotice(evaluated.derivative
+        ? `مشتقة عددية عند x=${evaluated.at}: ${evaluated.expression}`
+        : "تم الحساب باستخدام محرك الحسابات الحالي في المعاينة.");
+      setWarning(false);
+    } catch (error) {
+      setResult(null);
+      setResultApproximate(false);
+      setNotice(error instanceof Error ? error.message : "تعذر حساب التعبير.");
+      setWarning(true);
+    }
   };
   const applyId = (id: string) => {
     if (id === "mode") { setAngle((value) => value === "DEG" ? "RAD" : "DEG"); setNotice("تم تبديل وحدة الزوايا في المعاينة."); return; }
@@ -206,29 +136,70 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
       return;
     }
     if (id === "hyp") { setHyp((value) => !value); setNotice("تبديل الدوال المثلثية / الزائدية."); return; }
-    if (id === "dms") { setDms((value) => !value); setNotice("تبديل صيغة درجات/دقائق/ثوانٍ."); return; }
-    if (id === "ac") { setExpression(""); setNotice("تم مسح الإدخال الحالي في المعاينة."); setWarning(false); return; }
-    if (id === "del") { setExpression((value) => value.slice(0, -1)); setNotice("حذف آخر رمز."); setWarning(false); return; }
-    if (id === "calc" || id === "=") {
-      setNotice("زر الحساب ظاهر؛ تنفيذ الناتج يظل على المحرك الحالي بعد الموافقة.");
+    if (id === "dms") { setDms((value) => !value); setNotice(dms ? "عرض النتيجة العادي." : "عرض النتائج بصيغة درجات/دقائق/ثوانٍ."); return; }
+    if (id === "ac") { setExpression(""); setResult(null); setNotice("تم مسح الإدخال الحالي في المعاينة."); setWarning(false); return; }
+    if (id === "del") { setExpression((value) => value.slice(0, -1)); setResult(null); setNotice("حذف آخر رمز."); setWarning(false); return; }
+    if (id === "calc" || id === "=") { executeCalculation(); return; }
+    if (id === "integral") { insert("integral(,0,1)", 5); setNotice("أُدرج قالب التكامل؛ اكتب الدالة ثم حدي التكامل."); return; }
+    if (id === "derivative") {
+      const template = "d/dx(, 0)";
+      insert(template, template.length - "d/dx(".length);
+      setCaretSide("right");
+      setNotice("اكتب الدالة بعد d/dx( ثم قيمة x بعد الفاصلة؛ المشتقة تقريب عددي.");
+      return;
+    }
+    if (id === "fraction") { const template = "()/()"; insert(template, template.length - 1); setCaretSide("numerator"); setNotice("قالب الكسر: اكتب البسط ثم استخدم السهم لأسفل للمقام."); return; }
+    if (id === "logBase") { const template = "log(,)"; insert(template, template.length - 4); setNotice("أُدرج قالب اللوغاريتم؛ اكتب العدد ثم الأساس."); return; }
+    if (id === "root") { const template = "root(,)"; insert(template, template.length - 5); setNotice("قالب الجذر النوني: اكتب العدد ثم رتبة الجذر."); return; }
+    if (id === "solve") { const template = "solve(,2)"; insert(template, template.length - 6); setNotice("أُدرج قالب SOLVE الحالي."); return; }
+    if (id === "preAns") { setNotice("PreAns ظاهر في المرجع، لكن المحرك الحالي لا يوفّر متغيرًا مستقلًا له."); setWarning(true); return; }
+    if (id === "history") { setShowHistory(true); setShowMenu(false); setNotice("سجل الحسابات مفتوح؛ اختر عملية لاستعادتها."); setWarning(false); return; }
+    if (id === "sto") { setStoreArmed(true); setNotice("التخزين جاهز؛ اختر A أو B أو C أو D لحفظ آخر نتيجة."); setWarning(false); return; }
+    if (id === "mc") { setCalcVars((current) => ({ ...current, M: 0 })); setNotice("تم تصفير الذاكرة M في المعاينة."); setWarning(false); return; }
+    if (id === "mr") { insert("M"); setNotice("أُدرجت قيمة الذاكرة M."); return; }
+    if (id === "m+" || id === "m-") {
+      if (result === null) { setNotice("احسب قيمة أولًا قبل تحديث الذاكرة M."); setWarning(true); return; }
+      setCalcVars((current) => ({ ...current, M: current.M + (id === "m+" ? result : -result) }));
+      setNotice(`${id === "m+" ? "M+" : "M−"} حدّثت الذاكرة من آخر نتيجة.`);
       setWarning(false);
       return;
     }
-    if (id === "integral") { insert("integral(,0,1)"); setNotice("أُدرج قالب التكامل الحالي."); return; }
-    if (id === "fraction") { insert("()/()"); setCaretSide("numerator"); setNotice("قالب الكسر الحالي: البسط ثم المقام."); return; }
-    if (id === "logBase") { insert("log(,)"); setNotice("أُدرج قالب اللوغاريتم ذي الأساس."); return; }
-    if (id === "solve") { insert("solve(,2)"); setNotice("أُدرج قالب SOLVE الحالي."); return; }
-    if (id === "preAns") { insert("Ans"); setNotice("أُدرجت الإجابة السابقة."); return; }
-    if (id === "sto") { setNotice("وضع التخزين: اختر A أو B أو C أو D."); setWarning(false); return; }
-    if (id === "mc") { setNotice("المسح يخص الذاكرة M فقط."); setWarning(false); return; }
-    if (id === "m+" || id === "m-") { setNotice(`${id === "m+" ? "M+" : "M−"} يضيف أو يطرح القيمة الحالية من الذاكرة.`); setWarning(false); return; }
     if (id === "copy" || id === "paste") {
-      setNotice(`${id === "copy" ? "COPY" : "PASTE"} يظهر في المرجع لكنه غير مربوط حاليًا.`);
-      setWarning(true);
+      const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+      if (id === "copy") {
+        void copyPreviewExpression(expression, clipboard).then(() => {
+          setNotice("تم نسخ التعبير الحالي إلى الحافظة.");
+          setWarning(false);
+        }).catch((error) => {
+          setNotice(error instanceof Error ? error.message : "تعذر النسخ من المعاينة.");
+          setWarning(true);
+        });
+      } else {
+        void pastePreviewExpression(clipboard).then((text) => {
+          if (!text) { setNotice("الحافظة فارغة."); setWarning(true); return; }
+          insert(text);
+          setNotice("تم لصق النص من الحافظة.");
+        }).catch((error) => {
+          setNotice(error instanceof Error ? error.message : "تعذر اللصق؛ راجع إذن الحافظة.");
+          setWarning(true);
+        });
+      }
       return;
     }
     if (MODE_MENU[id]) { showCategory(id); return; }
-    if (/^[A-D]$/.test(id)) { setNotice(`اختير المتغير ${id}؛ التخزين الفعلي يبقى في الآلة الحالية.`); insert(id); return; }
+    if (/^[A-D]$/.test(id)) {
+      if (storeArmed) {
+        if (result === null) { setNotice("احسب قيمة أولًا قبل تخزينها."); setWarning(true); return; }
+        setCalcVars((current) => ({ ...current, [id]: result }));
+        setStoreArmed(false);
+        setNotice(`حُفظت آخر نتيجة في المتغير ${id}.`);
+        setWarning(false);
+        return;
+      }
+      insert(id);
+      setNotice(`أُدرج المتغير ${id} في التعبير.`);
+      return;
+    }
     const token = INSERT[id];
     if (token) { insert(token); setNotice(`أُدرج ${id} في سطر الإدخال.`); return; }
     if (/^[0-9]$/.test(id)) { insert(id); setNotice(`أُدرج الرقم ${id}.`); return; }
@@ -237,28 +208,24 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
   const pressKey = (id: string, shiftLabel?: string, alphaLabel?: string) => {
     if (id === "shift") { setShift((value) => !value); setAlpha(false); setNotice("SHIFT مفعّل: اضغط زرًا يحمل وظيفة ثانوية."); setWarning(false); return; }
     if (id === "alpha") { setAlpha((value) => !value); setShift(false); setNotice("ALPHA مفعّل: اضغط زرًا يحمل وظيفة ALPHA."); setWarning(false); return; }
-    const wasShift = shift;
-    const wasAlpha = alpha;
-    const hyperbolicId = hyp && id === "sin" ? "sinh" : hyp && id === "cos" ? "cosh" : hyp && id === "tan" ? "tanh" : id;
-    const activeMap = wasShift ? SHIFT_MAP : wasAlpha ? ALPHA_MAP : null;
-    const label = wasShift ? shiftLabel : wasAlpha ? alphaLabel : undefined;
-    const mapped = activeMap?.[hyperbolicId] ?? activeMap?.[id];
-    if (activeMap && label && !mapped) {
-      const missing = wasShift && UNWIRED_SHIFT_LABELS[id] ? UNWIRED_SHIFT_LABELS[id] : label;
-      setShift(false);
-      if (wasAlpha && ALPHA_MAP[id]) setAlpha(false);
-      setNotice(`${missing} ظاهر في المرجع لكنه غير مربوط في المصدر الحالي.`);
+    const modifiers = consumeOneShotModifiers(shift, alpha);
+    const activeLabel = modifiers.mode === "shift" ? shiftLabel : modifiers.mode === "alpha" ? alphaLabel : undefined;
+    const activeMap = modifiers.mode === "shift" ? SHIFT_MAP : modifiers.mode === "alpha" ? ALPHA_MAP : undefined;
+    const hasAction = Boolean(activeMap?.[id] || (hyp && activeMap?.[id === "sin" ? "sinh" : id === "cos" ? "cosh" : id === "tan" ? "tanh" : id]));
+    setShift(modifiers.shift);
+    setAlpha(modifiers.alpha);
+    if (activeLabel && !hasAction) {
+      setNotice(`${activeLabel} لا يملك تنفيذًا في المعاينة بعد.`);
       setWarning(true);
       return;
     }
-    setShift(false);
-    if (wasAlpha && (ALPHA_MAP[id] || ALPHA_MAP[hyperbolicId])) setAlpha(false);
-    if (mapped) {
-      if (MODE_MENU[mapped]) { showCategory(mapped); return; }
-      applyId(mapped);
+    const action = resolveKeyAction(id, modifiers.mode, hyp);
+    if (MODE_MENU[action]) {
+      if (action === "si" || action === "help") setNotice(MODE_AUDIT[action]);
+      showCategory(action);
       return;
     }
-    applyId(hyperbolicId);
+    applyId(action);
   };
   const moveCaret = (direction: "left" | "right" | "up" | "down") => {
     if (direction === "left" || direction === "right") {
@@ -325,13 +292,10 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
     window.addEventListener("pointercancel", finish);
   };
   const renderKey = (key: KeyDef) => {
-    const shiftLabel = variant === "proposed" && key.id === "integral"
-      ? "d/dx"
-      : hyp && key.id === "sin" ? "sinh⁻¹"
+    const shiftLabel = hyp && key.id === "sin" ? "sinh⁻¹"
         : hyp && key.id === "cos" ? "cosh⁻¹"
           : hyp && key.id === "tan" ? "tanh⁻¹"
             : key.shift;
-    const missingShift = Boolean(shiftLabel && UNWIRED_SHIFT_LABELS[key.id]);
     return (
       <button
         key={key.id}
@@ -340,7 +304,7 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
         className={`calc-preview-key calc-preview-key--${key.kind ?? "fn"}${variant === "proposed" ? " calc-preview-key--proposed" : ""}${keyIsActive(key.id, hyp, dms) ? " is-active" : ""}`}
         onClick={() => pressKey(key.id, shiftLabel, key.alpha)}
       >
-        {shiftLabel && <span className={`calc-preview-secondary calc-preview-secondary--shift${shift ? " is-selected" : ""}${missingShift ? " is-unwired" : ""}`}>{shiftLabel}</span>}
+        {shiftLabel && <span className={`calc-preview-secondary calc-preview-secondary--shift${shift ? " is-selected" : ""}`}>{shiftLabel}</span>}
         {key.alpha && <span className={`calc-preview-secondary calc-preview-secondary--alpha${alpha ? " is-selected" : ""}`}>{key.alpha}</span>}
         <span>{hyp && key.id === "sin" ? "sinh" : hyp && key.id === "cos" ? "cosh" : hyp && key.id === "tan" ? "tanh" : key.label}</span>
       </button>
@@ -403,15 +367,15 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
             </div>
             {showHistory && (
               <div className="calc-preview-history" aria-label="سجل حسابات قابل للتمرير">
-                {HISTORY.map((item, index) => (
+                {history.map((item, index) => (
                   <button
                     type="button"
                     className="calc-preview-history-item"
-                    key={index}
-                    onClick={() => { setExpression(typeof item.expression === "string" ? item.expression : "1.013×10^23"); setNotice("تم استرجاع العملية من السجل."); }}
+                    key={`${item.expression}-${index}`}
+                    onClick={() => { setExpression(item.expression); setResult(null); setResultApproximate(false); setNotice("تم استرجاع العملية من السجل."); }}
                   >
-                    <span className="calc-preview-history-item__expr">{item.expression}</span>
-                    <span className="calc-preview-history-item__result">{item.result}</span>
+                    <span className="calc-preview-history-item__expr">{renderMathDisplay(item.expression)}</span>
+                    <span className="calc-preview-history-item__result">{renderMathDisplay(item.result)}</span>
                   </button>
                 ))}
               </div>
@@ -426,9 +390,12 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
                 onKeyDown={(event) => {
                   if (event.key === "ArrowLeft") { event.preventDefault(); moveCaret("left"); }
                   if (event.key === "ArrowRight") { event.preventDefault(); moveCaret("right"); }
+                  if (event.key === "Enter") { event.preventDefault(); executeCalculation(); }
                 }}
               />
-              <div className="calc-preview-result" aria-label="ناتج نموذجي من سجل الحسابات">1 × 10<sup>{engineering ? 5 + engineeringStep : 5}</sup></div>
+              <div className="calc-preview-result" aria-label="نتيجة العملية">
+                {result === null ? "—" : <>{resultApproximate ? "≈ " : ""}{renderMathDisplay(dms ? formatDms(result, angle === "DEG" ? "deg" : "rad") : formatResult(result, fraction, engineering, engineeringStep))}</>}
+              </div>
             </div>
           </div>
           <div className="calc-preview-top-tools" role="toolbar" aria-label="أدوات الآلة الحاسبة">
@@ -467,8 +434,13 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
             <div className="calc-preview-menu" role="group" aria-label="قوائم الوظائف">
               <span className="calc-preview-menu__title">{category ? MODE_NAMES[category] ?? category : "وظائف علمية"}</span>
               {category
-                ? (MODE_MENU[category] ?? []).map((entry) => <button type="button" key={entry} onClick={() => { insert(entry); setShowMenu(false); }}>{entry}</button>)
+                ? (MODE_MENU[category] ?? []).map((entry) => <button type="button" key={entry} onClick={() => {
+                    if (category === "si") { setNotice("ترميز SI هنا مثال شكلي فقط، ولا توجد له عملية تحويل في المحرك الحالي."); setWarning(true); return; }
+                    insert(entry);
+                    setShowMenu(false);
+                  }}>{entry}</button>)
                 : Object.entries(MODE_NAMES).map(([key, name]) => <button type="button" key={key} onClick={() => setCategory(key)}>{name}</button>)}
+              {category && <p className="calc-preview-menu__note">{MODE_AUDIT[category]}</p>}
               {category && <button type="button" onClick={() => setCategory("")}>رجوع إلى القوائم</button>}
             </div>
           )}
@@ -483,7 +455,7 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
           </div>
           <div className={`calc-preview-action-note${warning ? " is-warning" : ""}`} role="status">{notice}</div>
           <div className="calc-preview-foot">
-            <span>Ans=0</span><span>M=0</span><span>المؤشر: {caretSide}</span>
+            <span>Ans={calcVars.Ans}</span><span>M={calcVars.M}</span><span>المؤشر: {caretSide}</span>
           </div>
         </div>
         <button type="button" className="calc-preview-resize calc-preview-resize--width" aria-label="اسحب لتغيير العرض" title="اسحب لتغيير العرض" onPointerDown={(event) => startResize(event, "width")}><GripVertical size={12} /></button>

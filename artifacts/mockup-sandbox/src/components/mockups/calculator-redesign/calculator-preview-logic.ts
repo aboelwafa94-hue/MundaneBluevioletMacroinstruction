@@ -141,7 +141,7 @@ export const MODE_AUDIT: Record<string, string> = {
   complex: "المقدار والجزآن الحقيقي والتخيلي تعمل عندما يكون الناتج رقمًا؛ عرض عدد مركب عام غير مدعوم.",
   distribution: "توزيعا Normal CDF وBinomial PDF يعملان بالمدخلات المعروضة فقط.",
   conversion: "التحويلات الأربع المعروضة تعمل؛ القائمة ليست محول وحدات شاملًا.",
-  constants: "π وe ثابتان مدعومان؛ يظهران كقوالب إدخال قابلة للحساب.",
+  constants: "π وe مدعومان. المرجع يضع CONST على SHIFT+π وSHIFT+7؛ أبقيتهما اختصارين لنفس القائمة.",
   functions: "GCD وLCM وnPr وnCr تعمل على أمثلة ثابتة؛ هذه قائمة أمثلة وليست واجهة إدخال.",
   si: "هذه قائمة توضيحية فقط؛ المحرك لا يوفر تحويلات بادئات SI من هذه الشاشة.",
   help: "هذه أمثلة جاهزة فقط، وليست محتوى مساعدة تفاعليًا.",
@@ -154,6 +154,14 @@ export function resolveKeyAction(id: string, mode: KeyMode, hyperbolic = false) 
       : hyperbolic && id === "tan" ? "tanh" : id;
   const map = mode === "shift" ? SHIFT_MAP : mode === "alpha" ? ALPHA_MAP : null;
   return map?.[baseId] ?? map?.[id] ?? baseId;
+}
+
+export function consumeOneShotModifiers(shift: boolean, alpha: boolean) {
+  return {
+    mode: shift ? "shift" as const : alpha ? "alpha" as const : "primary" as const,
+    shift: false,
+    alpha: false,
+  };
 }
 
 export function evaluatePreviewExpression(source: string, mode: AngleMode, vars: CalcVars) {
