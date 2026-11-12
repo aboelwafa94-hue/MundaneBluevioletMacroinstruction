@@ -1,9 +1,11 @@
 export const PDF_RUNTIME_DIAGNOSTICS_KEY = 'aew:pdf-runtime-diagnostics';
+export const ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY = 'aew:android-pdf-page-render-diagnostics';
 const CHANGE_EVENT = 'aew:pdf-runtime-diagnostics-changed';
 const MAX_EVENTS = 12;
+const MAX_ANDROID_PAGE_RENDER_EVENTS = 60;
 
 export interface PdfRuntimeInfo {
-  appRuntime: 'tauri-desktop' | 'web-preview';
+  appRuntime: 'tauri-android' | 'tauri-desktop' | 'web-preview';
   appVersion: string;
   os: string;
   engine: string;
@@ -15,6 +17,34 @@ export interface PdfRuntimeInfo {
   nativeMapGetOrInsertComputed: boolean;
   effectiveMapGetOrInsertComputed: boolean;
   mapGetOrInsertComputedWorks: boolean;
+}
+
+export type AndroidPdfPageRenderPhase = 'started' | 'rendered' | 'failed' | 'cancelled';
+export interface AndroidPdfPageRenderEvent {
+  occurredAt: string;
+  pageNumber: number;
+  phase: AndroidPdfPageRenderPhase;
+  scale: number;
+  renderScale?: number;
+  devicePixelRatio: number;
+  maxDpr: number;
+  canvasWidth?: number;
+  canvasHeight?: number;
+  visibleCanvasWidth?: number;
+  visibleCanvasHeight?: number;
+  drawTargetReady?: boolean;
+  cacheHit?: boolean;
+  durationMs?: number;
+  jsHeapUsedBytes?: number;
+  errorName?: string;
+}
+
+export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent: string }) {
+  const tauri = environment?.tauri
+    ?? (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
+  const userAgent = environment?.userAgent
+    ?? (typeof navigator === 'undefined' ? '' : navigator.userAgent);
+  return tauri && /Android/i.test(userAgent);
 }
 
 export interface PdfRuntimeEvent {
@@ -45,9 +75,10 @@ export function readPdfRuntimeEvents(): PdfRuntimeEvent[] {
 
       const runtime = item.runtime as Partial<PdfRuntimeInfo>;
       const allowedRuntime: PdfRuntimeInfo = {
-        appRuntime: runtime.appRuntime === 'tauri-desktop' ? 'tauri-desktop' : 'web-preview',
+        appRuntime: runtime.appRuntime === 'tauri-android' ? 'tauri-android'
+          : runtime.appRuntime === 'tauri-desktop' ? 'tauri-desktop' : 'web-preview',
         appVersion: typeof runtime.appVersion === 'string' && /^\d+(?:\.\d+){1,2}$/.test(runtime.appVersion) ? runtime.appVersion : '0.0.0',
-        os: typeof runtime.os === 'string' && /^(Windows NT \d+(?:\.\d+)?|macOS|Linux|Unknown)$/.test(runtime.os) ? runtime.os : 'Unknown',
+        os: typeof runtime.os === 'string' && /^(Android(?: [\d.]+)?|Windows NT \d+(?:\.\d+)?|macOS|Linux|Unknown)$/.test(runtime.os) ? runtime.os : 'Unknown',
         engine: typeof runtime.engine === 'string' && /^(WebView2 \/ Edge|Edge|Chromium|Firefox|Unknown)$/.test(runtime.engine) ? runtime.engine : 'Unknown',
         engineVersion: typeof runtime.engineVersion === 'string' && /^[\d.]{1,32}$/.test(runtime.engineVersion) ? runtime.engineVersion : null,
         pdfjsVersion: typeof runtime.pdfjsVersion === 'string' && /^[\d.]{1,32}$/.test(runtime.pdfjsVersion) ? runtime.pdfjsVersion : 'unknown',
@@ -98,6 +129,72 @@ export function recordPdfRuntimeEvent(event: Omit<PdfRuntimeEvent, 'occurredAt' 
     window.dispatchEvent(new Event(CHANGE_EVENT));
   } catch {
     // Diagnostics are optional and never block PDF use or change user data.
+  }
+}
+
+function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRenderEvent | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Partial<AndroidPdfPageRenderEvent>;
+  const phase = item.phase;
+  if (!Number.isInteger(item.pageNumber) || Number(item.pageNumber) < 1
+    || !['started', 'rendered', 'failed', 'cancelled'].includes(String(phase))
+    || !Number.isFinite(item.scale) || Number(item.scale) <= 0 || Number(item.scale) > 1000
+    || !Number.isFinite(item.devicePixelRatio) || Number(item.devicePixelRatio) <= 0 || Number(item.devicePixelRatio) > 10
+    || !Number.isFinite(item.maxDpr) || Number(item.maxDpr) <= 0 || Number(item.maxDpr) > 10) return null;
+  const bounded = (number: unknown, max: number) => Number.isFinite(number)
+    ? Math.max(0, Math.min(max, Math.round(Number(number))))
+    : undefined;
+  const optionalSize = (number: unknown) => bounded(number, 100_000);
+  const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName)
+    ? item.errorName : undefined;
+  return {
+    occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)
+      ? item.occurredAt : new Date().toISOString(),
+    pageNumber: Math.min(1_000_000, Math.floor(Number(item.pageNumber))),
+    phase: phase as AndroidPdfPageRenderPhase,
+    scale: Math.round(Number(item.scale) * 1000) / 1000,
+    ...(Number.isFinite(item.renderScale) && Number(item.renderScale) > 0
+      ? { renderScale: Math.round(Number(item.renderScale) * 1000) / 1000 } : {}),
+    devicePixelRatio: Math.round(Number(item.devicePixelRatio) * 1000) / 1000,
+    maxDpr: Math.round(Number(item.maxDpr) * 1000) / 1000,
+    ...(optionalSize(item.canvasWidth) != null ? { canvasWidth: optionalSize(item.canvasWidth) } : {}),
+    ...(optionalSize(item.canvasHeight) != null ? { canvasHeight: optionalSize(item.canvasHeight) } : {}),
+    ...(optionalSize(item.visibleCanvasWidth) != null ? { visibleCanvasWidth: optionalSize(item.visibleCanvasWidth) } : {}),
+    ...(optionalSize(item.visibleCanvasHeight) != null ? { visibleCanvasHeight: optionalSize(item.visibleCanvasHeight) } : {}),
+    ...(typeof item.drawTargetReady === 'boolean' ? { drawTargetReady: item.drawTargetReady } : {}),
+    ...(typeof item.cacheHit === 'boolean' ? { cacheHit: item.cacheHit } : {}),
+    ...(bounded(item.durationMs, 600_000) != null ? { durationMs: bounded(item.durationMs, 600_000) } : {}),
+    ...(bounded(item.jsHeapUsedBytes, 1_000_000_000_000) != null
+      ? { jsHeapUsedBytes: bounded(item.jsHeapUsedBytes, 1_000_000_000_000) } : {}),
+    ...(errorName ? { errorName } : {}),
+  };
+}
+
+export function readAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      const event = normalizeAndroidPdfPageRenderEvent(item);
+      return event ? [event] : [];
+    }).slice(-MAX_ANDROID_PAGE_RENDER_EVENTS);
+  } catch {
+    return [];
+  }
+}
+
+export function recordAndroidPdfPageRenderEvent(
+  event: Omit<AndroidPdfPageRenderEvent, 'occurredAt'>,
+) {
+  if (!isAndroidTauriRuntime()) return;
+  try {
+    const normalized = normalizeAndroidPdfPageRenderEvent({ ...event, occurredAt: new Date().toISOString() });
+    if (!normalized) return;
+    const events = [...readAndroidPdfPageRenderEvents(), normalized].slice(-MAX_ANDROID_PAGE_RENDER_EVENTS);
+    localStorage.setItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY, JSON.stringify(events));
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  } catch {
+    // Page diagnostics are optional and must never block PDF rendering.
   }
 }
 
@@ -175,8 +272,11 @@ export function pdfRuntimeReport(runtime: PdfRuntimeInfo) {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
     version: 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included; Android page events contain page numbers and render metrics only.',
     runtime,
     events: readPdfRuntimeEvents(),
+    ...(runtime.appRuntime === 'tauri-android'
+      ? { androidPageRenders: readAndroidPdfPageRenderEvents() }
+      : {}),
   };
 }

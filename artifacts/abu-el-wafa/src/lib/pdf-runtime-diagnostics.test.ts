@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY,
   PDF_RUNTIME_DIAGNOSTICS_KEY,
+  isAndroidTauriRuntime,
   pdfRuntimeReport,
+  readAndroidPdfPageRenderEvents,
   readPdfRuntimeEvents,
+  recordAndroidPdfPageRenderEvent,
   recordPdfImportFailure,
   type PdfRuntimeInfo,
 } from './pdf-runtime-diagnostics';
@@ -57,6 +61,75 @@ test('PDF import diagnostics identify the fingerprint byte type without storing 
     else Reflect.deleteProperty(globalThis, 'localStorage');
     if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
     else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('Android page-render report is bounded, local, and excludes document identifiers or PDF data', () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const storage = new MemoryStorage();
+  const androidWindow = Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: androidWindow });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 Chrome/114.0.0.0 Mobile Safari/537.36' },
+  });
+  try {
+    assert.equal(isAndroidTauriRuntime(), true);
+    assert.equal(isAndroidTauriRuntime({ tauri: true, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0' }), false);
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 2, phase: 'started', scale: 1, devicePixelRatio: 2, maxDpr: 1.05,
+      documentId: 'private-document-id', filename: 'confidential-exam.pdf', pdfData: '%PDF-1.7',
+    } as never);
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 2, phase: 'rendered', scale: 1, renderScale: 1.05,
+      devicePixelRatio: 2, maxDpr: 1.05, canvasWidth: 1200, canvasHeight: 1600,
+      visibleCanvasWidth: 1200, visibleCanvasHeight: 1600, drawTargetReady: true,
+      cacheHit: false, durationMs: 42, jsHeapUsedBytes: 4_000_000,
+    });
+    const raw = storage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '';
+    assert.doesNotMatch(raw, /private-document-id|confidential-exam|%PDF-1\.7/);
+    assert.equal(readAndroidPdfPageRenderEvents().at(-1)?.pageNumber, 2);
+    assert.equal(readAndroidPdfPageRenderEvents().at(-1)?.drawTargetReady, true);
+
+    const runtime: PdfRuntimeInfo = {
+      appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android 12',
+      engine: 'Chromium', engineVersion: '114.0.0.0', pdfjsVersion: '6.4.299',
+      nativeUint8ArrayToHex: false, effectiveUint8ArrayToHex: true, uint8ArrayToHexWorks: true,
+      nativeMapGetOrInsertComputed: false, effectiveMapGetOrInsertComputed: true, mapGetOrInsertComputedWorks: true,
+    };
+    const report = pdfRuntimeReport(runtime);
+    assert.equal(report.androidPageRenders?.length, 2);
+    assert.equal(report.runtime.appRuntime, 'tauri-android');
+    assert.doesNotMatch(JSON.stringify(report), /private-document-id|confidential-exam|%PDF-1\.7/);
+
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0' },
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 3, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
+    });
+    assert.equal(readAndroidPdfPageRenderEvents().length, 2);
+    for (let pageNumber = 3; pageNumber < 70; pageNumber += 1) {
+      recordAndroidPdfPageRenderEvent({
+        pageNumber, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
+      });
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { userAgent: 'Mozilla/5.0 (Linux; Android 12) Chrome/114.0.0.0' },
+      });
+    }
+    assert.ok(readAndroidPdfPageRenderEvents().length <= 60);
+  } finally {
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
   }
 });
 

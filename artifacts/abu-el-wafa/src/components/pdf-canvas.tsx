@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
-import { recordPdfRenderFailure } from '@/lib/pdf-runtime-diagnostics';
+import {
+  isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
+} from '@/lib/pdf-runtime-diagnostics';
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
@@ -131,6 +133,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
   useEffect(() => {
     let task: { cancel: () => void; promise: Promise<void> } | null = null;
     const controller = new AbortController();
+    const androidDiagnosticsEnabled = isAndroidTauriRuntime();
     const generation = generationFor(docId);
     const key = bitmapKey(docId, generation, pageNumber, scale, maxDpr);
     if (lastPage.current !== pageNumber) {
@@ -141,6 +144,33 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
     }
 
     const render = async () => {
+      const renderStartedAt = performance.now();
+      const devicePixelRatio = window.devicePixelRatio || 1;
+      const effectiveDpr = Math.min(devicePixelRatio, MAX_DPR, Math.max(0.75, maxDpr));
+      let actualRenderScale = scale * effectiveDpr;
+      const recordAndroidPageEvent = (event: {
+        phase: 'started' | 'rendered' | 'failed' | 'cancelled';
+        renderScale?: number;
+        canvasWidth?: number;
+        canvasHeight?: number;
+        visibleCanvasWidth?: number;
+        visibleCanvasHeight?: number;
+        drawTargetReady?: boolean;
+        cacheHit?: boolean;
+        errorName?: string;
+      }) => {
+        if (!androidDiagnosticsEnabled) return;
+        const performanceWithMemory = performance as Performance & { memory?: { usedJSHeapSize?: number } };
+        let heapUsed: number | undefined;
+        try { heapUsed = performanceWithMemory.memory?.usedJSHeapSize; } catch { /* Optional WebView metric. */ }
+        recordAndroidPdfPageRenderEvent({
+          pageNumber, scale, devicePixelRatio, maxDpr,
+          durationMs: performance.now() - renderStartedAt,
+          ...(Number.isFinite(heapUsed) ? { jsHeapUsedBytes: heapUsed } : {}),
+          ...event,
+        });
+      };
+      recordAndroidPageEvent({ phase: 'started', renderScale: actualRenderScale });
       let release: (() => void) | null = null;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       let off: HTMLCanvasElement | null = null;
@@ -154,7 +184,17 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
           if (!cached || !canvas) return false;
           canvas.width = cached.bitmap.width;
           canvas.height = cached.bitmap.height;
-          canvas.getContext('2d')?.drawImage(cached.bitmap, 0, 0);
+          const context = canvas.getContext('2d');
+          if (context) context.drawImage(cached.bitmap, 0, 0);
+          recordAndroidPageEvent({
+            phase: 'rendered',
+            canvasWidth: cached.bitmap.width,
+            canvasHeight: cached.bitmap.height,
+            visibleCanvasWidth: canvas.width,
+            visibleCanvasHeight: canvas.height,
+            drawTargetReady: !!context,
+            cacheHit: true,
+          });
           onSizeRef.current?.(pageNumber, cached.width, cached.height);
           setBusy(false);
           onRenderedRef.current?.(pageNumber);
@@ -162,30 +202,55 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         };
         if (drawCached()) return;
         release = await acquire(priority, controller.signal);
-        if (controller.signal.aborted || drawCached()) return;
+        if (controller.signal.aborted) {
+          recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
+          return;
+        }
+        if (drawCached()) return;
         page = await pdf.getPage(pageNumber);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
+          return;
+        }
         const base = page.getViewport({ scale: 1 });
         baseWidth = base.width;
         baseHeight = base.height;
         onSizeRef.current?.(pageNumber, baseWidth, baseHeight);
-        const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
-        let renderScale = scale * dpr;
+        let renderScale = scale * effectiveDpr;
         const pixels = baseWidth * baseHeight * renderScale * renderScale;
         if (pixels > MAX_PIXELS) renderScale *= Math.sqrt(MAX_PIXELS / pixels);
+        actualRenderScale = renderScale;
         const viewport = page.getViewport({ scale: renderScale });
         off = document.createElement('canvas');
         off.width = Math.floor(viewport.width);
         off.height = Math.floor(viewport.height);
         task = page.render({ canvas: off, viewport });
         await task.promise;
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
+          return;
+        }
         const c = ref.current;
+        let drawTargetReady = false;
         if (c) {
           c.width = off.width;
           c.height = off.height;
-          c.getContext('2d')?.drawImage(off, 0, 0);
+          const context = c.getContext('2d');
+          if (context) {
+            context.drawImage(off, 0, 0);
+            drawTargetReady = true;
+          }
         }
+        recordAndroidPageEvent({
+          phase: 'rendered',
+          renderScale,
+          canvasWidth: off.width,
+          canvasHeight: off.height,
+          visibleCanvasWidth: c?.width ?? 0,
+          visibleCanvasHeight: c?.height ?? 0,
+          drawTargetReady,
+          cacheHit: false,
+        });
         setBusy(false);
         onRenderedRef.current?.(pageNumber);
         if (off.width * off.height * 4 <= MAX_BITMAP_CACHE_BYTES && typeof createImageBitmap === 'function') {
@@ -193,7 +258,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         }
       } catch (error) {
         const name = (error as { name?: string })?.name;
-        if (!controller.signal.aborted && name !== 'AbortError' && name !== 'RenderingCancelledException') {
+        const cancelled = controller.signal.aborted || name === 'AbortError' || name === 'RenderingCancelledException';
+        recordAndroidPageEvent({
+          phase: cancelled ? 'cancelled' : 'failed',
+          renderScale: actualRenderScale,
+          errorName: typeof name === 'string' ? name : undefined,
+        });
+        if (!cancelled) {
           recordPdfRenderFailure(error, getPdfRuntimeInfo());
           onErrorRef.current(friendlyPdfError(error) || 'تعذر عرض الصفحة');
         }

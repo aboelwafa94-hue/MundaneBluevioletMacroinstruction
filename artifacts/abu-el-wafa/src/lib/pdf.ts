@@ -5,6 +5,7 @@
 import { installUint8ArrayToHex, nativeUint8ArrayToHexAvailable, uint8ArrayToHexWorks } from './uint8array-to-hex.js';
 import { installMapGetOrInsertComputed, mapGetOrInsertComputedWorks, nativeMapGetOrInsertComputedAvailable } from './map-get-or-insert-computed.js';
 import { installPromiseWithResolvers } from './promise-with-resolvers.js';
+import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics.js';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from './pdf-worker-entry.ts?worker&url';
@@ -23,12 +24,15 @@ export function getPdfRuntimeInfo() {
   const chromeVersion = /Chrome\/([\d.]+)/.exec(userAgent)?.[1] ?? null;
   const firefoxVersion = /Firefox\/([\d.]+)/.exec(userAgent)?.[1] ?? null;
   const windowsVersion = /Windows NT ([\d.]+)/.exec(userAgent)?.[1];
-  const os = windowsVersion ? `Windows NT ${windowsVersion}`
+  const androidVersion = /Android\s([\d.]+)/i.exec(userAgent)?.[1] ?? null;
+  const androidTauri = isAndroidTauriRuntime({ tauri: desktop, userAgent });
+  const os = androidVersion ? `Android ${androidVersion}`
+    : windowsVersion ? `Windows NT ${windowsVersion}`
     : /Mac OS X/.test(userAgent) ? 'macOS'
       : /Linux/.test(userAgent) ? 'Linux' : 'Unknown';
 
   return {
-    appRuntime: desktop ? 'tauri-desktop' as const : 'web-preview' as const,
+    appRuntime: androidTauri ? 'tauri-android' as const : desktop ? 'tauri-desktop' as const : 'web-preview' as const,
     appVersion: desktop ? '1.0.0' : '0.0.0',
     os,
     engine: edgeVersion ? (desktop ? 'WebView2 / Edge' : 'Edge')
