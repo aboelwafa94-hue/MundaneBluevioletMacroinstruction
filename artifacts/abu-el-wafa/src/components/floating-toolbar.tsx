@@ -25,6 +25,7 @@ import { isRepeatedQuickColorTap } from '@/lib/radial-color-actions.mjs';
 import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
+import type { QuickColorOpacities } from '@/lib/quick-colors';
 
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -130,7 +131,9 @@ export interface FloatingToolbarProps {
   tool: Tool; brush: Brush; shape: ShapeTool; color: string; penColor: string; palette: string[]; level: number; widths: number[];
   highlightOpacity: number; onHighlightOpacity: (opacity: number) => void;
   preciseWidth: number; widthMin: number; widthMax: number; onPreciseWidth: (width: number) => void;
-  quickColors: [string, string, string]; onQuickColors: (colors: [string, string, string]) => void; onQuickColor: (color: string) => void;
+   quickColors: [string, string, string]; onQuickColors: (colors: [string, string, string]) => void;
+   quickColorOpacities: QuickColorOpacities; onQuickColorOpacities: (opacities: QuickColorOpacities) => void;
+   onQuickColor: (color: string, opacity?: number) => void;
   drawingProfile: DrawingToolProfile; drawingProfiles: Record<DrawingProfileId, DrawingToolProfile>;
   onDrawingProfileChange: (id: DrawingProfileId, patch: Partial<DrawingToolProfile>) => void;
   onProfileQuickSize: (id: DrawingProfileId, index: number) => void;
@@ -813,7 +816,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
         <Sep />
 
-        <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor}
+        <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
+          opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
+          activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+          onApply={p.onQuickColor}
           theme={p.presentation.theme} portalMenus={horizontalScroll}
           activeColor={p.color} orientation={vertical ? 'vertical' : 'horizontal'}
           side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
@@ -940,7 +946,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             className={cn('h-7 rounded-md px-2 text-[10px] font-bold tracking-wide', p.inputMode === 'write' ? 'bg-[hsl(var(--petrol))] text-white' : 'bg-secondary text-foreground')}>
             {p.inputMode === 'write' ? 'WRITE · كتابة' : 'SCROLL · تمرير'}
           </button>
-          <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
+          <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
+            opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
+            activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+            onApply={p.onQuickColor} activeColor={p.color}
             theme={p.presentation.theme}
             testPrefix="compact" side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
           <button type="button" data-testid="button-toolbar-expand" aria-label={t('فتح شريط الأدوات', 'Expand toolbar')} onClick={() => p.onState({ ...p.state, collapsed: false })}
@@ -1052,13 +1061,18 @@ function CustomColorPicker({ value, onChange, testId, label }: {
 }
 
 function QuickColorRack({
-  colors, onColorsChange, onApply, activeColor, orientation = 'horizontal', side = 'top', testPrefix = 'toolbar',
+  colors, onColorsChange, opacities, onOpacitiesChange, onApply, activeColor, activeOpacity, supportsOpacity,
+  orientation = 'horizontal', side = 'top', testPrefix = 'toolbar',
   theme = 'dark', portalMenus = false,
 }: {
   colors: [string, string, string];
   onColorsChange: (colors: [string, string, string]) => void;
-  onApply: (color: string) => void;
+  opacities: QuickColorOpacities;
+  onOpacitiesChange: (opacities: QuickColorOpacities) => void;
+  onApply: (color: string, opacity?: number) => void;
   activeColor: string;
+  activeOpacity: number;
+  supportsOpacity: boolean;
   orientation?: 'horizontal' | 'vertical';
   side?: 'left' | 'right' | 'top' | 'bottom';
   testPrefix?: string;
@@ -1095,8 +1109,14 @@ function QuickColorRack({
     const next = [...colors] as [string, string, string];
     next[index] = color;
     onColorsChange(next);
-    onApply(color);
+    onApply(color, opacities[index] ?? undefined);
     setEditingSlot(null);
+  };
+  const setSlotOpacity = (index: number, opacity: number) => {
+    const next = [...opacities] as QuickColorOpacities;
+    next[index] = Math.max(0, Math.min(100, opacity));
+    onOpacitiesChange(next);
+    onApply(colors[index]!, next[index]!);
   };
 
   return (
@@ -1113,14 +1133,14 @@ function QuickColorRack({
           <button type="button" data-testid={`${testPrefix}-quick-color-slot-${index + 1}`}
             aria-label={t(`تطبيق اللون السريع ${index + 1}`, `Apply quick color ${index + 1}`)}
             aria-pressed={activeColor.toLowerCase() === color.toLowerCase()}
-            onClick={() => onApply(color)}
+            onClick={() => onApply(color, opacities[index] ?? undefined)}
             className={cn(
               'size-6 rounded-full border shadow-sm transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
               theme === 'light' ? 'border-black/20' : 'border-white/40',
               activeColor.toLowerCase() === color.toLowerCase()
                 && (theme === 'light' ? 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-white' : 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-[hsl(221_46%_8%)]'),
             )}
-            style={{ background: color }} />
+            style={{ background: color, opacity: opacities[index] === null ? 1 : opacities[index]! / 100 }} />
           <button type="button" data-testid={`${testPrefix}-quick-color-edit-${index + 1}`}
             aria-label={t(`تغيير اللون السريع ${index + 1}`, `Edit quick color ${index + 1}`)}
             aria-expanded={editingSlot === index}
@@ -1150,6 +1170,22 @@ function QuickColorRack({
                   <CustomColorPicker value={color} onChange={(custom) => setSlotColor(index, custom)}
                     testId={`${testPrefix}-quick-color-custom-${index + 1}`} label={t('لون مخصص', 'Custom color')} />
                 </div>
+                {supportsOpacity && (
+                  <label className="mt-3 block space-y-1.5 text-xs">
+                    <span className="flex items-center justify-between gap-2">
+                      <span>{t('شفافية هذا اللون السريع', 'This quick color opacity')}</span>
+                      <output>{opacities[index] ?? activeOpacity}%</output>
+                    </span>
+                    <input data-testid={`${testPrefix}-quick-color-opacity-${index + 1}`}
+                      aria-label={t(`شفافية اللون السريع ${index + 1}`, `Quick color ${index + 1} opacity`)}
+                      type="range" min={0} max={100} step={1} value={opacities[index] ?? activeOpacity}
+                      onChange={(event) => setSlotOpacity(index, Number(event.currentTarget.value))}
+                      className="w-full accent-[hsl(var(--petrol))]" />
+                    {opacities[index] === null && <span className="block text-[10px] text-muted-foreground">
+                      {t('يتبع إعداد الأداة حتى تحدد قيمة هنا', 'Uses the tool setting until you choose a value')}
+                    </span>}
+                  </label>
+                )}
               </div>
             </Flyout>
           )}
@@ -1324,7 +1360,10 @@ function SmartDockToolbar({ p, fly, setFly }: {
       }}
       onReveal={() => { p.onState({ ...p.state, hidden: false }); setFly(null); }}
     >
-      <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor}
+      <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
+        opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
+        activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+        onApply={p.onQuickColor}
         theme={p.presentation.theme}
         activeColor={p.color} orientation={p.smartDock.edge === 'left' || p.smartDock.edge === 'right' ? 'vertical' : 'horizontal'}
         side={p.smartDock.edge === 'right' ? 'left' : p.smartDock.edge === 'left' ? 'right' : p.smartDock.edge === 'bottom' ? 'top' : 'bottom'}
@@ -1744,10 +1783,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         label={t('لوحة ألوان كاملة', 'Full color spectrum')} />
     </div>;
   };
-  const applyMateQuickColor = (color: string, event: React.MouseEvent<HTMLButtonElement>) => {
+  const applyMateQuickColor = (color: string, opacity: number | undefined, event: React.MouseEvent<HTMLButtonElement>) => {
     if (fly === 'color') {
       lastMateQuickColorTapRef.current = color.toLowerCase();
-      p.onQuickColor(color);
+      p.onQuickColor(color, opacity);
       close();
       return;
     }
@@ -1758,7 +1797,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       toggleFly('color', event);
       return;
     }
-    p.onQuickColor(color);
+    p.onQuickColor(color, opacity);
   };
   const widths = <div className="space-y-2">
     <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('السماكة', 'Thickness')}>
@@ -1922,10 +1961,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
                 aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
                 aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
-                onClick={(event) => applyMateQuickColor(color, event)}
+                onClick={(event) => applyMateQuickColor(color, p.quickColorOpacities[index] ?? undefined, event)}
                className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
                   activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
-               style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', backgroundColor: color }} />;
+               style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', backgroundColor: color,
+                 opacity: p.quickColorOpacities[index] === null ? 1 : p.quickColorOpacities[index]! / 100 }} />;
            })}
            {mateFixedControls.map((control) => {
              const angle = control.angle * Math.PI / 180;
@@ -2018,10 +2058,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               data-testid={`radial-closed-color-${colorIndex + 1}`} aria-label={t(`اللون السريع ${colorIndex + 1}`, `Quick color ${colorIndex + 1}`)}
               aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
               aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
-              title={color} onClick={(event) => applyMateQuickColor(color, event)}
+              title={color} onClick={(event) => applyMateQuickColor(color, p.quickColorOpacities[colorIndex] ?? undefined, event)}
               className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
                 activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
-              style={{ left: position.left - 11, top: position.top - 11, backgroundColor: color }} />;
+              style={{ left: position.left - 11, top: position.top - 11, backgroundColor: color,
+                opacity: p.quickColorOpacities[colorIndex] === null ? 1 : p.quickColorOpacities[colorIndex]! / 100 }} />;
           }
           if (widthIndex !== undefined) {
             const width = p.widths[widthIndex]!;
@@ -2094,7 +2135,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
           className="absolute -bottom-7 grid size-6 place-items-center rounded-full bg-[hsl(220_40%_12%)] text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>
         <div className="absolute start-[60px] top-1">
-          <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors} onApply={p.onQuickColor} activeColor={p.color}
+          <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
+            opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
+            activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+            onApply={p.onQuickColor} activeColor={p.color}
             theme={p.presentation.theme}
             testPrefix="radial-closed" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
         </div>
@@ -2147,6 +2191,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           <button type="button" data-testid="radial-hide" aria-label={t('إخفاء الشريط', 'Hide toolbar')} title={t('إخفاء الشريط', 'Hide toolbar')} onClick={() => { setFly(null); p.onHideToolbar(); }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary"><EyeOff className="size-4" /></button>
         </div>}
         {fly === 'quickColors' && <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
+          opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
+          activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
           onApply={p.onQuickColor} activeColor={p.color} theme={p.presentation.theme}
           testPrefix="radial-edit" side="bottom" />}
        {fly === 'pen' && <DrawingToolOptionsPanel p={p} profileKind="pen" />}

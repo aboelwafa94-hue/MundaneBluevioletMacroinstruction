@@ -42,7 +42,10 @@ import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
-import { DEFAULT_QUICK_COLORS, normalizeQuickColors, QUICK_COLORS_KEY } from '@/lib/quick-colors';
+import {
+  DEFAULT_QUICK_COLOR_OPACITIES, DEFAULT_QUICK_COLORS, normalizeQuickColorOpacities, normalizeQuickColors,
+  QUICK_COLOR_OPACITIES_KEY, QUICK_COLORS_KEY, type QuickColorOpacities,
+} from '@/lib/quick-colors';
 import {
   closestQuickWidth, defaultDrawingToolSettings, DRAWING_TOOL_SETTINGS_KEY, normalizeDrawingToolSettings, replaceQuickWidthSlot,
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
@@ -1251,6 +1254,8 @@ function Workspace({
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
   const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
     normalizeQuickColors(readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS)));
+  const [quickColorOpacities, setQuickColorOpacities] = useState<QuickColorOpacities>(() =>
+    normalizeQuickColorOpacities(readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)));
   const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() => {
     const brushColors: Partial<Record<Brush, string>> = {};
     const brushWidths: Partial<Record<Brush, number>> = {};
@@ -1480,6 +1485,7 @@ function Workspace({
   useEffect(() => writeJSON(PEN_PRESETS_KEY, penPresets), [penPresets]);
   useEffect(() => writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset), [activePenPreset]);
   useEffect(() => writeJSON(QUICK_COLORS_KEY, quickColors), [quickColors]);
+  useEffect(() => writeJSON(QUICK_COLOR_OPACITIES_KEY, quickColorOpacities), [quickColorOpacities]);
   useEffect(() => writeJSON(DRAWING_TOOL_SETTINGS_KEY, drawingToolSettings), [drawingToolSettings]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
   useEffect(() => writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports), [pressureInputReports]);
@@ -3036,7 +3042,7 @@ function Workspace({
     if (prefs.tool === 'pen' || prefs.tool === 'highlight') updateActiveDrawingProfile({ color: c });
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
-  const pickQuickColor = (c: string) => {
+  const pickQuickColor = (c: string, opacity?: number) => {
     setPrefs((p) => p.tool === 'highlight'
       ? { ...p, hl: c, toolColors: { ...p.toolColors, highlight: c } }
       : SHAPE_TOOLS.includes(p.tool)
@@ -3044,7 +3050,9 @@ function Workspace({
         : p.tool === 'text'
           ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
           : { ...p, ink: c });
-    if (prefs.tool === 'pen' || prefs.tool === 'highlight') updateActiveDrawingProfile({ color: c });
+    if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
+      updateActiveDrawingProfile({ color: c, ...(opacity === undefined ? {} : { opacity }) });
+    }
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
   const pickPenColor = (c: string) => {
@@ -4169,6 +4177,8 @@ function Workspace({
             onPreciseWidth={pickPreciseWidth}
             quickColors={quickColors}
             onQuickColors={setQuickColors}
+            quickColorOpacities={quickColorOpacities}
+            onQuickColorOpacities={setQuickColorOpacities}
             onQuickColor={pickQuickColor}
             drawingProfile={drawingProfile}
             drawingProfiles={drawingToolSettings.profiles}

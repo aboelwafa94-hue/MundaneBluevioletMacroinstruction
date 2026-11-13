@@ -36,8 +36,14 @@ export function minimumCalculatorSize(
   };
 }
 
-export function calculatorContentScale(size: CalculatorSize, mode: CalculatorKeypadMode): number {
-  const base = mode === 'scientific' ? { w: 420, h: 450 } : { w: 380, h: 380 };
+export function calculatorContentScale(
+  size: CalculatorSize,
+  mode: CalculatorKeypadMode,
+  showHistory = false,
+): number {
+  const base = mode === 'scientific'
+    ? { w: 420, h: showHistory ? 960 : 900 }
+    : { w: 380, h: showHistory ? 660 : 600 };
   return Math.min(1, size.w / base.w, size.h / base.h);
 }
 
@@ -99,6 +105,6 @@ export function fittedCalculatorSize(
   viewport: { width: number; height: number },
   mode: CalculatorKeypadMode,
 ): CalculatorSize {
-  const preferred = mode === 'scientific' ? { w: 420, h: 450 } : { w: 380, h: 380 };
+  const preferred = mode === 'scientific' ? { w: 420, h: 900 } : { w: 380, h: 600 };
   return constrainCalculatorSize(viewport, mode, preferred);
 }
