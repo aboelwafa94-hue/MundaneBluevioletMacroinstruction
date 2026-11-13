@@ -79,6 +79,13 @@ function ellipseCandidate(points, box, diagonal) {
   const avg = errors.reduce((sum, value) => sum + value, 0) / errors.length;
   const p90 = percentile(errors, 0.9);
   if (avg > 0.09 || p90 > 0.18) return null;
+  if (Math.max(rx, ry) / Math.min(rx, ry) < 1.18) {
+    const radius = (rx + ry) / 2;
+    return {
+      type: 'circle', x1: cx - radius, y1: cy - radius, x2: cx + radius, y2: cy + radius,
+      confidence: Math.min(0.99, 0.97 - avg * 0.5 - p90 * 0.2),
+    };
+  }
   return { type: 'ellipse', x1: box.minX, y1: box.minY, x2: box.maxX, y2: box.maxY, confidence: Math.min(0.99, 0.97 - avg * 0.5 - p90 * 0.2) };
 }
 
@@ -116,6 +123,57 @@ function triangleCandidate(points, vertices, diagonal) {
   return {
     type: 'triangle', points: vertices.flatMap(({ x, y }) => [x, y]),
     confidence: Math.min(0.99, 0.97 - residual),
+  };
+}
+
+function segmentsCross(a, b, c, d) {
+  const orient = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const abC = orient(a, b, c), abD = orient(a, b, d);
+  const cdA = orient(c, d, a), cdB = orient(c, d, b);
+  return abC * abD < 0 && cdA * cdB < 0;
+}
+
+function starCandidate(vertices, diagonal) {
+  const center = vertices.reduce((sum, point) => ({ x: sum.x + point.x / vertices.length, y: sum.y + point.y / vertices.length }), { x: 0, y: 0 });
+  if (vertices.length === 5) {
+    const radii = vertices.map((point) => distance(point, center));
+    let crossings = 0;
+    for (let i = 0; i < vertices.length; i++) {
+      for (let j = i + 1; j < vertices.length; j++) {
+        if (j === i + 1 || (i === 0 && j === vertices.length - 1)) continue;
+        if (segmentsCross(vertices[i], vertices[(i + 1) % 5], vertices[j], vertices[(j + 1) % 5])) crossings++;
+      }
+    }
+    if (crossings !== 5 || Math.max(...radii) / Math.max(1, Math.min(...radii)) > 1.45) return null;
+    return {
+      type: 'star',
+      points: [...vertices.flatMap(({ x, y }) => [x, y]), vertices[0].x, vertices[0].y],
+      confidence: 0.95,
+    };
+  }
+  if (vertices.length !== 10) return null;
+  const ordered = vertices
+    .map((point) => ({ point, angle: Math.atan2(point.y - center.y, point.x - center.x), radius: distance(point, center) }))
+    .sort((a, b) => a.angle - b.angle);
+  const radii = ordered.map((entry) => entry.radius);
+  const gaps = ordered.map((entry, index) => {
+    const next = ordered[(index + 1) % ordered.length];
+    return (next.angle - entry.angle + Math.PI * 2) % (Math.PI * 2);
+  });
+  if (gaps.some((gap) => gap < 0.30 || gap > 0.96)) return null;
+  let bestRatio = 0;
+  for (const parity of [0, 1]) {
+    const outer = radii.filter((_, index) => index % 2 === parity);
+    const inner = radii.filter((_, index) => index % 2 !== parity);
+    const minimumOuter = Math.min(...outer);
+    const maximumInner = Math.max(...inner);
+    bestRatio = Math.max(bestRatio, minimumOuter / Math.max(1, maximumInner));
+  }
+  if (bestRatio < 1.22 || Math.min(...radii) < diagonal * 0.09) return null;
+  return {
+    type: 'star',
+    points: [...vertices.flatMap(({ x, y }) => [x, y]), vertices[0].x, vertices[0].y],
+    confidence: Math.min(0.97, 0.93 + Math.min(0.04, (bestRatio - 1.22) * 0.1)),
   };
 }
 
@@ -174,6 +232,30 @@ function arrowCandidate(points, diagonal) {
   return null;
 }
 
+function axesCandidate(points, diagonal) {
+  const vertices = rdp(points, Math.max(1.5, diagonal * 0.035));
+  if (vertices.length !== 3) return null;
+  const [start, corner, end] = vertices;
+  const first = { x: start.x - corner.x, y: start.y - corner.y };
+  const second = { x: end.x - corner.x, y: end.y - corner.y };
+  const firstLength = Math.hypot(first.x, first.y);
+  const secondLength = Math.hypot(second.x, second.y);
+  if (Math.min(firstLength, secondLength) < Math.max(16, diagonal * 0.2)) return null;
+  const perpendicularity = Math.abs(first.x * second.x + first.y * second.y) / (firstLength * secondLength);
+  if (perpendicularity > 0.24) return null;
+  const residual = points.reduce((sum, point) => {
+    return sum + Math.min(
+      pointSegmentDistance(point, start, corner),
+      pointSegmentDistance(point, corner, end),
+    );
+  }, 0) / points.length / diagonal;
+  if (residual > 0.02) return null;
+  return {
+    type: 'axes', points: vertices.flatMap(({ x, y }) => [x, y]),
+    confidence: Math.min(0.97, 0.97 - residual * 2 - perpendicularity * 0.04),
+  };
+}
+
 function polylineCandidate(points, diagonal) {
   if (points.length < 6) return null;
   const vertices = rdp(points, Math.max(1.5, diagonal * 0.035));
@@ -219,6 +301,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence = 0.92 } = {}) {
   if (straight && straight.confidence >= minConfidence) return straight;
 
   if (!closedPath(points, diagonal)) {
+    const axes = axesCandidate(points, diagonal);
+    if (axes && axes.confidence >= minConfidence) return axes;
     const polyline = polylineCandidate(points, diagonal);
     return polyline && polyline.confidence >= minConfidence ? polyline : null;
   }
@@ -229,6 +313,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence = 0.92 } = {}) {
   const closed = [...points];
   if (distance(closed[0], closed[closed.length - 1]) > 0.01) closed.push(closed[0]);
   const vertices = simplifyClosed(closed, Math.max(1.6, diagonal * 0.045));
+  const star = starCandidate(vertices, diagonal);
+  if (star && star.confidence >= minConfidence) return star;
   const triangle = triangleCandidate(points, vertices, diagonal);
   if (triangle && triangle.confidence >= minConfidence) return triangle;
   const rectangle = rectangleCandidate(points, box, diagonal);
