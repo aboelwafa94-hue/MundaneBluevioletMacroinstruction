@@ -5,9 +5,11 @@ import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
 import {
+  ANDROID_PEN_MOVE_BUFFER_LIMIT,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
-  normalizeAndroidInputPreferences, readAndroidInputPreferences,
-  shouldRecognizeAndroidPenDoubleTap, writeAndroidInputPreferences,
+  getAndroidMultiTouchGestureAction, normalizeAndroidInputPreferences, readAndroidInputPreferences,
+  replayBufferedAndroidPenMoves, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
+  shouldJoinAndroidTwoFingerTapSequence, shouldRecognizeAndroidMultiTouchTap,
 } from './android-input-preferences';
 
 test('detects Android and Windows from runtime independently from device profile', () => {
@@ -87,6 +89,61 @@ test('Android input preferences persist safely and clamp the pen shortcut settin
   assert.deepEqual(normalizeAndroidInputPreferences(null), DEFAULT_ANDROID_INPUT_PREFERENCES);
 });
 
+test('Android multi-finger shortcuts default to undo, redo, and fit page and persist independently', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  const selected = normalizeAndroidInputPreferences({
+    multiTouchGestures: {
+      twoFingerDoubleTap: { enabled: false, action: 'calculator' },
+      twoFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
+      threeFingerTap: { enabled: true, action: 'fitPage' },
+      tapIntervalMs: 420,
+    },
+  });
+  assert.deepEqual(selected.multiTouchGestures, {
+    twoFingerDoubleTap: { enabled: false, action: 'calculator' },
+    twoFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
+    threeFingerTap: { enabled: true, action: 'fitPage' },
+    tapIntervalMs: 420,
+  });
+  writeAndroidInputPreferences(storage, selected);
+  assert.deepEqual(readAndroidInputPreferences(storage), selected);
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerDoubleTap.action, 'undo');
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerTripleTap.action, 'redo');
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTap.action, 'fitPage');
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 2, 2), null);
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 2, 3), 'togglePreviousTool');
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 3, 1), 'fitPage');
+});
+
+test('Android multi-finger tap recognition rejects movement, long presses, and unrelated sequences', () => {
+  const firstTap = {
+    fingerCount: 2, x: 120, y: 150, startedAt: 1000, endedAt: 1100, moved: false,
+  };
+  assert.equal(shouldRecognizeAndroidMultiTouchTap(firstTap), true);
+  assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, moved: true }), false);
+  assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, endedAt: 1300 }), false);
+  assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, fingerCount: 1 }), false);
+  assert.equal(shouldJoinAndroidTwoFingerTapSequence(
+    { taps: 1, x: 120, y: 150, endedAt: 1100 },
+    { ...firstTap, startedAt: 1400 },
+    340,
+  ), true);
+  assert.equal(shouldJoinAndroidTwoFingerTapSequence(
+    { taps: 1, x: 120, y: 150, endedAt: 1100 },
+    { ...firstTap, fingerCount: 3, startedAt: 1200 },
+    340,
+  ), false);
+  assert.equal(shouldJoinAndroidTwoFingerTapSequence(
+    { taps: 1, x: 120, y: 150, endedAt: 1100 },
+    { ...firstTap, x: 300, startedAt: 1200 },
+    340,
+  ), false);
+});
+
 test('Android pen double tap accepts only short nearby stylus taps within the chosen interval', () => {
   const first = { x: 100, y: 80, startedAt: 1000, endedAt: 1050 };
   assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
@@ -101,6 +158,23 @@ test('Android pen double tap accepts only short nearby stylus taps within the ch
   assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
     x: 100, y: 80, startedAt: 1400, endedAt: 1450,
   }), false);
+});
+
+test('Android pen stroke replays all buffered movement samples in order', () => {
+  const buffered = [
+    { x: 100, y: 80, pressure: 0.12 },
+    { x: 104, y: 83, pressure: 0.38 },
+    { x: 109, y: 88, pressure: 0.72 },
+  ];
+  const replayed: typeof buffered = [];
+  replayBufferedAndroidPenMoves(buffered, (sample) => replayed.push(sample));
+  assert.deepEqual(replayed, buffered);
+});
+
+test('Android pen shortcut starts forwarding only after meaningful movement or a bounded buffer', () => {
+  assert.equal(shouldStartAndroidPenStroke({ x: 0, y: 0 }, { x: 7, y: 0 }, 10), false);
+  assert.equal(shouldStartAndroidPenStroke({ x: 0, y: 0 }, { x: 8.1, y: 0 }, 10), true);
+  assert.equal(shouldStartAndroidPenStroke({ x: 0, y: 0 }, { x: 0, y: 0 }, ANDROID_PEN_MOVE_BUFFER_LIMIT), true);
 });
 
 test('Android auto routing blocks touch only during active stylus contact', () => {

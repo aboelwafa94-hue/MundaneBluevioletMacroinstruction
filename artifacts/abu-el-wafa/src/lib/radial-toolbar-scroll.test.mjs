@@ -23,7 +23,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /radialSuppressClickRef\.current = true/);
   assert.match(component, /data-radial-ignore-swipe/);
   assert.match(component, /toolHalf\.addEventListener\('wheel', onMateRingWheel, \{ passive: false \}\)/);
-  assert.match(component, /radialToolScrollDelta\(\{ deltaX: coordinate - previousCoordinate, itemExtent: 36 \}\)/);
+  assert.match(component, /radialToolDragDelta\(\{\s*delta: coordinate - previousCoordinate,\s*axis: start\.axis,\s*itemExtent: 36,\s*\}\)/);
   assert.match(component, /radialToolScrollDelta\(\{ deltaX: -rawDelta \* unitScale, itemExtent: 80 \}\)/);
   assert.match(component, /const mateEntries = \[\s*\.\.\.mainEntries,\s*\.\.\.shapeEntries,\s*\.\.\.utilityEntries,/);
   assert.match(component, /mateEntries\.slice\(mateFirstIndex, mateLastIndex\)/);

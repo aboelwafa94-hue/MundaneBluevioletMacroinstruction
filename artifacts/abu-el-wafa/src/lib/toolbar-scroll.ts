@@ -49,6 +49,18 @@ export function radialToolScrollDelta(input: {
   return -deltaX / itemExtent;
 }
 
+/** Radial icons should follow the pointer on vertical drags, not scroll like a list. */
+export function radialToolDragDelta(input: {
+  delta: number;
+  axis: 'horizontal' | 'vertical';
+  itemExtent?: number;
+}): number | null {
+  const delta = Number.isFinite(input.delta) ? input.delta : 0;
+  const itemExtent = Math.max(1, input.itemExtent ?? 36);
+  if (delta === 0) return null;
+  return (input.axis === 'vertical' ? delta : -delta) / itemExtent;
+}
+
 export function toolbarPanPosition(input: {
   startX: number;
   currentX: number;

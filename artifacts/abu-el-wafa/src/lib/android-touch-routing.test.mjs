@@ -21,3 +21,11 @@ test('Android touch setting persists locally and keeps the active-pen touch guar
   assert.match(workspace, /androidFingerWritingEnabled=\{androidFingerWritingEnabled\}/);
   assert.match(workspace, /androidFingerWritingEnabled=\{p\.androidFingerWritingEnabled\}/);
 });
+
+test('multi-finger shortcuts are Android-gated and do not replace the existing pinch path', () => {
+  assert.match(inputMode, /if \(!androidAutoRouting\) return;\s*const startedAt = performance\.now\(\)/);
+  assert.match(inputMode, /beginAndroidMultiTouchContact\(e\.pointerId, e\.clientX, e\.clientY, touches\.current\.size\)/);
+  assert.match(inputMode, /finishAndroidMultiTouchCandidate\(\)/);
+  assert.match(inputMode, /pinchDistance\.current > 0\) queuePinchZoom/);
+  assert.match(workspace, /case 'fitPage': applyFitMode\('page'\); break/);
+});

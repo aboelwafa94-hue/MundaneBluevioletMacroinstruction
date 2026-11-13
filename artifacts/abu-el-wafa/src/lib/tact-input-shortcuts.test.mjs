@@ -58,6 +58,13 @@ test('double click checks interval, proximity, pointer type, and WRITE safety', 
   assert.equal(shouldRecognizeDoubleClick(settings, 'scroll', previous, { ...current, x: 109, y: 100 }), false);
 });
 
+test('stylus shortcut can be configured to toggle the current and previous tools', () => {
+  const settings = normalizeTactInputShortcutSettings({
+    doubleClick: { enabled: true, action: 'togglePreviousTool' },
+  });
+  assert.deepEqual(settings.doubleClick, { enabled: true, action: 'togglePreviousTool' });
+});
+
 test('invalid gesture values are normalized to supported ranges and actions', () => {
   const settings = normalizeTactInputShortcutSettings({
     longPress: { enabled: 1, action: 'side-button' },

@@ -4,8 +4,10 @@ import { readFile } from 'node:fs/promises';
 import {
   applyWorkspaceFileDrop,
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS,
+  isInwardEdgeSwipe,
   normalizeWorkspaceFileDrawerSettings,
   resolveWorkspaceFileDropTarget,
+  WORKSPACE_EDGE_SHORTCUT_ACTIONS,
   workspaceFileDrawerActionForEdge,
 } from './workspace-file-drawer';
 
@@ -32,6 +34,25 @@ test('file drawer settings default to edge swipes and normalize each edge indepe
   });
   assert.equal(workspaceFileDrawerActionForEdge(DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, 'right'), 'library');
   assert.equal(workspaceFileDrawerActionForEdge(DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, 'left'), 'open-documents');
+});
+
+test('edge actions accept safe shortcuts and keep legacy drawer choices', () => {
+  assert.equal(normalizeWorkspaceFileDrawerSettings({
+    mode: 'edge', leftAction: 'togglePreviousTool', rightAction: 'clearPage',
+  }).leftAction, 'togglePreviousTool');
+  assert.equal(normalizeWorkspaceFileDrawerSettings({
+    mode: 'handle', leftAction: 'open-documents', rightAction: 'library',
+  }).rightAction, 'library');
+  assert.ok(WORKSPACE_EDGE_SHORTCUT_ACTIONS.length > 20);
+  assert.ok(WORKSPACE_EDGE_SHORTCUT_ACTIONS.some((action) => action.id === 'togglePreviousTool'));
+  assert.ok(!WORKSPACE_EDGE_SHORTCUT_ACTIONS.some((action) => action.id === 'clearPage' || action.id === 'deleteSelection'));
+});
+
+test('edge swipe direction and touch sensitivity reject vertical gestures', () => {
+  assert.equal(isInwardEdgeSwipe('left', 30, 4, 28, 1.15), true);
+  assert.equal(isInwardEdgeSwipe('right', -30, 4, 28, 1.15), true);
+  assert.equal(isInwardEdgeSwipe('left', -40, 0, 28, 1.15), false);
+  assert.equal(isInwardEdgeSwipe('left', 40, 36, 28, 1.15), false);
 });
 
 test('file drop targets distinguish center replacement, split edges, and the floating PDF', () => {

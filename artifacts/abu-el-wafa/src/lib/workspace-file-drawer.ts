@@ -1,5 +1,7 @@
+import { ACTIONS, type ActionId } from './remote';
+
 export type WorkspaceFileDrawerMode = 'handle' | 'edge';
-export type WorkspaceFileDrawerAction = 'library' | 'open-documents' | 'none';
+export type WorkspaceFileDrawerAction = 'library' | 'open-documents' | 'none' | ActionId;
 export type WorkspaceFileDrawerEdge = 'left' | 'right';
 
 export type WorkspaceFileDrawerSettings = {
@@ -8,6 +10,9 @@ export type WorkspaceFileDrawerSettings = {
   rightAction: WorkspaceFileDrawerAction;
 };
 
+export const WORKSPACE_EDGE_SHORTCUT_ACTIONS = ACTIONS.filter(
+  (action) => action.id !== 'clearPage' && action.id !== 'deleteSelection',
+);
 export const WORKSPACE_FILE_DRAWER_SETTINGS_KEY = 'aew:workspace-file-drawer';
 export const DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS: WorkspaceFileDrawerSettings = {
   mode: 'edge',
@@ -16,7 +21,9 @@ export const DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS: WorkspaceFileDrawerSettings
 };
 
 const drawerModes = new Set<WorkspaceFileDrawerMode>(['handle', 'edge']);
-const drawerActions = new Set<WorkspaceFileDrawerAction>(['library', 'open-documents', 'none']);
+const drawerActions = new Set<string>([
+  'library', 'open-documents', 'none', ...WORKSPACE_EDGE_SHORTCUT_ACTIONS.map((action) => action.id),
+]);
 
 export function normalizeWorkspaceFileDrawerSettings(value: unknown): WorkspaceFileDrawerSettings {
   const saved = value && typeof value === 'object' ? value as Partial<WorkspaceFileDrawerSettings> : {};
@@ -24,13 +31,24 @@ export function normalizeWorkspaceFileDrawerSettings(value: unknown): WorkspaceF
     mode: drawerModes.has(saved.mode as WorkspaceFileDrawerMode)
       ? saved.mode as WorkspaceFileDrawerMode
       : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.mode,
-    leftAction: drawerActions.has(saved.leftAction as WorkspaceFileDrawerAction)
+    leftAction: drawerActions.has(saved.leftAction ?? '')
       ? saved.leftAction as WorkspaceFileDrawerAction
       : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.leftAction,
-    rightAction: drawerActions.has(saved.rightAction as WorkspaceFileDrawerAction)
+    rightAction: drawerActions.has(saved.rightAction ?? '')
       ? saved.rightAction as WorkspaceFileDrawerAction
       : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.rightAction,
   };
+}
+
+export function isInwardEdgeSwipe(
+  edge: WorkspaceFileDrawerEdge,
+  dx: number,
+  dy: number,
+  threshold = 38,
+  horizontalDominance = 1.25,
+) {
+  const inward = edge === 'left' ? dx >= threshold : dx <= -threshold;
+  return inward && Math.abs(dx) >= Math.abs(dy) * horizontalDominance;
 }
 
 export function workspaceFileDrawerActionForEdge(

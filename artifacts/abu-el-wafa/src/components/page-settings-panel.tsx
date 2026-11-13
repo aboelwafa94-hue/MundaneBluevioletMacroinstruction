@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { ArrowLeft, BookOpen, ChevronLeft, FileText, Hand, RotateCw, SlidersHorizontal, X, ZoomIn } from 'lucide-react';
+import { ArrowLeft, BookOpen, FileText, RotateCw, SlidersHorizontal, X, ZoomIn } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/dialogs';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/lib/settings';
 import { isHorizontalPageScrollDisabled, type PageSettings } from '@/lib/page-settings';
 
-type Section = 'display' | 'navigation' | 'touch' | 'advanced';
 type QuickAction = 'single' | 'spread' | 'rotate' | 'fit' | 'reset';
 
 export function PageSettingsPanel({
@@ -21,15 +20,8 @@ export function PageSettingsPanel({
   onSaveDefault: () => void;
 }) {
   const { t } = useSettings();
-  const [section, setSection] = useState<Section>('display');
   const [confirmReset, setConfirmReset] = useState(false);
   const patch = <K extends keyof PageSettings>(key: K, value: PageSettings[K]) => onChange({ ...settings, [key]: value });
-  const sections: Array<{ id: Section; title: string; hint: string; icon: typeof FileText }> = [
-    { id: 'display', title: t('عرض الصفحة', 'Page Display'), hint: t('اتجاه الصفحات وطريقة العرض', 'Direction and presentation'), icon: FileText },
-    { id: 'navigation', title: t('التنقل والصفحات', 'Navigation & Pages'), hint: t('الإضافة وخطوة التقليب', 'Insertion and page steps'), icon: BookOpen },
-    { id: 'touch', title: t('التفاعل باللمس والقلم', 'Touch & Pen Interaction'), hint: t('السحب ومقاومته', 'Dragging and resistance'), icon: Hand },
-    { id: 'advanced', title: t('إعدادات متقدمة', 'Advanced Settings'), hint: t('التكبير والدوران ومساحة العمل', 'Zoom, rotation and workspace'), icon: SlidersHorizontal },
-  ];
   const label = (ar: string, en: string) => t(ar, en);
   const select = (title: string, value: string, onValue: (value: string) => void, options: Array<[string, string, string, boolean?]>, testId: string) => (
     <label className="flex min-h-[58px] items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
@@ -61,7 +53,7 @@ export function PageSettingsPanel({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent dir="rtl" className="flex h-[min(90dvh,850px)] max-h-[min(90dvh,850px)] max-w-5xl flex-col overflow-hidden rounded-[24px] border border-[hsl(221_30%_80%)] bg-[hsl(40_30%_98%)] p-0 text-[hsl(221_46%_10%)] shadow-[0_28px_100px_-25px_hsl(221_46%_7%/.65)] [&>button]:hidden">
+        <DialogContent dir="rtl" className="flex h-[min(90dvh,850px)] max-h-[min(90dvh,850px)] max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[hsl(221_30%_80%)] bg-[hsl(40_30%_98%)] p-0 text-[hsl(221_46%_10%)] shadow-[0_28px_100px_-25px_hsl(221_46%_7%/.65)] [&>button]:hidden">
           <DialogHeader className="flex-row items-center justify-between gap-4 border-b border-slate-200 bg-white/90 px-5 py-4 text-start sm:px-7">
             <div className="flex min-w-0 items-center gap-3">
               <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-[hsl(var(--gold)/.3)] bg-[hsl(var(--gold)/.12)] text-[hsl(221_46%_15%)]"><SlidersHorizontal className="size-5" /></span>
@@ -77,32 +69,17 @@ export function PageSettingsPanel({
             </button>
           </DialogHeader>
 
-          <div dir="ltr" className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
-            <nav aria-label={t('فئات إعدادات الصفحة', 'Page settings categories')} className="flex shrink-0 gap-2 overflow-x-auto border-b border-slate-200 bg-[hsl(221_46%_9%)] p-3 text-white sm:w-[245px] sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r sm:border-slate-700 sm:p-4">
-              {sections.map(({ id, title, hint, icon: Icon }) => (
-                <button key={id} type="button" data-testid={`page-settings-section-${id}`} onClick={() => setSection(id)} dir="rtl"
-                  aria-current={section === id ? 'page' : undefined}
-                  className={cn('flex min-h-12 shrink-0 items-center gap-3 rounded-xl px-3 text-start transition-colors sm:w-full sm:py-3',
-                    section === id ? 'bg-[hsl(var(--petrol)/.28)] text-white ring-1 ring-[hsl(var(--petrol)/.55)]' : 'text-slate-300 hover:bg-white/5 hover:text-white')}>
-                  <Icon className={cn('size-4 shrink-0', section === id ? 'text-[hsl(var(--gold))]' : 'text-slate-400')} />
-                  <span className="hidden min-w-0 sm:block"><span className="block text-sm font-medium">{title}</span><span className="mt-1 block text-[10px] text-slate-400">{hint}</span></span>
-                  <span className="text-xs sm:hidden">{title}</span>
-                  <ChevronLeft className="ms-auto hidden size-4 sm:block" />
-                </button>
-              ))}
-            </nav>
-
-            <section dir="rtl" className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[hsl(40_30%_98%)] p-4 sm:p-7">
+          <section dir="rtl" className="min-h-0 flex-1 overflow-y-auto bg-[hsl(40_30%_98%)] p-4 sm:p-7">
               <div className="mx-auto max-w-2xl space-y-6">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h2 className="font-display text-xl font-semibold">{sections.find((item) => item.id === section)?.title}</h2>
-                    <p className="mt-1 text-xs text-slate-500">{sections.find((item) => item.id === section)?.hint}</p>
+                    <h2 className="font-display text-xl font-semibold">{t('عرض الصفحة والتنقل', 'Page view and navigation')}</h2>
+                    <p className="mt-1 text-xs text-slate-500">{t('الإعدادات الموجودة لهذا المستند مجمعة هنا دون إنشاء بدائل مكررة.', 'Existing settings for this document are grouped here without duplicate controls.')}</p>
                   </div>
                   <span className="rounded-full bg-[hsl(var(--petrol)/.09)] px-3 py-1 text-[10px] font-medium text-[hsl(var(--petrol))]">{t('يحفظ تلقائيًا', 'Auto-saved')}</span>
                 </div>
 
-                {section === 'display' && <div className="space-y-3">
+                <div className="space-y-3">
                   {select(t('اتجاه التمرير', 'Scroll direction'), settings.scrollDirection,
                     (value) => patch('scrollDirection', value as PageSettings['scrollDirection']),
                     [['vertical', 'رأسي', 'Vertical'], ['horizontal', 'أفقي', 'Horizontal', isHorizontalPageScrollDisabled(settings.turnMode)], ['auto', 'تلقائي حسب شكل الصفحة', 'Automatic by page shape']], 'select-page-scroll-direction')}
@@ -113,6 +90,12 @@ export function PageSettingsPanel({
                     className="rounded-xl border border-[hsl(var(--gold)/.45)] bg-[hsl(var(--gold)/.12)] px-4 py-3 text-xs leading-relaxed text-slate-700">
                     {t('وضع الصفحتين يرتب الأزواج في صفوف رأسية؛ لذلك التمرير الأفقي غير متاح هنا.', 'Two-page spread is arranged in vertical rows, so horizontal scrolling is unavailable in this mode.')}
                   </p>}
+                  {select(t('مكان إضافة صفحة الملاحظة', 'New note page placement'), settings.insertPage,
+                    (value) => patch('insertPage', value as PageSettings['insertPage']),
+                    [['end', 'في نهاية الدفتر', 'At end of notebook'], ['after-current', 'بعد الصفحة الحالية', 'After current page']], 'select-page-insertion')}
+                  {select(t('خطوة التنقل', 'Navigation step'), String(settings.navigationStep),
+                    (value) => patch('navigationStep', Number(value) as PageSettings['navigationStep']),
+                    [['1', 'صفحة واحدة', 'One page'], ['2', 'صفحتان', 'Two pages']], 'select-page-navigation-step')}
                   {select(t('موضع رقم الصفحة', 'Page number position'), settings.pageNumberPosition,
                     (value) => patch('pageNumberPosition', value as PageSettings['pageNumberPosition']),
                     [['top', 'أعلى مساحة العرض', 'Top of viewer'], ['bottom', 'أسفل مساحة العرض', 'Bottom of viewer'], ['hidden', 'إخفاء', 'Hidden']], 'select-page-number-position')}
@@ -120,19 +103,11 @@ export function PageSettingsPanel({
                     <div className="text-sm font-medium">{t('تحديد النص وتحريره', 'Text selection & editing')}</div>
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">{t('غير متاح حاليًا في عارض الصفحات المعتمد على الرسم. يمكن استخدام أداة النص لإضافة ملاحظات، دون تغيير النص الأصلي داخل PDF.', 'Unavailable in the current canvas-based page renderer. Use the Text tool to add notes; original PDF text is not edited.')}</p>
                   </div>
-                </div>}
-
-                {section === 'navigation' && <div className="space-y-3">
-                  {select(t('مكان إضافة صفحة الملاحظة', 'New note page placement'), settings.insertPage,
-                    (value) => patch('insertPage', value as PageSettings['insertPage']),
-                    [['end', 'في نهاية الدفتر', 'At end of notebook'], ['after-current', 'بعد الصفحة الحالية', 'After current page']], 'select-page-insertion')}
-                  {select(t('خطوة التنقل', 'Navigation step'), String(settings.navigationStep),
-                    (value) => patch('navigationStep', Number(value) as PageSettings['navigationStep']),
-                    [['1', 'صفحة واحدة', 'One page'], ['2', 'صفحتان', 'Two pages']], 'select-page-navigation-step')}
                   <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-500">{t('إضافة الصفحات متاحة في دفاتر الملاحظات. صفحات PDF وPPTX الأصلية لا تتغير.', 'Page insertion is available in notes. Original PDF and PPTX pages are never changed.')}</p>
-                </div>}
+                </div>
 
-                {section === 'touch' && <div className="space-y-3">
+                <div className="space-y-3">
+                  <h3 className="font-display text-base font-semibold">{t('السحب والتفاعل', 'Dragging and interaction')}</h3>
                   {toggle(t('السماح بتحريك الصفحة بالسحب', 'Allow free page dragging'),
                     t('يعمل في وضع التمرير فقط. وضع الكتابة يظل مخصصًا للتعليق بالقلم.', 'Applies only in Scroll mode. Write mode remains dedicated to pen annotations.'),
                     settings.freeMoving, (value) => patch('freeMoving', value), 'toggle-free-moving-page')}
@@ -144,9 +119,11 @@ export function PageSettingsPanel({
                     <span className="mt-1 flex justify-between text-[10px] text-slate-500"><span>{t('حركة حرة', 'Free')}</span><span>{t('أكثر مقاومة', 'More resistance')}</span></span>
                   </label>
                   <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-500">{t('إعدادات سرعة القلم والتنعيم المتقدمة موجودة في قسم قلم TACT.', 'Detailed pen speed and smoothing are in TACT Pen settings.')}</p>
-                </div>}
+                </div>
 
-                {section === 'advanced' && <div className="space-y-3">
+                <details className="rounded-xl border border-slate-200 bg-white p-4">
+                  <summary className="cursor-pointer text-sm font-semibold">{t('إعدادات متقدمة', 'Advanced settings')}</summary>
+                  <div className="mt-3 space-y-3">
                   {select(t('ملاءمة العرض الافتراضية', 'Default fit mode'), settings.fitMode,
                     (value) => patch('fitMode', value as PageSettings['fitMode']),
                     [['width', 'ملاءمة العرض', 'Fit width'], ['page', 'ملاءمة الصفحة', 'Fit page']], 'select-page-fit-mode')}
@@ -157,7 +134,8 @@ export function PageSettingsPanel({
                     t('لكل مستند بصورة مستقلة.', 'Remembered separately for each document.'),
                     settings.preserveViewOnResize, (value) => patch('preserveViewOnResize', value), 'toggle-preserve-view-on-resize')}
                   <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-500">{t('يعرض ملء الشاشة صفحات PDF كلها متتابعة رأسيًا لتتمكن من التمرير خلال الملف كاملًا. وضع الملء يحافظ على نسبة الصفحات ويتيح تحريك الجزء المقصوص، بينما التمديد خيار يدوي منفصل. يُستعاد عرض القراءة السابق عند الخروج.', 'PDF fullscreen keeps every page in a continuous vertical flow so you can scroll through the whole document. Fill preserves page proportions and allows panning over cropped edges; Stretch is a separate manual choice. Your previous reading view is restored on exit.')}</p>
-                </div>}
+                  </div>
+                </details>
 
                 <div className="space-y-2 border-t border-slate-200 pt-5">
                   <h3 className="text-xs font-semibold text-slate-500">{t('إجراءات سريعة', 'Quick actions')}</h3>
@@ -174,8 +152,7 @@ export function PageSettingsPanel({
                   </button>
                 </div>
               </div>
-            </section>
-          </div>
+          </section>
         </DialogContent>
       </Dialog>
       <ConfirmDialog

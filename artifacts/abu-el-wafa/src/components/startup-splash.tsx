@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useSettings } from '@/lib/settings';
 import './startup-splash.css';
 
 const SPLASH_DURATION = 2600;
 
 export function StartupSplash() {
+  const { language, t } = useSettings();
   const [visible, setVisible] = useState(true);
   const [leaving, setLeaving] = useState(false);
 
@@ -36,7 +38,7 @@ export function StartupSplash() {
   return (
     <div className={`startup-splash${leaving ? ' startup-splash--leaving' : ''}`}>
       <section
-        aria-label="Abu El Wafa Studio"
+        aria-label={t('استوديو ابوالوفا', 'Abu El Wafa Studio')}
         aria-modal="true"
         className="startup-splash__panel"
         dir="ltr"
@@ -48,7 +50,7 @@ export function StartupSplash() {
             src={`${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
             alt=""
           />
-          <span className="startup-splash__portrait-caption">استوديو ابوالوفا</span>
+          <span className="startup-splash__portrait-caption">{t('استوديو ابوالوفا', 'Abu El Wafa Studio')}</span>
         </div>
 
         <div className="startup-splash__content">
@@ -57,27 +59,27 @@ export function StartupSplash() {
             WORKSPACE · OFFLINE
           </div>
           <div className="startup-splash__name-lockup">
-            <h1 className="startup-splash__arabic" dir="rtl" lang="ar">
-              دكتور عبدالرحمن ابوالوفا
+            <h1 className="startup-splash__arabic" dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language}>
+              {language === 'ar' ? 'دكتور عبدالرحمن ابوالوفا' : 'Dr. Abdulrahman Abu El Wafa'}
             </h1>
             <p className="startup-splash__product">Abu El Wafa Studio</p>
           </div>
           <div className="startup-splash__rule" />
-          <p className="startup-splash__description" dir="rtl" lang="ar">
-            مساحة هادئة للشرح، والقراءة، وإضافة الملاحظات على ملفاتك التعليمية.
+          <p className="startup-splash__description" dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language}>
+            {t('مساحة هادئة للشرح، والقراءة، وإضافة الملاحظات على ملفاتك التعليمية.', 'A focused workspace for teaching, reading, and annotating your study materials.')}
           </p>
           <div className="startup-splash__footer">
             <span className="startup-splash__local">
               <span aria-hidden="true" className="startup-splash__local-mark">◆</span>
-              ملفاتك وملاحظاتك تبقى على جهازك
+              {t('ملفاتك وملاحظاتك تبقى على جهازك', 'Your files and notes stay on this device')}
             </span>
             <button
               className="startup-splash__enter"
               onClick={() => setLeaving(true)}
               type="button"
             >
-              <span dir="rtl" lang="ar">ابدأ العمل</span>
-              <span aria-hidden="true" className="startup-splash__arrow">←</span>
+              <span dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language}>{t('ابدأ العمل', 'Get started')}</span>
+              <span aria-hidden="true" className="startup-splash__arrow">{language === 'ar' ? '←' : '→'}</span>
             </button>
           </div>
         </div>

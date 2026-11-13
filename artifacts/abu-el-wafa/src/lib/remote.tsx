@@ -8,7 +8,7 @@ import { shouldRouteRemoteArrowFromFocusedButton, type ArrowNavigationMode } fro
  * ============================================================ */
 
 export type ActionId =
-  | 'toggleMode' | 'toolPen' | 'toolHighlight' | 'toolEraser' | 'toolSelect'
+  | 'toggleMode' | 'toolPen' | 'toolHighlight' | 'toolEraser' | 'toolSelect' | 'togglePreviousTool'
   | 'undo' | 'redo' | 'nextPage' | 'prevPage' | 'scrollUp' | 'scrollDown' | 'scrollLeft' | 'scrollRight'
   | 'firstPage' | 'lastPage' | 'presentationMode' | 'calculator' | 'toolbar'
   | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen' | 'toggleFiles'
@@ -23,6 +23,7 @@ export const ACTIONS: Array<{ id: ActionId; ar: string; en: string; repeat?: boo
   { id: 'toolHighlight', ar: 'قلم التظليل', en: 'Highlighter' },
   { id: 'toolEraser', ar: 'الممحاة', en: 'Eraser' },
   { id: 'toolSelect', ar: 'التحديد (لاسو)', en: 'Lasso select' },
+  { id: 'togglePreviousTool', ar: 'التبديل بين الأداة الحالية والسابقة', en: 'Toggle current / previous tool' },
   { id: 'undo', ar: 'تراجع', en: 'Undo', repeat: true },
   { id: 'redo', ar: 'إعادة', en: 'Redo', repeat: true },
   { id: 'nextPage', ar: 'الصفحة التالية', en: 'Next page', repeat: true },
@@ -80,6 +81,7 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   fullscreen: c('KeyF', 'f'),
   toggleFiles: c('KeyO', 'o', { ctrl: true, shift: true }),
   toolText: null,
+  togglePreviousTool: null,
   shapeLine: null,
   shapeArrow: null,
   shapeRect: null,
@@ -226,6 +228,7 @@ interface RemoteCtx {
   setCapturing: (v: boolean) => void;
   capturingRef: React.MutableRefObject<boolean>;
   register: (a: ActionId, h: Handler) => () => void;
+  invokeAction: (action: ActionId) => boolean;
   /** Lets the workspace run built-in (non-remappable) keys only when no binding claims the combo. */
   isBound: (e: KeyboardEvent) => boolean;
 }
@@ -271,6 +274,29 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   const isBound = useCallback((e: KeyboardEvent) => indexRef.current.has(comboId(comboFromEvent(e))), []);
+  const invokeAction = useCallback((action: ActionId) => {
+    if (modalOpen()) return false;
+    const list = handlers.current.get(action);
+    if (!list?.length) return false;
+    const combo = state.bindings[action];
+    const canonicalArrowKey: Partial<Record<ActionId, string>> = {
+      scrollUp: 'ArrowUp',
+      scrollDown: 'ArrowDown',
+      scrollLeft: 'ArrowLeft',
+      scrollRight: 'ArrowRight',
+    };
+    const event = new KeyboardEvent('keydown', {
+      key: canonicalArrowKey[action] ?? combo?.key ?? action,
+      code: canonicalArrowKey[action] ?? combo?.code ?? '',
+      ctrlKey: combo?.ctrl ?? false,
+      altKey: combo?.alt ?? false,
+      shiftKey: combo?.shift ?? false,
+      metaKey: combo?.meta ?? false,
+      cancelable: true,
+    });
+    list[list.length - 1](event);
+    return true;
+  }, [state.bindings]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -319,8 +345,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const value = useMemo<RemoteCtx>(() => ({
     bindings: state.bindings, arrowNavigationMode: state.arrowNavigationMode, setBinding, setArrowNavigationMode,
     resetDefaults, conflicts, label, presenter: state.presenter, setPresenter,
-    setCapturing, capturingRef, register, isBound,
-  }), [state, setBinding, setArrowNavigationMode, resetDefaults, conflicts, label, setPresenter, setCapturing, register, isBound]);
+    setCapturing, capturingRef, register, invokeAction, isBound,
+  }), [state, setBinding, setArrowNavigationMode, resetDefaults, conflicts, label, setPresenter, setCapturing, register, invokeAction, isBound]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

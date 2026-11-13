@@ -20,7 +20,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
-import { radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { radialToolDragDelta, radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import { isRepeatedQuickColorTap } from '@/lib/radial-color-actions.mjs';
 import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
@@ -1654,7 +1654,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         const previousCoordinate = start.axis === 'horizontal' ? start.lastX : start.lastY;
         start.lastX = nativeEvent.clientX;
         start.lastY = nativeEvent.clientY;
-        const scrollDelta = radialToolScrollDelta({ deltaX: coordinate - previousCoordinate, itemExtent: 36 });
+        const scrollDelta = radialToolDragDelta({
+          delta: coordinate - previousCoordinate,
+          axis: start.axis,
+          itemExtent: 36,
+        });
         if (scrollDelta !== null) {
           setMateScrollOffset((current) => Math.max(0, Math.min(mateMaxScrollStart, current + scrollDelta)));
         }

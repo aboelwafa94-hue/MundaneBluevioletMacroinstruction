@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   shouldStartToolbarPan,
   shouldStartRadialSwipe,
+  radialToolDragDelta,
   radialToolScrollDelta,
   toolbarPanPosition,
   toolbarPopoverPosition,
@@ -58,6 +59,13 @@ test('radial horizontal swipes scroll continuously with drag distance', () => {
   assert.equal(radialToolScrollDelta({ deltaX: -130, itemExtent: 65 }), 2);
   assert.equal(radialToolScrollDelta({ deltaX: 0 }), null);
   assert.equal(radialToolScrollDelta({ deltaX: Number.NaN }), null);
+});
+
+test('Huawei radial vertical drag moves icons in the same direction as the finger', () => {
+  assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical' }), 1);
+  assert.equal(radialToolDragDelta({ delta: -36, axis: 'vertical' }), -1);
+  assert.equal(radialToolDragDelta({ delta: 36, axis: 'horizontal' }), -1);
+  assert.equal(radialToolDragDelta({ delta: Number.NaN, axis: 'vertical' }), null);
 });
 
 test('Huawei radial swipe accepts primary mouse, pen, and touch but not option controls', () => {

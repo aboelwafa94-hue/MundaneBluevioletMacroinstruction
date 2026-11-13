@@ -64,6 +64,10 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /data-testid="fullscreen-mode-status"/);
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
   assert.match(workspace, /absolute bottom-3 left-3/);
+  assert.match(workspace, /data-testid="fullscreen-page-counter" className="pointer-events-auto absolute bottom-3 right-3/);
+  assert.match(workspace, /input-fullscreen-page-counter/);
+  assert.match(workspace, /button-fullscreen-page-counter-submit/);
+  assert.match(workspace, /const requestedPage = Number\.parseInt\(fullscreenCounterValue, 10\)/);
   assert.match(workspace, /testId="button-toggle-whiteboard"/);
   assert.match(workspace, /testId="button-open-calculator"/);
   assert.match(workspace, /testId="button-open-page-settings-fullscreen"/);

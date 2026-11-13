@@ -1290,3 +1290,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     max-height: none;
   }
 }
+
+html[data-app-language="en"] [dir="rtl"] {
+  direction: ltr !important;
+}
