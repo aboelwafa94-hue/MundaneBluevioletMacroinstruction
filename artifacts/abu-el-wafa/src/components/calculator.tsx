@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator as CalcIcon, GripHorizontal, GripVertical, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Pin, PinOff, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Calculator as CalcIcon, GripHorizontal, GripVertical, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Pin, PinOff, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
 import { isTauri } from '@tauri-apps/api/core';
-import { evaluate, errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
+import { errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useActionHandlers } from '@/lib/remote';
 import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-stack';
@@ -19,6 +19,16 @@ import {
   type CalculatorResizeAxis,
   type CalculatorKeypadMode,
 } from '@/lib/calculator-layout';
+import {
+  consumeCalculatorModifier,
+  evaluateCalculatorExpression,
+  REFERENCE_NUMBER_ROWS as PAD,
+  resolveCalculatorKeyAction,
+  SCIENTIFIC_ALPHA_MAP,
+  SCIENTIFIC_ROWS as ROWS,
+  SCIENTIFIC_SHIFT_MAP,
+  type CalculatorKeyDef as KeyDef,
+} from '@/lib/calculator-keypad';
 import { CalculatorScanWorkflow, requestCalculatorScreenCapture } from './calculator-scan-workflow';
 import type { DocumentScanSource } from '@/lib/calculator-scan';
 import './calculator.css';
@@ -143,40 +153,13 @@ export function updateCalculatorPreferences(patch: Partial<Pick<Persist, 'mode' 
   window.dispatchEvent(new Event(CALCULATOR_SETTINGS_EVENT));
 }
 
-type KeyDef = { id: string; label: string; shift?: string; alpha?: string; kind?: 'num' | 'op' | 'fn' | 'ctl' | 'eq' | 'mem' };
-
-const ROWS: KeyDef[][] = [
-  [{ id: 'calc', label: 'CALC', shift: 'SOLVE', kind: 'fn' }, { id: 'integral', label: '∫dx', kind: 'fn' }, { id: 'inv', label: 'x⁻¹', kind: 'fn' }, { id: 'logBase', label: 'logᵧ', kind: 'fn' }, { id: 'fraction', label: 'x/y', kind: 'fn' }, { id: 'sqrt', label: '√x', shift: '∛x', kind: 'fn' }],
-  [{ id: 'sq', label: 'x²', shift: 'x³', kind: 'fn' }, { id: 'pow', label: 'xʸ', shift: 'ʸ√x', kind: 'fn' }, { id: 'log', label: 'log', shift: '10ˣ', kind: 'fn' }, { id: 'ln', label: 'ln', shift: 'eˣ', kind: 'fn' }, { id: 'fact', label: 'x!', shift: '|x|', kind: 'fn' }, { id: 'dms', label: 'DMS', kind: 'fn' }],
-  [{ id: 'hyp', label: 'HYP', kind: 'fn' }, { id: 'sin', label: 'sin', shift: 'sin⁻¹', kind: 'fn' }, { id: 'cos', label: 'cos', shift: 'cos⁻¹', kind: 'fn' }, { id: 'tan', label: 'tan', shift: 'tan⁻¹', kind: 'fn' }, { id: 'npr', label: 'nPr', shift: 'GCD', kind: 'fn' }, { id: 'ncr', label: 'nCr', shift: 'LCM', kind: 'fn' }],
-  [{ id: 'pi', label: 'π', shift: 'CONST', kind: 'fn' }, { id: 'e', label: 'e', kind: 'fn' }, { id: '(', label: '(', kind: 'fn' }, { id: ')', label: ')', kind: 'fn' }, { id: 'x', label: 'x', kind: 'fn' }, { id: 'ans', label: 'Ans', shift: 'PreAns', kind: 'fn' }],
-];
-const MEM_ROW: KeyDef[] = [{ id: 'mc', label: 'MC', kind: 'mem' }, { id: 'mr', label: 'RCL', kind: 'mem' }, { id: 'm+', label: 'M+', kind: 'mem' }, { id: 'm-', label: 'M−', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }];
-const ALPHA_ROW: KeyDef[] = [{ id: 'A', label: 'A', kind: 'mem' }, { id: 'B', label: 'B', kind: 'mem' }, { id: 'C', label: 'C', kind: 'mem' }, { id: 'D', label: 'D', kind: 'mem' }, { id: 'sto', label: 'STO', kind: 'mem' }, { id: 'preAns', label: 'PreAns', kind: 'mem' }];
-const PAD: KeyDef[][] = [
-  [{ id: '7', label: '7', shift: 'CONST', alpha: 'MATRIX', kind: 'num' }, { id: '8', label: '8', shift: 'CONV', alpha: 'VECTOR', kind: 'num' }, { id: '9', label: '9', shift: 'SI', alpha: 'FUNC', kind: 'num' }, { id: 'del', label: 'DEL', kind: 'ctl' }, { id: 'ac', label: 'AC', kind: 'ctl' }],
-  [{ id: '4', label: '4', shift: 'MATRIX', kind: 'num' }, { id: '5', label: '5', shift: 'VECTOR', kind: 'num' }, { id: '6', label: '6', shift: 'FUNC', alpha: 'HELP', kind: 'num' }, { id: '*', label: '×', shift: 'nPr', alpha: 'GCD', kind: 'op' }, { id: '/', label: '÷', shift: 'nCr', alpha: 'LCM', kind: 'op' }],
-  [{ id: '1', label: '1', shift: 'STAT', alpha: 'STAT', kind: 'num' }, { id: '2', label: '2', shift: 'CMPLX', alpha: 'CMPLX', kind: 'num' }, { id: '3', label: '3', shift: 'DISTR', alpha: 'DISTR', kind: 'num' }, { id: '+', label: '+', kind: 'op' }, { id: '-', label: '−', kind: 'op' }],
-  [{ id: '0', label: '0', shift: 'COPY', kind: 'num' }, { id: '.', label: '.', shift: 'PASTE', kind: 'num' }, { id: 'exp', label: 'Exp', shift: 'π', kind: 'op' }, { id: 'ans', label: 'Ans', kind: 'op' }, { id: '=', label: '=', shift: 'History', kind: 'eq' }],
-];
-
 const INSERT: Record<string, string> = {
   sin: 'sin(', cos: 'cos(', tan: 'tan(', asin: 'asin(', acos: 'acos(', atan: 'atan(',
   sinh: 'sinh(', cosh: 'cosh(', tanh: 'tanh(', asinh: 'asinh(', acosh: 'acosh(', atanh: 'atanh(',
   log: 'log(', ln: 'ln(', '10x': '10^', ex: 'e^', pow: '^', root: 'root(', sqrt: 'sqrt(', cbrt: 'cbrt(',
   sq: '^2', cube: '^3', fact: '!', abs: 'abs(', npr: 'nPr(', ncr: 'nCr(', gcd: 'gcd(', lcm: 'lcm(', pi: 'pi', e: 'e', inv: '^(-1)',
   '(': '(', ')': ')', ',': ',', '.': '.', exp: '*10^', ans: 'Ans', mr: 'M',
-  '/': '/', '*': '*', '-': '-', '+': '+',
-};
-const SHIFT_MAP: Record<string, string> = {
-  sin: 'asin', cos: 'acos', tan: 'atan', sinh: 'asinh', cosh: 'acosh', tanh: 'atanh', calc: 'solve',
-  log: '10x', ln: 'ex', pow: 'root', sqrt: 'cbrt', sq: 'cube', fact: 'abs', npr: 'gcd', ncr: 'lcm',
-  '7': 'constants', '8': 'conversion', '9': 'si', '4': 'matrix', '5': 'vector', '6': 'functions',
-  '1': 'statistics', '2': 'complex', '3': 'distribution', '*': 'npr', '/': 'ncr', exp: 'pi', ans: 'preAns',
-};
-const ALPHA_MAP: Record<string, string> = {
-  '7': 'matrix', '8': 'vector', '9': 'functions', '6': 'help', '*': 'gcd', '/': 'lcm',
-  '1': 'statistics', '2': 'complex', '3': 'distribution',
+  '/': '/', '*': '*', '-': '-', '+': '+', negate: '-',
 };
 const MODE_KEYS: Record<string, Array<{ id: string; label: string; expr: string }>> = {
   matrix: [
@@ -473,11 +456,12 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
 
   const compute = (src: string): number | null => {
     try {
-      const v = evaluate(src, st.mode, st.vars);
+      const v = evaluateCalculatorExpression(src, st.mode, st.vars);
       return v;
     } catch (e) {
       const m = errorMessage(e);
       if (m) setError(m);
+      else if (e instanceof Error) setError(e.message);
       return null;
     }
   };
@@ -529,20 +513,28 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   const currentResultFormat = (current: Pick<Persist, 'fraction' | 'engineering'>): CalculatorResultFormat => (
     current.engineering ? 'engineering' : current.fraction ? 'fraction' : 'decimal'
   );
-  const press = (id: string) => {
+  const press = (id: string, key?: KeyDef) => {
     if (id === 'shift') { setShift((v) => !v); setAlpha(false); return; }
     if (id === 'alpha') { setAlpha((v) => !v); setShift(false); setSto(false); return; }
     if (id === 'mode-menu') { setModeCategory(null); setShowModeMenu((v) => !v); return; }
-    if (id === 'hyp') { setSt((s) => ({ ...s, hyp: !s.hyp })); return; }
-    if (id === 'dms') { setSt((s) => ({ ...s, dms: !s.dms, engineering: false, engineeringExponentShift: 0 })); return; }
-    const hyperbolicId = st.hyp && ({ sin: 'sinh', cos: 'cosh', tan: 'tanh' } as Record<string, string>)[id]
-      ? ({ sin: 'sinh', cos: 'cosh', tan: 'tanh' } as Record<string, string>)[id]
-      : id;
-    const realId = shift && SHIFT_MAP[hyperbolicId]
-      ? SHIFT_MAP[hyperbolicId]
-      : alpha && ALPHA_MAP[id] ? ALPHA_MAP[id] : hyperbolicId;
-    setShift(false);
-    if (alpha && ALPHA_MAP[id]) setAlpha(false);
+    const modifier = consumeCalculatorModifier(shift, alpha);
+    const activeMap = modifier.modifier === 'shift'
+      ? SCIENTIFIC_SHIFT_MAP
+      : modifier.modifier === 'alpha' ? SCIENTIFIC_ALPHA_MAP : undefined;
+    const activeLabel = modifier.modifier === 'shift' ? key?.shift
+      : modifier.modifier === 'alpha' ? key?.alpha : undefined;
+    const mappedAction = activeMap?.[id];
+    const realId = resolveCalculatorKeyAction(id, modifier.modifier, st.hyp);
+    setShift(modifier.shift);
+    setAlpha(modifier.alpha);
+    if (activeLabel && !mappedAction) {
+      setError(t(`وظيفة ${activeLabel} غير متاحة لهذا الزر.`, `${activeLabel} is not available for this key.`));
+      return;
+    }
+    if (realId.startsWith('unsupported-')) {
+      setError(t('هذا الاختصار ظاهر على الزر، لكن وظيفته غير مدعومة هنا؛ لم يتم تغيير أي بيانات.', 'This secondary label is shown, but its operation is not supported here. No data was changed.'));
+      return;
+    }
     switch (realId) {
       case 'mode': setSt((s) => ({ ...s, mode: s.mode === 'deg' ? 'rad' : 'deg' })); return;
       case 'sd': setSt((s) => {
@@ -558,12 +550,17 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         setSt((s) => ({ ...s, fraction: format === 'fraction', engineering: format === 'engineering', engineeringExponentShift: 0, dms: false }));
         return;
       }
+      case 'hyp': setSt((s) => ({ ...s, hyp: !s.hyp })); return;
+      case 'dms': setSt((s) => ({ ...s, dms: !s.dms, engineering: false, engineeringExponentShift: 0 })); return;
       case 'calc': case '=': equals(); return;
       case 'solve': insert('solve(,2)', 6); return;
       case 'integral': insert('integral(,0,1)', 9); return;
+      case 'derivative': insert('d/dx(, 0)', 5); return;
       case 'fraction': insert('()/()', 1); return;
       case 'logBase': insert('log(,)', 4); return;
       case 'preAns': insert('Ans'); return;
+      case 'up': moveFractionPart('numerator'); return;
+      case 'down': moveFractionPart('denominator'); return;
       case 'matrix': case 'vector': case 'statistics': case 'complex': case 'distribution':
       case 'conversion': case 'constants': case 'functions': case 'si': case 'help':
         setModeCategory(realId);
@@ -614,6 +611,24 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
       case 'sto': setSto((v) => !v); return;
       case 'copy':
         void navigator.clipboard?.writeText(expr).catch(() => {});
+        return;
+      case 'paste': {
+        if (!navigator.clipboard?.readText) {
+          setError(t('الحافظة غير متاحة في هذا السياق.', 'Clipboard access is unavailable here.'));
+          return;
+        }
+        void navigator.clipboard.readText().then((text) => {
+          if (!text.trim()) {
+            setError(t('الحافظة فارغة.', 'The clipboard is empty.'));
+            return;
+          }
+          insert(text);
+        }).catch(() => setError(t('تعذر اللصق؛ تحقق من إذن الحافظة.', 'Paste failed; check clipboard permission.')));
+        return;
+      }
+      case 'history':
+        setShowHist(true);
+        setShowQuickMenu(false);
         return;
       case 'A': case 'B': case 'C': case 'D':
         if (sto) {
@@ -712,7 +727,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   };
 
   const display = error ?? (result
-    ? st.dms ? formatDms(result.value, st.mode) : formatResult(result.value, st.fraction, st.engineering, st.engineeringExponentShift)
+    ? `${expr.trim().startsWith('d/dx(') ? '≈ ' : ''}${st.dms ? formatDms(result.value, st.mode) : formatResult(result.value, st.fraction, st.engineering, st.engineeringExponentShift)}`
     : '0');
   const transcriptHistory = transcriptCalculatorHistory(st.history, {
     expr,
@@ -747,17 +762,24 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     <button
       key={k.id}
       type="button"
-      data-testid={`calc-key-${k.id}`}
+      data-testid={k.id === 'up' ? 'calc-key-fraction-up' : k.id === 'down' ? 'calc-key-fraction-down' : `calc-key-${k.id}`}
+      disabled={(k.id === 'up' || k.id === 'down') && !expr.includes('/')}
       className={cn(
         keyClass(k),
         k.id === 'hyp' && st.hyp && 'is-active',
         k.id === 'dms' && st.dms && 'is-active',
       )}
-      aria-pressed={k.id === 'hyp' ? st.hyp : k.id === 'dms' ? st.dms : undefined}
+      aria-pressed={
+        k.id === 'hyp' ? st.hyp
+          : k.id === 'dms' ? st.dms
+            : k.id === 'sd' ? st.fraction
+              : k.id === 'eng' ? st.engineering
+                : undefined
+      }
       title={k.id === 'sto' ? t('اضغط STO ثم A أو B أو C أو D لحفظ النتيجة في المتغير المحدد', 'Press STO, then A, B, C, or D to store the result in that variable') : undefined}
       aria-label={k.id === 'sto' ? t('حفظ النتيجة في متغير: اضغط STO ثم اختر A أو B أو C أو D', 'Store result in a variable: press STO, then choose A, B, C, or D') : undefined}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => press(k.id)}
+      onClick={() => press(k.id, k)}
     >
       {k.shift && <span className={cn('calc-shift-label', shift ? 'is-active' : '')}>
         {st.hyp && k.id === 'sin' ? 'sinh⁻¹' : st.hyp && k.id === 'cos' ? 'cosh⁻¹' : st.hyp && k.id === 'tan' ? 'tanh⁻¹' : k.shift}
@@ -1011,15 +1033,13 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
                 <button type="button" data-testid="calc-setting-dms" aria-pressed={st.dms} onMouseDown={(e) => e.preventDefault()} onClick={() => press('dms')}>{st.dms ? t('إيقاف صيغة درجات/دقائق/ثوانٍ', 'Turn DMS format off') : t('صيغة درجات/دقائق/ثوانٍ', 'Degrees/minutes/seconds format')}</button>
               </div>
             )}
-            <div className="calculator-controls grid grid-cols-8 gap-1.5">
+            <div className="calculator-controls" role="toolbar" aria-label={t('أزرار التحكم', 'Calculator controls')}>
               <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('calculator-control calculator-shift', shift && 'is-active')}>SHIFT</button>
               <button type="button" data-testid="calc-key-alpha" onMouseDown={(e) => e.preventDefault()} onClick={() => press('alpha')} className={cn('calculator-control calculator-alpha', alpha && 'is-active')}>ALPHA</button>
               <button type="button" data-testid="calc-key-left" aria-label={t('تحريك المؤشر لليسار', 'Move cursor left')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(-1)} className="calculator-control calculator-caret"><ArrowLeft className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-right" aria-label={t('تحريك المؤشر لليمين', 'Move cursor right')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(1)} className="calculator-control calculator-caret"><ArrowRight className="size-4 mx-auto" /></button>
-              <button type="button" data-testid="calc-key-fraction-up" aria-label={t('الانتقال إلى البسط', 'Move to numerator')} title={t('البسط', 'Numerator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('numerator')} className="calculator-control calculator-caret"><ArrowUp className="size-4 mx-auto" /></button>
-              <button type="button" data-testid="calc-key-fraction-down" aria-label={t('الانتقال إلى المقام', 'Move to denominator')} title={t('المقام', 'Denominator')} disabled={!expr.includes('/')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveFractionPart('denominator')} className="calculator-control calculator-caret"><ArrowDown className="size-4 mx-auto" /></button>
-              <button type="button" data-testid="calc-key-sd" aria-pressed={st.fraction} onMouseDown={(e) => e.preventDefault()} onClick={() => press('sd')} className={cn('calculator-control calculator-sd-control', st.fraction && 'is-active')} title={st.fraction ? t('تغيير النتيجة إلى عدد عشري', 'Convert result to decimal') : t('تغيير النتيجة إلى كسر', 'Convert result to fraction')}>S⇔D</button>
-              <button type="button" data-testid="calc-key-eng" aria-pressed={st.engineering} aria-label={t('تبديل الصيغة الهندسية', 'Toggle engineering notation')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')} className={cn('calculator-control calculator-eng-control', st.engineering && 'is-active')} title={st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering notation off') : t('عرض النتيجة بالترميز الهندسي', 'Show result in engineering notation')}>ENG</button>
+              <button type="button" data-testid="calc-key-mode" aria-label={t('فتح قائمة الأوضاع العلمية', 'Open scientific modes')} onMouseDown={(e) => e.preventDefault()} onClick={() => openModeCategory(null)} className="calculator-control calculator-mode-control" title={t('فتح مجموعات الأوضاع العلمية', 'Open scientific mode groups')}>MODE</button>
+              <button type="button" data-testid="calc-key-second" aria-label={t('وظيفة 2nd غير مخصصة في هذا التصميم', '2nd has no assigned action in this design')} title={t('لا توجد وظيفة 2nd محددة بعد', 'No 2nd function is assigned yet')} disabled className="calculator-control calculator-second-control">2nd</button>
             </div>
             {showModeMenu ? (
               <div className="calculator-mode-menu rounded-lg border border-border p-2">
@@ -1056,10 +1076,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
                   <div className="calculator-science">
                     {ROWS.map((r, i) => <div key={i} className="calculator-science-row">{r.map(renderKey)}</div>)}
                   </div>
-                  <div className="calculator-scientific-side">
-                    <div className={cn('calculator-memory', !alpha && 'calculator-memory--standard')}>{(alpha ? ALPHA_ROW : MEM_ROW).map(renderKey)}</div>
-                    {renderNumberPad()}
-                  </div>
+                  {renderNumberPad()}
                 </div>
               )
             )}
