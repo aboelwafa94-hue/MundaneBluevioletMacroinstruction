@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Calculator as CalcIcon, GripHorizontal, GripVertical, History, Maximize2, Menu, Minus, MoveDiagonal, MoreHorizontal, Pin, PinOff, Plus, ScanLine, Settings2, Sigma, Trash2, X } from 'lucide-react';
 import { isTauri } from '@tauri-apps/api/core';
 import { errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
@@ -117,6 +117,7 @@ interface HistItem { expr: string; value: number }
 interface Persist {
   mode: AngleMode; fraction: boolean; vars: CalcVars; history: HistItem[];
   pos: { x: number; y: number } | null; size: { w: number; h: number } | null;
+  sizeCustomized: boolean;
   expr: string; result: { value: number } | null; error: string | null;
   shift: boolean; alpha: boolean; sto: boolean; hyp: boolean; dms: boolean; engineering: boolean; engineeringExponentShift: number;
   showHist: boolean; justEvaluated: boolean;
@@ -127,7 +128,7 @@ interface Persist {
 const KEY = 'aew:calculator';
 const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
 const defaults: Persist = {
-  mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null, size: null,
+  mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null, size: null, sizeCustomized: false,
   expr: '', result: null, error: null, shift: false, alpha: false, sto: false, hyp: false,
   dms: false, engineering: false, engineeringExponentShift: 0, showHist: false,
   justEvaluated: false, selection: { start: 0, end: 0 },
@@ -288,7 +289,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     )
   ), [st.keypadMode]);
   const visibleSize = clampSize(st.size ?? defaultSize);
-  const contentScale = calculatorContentScale(visibleSize, st.keypadMode);
+  const contentScale = calculatorContentScale(visibleSize, st.keypadMode, st.showHist);
 
   useEffect(() => {
     try {
@@ -309,16 +310,16 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   const setCalculatorDimension = (dimension: 'w' | 'h', value: number) => {
     const current = st.size ?? defaultSize;
     const size = clampSize({ ...current, [dimension]: value });
-    setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+    setSt((s) => ({ ...s, size, sizeCustomized: true, pos: clamp(s.pos ?? pos, size) }));
   };
   const changeSize = (dw: number, dh: number) => {
     const current = st.size ?? defaultSize;
     const size = clampSize({ w: current.w + dw, h: current.h + dh });
-    setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+    setSt((s) => ({ ...s, size, sizeCustomized: true, pos: clamp(s.pos ?? pos, size) }));
   };
   const fitToScreen = () => {
     const size = fittedCalculatorSize(viewportSize, st.keypadMode);
-    setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+    setSt((s) => ({ ...s, size, sizeCustomized: false, pos: clamp(s.pos ?? pos, size) }));
   };
   const changeKeypadMode = (keypadMode: CalculatorKeypadMode) => {
     setSt((current) => {
@@ -366,7 +367,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         deltaY: event.clientY - startY,
         axis,
       });
-      setSt((s) => ({ ...s, size, pos: clamp(s.pos ?? pos, size) }));
+      setSt((s) => ({ ...s, size, sizeCustomized: true, pos: clamp(s.pos ?? pos, size) }));
     };
     const cleanup = () => {
       window.removeEventListener('pointermove', move);
@@ -385,6 +386,30 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     window.addEventListener('pointercancel', finish);
   };
   useEffect(() => () => resizeCleanupRef.current?.(), []);
+  const wasVisibleRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!visible) {
+      wasVisibleRef.current = false;
+      return;
+    }
+    if (wasVisibleRef.current) return;
+    wasVisibleRef.current = true;
+    const size = fittedCalculatorSize(
+      { width: window.innerWidth, height: window.innerHeight },
+      st.keypadMode,
+    );
+    setSt((current) => {
+      if (current.sizeCustomized) return current;
+      return {
+        ...current,
+        size,
+        pos: clamp(
+          current.pos ?? { x: 24, y: Math.max(8, window.innerHeight - size.h - 8) },
+          size,
+        ),
+      };
+    });
+  }, [visible, st.keypadMode, clamp]);
   useEffect(() => {
     if (!visible) {
       setInputFocused(false);

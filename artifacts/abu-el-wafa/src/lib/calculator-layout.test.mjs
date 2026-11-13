@@ -11,16 +11,17 @@ import {
   resizeCalculatorFromDrag,
 } from './calculator-layout.ts';
 
-test('scientific mode is the slightly narrower compact full-keypad default size', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 420, h: 450 });
+test('scientific mode opens tall enough to show the full keypad when the viewport allows it', () => {
+  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 420, h: 560 });
+  assert.deepEqual(fittedCalculatorSize({ width: 1440, height: 1080 }, 'scientific'), { w: 420, h: 850 });
 });
 
-test('basic mode remains a smaller optional keypad layout', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'basic'), { w: 380, h: 380 });
+test('basic mode remains a smaller optional keypad layout while fitting available height', () => {
+  assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'basic'), { w: 380, h: 560 });
 });
 
 test('fit remains bounded by a smaller viewport', () => {
-  assert.deepEqual(fittedCalculatorSize({ width: 390, height: 480 }, 'scientific'), { w: 374, h: 450 });
+  assert.deepEqual(fittedCalculatorSize({ width: 390, height: 480 }, 'scientific'), { w: 374, h: 464 });
 });
 
 test('scientific keypad can be narrowed modestly without dropping below a usable minimum', () => {
@@ -28,8 +29,9 @@ test('scientific keypad can be narrowed modestly without dropping below a usable
   assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 280, h: 280 });
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 260, h: 240 }), { w: 280, h: 280 });
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 410, h: 470 }), { w: 410, h: 470 });
-  assert.equal(calculatorContentScale({ w: 420, h: 450 }, 'scientific'), 1);
-  assert.ok(Math.abs(calculatorContentScale({ w: 280, h: 280 }, 'scientific') - 280 / 450) < 0.001);
+  assert.equal(calculatorContentScale({ w: 420, h: 900 }, 'scientific'), 1);
+  assert.ok(Math.abs(calculatorContentScale({ w: 280, h: 280 }, 'scientific') - 280 / 900) < 0.001);
+  assert.ok(Math.abs(calculatorContentScale({ w: 420, h: 850 }, 'scientific', true) - 850 / 960) < 0.001);
 });
 
 test('calculator edge handles resize one dimension and the corner preserves proportions', async () => {
@@ -72,8 +74,8 @@ test('calculator result panel reserves room for raised exponents and is enlarged
 
 test('narrow scientific calculators keep the keypad in a tall single-column layout', async () => {
   const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
-  assert.match(styles, /@container \(min-width: 500px\)/);
-  assert.match(styles, /@container \(max-width: 499px\)\s*\{\s*\.calculator-scientific-layout\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(styles, /\.calculator-scientific-layout\s*\{\s*display: flex;\s*flex-direction: column/);
+  assert.match(styles, /@container \(max-width: 499px\)\s*\{\s*\.calculator-science\s*\{\s*gap: 4px/);
 });
 
 test('small screens constrain the keypad minimum to the available viewport', () => {
@@ -104,6 +106,17 @@ test('calculator shrinks below half the screen and scales all contents on both p
   assert.match(source, /width: visibleSize\.w \/ contentScale/);
   assert.match(source, /height: visibleSize\.h \/ contentScale/);
   assert.match(source, /transform: `scale\(\$\{contentScale\}\)`/);
+});
+
+test('calculator opens fitted by default and preserves a manually chosen size', async () => {
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /const wasVisibleRef = useRef\(false\)/);
+  assert.match(source, /useLayoutEffect\(\(\) => \{\s+if \(!visible\) \{\s+wasVisibleRef\.current = false;/);
+  assert.match(source, /if \(wasVisibleRef\.current\) return;\s+wasVisibleRef\.current = true;\s+const size = fittedCalculatorSize/);
+  assert.match(source, /if \(current\.sizeCustomized\) return current;/);
+  assert.match(source, /sizeCustomized: true/);
+  assert.match(source, /sizeCustomized: false/);
+  assert.match(source, /onPointerDown=\{\(event\) => startResize\(event, 'corner'\)\}/);
 });
 
 test('legacy default-basic storage migrates to full scientific, but an explicit basic choice persists', () => {

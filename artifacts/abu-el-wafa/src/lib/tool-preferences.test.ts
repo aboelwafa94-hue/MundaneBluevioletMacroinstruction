@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeToolPreferences, type ToolPreferences } from './tool-preferences';
-import { DEFAULT_QUICK_COLORS, normalizeQuickColors } from './quick-colors';
+import {
+  DEFAULT_QUICK_COLOR_OPACITIES, DEFAULT_QUICK_COLORS, normalizeQuickColorOpacities, normalizeQuickColors,
+} from './quick-colors';
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes } from './toolbar-icon-sizes';
 
 const defaults: ToolPreferences = {
@@ -69,6 +71,12 @@ test('per-tool colors are independently normalized without changing other tools'
 test('quick-color slots always normalize to three local hex colors', () => {
   assert.deepEqual(normalizeQuickColors(null), [...DEFAULT_QUICK_COLORS]);
   assert.deepEqual(normalizeQuickColors(['#00ff00', '#fff', '#0000ff']), ['#00ff00', '#ffffff', '#0000ff']);
+});
+
+test('quick-color opacity is optional per slot and clamps saved values safely', () => {
+  assert.deepEqual(normalizeQuickColorOpacities(null), [...DEFAULT_QUICK_COLOR_OPACITIES]);
+  assert.deepEqual(normalizeQuickColorOpacities([42.4, 150, -9]), [42, 100, 0]);
+  assert.deepEqual(normalizeQuickColorOpacities(['50', Number.NaN, null]), [...DEFAULT_QUICK_COLOR_OPACITIES]);
 });
 
 test('toolbar icon sizes stay independent and clamp invalid saved values', () => {
