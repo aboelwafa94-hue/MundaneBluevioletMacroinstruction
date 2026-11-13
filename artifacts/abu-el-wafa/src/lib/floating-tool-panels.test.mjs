@@ -50,7 +50,8 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
     source.indexOf('function DrawingToolOptionsPanel'),
   );
 
-  assert.match(eraserPanel, /w-\[min\(360px,calc\(100vw-20px\)\)\]/);
+  assert.match(eraserPanel, /w-full min-w-0 max-w-full space-y-2\.5 overflow-x-hidden/);
+  assert.match(eraserPanel, /eraser-mode-grid grid gap-1/);
   assert.match(eraserPanel, /min-h-10 min-w-0 whitespace-normal/);
   assert.match(eraserPanel, /data-testid="eraser-mode-section"/);
   assert.match(eraserPanel, /data-testid="eraser-page-clear-section"/);
@@ -61,10 +62,11 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /مسح كل تعليقات الصفحة الحالية/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearAllPdfAnnotations\(\); onClose\(\); \}\}/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
-  assert.match(source, /max-h-\[calc\(100dvh-20px\)\][^"]*overflow-y-auto overscroll-contain/);
+  assert.match(source, /max-h-\[calc\(100dvh-16px\)\][^"]*overflow-x-hidden overflow-y-auto overscroll-contain/);
   assert.match(source, /fly === 'eraser' \|\| fly === 'pen' \|\| fly === 'highlight'[\s\S]*?w-\[min\(360px,calc\(100vw-20px\)\)\]/);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*overscroll-behavior:\s*contain/s);
+  assert.match(css, /\.eraser-mode-grid\s*\{[^}]*repeat\(auto-fit,\s*minmax\(min\(100%,\s*88px\),\s*1fr\)\)/s);
 });
 
 test('current-page clear remains page-scoped and undoable', async () => {

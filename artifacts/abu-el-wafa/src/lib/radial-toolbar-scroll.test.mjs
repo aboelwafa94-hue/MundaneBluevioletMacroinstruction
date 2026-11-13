@@ -38,7 +38,10 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) >= 7/);
   assert.match(component, /radialCenterSuppressClickRef\.current = true/);
   assert.match(component, /data-testid="radial-closed-half-arc"/);
-  assert.match(component, /data-testid=\{`radial-closed-color-\$\{index \+ 1\}`\}/);
+  assert.match(component, /data-testid=\{`radial-closed-color-\$\{colorIndex \+ 1\}`\}/);
+  assert.match(component, /p\.presentation\.closedRadialItems\.map/);
+  assert.match(component, /data-testid=\{`radial-closed-tool-\$\{tool\}`\}/);
+  assert.match(component, /closedRadialItems: normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
   assert.match(component, /data-testid="radial-closed-input-mode"/);
   assert.match(component, /aria-pressed=\{p\.inputMode === 'write'\}/);
   const closedMateStart = component.indexOf('{!open && isMate && <>');
@@ -63,6 +66,8 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(settings, /testId="range-matepad-radial-closed-size" label="حجم Huawei Radial وهو مطوي"/);
   assert.match(settings, /testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial"/);
   assert.match(settings, /id: 'matepad-icon-spacing', categoryId: 'radial'/);
+  assert.match(settings, /id: 'closed-radial-items', categoryId: 'radial'/);
+  assert.match(settings, /items=\{toolbarPresentation\.closedRadialItems\}/);
   assert.match(component, /matepadRadialClosedSize/);
   assert.match(component, /applyMateQuickColor\(color, event\)/);
   assert.match(component, /لوحة ألوان كاملة/);
