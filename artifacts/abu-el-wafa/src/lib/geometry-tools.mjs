@@ -18,6 +18,14 @@ export function projectToGuide(point, origin, angleRadians) {
   };
 }
 
+export function constrainCircleEndpoint(origin, point) {
+  const size = Math.max(Math.abs(point.x - origin.x), Math.abs(point.y - origin.y));
+  return {
+    x: origin.x + Math.sign(point.x - origin.x || 1) * size,
+    y: origin.y + Math.sign(point.y - origin.y || 1) * size,
+  };
+}
+
 export function rulerLengthFromPoint(point, origin, angleRadians, minimumLength) {
   const projection = (point.x - origin.x) * Math.cos(angleRadians)
     + (point.y - origin.y) * Math.sin(angleRadians);
@@ -37,6 +45,35 @@ export function createRulerStroke({ id, points, color, width, brush = 'pen', hig
   };
   if (stroke.brush === undefined) delete stroke.brush;
   return stroke;
+}
+
+export function createMeasuredAngleObjects({ vertex, firstEnd, secondEnd, color, width, idFactory = () => crypto.randomUUID(), labelSize = 14 }) {
+  const firstAngle = Math.atan2(firstEnd.y - vertex.y, firstEnd.x - vertex.x);
+  const secondAngle = Math.atan2(secondEnd.y - vertex.y, secondEnd.x - vertex.x);
+  const sweep = Math.atan2(Math.sin(secondAngle - firstAngle), Math.cos(secondAngle - firstAngle));
+  const degrees = Math.round(Math.abs(sweep) * 180 / Math.PI);
+  const firstLength = Math.hypot(firstEnd.x - vertex.x, firstEnd.y - vertex.y);
+  const secondLength = Math.hypot(secondEnd.x - vertex.x, secondEnd.y - vertex.y);
+  const radius = Math.max(3, Math.min(36, firstLength * 0.25, secondLength * 0.25));
+  const segments = Math.max(6, Math.ceil(Math.abs(sweep) * 10));
+  const arcPoints = Array.from({ length: segments + 1 }, (_, index) => {
+    const angle = firstAngle + sweep * index / segments;
+    const point = pointOnCircle(vertex, radius, angle);
+    return [point.x, point.y];
+  }).flat();
+  const labelRadius = radius + labelSize * 0.8;
+  const labelAngle = firstAngle + sweep / 2;
+  const labelX = vertex.x + Math.cos(labelAngle) * labelRadius;
+  const labelY = vertex.y + Math.sin(labelAngle) * labelRadius;
+  const label = `${degrees}°`;
+  const textWidth = Math.max(labelSize, label.length * labelSize * 0.62);
+
+  return [
+    { id: idFactory(), type: 'line', color, width, x1: vertex.x, y1: vertex.y, x2: firstEnd.x, y2: firstEnd.y },
+    { id: idFactory(), type: 'line', color, width, x1: vertex.x, y1: vertex.y, x2: secondEnd.x, y2: secondEnd.y },
+    { id: idFactory(), type: 'polyline', color, width, points: arcPoints },
+    { id: idFactory(), type: 'text', color, size: labelSize, x: labelX - textWidth / 2, y: labelY - labelSize / 2, text: label, width: textWidth },
+  ];
 }
 
 export function clientToPagePoint(clientX, clientY, rect, pageWidth, pageHeight) {
@@ -70,8 +107,9 @@ export function shortestAngleDelta(from, to) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 
-export function canStartGeometryPointer(pointerType, button, activePointerId) {
-  return pointerType !== 'touch' && button === 0 && activePointerId == null;
+export function canStartGeometryPointer(pointerType, button, activePointerId, allowTouch = false, isPrimary = true) {
+  if (button !== 0 || activePointerId != null || !isPrimary) return false;
+  return pointerType !== 'touch' || allowTouch;
 }
 
 export function isGeometryDrawEnabled(state) {
