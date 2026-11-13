@@ -29,7 +29,10 @@ test('drawing tool settings use a compact responsive layout without removing con
   ]);
   const panel = component.slice(component.indexOf('function DrawingToolOptionsPanel'), component.indexOf('export function FloatingToolbar'));
   assert.match(panel, /className="drawing-options-panel[^"]*space-y-1 overflow-x-hidden/);
-  assert.match(panel, /className="drawing-options-pair"/);
+  assert.match(panel, /className="drawing-options-stack"/);
+  assert.ok(panel.indexOf('data-testid="drawing-size-section"') < panel.indexOf('data-testid="drawing-color-section"'),
+    'thickness and size should appear before colors');
+  assert.match(panel, /flex flex-wrap items-center gap-1\.5/);
   assert.match(panel, /size-\[18px\]/);
   for (const section of ['drawing-tip-section', 'drawing-color-section', 'drawing-size-section', 'drawing-opacity-section', 'drawing-pressure-section']) {
     assert.match(panel, new RegExp(`data-testid="${section}"`));
@@ -39,8 +42,8 @@ test('drawing tool settings use a compact responsive layout without removing con
   assert.match(panel, /roundness/);
   assert.match(panel, /profile\.opacity/);
   assert.match(css, /\.drawing-options-panel\s*\{[^}]*scrollbar-width:\s*thin/s);
-  assert.match(css, /\.drawing-options-pair\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
-  assert.match(css, /@media \(min-width: 520px\)[\s\S]*?\.drawing-options-pair\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(css, /\.drawing-options-stack\s*\{[^}]*flex-direction:\s*column[^}]*gap:\s*8px/s);
+  assert.doesNotMatch(css, /drawing-options-stack[\s\S]*?grid-template-columns:\s*repeat\(2/);
   assert.match(css, /@media \(max-width:\s*520px\)[\s\S]*?\.drawing-options-panel\s*\{[^}]*width:\s*100%[^}]*max-height:\s*none/s);
 });
 

@@ -1,7 +1,7 @@
-import { ChevronDown, ChevronUp, CircleDot, Eraser, Hand, Highlighter, MousePointer2, PenLine, Shapes, Type } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleDot, Eraser, Hand, Highlighter, Minus, MousePointer2, PenLine, Shapes, SlidersHorizontal, Type } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
 import {
-  CLOSED_RADIAL_ITEM_IDS, MAX_CLOSED_RADIAL_ITEMS, moveClosedRadialItem, toggleClosedRadialItem,
+  CLOSED_RADIAL_ITEM_IDS, moveClosedRadialItem, toggleClosedRadialItem,
   type ClosedRadialItem,
 } from '@/lib/closed-radial-items.mjs';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,10 @@ const ITEM_META = {
   quickColor1: { ar: 'اللون السريع 1', en: 'Quick color 1', icon: CircleDot },
   quickColor2: { ar: 'اللون السريع 2', en: 'Quick color 2', icon: CircleDot },
   quickColor3: { ar: 'اللون السريع 3', en: 'Quick color 3', icon: CircleDot },
+  quickWidth1: { ar: 'سُمك الخط السريع 1', en: 'Quick line thickness 1', icon: Minus },
+  quickWidth2: { ar: 'سُمك الخط السريع 2', en: 'Quick line thickness 2', icon: Minus },
+  quickWidth3: { ar: 'سُمك الخط السريع 3', en: 'Quick line thickness 3', icon: Minus },
+  widthSettings: { ar: 'ضبط سُمك الخط', en: 'Adjust line thickness', icon: SlidersHorizontal },
   inputMode: { ar: 'الكتابة / السحب', en: 'Write / Scroll', icon: Hand },
   select: { ar: 'تحديد', en: 'Select', icon: MousePointer2 },
   pen: { ar: 'قلم', en: 'Pen', icon: PenLine },
@@ -37,11 +41,11 @@ export function ClosedRadialItemsControl({
         <div>
           <h4 className="text-sm font-semibold">{t('أيقونات الراديال المطوي', 'Collapsed radial icons')}</h4>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            {t('اختر من 1 إلى 4 أيقونات. تظل الدائرة الوسطى ثابتة للفتح والتحريك.', 'Choose 1–4 icons. The center button stays available to open and move the radial.')}
+            {t('اختر أي عدد من الاختصارات المتاحة؛ تتباعد تلقائيًا حسب العدد. زر الوسط يظل للفتح والتحريك.', 'Choose any number of available shortcuts; spacing adapts to the count. The center button stays available to open and move the radial.')}
           </p>
         </div>
         <output data-testid="closed-radial-item-count" className="rounded-full border border-border px-2.5 py-1 text-xs font-mono-num">
-          {items.length}/{MAX_CLOSED_RADIAL_ITEMS}
+          {items.length}/{CLOSED_RADIAL_ITEM_IDS.length}
         </output>
       </div>
 
@@ -50,9 +54,8 @@ export function ClosedRadialItemsControl({
           const meta = ITEM_META[item];
           const Icon = meta.icon;
           const checked = selected.has(item);
-          const disabled = checked ? items.length <= 1 : items.length >= MAX_CLOSED_RADIAL_ITEMS;
           return (
-            <button key={item} type="button" role="checkbox" aria-checked={checked} disabled={disabled}
+            <button key={item} type="button" role="checkbox" aria-checked={checked}
               data-testid={`closed-radial-item-${item}`}
               onClick={() => onChange(toggleClosedRadialItem(items, item, !checked))}
               className={cn('flex min-h-10 min-w-0 items-center gap-2 rounded-lg border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50',
