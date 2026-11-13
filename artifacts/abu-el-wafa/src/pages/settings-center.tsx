@@ -1149,7 +1149,7 @@ export default function SettingsCenterPage() {
               <SelectField testId="select-eraser-mode" label="نوع الممحاة الافتراضي" value={toolPrefs.eraserMode} onChange={(eraserMode) => updateToolPrefs({ eraserMode: eraserMode as EraserMode })}
                 options={[{ value: 'stroke', label: 'مسح المسار' }, { value: 'area', label: 'مسح مساحة' }, { value: 'object', label: 'مسح عنصر' }]} />
               <SelectField testId="select-default-shape" label="الشكل الافتراضي" value={toolPrefs.shape} onChange={(shape) => updateToolPrefs({ shape: shape as ShapeTool })}
-                options={[{ value: 'line', label: 'خط' }, { value: 'arrow', label: 'سهم' }, { value: 'rect', label: 'مستطيل' }, { value: 'ellipse', label: 'دائرة' }]} />
+                options={[{ value: 'line', label: 'خط' }, { value: 'arrow', label: 'سهم' }, { value: 'rect', label: 'مستطيل' }, { value: 'circle', label: 'دائرة' }, { value: 'ellipse', label: 'شكل بيضاوي' }, { value: 'angle', label: 'زاوية' }]} />
             </div> : <p className="text-sm text-muted-foreground">هذه التفضيلات خاصة بكل مستند. افتح PDF لتعديلها.</p>}
           </SettingCard>
         </div>

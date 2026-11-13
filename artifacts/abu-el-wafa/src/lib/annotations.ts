@@ -2,7 +2,7 @@
  * Annotation model. Every coordinate is stored in page space (PDF points at
  * scale 1, origin top-left), so zoom only changes the SVG viewBox mapping.
  */
-export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse';
+export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle';
 export type EraserMode = 'stroke' | 'area' | 'object';
 
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
@@ -230,7 +230,7 @@ export const BRUSH_WIDTHS: Record<Brush, number[]> = {
   marker: [4, 6, 9, 13],
   fountain: [1.6, 2.8, 4.4, 7],
 };
-export const SHAPES = ['line', 'arrow', 'rect', 'ellipse'] as const;
+export const SHAPES = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as const;
 export type ShapeTool = (typeof SHAPES)[number];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */

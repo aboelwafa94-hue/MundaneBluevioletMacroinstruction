@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canStartGeometryPointer, clientToPagePoint, compassPoints, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
+  canStartGeometryPointer, clientToPagePoint, compassPoints, constrainCircleEndpoint, createMeasuredAngleObjects, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
   normalizeDegrees, pointOnCircle, projectToGuide, rulerLengthFromPoint, shortestAngleDelta, snapDegrees,
 } from './geometry-tools.mjs';
 
@@ -14,6 +14,11 @@ test('snaps guide angles to the configured increment and wraps at 360', () => {
 test('projects a pen point onto the ruler axis without changing the guide', () => {
   const projected = projectToGuide({ x: 6, y: 9 }, { x: 1, y: 2 }, 0);
   assert.deepEqual(projected, { x: 6, y: 2 });
+});
+
+test('circle drag keeps equal width and height in every drag direction', () => {
+  assert.deepEqual(constrainCircleEndpoint({ x: 20, y: 30 }, { x: 75, y: 42 }), { x: 75, y: 85 });
+  assert.deepEqual(constrainCircleEndpoint({ x: 20, y: 30 }, { x: 8, y: 90 }), { x: -40, y: 90 });
 });
 
 test('ruler endpoint handle changes length along the ruler axis at any rotation', () => {
@@ -74,12 +79,29 @@ test('unwraps pointer angle changes across the zero-degree boundary', () => {
   assert.ok(Math.abs(shortestAngleDelta(6.2, 0.1) - 0.1831853071795866) < 1e-9);
 });
 
-test('geometry tools accept one mouse or stylus pointer and reject touch or a second pointer', () => {
+test('geometry tools accept mouse and stylus, and allow touch only when explicitly enabled', () => {
   assert.equal(canStartGeometryPointer('pen', 0, null), true);
   assert.equal(canStartGeometryPointer('mouse', 0, null), true);
   assert.equal(canStartGeometryPointer('touch', 0, null), false);
+  assert.equal(canStartGeometryPointer('touch', 0, null, true), true);
+  assert.equal(canStartGeometryPointer('touch', 0, null, true, false), false);
   assert.equal(canStartGeometryPointer('pen', 2, null), false);
   assert.equal(canStartGeometryPointer('pen', 0, 17), false);
+});
+
+test('measured angle creates two rays, a shorter-arc marker, and a degree label', () => {
+  const objects = createMeasuredAngleObjects({
+    vertex: { x: 10, y: 10 }, firstEnd: { x: 60, y: 10 }, secondEnd: { x: 10, y: 60 },
+    color: '#123456', width: 2, idFactory: (() => { let id = 0; return () => `angle-${++id}`; })(),
+  });
+  assert.equal(objects.length, 4);
+  assert.deepEqual(objects.slice(0, 2).map(({ type, x1, y1, x2, y2 }) => ({ type, x1, y1, x2, y2 })), [
+    { type: 'line', x1: 10, y1: 10, x2: 60, y2: 10 },
+    { type: 'line', x1: 10, y1: 10, x2: 10, y2: 60 },
+  ]);
+  assert.equal(objects[2]?.type, 'polyline');
+  assert.equal(objects[3]?.type, 'text');
+  if (objects[3]?.type === 'text') assert.equal(objects[3].text, '90°');
 });
 
 test('geometry drawing is possible only after a valid lock and unlock returns to adjust mode', () => {

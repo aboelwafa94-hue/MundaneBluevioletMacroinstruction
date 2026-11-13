@@ -6,6 +6,7 @@ import {
 import { uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
+import { constrainCircleEndpoint, createMeasuredAngleObjects } from '@/lib/geometry-tools.mjs';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
@@ -204,6 +205,12 @@ interface Gesture {
   tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
 }
+type AngleConstruction = {
+  vertex: { x: number; y: number };
+  firstEnd: { x: number; y: number };
+  color: string;
+  width: number;
+};
 
 const RESIZE_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 function teacherResizeBox(object: AnnObj | undefined): Box | null {
@@ -264,6 +271,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   };
   const svgRef = useRef<SVGSVGElement>(null);
   const [draft, setDraft] = useState<AnnObj | null>(null);
+  const [angleConstruction, setAngleConstructionState] = useState<AngleConstruction | null>(null);
+  const angleConstructionRef = useRef<AngleConstruction | null>(null);
   const [erasing, setErasing] = useState<Set<string>>(new Set());
   const [lasso, setLasso] = useState<number[] | null>(null);
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null);
@@ -275,6 +284,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
     pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
   );
+  const setAngleConstruction = (next: AngleConstruction | null) => {
+    angleConstructionRef.current = next;
+    setAngleConstructionState(next);
+  };
   const draftRef = useRef<AnnObj | null>(null);
   const smartShapeTimer = useRef<number | null>(null);
   const originalStrokeRef = useRef<StrokeObj | null>(null);
@@ -361,6 +374,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     originalStrokeRef.current = null;
     setLasso(null);
     setDraft(null);
+    setAngleConstruction(null);
   }, [tool]);
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -424,7 +438,17 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         : {}),
     };
 
-    if (pointerTool === 'pen' || pointerTool === 'highlight') {
+    if (pointerTool === 'angle') {
+      const construction = angleConstructionRef.current;
+      const start = construction?.vertex ?? p;
+      gesture.current = { kind: construction ? 'angle-second' : 'angle-first', sx: start.x, sy: start.y, moved: false, pointerType: e.pointerType };
+      const line: AnnObj = {
+        id: uid(), type: 'line', color: construction?.color ?? color, width: construction?.width ?? width,
+        x1: start.x, y1: start.y, x2: p.x, y2: p.y,
+      };
+      draftRef.current = line;
+      setDraft(line);
+    } else if (pointerTool === 'pen' || pointerTool === 'highlight') {
       const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
       const d: AnnObj = pointerTool === 'pen'
         ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
@@ -432,8 +456,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       draftRef.current = d;
       setDraft(d);
       if (pointerTool === 'pen') scheduleSmartRecognition();
-    } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse') {
-      const d: AnnObj = { id: uid(), type: pointerTool, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+    } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse' || pointerTool === 'circle') {
+      const d: AnnObj = { id: uid(), type: pointerTool === 'circle' ? 'ellipse' : pointerTool, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'eraser') {
@@ -594,14 +618,15 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         setDraft(nd);
         if (g.kind === 'pen') scheduleSmartRecognition();
       }
-    } else if (['line', 'arrow', 'rect', 'ellipse'].includes(g.kind)) {
+    } else if (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle-first', 'angle-second'].includes(g.kind)) {
       const d = draftRef.current;
       if (d && 'x2' in d) {
         let x2 = p.x, y2 = p.y;
-        if (e.shiftKey) {
+          if (e.shiftKey || g.kind === 'circle') {
           if (d.type === 'rect' || d.type === 'ellipse') {
-            const s = Math.max(Math.abs(x2 - d.x1), Math.abs(y2 - d.y1));
-            x2 = d.x1 + Math.sign(x2 - d.x1 || 1) * s; y2 = d.y1 + Math.sign(y2 - d.y1 || 1) * s;
+              const endpoint = constrainCircleEndpoint({ x: d.x1, y: d.y1 }, { x: x2, y: y2 });
+              x2 = endpoint.x;
+              y2 = endpoint.y;
           } else {
             const ang = Math.round(Math.atan2(y2 - d.y1, x2 - d.x1) / (Math.PI / 12)) * (Math.PI / 12);
             const len = Math.hypot(x2 - d.x1, y2 - d.y1);
@@ -668,7 +693,28 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
         commitObjects([...objectsRef.current, completed]);
       }
-    } else if (['line', 'arrow', 'rect', 'ellipse'].includes(g.kind)) {
+    } else if (g.kind === 'angle-first') {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      if (d && d.type === 'line' && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 2 / scale) {
+        setAngleConstruction({ vertex: { x: d.x1, y: d.y1 }, firstEnd: { x: d.x2, y: d.y2 }, color: d.color, width: d.width });
+      }
+    } else if (g.kind === 'angle-second') {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      const construction = angleConstructionRef.current;
+      if (construction && d && d.type === 'line' && Math.hypot(d.x2 - construction.vertex.x, d.y2 - construction.vertex.y) > 2 / scale) {
+        const angleObjects = createMeasuredAngleObjects({
+          ...construction,
+          secondEnd: { x: d.x2, y: d.y2 },
+          idFactory: uid,
+        });
+        commitObjects([...objectsRef.current, ...angleObjects]);
+        setAngleConstruction(null);
+      }
+    } else if (['line', 'arrow', 'rect', 'ellipse', 'circle'].includes(g.kind)) {
       const d = draftRef.current;
       draftRef.current = null;
       setDraft(null);
@@ -720,6 +766,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     if (activePointer.current?.id !== e.pointerId) return;
     activePointer.current = null;
     clearSmartShapeTimer();
+    if (gesture.current?.kind === 'angle-second') setAngleConstruction(null);
     gesture.current = null;
     draftRef.current = null;
     originalStrokeRef.current = null;
@@ -832,6 +879,28 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const displaySelectedTeacher = resizePreview && resizePreview.id === selectedTeacher?.id ? resizePreview : selectedTeacher;
   const displaySelectedTeacherBox = teacherResizeBox(displaySelectedTeacher);
   const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
+  const angleSecondRayDraft = angleConstruction && draft?.type === 'line' && gesture.current?.kind === 'angle-second'
+    ? { vertex: angleConstruction.vertex, firstEnd: angleConstruction.firstEnd, secondEnd: { x: draft.x2, y: draft.y2 } }
+    : null;
+  const anglePreviewSweep = angleSecondRayDraft
+    ? Math.atan2(
+      Math.sin(Math.atan2(angleSecondRayDraft.secondEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.secondEnd.x - angleSecondRayDraft.vertex.x)
+        - Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x)),
+      Math.cos(Math.atan2(angleSecondRayDraft.secondEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.secondEnd.x - angleSecondRayDraft.vertex.x)
+        - Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x)),
+    )
+    : null;
+  const anglePreviewLabel = anglePreviewSweep === null ? null : `${Math.round(Math.abs(anglePreviewSweep) * 180 / Math.PI)}°`;
+  const anglePreviewLabelPoint = angleSecondRayDraft && anglePreviewSweep !== null
+    ? {
+      x: angleSecondRayDraft.vertex.x + Math.cos(
+        Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x) + anglePreviewSweep / 2,
+      ) * 45,
+      y: angleSecondRayDraft.vertex.y + Math.sin(
+        Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x) + anglePreviewSweep / 2,
+      ) * 45,
+    }
+    : null;
   const cursor = !interactive && !androidAutoInputRouting ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair';
 
   return (
@@ -860,6 +929,17 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
             <AnnShape key={o.id} o={o} onExamChoice={onExamChoice} showTeacherControls />
           ),
         )}
+        {angleConstruction && (
+          <line data-testid="angle-first-ray-preview" x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
+            x2={angleConstruction.firstEnd.x} y2={angleConstruction.firstEnd.y}
+            stroke={angleConstruction.color} strokeWidth={angleConstruction.width}
+            strokeDasharray={`${5 / scale} ${4 / scale}`} pointerEvents="none" />
+        )}
+        {anglePreviewLabel && anglePreviewLabelPoint && (
+          <text data-testid="angle-live-measurement" x={anglePreviewLabelPoint.x} y={anglePreviewLabelPoint.y}
+            textAnchor="middle" fill={angleConstruction?.color ?? color} fontSize={14 / Math.max(scale, 0.5)}
+            fontWeight="700" pointerEvents="none">{anglePreviewLabel}</text>
+        )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}
         {(interactive || androidAutoInputRouting) && tool === 'eraser' && eraserCursor && (
           <ellipse data-testid="eraser-cursor" cx={eraserCursor.x} cy={eraserCursor.y}
@@ -886,6 +966,16 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           <polygon points={lasso.join(' ')} fill="hsl(41 55% 57% / 0.08)" stroke="#c9a03f" strokeWidth={1.2 / scale} strokeDasharray={`${4 / scale} ${3 / scale}`} />
         )}
       </svg>
+
+      {angleConstruction && tool === 'angle' && (
+        <div data-testid="angle-drawing-hint" role="status" dir="rtl"
+          className="absolute start-2 top-2 z-20 flex items-center gap-2 rounded-xl border border-[hsl(var(--gold)/.6)] bg-card/95 px-3 py-2 text-xs shadow-lg backdrop-blur">
+          <span>اسحب الضلع الثاني من رأس الزاوية لإكمال القياس.</span>
+          <button type="button" data-testid="button-cancel-angle" onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => { setAngleConstruction(null); draftRef.current = null; setDraft(null); }}
+            className="rounded-md px-2 py-1 text-destructive hover:bg-destructive/10">إلغاء</button>
+        </div>
+      )}
 
       {selectedTeacher && teacherToolbarBox && (
         <div data-testid="teacher-object-controls" dir="rtl" className="absolute z-20 flex max-w-[min(96%,480px)] flex-wrap items-center gap-1 rounded-lg border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur"

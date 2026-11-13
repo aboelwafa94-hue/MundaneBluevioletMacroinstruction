@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripHorizontal, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
-  Shapes, SlidersHorizontal, ClipboardCheck,
+  Shapes, SlidersHorizontal, ClipboardCheck, Triangle,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
@@ -59,19 +59,19 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
   const barTools: ToolbarItem[] = [];
   for (const item of rawOrder) {
     const normalized: ToolbarItem | null =
-      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' ? 'shapes'
+      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
         : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
     if (normalized && !order.includes(normalized)) order.push(normalized);
   }
   for (const item of rawRadialTools) {
     const normalized: ToolbarItem | null =
-      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' ? 'shapes'
+      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
         : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
     if (normalized && !radialTools.includes(normalized)) radialTools.push(normalized);
   }
   for (const item of rawBarTools) {
     const normalized: ToolbarItem | null =
-      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' ? 'shapes'
+      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
         : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
     if (normalized && !barTools.includes(normalized)) barTools.push(normalized);
   }
@@ -104,7 +104,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
 
 export const TOOL_KEYS: Array<{ id: Tool; key: string }> = [
   { id: 'select', key: 'S' }, { id: 'pen', key: 'P' }, { id: 'highlight', key: 'H' }, { id: 'eraser', key: 'E' },
-  { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' },
+  { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' }, { id: 'circle', key: 'C' }, { id: 'angle', key: 'G' },
 ];
 
 type ToolbarIconComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -118,7 +118,9 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   line: { icon: Minus, ar: 'خط', en: 'Line', key: 'L' },
   arrow: { icon: MoveUpRight, ar: 'سهم', en: 'Arrow', key: 'A' },
   rect: { icon: Square, ar: 'مستطيل', en: 'Rectangle', key: 'R' },
-  ellipse: { icon: Circle, ar: 'شكل بيضاوي', en: 'Ellipse', key: 'O' },
+  ellipse: { icon: CircleDot, ar: 'شكل بيضاوي', en: 'Ellipse', key: 'O' },
+  circle: { icon: Circle, ar: 'دائرة', en: 'Circle', key: 'C' },
+  angle: { icon: Triangle, ar: 'زاوية', en: 'Angle', key: 'G' },
 };
 const SAMPLE = [4, 22, 14, 12, 26, 8, 38, 14, 50, 22, 62, 16, 74, 8];
 const SAMPLE_W = [0.6, 0.8, 1.1, 1.25, 1, 0.75, 0.6];
@@ -644,7 +646,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       onGripDown={onGripDown} onGripMove={onGripMove} onGripUp={onGripUp} onGripKey={onGripKey} />;
   }
 
-  const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
+  const isShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
   const quickSizeIndexes = p.tool === 'pen' || p.tool === 'highlight' ? [0, 1, 2] : [0, 1, 3];
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
@@ -1172,7 +1174,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
 }) {
   const { t } = useSettings();
   const SmartBrushIcon = BRUSH_META[p.brush].icon;
-  const activeShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
+  const activeShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
   const tipSide = p.smartDock.edge === 'top' ? 'bottom' : p.smartDock.edge === 'bottom' ? 'top' : p.smartDock.edge === 'left' ? 'right' : 'left';
   const hidden = p.state.hidden;
   const dockState = hidden ? 'collapsed' : p.smartDock.state;
@@ -1389,7 +1391,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
   const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
   const activeRadialColor = p.tool === 'pen' ? p.penColor : p.color;
-  const isShape = (['line', 'arrow', 'rect', 'ellipse'] as Tool[]).includes(p.tool);
+  const isShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
   const CenterToolIcon = isShape
     ? SHAPE_META[p.tool as ShapeTool].icon
     : p.tool === 'pen' ? BRUSH_META[p.brush].icon : TOOL_META[p.tool as ToolbarItem].icon;

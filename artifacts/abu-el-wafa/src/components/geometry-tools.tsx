@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Circle, Compass, Eye, EyeOff, Lock, Move, Redo2, Ruler, Undo2, Unlock, X } from 'lucide-react';
 import type { AnnObj, Brush } from '@/lib/annotations';
+import type { InputMode } from '@/hooks/use-input-mode';
 import {
   canStartGeometryPointer, clientToPagePoint, compassPoints, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
   projectToGuide, rulerLengthFromPoint, shortestAngleDelta, snapDegrees,
@@ -71,7 +72,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
           <span className="grid size-9 place-items-center rounded-xl bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]"><Ruler className="size-5" /></span>
           <div>
             <h2 className="text-sm font-bold">{t('أدوات القياس بالقلم', 'Pen Geometry Tools')}</h2>
-            <p className="text-[11px] text-slate-600">{t('قلم أو ماوس واحد، دون إيماءات متعددة اللمس', 'One stylus or mouse pointer; no multi-touch')}</p>
+            <p className="text-[11px] text-slate-600">{t('القلم أو الماوس؛ واللمس حسب إعداد الكتابة الحالي', 'Stylus or mouse; touch follows the current writing setting')}</p>
           </div>
         </div>
         <button type="button" data-testid="button-geometry-panel-close" onClick={() => onOpenChange(false)} aria-label={t('إغلاق أدوات القياس', 'Close geometry tools')}
@@ -112,8 +113,17 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
           </div>
           <p data-testid="geometry-mode-hint" className="rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] leading-relaxed text-slate-700">
             {state.locked
-              ? t('الأداة ثابتة. اسحب القلم مرة واحدة للرسم؛ افتح القفل قبل تحريكها.', 'The guide is fixed. Draw with one pen drag; unlock before moving it.')
-              : t('حرّك الجسم أو مقابضه الآن. لن يبدأ الرسم حتى تقفل الأداة ثم تختار وضع الرسم.', 'Move the body or its handles. Drawing is disabled until you lock the guide and choose Draw.')}
+              ? state.tool === 'protractor' && state.protractor.rays.length === 1
+                ? t('الأداة ثابتة. اسحب الضلع الثاني من رأس المنقلة لقياس الزاوية ورسمه.', 'Guide locked. Drag the second ray from the protractor vertex to measure and draw the angle.')
+                : t('الأداة ثابتة. اسحب القلم أو إصبعك في وضع الكتابة للرسم؛ افتح القفل لتحريكها.', 'Guide locked. Drag the stylus or finger in Write mode to draw; unlock to adjust it.')
+              : t('حرّك الأداة واضبطها، ثم اضغط «اقفل قبل الرسم». وضع SCROLL يظل للتمرير.', 'Position the guide, then choose “Lock to draw.” SCROLL mode remains available for panning.')}
+          </p>
+          <p data-testid="geometry-tool-instructions" className="rounded-lg border border-[hsl(var(--petrol)/.18)] bg-[hsl(var(--petrol)/.06)] px-2.5 py-2 text-[11px] leading-relaxed text-slate-700">
+            {state.tool === 'ruler'
+              ? t('المسطرة: اضبط طولها وميلها، اقفلها، ثم اسحب بمحاذاة الحافة لرسم خط مستقيم.', 'Ruler: set its length and angle, lock it, then drag along the edge to draw a straight line.')
+              : state.tool === 'protractor'
+                ? t('المنقلة: ضع الرأس، اقفلها، ثم اسحب الضلع الأول وبعده الضلع الثاني من الرأس لعرض القياس.', 'Protractor: place the vertex, lock it, then draw the first and second rays from the vertex to show the angle.')
+                : t('الفرجار: حدّد المركز ونصف القطر، اقفل الأداة، ثم اسحب حول المركز لرسم دائرة أو قوس.', 'Compass: set the center and radius, lock it, then drag around the center to draw a circle or arc.')}
           </p>
           <div className="grid grid-cols-2 gap-1.5">
             <button type="button" data-testid="button-geometry-undo" onClick={onUndo} disabled={!canUndo}
@@ -221,6 +231,8 @@ type Gesture =
 
 type OverlayProps = {
   state: GeometryToolState | null;
+  inputMode: InputMode;
+  allowTouch: boolean;
   onChange: (state: GeometryToolState) => void;
   pageW: number;
   pageH: number;
@@ -240,7 +252,7 @@ function rulerGuide(ruler: GeometryToolState['ruler'], scale: number): Point {
   return { x: ruler.x - Math.sin(angle) * offset, y: ruler.y + Math.cos(angle) * offset };
 }
 
-export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, color, width, brush, highlight, opacity, roundness, onCommit }: OverlayProps) {
+export function GeometryToolOverlay({ state, inputMode, allowTouch, onChange, pageW, pageH, scale, color, width, brush, highlight, opacity, roundness, onCommit }: OverlayProps) {
   const gesture = useRef<Gesture | null>(null);
   const pointerId = useRef<number | null>(null);
   const positionedTool = useRef<GeometryToolName | null>(null);
@@ -283,7 +295,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Browser may not support capture on a synthetic event. */ }
   };
   const start = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!canStartGeometryPointer(event.pointerType, event.button, pointerId.current)) return;
+    if (!canStartGeometryPointer(event.pointerType, event.button, pointerId.current, allowTouch, event.isPrimary)) return;
     const point = toPage(event);
     const handle = (event.target as Element).closest?.('[data-geometry-handle]')?.getAttribute('data-geometry-handle') ?? '';
 
@@ -438,7 +450,7 @@ export function GeometryToolOverlay({ state, onChange, pageW, pageH, scale, colo
   return (
     <svg data-testid="geometry-overlay" data-geometry-tool={state.tool} data-geometry-locked={state.locked ? 'true' : 'false'}
       className="absolute inset-0 z-10 h-full w-full touch-none select-none" viewBox={`0 0 ${pageW} ${pageH}`} preserveAspectRatio="none"
-      style={{ opacity: state.opacity / 100, pointerEvents: instrumentPointerEvents, cursor: drawing || placement ? 'crosshair' : 'default' }}
+      style={{ opacity: state.opacity / 100, pointerEvents: inputMode === 'write' ? instrumentPointerEvents : 'none', cursor: drawing || placement ? 'crosshair' : 'default' }}
       onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event)} onPointerCancel={stop} onLostPointerCapture={stop}>
       {state.tool === 'ruler' && (
         <g transform={`translate(${state.ruler.x} ${state.ruler.y}) rotate(${state.ruler.angle})`} data-geometry-handle="ruler-body" pointerEvents={!state.locked && state.mode === 'adjust' ? 'all' : 'none'}>

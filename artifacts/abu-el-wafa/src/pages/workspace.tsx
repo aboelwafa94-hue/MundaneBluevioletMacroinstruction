@@ -155,7 +155,7 @@ const DEFAULT_PEN_PRESETS: PenPreset[] = [
 ];
 const sizeKey = (docId: string) => `aew:psz:${docId}`;
 const viewKey = (docId: string) => `aew:view:${docId}`;
-const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse'];
+const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'];
 const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
   if (!Array.isArray(value)) return [...DEFAULT_MAIN_TOOLBAR_ITEMS];
   const allowed = new Set<string>(DEFAULT_MAIN_TOOLBAR_ITEMS);
@@ -2446,9 +2446,10 @@ function Workspace({
     setAnnTick((n) => n + 1);
     return objects;
   }, []);
-  const commitGeometryObject = useCallback((object: AnnObj) => {
+  const commitGeometryObject = useCallback((input: AnnObj | AnnObj[]) => {
     const key = annKey(docId, 'page', page);
-    void loadAnnotationRecord(key).then((objects) => commit(key, [...objects, object]))
+    const additions = Array.isArray(input) ? input : [input];
+    void loadAnnotationRecord(key).then((objects) => commit(key, [...objects, ...additions]))
       .catch((error) => setSaveError(`تعذر حفظ الشكل: ${(error as Error).message}`));
   }, [commit, docId, loadAnnotationRecord, page]);
 
@@ -3189,7 +3190,7 @@ function Workspace({
 
   /* ---------- keyboard: fixed built-ins (yield to any user binding) ---------- */
   useEffect(() => {
-    const SHAPE_CODES: Record<string, Tool> = { KeyT: 'text', KeyL: 'line', KeyA: 'arrow', KeyR: 'rect', KeyO: 'ellipse' };
+    const SHAPE_CODES: Record<string, Tool> = { KeyT: 'text', KeyL: 'line', KeyA: 'arrow', KeyR: 'rect', KeyO: 'ellipse', KeyC: 'circle', KeyG: 'angle' };
     const onKey = (e: KeyboardEvent) => {
       if (!shortcutOwner) return;
       const target = e.target as HTMLElement | null;
@@ -4300,7 +4301,7 @@ interface SlotProps {
   rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
-  geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj) => void;
+  geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
@@ -4408,6 +4409,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.geometryTools?.tool && (
           <GeometryToolOverlay
             state={p.geometryTools}
+            inputMode={p.inputMode}
+            allowTouch={p.inputMode === 'write' && (!p.androidAutoInputRouting || p.androidFingerWritingEnabled)}
             onChange={p.onGeometryChange}
             pageW={p.pageW}
             pageH={p.pageH}
