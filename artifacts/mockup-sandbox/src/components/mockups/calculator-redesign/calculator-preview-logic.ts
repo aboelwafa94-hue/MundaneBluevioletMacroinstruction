@@ -8,7 +8,7 @@ export type PreviewKey = {
   kind?: "num" | "op" | "fn" | "ctl" | "eq" | "mem";
 };
 
-export const ROWS: PreviewKey[][] = [
+export const CURRENT_ROWS: PreviewKey[][] = [
   [
     { id: "calc", label: "CALC", shift: "SOLVE", kind: "fn" },
     { id: "integral", label: "∫dx", shift: "d/dx", kind: "fn" },
@@ -40,6 +40,42 @@ export const ROWS: PreviewKey[][] = [
     { id: ")", label: ")", kind: "fn" },
     { id: "x", label: "x", kind: "fn" },
     { id: "ans", label: "Ans", shift: "PreAns", kind: "fn" },
+  ],
+];
+
+/** Scientific keypad order transcribed from the user's reference image. */
+export const ROWS: PreviewKey[][] = [
+  [
+    { id: "calc", label: "CALC", shift: "SOLVE", kind: "fn" },
+    { id: "integral", label: "∫dx", shift: "d/dx", kind: "fn" },
+    { id: "up", label: "↑", kind: "fn" },
+    { id: "down", label: "↓", kind: "fn" },
+    { id: "inv", label: "x⁻¹", shift: "x!", kind: "fn" },
+    { id: "logBase", label: "Logₓy", shift: "Σ", kind: "fn" },
+  ],
+  [
+    { id: "fraction", label: "x/y", shift: "xᶻ", kind: "fn" },
+    { id: "sqrt", label: "√x", shift: "³√x", kind: "fn" },
+    { id: "sq", label: "x²", shift: "x³", kind: "fn" },
+    { id: "pow", label: "xʸ", shift: "ʸ√x", kind: "fn" },
+    { id: "log", label: "Log", shift: "10ˣ", kind: "fn" },
+    { id: "ln", label: "Ln", shift: "eˣ", kind: "fn" },
+  ],
+  [
+    { id: "negate", label: "(−)", alpha: "a", kind: "fn" },
+    { id: "dms", label: "° ′ ″", alpha: "b", kind: "fn" },
+    { id: "hyp", label: "hyp", alpha: "c", kind: "fn" },
+    { id: "sin", label: "Sin", shift: "Sin⁻¹", alpha: "d", kind: "fn" },
+    { id: "cos", label: "Cos", shift: "Cos⁻¹", alpha: "e", kind: "fn" },
+    { id: "tan", label: "Tan", shift: "Tan⁻¹", alpha: "f", kind: "fn" },
+  ],
+  [
+    { id: "mr", label: "RCL", shift: "STO", alpha: "CLR", kind: "mem" },
+    { id: "eng", label: "ENG", kind: "fn" },
+    { id: "(", label: "(", kind: "fn" },
+    { id: ")", label: ")", kind: "fn" },
+    { id: "sd", label: "S⇔D", kind: "fn" },
+    { id: "m+", label: "M+", shift: "M−", kind: "mem" },
   ],
 ];
 
@@ -91,7 +127,38 @@ export const PAD: PreviewKey[][] = [
   ],
 ];
 
-export const SHIFT_MAP: Record<string, string> = {
+export const REFERENCE_PAD: PreviewKey[][] = [
+  [
+    { id: "7", label: "7", shift: "CONST", kind: "num" },
+    { id: "8", label: "8", shift: "CONV", kind: "num" },
+    { id: "9", label: "9", shift: "SI", kind: "num" },
+    { id: "del", label: "DEL", shift: "Limit", kind: "ctl" },
+    { id: "ac", label: "AC", shift: "∞", kind: "ctl" },
+  ],
+  [
+    { id: "4", label: "4", shift: "MATRIX", kind: "num" },
+    { id: "5", label: "5", shift: "VECTOR", kind: "num" },
+    { id: "6", label: "6", shift: "FUNC", alpha: "HELP", kind: "num" },
+    { id: "*", label: "×", shift: "nPr", alpha: "GCD", kind: "op" },
+    { id: "/", label: "÷", shift: "nCr", alpha: "LCM", kind: "op" },
+  ],
+  [
+    { id: "1", label: "1", shift: "STAT", alpha: "STAT", kind: "num" },
+    { id: "2", label: "2", shift: "CMPLX", alpha: "CMPLX", kind: "num" },
+    { id: "3", label: "3", shift: "DISTR", alpha: "DISTR", kind: "num" },
+    { id: "+", label: "+", shift: "Pol", alpha: "Ceil", kind: "op" },
+    { id: "-", label: "−", shift: "Rec", alpha: "Floor", kind: "op" },
+  ],
+  [
+    { id: "0", label: "0", shift: "COPY", kind: "num" },
+    { id: ".", label: ".", shift: "PASTE", kind: "num" },
+    { id: "exp", label: "Exp", shift: "π", alpha: "RanInt", kind: "op" },
+    { id: "ans", label: "Ans", shift: "PreAns", alpha: "e", kind: "op" },
+    { id: "=", label: "=", shift: "History", kind: "eq" },
+  ],
+];
+
+export const CURRENT_SHIFT_MAP: Record<string, string> = {
   sin: "asin", cos: "acos", tan: "atan", sinh: "asinh", cosh: "acosh", tanh: "atanh",
   calc: "solve", integral: "derivative", log: "10x", ln: "ex", pow: "root", sqrt: "cbrt",
   sq: "cube", fact: "abs", npr: "gcd", ncr: "lcm", pi: "constants",
@@ -100,9 +167,28 @@ export const SHIFT_MAP: Record<string, string> = {
   "*": "npr", "/": "ncr", exp: "pi", ans: "preAns", "0": "copy", ".": "paste", "=": "history",
 };
 
-export const ALPHA_MAP: Record<string, string> = {
+export const CURRENT_ALPHA_MAP: Record<string, string> = {
   "7": "matrix", "8": "vector", "9": "functions", "6": "help", "*": "gcd",
   "/": "lcm", "1": "statistics", "2": "complex", "3": "distribution",
+};
+
+export const SHIFT_MAP: Record<string, string> = {
+  sin: "asin", cos: "acos", tan: "atan", sinh: "asinh", cosh: "acosh", tanh: "atanh",
+  calc: "solve", integral: "derivative", log: "10x", ln: "ex", pow: "root", sqrt: "cbrt",
+  sq: "cube", inv: "fact", logBase: "statistics", fact: "abs", npr: "gcd", ncr: "lcm", pi: "constants",
+  "7": "constants", "8": "conversion", "9": "si", "4": "matrix", "5": "vector",
+  del: "unsupported-limit", ac: "unsupported-infinity",
+  "6": "functions", "1": "statistics", "2": "complex", "3": "distribution",
+  "*": "npr", "/": "ncr", exp: "pi", ans: "preAns", "0": "copy", ".": "paste", "=": "history",
+  mr: "sto", "m+": "m-", "+": "unsupported-polar", "-": "unsupported-rectangular",
+  fraction: "unsupported-xz",
+};
+
+export const ALPHA_MAP: Record<string, string> = {
+  "6": "help", "*": "gcd",
+  "/": "lcm", "1": "statistics", "2": "complex", "3": "distribution",
+  negate: "A", dms: "B", hyp: "C", sin: "D", cos: "unsupported-variable-e", tan: "unsupported-variable-f",
+  mr: "mc", exp: "unsupported-random-int", ans: "e", "+": "unsupported-ceil", "-": "unsupported-floor",
 };
 
 export const INSERT: Record<string, string> = {
@@ -112,7 +198,7 @@ export const INSERT: Record<string, string> = {
   cbrt: "cbrt(", sq: "^2", cube: "^3", fact: "!", abs: "abs(", npr: "nPr(", ncr: "nCr(",
   gcd: "gcd(", lcm: "lcm(", pi: "pi", e: "e", inv: "^(-1)", "(": "(", ")": ")",
   ".": ".", exp: "*10^", ans: "Ans", preAns: "Ans", mr: "M", "/": "/", "*": "*",
-  "-": "-", "+": "+",
+  "-": "-", "+": "+", negate: "-",
 };
 
 export const MODE_MENU: Record<string, string[]> = {
@@ -141,18 +227,25 @@ export const MODE_AUDIT: Record<string, string> = {
   complex: "المقدار والجزآن الحقيقي والتخيلي تعمل عندما يكون الناتج رقمًا؛ عرض عدد مركب عام غير مدعوم.",
   distribution: "توزيعا Normal CDF وBinomial PDF يعملان بالمدخلات المعروضة فقط.",
   conversion: "التحويلات الأربع المعروضة تعمل؛ القائمة ليست محول وحدات شاملًا.",
-  constants: "π وe مدعومان. المرجع يضع CONST على SHIFT+π وSHIFT+7؛ أبقيتهما اختصارين لنفس القائمة.",
+  constants: "π وe مدعومان. في ترتيب المرجع تظهر CONST على SHIFT+7، ويُدخل π عبر SHIFT+Exp؛ لا يوجد زر π أساسي مستقل.",
   functions: "GCD وLCM وnPr وnCr تعمل على أمثلة ثابتة؛ هذه قائمة أمثلة وليست واجهة إدخال.",
   si: "هذه قائمة توضيحية فقط؛ المحرك لا يوفر تحويلات بادئات SI من هذه الشاشة.",
   help: "هذه أمثلة جاهزة فقط، وليست محتوى مساعدة تفاعليًا.",
 };
 
 export type KeyMode = "primary" | "shift" | "alpha";
-export function resolveKeyAction(id: string, mode: KeyMode, hyperbolic = false) {
+export function resolveKeyAction(
+  id: string,
+  mode: KeyMode,
+  hyperbolic = false,
+  maps: { shift?: Record<string, string>; alpha?: Record<string, string> } = {},
+) {
   const baseId = hyperbolic && id === "sin" ? "sinh"
     : hyperbolic && id === "cos" ? "cosh"
       : hyperbolic && id === "tan" ? "tanh" : id;
-  const map = mode === "shift" ? SHIFT_MAP : mode === "alpha" ? ALPHA_MAP : null;
+  const map = mode === "shift"
+    ? maps.shift ?? SHIFT_MAP
+    : mode === "alpha" ? maps.alpha ?? ALPHA_MAP : null;
   return map?.[baseId] ?? map?.[id] ?? baseId;
 }
 
