@@ -3899,6 +3899,7 @@ function Workspace({
                     selected={sel.key === k ? sel.ids : EMPTY}
                     onCommit={commit}
                     onSelect={onSelect}
+                    onToolChange={setTool}
                     onError={setRenderError}
                     onSize={reportSize}
                     boardLabel={layer === 'board'
@@ -4303,7 +4304,7 @@ interface SlotProps {
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
-  onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void;
+  onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void; onToolChange: (tool: Tool) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
 }
 
@@ -4397,6 +4398,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             androidFingerWritingEnabled={p.androidFingerWritingEnabled}
             windowsDesktopInput={p.windowsDesktopInput}
             onSelect={selectHere}
+            onToolChange={p.onToolChange}
             onCommit={commitHere}
             penSettings={p.penSettings}
             drawingProfile={p.drawingProfile}

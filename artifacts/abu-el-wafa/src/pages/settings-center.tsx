@@ -1073,7 +1073,7 @@ export default function SettingsCenterPage() {
                 onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
                 suffix=" ms"
               />
-              <p className="text-xs text-muted-foreground">الخط المستقيم يتحول إلى خط، والخط مع رأس سهم إلى سهم. اختر أداة التحديد ثم اسحب إحدى النقطتين لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
+              <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>
           </SettingCard>
           <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">
