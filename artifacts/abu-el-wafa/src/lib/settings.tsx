@@ -1,13 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { deleteThemeWallpaper, getThemeWallpaper, saveThemeWallpaper, type ThemeWallpaper } from './db';
+import { applyAppLanguage, localizeText, normalizeAppLanguage } from './app-language';
 
 export type BoardBackground = 'light' | 'dark' | 'custom';
 export type AppTheme = 'dark' | 'light';
 export type AppAccent = 'petrol' | 'blue' | 'gold';
 export type InterfaceDensity = 'comfortable' | 'compact';
 export type StartupBehavior = 'library' | 'last-document';
+export type { AppLanguage } from './app-language';
+import type { AppLanguage } from './app-language';
 
 export interface Settings {
+  language: AppLanguage;
   english: boolean;
   boardBackground: BoardBackground;
   boardCustomColor: string;
@@ -23,6 +27,7 @@ export interface Settings {
   confirmBeforeDelete: boolean;
 }
 interface Ctx extends Settings {
+  setLanguage: (v: AppLanguage) => void;
   setEnglish: (v: boolean) => void;
   setBoardBackground: (v: BoardBackground) => void;
   themeWallpaperUrls: Record<AppTheme, string | null>;
@@ -34,6 +39,7 @@ interface Ctx extends Settings {
 
 const KEY = 'aew:settings';
 export const DEFAULT_SETTINGS: Settings = {
+  language: 'ar',
   english: false,
   boardBackground: 'light',
   boardCustomColor: '#ffffff',
@@ -76,6 +82,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
+      language: normalizeAppLanguage(saved.language),
       english: saved.english === true,
       boardBackground: saved.boardBackground === 'dark' || saved.boardBackground === 'custom' ? saved.boardBackground : 'light',
       boardCustomColor: typeof saved.boardCustomColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardCustomColor)
@@ -140,6 +147,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => writeJSON(KEY, s), [s]);
   useEffect(() => {
     const root = document.documentElement;
+    applyAppLanguage(root, s.language);
+    document.title = s.language === 'en' ? 'Abu El Wafa Studio · Study Workspace' : 'استوديو ابوالوفا · Abu El Wafa Studio';
     root.dataset.aewTheme = s.theme;
     root.dataset.aewAccent = s.accent;
     root.dataset.aewDensity = s.density;
@@ -153,15 +162,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       s.theme === 'dark' ? `rgba(7, 17, 29, ${wallpaperOverlay})` : `rgba(248, 246, 239, ${wallpaperOverlay})`,
     );
     root.dataset.aewWallpaperActive = wallpaperUrl ? 'true' : 'false';
-  }, [s.theme, s.accent, s.density, s.fontScale, s.themeWallpaperOverlay, themeWallpaperUrls]);
+  }, [s.language, s.theme, s.accent, s.density, s.fontScale, s.themeWallpaperOverlay, themeWallpaperUrls]);
+  const setLanguage = useCallback((language: AppLanguage) => setS((p) => ({ ...p, language })), []);
   const setEnglish = useCallback((english: boolean) => setS((p) => ({ ...p, english })), []);
   const setBoardBackground = useCallback((boardBackground: BoardBackground) => setS((p) => ({ ...p, boardBackground })), []);
   const setValue = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
     setS((p) => ({ ...p, [key]: value }));
   }, []);
-  const t = useCallback((ar: string, en: string) => (s.english ? `${ar} · ${en}` : ar), [s.english]);
+  const t = useCallback((ar: string, en: string) => (
+    localizeText(ar, en, s.language, s.english)
+  ), [s.language, s.english]);
   return <SettingsCtx.Provider value={{
-    ...s, setEnglish, setBoardBackground, setValue, t,
+    ...s, setLanguage, setEnglish, setBoardBackground, setValue, t,
     themeWallpaperUrls, saveThemeWallpaper: persistThemeWallpaper, clearThemeWallpaper: removeThemeWallpaper,
   }}>{children}</SettingsCtx.Provider>;
 }
@@ -174,7 +186,8 @@ export function useSettings() {
 
 /** Arabic label with optional secondary English line. */
 export function L({ ar, en, inline = false, className }: { ar: string; en: string; inline?: boolean; className?: string }) {
-  const { english } = useSettings();
+  const { english, language } = useSettings();
+  if (language === 'en') return <span className={className} lang="en">{en}</span>;
   if (!english) return <span className={className}>{ar}</span>;
   return (
     <span className={`${className ?? ''} ${inline ? 'inline-flex items-baseline gap-1.5' : 'inline-flex flex-col leading-tight'}`}>

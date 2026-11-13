@@ -2,8 +2,10 @@ export type TactGestureAction =
   | 'toggleMode'
   | 'eraser'
   | 'togglePenEraser'
+  | 'togglePreviousTool'
   | 'undo'
   | 'redo'
+  | 'fitPage'
   | 'calculator';
 
 export type TactGestureId = 'longPress' | 'doubleClick';
@@ -33,8 +35,10 @@ export const TACT_GESTURE_ACTIONS: Array<{
   { id: 'toggleMode', ar: 'التبديل بين WRITE وSCROLL', en: 'Toggle WRITE / SCROLL' },
   { id: 'eraser', ar: 'تفعيل الممحاة', en: 'Activate eraser' },
   { id: 'togglePenEraser', ar: 'التبديل بين القلم والممحاة', en: 'Toggle pen / eraser' },
+  { id: 'togglePreviousTool', ar: 'التبديل بين الأداة الحالية والسابقة', en: 'Toggle current / previous tool' },
   { id: 'undo', ar: 'تراجع', en: 'Undo' },
   { id: 'redo', ar: 'إعادة', en: 'Redo' },
+  { id: 'fitPage', ar: 'ملاءمة الصفحة', en: 'Fit page' },
   { id: 'calculator', ar: 'إظهار / إخفاء الآلة الحاسبة', en: 'Show / hide calculator' },
 ];
 

@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useSettings } from '@/lib/settings';
 
 export interface SettingsNavigationItem {
   id: string;
@@ -75,6 +76,7 @@ export function SettingsCenterShell({
   noResultsLabel = 'لا توجد إعدادات مطابقة. جرّب كلمات أخرى.',
   resultsLabel = 'إعدادات مطابقة',
 }: SettingsCenterShellProps) {
+  const { t } = useSettings();
   const activeItem = navigationSections
     .flatMap((section) => section.items)
     .find((item) => item.id === activeSectionId);
@@ -109,7 +111,7 @@ export function SettingsCenterShell({
               </span>
               <div className="min-w-0">
                 <h1 className="truncate font-display text-xl leading-tight sm:text-2xl">{title}</h1>
-                <p className="hidden text-xs text-muted-foreground sm:block">استوديو ابوالوفا · إعدادات هذا الجهاز</p>
+                <p className="hidden text-xs text-muted-foreground sm:block">{t('استوديو ابوالوفا · إعدادات هذا الجهاز', 'Abu El Wafa Studio · Device settings')}</p>
               </div>
             </div>
           </div>
@@ -136,11 +138,11 @@ export function SettingsCenterShell({
 
       <div className="relative z-[2] mx-auto grid min-h-[calc(100dvh-4.25rem)] max-w-[1600px] grid-cols-1 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside
-          aria-label="فئات الإعدادات"
+          aria-label={t('فئات الإعدادات', 'Settings categories')}
           data-testid="settings-category-sidebar"
           className="border-b border-border bg-sidebar md:border-b-0 md:border-e"
         >
-          <nav aria-label="أقسام الإعدادات" className="flex gap-2 overflow-x-auto p-3 md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5">
+          <nav aria-label={t('أقسام الإعدادات', 'Settings sections')} className="flex gap-2 overflow-x-auto p-3 md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5">
             {navigationSections.map((section) => (
               <section key={section.id} className="shrink-0 md:shrink">
                 <h2 className="mb-2 hidden px-2 text-[11px] font-semibold tracking-wide text-muted-foreground md:block">

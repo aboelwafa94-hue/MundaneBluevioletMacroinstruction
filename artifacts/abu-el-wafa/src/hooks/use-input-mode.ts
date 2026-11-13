@@ -7,8 +7,12 @@ import {
 import {
   ANDROID_INPUT_PREFERENCES_EVENT, DEFAULT_ANDROID_INPUT_PREFERENCES,
   normalizeAndroidInputPreferences, readAndroidInputPreferences, shouldRecognizeAndroidPenDoubleTap,
-  writeAndroidInputPreferences,
-  type AndroidInputPreferences, type AndroidPenTapSample,
+  replayBufferedAndroidPenMoves, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
+  ANDROID_MULTI_TOUCH_TAP_MOVE_TOLERANCE_PX,
+  getAndroidMultiTouchGestureAction, shouldJoinAndroidTwoFingerTapSequence,
+  shouldRecognizeAndroidMultiTouchTap,
+  type AndroidInputPreferences, type AndroidMultiTouchTapSample,
+  type AndroidPenTapSample, type AndroidTwoFingerTapSequence,
 } from '@/lib/android-input-preferences';
 import {
   canStartTactGesture,
@@ -25,10 +29,20 @@ const KEY = 'aew:input-mode';
 const AXIS_KEY = 'aew:scroll-axis';
 export type ScrollAxis = 'vertical' | 'horizontal';
 type TouchPoint = { x: number; y: number; target: EventTarget | null };
+type AndroidMultiTouchContact = { startX: number; startY: number; x: number; y: number; startedAt: number; endedAt: number | null };
+type AndroidMultiTouchCandidate = {
+  contacts: Map<number, AndroidMultiTouchContact>;
+  fingerCount: number;
+  firstStartedAt: number;
+  latestStartedAt: number;
+  moved: boolean;
+  invalid: boolean;
+};
 type AndroidPenPointerCandidate = {
   pointerId: number;
   target: EventTarget;
   down: PointerEventInit;
+  bufferedMoves: PointerEventInit[];
   startedAt: number;
   matchesPrevious: boolean;
   forwarding: boolean;
@@ -155,6 +169,9 @@ export function useInputMode(
   const pen = useRef<number | null>(null);
   const touches = useRef(new Map<number, TouchPoint>());
   const blockedTouches = useRef(new Set<number>());
+  const androidMultiTouchCandidate = useRef<AndroidMultiTouchCandidate | null>(null);
+  const androidTwoFingerTapSequence = useRef<AndroidTwoFingerTapSequence | null>(null);
+  const androidMultiTouchTimer = useRef<number | null>(null);
   const androidPenTapCandidate = useRef<AndroidPenPointerCandidate | null>(null);
   const androidPendingPenTap = useRef<AndroidPendingPenTap | null>(null);
   const pinchIds = useRef<[number, number] | null>(null);
@@ -258,6 +275,8 @@ export function useInputMode(
   }, [flushPinchZoom]);
   useEffect(() => () => {
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
+    if (androidMultiTouchTimer.current != null) window.clearTimeout(androidMultiTouchTimer.current);
+    androidMultiTouchTimer.current = null;
     clearGestureState();
     flushPendingAndroidPenTap();
     const activePenTap = androidPenTapCandidate.current;
@@ -332,7 +351,170 @@ export function useInputMode(
     flushPinchZoom();
     setMode(next);
   }, [androidAutoRouting, clearGestureState, flushPinchZoom, releasePanCapture, windowsDesktopInput]);
+  const clearAndroidMultiTouchTimer = useCallback(() => {
+    if (androidMultiTouchTimer.current != null) window.clearTimeout(androidMultiTouchTimer.current);
+    androidMultiTouchTimer.current = null;
+  }, []);
+  const clearAndroidMultiTouchSequence = useCallback(() => {
+    clearAndroidMultiTouchTimer();
+    androidTwoFingerTapSequence.current = null;
+  }, [clearAndroidMultiTouchTimer]);
+  const firePendingAndroidDoubleTap = useCallback(() => {
+    const sequence = androidTwoFingerTapSequence.current;
+    clearAndroidMultiTouchSequence();
+    if (sequence?.taps !== 2) return;
+    const action = getAndroidMultiTouchGestureAction(
+      androidInputPreferencesRef.current.multiTouchGestures,
+      2,
+      2,
+    );
+    if (action) gestureActionRef.current?.(action);
+  }, [clearAndroidMultiTouchSequence]);
+  const scheduleAndroidMultiTouchSequenceExpiry = useCallback((sequence: AndroidTwoFingerTapSequence) => {
+    clearAndroidMultiTouchTimer();
+    const windowMs = androidInputPreferencesRef.current.multiTouchGestures.tapIntervalMs;
+    const wait = Math.max(0, sequence.endedAt + windowMs - performance.now());
+    androidMultiTouchTimer.current = window.setTimeout(() => {
+      if (androidTwoFingerTapSequence.current !== sequence) return;
+      if (sequence.taps === 2) firePendingAndroidDoubleTap();
+      else clearAndroidMultiTouchSequence();
+    }, wait);
+  }, [clearAndroidMultiTouchSequence, clearAndroidMultiTouchTimer, firePendingAndroidDoubleTap]);
+  const beginAndroidMultiTouchContact = useCallback((
+    pointerId: number,
+    x: number,
+    y: number,
+    activeTouchCount: number,
+  ) => {
+    if (!androidAutoRouting) return;
+    const startedAt = performance.now();
+    let candidate = androidMultiTouchCandidate.current;
+    if (!candidate) {
+      const sequence = androidTwoFingerTapSequence.current;
+      if (sequence) {
+        const elapsed = startedAt - sequence.endedAt;
+        const interval = androidInputPreferencesRef.current.multiTouchGestures.tapIntervalMs;
+        if (elapsed > interval) {
+          if (sequence.taps === 2) firePendingAndroidDoubleTap();
+          else clearAndroidMultiTouchSequence();
+        } else {
+          // Give a possible third two-finger tap time to complete before
+          // deciding whether the preceding pair was only a double tap.
+          clearAndroidMultiTouchTimer();
+        }
+      }
+      candidate = {
+        contacts: new Map(),
+        fingerCount: 0,
+        firstStartedAt: startedAt,
+        latestStartedAt: startedAt,
+        moved: false,
+        invalid: false,
+      };
+      androidMultiTouchCandidate.current = candidate;
+    }
+    const contact: AndroidMultiTouchContact = {
+      startX: x, startY: y, x, y, startedAt, endedAt: null,
+    };
+    candidate.contacts.set(pointerId, contact);
+    candidate.fingerCount = Math.max(candidate.fingerCount, candidate.contacts.size);
+    candidate.latestStartedAt = startedAt;
+    if (candidate.fingerCount > 3
+      || startedAt - candidate.firstStartedAt > 120
+      || activeTouchCount !== candidate.contacts.size) {
+      candidate.invalid = true;
+    }
+  }, [androidAutoRouting, clearAndroidMultiTouchSequence, clearAndroidMultiTouchTimer, firePendingAndroidDoubleTap]);
+  const updateAndroidMultiTouchContact = useCallback((pointerId: number, x: number, y: number, endedAt?: number) => {
+    const candidate = androidMultiTouchCandidate.current;
+    const contact = candidate?.contacts.get(pointerId);
+    if (!candidate || !contact) return;
+    contact.x = x;
+    contact.y = y;
+    if (endedAt !== undefined) contact.endedAt = endedAt;
+    if (Math.hypot(x - contact.startX, y - contact.startY) > ANDROID_MULTI_TOUCH_TAP_MOVE_TOLERANCE_PX) candidate.moved = true;
+  }, []);
+  const finishAndroidMultiTouchCandidate = useCallback(() => {
+    const candidate = androidMultiTouchCandidate.current;
+    androidMultiTouchCandidate.current = null;
+    if (!candidate) return;
+    const priorSequence = androidTwoFingerTapSequence.current;
+    const finishPendingDoubleIfNeeded = () => {
+      if (priorSequence?.taps === 2 && androidTwoFingerTapSequence.current === priorSequence) {
+        firePendingAndroidDoubleTap();
+      } else {
+        clearAndroidMultiTouchSequence();
+      }
+    };
+    const endedAt = Math.max(
+      candidate.firstStartedAt,
+      ...[...candidate.contacts.values()].map((contact) => contact.endedAt ?? performance.now()),
+    );
+    const points = [...candidate.contacts.values()];
+    const sample: AndroidMultiTouchTapSample = {
+      fingerCount: candidate.fingerCount,
+      x: points.reduce((sum, point) => sum + point.startX, 0) / Math.max(1, points.length),
+      y: points.reduce((sum, point) => sum + point.startY, 0) / Math.max(1, points.length),
+      startedAt: candidate.firstStartedAt,
+      endedAt,
+      moved: candidate.moved || candidate.invalid
+        || candidate.latestStartedAt - candidate.firstStartedAt > 120,
+    };
+    if (!shouldRecognizeAndroidMultiTouchTap(sample)) {
+      finishPendingDoubleIfNeeded();
+      return;
+    }
+    const settings = androidInputPreferencesRef.current.multiTouchGestures;
+    if (sample.fingerCount === 3) {
+      if (priorSequence?.taps === 2) firePendingAndroidDoubleTap();
+      else clearAndroidMultiTouchSequence();
+      const action = getAndroidMultiTouchGestureAction(settings, 3, 1);
+      if (action) gestureActionRef.current?.(action);
+      return;
+    }
+    const sequence = androidTwoFingerTapSequence.current;
+    if (sequence && shouldJoinAndroidTwoFingerTapSequence(sequence, sample, settings.tapIntervalMs)) {
+      clearAndroidMultiTouchTimer();
+      if (sequence.taps === 1) {
+        const next: AndroidTwoFingerTapSequence = {
+          taps: 2, x: sample.x, y: sample.y, endedAt: sample.endedAt,
+        };
+        const tripleTapAction = getAndroidMultiTouchGestureAction(settings, 2, 3);
+        if (!tripleTapAction) {
+          const doubleTapAction = getAndroidMultiTouchGestureAction(settings, 2, 2);
+          androidTwoFingerTapSequence.current = null;
+          if (doubleTapAction) gestureActionRef.current?.(doubleTapAction);
+        } else {
+          androidTwoFingerTapSequence.current = next;
+          scheduleAndroidMultiTouchSequenceExpiry(next);
+        }
+      } else {
+        const action = getAndroidMultiTouchGestureAction(settings, 2, 3);
+        clearAndroidMultiTouchSequence();
+        if (action) gestureActionRef.current?.(action);
+      }
+      return;
+    }
+    if (sequence?.taps === 2) firePendingAndroidDoubleTap();
+    else clearAndroidMultiTouchSequence();
+    const firstTap: AndroidTwoFingerTapSequence = {
+      taps: 1, x: sample.x, y: sample.y, endedAt: sample.endedAt,
+    };
+    if (getAndroidMultiTouchGestureAction(settings, 2, 2)
+      || getAndroidMultiTouchGestureAction(settings, 2, 3)) {
+      androidTwoFingerTapSequence.current = firstTap;
+      scheduleAndroidMultiTouchSequenceExpiry(firstTap);
+    }
+  }, [
+    clearAndroidMultiTouchSequence, clearAndroidMultiTouchTimer, firePendingAndroidDoubleTap,
+    scheduleAndroidMultiTouchSequenceExpiry,
+  ]);
+  const resetAndroidMultiTouchGestures = useCallback(() => {
+    androidMultiTouchCandidate.current = null;
+    clearAndroidMultiTouchSequence();
+  }, [clearAndroidMultiTouchSequence]);
   const cancelConcurrentTouches = () => {
+    resetAndroidMultiTouchGestures();
     for (const [touchId, point] of [...touches.current.entries()]) {
       blockedTouches.current.add(touchId);
       if (point.target && typeof PointerEvent === 'function') {
@@ -387,6 +569,7 @@ export function useInputMode(
       pointerId: e.pointerId,
       target: e.target,
       down: pointerSnapshot(e.nativeEvent),
+      bufferedMoves: [],
       startedAt,
       matchesPrevious,
       forwarding: false,
@@ -408,6 +591,7 @@ export function useInputMode(
       if (androidAutoRouting) flushPendingAndroidPenTap();
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY, target: e.target });
       if (blockedTouches.current.size || shouldBlockTouchDuringStylusContact(e.pointerType, pen.current !== null, androidAutoRouting)) {
+        if (androidAutoRouting) resetAndroidMultiTouchGestures();
         blockedTouches.current.add(e.pointerId);
         pan.current = null;
         e.preventDefault();
@@ -415,6 +599,7 @@ export function useInputMode(
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
         return;
       }
+      beginAndroidMultiTouchContact(e.pointerId, e.clientX, e.clientY, touches.current.size);
       if (touches.current.size >= 2) {
         const pair = [...touches.current.entries()].slice(-2);
         const [firstId, first] = pair[0];
@@ -525,21 +710,47 @@ export function useInputMode(
     if (androidPenTap?.pointerId === e.pointerId) {
       e.preventDefault();
       e.stopPropagation();
-      if (!androidPenTap.forwarding && Math.hypot(e.clientX - (androidPenTap.down.clientX ?? e.clientX), e.clientY - (androidPenTap.down.clientY ?? e.clientY)) > 8) {
+      const wasForwarding = androidPenTap.forwarding;
+      if (!wasForwarding) {
+        // Keep every native sample gathered before the stroke threshold. The
+        // old path replayed only the final move, which dropped the beginning
+        // of fine strokes and made handwriting look interrupted.
+        androidPenTap.bufferedMoves.push(pointerSnapshot(e.nativeEvent));
+      }
+      const shouldStartStroke = !wasForwarding && (
+        shouldStartAndroidPenStroke(
+          { x: androidPenTap.down.clientX ?? e.clientX, y: androidPenTap.down.clientY ?? e.clientY },
+          { x: e.clientX, y: e.clientY },
+          androidPenTap.bufferedMoves.length,
+        )
+      );
+      if (shouldStartStroke) {
         if (androidPenTap.matchesPrevious) flushPendingAndroidPenTap();
         androidPenTap.forwarding = dispatchAndroidPenReplay(androidPenTap.target, 'pointerdown', androidPenTap.down);
+        if (androidPenTap.forwarding) {
+          replayBufferedAndroidPenMoves(androidPenTap.bufferedMoves, (move) => {
+            dispatchAndroidPenReplay(androidPenTap.target, 'pointermove', move);
+          });
+          androidPenTap.bufferedMoves = [];
+        }
       }
-      if (androidPenTap.forwarding) {
+      if (wasForwarding) {
         dispatchAndroidPenReplay(androidPenTap.target, 'pointermove', pointerSnapshot(e.nativeEvent));
       }
       return;
     }
     if (e.pointerType === 'touch') {
       const point = touches.current.get(e.pointerId);
-      if (point) { point.x = e.clientX; point.y = e.clientY; }
+      if (point) {
+        point.x = e.clientX;
+        point.y = e.clientY;
+        updateAndroidMultiTouchContact(e.pointerId, e.clientX, e.clientY);
+      }
       if (blockedTouches.current.has(e.pointerId)) {
         e.preventDefault();
         e.stopPropagation();
+        const candidate = androidMultiTouchCandidate.current;
+        if (candidate && candidate.fingerCount >= 2 && !candidate.moved) return;
         const ids = pinchIds.current;
         if (ids) {
           const a = touches.current.get(ids[0]), b = touches.current.get(ids[1]);
@@ -694,6 +905,11 @@ export function useInputMode(
     if (e.pointerType === 'touch') {
       const isSyntheticCancel = e.type === 'pointercancel' && preserveCancel.current === e.pointerId;
       if (!isSyntheticCancel) {
+        updateAndroidMultiTouchContact(e.pointerId, e.clientX, e.clientY, performance.now());
+        if (e.type === 'pointercancel' || e.type === 'lostpointercapture') {
+          const candidate = androidMultiTouchCandidate.current;
+          if (candidate) candidate.invalid = true;
+        }
         touches.current.delete(e.pointerId);
         blockedTouches.current.delete(e.pointerId);
       }
@@ -706,6 +922,9 @@ export function useInputMode(
         pinchDistance.current = 0;
         pinchCenter.current = null;
         flushPinchZoom();
+      }
+      if (!isSyntheticCancel && androidAutoRouting && touches.current.size === 0) {
+        finishAndroidMultiTouchCandidate();
       }
     }
     if (pen.current === e.pointerId) pen.current = null;

@@ -58,10 +58,16 @@ import {
 import { shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
-  resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
+  isInwardEdgeSwipe, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
   type WorkspaceFileDrawerAction, type WorkspaceFileDrawerEdge, type WorkspaceFileDrawerSettings,
   type WorkspaceFileDropTarget,
 } from '@/lib/workspace-file-drawer';
+import {
+  hasReachedPageScrollTarget,
+  shouldPreserveNativeSmoothPageNavigation,
+  shouldUseSmoothPageJump,
+} from '@/lib/pdf-page-navigation';
+import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
 import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
@@ -192,6 +198,9 @@ export default function WorkspaceRoute() {
   const id = params.id ?? '';
   const [, navigate] = useLocation();
   const { t } = useSettings();
+  const remote = useRemote();
+  const routeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
+  const androidEdgeGestures = routeInputEnvironment.platform === 'android' && routeInputEnvironment.runtime === 'tauri';
   const calculator = useCalculator();
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const [floatingPdfFullscreen, setFloatingPdfFullscreen] = useState(false);
@@ -259,7 +268,7 @@ export default function WorkspaceRoute() {
   const floatingPreview = useRef<WorkspaceLayoutState['floating'] | null>(null);
   const scrollContainers = useRef(new Map<WorkspacePane, HTMLDivElement>());
   const syncGuard = useRef(false);
-  const edgeGesture = useRef<{ edge: WorkspaceFileDrawerEdge; pointerId: number; x: number; y: number; moved: boolean; handle: boolean } | null>(null);
+  const edgeGesture = useRef<{ edge: WorkspaceFileDrawerEdge; pointerId: number; x: number; y: number; moved: boolean; handle: boolean; pointerType: string } | null>(null);
   const suppressHandleClick = useRef(false);
 
   useEffect(() => { writeJSON(MULTI_WORKSPACE_KEY, layout); }, [layout]);
@@ -400,13 +409,17 @@ export default function WorkspaceRoute() {
       window.dispatchEvent(new CustomEvent('aew:toggle-library-files', { detail: { edge } }));
       return;
     }
-    window.dispatchEvent(new Event('aew:close-library-files'));
-    if (openDocumentsDrawer && openDocumentsDrawerEdge === edge) {
-      setOpenDocumentsDrawer(false);
+    if (action === 'open-documents') {
+      window.dispatchEvent(new Event('aew:close-library-files'));
+      if (openDocumentsDrawer && openDocumentsDrawerEdge === edge) {
+        setOpenDocumentsDrawer(false);
+        return;
+      }
+      setOpenDocumentsDrawerEdge(edge);
+      setOpenDocumentsDrawer(true);
       return;
     }
-    setOpenDocumentsDrawerEdge(edge);
-    setOpenDocumentsDrawer(true);
+    remote.invokeAction(action);
   };
   const beginEdgeGesture = (
     edge: WorkspaceFileDrawerEdge,
@@ -417,15 +430,15 @@ export default function WorkspaceRoute() {
     if (!handle) event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    edgeGesture.current = { edge, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, handle };
+    edgeGesture.current = { edge, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, handle, pointerType: event.pointerType };
   };
   const moveEdgeGesture = (event: ReactPointerEvent<HTMLElement>) => {
     const active = edgeGesture.current;
     if (!active || active.pointerId !== event.pointerId || active.moved) return;
     const dx = event.clientX - active.x;
     const dy = event.clientY - active.y;
-    const inward = active.edge === 'left' ? dx >= 38 : dx <= -38;
-    if (!inward || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+    const touchEnhancement = androidEdgeGestures && active.pointerType === 'touch';
+    if (!isInwardEdgeSwipe(active.edge, dx, dy, touchEnhancement ? 28 : 38, touchEnhancement ? 1.15 : 1.25)) return;
     event.preventDefault();
     event.stopPropagation();
     active.moved = true;
@@ -614,14 +627,22 @@ export default function WorkspaceRoute() {
           <div key={edge} data-testid={`workspace-edge-swipe-${edge}`} aria-hidden="true"
             onPointerDown={(event) => beginEdgeGesture(edge, event, false)}
             onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
-            className={cn('absolute inset-y-0 z-[80] w-4 touch-pan-y',
-              edge === 'left' ? 'left-5 bg-gradient-to-r from-[hsl(var(--petrol)/.12)] to-transparent' : 'right-5 bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent')} />
+            className={cn('absolute inset-y-0 z-[80] touch-pan-y',
+              androidEdgeGestures ? 'w-9' : 'w-4',
+              edge === 'left'
+                ? cn(androidEdgeGestures ? 'left-7' : 'left-5', 'bg-gradient-to-r from-[hsl(var(--petrol)/.12)] to-transparent')
+                : cn(androidEdgeGestures ? 'right-7' : 'right-5', 'bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent'))} />
         )
       ))}
       {fileDrawerSettings.mode === 'handle' && (['left', 'right'] as const).map((edge) => {
         const action = workspaceFileDrawerActionForEdge(fileDrawerSettings, edge);
         if (action === 'none') return null;
-        const label = action === 'library' ? t('فتح ملفات المكتبة', 'Open library files') : t('فتح الملفات المفتوحة', 'Open open documents');
+        const shortcut = ACTIONS.find((entry) => entry.id === action);
+        const label = action === 'library'
+          ? t('فتح ملفات المكتبة', 'Open library files')
+          : action === 'open-documents'
+            ? t('فتح الملفات المفتوحة', 'Open open documents')
+            : shortcut ? t(shortcut.ar, shortcut.en) : t('تنفيذ اختصار الحافة', 'Run edge shortcut');
         return <button key={edge} type="button" data-testid={`workspace-edge-handle-${edge}`} aria-label={label} title={label}
           onPointerDown={(event) => beginEdgeGesture(edge, event, true)}
           onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
@@ -1070,6 +1091,7 @@ function Workspace({
   const fullscreenFitReferencePage = useRef(initialLayerView.page);
   const fullscreenScrollDrivenPage = useRef<number | null>(null);
   const pendingFullscreenPageJump = useRef<number | null>(null);
+  const smoothFullscreenPageTarget = useRef<number | null>(null);
   const lastFullscreenLayout = useRef<Layout | null>(null);
   const pendingZoomAnchor = useRef<{
     page: number; anchor: PdfPageAnchor; viewportX: number; viewportY: number;
@@ -1146,6 +1168,8 @@ function Workspace({
   const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
   const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
   const [pageInput, setPageInput] = useState(String(initialPage));
+  const [fullscreenCounterEditing, setFullscreenCounterEditing] = useState(false);
+  const [fullscreenCounterValue, setFullscreenCounterValue] = useState(String(initialPage));
   const [range, setRange] = useState({ vf: 0, vl: 0 });
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   useEffect(() => {
@@ -1196,6 +1220,13 @@ function Workspace({
     readJSON<Partial<ToolPrefs>>(`${PREFS_KEY}:${docId}`, readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
     DEFAULT_PREFS,
   ));
+  const previousToolRef = useRef<Tool | null>(null);
+  const observedToolRef = useRef(prefs.tool);
+  useEffect(() => {
+    if (observedToolRef.current === prefs.tool) return;
+    previousToolRef.current = observedToolRef.current;
+    observedToolRef.current = prefs.tool;
+  }, [prefs.tool]);
   const [tb, setTb] = useState<ToolbarState>(() => {
     const saved = readJSON<Partial<ToolbarState>>(TB_KEY, {});
     return { ...DEFAULT_TOOLBAR, ...saved, ...normalizeToolbarPosition(saved) };
@@ -1939,6 +1970,7 @@ function Workspace({
   const pendingLayoutPage = useRef<number | null>(null);
   const navLock = useRef(0);
   const navTarget = useRef<number | null>(null);
+  const smoothPageNavigation = useRef(false);
   const didInit = useRef(false);
   const rafId = useRef(0);
 
@@ -1965,7 +1997,9 @@ function Workspace({
       });
       anchor.current = { i: vf, off: (position - Lo.tops[vf]) / Math.max(1, Lo.hs[vf]) };
       setRange((r) => r.vf === vf && r.vl === vl ? r : { vf, vl });
+      if (smoothFullscreenPageTarget.current === activePage) smoothFullscreenPageTarget.current = null;
       if (activePage !== page) {
+        if (smoothFullscreenPageTarget.current !== null) return;
         fullscreenScrollDrivenPage.current = activePage;
         navTarget.current = null;
         setPage(activePage);
@@ -1976,6 +2010,11 @@ function Workspace({
     const viewport = Lo.horizontal ? el.clientWidth || 1 : el.clientHeight || 1;
     const starts = Lo.horizontal ? Lo.lefts : Lo.tops;
     const extents = Lo.horizontal ? Lo.ws : Lo.hs;
+    if (smoothPageNavigation.current && navTarget.current !== null) {
+      const maxPosition = Math.max(0, (Lo.horizontal ? Lo.totalWidth - el.clientWidth : Lo.total - el.clientHeight));
+      const targetPosition = Math.max(0, Math.min(maxPosition, starts[navTarget.current] - 12));
+      if (hasReachedPageScrollTarget(position, targetPosition)) smoothPageNavigation.current = false;
+    }
     const last = starts.length - 1;
     let vf = lastStart(starts, position);
     if (starts[vf] + extents[vf] <= position && vf < last) vf++;
@@ -2035,17 +2074,28 @@ function Workspace({
         && lastFullscreenLayout.current === layout;
       if (pendingJump != null) {
         const jumpIndex = Math.max(0, Math.min(pendingJump - 1, layout.tops.length - 1));
-        el.scrollLeft = Math.max(0, Math.min(
+        const targetLeft = Math.max(0, Math.min(
           layout.totalWidth - el.clientWidth,
           (layout.lefts[jumpIndex] ?? 0) + (layout.ws[jumpIndex] ?? 0) / 2 - el.clientWidth / 2,
         ));
-        el.scrollTop = Math.max(0, Math.min(layout.total - el.clientHeight, layout.tops[jumpIndex] ?? 0));
+        const targetTop = Math.max(0, Math.min(layout.total - el.clientHeight, layout.tops[jumpIndex] ?? 0));
+        const distance = Math.hypot(targetLeft - el.scrollLeft, targetTop - el.scrollTop);
+        const smooth = shouldUseSmoothPageJump(activeScrollSettingsRef.current.smooth, distance, Math.hypot(el.clientWidth, el.clientHeight));
+        smoothFullscreenPageTarget.current = smooth ? jumpIndex + 1 : null;
+        if (smooth) {
+          el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+        } else {
+          el.scrollLeft = targetLeft;
+          el.scrollTop = targetTop;
+        }
         fullscreenAnchor.current = { x: 0.5, y: 0 };
         pendingFullscreenPageJump.current = null;
         fullscreenScrollDrivenPage.current = null;
       } else if (scrollDrivenPageChange) {
         // Continuous scrolling already positioned the active page; don't jump it back to the viewport center.
         fullscreenScrollDrivenPage.current = null;
+      } else if (smoothFullscreenPageTarget.current !== null) {
+        // A new page layout must not interrupt an in-flight native smooth jump.
       } else if (pendingZoom?.page === page) {
         const positionLeft = layout.lefts[index] ?? 0;
         const positionTop = layout.tops[index] ?? 0;
@@ -2144,8 +2194,15 @@ function Workspace({
       el.scrollTop = scroll.top;
       pendingZoomAnchor.current = null;
     } else if (navTarget.current != null && performance.now() < navLock.current) {
-      if (layout.horizontal) el.scrollLeft = Math.max(0, layout.lefts[navTarget.current] - 12);
-      else el.scrollTop = Math.max(0, layout.tops[navTarget.current] - 12);
+      if (!shouldPreserveNativeSmoothPageNavigation({
+        smooth: smoothPageNavigation.current,
+        targetIndex: navTarget.current,
+        now: performance.now(),
+        lockUntil: navLock.current,
+      })) {
+        if (layout.horizontal) el.scrollLeft = Math.max(0, layout.lefts[navTarget.current] - 12);
+        else el.scrollTop = Math.max(0, layout.tops[navTarget.current] - 12);
+      }
     } else {
       const a = anchor.current;
       const pending = pendingLayoutPage.current;
@@ -2167,6 +2224,8 @@ function Workspace({
     const el = containerRef.current, Lo = layoutRef.current;
     if (!Lo) return;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo.tops.length);
+    smoothPageNavigation.current = false;
+    smoothFullscreenPageTarget.current = null;
     if (meta?.kind === 'pdf') beginPdfTiming('pageJump', docId, next);
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
@@ -2180,11 +2239,20 @@ function Workspace({
       rememberLayerView({ page: next });
       if (next === page && el) {
         const index = next - 1;
-        el.scrollLeft = Math.max(0, Math.min(
+        const targetLeft = Math.max(0, Math.min(
           Lo.totalWidth - el.clientWidth,
           (Lo.lefts[index] ?? 0) + (Lo.ws[index] ?? 0) / 2 - el.clientWidth / 2,
         ));
-        el.scrollTop = Math.max(0, Math.min(Lo.total - el.clientHeight, Lo.tops[index] ?? 0));
+        const targetTop = Math.max(0, Math.min(Lo.total - el.clientHeight, Lo.tops[index] ?? 0));
+        const distance = Math.hypot(targetLeft - el.scrollLeft, targetTop - el.scrollTop);
+        const smooth = shouldUseSmoothPageJump(activeScrollSettingsRef.current.smooth, distance, Math.hypot(el.clientWidth, el.clientHeight));
+        smoothFullscreenPageTarget.current = smooth ? index + 1 : null;
+        if (smooth) {
+          el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+        } else {
+          el.scrollLeft = targetLeft;
+          el.scrollTop = targetTop;
+        }
         fullscreenAnchor.current = { x: 0.5, y: 0 };
         pendingFullscreenPageJump.current = null;
       }
@@ -2204,8 +2272,14 @@ function Workspace({
     cancelWheelMotion();
     const currentPosition = horizontal ? el?.scrollLeft ?? 0 : el?.scrollTop ?? 0;
     const far = el ? Math.abs(currentPosition - target) > viewport * 3 : true;
+    const smooth = shouldUseSmoothPageJump(
+      activeScrollSettingsRef.current.smooth,
+      far ? Number.POSITIVE_INFINITY : Math.abs(currentPosition - target),
+      viewport,
+    );
+    smoothPageNavigation.current = smooth;
     navLock.current = performance.now() + (far ? 250 : 750);
-    el?.scrollTo({ [horizontal ? 'left' : 'top']: target, behavior: activeScrollSettingsRef.current.smooth && !far ? 'smooth' : 'auto' });
+    el?.scrollTo({ [horizontal ? 'left' : 'top']: target, behavior: smooth ? 'smooth' : 'auto' });
     anchor.current = { i: next - 1, off: 0 };
     viewDataRef.current = { ...viewDataRef.current, page: next, scrollTop: horizontal ? el?.scrollTop ?? 0 : target, scrollLeft: horizontal ? target : el?.scrollLeft ?? 0, anchorPage: next, anchorOffset: 0 };
     rememberLayerView({ page: next, scrollTop: viewDataRef.current.scrollTop, scrollLeft: viewDataRef.current.scrollLeft, anchorPage: next, anchorOffset: 0 });
@@ -2247,6 +2321,7 @@ function Workspace({
     };
     pendingLayoutPage.current = null;
     navTarget.current = null;
+    smoothPageNavigation.current = false;
     navLock.current = performance.now() + 500;
     cancelWheelMotion();
     setLayer(nextLayer);
@@ -2285,7 +2360,10 @@ function Workspace({
     goPage(page + direction * activeNavigationStep);
   }, [activeNavigationStep, activeTurnMode, goPage, page, pageCount]);
 
-  useEffect(() => { setPageInput(String(page)); }, [page]);
+  useEffect(() => {
+    setPageInput(String(page));
+    setFullscreenCounterValue(String(page));
+  }, [page]);
   useEffect(() => {
     if (!meta || layer !== 'page') return;
     const tm = window.setTimeout(() => updateDoc(docId, { lastPage: page }, true).catch(() => undefined), 600);
@@ -2918,17 +2996,24 @@ function Workspace({
   const updateActiveDrawingProfile = (patch: Partial<DrawingToolProfile>) => updateDrawingProfile(drawingProfileId, patch);
 
   const setTool = useCallback((tool: Tool) => {
+    if (prefs.tool !== tool) previousToolRef.current = prefs.tool;
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
     if (tool !== 'select') setSel({ key: '', ids: [] });
-  }, []);
+  }, [prefs.tool]);
   tactGestureActionRef.current = (action) => {
     if (!shortcutOwner) return;
     switch (action) {
       case 'toggleMode': changeMode(inputMode === 'write' ? 'scroll' : 'write'); break;
       case 'eraser': setTool('eraser'); break;
       case 'togglePenEraser': setTool(prefs.tool === 'eraser' ? 'pen' : 'eraser'); break;
+      case 'togglePreviousTool': {
+        const next = toggleLastSelectedTool(prefs.tool, previousToolRef.current);
+        if (next.tool !== prefs.tool) setTool(next.tool);
+        break;
+      }
       case 'undo': undo(); break;
       case 'redo': redo(); break;
+      case 'fitPage': applyFitMode('page'); break;
       case 'calculator': calc.toggle(); break;
     }
   };
@@ -3158,6 +3243,10 @@ function Workspace({
     toolHighlight: () => setTool('highlight'),
     toolEraser: () => setTool('eraser'),
     toolSelect: () => setTool('select'),
+    togglePreviousTool: () => {
+      const next = toggleLastSelectedTool(prefs.tool, previousToolRef.current);
+      if (next.tool !== prefs.tool) setTool(next.tool);
+    },
     undo: () => undo(),
     redo: () => redo(),
     nextPage: () => stepPage(1),
@@ -3228,6 +3317,7 @@ function Workspace({
     const onWheel = (event: WheelEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest('input,textarea,button,select,[role="dialog"],[data-testid="calculator"]')) return;
+      smoothFullscreenPageTarget.current = null;
       if (windowsDesktopInput && inputMode === 'scroll') resetWindowsInput();
       const settings = activeScrollSettingsRef.current;
       if (event.ctrlKey) {
@@ -3722,6 +3812,51 @@ function Workspace({
             </div>
           </div>
         )}
+        {isFs && shortcutOwner && meta?.kind === 'pdf' && (
+          <div data-testid="fullscreen-page-counter" className="pointer-events-auto absolute bottom-3 right-3 z-[45]">
+            {fullscreenCounterEditing ? (
+              <form dir="ltr" onSubmit={(event) => {
+                event.preventDefault();
+                const requestedPage = Number.parseInt(fullscreenCounterValue, 10);
+                if (Number.isFinite(requestedPage)) goPage(requestedPage);
+                else setFullscreenCounterValue(String(page));
+                setFullscreenCounterEditing(false);
+              }} className="theme-chrome flex h-9 items-center gap-1 rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.86)] px-2 shadow-md backdrop-blur-md">
+                <span aria-hidden="true" className="text-muted-foreground">(</span>
+                <input autoFocus data-testid="input-fullscreen-page-counter" aria-label={t('رقم الصفحة للانتقال إليها', 'Page number to jump to')}
+                  inputMode="numeric" value={fullscreenCounterValue}
+                  onChange={(event) => setFullscreenCounterValue(event.target.value.replace(/[^0-9]/g, ''))}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      setFullscreenCounterValue(String(page));
+                      setFullscreenCounterEditing(false);
+                    }
+                  }}
+                  className="h-7 w-10 rounded-md border border-input bg-background text-center text-xs font-mono-num outline-none focus:border-ring" />
+                <span className="whitespace-nowrap text-xs font-mono-num text-muted-foreground">/ {pageCount})</span>
+                <button type="submit" data-testid="button-fullscreen-page-counter-submit" aria-label={t('انتقال إلى الصفحة', 'Go to page')}
+                  className="grid size-7 place-items-center rounded-md text-[hsl(var(--gold))] hover:bg-secondary">
+                  <Check className="size-4" />
+                </button>
+                <button type="button" data-testid="button-fullscreen-page-counter-cancel" aria-label={t('إلغاء الانتقال', 'Cancel page jump')}
+                  onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(false); }}
+                  className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+                  <X className="size-4" />
+                </button>
+              </form>
+            ) : (
+              <button type="button" dir="ltr" aria-live="polite"
+                aria-label={t(`الصفحة ${page} من ${pageCount}، اضغط للانتقال إلى صفحة`, `Page ${page} of ${pageCount}; activate to jump to a page`)}
+                title={t('اضغط للانتقال إلى صفحة محددة', 'Click to jump to a specific page')}
+                onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(true); }}
+                className="theme-chrome flex h-9 items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] px-3 text-xs font-mono-num text-foreground shadow-md backdrop-blur-md hover:border-[hsl(var(--gold)/0.55)]">
+                ({page} / {pageCount})
+              </button>
+            )}
+          </div>
+        )}
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-top-utility-controls" dir="ltr"
             className="pointer-events-auto absolute left-3 top-3 z-[45] flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
@@ -3809,6 +3944,7 @@ function Workspace({
           />
         )}
         <div ref={containerRef} dir="ltr" onPointerDownCapture={(event) => {
+          if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
           handleSurfacePointerDownCapture?.(event);
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}

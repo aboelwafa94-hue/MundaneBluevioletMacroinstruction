@@ -15,13 +15,13 @@ import { ClosedRadialItemsControl } from '@/components/closed-radial-items-contr
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
-import { useRemote } from '@/lib/remote';
+import { ACTIONS, useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, DEFAULT_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
-  WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
+  WORKSPACE_EDGE_SHORTCUT_ACTIONS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
 } from '@/lib/workspace-file-drawer';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
@@ -164,7 +164,96 @@ const navGroups: SettingsNavigationSection[] = [
   },
 ];
 
+const navEnglish: Record<string, [string, string]> = {
+  app: ['التطبيق', 'App'],
+  reading: ['القراءة والشرح', 'Reading & teaching'],
+  controls: ['التحكم ومساحة العمل', 'Controls & workspace'],
+  system: ['النظام والبيانات', 'System & data'],
+  general: ['عام', 'General'],
+  appearance: ['المظهر والتخصيص', 'Appearance & customization'],
+  library: ['المكتبة والملفات', 'Library & files'],
+  pdf: ['عارض PDF', 'PDF viewer'],
+  annotation: ['أدوات التعليق', 'Annotation tools'],
+  radial: ['الشريط العائم والراديال', 'Floating toolbar & radial'],
+  'toolbar-customize': ['تخصيص Smart Dock', 'Customize Smart Dock'],
+  tact: ['قلم TACT', 'Pen settings'],
+  shortcuts: ['الاختصارات والتحكم', 'Shortcuts & controls'],
+  calculator: ['الآلة الحاسبة', 'Calculator'],
+  workspace: ['مساحة العمل', 'Workspace'],
+  performance: ['الأداء', 'Performance'],
+  data: ['البيانات والنسخ الاحتياطي', 'Data & backups'],
+  about: ['حول التطبيق', 'About'],
+};
+const navDescriptionEnglish: Record<string, [string, string]> = {
+  general: ['اللغة وبدء التشغيل والتأكيدات', 'Language, startup, and confirmations'],
+  appearance: ['السمة والألوان وكثافة الواجهة', 'Theme, colors, and interface density'],
+  library: ['الترتيب والمجلدات والاستيراد', 'Sorting, folders, and import'],
+  pdf: ['التكبير والتمرير وعرض الصفحات', 'Zoom, scrolling, and page display'],
+  annotation: ['أقلام وألوان وسماكة وأشكال', 'Pens, colors, thickness, and shapes'],
+  radial: ['التخطيط والحجم والشفافية وترتيب الراديال', 'Layout, size, opacity, and radial order'],
+  'toolbar-customize': ['تثبيت الحواف وإدارة الأدوات والترتيب', 'Docking, tools, and ordering'],
+  tact: ['السرعة والتنعيم واختبار القلم', 'Speed, smoothing, and pen test'],
+  shortcuts: ['لوحة المفاتيح وAir Mouse ومؤشر العرض', 'Keyboard, Air Mouse, and presenter pointer'],
+  calculator: ['الدرجات والكسور والسجل والذاكرة', 'Angles, fractions, history, and memory'],
+  workspace: ['التبويبات والتقسيم والملفات العائمة والسحب من الحواف', 'Tabs, split view, floating files, and edge gestures'],
+  performance: ['أولوية الصفحات وجودة العرض والذاكرة', 'Page priority, rendering quality, and memory'],
+  data: ['حفظ محلي وتصدير واستعادة', 'Local storage, export, and restore'],
+  about: ['الإصدار والتخزين والعمل دون اتصال', 'Version, storage, and offline use'],
+};
+const searchEnglish: Record<string, [string, string, string, string]> = {
+  language: ['لغة التطبيق', 'App language', 'التبديل بين العربية والإنجليزية لكل الواجهة.', 'Switch the interface between Arabic and English.'],
+  english: ['تسميات إنجليزية مساعدة / English labels', 'Secondary English labels', 'إظهار الإنجليزية أسفل النصوص العربية.', 'Show English beside Arabic labels.'],
+  startup: ['استعادة آخر مستند عند بدء التشغيل', 'Restore last document on startup', 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.', 'Open the library or resume the last document.'],
+  'confirm-delete': ['تأكيد قبل الحذف', 'Confirm before deleting', 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.', 'Ask before deleting a file or folder.'],
+  'board-background': ['خلفية السبورة', 'Whiteboard background', 'اختيار السبورة البيضاء أو السوداء.', 'Choose a light or dark whiteboard.'],
+  theme: ['السمة الفاتحة أو الداكنة', 'Light or dark theme', 'تغيير ألوان واجهة التطبيق.', 'Change the app interface colors.'],
+  'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose a local wallpaper for the library and settings.'],
+  accent: ['لون الواجهة', 'Interface accent', 'اختيار البترولي أو الأزرق أو الذهبي.', 'Choose petrol, blue, or gold.'],
+  density: ['كثافة الواجهة', 'Interface density', 'اختيار المسافات المريحة أو المدمجة.', 'Choose comfortable or compact spacing.'],
+  'font-scale': ['حجم النص', 'Text size', 'تكبير أو تصغير عناصر الواجهة النصية.', 'Increase or decrease interface text size.'],
+  'library-sort': ['ترتيب الملفات', 'Sort files', 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.', 'Sort by opened, modified, added, name, or size.'],
+  'library-import': ['استيراد PDF والمجلدات', 'Import PDFs and folders', 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.', 'Open the library to add a file or folder.'],
+  zoom: ['تكبير المستند', 'Document zoom', 'تعديل مستوى التكبير للمستند الحالي.', 'Adjust zoom for the current document.'],
+  continuous: ['التمرير المتصل', 'Continuous scrolling', 'الصفحات متتابعة رأسيًا ويظل موضع كل مستند محفوظًا.', 'Scroll through pages continuously; each document keeps its own position.'],
+  'scroll-speed': ['سرعة التمرير', 'Scroll speed', 'اختيار بطيء أو عادي أو سريع أو توربو.', 'Choose slow, normal, fast, or turbo.'],
+  'pen-presets': ['إعدادات الأقلام المسبقة', 'Pen presets', 'اختيار لون وسماكة ونوع لكل قلم.', 'Choose a color, thickness, and type for each pen.'],
+  'tool-defaults': ['إعدادات الأدوات للمستند', 'Document tool settings', 'لون التظليل والممحاة والأشكال للمستند الحالي.', 'Set highlight, eraser, and shape options for this document.'],
+  'smart-shape-recognition': ['التعرّف الذكي على الأشكال', 'Smart shape recognition', 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.', 'Convert a drawn line, arrow, or shape after briefly holding the pen still.'],
+  'toolbar-layout': ['تخطيط الشريط', 'Toolbar layout', 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.', 'Choose Smart Dock, Huawei radial, segmented radial, or horizontal toolbar.'],
+  'toolbar-opacity': ['شفافية الشريط وحجمه', 'Toolbar opacity and size', 'ضبط الوضوح والحجم والموضع والقفل.', 'Adjust opacity, size, position, and lock.'],
+  'matepad-icon-spacing': ['المسافة بين أيقونات Huawei Radial', 'Huawei radial icon spacing', 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.', 'Adjust spacing between colors, modes, and tool icons.'],
+  'closed-radial-items': ['أيقونات الراديال المطوي', 'Collapsed radial icons', 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.', 'Choose how many icons appear, which ones, and their order.'],
+  'toolbar-order': ['ترتيب أدوات الشريط', 'Toolbar tool order', 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.', 'Reorder tools and choose which layouts show them.'],
+  'smart-dock-tools': ['إدارة أدوات Smart Dock', 'Manage Smart Dock tools', 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.', 'Add, hide, and reorder tools with a live preview.'],
+  'smart-dock-docking': ['تثبيت الشريط الذكي', 'Dock Smart Dock', 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.', 'Dock it to an edge and configure compact or hidden behavior.'],
+  'tact-speed': ['سرعة القلم والتنعيم', 'Pen speed and smoothing', 'ضبط السرعة والتنعيم ومثبت الخط.', 'Adjust speed, smoothing, and stroke stabilization.'],
+  'tact-input-shortcuts': ['اختصارات إيماءات قلم TACT', 'Pen gesture shortcuts', 'اختياري: ضغط مطوّل أو نقر مزدوج لتبديل الوضع والممحاة والتراجع والآلة الحاسبة.', 'Optional hold or double tap to switch modes, erase, undo, or open the calculator.'],
+  'button-reset-mode-button-position': ['موضع زر WRITE / SCROLL العائم', 'Floating WRITE / SCROLL button', 'اسحب الزر إلى أي موضع، واحفظ موقعه محليًا أو أعده إلى موضعه الأول.', 'Move and save the button position, or restore its default.'],
+  'tact-pressure': ['ضغط القلم', 'Pen pressure', 'تلقائي أو إيقاف؛ لا يُفترض وجود الضغط دون بيانات.', 'Use reported pressure only; no pressure is assumed.'],
+  'pen-test': ['اختبار القلم', 'Pen test', 'خط مستقيم وخط سريع ودائرة وكتابة عربية.', 'Test a straight line, fast line, circle, and handwriting.'],
+  'remote-shortcuts': ['اختصارات Air Mouse', 'Air Mouse shortcuts', 'التقاط مفاتيح الريموت والتحذير من التعارض.', 'Capture remote keys and check for conflicts.'],
+  laser: ['مؤشر العرض الليزري', 'Presenter pointer', 'شكل المؤشر ولونه وحجمه وإظهاره.', 'Set pointer shape, color, size, and visibility.'],
+  'calc-mode': ['درجات أو راديان', 'Degrees or radians', 'تغيير وحدة الدوال المثلثية.', 'Choose the trigonometric angle unit.'],
+  'calc-history': ['سجل الآلة الحاسبة', 'Calculator history', 'إظهار السجل والمتابعة من نتيجة سابقة.', 'Show history and continue from a previous result.'],
+  'workspace-mode': ['وضع مساحة العمل', 'Workspace mode', 'مستند واحد أو تقسيم أو عائم أو مقارنة.', 'Single document, split, floating, or compare.'],
+  'workspace-ratio': ['نسبة تقسيم المستندات', 'Document split ratio', 'تحديد اتجاه التقسيم وحجم كل لوحة.', 'Choose split direction and pane sizes.'],
+  'workspace-file-drawer': ['درج الملفات والسحب من الحافة', 'File drawer and edge gestures', 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.', 'Choose a handle or edge gesture and assign each side.'],
+  'render-quality': ['جودة العرض والذاكرة', 'Rendering quality and memory', 'تقليل كثافة العرض أو استخدام توازن أعلى.', 'Reduce rendering load or choose higher quality.'],
+  'pdf-diagnostics': ['قياسات سرعة PDF', 'PDF performance metrics', 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.', 'Local timings for open, first page, navigation, and switching.'],
+  'pdf-runtime-check': ['تشخيص استيراد PDF', 'PDF import diagnostics', 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.', 'Local PDF.js and WebView2 test; no filenames or data are sent.'],
+  'backup-export': ['تصدير نسخة محلية', 'Export local backup', 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.', 'Export documents, source files, and settings as JSON.'],
+  'backup-import': ['استعادة نسخة محلية', 'Restore local backup', 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.', 'Restore local data from a selected backup.'],
+  'erase-data': ['حذف بيانات المكتبة', 'Delete library data', 'حذف المستندات والتعليقات المحلية بعد التأكيد.', 'Delete local documents and annotations after confirmation.'],
+  'radial-layout-note': ['ملاحظات تخطيط الراديال', 'Radial layout notes', 'التخطيطات المتاحة وإعدادات تخصيص الراديال.', 'Available layouts and radial customization options.'],
+  'input-device-profile': ['ملف جهاز الإدخال', 'Input device profile', 'اختر ملف الإدخال المناسب دون افتراض خصائص غير مرصودة.', 'Choose an input profile without assuming unreported capabilities.'],
+  'workspace-floating': ['الملفات العائمة', 'Floating documents', 'ضبط حجم النوافذ العائمة وموضعها وسلوكها.', 'Configure floating window size, position, and behavior.'],
+  'reset-all': ['إعادة ضبط الإعدادات', 'Reset settings', 'إرجاع إعدادات التطبيق دون حذف الملفات أو التعليقات.', 'Reset app preferences without deleting files or annotations.'],
+  'about-app': ['معلومات التطبيق', 'App information', 'الإصدار الحالي وبيئة التشغيل.', 'Current version and runtime environment.'],
+  'about-storage': ['التخزين المحلي', 'Local storage', 'حالة التخزين واستخدام المساحة على هذا الجهاز.', 'Storage status and space used on this device.'],
+};
+
 const searchIndex: SettingsSearchResult[] = [
+  { id: 'language', categoryId: 'general', title: 'لغة التطبيق', description: 'التبديل بين العربية والإنجليزية لكل الواجهة.' },
   { id: 'english', categoryId: 'general', title: 'تسميات إنجليزية مساعدة / English labels', description: 'إظهار الإنجليزية أسفل النصوص العربية.' },
   { id: 'startup', categoryId: 'general', title: 'استعادة آخر مستند عند بدء التشغيل', description: 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.' },
   { id: 'confirm-delete', categoryId: 'general', title: 'تأكيد قبل الحذف', description: 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.' },
@@ -214,11 +303,17 @@ function normalizeText(value: string) {
 }
 
 function SettingCard({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+  const { t } = useSettings();
+  const translation = searchEnglish[id];
   return (
     <section data-setting-id={id} className="scroll-mt-8 rounded-xl border border-border bg-card/70 p-4 sm:p-5">
       <div className="mb-3">
-        <h3 className="font-semibold">{title}</h3>
-        {description && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>}
+        <h3 className="font-semibold">{translation ? t(translation[0], translation[1]) : title}</h3>
+        {(translation ? translation[2] : description) && (
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {translation ? t(translation[2], translation[3]) : description}
+          </p>
+        )}
       </div>
       {children}
     </section>
@@ -293,6 +388,12 @@ export default function SettingsCenterPage() {
   const { toast } = useToast();
   const settingsApi = useSettings();
   const { t, setValue, ...settings } = settingsApi;
+  const workspaceDrawerActions = [
+    { value: 'library', label: t('ملفات المكتبة', 'Library files') },
+    { value: 'open-documents', label: t('الملفات المفتوحة', 'Open documents') },
+    ...WORKSPACE_EDGE_SHORTCUT_ACTIONS.map((action) => ({ value: action.id, label: t(action.ar, action.en) })),
+    { value: 'none', label: t('بدون إجراء', 'Do nothing') },
+  ];
   const remote = useRemote();
   const [, , resetTactInputShortcuts] = useTactInputShortcutSettings();
   const calc = useCalculator();
@@ -326,19 +427,35 @@ export default function SettingsCenterPage() {
       })
       .filter((group) => group.items.length > 0);
   }, [isAndroidTauri]);
+  const localizedNavGroups = useMemo(() => platformNavGroups.map((group) => ({
+    ...group,
+    title: navEnglish[group.id] ? t(...navEnglish[group.id]) : group.title,
+    items: group.items.map((item) => ({
+      ...item,
+      label: navEnglish[item.id] ? t(...navEnglish[item.id]) : item.label,
+      description: navDescriptionEnglish[item.id] ? t(...navDescriptionEnglish[item.id]) : item.description,
+    })),
+  })), [platformNavGroups, t]);
   const platformSearchIndex = useMemo(() => {
-    if (!isAndroidTauri) return searchIndex;
-    return searchIndex
-      .filter((item) => item.categoryId !== 'shortcuts' && item.id !== 'tact-input-shortcuts')
-      .map((item) => item.id === 'tact-speed'
-        ? { ...item, title: 'سرعة القلم والتنعيم', description: 'ضبط استجابة قلم Android وتنعيم المسار.' }
-        : item.id === 'tact-pressure'
-          ? { ...item, title: 'ضغط القلم', description: 'استخدام بيانات الضغط الفعلية التي يرسلها القلم فقط.' }
-          : item);
-  }, [isAndroidTauri]);
+    const visibleItems = isAndroidTauri
+      ? searchIndex.filter((item) => item.categoryId !== 'shortcuts' && item.id !== 'tact-input-shortcuts')
+      : searchIndex;
+    return visibleItems.map((item) => {
+      if (isAndroidTauri && item.id === 'tact-speed') {
+        return { ...item, title: t('سرعة القلم والتنعيم', 'Android pen speed and smoothing'), description: t('ضبط استجابة قلم Android وتنعيم المسار.', 'Adjust Android pen response and stroke smoothing.') };
+      }
+      if (isAndroidTauri && item.id === 'tact-pressure') {
+        return { ...item, title: t('ضغط القلم', 'Pen pressure'), description: t('استخدام بيانات الضغط الفعلية التي يرسلها القلم فقط.', 'Use only pressure values actually reported by the pen.') };
+      }
+      const translation = searchEnglish[item.id];
+      return translation
+        ? { ...item, title: t(translation[0], translation[1]), description: t(translation[2], translation[3]) }
+        : item;
+    });
+  }, [isAndroidTauri, t]);
   const validSections = useMemo(
-    () => new Set(platformNavGroups.flatMap((group) => group.items.map((item) => item.id))),
-    [platformNavGroups],
+    () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id))),
+    [localizedNavGroups],
   );
   const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
   const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
@@ -507,11 +624,31 @@ export default function SettingsCenterPage() {
   const updateAndroidInputPreferences = (patch: {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
+    multiTouchGestures?: Partial<Pick<
+      AndroidInputPreferences['multiTouchGestures'],
+      'twoFingerDoubleTap' | 'twoFingerTripleTap' | 'threeFingerTap' | 'tapIntervalMs'
+    >>;
   }) => {
     const next = normalizeAndroidInputPreferences({
       ...androidInputPreferences,
       ...patch,
       penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
+      multiTouchGestures: {
+        ...androidInputPreferences.multiTouchGestures,
+        ...patch.multiTouchGestures,
+        twoFingerDoubleTap: {
+          ...androidInputPreferences.multiTouchGestures.twoFingerDoubleTap,
+          ...patch.multiTouchGestures?.twoFingerDoubleTap,
+        },
+        twoFingerTripleTap: {
+          ...androidInputPreferences.multiTouchGestures.twoFingerTripleTap,
+          ...patch.multiTouchGestures?.twoFingerTripleTap,
+        },
+        threeFingerTap: {
+          ...androidInputPreferences.multiTouchGestures.threeFingerTap,
+          ...patch.multiTouchGestures?.threeFingerTap,
+        },
+      },
     });
     setAndroidInputPreferences(next);
     writeAndroidInputPreferences(window.localStorage, next);
@@ -723,6 +860,7 @@ export default function SettingsCenterPage() {
   const sectionReset = (section: string) => {
     switch (section) {
       case 'general':
+        updateSetting('language', DEFAULT_SETTINGS.language);
         updateSetting('english', DEFAULT_SETTINGS.english);
         updateSetting('startupBehavior', DEFAULT_SETTINGS.startupBehavior);
         updateSetting('confirmBeforeDelete', DEFAULT_SETTINGS.confirmBeforeDelete);
@@ -852,7 +990,7 @@ export default function SettingsCenterPage() {
   };
 
   const searchProps = {
-    navigationSections: platformNavGroups,
+    navigationSections: localizedNavGroups,
     activeSectionId: activeSection,
     onActiveSectionChange: (sectionId: string) => { setActiveSection(sectionId); setFocusTarget(null); },
     searchQuery: query,
@@ -867,7 +1005,7 @@ export default function SettingsCenterPage() {
     localSaveStatus: saveAt ? t('محفوظ محليًا الآن', 'Saved locally just now') : t('حفظ تلقائي محلي · لا اتصال مطلوب', 'Local autosave · no connection needed'),
   };
 
-  const activeLabel = platformNavGroups.flatMap((group) => group.items).find((item) => item.id === activeSection)?.label;
+  const activeLabel = localizedNavGroups.flatMap((group) => group.items).find((item) => item.id === activeSection)?.label;
   const descriptions: Record<string, string> = {
     general: 'إعدادات عامة محفوظة على هذا الجهاز، منفصلة عن موضع كل مستند وتعليقاته.',
     appearance: 'خصص ألوان ومسافات الواجهة. تتطبق التغييرات فورًا وتحفظ محليًا.',
@@ -893,26 +1031,30 @@ export default function SettingsCenterPage() {
     switch (activeSection) {
       case 'general': return (
         <div className="space-y-3">
-          <SettingCard id="english" title="تسميات إنجليزية مساعدة" description="العربية تظل اللغة الأساسية، وتظهر الإنجليزية كسطر ثانٍ عند تشغيل الخيار.">
-            <ToggleField testId="switch-english" label="إظهار التسميات الإنجليزية" checked={settings.english} onChange={(v) => updateSetting('english', v)} />
+          <SettingCard id="language" title={t('لغة التطبيق', 'App language')} description={t('اختر لغة واجهة التطبيق واتجاهها. يُحفظ الاختيار على هذا الجهاز.', 'Choose the app interface language and layout direction. This setting is saved on this device.')}>
+            <ChoiceButtons value={settings.language} testPrefix="app-language" onChange={(value) => updateSetting('language', value as Settings['language'])}
+              options={[{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]} />
           </SettingCard>
-          <SettingCard id="startup" title="بدء التشغيل واستعادة الجلسة" description="اختيار سلوك فتح التطبيق بعد إعادة تشغيل الصفحة أو التطبيق المثبت.">
+          <SettingCard id="english" title={t('تسميات إنجليزية مساعدة', 'Secondary English labels')} description={t('في الواجهة العربية، أظهر الإنجليزية بجانب النصوص التي تدعمها. لا يؤثر هذا الخيار على لغة التطبيق.', 'In Arabic mode, show English beside labels that support it. This does not change the app language.')}>
+            <ToggleField testId="switch-english" label={t('إظهار التسميات الإنجليزية المساعدة', 'Show secondary English labels')} checked={settings.english} onChange={(v) => updateSetting('english', v)} />
+          </SettingCard>
+          <SettingCard id="startup" title={t('بدء التشغيل واستعادة الجلسة', 'Startup and session restore')} description={t('اختيار سلوك فتح التطبيق بعد إعادة تشغيل الصفحة أو التطبيق المثبت.', 'Choose what opens after restarting the app.')}>
             <ChoiceButtons value={settings.startupBehavior} testPrefix="startup-behavior" onChange={(value) => updateSetting('startupBehavior', value as Settings['startupBehavior'])}
-              options={[{ value: 'library', label: 'المكتبة' }, { value: 'last-document', label: 'آخر مستند' }]} />
-            <p className="mt-2 text-xs text-muted-foreground">عند اختيار «آخر مستند»، تحفظ المكتبة آخر مستند فُتح وتعيد فتحه في بداية الجلسة التالية.</p>
+              options={[{ value: 'library', label: t('المكتبة', 'Library') }, { value: 'last-document', label: t('آخر مستند', 'Last document') }]} />
+            <p className="mt-2 text-xs text-muted-foreground">{t('عند اختيار «آخر مستند»، تحفظ المكتبة آخر مستند فُتح وتعيد فتحه في بداية الجلسة التالية.', 'When selected, the app reopens the last document in the next session.')}</p>
           </SettingCard>
-          <SettingCard id="confirm-delete" title="تأكيد قبل الحذف">
-            <ToggleField testId="toggle-confirm-delete" label="اطلب تأكيدًا قبل حذف مستند أو مجلد" checked={settings.confirmBeforeDelete} onChange={(v) => updateSetting('confirmBeforeDelete', v)} />
+          <SettingCard id="confirm-delete" title={t('تأكيد قبل الحذف', 'Confirm before deleting')}>
+            <ToggleField testId="toggle-confirm-delete" label={t('اطلب تأكيدًا قبل حذف مستند أو مجلد', 'Ask before deleting a document or folder')} checked={settings.confirmBeforeDelete} onChange={(v) => updateSetting('confirmBeforeDelete', v)} />
           </SettingCard>
-          <SettingCard id="board-background" title="خلفية السبورة" description="تتغير السبورة فقط، ولا يتغير لون صفحات PDF أو التعليقات الموجودة.">
+          <SettingCard id="board-background" title={t('خلفية السبورة', 'Whiteboard background')} description={t('تتغير السبورة فقط، ولا يتغير لون صفحات PDF أو التعليقات الموجودة.', 'Only the whiteboard changes; PDF pages and saved annotations are unchanged.')}>
             <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
-              options={[{ value: 'light', label: 'بيضاء' }, { value: 'dark', label: 'سوداء' }, { value: 'custom', label: 'مخصصة' }]} />
+              options={[{ value: 'light', label: t('بيضاء', 'White') }, { value: 'dark', label: t('سوداء', 'Black') }, { value: 'custom', label: t('مخصصة', 'Custom') }]} />
             {settings.boardBackground === 'custom' && (
               <label className="mt-2 flex items-center justify-between gap-3 text-sm">
-                <span>لون خلفية مخصص</span>
+                <span>{t('لون خلفية مخصص', 'Custom background color')}</span>
                 <input data-testid="setting-board-custom-color" type="color" value={settings.boardCustomColor}
                   onChange={(event) => updateSetting('boardCustomColor', event.currentTarget.value)}
-                  aria-label="لون خلفية السبورة المخصص" className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+                  aria-label={t('لون خلفية السبورة المخصص', 'Custom whiteboard background color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
               </label>
             )}
           </SettingCard>
@@ -1417,28 +1559,104 @@ export default function SettingsCenterPage() {
           </SettingCard>
           {isAndroidTauri && (
             <>
-              <SettingCard id="android-finger-writing" title="القلم فقط أو القلم واللمس" description="يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.">
+              <SettingCard id="android-finger-writing" title={t('القلم فقط أو القلم واللمس', 'Pen only or pen and touch')} description={t('يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.', 'The Android floating control enables finger writing; the general scroll/write mode does not change pen or finger routing.')}>
                 <ToggleField
                   testId="toggle-android-finger-writing"
-                  label={androidInputPreferences.fingerWritingEnabled ? 'القلم واللمس يكتبان' : 'القلم فقط، والإصبع للتصفح'}
+                  label={androidInputPreferences.fingerWritingEnabled ? t('القلم واللمس يكتبان', 'Pen and touch write') : t('القلم فقط، والإصبع للتصفح', 'Pen writes, finger navigates')}
                   description={androidInputPreferences.fingerWritingEnabled
-                    ? 'يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.'
-                    : 'القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.'}
+                    ? t('يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.', 'Allows one-finger writing while keeping pen input. Two-finger gestures still scroll and zoom; finger contact is suppressed while the pen is touching the screen.')
+                    : t('القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.', 'The pen always writes. One finger scrolls, and two fingers zoom or pan. Enable this option to write with a finger.')}
                   checked={androidInputPreferences.fingerWritingEnabled}
                   onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
                 />
               </SettingCard>
-              <SettingCard id="android-pen-shortcut" title="اختصار النقر المزدوج بطرف القلم" description="يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.">
+              <SettingCard
+                id="android-multitouch-gestures"
+                title={t('اختصارات اللمس بإصبعين أو ثلاثة', 'Two- and three-finger shortcuts')}
+                description={t('تعمل هذه الإيماءات على Android فقط. الحركة المقصودة للتمرير أو التكبير تظل كما هي، وتُنفذ الاختصارات عند النقرات الثابتة فقط.', 'These shortcuts work only on Android. Normal scrolling and pinch zoom remain available; actions run only for stationary taps.')}
+              >
+                <div className="space-y-3">
+                  {([
+                    {
+                      id: 'twoFingerDoubleTap',
+                      label: t('نقرتان بإصبعين', 'Two-finger double tap'),
+                      hint: t('الافتراضي: تراجع', 'Default: Undo'),
+                    },
+                    {
+                      id: 'twoFingerTripleTap',
+                      label: t('ثلاث نقرات بإصبعين', 'Two-finger triple tap'),
+                      hint: t('الافتراضي: إعادة', 'Default: Redo'),
+                    },
+                    {
+                      id: 'threeFingerTap',
+                      label: t('نقرة بثلاثة أصابع', 'Three-finger tap'),
+                      hint: t('الافتراضي: ملاءمة الصفحة', 'Default: Fit page'),
+                    },
+                  ] as const).map((gesture) => {
+                    const binding = androidInputPreferences.multiTouchGestures[gesture.id];
+                    return (
+                      <div key={gesture.id} className="space-y-2 rounded-lg border border-border bg-background/50 p-3">
+                        <ToggleField
+                          testId={`toggle-android-${gesture.id}`}
+                          label={gesture.label}
+                          description={gesture.hint}
+                          checked={binding.enabled}
+                          onChange={(enabled) => updateAndroidInputPreferences({
+                            multiTouchGestures: { [gesture.id]: { enabled } },
+                          })}
+                        />
+                        <label className="grid gap-1.5 text-sm">
+                          <span>{t('الإجراء', 'Action')}</span>
+                          <select
+                            data-testid={`select-android-${gesture.id}-action`}
+                            value={binding.action}
+                            disabled={!binding.enabled}
+                            onChange={(event) => updateAndroidInputPreferences({
+                              multiTouchGestures: {
+                                [gesture.id]: { action: event.target.value as AndroidInputPreferences['multiTouchGestures'][typeof gesture.id]['action'] },
+                              },
+                            })}
+                            className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
+                          >
+                            {TACT_GESTURE_ACTIONS.map((action) => (
+                              <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    );
+                  })}
+                  <label className="grid gap-2 text-xs">
+                    <span className="flex justify-between">
+                      <span>{t('الفاصل الأقصى بين نقرات الإصبعين', 'Maximum interval between tap groups')}</span>
+                      <span className="font-mono-num">{androidInputPreferences.multiTouchGestures.tapIntervalMs} ms</span>
+                    </span>
+                    <input
+                      data-testid="slider-android-multitouch-tap-interval"
+                      type="range" min={220} max={500} step={20}
+                      value={androidInputPreferences.multiTouchGestures.tapIntervalMs}
+                      onChange={(event) => updateAndroidInputPreferences({
+                        multiTouchGestures: { tapIntervalMs: Number(event.target.value) },
+                      })}
+                      className="w-full accent-[hsl(var(--petrol))]"
+                    />
+                  </label>
+                  <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
+                    {t('تُحفظ اختصارات الإصبعين على هذا الجهاز فقط. إذا فعّلت النقر المزدوج والثلاثي معًا، ينتظر التطبيق لحظة قصيرة ليميز بينهما.', 'Finger shortcuts are saved on this device. If both two-finger double and triple taps are enabled, the app waits briefly to distinguish them.')}
+                  </p>
+                </div>
+              </SettingCard>
+              <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
                 <div className="space-y-3">
                   <ToggleField
                     testId="toggle-android-pen-double-tap"
-                    label="تفعيل الاختصار"
-                    description="عند تفعيله، تُؤجّل النقرة القصيرة حتى يتضح هل هي نقرة مفردة أم مزدوجة؛ حركة الكتابة تبدأ فور تجاوز حد الحركة."
+                    label={t('تفعيل الاختصار', 'Enable shortcut')}
+                    description={t('عند تفعيله، تُؤجّل النقرة القصيرة حتى يتضح هل هي نقرة مفردة أم مزدوجة؛ حركة الكتابة تبدأ فور تجاوز حد الحركة.', 'A short tap waits briefly to distinguish a single tap from a double tap. Writing starts when movement exceeds the stroke threshold.')}
                     checked={androidInputPreferences.penDoubleTap.enabled}
                     onChange={(enabled) => updateAndroidInputPreferences({ penDoubleTap: { enabled } })}
                   />
                   <label className="grid gap-1.5 text-sm">
-                    <span>الإجراء عند النقر المزدوج</span>
+                    <span>{t('الإجراء عند النقر المزدوج', 'Action on double tap')}</span>
                     <select
                       data-testid="select-android-pen-double-tap-action"
                       value={androidInputPreferences.penDoubleTap.action}
@@ -1448,12 +1666,12 @@ export default function SettingsCenterPage() {
                       disabled={!androidInputPreferences.penDoubleTap.enabled}
                       className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
                     >
-                      {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{action.ar}</option>)}
+                      {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>)}
                     </select>
                   </label>
                   <label className="grid gap-2 text-xs">
                     <span className="flex justify-between">
-                      <span>الفاصل الأقصى بين النقرتين</span>
+                      <span>{t('الفاصل الأقصى بين النقرتين', 'Maximum interval between taps')}</span>
                       <span className="font-mono-num">{androidInputPreferences.penDoubleTap.windowMs} ms</span>
                     </span>
                     <input
@@ -1466,7 +1684,7 @@ export default function SettingsCenterPage() {
                     />
                   </label>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
-                    لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.
+                    {t('لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.', 'This shortcut does not detect pen proximity or provide palm rejection. Choose an action before enabling it; writing is unchanged when disabled.')}
                   </p>
                 </div>
               </SettingCard>
@@ -1582,7 +1800,7 @@ export default function SettingsCenterPage() {
             </div>
           </SettingCard>
           <SettingCard id="workspace-file-drawer" title="طريقة فتح درج الملفات"
-            description="أيقونة ملفات المكتبة الحالية تظل ظاهرة. سحب القلم من الحافة لا يفتح الدرج حتى لا يتعارض مع الكتابة.">
+            description="أيقونة ملفات المكتبة الحالية تظل ظاهرة. اختر أي اختصار لكل حافة، ولا يفتح السحب بالقلم الدرج حتى لا يتعارض مع الكتابة.">
             <div className="space-y-4">
               <ChoiceButtons value={workspaceFileDrawer.mode} testPrefix="workspace-file-drawer-mode"
                 onChange={(mode) => setWorkspaceFileDrawer((current) => ({ ...current, mode }))}
@@ -1590,13 +1808,13 @@ export default function SettingsCenterPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <SelectField label="السحب من الحافة اليمنى يفتح" value={workspaceFileDrawer.rightAction} testId="select-file-drawer-right-action"
                   onChange={(rightAction) => setWorkspaceFileDrawer((current) => ({ ...current, rightAction: rightAction as WorkspaceFileDrawerSettings['rightAction'] }))}
-                  options={[{ value: 'library', label: 'ملفات المكتبة' }, { value: 'open-documents', label: 'الملفات المفتوحة' }, { value: 'none', label: 'بدون إجراء' }]} />
+                  options={workspaceDrawerActions} />
                 <SelectField label="السحب من الحافة اليسرى يفتح" value={workspaceFileDrawer.leftAction} testId="select-file-drawer-left-action"
                   onChange={(leftAction) => setWorkspaceFileDrawer((current) => ({ ...current, leftAction: leftAction as WorkspaceFileDrawerSettings['leftAction'] }))}
-                  options={[{ value: 'open-documents', label: 'الملفات المفتوحة' }, { value: 'library', label: 'ملفات المكتبة' }, { value: 'none', label: 'بدون إجراء' }]} />
+                  options={workspaceDrawerActions} />
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                في وضع المقبض يظهر سهم على كل جهة مفعّلة. وفي وضع الحافة ابدأ السحب من أي ارتفاع على الشريط الجانبي الضيق؛ اتجاه الحركة للداخل يفتح القائمة.
+                في وضع المقبض يظهر سهم على كل جهة مفعّلة. وفي وضع الحافة ابدأ السحب من أي ارتفاع؛ السحب للداخل ينفذ الإجراء المختار لتلك الجهة.
               </p>
             </div>
           </SettingCard>
@@ -1853,19 +2071,21 @@ export default function SettingsCenterPage() {
       <SettingsCenterShell
         {...searchProps}
         quickControls={quickControls}
-        title="مركز الإعدادات"
-        description={descriptions[activeSection] ?? activeLabel ?? ''}
-        searchLabel="ابحث عن إعداد"
-        searchPlaceholder="مثال: مسافة أيقونات الراديال أو حجم القلم أو سرعة التمرير…"
-        noResultsLabel="لا توجد إعدادات مطابقة. جرّب كلمات مختلفة."
-        resultsLabel="نتائج البحث"
+        title={t('مركز الإعدادات', 'Settings center')}
+        description={settings.language === 'en'
+          ? navDescriptionEnglish[activeSection]?.[1] ?? activeLabel ?? ''
+          : descriptions[activeSection] ?? activeLabel ?? ''}
+        searchLabel={t('ابحث عن إعداد', 'Search settings')}
+        searchPlaceholder={t('مثال: مسافة أيقونات الراديال أو حجم القلم أو سرعة التمرير…', 'For example: radial icon spacing, pen size, or scroll speed…')}
+        noResultsLabel={t('لا توجد إعدادات مطابقة. جرّب كلمات مختلفة.', 'No matching settings. Try different words.')}
+        resultsLabel={t('نتائج البحث', 'Search results')}
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">التغييرات تُحفظ تلقائيًا في التخزين المحلي.</p>
+          <p className="text-xs text-muted-foreground">{t('التغييرات تُحفظ تلقائيًا في التخزين المحلي.', 'Changes are saved automatically on this device.')}</p>
           {activeSection !== 'data' && activeSection !== 'about' && (
             <button type="button" data-testid="button-reset-category" onClick={() => sectionReset(activeSection)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
-              <RotateCcw className="size-3.5" />إعادة ضبط هذا القسم
+              <RotateCcw className="size-3.5" />{t('إعادة ضبط هذا القسم', 'Reset this section')}
             </button>
           )}
         </div>
