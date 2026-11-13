@@ -22,14 +22,15 @@ test('drawing panels keep per-tool settings, quick colors, and quick thickness c
   assert.match(drawingPanel, /p\.onProfilePreciseWidth\(profileId,\s*width\)/);
 });
 
-test('drawing tool settings panels reduce spacing without removing any setting group', async () => {
+test('drawing tool settings use a compact responsive layout without removing controls', async () => {
   const [component, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
     readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
   ]);
   const panel = component.slice(component.indexOf('function DrawingToolOptionsPanel'), component.indexOf('export function FloatingToolbar'));
-  assert.match(panel, /className="drawing-options-panel[^"]*space-y-1\.5/);
-  assert.match(panel, /w-\[min\(360px,calc\(100vw-20px\)\)\]/);
+  assert.match(panel, /className="drawing-options-panel[^"]*space-y-1 overflow-x-hidden/);
+  assert.match(panel, /className="drawing-options-pair"/);
+  assert.match(panel, /size-\[18px\]/);
   for (const section of ['drawing-tip-section', 'drawing-color-section', 'drawing-size-section', 'drawing-opacity-section', 'drawing-pressure-section']) {
     assert.match(panel, new RegExp(`data-testid="${section}"`));
   }
@@ -38,6 +39,9 @@ test('drawing tool settings panels reduce spacing without removing any setting g
   assert.match(panel, /roundness/);
   assert.match(panel, /profile\.opacity/);
   assert.match(css, /\.drawing-options-panel\s*\{[^}]*scrollbar-width:\s*thin/s);
+  assert.match(css, /\.drawing-options-pair\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  assert.match(css, /@media \(min-width: 520px\)[\s\S]*?\.drawing-options-pair\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(css, /@media \(max-width:\s*520px\)[\s\S]*?\.drawing-options-panel\s*\{[^}]*width:\s*100%[^}]*max-height:\s*none/s);
 });
 
 test('eraser actions remain grouped and keep their existing callbacks', async () => {
@@ -50,7 +54,7 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
     source.indexOf('function DrawingToolOptionsPanel'),
   );
 
-  assert.match(eraserPanel, /w-full min-w-0 max-w-full space-y-2\.5 overflow-x-hidden/);
+  assert.match(eraserPanel, /w-full min-w-0 max-w-full space-y-2 overflow-x-hidden/);
   assert.match(eraserPanel, /eraser-mode-grid grid gap-1/);
   assert.match(eraserPanel, /min-h-10 min-w-0 whitespace-normal/);
   assert.match(eraserPanel, /data-testid="eraser-mode-section"/);
@@ -62,8 +66,8 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /مسح كل تعليقات الصفحة الحالية/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearAllPdfAnnotations\(\); onClose\(\); \}\}/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
-  assert.match(source, /max-h-\[calc\(100dvh-16px\)\][^"]*overflow-x-hidden overflow-y-auto overscroll-contain/);
-  assert.match(source, /fly === 'eraser' \|\| fly === 'pen' \|\| fly === 'highlight'[\s\S]*?w-\[min\(360px,calc\(100vw-20px\)\)\]/);
+  assert.match(source, /max-h-\[min\(68dvh,440px\)\][^"]*overflow-x-hidden overflow-y-auto overscroll-contain/);
+  assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*overscroll-behavior:\s*contain/s);
   assert.match(css, /\.eraser-mode-grid\s*\{[^}]*repeat\(auto-fit,\s*minmax\(min\(100%,\s*88px\),\s*1fr\)\)/s);

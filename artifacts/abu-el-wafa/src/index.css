@@ -1150,6 +1150,14 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-color: hsl(var(--border) / .72);
   box-shadow: 0 1px 2px hsl(220 35% 4% / .045);
 }
+.drawing-options-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.drawing-options-color-grid {
+  justify-items: center;
+}
 
 /* Floating annotation controls: one consistent rhythm across toolbar, dock and
    their independently themed popovers. Surfaces remain overlay-only. */
@@ -1249,7 +1257,13 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     padding: 8px;
   }
   .drawing-options-panel {
-    width: min(360px, calc(100vw - 20px));
-    max-height: min(68dvh, 460px);
+    width: 100%;
+    max-height: none;
+  }
+}
+@media (min-width: 520px) {
+  .drawing-options-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
   }
 }

@@ -173,7 +173,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
   ];
   const previewSize = Math.max(18, Math.min(44, p.preciseWidth * 1.2));
   return (
-    <div data-testid="eraser-options-panel" dir="rtl" className="w-full min-w-0 max-w-full space-y-2.5 overflow-x-hidden">
+    <div data-testid="eraser-options-panel" dir="rtl" className="w-full min-w-0 max-w-full space-y-2 overflow-x-hidden">
       <section data-testid="eraser-mode-section" className="space-y-1.5">
       <h4 className="text-[11px] font-semibold text-muted-foreground">{t('أوضاع المسح', 'Erase modes')}</h4>
       <div className="eraser-mode-grid grid gap-1" role="radiogroup" aria-label={t('وضع الممحاة', 'Eraser mode')}>
@@ -295,7 +295,7 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
       ? t('الإدخال الأخير لا يرسل ضغطًا متغيرًا؛ السمك اليدوي يعمل كالمعتاد.', 'The last input reports no variable pressure; manual thickness remains available.')
       : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
   return (
-    <div data-testid={`drawing-options-${profileKind}`} className="drawing-options-panel max-h-[min(72dvh,540px)] w-[min(360px,calc(100vw-20px))] space-y-1.5 overflow-y-auto overscroll-contain pe-1">
+    <div data-testid={`drawing-options-${profileKind}`} className="drawing-options-panel w-full min-w-0 space-y-1 overflow-x-hidden pe-1">
       {!isHighlight && <>
         <section data-testid="drawing-tip-section" className="space-y-1">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('نوع رأس القلم', 'Pen tip')}</h4>
@@ -322,45 +322,47 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
         </div>
         </section>
       </>}
-      <section data-testid="drawing-color-section" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1.5">
-        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الألوان', 'Colors')}</h4>
-        <div className="flex items-center gap-2" role="radiogroup" aria-label={t('الألوان السريعة المفضلة', 'Favorite quick colors')}>
-          {p.quickColors.map((color, index) => <button key={`${color}-${index}`} type="button" role="radio"
-            aria-label={`${t('لون سريع', 'Quick color')} ${index + 1}`} aria-checked={profile.color.toLowerCase() === color.toLowerCase()}
-            data-testid={`${profileKind}-favorite-color-${index}`} onClick={() => p.onDrawingProfileChange(profileId, { color })}
-            className={cn('size-6 shrink-0 rounded-full border border-black/10 shadow-sm transition-transform hover:scale-110',
-              profile.color.toLowerCase() === color.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')}
-            style={{ background: color }} />)}
-          <span className="text-[10px] text-muted-foreground">{t('سريعة', 'Quick')}</span>
-        </div>
-        <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لوحة الألوان', 'Color palette')}>
-          {(isHighlight ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
-            aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
-            onClick={() => change({ color })}
-            className={cn('size-6 rounded-full border border-black/10 transition-transform hover:scale-110', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
-        </div>
-        <CustomColorPicker value={profile.color}
-          onChange={(color) => change({ color })}
-          testId={`custom-${profileKind}-color`} label={t('لون مخصص', 'Custom color')} />
-      </section>
-      <section data-testid="drawing-size-section" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1.5">
-        <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
-      <div className="space-y-1">
-        <div className="flex items-center justify-between text-[11px]"><span>{t('ثلاثة أحجام سريعة', 'Three quick sizes')}</span><output className="font-mono-num">{profile.width.toFixed(1)}</output></div>
-        <div className="flex gap-1" role="group" aria-label={t('أحجام الخط السريعة', 'Quick stroke sizes')}>
-          {profile.quickWidths.map((value, index) => <button key={index} type="button" data-testid={`${profileKind}-quick-width-${index}`}
-            aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
-          onClick={() => p.onProfileQuickSize(profileId, index)}
-            className={cn('grid h-7 flex-1 place-items-center rounded-md border border-border transition-colors hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
-            <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
-          </button>)}
-        </div>
-        <ToolSizeControl value={profile.width} min={isHighlight ? 1 : p.brush === 'marker' ? 1 : 0.3}
-          max={isHighlight ? 80 : p.brush === 'marker' ? 48 : 24} onChange={(width) => p.onProfilePreciseWidth(profileId, width)}
-          testId={`${profileKind}-precise-width`} label={t('سُمك دقيق للحجم النشط', 'Fine thickness for active size')} color={profile.color} compact />
+      <div className="drawing-options-pair">
+        <section data-testid="drawing-color-section" className="min-w-0 space-y-1 rounded-lg border border-border/70 bg-background/30 p-1">
+          <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الألوان', 'Colors')}</h4>
+          <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('الألوان السريعة المفضلة', 'Favorite quick colors')}>
+            {p.quickColors.map((color, index) => <button key={`${color}-${index}`} type="button" role="radio"
+              aria-label={`${t('لون سريع', 'Quick color')} ${index + 1}`} aria-checked={profile.color.toLowerCase() === color.toLowerCase()}
+              data-testid={`${profileKind}-favorite-color-${index}`} onClick={() => p.onDrawingProfileChange(profileId, { color })}
+              className={cn('size-5 shrink-0 rounded-full border border-black/10 shadow-sm transition-transform hover:scale-110',
+                profile.color.toLowerCase() === color.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')}
+              style={{ background: color }} />)}
+            <span className="text-[10px] text-muted-foreground">{t('سريعة', 'Quick')}</span>
+          </div>
+          <div className="drawing-options-color-grid grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لوحة الألوان', 'Color palette')}>
+            {(isHighlight ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
+              aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
+              onClick={() => change({ color })}
+              className={cn('size-[18px] rounded-full border border-black/10 transition-transform hover:scale-110', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
+          </div>
+          <CustomColorPicker value={profile.color}
+            onChange={(color) => change({ color })}
+            testId={`custom-${profileKind}-color`} label={t('لون مخصص', 'Custom color')} />
+        </section>
+        <section data-testid="drawing-size-section" className="min-w-0 space-y-1 rounded-lg border border-border/70 bg-background/30 p-1">
+          <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1 text-[11px]"><span>{t('ثلاثة أحجام سريعة', 'Three quick sizes')}</span><output className="font-mono-num">{profile.width.toFixed(1)}</output></div>
+            <div className="flex gap-1" role="group" aria-label={t('أحجام الخط السريعة', 'Quick stroke sizes')}>
+              {profile.quickWidths.map((value, index) => <button key={index} type="button" data-testid={`${profileKind}-quick-width-${index}`}
+                aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
+                onClick={() => p.onProfileQuickSize(profileId, index)}
+                className={cn('grid h-7 min-w-0 flex-1 place-items-center rounded-md border border-border transition-colors hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
+                <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
+              </button>)}
+            </div>
+            <ToolSizeControl value={profile.width} min={isHighlight ? 1 : p.brush === 'marker' ? 1 : 0.3}
+              max={isHighlight ? 80 : p.brush === 'marker' ? 48 : 24} onChange={(width) => p.onProfilePreciseWidth(profileId, width)}
+              testId={`${profileKind}-precise-width`} label={t('سُمك دقيق للحجم النشط', 'Fine thickness for active size')} color={profile.color} compact />
+          </div>
+        </section>
       </div>
-      </section>
-      <section data-testid="drawing-opacity-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
+      <section data-testid="drawing-opacity-section" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الشفافية وشكل الرأس', 'Opacity & tip shape')}</h4>
       <div className="space-y-1">
         <label className="flex items-center justify-between gap-2 text-[11px]">
@@ -384,7 +386,7 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
         </div>
       </div>}
       </section>
-      <section data-testid="drawing-pressure-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
+      <section data-testid="drawing-pressure-section" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1">
       <h4 className="text-[10px] font-semibold text-muted-foreground">{t('استجابة القلم', 'Pen response')}</h4>
       <div className="space-y-1">
         <div className="flex items-center justify-between text-[11px]">
@@ -2082,16 +2084,16 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    </div>
    {open && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
-       className={cn(
-          'toolbar-popover-surface fixed z-[120] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl',
-         fly === 'eraser' || fly === 'pen' || fly === 'highlight'
-           ? 'w-[min(360px,calc(100vw-20px))]'
-           : 'w-60',
+        className={cn(
+           'toolbar-popover-surface fixed z-[120] max-h-[min(68dvh,440px)] max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl p-2.5 shadow-xl',
+          ['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors'].includes(fly)
+            ? 'w-[min(320px,calc(100vw-16px))]'
+            : 'w-60',
        )}
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} dir="rtl"
         style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
-         <div className="mb-2 flex items-center justify-between gap-2"><strong className="text-sm">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : t('المؤشر', 'Pointer')}</strong>
-         <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button></div>
+          <div className="mb-1.5 flex items-center justify-between gap-2"><strong className="text-xs">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : t('المؤشر', 'Pointer')}</strong>
+          <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-6 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button></div>
         {fly === 'utility' && <div className="grid grid-cols-4 gap-1">
           <button type="button" data-testid="radial-delete" aria-label={t('حذف المحدد', 'Delete selection')} title={t('حذف المحدد', 'Delete selection')} disabled={!p.selCount} onClick={p.onDelete} className="grid size-10 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><Trash2 className="size-4" /></button>
           <button type="button" data-testid="radial-clear" aria-label={p.clearLabel} title={p.clearLabel} disabled={!p.canClear} onClick={p.onClear} className="grid size-10 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><ClearIcon className="size-4" /></button>
