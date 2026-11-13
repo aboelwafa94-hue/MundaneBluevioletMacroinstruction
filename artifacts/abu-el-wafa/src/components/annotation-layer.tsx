@@ -189,6 +189,7 @@ interface Props {
   androidFingerWritingEnabled: boolean;
   windowsDesktopInput: boolean;
   onSelect: (ids: string[]) => void;
+  onToolChange: (tool: Tool) => void;
   onCommit: (next: AnnObj[]) => void;
   penSettings: PenSettings;
   drawingProfile: DrawingToolProfile;
@@ -262,7 +263,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
+export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -706,6 +707,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       if (original && d && d.type !== 'pen' && d.type !== 'highlight') {
         const restore = finalizeStroke(original, g, scale, penSettings);
         commitObjects([...objectsRef.current, d]);
+        onSelect([d.id]);
+        onToolChange('select');
         clearRestoreTimer();
         setRestoreStroke({ ids: [d.id], stroke: restore });
         restoreTimer.current = window.setTimeout(() => {
@@ -1062,6 +1065,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
             if (next.some((object, index) => object !== objectsRef.current[index])) commitObjects(next);
             setRestoreStroke(null);
             clearRestoreTimer();
+            if (tool === 'select') {
+              onSelect([]);
+              onToolChange('pen');
+            }
           }}
           className="absolute bottom-2 start-2 z-20 rounded-full border border-[hsl(var(--gold)/.6)] bg-card px-3 py-1.5 text-xs font-medium text-gold-contrast shadow-lg hover:bg-secondary"
         >
