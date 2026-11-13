@@ -1,5 +1,5 @@
 export type RecognizedShape = {
-  type: 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle' | 'polyline';
+  type: 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'triangle' | 'polyline' | 'star' | 'axes';
   confidence: number;
   x1?: number;
   y1?: number;

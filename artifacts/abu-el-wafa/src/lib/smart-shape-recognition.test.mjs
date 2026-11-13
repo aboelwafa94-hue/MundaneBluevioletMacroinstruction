@@ -57,8 +57,49 @@ test('recognizes a closed ellipse', () => {
   assert.equal(recognizeSmartShape(flat(points))?.type, 'ellipse');
 });
 
-test('recognizes a simple open connected line-segment path', () => {
-  const points = [...line(0, 0, 48, 0), ...line(48, 0, 48, 38).slice(1)];
+test('recognizes a near-round gesture as a circle', () => {
+  const points = Array.from({ length: 56 }, (_, i) => {
+    const angle = (Math.PI * 2 * i) / 55;
+    return { x: 40 + Math.cos(angle) * 34, y: 30 + Math.sin(angle) * 35 };
+  });
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'circle');
+});
+
+test('recognizes a deliberate five-point star as a star outline', () => {
+  const vertices = Array.from({ length: 10 }, (_, i) => {
+    const angle = -Math.PI / 2 + (Math.PI * i) / 5;
+    const radius = i % 2 === 0 ? 48 : 21;
+    return { x: 50 + Math.cos(angle) * radius, y: 50 + Math.sin(angle) * radius };
+  });
+  const points = vertices.flatMap((point, index) => {
+    const next = vertices[(index + 1) % vertices.length];
+    return line(point.x, point.y, next.x, next.y, 8).slice(index === 0 ? 0 : 1);
+  });
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'star');
+});
+
+test('recognizes a one-stroke pentagram as a star', () => {
+  const vertices = Array.from({ length: 5 }, (_, index) => {
+    const step = (index * 2) % 5;
+    const angle = -Math.PI / 2 + (Math.PI * 2 * step) / 5;
+    return { x: 50 + Math.cos(angle) * 48, y: 50 + Math.sin(angle) * 48 };
+  });
+  const points = vertices.flatMap((point, index) => {
+    const next = vertices[(index + 1) % vertices.length];
+    return line(point.x, point.y, next.x, next.y, 12).slice(index === 0 ? 0 : 1);
+  });
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'star');
+});
+
+test('recognizes an L gesture as coordinate axes', () => {
+  const points = [...line(0, 90, 0, 0, 18), ...line(0, 0, 110, 0, 22).slice(1)];
+  const shape = recognizeSmartShape(flat(points));
+  assert.equal(shape?.type, 'axes');
+  assert.equal(shape?.points?.length, 6);
+});
+
+test('recognizes a non-orthogonal open connected polyline', () => {
+  const points = [...line(0, 0, 48, 0), ...line(48, 0, 70, 38).slice(1)];
   assert.equal(recognizeSmartShape(flat(points))?.type, 'polyline');
 });
 

@@ -1054,12 +1054,12 @@ export default function SettingsCenterPage() {
       );
       case 'annotation': return (
         <div className="space-y-3">
-          <SettingCard id="smart-shape-recognition" title="التعرّف الذكي على الأشكال" description="ارسم بالقلم مع بقائه ملامسًا للصفحة، ثم توقف قليلًا. لا يتحول الخط إلا عند ثقة عالية. يعمل بالطريقة نفسها في PDF والسبورة.">
+          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="ارسم بالقلم شكلًا واحدًا متصلًا، ثم اثبت قليلًا: الخط والسهم والدائرة والمربع والمثلث والنجمة، أو حرف L لمحوري X وY. يعمل في PDF والسبورة.">
             <div className="space-y-3">
               <ToggleField
                 testId="toggle-smart-shape-recognition"
-                label="تفعيل التعرّف بعد التوقف"
-                description="عند الإيقاف، يظل الرسم الحر كما هو دون تغيير."
+                label="تفعيل Gestures بالقلم"
+                description="حوّل الرسمة الواضحة بعد التوقف؛ وعند الإيقاف يظل الرسم الحر كما هو."
                 checked={smartShapeSettings.enabled}
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
@@ -1073,7 +1073,7 @@ export default function SettingsCenterPage() {
                 onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
                 suffix=" ms"
               />
-              <p className="text-xs text-muted-foreground">يدعم الخطوط والأسهم والمثلثات والمستطيلات والدوائر والخطوط المتصلة البسيطة. يمكنك استعادة آخر تحويل إلى الخط الحر من زر الرجوع الذي يظهر بعد الرسم.</p>
+              <p className="text-xs text-muted-foreground">الخط المستقيم يتحول إلى خط، والخط مع رأس سهم إلى سهم. اختر أداة التحديد ثم اسحب إحدى النقطتين لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>
           </SettingCard>
           <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">

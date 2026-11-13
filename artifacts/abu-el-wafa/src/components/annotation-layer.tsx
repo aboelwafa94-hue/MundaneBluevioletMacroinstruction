@@ -292,7 +292,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const smartShapeTimer = useRef<number | null>(null);
   const originalStrokeRef = useRef<StrokeObj | null>(null);
   const restoreTimer = useRef<number | null>(null);
-  const [restoreStroke, setRestoreStroke] = useState<{ id: string; stroke: StrokeObj } | null>(null);
+  const [restoreStroke, setRestoreStroke] = useState<{ ids: string[]; stroke: StrokeObj } | null>(null);
   const erasingRef = useRef<Set<string>>(new Set());
   const areaErasePathRef = useRef<EraserSample[]>([]);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -315,11 +315,17 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     restoreTimer.current = null;
   };
   const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape): AnnObj => {
-    if (shape.type === 'triangle' || shape.type === 'polyline') {
-      return { id: stroke.id, type: shape.type, color: stroke.color, width: stroke.width, points: shape.points ?? [] };
+    if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
+      return {
+        id: stroke.id,
+        type: shape.type === 'triangle' ? 'triangle' : 'polyline',
+        color: stroke.color,
+        width: stroke.width,
+        points: shape.points ?? [],
+      };
     }
     return {
-      id: stroke.id, type: shape.type, color: stroke.color, width: stroke.width,
+      id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: stroke.width,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
     };
   };
@@ -467,6 +473,17 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       setEraserCursor({ x: p.x, y: p.y, radius });
       eraseAt(p.x, p.y, radius);
     } else if (pointerTool === 'select') {
+      if (selectedTeacher && 'x1' in selectedTeacher && (selectedTeacher.type === 'arrow' || selectedTeacher.type === 'line')) {
+        const handleTolerance = Math.max(12 / scale, 5);
+        const startHit = Math.hypot(p.x - selectedTeacher.x1, p.y - selectedTeacher.y1) <= handleTolerance;
+        const endHit = Math.hypot(p.x - selectedTeacher.x2, p.y - selectedTeacher.y2) <= handleTolerance;
+        if (startHit || endHit) {
+          gesture.current.kind = 'endpoint-resize';
+          gesture.current.resize = { handle: startHit ? 'start' : 'end', start: selectedTeacher, box: bbox(selectedTeacher) };
+          setResizePreview(selectedTeacher);
+          return;
+        }
+      }
       const resizable = selected.length === 1 ? objects.find((object) => object.id === selected[0]) : undefined;
       const initialBox = teacherResizeBox(resizable);
       const handle = initialBox ? findResizeHandle(initialBox, p, Math.max(9 / scale, 5)) : null;
@@ -648,6 +665,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       const { start, box, handle } = g.resize;
       const nextBox = resizeBoxFromHandle(box, handle, p, start.type === 'image' && !!start.lockAspectRatio, 12 / Math.max(scale, 0.5));
       setResizePreview(resizeTeacherObject(start, box, nextBox));
+    } else if (g.kind === 'endpoint-resize' && g.resize && 'x1' in g.resize.start) {
+      const start = g.resize.start;
+      setResizePreview({
+        ...start,
+        ...(g.resize.handle === 'start' ? { x1: p.x, y1: p.y } : { x2: p.x, y2: p.y }),
+      } as AnnObj);
     } else if (g.kind === 'move') {
       setDrag({ dx: p.x - g.sx, dy: p.y - g.sy });
     } else if (g.kind === 'lasso') {
@@ -684,7 +707,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         const restore = finalizeStroke(original, g, scale, penSettings);
         commitObjects([...objectsRef.current, d]);
         clearRestoreTimer();
-        setRestoreStroke({ id: d.id, stroke: restore });
+        setRestoreStroke({ ids: [d.id], stroke: restore });
         restoreTimer.current = window.setTimeout(() => {
           restoreTimer.current = null;
           setRestoreStroke(null);
@@ -748,6 +771,12 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       const preview = resizePreview;
       setResizePreview(null);
       if (preview) commitObjects(objectsRef.current.map((object) => object.id === preview.id ? preview : object));
+    } else if (g.kind === 'endpoint-resize') {
+      const preview = resizePreview;
+      setResizePreview(null);
+      if (preview && 'x1' in preview && (preview.type === 'arrow' || preview.type === 'line')) {
+        commitObjects(objectsRef.current.map((object) => object.id === preview.id ? preview : object));
+      }
     } else if (g.kind === 'move') {
       const d = drag;
       setDrag(null);
@@ -960,6 +989,14 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
                   fill="#fff" stroke="#0f6e73" strokeWidth={1.5 / scale} />
               ))
               : null}
+            {displaySelectedTeacher && 'x1' in displaySelectedTeacher && (displaySelectedTeacher.type === 'arrow' || displaySelectedTeacher.type === 'line') && (
+              <g data-testid="line-endpoint-handles" pointerEvents="none">
+                <circle data-testid="line-start-handle" cx={displaySelectedTeacher.x1} cy={displaySelectedTeacher.y1} r={5 / scale}
+                  fill="#fff" stroke="#0f6e73" strokeWidth={1.75 / scale} />
+                <circle data-testid="line-end-handle" cx={displaySelectedTeacher.x2} cy={displaySelectedTeacher.y2} r={5 / scale}
+                  fill="#c9a03f" stroke="#0f6e73" strokeWidth={1.75 / scale} />
+              </g>
+            )}
           </g>
         )}
         {lasso && lasso.length > 2 && (
@@ -1021,7 +1058,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => {
             const candidate = restoreStroke;
-            const next = objectsRef.current.map((object) => object.id === candidate.id ? candidate.stroke : object);
+            const next = objectsRef.current.map((object) => candidate.ids.includes(object.id) ? candidate.stroke : object);
             if (next.some((object, index) => object !== objectsRef.current[index])) commitObjects(next);
             setRestoreStroke(null);
             clearRestoreTimer();
