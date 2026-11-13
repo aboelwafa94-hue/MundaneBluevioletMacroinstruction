@@ -22,7 +22,7 @@ import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-se
 import type { PressureCapability } from '@/lib/pen-settings';
 import { radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import { isRepeatedQuickColorTap } from '@/lib/radial-color-actions.mjs';
-import { normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
+import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 
@@ -322,10 +322,27 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
         </div>
         </section>
       </>}
-      <div className="drawing-options-pair">
-        <section data-testid="drawing-color-section" className="min-w-0 space-y-1 rounded-lg border border-border/70 bg-background/30 p-1">
+      <div className="drawing-options-stack">
+        <section data-testid="drawing-size-section" className="min-w-0 space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
+          <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1 text-[11px]"><span>{t('ثلاثة أحجام سريعة', 'Three quick sizes')}</span><output className="font-mono-num">{profile.width.toFixed(1)}</output></div>
+            <div className="flex gap-1" role="group" aria-label={t('أحجام الخط السريعة', 'Quick stroke sizes')}>
+              {profile.quickWidths.map((value, index) => <button key={index} type="button" data-testid={`${profileKind}-quick-width-${index}`}
+                aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
+                onClick={() => p.onProfileQuickSize(profileId, index)}
+                className={cn('grid h-7 min-w-0 flex-1 place-items-center rounded-md border border-border transition-colors hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
+                <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
+              </button>)}
+            </div>
+            <ToolSizeControl value={profile.width} min={isHighlight ? 1 : p.brush === 'marker' ? 1 : 0.3}
+              max={isHighlight ? 80 : p.brush === 'marker' ? 48 : 24} onChange={(width) => p.onProfilePreciseWidth(profileId, width)}
+              testId={`${profileKind}-precise-width`} label={t('سُمك دقيق للحجم النشط', 'Fine thickness for active size')} color={profile.color} compact />
+          </div>
+        </section>
+        <section data-testid="drawing-color-section" className="min-w-0 space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
           <h4 className="text-[10px] font-semibold text-muted-foreground">{t('الألوان', 'Colors')}</h4>
-          <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('الألوان السريعة المفضلة', 'Favorite quick colors')}>
+          <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t('الألوان السريعة المفضلة', 'Favorite quick colors')}>
             {p.quickColors.map((color, index) => <button key={`${color}-${index}`} type="button" role="radio"
               aria-label={`${t('لون سريع', 'Quick color')} ${index + 1}`} aria-checked={profile.color.toLowerCase() === color.toLowerCase()}
               data-testid={`${profileKind}-favorite-color-${index}`} onClick={() => p.onDrawingProfileChange(profileId, { color })}
@@ -343,23 +360,6 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
           <CustomColorPicker value={profile.color}
             onChange={(color) => change({ color })}
             testId={`custom-${profileKind}-color`} label={t('لون مخصص', 'Custom color')} />
-        </section>
-        <section data-testid="drawing-size-section" className="min-w-0 space-y-1 rounded-lg border border-border/70 bg-background/30 p-1">
-          <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-1 text-[11px]"><span>{t('ثلاثة أحجام سريعة', 'Three quick sizes')}</span><output className="font-mono-num">{profile.width.toFixed(1)}</output></div>
-            <div className="flex gap-1" role="group" aria-label={t('أحجام الخط السريعة', 'Quick stroke sizes')}>
-              {profile.quickWidths.map((value, index) => <button key={index} type="button" data-testid={`${profileKind}-quick-width-${index}`}
-                aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
-                onClick={() => p.onProfileQuickSize(profileId, index)}
-                className={cn('grid h-7 min-w-0 flex-1 place-items-center rounded-md border border-border transition-colors hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
-                <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
-              </button>)}
-            </div>
-            <ToolSizeControl value={profile.width} min={isHighlight ? 1 : p.brush === 'marker' ? 1 : 0.3}
-              max={isHighlight ? 80 : p.brush === 'marker' ? 48 : 24} onChange={(width) => p.onProfilePreciseWidth(profileId, width)}
-              testId={`${profileKind}-precise-width`} label={t('سُمك دقيق للحجم النشط', 'Fine thickness for active size')} color={profile.color} compact />
-          </div>
         </section>
       </div>
       <section data-testid="drawing-opacity-section" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1">
@@ -1369,13 +1369,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : p.presentation.size === 'small' ? 176 : p.presentation.size === 'large' ? 208 : 192;
   const openLimit = Math.max(144, Math.min(viewport.width - 24, viewport.height - 60));
   const openSize = Math.min(preferredOpenSize, openLimit);
-  const closedMateScale = p.presentation.matepadRadialClosedSize / 82;
   const mateSpacingFactor = p.presentation.matepadIconSpacing / 100;
-  const closedMateOrbitRadius = Math.round(31 * mateSpacingFactor);
+  const closedMateOrbitRadius = closedRadialOrbitRadius(p.presentation.closedRadialItems.length, mateSpacingFactor);
+  const closedMateBaseWidth = Math.max(70, 22 + closedMateOrbitRadius + 15);
+  const closedMateBaseHeight = closedMateOrbitRadius * 2 + 24;
+  const userClosedMateScale = p.presentation.matepadRadialClosedSize / 82;
+  const closedMateFitScale = Math.min((viewport.width - 24) / closedMateBaseWidth, (viewport.height - 24) / closedMateBaseHeight);
+  const closedMateScale = Math.max(0.5, Math.min(userClosedMateScale, closedMateFitScale));
   const closedMateCenterX = 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
-  const closedMateBaseWidth = Math.max(70, closedMateCenterX + closedMateOrbitRadius + 15);
-  const closedMateBaseHeight = closedMateOrbitRadius * 2 + 24;
   const closedRadialPosition = (index: number, count: number) => {
     const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
     return {
@@ -1767,7 +1769,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const parent = rootRef.current?.offsetParent as HTMLElement | null;
   const parentWidth = parent?.clientWidth ?? viewport.width;
   const parentHeight = parent?.clientHeight ?? viewport.height;
-  const radialPos: CSSProperties = drag
+  const baseRadialPos: CSSProperties = drag
     ? { left: drag.x, top: drag.y }
     : p.state.dock === 'float'
       ? {
@@ -1775,6 +1777,17 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           top: Math.max(8, Math.min(p.state.y, parentHeight - radialHeight - 8)),
         }
       : pos;
+  const radialPos: CSSProperties = !open && isMate && !drag && p.state.positioned
+    ? {
+        ...baseRadialPos,
+        ...(p.state.dock === 'top' || p.state.dock === 'bottom'
+          ? { left: Math.max(8, Math.min(p.state.x, parentWidth - radialWidth - 8)) }
+          : {}),
+        ...(p.state.dock === 'left' || p.state.dock === 'right'
+          ? { top: Math.max(8, Math.min(p.state.y, parentHeight - radialHeight - 8)) }
+          : {}),
+      }
+    : baseRadialPos;
 
   const renderRadialEntry = (entry: RadialEntry, index: number, mateIndex?: number) => {
     const angle = isMate
@@ -1985,13 +1998,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </div>}
       </>}
       {!open && isMate && <>
-        <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0"
+        {p.presentation.closedRadialItems.length > 0 && <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0"
           viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
           <path d={`M${closedMateOrbitRadius + 3} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 1 ${closedMateOrbitRadius + 3} ${closedMateOrbitRadius * 2 + 10}`} />
-        </svg>
+        </svg>}
         {p.presentation.closedRadialItems.map((item, index) => {
           const position = closedRadialPosition(index, p.presentation.closedRadialItems.length);
           const colorIndex: 0 | 1 | 2 | undefined = item === 'quickColor1' ? 0 : item === 'quickColor2' ? 1 : item === 'quickColor3' ? 2 : undefined;
+          const widthIndex: 0 | 1 | 2 | undefined = item === 'quickWidth1' ? 0 : item === 'quickWidth2' ? 1 : item === 'quickWidth3' ? 2 : undefined;
           if (colorIndex !== undefined) {
             const color = p.quickColors[colorIndex]!;
             return <button key={item} type="button" data-radial-fixed-control
@@ -2002,6 +2016,28 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
                 activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
               style={{ left: position.left - 11, top: position.top - 11, backgroundColor: color }} />;
+          }
+          if (widthIndex !== undefined) {
+            const width = p.widths[widthIndex]!;
+            return <button key={item} type="button" data-radial-fixed-control
+              data-testid={`radial-closed-width-${widthIndex + 1}`}
+              aria-label={`${t('سُمك الخط السريع', 'Quick line thickness')} ${widthIndex + 1}: ${width}`}
+              title={`${t('سُمك الخط', 'Line thickness')}: ${width}`}
+              aria-pressed={p.level === widthIndex} onClick={() => setLevelClose(widthIndex)}
+              className="radial-closed-width absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
+              style={{ left: position.left - 14, top: position.top - 14 }}>
+              <span aria-hidden style={{ width: 16, height: Math.max(2, Math.min(8, width)), backgroundColor: activeRadialColor }} />
+            </button>;
+          }
+          if (item === 'widthSettings') {
+            return <button key={item} type="button" data-radial-fixed-control
+              data-testid="radial-closed-width-settings" aria-label={t('ضبط سُمك الخط', 'Adjust line thickness')}
+              title={t('ضبط سُمك الخط', 'Adjust line thickness')} aria-expanded={open && fly === 'width'}
+              onClick={(event) => { if (!open) setOpen(true); toggleFly('width', event); }}
+              className="radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
+              style={{ left: position.left - 14, top: position.top - 14 }}>
+              <SlidersHorizontal className="size-4" />
+            </button>;
           }
           if (item === 'inputMode') {
             return <button key={item} type="button" data-radial-fixed-control data-testid="radial-closed-input-mode"

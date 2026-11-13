@@ -2,6 +2,10 @@ export const CLOSED_RADIAL_ITEM_IDS = Object.freeze([
   'quickColor1',
   'quickColor2',
   'quickColor3',
+  'quickWidth1',
+  'quickWidth2',
+  'quickWidth3',
+  'widthSettings',
   'inputMode',
   'select',
   'pen',
@@ -19,7 +23,6 @@ export const DEFAULT_CLOSED_RADIAL_ITEMS = Object.freeze([
 ]);
 
 const validItems = new Set(CLOSED_RADIAL_ITEM_IDS);
-export const MAX_CLOSED_RADIAL_ITEMS = 4;
 
 export function normalizeClosedRadialItems(value) {
   if (!Array.isArray(value)) return [...DEFAULT_CLOSED_RADIAL_ITEMS];
@@ -29,21 +32,20 @@ export function normalizeClosedRadialItems(value) {
     if (validItems.has(item) && !normalized.includes(item)) {
       normalized.push(item);
     }
-    if (normalized.length === MAX_CLOSED_RADIAL_ITEMS) break;
   }
 
-  return normalized.length ? normalized : [...DEFAULT_CLOSED_RADIAL_ITEMS];
+  return normalized;
 }
 
 export function toggleClosedRadialItem(value, item, checked) {
   const current = normalizeClosedRadialItems(value);
   if (!validItems.has(item)) return current;
   if (checked) {
-    return current.includes(item) || current.length >= MAX_CLOSED_RADIAL_ITEMS
+    return current.includes(item)
       ? current
       : [...current, item];
   }
-  return current.length <= 1 ? current : current.filter((candidate) => candidate !== item);
+  return current.filter((candidate) => candidate !== item);
 }
 
 export function moveClosedRadialItem(value, item, delta) {
@@ -54,4 +56,15 @@ export function moveClosedRadialItem(value, item, delta) {
 
   [current[index], current[target]] = [current[target], current[index]];
   return current;
+}
+
+export function closedRadialOrbitRadius(count, spacingFactor = 1, minimumSpacing = 29) {
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+  const safeSpacing = Math.max(0.5, Number(spacingFactor) || 1);
+  const baseRadius = 31 * safeSpacing;
+  if (safeCount <= 1) return Math.round(baseRadius);
+
+  const step = (136 / (safeCount - 1)) * Math.PI / 180;
+  const requiredRadius = (minimumSpacing * safeSpacing) / (2 * Math.sin(step / 2));
+  return Math.ceil(Math.max(baseRadius, requiredRadius));
 }

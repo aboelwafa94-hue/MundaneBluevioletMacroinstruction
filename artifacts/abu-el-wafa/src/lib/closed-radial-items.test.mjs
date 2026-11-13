@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_CLOSED_RADIAL_ITEMS,
+  CLOSED_RADIAL_ITEM_IDS,
+  closedRadialOrbitRadius,
   moveClosedRadialItem,
   normalizeClosedRadialItems,
   toggleClosedRadialItem,
@@ -11,24 +13,35 @@ test('closed Huawei radial keeps the current colors and input mode by default', 
   assert.deepEqual(normalizeClosedRadialItems(undefined), DEFAULT_CLOSED_RADIAL_ITEMS);
 });
 
-test('closed radial settings remove invalid and duplicate items and limit the arc to four', () => {
+test('closed radial settings remove invalid and duplicate items without an arbitrary four-item limit', () => {
   assert.deepEqual(normalizeClosedRadialItems([
-    'pen', 'pen', 'invalid', 'eraser', 'select', 'text', 'highlight',
-  ]), ['pen', 'eraser', 'select', 'text']);
-  assert.deepEqual(normalizeClosedRadialItems([]), DEFAULT_CLOSED_RADIAL_ITEMS);
+    'pen', 'pen', 'invalid', 'eraser', 'select', 'text', 'highlight', 'quickWidth1', 'quickWidth2', 'quickWidth3',
+  ]), ['pen', 'eraser', 'select', 'text', 'highlight', 'quickWidth1', 'quickWidth2', 'quickWidth3']);
+  assert.deepEqual(normalizeClosedRadialItems([]), []);
+  assert.ok(CLOSED_RADIAL_ITEM_IDS.length > 4);
 });
 
-test('closed radial item selection enforces one-to-four visible icons', () => {
-  const one = ['pen'];
-  assert.deepEqual(toggleClosedRadialItem(one, 'pen', false), one);
-  const full = ['pen', 'eraser', 'select', 'text'];
-  assert.deepEqual(toggleClosedRadialItem(full, 'inputMode', true), full);
-  assert.deepEqual(toggleClosedRadialItem(one, 'eraser', true), ['pen', 'eraser']);
-  assert.deepEqual(toggleClosedRadialItem(['pen', 'eraser'], 'pen', false), ['eraser']);
+test('closed radial selection can include every available action or none', () => {
+  const all = toggleClosedRadialItem([], 'quickColor1', true);
+  const everyItem = CLOSED_RADIAL_ITEM_IDS.reduce((items, item) => toggleClosedRadialItem(items, item, true), all);
+  assert.deepEqual(everyItem, [...CLOSED_RADIAL_ITEM_IDS]);
+  assert.deepEqual(toggleClosedRadialItem(everyItem, 'quickColor1', false), everyItem.filter((item) => item !== 'quickColor1'));
+  assert.deepEqual(toggleClosedRadialItem(['pen'], 'pen', false), []);
+  assert.deepEqual(toggleClosedRadialItem([], 'not-valid', true), []);
 });
 
 test('closed radial order moves selected items and ignores out-of-range moves', () => {
   const items = ['quickColor1', 'eraser', 'inputMode'];
   assert.deepEqual(moveClosedRadialItem(items, 'eraser', -1), ['eraser', 'quickColor1', 'inputMode']);
   assert.deepEqual(moveClosedRadialItem(items, 'quickColor1', -1), items);
+});
+
+test('closed radial expands the arc automatically to keep larger selections spaced', () => {
+  const smallRadius = closedRadialOrbitRadius(4, 1);
+  const largeRadius = closedRadialOrbitRadius(CLOSED_RADIAL_ITEM_IDS.length, 1);
+  const angularStep = (136 / (CLOSED_RADIAL_ITEM_IDS.length - 1)) * Math.PI / 180;
+  const centerSpacing = 2 * largeRadius * Math.sin(angularStep / 2);
+  assert.ok(largeRadius > smallRadius);
+  assert.ok(centerSpacing >= 29);
+  assert.ok(closedRadialOrbitRadius(4, 1.2) > smallRadius);
 });

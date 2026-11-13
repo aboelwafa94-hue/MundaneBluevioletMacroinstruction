@@ -859,6 +859,34 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-color: hsl(0 0% 100% / .68);
   box-shadow: 0 2px 6px hsl(222 60% 2% / .34);
 }
+.radial-closed-width {
+  border-color: hsl(0 0% 100% / .38);
+  background: hsl(220 28% 12% / .98);
+  color: hsl(0 0% 97%);
+  touch-action: manipulation;
+}
+.radial-closed-width > span {
+  display: block;
+  border-radius: 9999px;
+}
+.radial-closed-width[aria-pressed="true"] {
+  border-color: hsl(var(--gold) / .82);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .22), 0 2px 6px hsl(222 60% 2% / .34);
+}
+.radial-closed-width {
+  border-color: hsl(0 0% 100% / .38);
+  background: hsl(220 28% 12% / .98);
+  color: hsl(0 0% 97%);
+  touch-action: manipulation;
+}
+.radial-closed-width > span {
+  display: block;
+  border-radius: 9999px;
+}
+.radial-closed-width[aria-pressed="true"] {
+  border-color: hsl(var(--gold) / .82);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .22), 0 2px 6px hsl(222 60% 2% / .34);
+}
 .radial-closed-tool {
   border-color: hsl(0 0% 100% / .38);
   background: hsl(220 28% 12% / .98);
@@ -1150,10 +1178,11 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-color: hsl(var(--border) / .72);
   box-shadow: 0 1px 2px hsl(220 35% 4% / .045);
 }
-.drawing-options-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+.drawing-options-stack {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
 }
 .drawing-options-color-grid {
   justify-items: center;
@@ -1259,11 +1288,5 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   .drawing-options-panel {
     width: 100%;
     max-height: none;
-  }
-}
-@media (min-width: 520px) {
-  .drawing-options-pair {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
   }
 }
