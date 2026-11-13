@@ -22,6 +22,7 @@ import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-se
 import type { PressureCapability } from '@/lib/pen-settings';
 import { radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import { isRepeatedQuickColorTap } from '@/lib/radial-color-actions.mjs';
+import { normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 
@@ -36,13 +37,14 @@ export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positi
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; locked: boolean; autoClose: boolean;
   theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[];
-  iconSizes: ToolbarIconSizes;
+  iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[];
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'dark', animationSpeed: 'normal',
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
+  closedRadialItems: ['quickColor1', 'quickColor2', 'quickColor3', 'inputMode'],
   iconSizes: DEFAULT_TOOLBAR_ICON_SIZES,
 };
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
@@ -95,6 +97,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     order: [...order, ...TOOLBAR_ITEMS.filter((item) => !order.includes(item))],
     radialTools: hasRadialTools ? radialTools : [...DEFAULT_TOOLBAR_PRESENTATION.radialTools],
     barTools: hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools],
+    closedRadialItems: normalizeClosedRadialItems(value?.closedRadialItems),
     iconSizes: normalizeToolbarIconSizes(value?.iconSizes),
   };
 }
@@ -170,10 +173,10 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
   ];
   const previewSize = Math.max(18, Math.min(44, p.preciseWidth * 1.2));
   return (
-    <div data-testid="eraser-options-panel" dir="rtl" className="w-[min(360px,calc(100vw-20px))] min-w-0 space-y-2.5">
+    <div data-testid="eraser-options-panel" dir="rtl" className="w-full min-w-0 max-w-full space-y-2.5 overflow-x-hidden">
       <section data-testid="eraser-mode-section" className="space-y-1.5">
       <h4 className="text-[11px] font-semibold text-muted-foreground">{t('أوضاع المسح', 'Erase modes')}</h4>
-      <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('وضع الممحاة', 'Eraser mode')}>
+      <div className="eraser-mode-grid grid gap-1" role="radiogroup" aria-label={t('وضع الممحاة', 'Eraser mode')}>
         {modes.map((mode) => (
           <button key={mode.value} type="button" role="radio" aria-checked={p.eraserMode === mode.value}
             data-testid={`eraser-type-${mode.value}`} onClick={() => p.onEraserMode(mode.value)}
@@ -205,7 +208,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
       <section data-testid="eraser-size-section" className="space-y-1.5 rounded-lg border border-border/70 bg-background/35 p-2">
         <h4 className="text-[11px] font-semibold text-muted-foreground">{t('الحجم والاستجابة', 'Size & response')}</h4>
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 gap-1">
+        <div className="flex min-w-0 flex-1 flex-wrap gap-1">
           {p.widths.map((value, index) => (
             <button key={value} type="button" data-testid={`eraser-size-${index}`} aria-label={`${t('حجم الممحاة', 'Eraser size')} ${value}`}
               aria-pressed={p.level === index} onClick={() => p.onLevel(index)}
@@ -1371,6 +1374,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const closedMateCenterY = closedMateOrbitRadius + 10;
   const closedMateBaseWidth = Math.max(70, closedMateCenterX + closedMateOrbitRadius + 15);
   const closedMateBaseHeight = closedMateOrbitRadius * 2 + 24;
+  const closedRadialPosition = (index: number, count: number) => {
+    const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
+    return {
+      left: closedMateCenterX + Math.cos(angle) * closedMateOrbitRadius,
+      top: closedMateCenterY + Math.sin(angle) * closedMateOrbitRadius,
+    };
+  };
   const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
   const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
   const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
@@ -1977,31 +1987,47 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
           <path d={`M${closedMateOrbitRadius + 3} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 1 ${closedMateOrbitRadius + 3} ${closedMateOrbitRadius * 2 + 10}`} />
         </svg>
-        {[0, 1, 2].map((index) => {
-          const angle = [-68, -23, 23][index] * Math.PI / 180;
-          const x = closedMateCenterX + Math.cos(angle) * closedMateOrbitRadius;
-          const y = closedMateCenterY + Math.sin(angle) * closedMateOrbitRadius;
-          const color = p.quickColors[index];
-          return <button key={`closed-color-${index}`} type="button" data-radial-fixed-control
-            data-testid={`radial-closed-color-${index + 1}`} aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
-             aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
-             aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
-             title={color} onClick={(event) => applyMateQuickColor(color, event)}
-            className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
-               activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
-            style={{ left: x - 11, top: y - 11, backgroundColor: color }} />;
+        {p.presentation.closedRadialItems.map((item, index) => {
+          const position = closedRadialPosition(index, p.presentation.closedRadialItems.length);
+          const colorIndex: 0 | 1 | 2 | undefined = item === 'quickColor1' ? 0 : item === 'quickColor2' ? 1 : item === 'quickColor3' ? 2 : undefined;
+          if (colorIndex !== undefined) {
+            const color = p.quickColors[colorIndex]!;
+            return <button key={item} type="button" data-radial-fixed-control
+              data-testid={`radial-closed-color-${colorIndex + 1}`} aria-label={t(`اللون السريع ${colorIndex + 1}`, `Quick color ${colorIndex + 1}`)}
+              aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
+              aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
+              title={color} onClick={(event) => applyMateQuickColor(color, event)}
+              className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
+                activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
+              style={{ left: position.left - 11, top: position.top - 11, backgroundColor: color }} />;
+          }
+          if (item === 'inputMode') {
+            return <button key={item} type="button" data-radial-fixed-control data-testid="radial-closed-input-mode"
+              aria-label={t(p.inputMode === 'write' ? 'وضع الكتابة؛ اضغط للتبديل إلى السحب' : 'وضع السحب؛ اضغط للتبديل إلى الكتابة',
+                p.inputMode === 'write' ? 'WRITE mode; click to switch to SCROLL' : 'SCROLL mode; click to switch to WRITE')}
+              aria-pressed={p.inputMode === 'write'}
+              onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
+              className={cn('radial-closed-mode absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
+                p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}
+              style={{ left: position.left - 14, top: position.top - 14 }}>
+              {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}
+            </button>;
+          }
+
+          const tool = item as Exclude<ToolbarItem, 'teacherTools'>;
+          const entry = toolEntry(tool);
+          const Icon = entry.icon;
+          const active = tool === 'shapes' ? isShape : p.tool === tool;
+          return <button key={item} type="button" data-radial-fixed-control
+            data-testid={`radial-closed-tool-${tool}`} aria-label={entry.label} title={entry.label}
+            aria-pressed={active}
+            onClick={() => p.onTool(tool === 'shapes' ? p.shape : tool)}
+            className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
+              active && 'radial-fixed-control-active')}
+            style={{ left: position.left - 14, top: position.top - 14 }}>
+            <Icon className="size-4" />
+          </button>;
         })}
-        <button type="button" data-radial-fixed-control data-testid="radial-closed-input-mode"
-          aria-label={t(p.inputMode === 'write' ? 'وضع الكتابة؛ اضغط للتبديل إلى السحب' : 'وضع السحب؛ اضغط للتبديل إلى الكتابة',
-            p.inputMode === 'write' ? 'WRITE mode; click to switch to SCROLL' : 'SCROLL mode; click to switch to WRITE')}
-          aria-pressed={p.inputMode === 'write'}
-          onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
-          className={cn('radial-closed-mode absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
-            p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}
-          style={{ left: closedMateCenterX + Math.cos(68 * Math.PI / 180) * closedMateOrbitRadius - 14,
-            top: closedMateCenterY + Math.sin(68 * Math.PI / 180) * closedMateOrbitRadius - 14 }}>
-          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}
-        </button>
         <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
           title={t(`الأداة الحالية: ${centerToolLabel} — انقر للفتح أو اسحب للتحريك`, `Current tool: ${centerToolLabel} — click to open or drag to move`)}
           aria-expanded={open} onClick={onRadialCenterClick}
@@ -2057,7 +2083,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    {open && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
        className={cn(
-         'toolbar-popover-surface fixed z-[120] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl',
+          'toolbar-popover-surface fixed z-[120] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl',
          fly === 'eraser' || fly === 'pen' || fly === 'highlight'
            ? 'w-[min(360px,calc(100vw-20px))]'
            : 'w-60',

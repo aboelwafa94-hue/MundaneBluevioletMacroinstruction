@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, RotateCcw, Shapes, Type } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
@@ -191,6 +192,13 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
             </div>
             <p className="text-[10px] text-muted-foreground">{t('اترك 3 أدوات كتابة على الأقل لتظل الحلقة متوازنة؛ ويمكنك دائمًا إزالة أدوات المعلم.', 'Keep 3 drawing tools for balance; Teacher Tools can always be removed.')}</p>
           </div>}
+          {state.style === 'matepad' && (
+            <ClosedRadialItemsControl
+              className="border-t border-border pt-3"
+              items={presentation.closedRadialItems}
+              onChange={(closedRadialItems) => patchPresentation({ closedRadialItems })}
+            />
+          )}
         </section>
 
         {state.style === 'compact' && <section className="space-y-2 rounded-xl border border-border p-3">

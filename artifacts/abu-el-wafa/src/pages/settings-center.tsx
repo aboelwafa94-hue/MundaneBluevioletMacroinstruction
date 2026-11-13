@@ -11,6 +11,7 @@ import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { ToolSizeControl } from '@/components/tool-size-control';
+import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
@@ -184,6 +185,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
+  { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
   { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
   { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
@@ -1204,6 +1206,12 @@ export default function SettingsCenterPage() {
               <SelectField testId="select-toolbar-animation" label="سرعة الحركة" value={toolbarPresentation.animationSpeed} onChange={(animationSpeed) => updateToolbarPresentation({ animationSpeed: animationSpeed as ToolbarPresentation['animationSpeed'] })}
                 options={[{ value: 'fast', label: 'سريعة' }, { value: 'normal', label: 'عادية' }, { value: 'slow', label: 'هادئة' }]} />
             </div>
+          </SettingCard>
+          <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
+            <ClosedRadialItemsControl
+              items={toolbarPresentation.closedRadialItems}
+              onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}
+            />
           </SettingCard>
           <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها">
             <div className="space-y-2">
