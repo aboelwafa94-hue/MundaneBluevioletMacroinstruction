@@ -8,8 +8,9 @@ import "./_group.css";
 import "./_calculator-preview.css";
 import { formatDms, formatResult } from "../../../../../abu-el-wafa/src/lib/calc.ts";
 import {
-  ALPHA_MAP, ALPHA_ROW, INSERT, MEM_ROW, MODE_AUDIT, MODE_MENU, MODE_NAMES, PAD, ROWS,
-  SHIFT_MAP, consumeOneShotModifiers, evaluatePreviewExpression, pastePreviewExpression,
+  ALPHA_MAP, ALPHA_ROW, CURRENT_ALPHA_MAP, CURRENT_ROWS, CURRENT_SHIFT_MAP, INSERT, MEM_ROW,
+  MODE_AUDIT, MODE_MENU, MODE_NAMES, PAD, ROWS,
+  REFERENCE_PAD, SHIFT_MAP, consumeOneShotModifiers, evaluatePreviewExpression, pastePreviewExpression,
   copyPreviewExpression, resolveKeyAction, type PreviewKey,
 } from "./calculator-preview-logic";
 
@@ -62,7 +63,7 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
   const [showQuickSettings, setShowQuickSettings] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [size, setSize] = useState({ w: 414, h: 848 });
+  const [size, setSize] = useState({ w: variant === "proposed" ? 448 : 414, h: 848 });
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [caretSide, setCaretSide] = useState<"left" | "right" | "numerator" | "denominator">("right");
 
@@ -137,6 +138,12 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
     }
     if (id === "hyp") { setHyp((value) => !value); setNotice("تبديل الدوال المثلثية / الزائدية."); return; }
     if (id === "dms") { setDms((value) => !value); setNotice(dms ? "عرض النتيجة العادي." : "عرض النتائج بصيغة درجات/دقائق/ثوانٍ."); return; }
+    if (id === "up" || id === "down") { moveCaret(id); return; }
+    if (id.startsWith("unsupported-")) {
+      setNotice("هذا الاختصار ظاهر في المرجع، لكن وظيفته غير مؤكدة أو غير مدعومة بالمحرك الحالي؛ لم أغيّر المحرك.");
+      setWarning(true);
+      return;
+    }
     if (id === "ac") { setExpression(""); setResult(null); setNotice("تم مسح الإدخال الحالي في المعاينة."); setWarning(false); return; }
     if (id === "del") { setExpression((value) => value.slice(0, -1)); setResult(null); setNotice("حذف آخر رمز."); setWarning(false); return; }
     if (id === "calc" || id === "=") { executeCalculation(); return; }
@@ -210,7 +217,9 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
     if (id === "alpha") { setAlpha((value) => !value); setShift(false); setNotice("ALPHA مفعّل: اضغط زرًا يحمل وظيفة ALPHA."); setWarning(false); return; }
     const modifiers = consumeOneShotModifiers(shift, alpha);
     const activeLabel = modifiers.mode === "shift" ? shiftLabel : modifiers.mode === "alpha" ? alphaLabel : undefined;
-    const activeMap = modifiers.mode === "shift" ? SHIFT_MAP : modifiers.mode === "alpha" ? ALPHA_MAP : undefined;
+    const shiftMap = variant === "proposed" ? SHIFT_MAP : CURRENT_SHIFT_MAP;
+    const alphaMap = variant === "proposed" ? ALPHA_MAP : CURRENT_ALPHA_MAP;
+    const activeMap = modifiers.mode === "shift" ? shiftMap : modifiers.mode === "alpha" ? alphaMap : undefined;
     const hasAction = Boolean(activeMap?.[id] || (hyp && activeMap?.[id === "sin" ? "sinh" : id === "cos" ? "cosh" : id === "tan" ? "tanh" : id]));
     setShift(modifiers.shift);
     setAlpha(modifiers.alpha);
@@ -219,7 +228,7 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
       setWarning(true);
       return;
     }
-    const action = resolveKeyAction(id, modifiers.mode, hyp);
+    const action = resolveKeyAction(id, modifiers.mode, hyp, { shift: shiftMap, alpha: alphaMap });
     if (MODE_MENU[action]) {
       if (action === "si" || action === "help") setNotice(MODE_AUDIT[action]);
       showCategory(action);
@@ -310,7 +319,7 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
       </button>
     );
   };
-  const controls = [
+  const currentControls = [
     { id: "shift", label: "SHIFT", cls: "calc-preview-shift", action: () => pressKey("shift") },
     { id: "alpha", label: "ALPHA", cls: "calc-preview-alpha", action: () => pressKey("alpha") },
     { id: "left", label: <ArrowLeft />, aria: "تحريك المؤشر لليسار", action: () => moveCaret("left") },
@@ -320,6 +329,17 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
     { id: "sd", label: "S⇔D", action: () => applyId("sd") },
     { id: "eng", label: "ENG", action: () => applyId("eng") },
   ];
+  const referenceControls = [
+    { id: "shift", label: "SHIFT", cls: "calc-preview-shift", action: () => pressKey("shift") },
+    { id: "alpha", label: "ALPHA", cls: "calc-preview-alpha", action: () => pressKey("alpha") },
+    { id: "left", label: <ArrowLeft />, aria: "تحريك المؤشر لليسار", action: () => moveCaret("left") },
+    { id: "right", label: <ArrowRight />, aria: "تحريك المؤشر لليمين", action: () => moveCaret("right") },
+    { id: "mode", label: "MODE", aria: "وظيفة MODE غير محسومة في المرجع", action: () => { setNotice("وظيفة MODE غير محسومة من الصورة؛ استخدم DEG أعلى الشاشة لتبديل الزوايا."); setWarning(true); } },
+    { id: "second", label: "2nd", aria: "وظيفة 2nd غير محسومة في المرجع", action: () => { setNotice("وظيفة 2nd غير محسومة من الصورة؛ لم أخصص لها اختصارًا تخمينيًا."); setWarning(true); } },
+  ];
+  const controls = variant === "proposed" ? referenceControls : currentControls;
+  const scientificRows = variant === "proposed" ? ROWS : CURRENT_ROWS;
+  const numberPad = variant === "proposed" ? REFERENCE_PAD : PAD;
 
   if (collapsed) {
     return (
@@ -359,10 +379,10 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
         <div className="calc-preview-body">
           <div className="calc-preview-screen">
             <div className="calc-preview-screen__status">
-              <span className="calc-preview-chip">NORM</span>
+              <span className="calc-preview-chip">{variant === "proposed" ? "SCI" : "NORM"}</span>
               <span className="calc-preview-chip">MATH</span>
               <span className={`calc-preview-chip${fraction ? " is-active" : ""}`}>FRAC</span>
-              <span className={`calc-preview-chip${engineering ? " is-active" : ""}`}>ENG</span>
+              {variant === "current" && <span className={`calc-preview-chip${engineering ? " is-active" : ""}`}>ENG</span>}
               <span style={{ marginInlineStart: "auto" }}>{angle}</span>
             </div>
             {showHistory && (
@@ -445,13 +465,15 @@ export function CalculatorPreview({ variant }: { variant: Variant }) {
             </div>
           )}
           <div className="calc-preview-science" role="group" aria-label="لوحة الأزرار العلمية">
-            {ROWS.map((row, index) => <div className="calc-preview-science-row" key={index}>{row.map(renderKey)}</div>)}
+            {scientificRows.map((row, index) => <div className="calc-preview-science-row" key={index}>{row.map(renderKey)}</div>)}
           </div>
-          <div className={`calc-preview-memory-row${alpha ? " is-alpha" : ""}`} role="group" aria-label={alpha ? "متغيرات ALPHA" : "أزرار الذاكرة"}>
-            {(alpha ? ALPHA_ROW : MEM_ROW).map(renderKey)}
-          </div>
+          {variant === "current" && (
+            <div className={`calc-preview-memory-row${alpha ? " is-alpha" : ""}`} role="group" aria-label={alpha ? "متغيرات ALPHA" : "أزرار الذاكرة"}>
+              {(alpha ? ALPHA_ROW : MEM_ROW).map(renderKey)}
+            </div>
+          )}
           <div className="calc-preview-number-pad" role="group" aria-label="لوحة الأرقام">
-            {PAD.map((row, index) => <div className="calc-preview-number-row" key={index}>{row.map(renderKey)}</div>)}
+            {numberPad.map((row, index) => <div className="calc-preview-number-row" key={index}>{row.map(renderKey)}</div>)}
           </div>
           <div className={`calc-preview-action-note${warning ? " is-warning" : ""}`} role="status">{notice}</div>
           <div className="calc-preview-foot">
