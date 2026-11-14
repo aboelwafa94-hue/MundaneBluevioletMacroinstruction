@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { AngleObj, ShapeObj } from './annotations';
+import { bbox, hitTest, translate } from './annotations';
+import {
+  angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees,
+} from './annotation-geometry';
+
+test('editable angle keeps its rays linked and recalculates the degree label', () => {
+  const angle: AngleObj = {
+    id: 'a', type: 'angle', color: '#123456', width: 2,
+    vertex: { x: 10, y: 10 }, firstEnd: { x: 60, y: 10 }, secondEnd: { x: 10, y: 60 },
+  };
+  assert.equal(angleMetrics(angle).degrees, 90);
+  const changed = setAngleDegrees(angle, 45);
+  assert.equal(angleMetrics(changed).degrees, 45);
+  assert.equal(Math.round(Math.hypot(changed.secondEnd.x - changed.vertex.x, changed.secondEnd.y - changed.vertex.y)), 50);
+  const moved = resizeGeometryFromHandle(changed, 'vertex', { x: 20, y: 30 });
+  assert.deepEqual(moved.vertex, { x: 20, y: 30 });
+  assert.equal(Math.round(Math.hypot(moved.firstEnd.x - moved.vertex.x, moved.firstEnd.y - moved.vertex.y)), 50);
+});
+
+test('rectangles expose resize and rotation controls without changing the hit-area model', () => {
+  const rect: ShapeObj = { id: 'r', type: 'rect', color: '#000000', width: 2, x1: 10, y1: 20, x2: 90, y2: 60 };
+  assert.equal(geometryHandlePositions(rect).length, 8);
+  const resized = resizeGeometryFromHandle(rect, 'se', { x: 120, y: 80 });
+  assert.deepEqual([resized.x1, resized.y1, resized.x2, resized.y2], [10, 20, 120, 80]);
+  const rotated = rotateGeometry(rect, 30);
+  assert.equal(rotated.rotation, 30);
+});
+
+test('polygon vertex handles move a single vertex and rotation preserves all points', () => {
+  const triangle = { id: 't', type: 'triangle' as const, color: '#000000', width: 2, points: [0, 0, 20, 0, 10, 20] };
+  const changed = resizeGeometryFromHandle(triangle, 'vertex-1', { x: 30, y: 4 });
+  assert.deepEqual(changed.points, [0, 0, 30, 4, 10, 20]);
+  assert.equal(rotateGeometry(triangle, 90).points.length, 6);
+});
+
+test('new editable annotations remain vector-shaped and old annotation records still load', () => {
+  const angle: AngleObj = {
+    id: 'angle', type: 'angle', color: '#123456', width: 2,
+    vertex: { x: 10, y: 10 }, firstEnd: { x: 50, y: 10 }, secondEnd: { x: 10, y: 50 },
+  };
+  const moved = translate(angle, 5, 7) as AngleObj;
+  assert.deepEqual(moved.vertex, { x: 15, y: 17 });
+  assert.ok(bbox(angle).w > 40 && bbox(angle).h > 40);
+  assert.equal(hitTest(angle, 30, 10, 3), true);
+  const oldShape = JSON.parse(JSON.stringify({ id: 'old', type: 'rect', color: '#000000', width: 2, x1: 1, y1: 2, x2: 20, y2: 30 }));
+  assert.ok(bbox(oldShape).w > 0);
+  assert.equal(hitTest({ ...oldShape, fillColor: '#ff0000' }, 10, 10, 2), true);
+});

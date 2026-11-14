@@ -2,19 +2,32 @@
  * Annotation model. Every coordinate is stored in page space (PDF points at
  * scale 1, origin top-left), so zoom only changes the SVG viewBox mapping.
  */
-export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle';
+import { angleMetrics } from './annotation-geometry';
+
+export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon';
 export type EraserMode = 'stroke' | 'area' | 'object';
+export interface ShapeStyle {
+  fillColor?: string | null;
+  fillOpacity?: number;
+  strokeOpacity?: number;
+  lineStyle?: 'solid' | 'dashed';
+}
 
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
 export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
 export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
-export interface ShapeObj { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; solutionCover?: boolean; revealed?: boolean }
-export interface PolygonObj { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[] }
+export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
+export interface PolygonObj extends ShapeStyle { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[]; closed?: boolean }
+export interface AngleObj extends ShapeStyle {
+  id: string; type: 'angle'; color: string; width: number;
+  vertex: { x: number; y: number }; firstEnd: { x: number; y: number }; secondEnd: { x: number; y: number };
+  showMeasurement?: boolean;
+}
 export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
 export interface ImageObj { id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number; src: string; lockAspectRatio?: boolean }
 export interface SolutionCoverObj { id: string; type: 'solution-cover'; color: string; width: number; points: number[]; revealed: boolean }
 export interface ExamQuestionObj { id: string; type: 'exam-question'; color: string; x: number; y: number; width: number; height: number; question: string; options: string[]; correctIndex: number; revealed: boolean; selectedIndex: number | null }
-export type AnnObj = StrokeObj | ShapeObj | PolygonObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj;
+export type AnnObj = StrokeObj | ShapeObj | PolygonObj | AngleObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj;
 
 /** Keeps highlighter strokes above source-page content but below other user ink. */
 export function orderAnnotationsByInkLayer(objects: AnnObj[], highlightBehindInk = false): AnnObj[] {
@@ -64,10 +77,29 @@ export function bbox(o: AnnObj): Box {
     const pad = o.width / 2;
     return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
   }
+  if (o.type === 'angle') {
+    const { radius, labelPoint, label } = angleMetrics(o);
+    const xs = [o.vertex.x, o.firstEnd.x, o.secondEnd.x, labelPoint.x - label.width / 2, labelPoint.x + label.width / 2];
+    const ys = [o.vertex.y, o.firstEnd.y, o.secondEnd.y, labelPoint.y - label.height, labelPoint.y + label.height / 2];
+    return {
+      x: Math.min(...xs) - radius - o.width,
+      y: Math.min(...ys) - radius - o.width,
+      w: Math.max(...xs) - Math.min(...xs) + radius * 2 + o.width * 2,
+      h: Math.max(...ys) - Math.min(...ys) + radius * 2 + o.width * 2,
+    };
+  }
   if ('x1' in o) {
-    const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2);
+    const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2;
+    const corners = [
+      { x: o.x1, y: o.y1 }, { x: o.x2, y: o.y1 }, { x: o.x2, y: o.y2 }, { x: o.x1, y: o.y2 },
+    ].map(({ x, y }) => {
+      const a = ((o.rotation ?? 0) * Math.PI) / 180;
+      return { x: cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a), y: cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a) };
+    });
+    const x = Math.min(...corners.map((p) => p.x)), y = Math.min(...corners.map((p) => p.y));
+    const maxX = Math.max(...corners.map((p) => p.x)), maxY = Math.max(...corners.map((p) => p.y));
     const p = o.width / 2 + (o.type === 'arrow' ? o.width * 3 : 0);
-    return { x: x - p, y: y - p, w: Math.abs(o.x2 - o.x1) + p * 2, h: Math.abs(o.y2 - o.y1) + p * 2 };
+    return { x: x - p, y: y - p, w: maxX - x + p * 2, h: maxY - y + p * 2 };
   }
   return { x: 0, y: 0, w: 0, h: 0 };
 }
@@ -89,6 +121,12 @@ export function translate(o: AnnObj, dx: number, dy: number): AnnObj {
   }
   if (o.type === 'text') return { ...o, x: o.x + dx, y: o.y + dy };
   if (o.type === 'image' || o.type === 'exam-question') return { ...o, x: o.x + dx, y: o.y + dy };
+  if (o.type === 'angle') return {
+    ...o,
+    vertex: { x: o.vertex.x + dx, y: o.vertex.y + dy },
+    firstEnd: { x: o.firstEnd.x + dx, y: o.firstEnd.y + dy },
+    secondEnd: { x: o.secondEnd.x + dx, y: o.secondEnd.y + dy },
+  };
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
     return { ...o, points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)) };
   }
@@ -120,11 +158,24 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
     }
     return false;
   }
+  if (o.type === 'angle') {
+    const { arcPoints, labelPoint, label } = angleMetrics(o);
+    const r = tol + o.width / 2;
+    const onRay = distSeg(x, y, o.vertex.x, o.vertex.y, o.firstEnd.x, o.firstEnd.y) <= r
+      || distSeg(x, y, o.vertex.x, o.vertex.y, o.secondEnd.x, o.secondEnd.y) <= r;
+    if (onRay) return true;
+    for (let i = 0; i + 3 < arcPoints.length; i += 2) {
+      if (distSeg(x, y, arcPoints[i]!, arcPoints[i + 1]!, arcPoints[i + 2]!, arcPoints[i + 3]!) <= r) return true;
+    }
+    return o.showMeasurement !== false
+      && inBox(x, y, { x: labelPoint.x - label.width / 2, y: labelPoint.y - label.height, w: label.width, h: label.height * 1.5 }, tol);
+  }
   const r = tol + o.width / 2;
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
     if (o.type === 'solution-cover' && !o.revealed && pointInPoly(x, y, o.points)) return true;
+    if (o.type !== 'solution-cover' && 'fillColor' in o && o.fillColor && (o.fillOpacity ?? 1) > 0 && pointInPoly(x, y, o.points)) return true;
     const count = Math.floor(o.points.length / 2);
-    const edgeCount = o.type === 'triangle' || o.type === 'solution-cover' ? count : count - 1;
+    const edgeCount = o.type === 'triangle' || o.type === 'solution-cover' || ('closed' in o && o.closed) ? count : count - 1;
     for (let i = 0; i < edgeCount; i++) {
       const j = (i + 1) % count;
       if (distSeg(x, y, o.points[i * 2], o.points[i * 2 + 1], o.points[j * 2], o.points[j * 2 + 1]) <= r) return true;
@@ -134,15 +185,25 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
   if (!('x1' in o)) return false;
   if (o.type === 'line' || o.type === 'arrow') return distSeg(x, y, o.x1, o.y1, o.x2, o.y2) <= r;
   if (o.type === 'rect') {
+    const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2;
+    const a = -((o.rotation ?? 0) * Math.PI) / 180;
+    const qx = cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a);
+    const qy = cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a);
     const { x1, y1, x2, y2 } = o;
+    if (o.fillColor && (o.fillOpacity ?? 1) > 0 && inBox(qx, qy, { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) })) return true;
     return (
-      distSeg(x, y, x1, y1, x2, y1) <= r || distSeg(x, y, x2, y1, x2, y2) <= r ||
-      distSeg(x, y, x2, y2, x1, y2) <= r || distSeg(x, y, x1, y2, x1, y1) <= r
+      distSeg(qx, qy, x1, y1, x2, y1) <= r || distSeg(qx, qy, x2, y1, x2, y2) <= r ||
+      distSeg(qx, qy, x2, y2, x1, y2) <= r || distSeg(qx, qy, x1, y2, x1, y1) <= r
     );
   }
   const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2;
+  const a = -((o.rotation ?? 0) * Math.PI) / 180;
+  const px = x - cx, py = y - cy;
+  const localX = cx + px * Math.cos(a) - py * Math.sin(a);
+  const localY = cy + px * Math.sin(a) + py * Math.cos(a);
   const rx = Math.max(1, Math.abs(o.x2 - o.x1) / 2), ry = Math.max(1, Math.abs(o.y2 - o.y1) / 2);
-  const d = Math.hypot((x - cx) / rx, (y - cy) / ry);
+  const d = Math.hypot((localX - cx) / rx, (localY - cy) / ry);
+  if (o.fillColor && (o.fillOpacity ?? 1) > 0 && d <= 1) return true;
   return Math.abs(d - 1) * Math.min(rx, ry) <= r;
 }
 
@@ -230,7 +291,7 @@ export const BRUSH_WIDTHS: Record<Brush, number[]> = {
   marker: [4, 6, 9, 13],
   fountain: [1.6, 2.8, 4.4, 7],
 };
-export const SHAPES = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as const;
+export const SHAPES = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'] as const;
 export type ShapeTool = (typeof SHAPES)[number];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */

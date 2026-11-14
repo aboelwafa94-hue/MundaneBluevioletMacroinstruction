@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripHorizontal, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
-  Shapes, SlidersHorizontal, ClipboardCheck, Triangle,
+  Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
@@ -112,7 +112,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
 
 export const TOOL_KEYS: Array<{ id: Tool; key: string }> = [
   { id: 'select', key: 'S' }, { id: 'pen', key: 'P' }, { id: 'highlight', key: 'H' }, { id: 'eraser', key: 'E' },
-  { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' }, { id: 'circle', key: 'C' }, { id: 'angle', key: 'G' },
+  { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' }, { id: 'circle', key: 'C' }, { id: 'angle', key: 'G' }, { id: 'triangle', key: 'Y' }, { id: 'polygon', key: 'M' },
 ];
 
 type ToolbarIconComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -129,6 +129,8 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   ellipse: { icon: CircleDot, ar: 'شكل بيضاوي', en: 'Ellipse', key: 'O' },
   circle: { icon: Circle, ar: 'دائرة', en: 'Circle', key: 'C' },
   angle: { icon: Triangle, ar: 'زاوية', en: 'Angle', key: 'G' },
+  triangle: { icon: Triangle, ar: 'مثلث', en: 'Triangle', key: 'Y' },
+  polygon: { icon: Hexagon, ar: 'مضلع', en: 'Polygon', key: 'M' },
 };
 const RADIAL_ICON_TINTS: Record<string, { dark: string; light: string }> = {
   select: { dark: '#62c9ff', light: '#087eb9' },
