@@ -1926,7 +1926,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           else if (entry.id === 'highlight' && p.tool === 'highlight') toggleFly('highlight', event);
           else { entry.onClick(); closeAfterSelection(); }
         }}
-        className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-35 disabled:pointer-events-none',
+        className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-75 disabled:pointer-events-none',
           isMate && 'radial-c-tool-button',
           isClassic && 'radial-classic-tool',
           entry.active && 'radial-tool-active')}
