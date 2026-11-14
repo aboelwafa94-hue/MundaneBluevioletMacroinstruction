@@ -1045,13 +1045,13 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 [data-toolbar-theme="light"] .radial-closed-color { border-color: hsl(0 0% 12% / .34); }
 [data-toolbar-theme="light"] .radial-closed-tool {
-  border-color: hsl(220 22% 42% / .45);
-  background: hsl(0 0% 98% / var(--toolbar-surface-opacity, .98));
+  border-color: hsl(220 18% 40% / .48);
+  background: hsl(0 0% 98% / .97);
   color: hsl(220 38% 18%);
 }
 [data-toolbar-theme="light"] .radial-closed-width {
-  border-color: hsl(220 22% 42% / .45);
-  background: hsl(0 0% 98% / var(--toolbar-surface-opacity, .98));
+  border-color: hsl(220 18% 40% / .48);
+  background: hsl(0 0% 98% / .97);
   color: hsl(220 38% 18%);
 }
 [data-toolbar-theme="light"] .radial-classic {
@@ -1095,7 +1095,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 [data-toolbar-theme="light"] .radial-fixed-control {
   border-color: hsl(218 20% 68%);
-  background-color: hsl(0 0% 100% / var(--toolbar-surface-opacity, .98));
+  background-color: hsl(0 0% 98% / .97);
   color: hsl(221 38% 15%);
 }
 [data-toolbar-theme="light"] .radial-fixed-control-active {
@@ -1151,14 +1151,14 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 [data-toolbar-theme="light"] .radial-c-tool-button { color: hsl(221 38% 15%); }
 [data-toolbar-theme="light"] .radial-c-tool-button[data-active="true"] {
   border-color: hsl(41 64% 42%);
-  background: hsl(174 58% 35%);
-  color: white;
+  background: hsl(45 95% 93% / .99);
+  color: hsl(221 38% 15%);
   box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 64% 42% / .98), 0 0 0 7px hsl(41 64% 42% / .28);
 }
 [data-toolbar-theme="light"] .radial-c-option-badge {
-  border-color: hsl(0 0% 100% / .35);
-  background: hsl(0 0% 9% / .98);
-  color: hsl(0 0% 94%);
+  border-color: hsl(220 18% 40% / .55);
+  background: hsl(0 0% 98% / .99);
+  color: hsl(221 38% 15%);
 }
 [data-toolbar-theme="light"].toolbar-surface {
   border-color: hsl(216 20% 78% / .92);

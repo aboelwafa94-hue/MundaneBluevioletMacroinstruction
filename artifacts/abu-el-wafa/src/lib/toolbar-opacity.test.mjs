@@ -25,8 +25,8 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(css, /\.radial-matepad-c-track[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-closed-half-arc path\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-closed-center\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
-  assert.match(css, /\.radial-closed-tool\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
-  assert.match(css, /\.radial-fixed-control\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.match(css, /\.radial-closed-tool\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
+  assert.match(css, /\.radial-fixed-control\s*\{[^}]*background-color:\s*hsl\(0 0% 98% \/ \.97\)/s);
   assert.match(toolbar, /data-testid="toolbar-collapsed-controls"/);
   assert.match(toolbar, /min-h-11 min-w-\[132px\]/);
   assert.match(toolbar, /touchTargets \? 'size-8' : 'size-6'/);
@@ -39,4 +39,8 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(css, /\.radial-tool-button\[data-color-indicator="true"\]::after/);
   assert.match(css, /\.radial-current-color-swatch\s*\{[^}]*width:\s*16px/s);
   assert.match(css, /\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*0 0 0 4px/s);
+  assert.match(css, /\.radial-c-tool-button\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
+  assert.match(css, /\.radial-closed-tool\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
+  assert.match(toolbar, /const setSlotColor = \(index: number, color: string\) => \{[\s\S]*?next\[index\] = color;[\s\S]*?onColorsChange\(next\)/);
+  assert.match(toolbar, /data-testid=\{`\$\{testPrefix\}-quick-color-edit-\$\{index \+ 1\}`\}/);
 });
