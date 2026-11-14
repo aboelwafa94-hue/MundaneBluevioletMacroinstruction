@@ -175,7 +175,7 @@ const DEFAULT_PEN_PRESETS: PenPreset[] = [
 ];
 const sizeKey = (docId: string) => `aew:psz:${docId}`;
 const viewKey = (docId: string) => `aew:view:${docId}`;
-const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'];
+const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'];
 const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
   if (!Array.isArray(value)) return [...DEFAULT_MAIN_TOOLBAR_ITEMS];
   const allowed = new Set<string>(DEFAULT_MAIN_TOOLBAR_ITEMS);

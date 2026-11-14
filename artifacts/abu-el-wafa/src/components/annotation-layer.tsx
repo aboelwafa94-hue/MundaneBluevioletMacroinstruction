@@ -6,7 +6,8 @@ import {
 import { uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
-import { constrainCircleEndpoint, createMeasuredAngleObjects } from '@/lib/geometry-tools.mjs';
+import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
+import { angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
@@ -17,6 +18,10 @@ import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRu
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
+  const dash = 'lineStyle' in o && o.lineStyle === 'dashed' ? `${o.width * 3} ${o.width * 2}` : undefined;
+  const strokeOpacity = 'strokeOpacity' in o ? (o.strokeOpacity ?? 1) : 1;
+  const fill = 'fillColor' in o && o.fillColor ? normalizeStoredColor(o.fillColor) : 'none';
+  const fillOpacity = 'fillOpacity' in o ? (o.fillOpacity ?? 0.22) : 0.22;
   switch (o.type) {
     case 'pen':
       return <PenStroke o={{ ...o, color }} />;
@@ -30,22 +35,45 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
           strokeWidth={o.width} strokeLinecap={(o.roundness ?? 100) < 50 ? 'square' : 'round'}
           strokeLinejoin={(o.roundness ?? 100) < 50 ? 'bevel' : 'round'} style={{ mixBlendMode: 'multiply' }} />;
     case 'line':
-      return <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeWidth={o.width} strokeLinecap="round" />;
+      return <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />;
     case 'arrow':
       return (
-        <g>
-          <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeWidth={o.width} strokeLinecap="round" />
+        <g opacity={strokeOpacity}>
+          <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
           <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />
         </g>
       );
     case 'rect':
-      return <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)} fill="none" stroke={color} strokeWidth={o.width} strokeLinejoin="round" />;
+      return <g transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
+        <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)}
+          fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />
+      </g>;
     case 'ellipse':
-      return <ellipse cx={(o.x1 + o.x2) / 2} cy={(o.y1 + o.y2) / 2} rx={Math.abs(o.x2 - o.x1) / 2} ry={Math.abs(o.y2 - o.y1) / 2} fill="none" stroke={color} strokeWidth={o.width} />;
+      return <g transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
+        <ellipse cx={(o.x1 + o.x2) / 2} cy={(o.y1 + o.y2) / 2} rx={Math.abs(o.x2 - o.x1) / 2} ry={Math.abs(o.y2 - o.y1) / 2}
+          fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} />
+      </g>;
     case 'triangle':
-      return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill="none" stroke={color} strokeWidth={o.width} strokeLinejoin="round" />;
+      return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
     case 'polyline':
-      return <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill="none" stroke={color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
+      return o.closed
+        ? <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />
+        : <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
+    case 'angle': {
+      const metrics = angleMetrics(o);
+      const arc = metrics.arcPoints.map((value, index) => index % 2 === 0 ? `${value},${metrics.arcPoints[index + 1]}` : '').filter(Boolean).join(' ');
+      return <g data-testid="editable-angle">
+        <line x1={o.vertex.x} y1={o.vertex.y} x2={o.firstEnd.x} y2={o.firstEnd.y} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
+        <line x1={o.vertex.x} y1={o.vertex.y} x2={o.secondEnd.x} y2={o.secondEnd.y} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
+        {o.showMeasurement !== false && <>
+          <polyline points={arc} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, o.width * 0.55)} />
+          <text x={metrics.labelPoint.x} y={metrics.labelPoint.y} textAnchor="middle" dominantBaseline="middle"
+            fontSize="12" fontFamily={TEXT_FONT} fill={color} stroke="white" strokeWidth="2.5" paintOrder="stroke" pointerEvents="none">
+            {metrics.label.text}
+          </text>
+        </>}
+      </g>;
+    }
     case 'text': {
       const lines = o.text.split('\n');
       const rtl = isRtlText(o.text);
@@ -205,6 +233,7 @@ interface Gesture {
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
   tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
+  rotation?: { start: EditableGeometry; center: { x: number; y: number }; pointerAngle: number };
 }
 type AngleConstruction = {
   vertex: { x: number; y: number };
@@ -292,6 +321,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const draftRef = useRef<AnnObj | null>(null);
   const restoreTimer = useRef<number | null>(null);
   const [restoreStroke, setRestoreStroke] = useState<{ ids: string[]; stroke: StrokeObj } | null>(null);
+  const polygonPoints = useRef<number[]>([]);
   const erasingRef = useRef<Set<string>>(new Set());
   const areaErasePathRef = useRef<EraserSample[]>([]);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -304,6 +334,13 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const penHoverReported = useRef(false);
   const eraserScaleX = (scaleX ?? scale) / Math.max(0.0001, scale);
   const eraserScaleY = (scaleY ?? scale) / Math.max(0.0001, scale);
+
+  useEffect(() => {
+    if (tool === 'polygon' || polygonPoints.current.length === 0) return;
+    polygonPoints.current = [];
+    draftRef.current = null;
+    setDraft(null);
+  }, [tool]);
 
   const clearRestoreTimer = () => {
     if (restoreTimer.current !== null) window.clearTimeout(restoreTimer.current);
@@ -385,6 +422,18 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     for (let i = objects.length - 1; i >= 0; i--) if (hitTest(objects[i], x, y, tol)) return objects[i];
     return null;
   };
+  const finishPolygon = () => {
+    const points = polygonPoints.current;
+    if (points.length >= 6) {
+      const object: AnnObj = { id: uid(), type: 'polyline', color, width, points: [...points], fillColor: null, closed: true };
+      commitObjects([...objectsRef.current, object]);
+      onSelect([object.id]);
+      onToolChange('select');
+    }
+    polygonPoints.current = [];
+    draftRef.current = null;
+    setDraft(null);
+  };
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
@@ -416,6 +465,23 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         : {}),
     };
 
+    if (pointerTool === 'polygon') {
+      e.currentTarget.focus();
+      const points = polygonPoints.current;
+      if (points.length >= 6 && Math.hypot(p.x - points[0]!, p.y - points[1]!) <= Math.max(14 / scale, 6)) {
+        gesture.current = null;
+        activePointer.current = null;
+        finishPolygon();
+        return;
+      }
+      polygonPoints.current = [...points, p.x, p.y];
+      const polygonDraft: AnnObj = { id: 'polygon-draft', type: 'polyline', color, width, points: [...polygonPoints.current], fillColor: null, closed: false };
+      draftRef.current = polygonDraft;
+      setDraft(polygonDraft);
+      gesture.current.kind = 'polygon-point';
+      return;
+    }
+
     if (pointerTool === 'angle') {
       const construction = angleConstructionRef.current;
       const start = construction?.vertex ?? p;
@@ -433,6 +499,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         : { id: uid(), type: pointerTool, color, width, points: [p.x, p.y], opacity: Math.max(0, Math.min(1, highlightOpacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) };
       draftRef.current = d;
       setDraft(d);
+    } else if (pointerTool === 'triangle') {
+      const d: AnnObj = { id: uid(), type: 'triangle', color, width, points: [p.x, p.y, p.x, p.y, p.x, p.y], fillColor: null };
+      draftRef.current = d;
+      setDraft(d);
     } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse' || pointerTool === 'circle') {
       const d: AnnObj = { id: uid(), type: pointerTool === 'circle' ? 'ellipse' : pointerTool, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
       draftRef.current = d;
@@ -444,13 +514,28 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       setEraserCursor({ x: p.x, y: p.y, radius });
       eraseAt(p.x, p.y, radius);
     } else if (pointerTool === 'select') {
-      if (selectedTeacher && 'x1' in selectedTeacher && (selectedTeacher.type === 'arrow' || selectedTeacher.type === 'line')) {
-        const handleTolerance = Math.max(12 / scale, 5);
-        const startHit = Math.hypot(p.x - selectedTeacher.x1, p.y - selectedTeacher.y1) <= handleTolerance;
-        const endHit = Math.hypot(p.x - selectedTeacher.x2, p.y - selectedTeacher.y2) <= handleTolerance;
-        if (startHit || endHit) {
-          gesture.current.kind = 'endpoint-resize';
-          gesture.current.resize = { handle: startHit ? 'start' : 'end', start: selectedTeacher, box: bbox(selectedTeacher) };
+      if (isEditableGeometry(selectedTeacher)) {
+        const handleTolerance = Math.max(16 / scale, 6);
+        const rotationHandle = geometryRotationHandle(selectedTeacher, scale);
+        if (Math.hypot(p.x - rotationHandle.x, p.y - rotationHandle.y) <= handleTolerance) {
+          const center = selectedTeacher.type === 'angle'
+            ? { x: (selectedTeacher.vertex.x + selectedTeacher.firstEnd.x + selectedTeacher.secondEnd.x) / 3, y: (selectedTeacher.vertex.y + selectedTeacher.firstEnd.y + selectedTeacher.secondEnd.y) / 3 }
+            : 'x1' in selectedTeacher
+              ? { x: (selectedTeacher.x1 + selectedTeacher.x2) / 2, y: (selectedTeacher.y1 + selectedTeacher.y2) / 2 }
+              : (() => {
+                const b = bbox(selectedTeacher);
+                return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+              })();
+          gesture.current.kind = 'geometry-rotate';
+          gesture.current.rotation = { start: selectedTeacher, center, pointerAngle: Math.atan2(p.y - center.y, p.x - center.x) };
+          setResizePreview(selectedTeacher);
+          return;
+        }
+        const handle = geometryHandlePositions(selectedTeacher)
+          .find((candidate) => Math.hypot(p.x - candidate.x, p.y - candidate.y) <= handleTolerance);
+        if (handle) {
+          gesture.current.kind = 'geometry-handle';
+          gesture.current.resize = { handle: handle.id, start: selectedTeacher, box: bbox(selectedTeacher) };
           setResizePreview(selectedTeacher);
           return;
         }
@@ -599,6 +684,18 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         draftRef.current = nd;
         setDraft(nd);
       }
+    } else if (g.kind === 'geometry-handle' && g.resize && isEditableGeometry(g.resize.start)) {
+      setResizePreview(resizeGeometryFromHandle(g.resize.start, g.resize.handle, p, e.shiftKey));
+    } else if (g.kind === 'geometry-rotate' && g.rotation) {
+      const currentAngle = Math.atan2(p.y - g.rotation.center.y, p.x - g.rotation.center.x);
+      const rawDelta = (currentAngle - g.rotation.pointerAngle) * 180 / Math.PI;
+      const delta = e.shiftKey ? Math.round(rawDelta / 15) * 15 : rawDelta;
+      setResizePreview(rotateGeometry(g.rotation.start, delta));
+    } else if (g.kind === 'triangle' && draftRef.current?.type === 'triangle') {
+      const start = { x: g.sx, y: g.sy };
+      const next: AnnObj = { ...draftRef.current, points: [(start.x + p.x) / 2, start.y, p.x, p.y, 2 * start.x - p.x, p.y] };
+      draftRef.current = next;
+      setDraft(next);
     } else if (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle-first', 'angle-second'].includes(g.kind)) {
       const d = draftRef.current;
       if (d && 'x2' in d) {
@@ -697,16 +794,27 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       setDraft(null);
       const construction = angleConstructionRef.current;
       if (construction && d && d.type === 'line' && Math.hypot(d.x2 - construction.vertex.x, d.y2 - construction.vertex.y) > 2 / scale) {
-        const angleObjects = createMeasuredAngleObjects({
-          ...construction,
-          secondEnd: { x: d.x2, y: d.y2 },
-          idFactory: uid,
-        });
-        commitObjects([...objectsRef.current, ...angleObjects]);
-        onSelect(angleObjects.map((object) => object.id));
+        const angle: AnnObj = {
+          id: uid(), type: 'angle', color: construction.color, width: construction.width,
+          vertex: construction.vertex, firstEnd: construction.firstEnd, secondEnd: { x: d.x2, y: d.y2 },
+          showMeasurement: true,
+        };
+        commitObjects([...objectsRef.current, angle]);
+        onSelect([angle.id]);
         onToolChange('select');
         setAngleConstruction(null);
       }
+    } else if (g.kind === 'triangle') {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      if (d?.type === 'triangle' && d.points.length >= 6 && Math.abs((d.points[2]! - d.points[0]!) * (d.points[5]! - d.points[1]!)) > 4) {
+        commitObjects([...objectsRef.current, d]);
+        onSelect([d.id]);
+        onToolChange('select');
+      }
+    } else if (g.kind === 'polygon-point') {
+      // Keep the polygon draft active until the user closes or finishes it.
     } else if (['line', 'arrow', 'rect', 'ellipse', 'circle'].includes(g.kind)) {
       const d = draftRef.current;
       draftRef.current = null;
@@ -741,16 +849,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         }
         if (next.length !== objectsRef.current.length || next.some((obj, index) => obj !== objectsRef.current[index])) commitObjects(next);
       } else if (ids.size) commitObjects(objectsRef.current.filter((o) => !ids.has(o.id)));
-    } else if (g.kind === 'resize') {
+    } else if (g.kind === 'resize' || g.kind === 'geometry-handle' || g.kind === 'geometry-rotate') {
       const preview = resizePreview;
       setResizePreview(null);
       if (preview) commitObjects(objectsRef.current.map((object) => object.id === preview.id ? preview : object));
-    } else if (g.kind === 'endpoint-resize') {
-      const preview = resizePreview;
-      setResizePreview(null);
-      if (preview && 'x1' in preview && (preview.type === 'arrow' || preview.type === 'line')) {
-        commitObjects(objectsRef.current.map((object) => object.id === preview.id ? preview : object));
-      }
     } else if (g.kind === 'move') {
       const d = drag;
       setDrag(null);
@@ -787,6 +889,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       const active = activePointer.current;
       if (!active) return;
       const currentGesture = gesture.current;
+    if (currentGesture?.kind === 'polygon-point') polygonPoints.current = [];
       const currentDraft = draftRef.current;
       if (currentGesture && currentDraft) {
         onPressureReport(pressureReportForInput(
@@ -855,6 +958,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   }, []);
 
   const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (tool === 'polygon' && interactive && polygonPoints.current.length >= 6) {
+      e.preventDefault();
+      finishPolygon();
+      return;
+    }
     if (tool !== 'select' || !interactive) return;
     const p = toPage(e);
     const hit = topHit(p.x, p.y);
@@ -873,6 +981,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     : selBox;
   const displaySelectedTeacher = resizePreview && resizePreview.id === selectedTeacher?.id ? resizePreview : selectedTeacher;
   const displaySelectedTeacherBox = teacherResizeBox(displaySelectedTeacher);
+  const displaySelectedGeometry = isEditableGeometry(displaySelectedTeacher) ? displaySelectedTeacher : null;
+  const rotationHandlePoint = displaySelectedGeometry ? geometryRotationHandle(displaySelectedGeometry, scale) : null;
   const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
   const angleSecondRayDraft = angleConstruction && draft?.type === 'line' && gesture.current?.kind === 'angle-second'
     ? { vertex: angleConstruction.vertex, firstEnd: angleConstruction.firstEnd, secondEnd: { x: draft.x2, y: draft.y2 } }
@@ -906,6 +1016,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         data-interactive={interactive || androidAutoInputRouting ? 'true' : 'false'}
         data-tool={tool}
         className="absolute inset-0 w-full h-full touch-none select-none"
+        tabIndex={tool === 'polygon' ? 0 : undefined}
         style={{ cursor, pointerEvents: 'all' }}
         viewBox={`0 0 ${pageW} ${pageH}`}
         preserveAspectRatio="none"
@@ -916,6 +1027,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         onLostPointerCapture={cancelPointer}
         onPointerLeave={() => { if (!activePointer.current) setEraserCursor(null); }}
         onDoubleClick={onDoubleClick}
+        onKeyDown={(event) => {
+          if (tool === 'polygon' && event.key === 'Enter' && polygonPoints.current.length >= 6) { event.preventDefault(); finishPolygon(); }
+          if (tool === 'polygon' && event.key === 'Escape') { event.preventDefault(); polygonPoints.current = []; draftRef.current = null; setDraft(null); }
+        }}
       >
         {renderObjects.map((o) =>
           drag && selSet.has(o.id) ? (
@@ -955,12 +1070,38 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
                   fill="#fff" stroke="#0f6e73" strokeWidth={1.5 / scale} />
               ))
               : null}
-            {displaySelectedTeacher && 'x1' in displaySelectedTeacher && (displaySelectedTeacher.type === 'arrow' || displaySelectedTeacher.type === 'line') && (
-              <g data-testid="line-endpoint-handles" pointerEvents="none">
-                <circle data-testid="line-start-handle" cx={displaySelectedTeacher.x1} cy={displaySelectedTeacher.y1} r={5 / scale}
-                  fill="#fff" stroke="#0f6e73" strokeWidth={1.75 / scale} />
-                <circle data-testid="line-end-handle" cx={displaySelectedTeacher.x2} cy={displaySelectedTeacher.y2} r={5 / scale}
-                  fill="#c9a03f" stroke="#0f6e73" strokeWidth={1.75 / scale} />
+            {displaySelectedGeometry && (
+              <g data-testid="geometry-edit-handles" pointerEvents="none">
+                {geometryHandlePositions(displaySelectedGeometry).map((handle) => (
+                  handle.kind === 'resize'
+                    ? <rect key={handle.id} data-geometry-handle={handle.id} x={handle.x - 6 / scale} y={handle.y - 6 / scale}
+                      width={12 / scale} height={12 / scale} rx={2 / scale} fill="#fff" stroke="#0f6e73" strokeWidth={1.5 / scale} />
+                    : <circle key={handle.id} data-geometry-handle={handle.id} cx={handle.x} cy={handle.y} r={7 / scale}
+                      fill={handle.kind === 'vertex' ? '#f7ca63' : '#fff'} stroke="#0f6e73" strokeWidth={1.75 / scale} />
+                ))}
+                {rotationHandlePoint && (() => {
+                  const box = bbox(displaySelectedGeometry);
+                  const anchorY = box.y;
+                  return <>
+                    <line x1={box.x + box.w / 2} y1={anchorY} x2={rotationHandlePoint.x} y2={rotationHandlePoint.y}
+                      stroke="#0f6e73" strokeOpacity={0.7} strokeWidth={1.2 / scale} />
+                    <circle data-testid="geometry-rotation-handle" cx={rotationHandlePoint.x} cy={rotationHandlePoint.y}
+                      r={8 / scale} fill="#fff" stroke="#0f6e73" strokeWidth={1.75 / scale} />
+                    <text x={rotationHandlePoint.x} y={rotationHandlePoint.y + 3 / scale} textAnchor="middle"
+                      fontSize={9 / scale} fill="#0f6e73" pointerEvents="none">↻</text>
+                  </>;
+                })()}
+                {gesture.current?.kind === 'geometry-rotate' && rotationHandlePoint && 'x1' in displaySelectedGeometry
+                  && (displaySelectedGeometry.type === 'rect' || displaySelectedGeometry.type === 'ellipse') && (
+                    <g data-testid="geometry-rotation-readout" pointerEvents="none">
+                      <rect x={rotationHandlePoint.x - 31 / scale} y={rotationHandlePoint.y - 34 / scale}
+                        width={62 / scale} height={21 / scale} rx={10 / scale} fill="#202124" />
+                      <text x={rotationHandlePoint.x} y={rotationHandlePoint.y - 20 / scale} textAnchor="middle"
+                        dominantBaseline="middle" fontSize={12 / scale} fontWeight="700" fill="#fff">
+                        {(displaySelectedGeometry.rotation ?? 0).toFixed(1)}°
+                      </text>
+                    </g>
+                  )}
               </g>
             )}
           </g>
@@ -970,10 +1111,25 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
         )}
       </svg>
 
+      {tool === 'select' && displaySelectedGeometry && (
+        <GeometryPropertiesPanel
+          key={displaySelectedGeometry.id}
+          object={displaySelectedGeometry}
+          onApply={(updated) => commitObjects(objectsRef.current.map((object) => object.id === updated.id ? updated : object))}
+        />
+      )}
+      {tool === 'polygon' && polygonPoints.current.length > 0 && (
+        <div data-testid="polygon-drawing-controls" dir="rtl" className="absolute z-20 start-2 bottom-2 flex items-center gap-2 rounded-lg border bg-card/95 p-2 shadow-lg"
+          onPointerDown={(event) => event.stopPropagation()}>
+          <span className="text-xs">أضف الرؤوس، ثم أنهِ المضلع</span>
+          <button type="button" className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground" onClick={finishPolygon}>إنهاء</button>
+          <button type="button" className="rounded-md border px-3 py-1.5 text-xs" onClick={() => { polygonPoints.current = []; draftRef.current = null; setDraft(null); }}>إلغاء</button>
+        </div>
+      )}
       {angleConstruction && tool === 'angle' && (
         <div data-testid="angle-drawing-hint" role="status" dir="rtl"
           className="absolute start-2 top-2 z-20 flex items-center gap-2 rounded-xl border border-[hsl(var(--gold)/.6)] bg-card/95 px-3 py-2 text-xs shadow-lg backdrop-blur">
-          <span>اسحب الضلع الثاني من رأس الزاوية لإكمال القياس.</span>
+          <span>اسحب الضلع الثاني من الرأس؛ اضغط Shift لمحاذاة الزوايا كل 15°.</span>
           <button type="button" data-testid="button-cancel-angle" onPointerDown={(event) => event.stopPropagation()}
             onClick={() => { setAngleConstruction(null); draftRef.current = null; setDraft(null); }}
             className="rounded-md px-2 py-1 text-destructive hover:bg-destructive/10">إلغاء</button>
@@ -1069,6 +1225,119 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       )}
     </div>
   );
+}
+
+function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry; onApply: (next: EditableGeometry) => void }) {
+  const [expanded, setExpanded] = useState(true);
+  const [strokeColor, setStrokeColor] = useState(normalizeStoredColor(object.color));
+  const [fillColor, setFillColor] = useState(object.fillColor ? normalizeStoredColor(object.fillColor) : '#ffffff');
+  const [filled, setFilled] = useState(!!object.fillColor);
+  const [strokeOpacity, setStrokeOpacity] = useState(Math.round((object.strokeOpacity ?? 1) * 100));
+  const [fillOpacity, setFillOpacity] = useState(Math.round((object.fillOpacity ?? 0.22) * 100));
+  const [lineWidth, setLineWidth] = useState(object.width);
+  const [lineStyle, setLineStyle] = useState<'solid' | 'dashed'>(object.lineStyle ?? 'solid');
+  const [rotationDegrees, setRotationDegrees] = useState(String('x1' in object && (object.type === 'rect' || object.type === 'ellipse') ? object.rotation ?? 0 : 0));
+  const [showMeasurement, setShowMeasurement] = useState(object.type !== 'angle' || object.showMeasurement !== false);
+  const [angleDegrees, setAngleDegreesValue] = useState(object.type === 'angle' ? angleMetrics(object).degrees : 90);
+  const fillSupported = object.type === 'rect' || object.type === 'ellipse' || object.type === 'triangle' || (object.type === 'polyline' && !!object.closed);
+  useEffect(() => {
+    setStrokeColor(normalizeStoredColor(object.color));
+    setFillColor(object.fillColor ? normalizeStoredColor(object.fillColor) : '#ffffff');
+    setFilled(!!object.fillColor);
+    setStrokeOpacity(Math.round((object.strokeOpacity ?? 1) * 100));
+    setFillOpacity(Math.round((object.fillOpacity ?? 0.22) * 100));
+    setLineWidth(object.width);
+    setLineStyle(object.lineStyle ?? 'solid');
+    setRotationDegrees(String('x1' in object && (object.type === 'rect' || object.type === 'ellipse') ? object.rotation ?? 0 : 0));
+    if (object.type === 'angle') {
+      setShowMeasurement(object.showMeasurement !== false);
+      setAngleDegreesValue(angleMetrics(object).degrees);
+    }
+  }, [object]);
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    let next: EditableGeometry = {
+      ...object,
+      color: strokeColor,
+      width: Math.max(0.5, Math.min(30, Number(lineWidth) || 1)),
+      strokeOpacity: Math.max(0, Math.min(1, strokeOpacity / 100)),
+      lineStyle,
+      ...(fillSupported ? { fillColor: filled ? fillColor : null, fillOpacity: Math.max(0, Math.min(1, fillOpacity / 100)) } : {}),
+      ...(object.type === 'angle' ? { showMeasurement } : {}),
+      ...('x1' in object && (object.type === 'rect' || object.type === 'ellipse') ? { rotation: Number(rotationDegrees) || 0 } : {}),
+    } as EditableGeometry;
+    if (next.type === 'angle') next = setAngleDegrees(next, angleDegrees);
+    onApply(next);
+  };
+  return (
+    <form data-testid="geometry-properties" dir="rtl"
+      className="absolute z-20 start-2 top-2 flex max-w-[min(96%,420px)] flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-card/95 p-2 text-xs text-foreground shadow-lg backdrop-blur"
+      onPointerDown={(event) => event.stopPropagation()} onSubmit={submit}>
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
+        className="rounded-md border px-2 py-1 font-semibold hover:bg-secondary">خصائص الشكل</button>
+      {expanded && <>
+        <label className="flex items-center gap-1 rounded-md border px-1.5 py-1" title="لون الحدود">
+          الحد <input aria-label="لون الحد" type="color" value={strokeColor} onChange={(event) => setStrokeColor(event.target.value)} className="size-6 cursor-pointer border-0 bg-transparent p-0" />
+        </label>
+        <GeometryColorPalette value={strokeColor} onChange={setStrokeColor} label="لون الحد" />
+        <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+          السمك <input aria-label="سمك الخط" type="number" min="0.5" max="30" step="0.5" value={lineWidth}
+            onChange={(event) => setLineWidth(Number(event.target.value))} className="w-12 bg-transparent text-center" />
+        </label>
+        <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+          الحدود <select aria-label="نمط الحدود" value={lineStyle} onChange={(event) => setLineStyle(event.target.value as 'solid' | 'dashed')} className="bg-transparent">
+            <option value="solid">متصلة</option><option value="dashed">متقطعة</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+          شفافية الحد <input aria-label="شفافية الحد" type="range" min="0" max="100" value={strokeOpacity}
+            onChange={(event) => setStrokeOpacity(Number(event.target.value))} className="w-16" /> {strokeOpacity}%
+        </label>
+        {fillSupported && <>
+          <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+            <input aria-label="تعبئة الشكل" type="checkbox" checked={filled} onChange={(event) => setFilled(event.target.checked)} /> تعبئة
+          </label>
+          {filled && <>
+            <label className="flex items-center gap-1 rounded-md border px-1.5 py-1" title="لون التعبئة">
+              اللون <input aria-label="لون التعبئة" type="color" value={fillColor} onChange={(event) => setFillColor(event.target.value)} className="size-6 cursor-pointer border-0 bg-transparent p-0" />
+            </label>
+            <GeometryColorPalette value={fillColor} onChange={setFillColor} label="لون التعبئة" />
+            <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+              شفافية التعبئة <input aria-label="شفافية التعبئة" type="range" min="0" max="100" value={fillOpacity}
+                onChange={(event) => setFillOpacity(Number(event.target.value))} className="w-16" /> {fillOpacity}%
+            </label>
+          </>}
+        </>}
+        {object.type === 'angle' && <>
+          <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+            <input aria-label="إظهار قياس الزاوية" type="checkbox" checked={showMeasurement} onChange={(event) => setShowMeasurement(event.target.checked)} /> إظهار القياس
+          </label>
+          <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+            الزاوية <input aria-label="قيمة الزاوية بالدرجات" type="number" min="0" max="180" step="1" value={angleDegrees}
+              onChange={(event) => setAngleDegreesValue(Number(event.target.value))} className="w-14 bg-transparent text-center" /> °
+          </label>
+        </>}
+        {'x1' in object && (object.type === 'rect' || object.type === 'ellipse') && (
+          <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
+            الدوران <input aria-label="زاوية دوران الشكل" type="number" step="0.1" value={rotationDegrees}
+              onChange={(event) => setRotationDegrees(event.target.value)} className="w-14 bg-transparent text-center" /> °
+          </label>
+        )}
+        <button type="submit" className="rounded-md bg-primary px-2.5 py-1.5 font-semibold text-primary-foreground">تطبيق</button>
+      </>}
+    </form>
+  );
+}
+
+const GEOMETRY_PALETTE = ['#17212b', '#ffffff', '#e53935', '#1976d2', '#0f8b75', '#f4bd24'];
+function GeometryColorPalette({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  return <div className="flex items-center gap-0.5" role="group" aria-label={`ألوان جاهزة: ${label}`}>
+    {GEOMETRY_PALETTE.map((color) => (
+      <button key={color} type="button" aria-label={`${label} ${color}`} aria-pressed={value.toLowerCase() === color}
+        onClick={() => onChange(color)} className="size-4 rounded-full border border-black/30 shadow-sm"
+        style={{ backgroundColor: color, outline: value.toLowerCase() === color ? '2px solid #c9a03f' : undefined, outlineOffset: 1 }} />
+    ))}
+  </div>;
 }
 
 function penFactor(e: PointerEvent, fallback: number, sensitivity = 100) {

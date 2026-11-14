@@ -15,3 +15,17 @@ test('finished shape tools select their new shape; empty selection taps return t
   assert.match(source, /commitObjects\(\[\.\.\.objectsRef\.current, d\]\);\s*onSelect\(\[d\.id\]\);\s*onToolChange\('select'\)/);
   assert.match(source, /onSelect\(hit \? \[hit\.id\] : \[\]\);\s*if \(!hit\) onToolChange\('pen'\)/);
 });
+
+test('new angle annotations stay linked so rays, arc, and measurement update together', () => {
+  assert.match(source, /id: uid\(\), type: 'angle', color: construction\.color/);
+  assert.match(source, /geometryHandlePositions\(displaySelectedGeometry\)/);
+  assert.match(source, /setAngleDegrees\(next, angleDegrees\)/);
+  assert.match(source, /data-testid="editable-angle"/);
+});
+
+test('selected geometry exposes rotation, fill, border, and angle controls', () => {
+  assert.match(source, /data-testid="geometry-rotation-handle"/);
+  assert.match(source, /data-testid="geometry-properties"/);
+  assert.match(source, /aria-label="شفافية التعبئة"/);
+  assert.match(source, /aria-label="نمط الحدود"/);
+});
