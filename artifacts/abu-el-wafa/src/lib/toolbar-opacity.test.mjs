@@ -33,4 +33,5 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(toolbar, /RADIAL_ICON_TINTS/);
   assert.match(toolbar, /data-testid="radial-current-color"/);
   assert.match(toolbar, /backgroundColor: activeRadialColor/);
+  assert.match(toolbar, /disabled:opacity-75 disabled:pointer-events-none/);
 });
