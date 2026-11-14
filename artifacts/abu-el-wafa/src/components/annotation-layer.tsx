@@ -1,13 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, simplifyStroke, strokePath,
-  TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
-import { angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
+import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
@@ -15,6 +15,25 @@ import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/e
 import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
+
+function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
+  angle: Extract<AnnObj, { type: 'angle' }>;
+  color: string;
+  strokeOpacity: number;
+  showArc?: boolean;
+}) {
+  const metrics = angleMetrics(angle);
+  const arc = metrics.arcPoints.map((value, index) => index % 2 === 0 ? `${value},${metrics.arcPoints[index + 1]}` : '').filter(Boolean).join(' ');
+  return <g pointerEvents="none">
+    {showArc && <polyline points={arc} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, angle.width * 0.55)} />}
+    <g data-testid="angle-measurement-badge" transform={`translate(${metrics.labelPoint.x} ${metrics.labelPoint.y})`}>
+      <rect x={-metrics.label.width / 2} y={-metrics.label.height / 2} width={metrics.label.width} height={metrics.label.height}
+        rx="7" fill="#17212b" stroke="#fff" strokeWidth="1.5" />
+      <text x="0" y="0" textAnchor="middle" dominantBaseline="middle" fontSize={metrics.label.fontSize} fontWeight="700"
+        fontFamily={TEXT_FONT} fill="#fff">{metrics.label.text}</text>
+    </g>
+  </g>;
+}
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
@@ -55,25 +74,20 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       </g>;
     case 'triangle':
       return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
-    case 'polyline':
-      return o.closed
-        ? <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />
-        : <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
+    case 'polyline': {
+      if (o.closed) return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
+      const measuredAngle = angleFromPolyline(o);
+      return <>
+        <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')}
+          fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+        {measuredAngle && <AngleMeasurement angle={measuredAngle} color={color} strokeOpacity={strokeOpacity} />}
+      </>;
+    }
     case 'angle': {
-      const metrics = angleMetrics(o);
-      const arc = metrics.arcPoints.map((value, index) => index % 2 === 0 ? `${value},${metrics.arcPoints[index + 1]}` : '').filter(Boolean).join(' ');
       return <g data-testid="editable-angle">
         <line x1={o.vertex.x} y1={o.vertex.y} x2={o.firstEnd.x} y2={o.firstEnd.y} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
         <line x1={o.vertex.x} y1={o.vertex.y} x2={o.secondEnd.x} y2={o.secondEnd.y} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
-        {o.showMeasurement !== false && <>
-          <polyline points={arc} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, o.width * 0.55)} />
-          <g data-testid="angle-measurement-badge" transform={`translate(${metrics.labelPoint.x} ${metrics.labelPoint.y})`} pointerEvents="none">
-            <rect x={-metrics.label.width / 2} y={-metrics.label.height / 2} width={metrics.label.width} height={metrics.label.height}
-              rx="7" fill="#17212b" stroke="#fff" strokeWidth="1.5" />
-            <text x="0" y="0" textAnchor="middle" dominantBaseline="middle" fontSize="12" fontWeight="700"
-              fontFamily={TEXT_FONT} fill="#fff">{metrics.label.text}</text>
-          </g>
-        </>}
+        <AngleMeasurement angle={o} color={color} strokeOpacity={strokeOpacity} showArc={o.showMeasurement !== false} />
       </g>;
     }
     case 'text': {
@@ -989,24 +1003,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const angleSecondRayDraft = angleConstruction && draft?.type === 'line' && gesture.current?.kind === 'angle-second'
     ? { vertex: angleConstruction.vertex, firstEnd: angleConstruction.firstEnd, secondEnd: { x: draft.x2, y: draft.y2 } }
     : null;
-  const anglePreviewSweep = angleSecondRayDraft
-    ? Math.atan2(
-      Math.sin(Math.atan2(angleSecondRayDraft.secondEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.secondEnd.x - angleSecondRayDraft.vertex.x)
-        - Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x)),
-      Math.cos(Math.atan2(angleSecondRayDraft.secondEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.secondEnd.x - angleSecondRayDraft.vertex.x)
-        - Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x)),
-    )
-    : null;
-  const anglePreviewLabel = anglePreviewSweep === null ? null : `${Math.round(Math.abs(anglePreviewSweep) * 180 / Math.PI)}°`;
-  const anglePreviewLabelPoint = angleSecondRayDraft && anglePreviewSweep !== null
-    ? {
-      x: angleSecondRayDraft.vertex.x + Math.cos(
-        Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x) + anglePreviewSweep / 2,
-      ) * 45,
-      y: angleSecondRayDraft.vertex.y + Math.sin(
-        Math.atan2(angleSecondRayDraft.firstEnd.y - angleSecondRayDraft.vertex.y, angleSecondRayDraft.firstEnd.x - angleSecondRayDraft.vertex.x) + anglePreviewSweep / 2,
-      ) * 45,
-    }
+  const anglePreviewMetrics = angleSecondRayDraft && angleConstruction
+    ? angleMetrics({
+      id: 'angle-preview', type: 'angle', color: angleConstruction.color, width: angleConstruction.width,
+      ...angleSecondRayDraft,
+    } satisfies AngleObj)
     : null;
   const cursor = !interactive && !androidAutoInputRouting ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair';
 
@@ -1047,13 +1048,13 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
             stroke={angleConstruction.color} strokeWidth={angleConstruction.width}
             strokeDasharray={`${5 / scale} ${4 / scale}`} pointerEvents="none" />
         )}
-        {anglePreviewLabel && anglePreviewLabelPoint && (
-          <g transform={`translate(${anglePreviewLabelPoint.x} ${anglePreviewLabelPoint.y})`} pointerEvents="none">
-            <rect data-testid="angle-live-measurement-bg" x={-24 / Math.max(scale, 0.5)} y={-11 / Math.max(scale, 0.5)}
-              width={48 / Math.max(scale, 0.5)} height={22 / Math.max(scale, 0.5)} rx={8 / Math.max(scale, 0.5)}
+        {anglePreviewMetrics && (
+          <g transform={`translate(${anglePreviewMetrics.labelPoint.x} ${anglePreviewMetrics.labelPoint.y})`} pointerEvents="none">
+            <rect data-testid="angle-live-measurement-bg" x={-anglePreviewMetrics.label.width / 2} y={-anglePreviewMetrics.label.height / 2}
+              width={anglePreviewMetrics.label.width} height={anglePreviewMetrics.label.height} rx="7"
               fill="#17212b" stroke="#fff" strokeWidth={1.5 / Math.max(scale, 0.5)} />
             <text data-testid="angle-live-measurement" x="0" y="0" textAnchor="middle" dominantBaseline="middle"
-              fill="#fff" fontSize={13 / Math.max(scale, 0.5)} fontWeight="700">{anglePreviewLabel}</text>
+              fill="#fff" fontSize={anglePreviewMetrics.label.fontSize} fontWeight="700">{anglePreviewMetrics.label.text}</text>
           </g>
         )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}
@@ -1316,7 +1317,7 @@ function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry
         </>}
         {object.type === 'angle' && <>
           <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
-            <input aria-label="إظهار قياس الزاوية" type="checkbox" checked={showMeasurement} onChange={(event) => setShowMeasurement(event.target.checked)} /> إظهار القياس
+            <input aria-label="إظهار قوس قياس الزاوية" type="checkbox" checked={showMeasurement} onChange={(event) => setShowMeasurement(event.target.checked)} /> إظهار القوس
           </label>
           <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
             الزاوية <input aria-label="قيمة الزاوية بالدرجات" type="number" min="0" max="180" step="1" value={angleDegrees}

@@ -2,7 +2,7 @@
  * Annotation model. Every coordinate is stored in page space (PDF points at
  * scale 1, origin top-left), so zoom only changes the SVG viewBox mapping.
  */
-import { angleMetrics } from './annotation-geometry';
+import { angleFromPolyline, angleMetrics } from './annotation-geometry';
 
 export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon';
 export type EraserMode = 'stroke' | 'area' | 'object';
@@ -75,7 +75,14 @@ export function bbox(o: AnnObj): Box {
       minY = Math.min(minY, o.points[i + 1]); maxY = Math.max(maxY, o.points[i + 1]);
     }
     const pad = o.width / 2;
-    return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+    const pathBox = { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+    const angle = o.type === 'polyline' ? angleFromPolyline(o) : null;
+    if (!angle) return pathBox;
+    const angleBox = bbox(angle);
+    const x = Math.min(pathBox.x, angleBox.x), y = Math.min(pathBox.y, angleBox.y);
+    const maxBoxX = Math.max(pathBox.x + pathBox.w, angleBox.x + angleBox.w);
+    const maxBoxY = Math.max(pathBox.y + pathBox.h, angleBox.y + angleBox.h);
+    return { x, y, w: maxBoxX - x, h: maxBoxY - y };
   }
   if (o.type === 'angle') {
     const { radius, labelPoint, label } = angleMetrics(o);
@@ -179,6 +186,10 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
     for (let i = 0; i < edgeCount; i++) {
       const j = (i + 1) % count;
       if (distSeg(x, y, o.points[i * 2], o.points[i * 2 + 1], o.points[j * 2], o.points[j * 2 + 1]) <= r) return true;
+    }
+    if (o.type === 'polyline') {
+      const angle = angleFromPolyline(o);
+      if (angle && hitTest(angle, x, y, tol)) return true;
     }
     return false;
   }
