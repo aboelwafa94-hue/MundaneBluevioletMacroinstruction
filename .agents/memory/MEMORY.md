@@ -19,3 +19,4 @@
 - [Windows installer downloads](windows-installer-downloads.md) — stage Tauri's checksum-verified NSIS tools in the local cache; Windows runners repeatedly timed out on GitHub release assets.
 - [Tauri Android builds on Replit](tauri-android-replit.md) — pass build variables, verify APKs, and use unique date-plus-R sequence names.
 - [Quick radial color opacity](quick-radial-color-opacity.md) — keep color/opacity per slot; edits replace only the chosen slot, and unset opacity inherits the active tool.
+- [Radial tool settings access](radial-tool-settings-access.md) — tapping an already-selected radial tool opens its settings; keep the visible arrow as a direct option.
