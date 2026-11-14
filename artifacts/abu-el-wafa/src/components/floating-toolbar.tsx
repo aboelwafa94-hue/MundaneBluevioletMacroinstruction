@@ -152,9 +152,10 @@ const RADIAL_ICON_TINTS: Record<string, { dark: string; light: string }> = {
   delete: { dark: '#ff8585', light: '#bd3434' },
   'width-settings': { dark: '#ffc857', light: '#986300' },
 };
-function radialIconTint(id: string, theme: ToolbarTheme) {
+function radialIconTint(id: string, theme: ToolbarTheme, lightSurface = false) {
   const normalizedId = id.startsWith('shape-') ? id.slice('shape-'.length) : id;
-  return RADIAL_ICON_TINTS[normalizedId]?.[theme] ?? (theme === 'light' ? '#176f7a' : '#70d8ce');
+  const palette = lightSurface ? 'light' : theme;
+  return RADIAL_ICON_TINTS[normalizedId]?.[palette] ?? (palette === 'light' ? '#176f7a' : '#70d8ce');
 }
 function radialEntryShowsColor(id: string) {
   return id === 'pen' || id === 'highlight' || id === 'text' || id === 'shapes'
@@ -1207,6 +1208,7 @@ function QuickColorRack({
             style={{ background: color, opacity: opacities[index] === null ? 1 : opacities[index]! / 100 }} />
           <button type="button" data-testid={`${testPrefix}-quick-color-edit-${index + 1}`}
             aria-label={t(`تغيير اللون السريع ${index + 1}`, `Edit quick color ${index + 1}`)}
+            title={t(`تغيير لون الخانة ${index + 1}`, `Change color in slot ${index + 1}`)}
             aria-expanded={editingSlot === index}
             onClick={() => setEditingSlot((current) => current === index ? null : index)}
             className={cn(
@@ -1216,7 +1218,7 @@ function QuickColorRack({
                 ? 'border border-black/10 bg-[hsl(220_16%_92%)] text-[hsl(220_30%_25%)] hover:bg-[hsl(220_16%_86%)]'
                 : 'bg-[hsl(221_46%_4%/0.85)] text-[hsl(var(--gold))] hover:bg-secondary',
             )}>
-            <ChevronDown className={touchTargets ? 'size-3' : 'size-2.5'} />
+            <Pencil className={touchTargets ? 'size-3.5' : 'size-3'} strokeWidth={2.6} />
           </button>
           {editingSlot === index && (
             <Flyout theme={theme} style={flyStyle} label={t(`ألوان الخانة ${index + 1}`, `Color slot ${index + 1}`)} anchorToTrigger={portalMenus}>
@@ -1918,7 +1920,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicLabelRow = Math.max(10, Math.min(13, Math.round(openSize * 0.034)));
     const classicDetailRow = Math.max(8, Math.min(10, Math.round(openSize * 0.026)));
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
-    const iconTint = radialIconTint(entry.id, p.presentation.theme);
+    const iconTint = radialIconTint(entry.id, p.presentation.theme, isMate);
     const showColorIndicator = Boolean(entry.active && radialEntryShowsColor(entry.id));
     return <div key={entry.id} className="absolute"
       data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
@@ -1956,7 +1958,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </>
           : isPalette
             ? <span className="radial-c-color-swatch" style={{ background: p.color }} />
-             : <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint }} strokeWidth={entry.active ? 2.6 : 2.3} />}
+              : <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint, strokeWidth: entry.active ? 2.8 : 2.55 }} strokeWidth={entry.active ? 2.8 : 2.55} />}
       </button>
       {entry.option && <button type="button" data-radial-ignore-swipe data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
         aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
@@ -1970,7 +1972,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateFixedControls = [
     {
       id: 'quick-colors-edit', angle: 12, label: t('تعديل الألوان السريعة', 'Edit quick colors'),
-      icon: <Pencil className="size-3.5" style={{ color: radialIconTint('pen', p.presentation.theme) }} />,
+      icon: <Pencil className="size-3.5" style={{ color: radialIconTint('pen', p.presentation.theme, true), strokeWidth: 2.6 }} />,
       action: (event: React.MouseEvent<HTMLButtonElement>) => toggleFly('quickColors', event),
       active: fly === 'quickColors',
     },
@@ -1979,8 +1981,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       label: t(p.inputMode === 'write' ? 'وضع الكتابة، اضغط للتبديل إلى السحب' : 'وضع السحب، اضغط للتبديل إلى الكتابة',
         p.inputMode === 'write' ? 'WRITE mode, click to switch to SCROLL' : 'SCROLL mode, click to switch to WRITE'),
       icon: p.inputMode === 'write'
-        ? <AnnotationPenIcon className="size-4" style={{ color: radialIconTint('pen', p.presentation.theme) }} />
-        : <Hand className="size-4" style={{ color: radialIconTint('select', p.presentation.theme) }} />,
+        ? <AnnotationPenIcon className="size-4" style={{ color: radialIconTint('pen', p.presentation.theme, true), strokeWidth: 2.6 }} />
+        : <Hand className="size-4" style={{ color: radialIconTint('select', p.presentation.theme, true), strokeWidth: 2.6 }} />,
       action: () => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'),
       active: false,
     },
@@ -1989,8 +1991,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       label: t(mateToolArcVisible ? 'إخفاء قوس الأدوات' : 'إظهار قوس الأدوات',
         mateToolArcVisible ? 'Hide tool arc' : 'Show tool arc'),
       icon: mateToolArcVisible
-        ? <EyeOff className="size-3.5" style={{ color: radialIconTint('teacher-tools', p.presentation.theme) }} />
-        : <Eye className="size-3.5" style={{ color: radialIconTint('teacher-tools', p.presentation.theme) }} />,
+        ? <EyeOff className="size-3.5" style={{ color: radialIconTint('teacher-tools', p.presentation.theme, true), strokeWidth: 2.6 }} />
+        : <Eye className="size-3.5" style={{ color: radialIconTint('teacher-tools', p.presentation.theme, true), strokeWidth: 2.6 }} />,
       action: () => setMateToolArcVisible((visible) => !visible),
       active: false,
     },
@@ -2162,7 +2164,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               onClick={(event) => { if (!open) setOpen(true); toggleFly('width', event); }}
               className="radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
               style={{ left: position.left - 14, top: position.top - 14 }}>
-              <SlidersHorizontal className="size-4" style={{ color: radialIconTint('width-settings', p.presentation.theme) }} />
+              <SlidersHorizontal className="size-4" style={{ color: radialIconTint('width-settings', p.presentation.theme, true) }} />
             </button>;
           }
           if (item === 'inputMode') {
@@ -2193,7 +2195,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
               active && 'radial-fixed-control-active')}
             style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor } as CSSProperties}>
-            <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme) }} strokeWidth={2.4} />
+            <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.7 }} strokeWidth={2.7} />
           </button>;
         })}
         <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}

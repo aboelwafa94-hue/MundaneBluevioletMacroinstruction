@@ -524,9 +524,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   touch-action: none;
 }
 .radial-fixed-control {
-  border-color: hsl(0 0% 100% / .32);
-  background-color: hsl(220 20% 14% / var(--toolbar-surface-opacity, .98));
-  color: hsl(0 0% 96%);
+  border-color: hsl(220 18% 40% / .48);
+  background-color: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
   transition: box-shadow 120ms ease, transform 120ms ease;
 }
 .radial-fixed-control:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .34); }
@@ -772,27 +772,27 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .32), inset 0 -2px 0 hsl(41 68% 63% / .8);
 }
 .radial-c-tool-button {
-  border-color: transparent;
-  background: transparent;
-  color: hsl(0 0% 96%);
-  box-shadow: none;
+  border-color: hsl(220 18% 40% / .48);
+  background: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .32), inset 0 1px 0 white;
 }
 .radial-c-tool-button:hover {
-  border-color: hsl(0 0% 100% / .18);
-  background: hsl(0 0% 100% / .1);
-  box-shadow: none;
+  border-color: hsl(41 68% 50% / .9);
+  background: hsl(0 0% 100% / .99);
+  box-shadow: 0 2px 8px hsl(222 60% 2% / .32), inset 0 1px 0 white;
 }
 .radial-c-tool-button[data-active="true"] {
   border-color: hsl(41 80% 63% / 1);
-  background: hsl(174 58% 26% / .92);
-  color: hsl(0 0% 100%);
+  background: hsl(45 95% 93% / .99);
+  color: hsl(221 38% 15%);
   box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .32);
 }
 .radial-tool-button:disabled {
   opacity: 1;
   border-style: dashed;
-  border-color: hsl(0 0% 100% / .54);
-  background-color: hsl(220 18% 50% / .14);
+  border-color: hsl(220 18% 40% / .48);
+  background-color: hsl(0 0% 98% / .9);
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -806,18 +806,18 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-c-option-badge {
   width: 13px;
   height: 13px;
-  border-color: hsl(0 0% 100% / .25);
-  background: hsl(0 0% 9% / .98);
-  color: hsl(0 0% 94%);
+  border-color: hsl(220 18% 40% / .55);
+  background: hsl(0 0% 98% / .99);
+  color: hsl(221 38% 15%);
   box-shadow: none;
 }
 .radial-option-badge {
-  border-color: hsl(41 58% 60% / .9);
-  background: hsl(220 25% 10% / .98);
-  color: hsl(41 60% 72%);
+  border-color: hsl(220 18% 40% / .55);
+  background: hsl(0 0% 98% / .99);
+  color: hsl(221 38% 15%);
   touch-action: manipulation;
 }
-.radial-option-badge:hover { background: hsl(220 24% 19%); color: hsl(0 0% 100%); }
+.radial-option-badge:hover { border-color: hsl(41 68% 50%); background: hsl(0 0% 100%); color: hsl(221 38% 15%); }
 .radial-center-surface {
   border-color: hsl(0 0% 100% / .18);
   background: hsl(220 25% 10% / var(--toolbar-surface-opacity, .94));
@@ -918,9 +918,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: 0 2px 6px hsl(222 60% 2% / .34);
 }
 .radial-closed-width {
-  border-color: hsl(0 0% 100% / .38);
-  background: hsl(220 28% 12% / var(--toolbar-surface-opacity, .98));
-  color: hsl(0 0% 97%);
+  border-color: hsl(220 18% 40% / .48);
+  background: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
   touch-action: manipulation;
 }
 .radial-closed-width > span {
@@ -946,15 +946,16 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: 0 0 0 2px hsl(var(--gold) / .22), 0 2px 6px hsl(222 60% 2% / .34);
 }
 .radial-closed-tool {
-  border-color: hsl(0 0% 100% / .38);
-  background: hsl(220 28% 12% / var(--toolbar-surface-opacity, .98));
-  color: hsl(0 0% 97%);
+  border-color: hsl(220 18% 40% / .48);
+  background: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
   touch-action: manipulation;
 }
 .radial-closed-tool[aria-pressed="true"] {
   border-color: hsl(41 80% 60% / 1);
   border-width: 2px;
-  color: hsl(41 90% 62%);
+  background: hsl(45 95% 93% / .99);
+  color: hsl(221 38% 15%);
   box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .3);
 }
 .radial-closed-tool:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .22), 0 2px 6px hsl(222 60% 2% / .34); }
