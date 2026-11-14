@@ -13,6 +13,22 @@ test('Android floating mode button toggles finger writing and retains the non-An
   assert.match(adapters, /if \(!androidAutoRouting\) return selectedMode/);
 });
 
+test('floating pen and hand switch stays distinct on PDF backgrounds and large enough for stylus use', () => {
+  const start = workspace.indexOf('data-testid="button-pen-scroll-write-toggle"');
+  const end = workspace.indexOf('</button>', start);
+  const floatingModeButton = start >= 0 && end >= 0 ? workspace.slice(start, end) : '';
+  const styles = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+
+  assert.ok(floatingModeButton, 'expected the separate floating pen/hand mode button');
+  assert.match(floatingModeButton, /data-input-mode-button-pressed=\{inputModeButtonPressed \? 'true' : 'false'\}/);
+  assert.match(floatingModeButton, /grid size-12/);
+  assert.match(floatingModeButton, /<(?:Hand|PenLine)[^>]*className="size-6"[^>]*strokeWidth=\{2\.8\}/);
+  assert.match(floatingModeButton, /bg-\[hsl\(var\(--petrol\)\)\] text-white/);
+  assert.match(floatingModeButton, /bg-\[hsl\(221_46%_7%\)\] text-\[hsl\(var\(--gold\)\)\]/);
+  assert.match(styles, /\.theme-chrome\.workspace-mode\[data-input-mode-button-pressed="true"\]\s*\{[^}]*background-color:\s*hsl\(var\(--petrol\)\) !important/s);
+  assert.match(styles, /\.theme-chrome\.workspace-mode\[data-input-mode-button-pressed="false"\]\s*\{[^}]*background-color:\s*hsl\(221 46% 7%\) !important/s);
+});
+
 test('Android touch setting persists locally and keeps the active-pen touch guard', () => {
   assert.match(inputMode, /writeAndroidInputPreferences\(window\.localStorage, next\)/);
   assert.match(inputMode, /shouldBlockTouchDuringStylusContact\(e\.pointerType, pen\.current !== null, androidAutoRouting\)/);

@@ -250,13 +250,15 @@
 }
 :root[data-aew-theme="light"] .theme-chrome .text-muted-foreground { color: hsl(var(--muted-foreground)); }
 :root[data-aew-theme="light"] .theme-chrome button:hover { background-color: hsl(var(--secondary)); }
-:root[data-aew-theme="light"] .theme-chrome.workspace-mode[data-input-mode="write"] {
-  background-color: hsl(var(--petrol) / .12) !important;
-  color: hsl(var(--petrol)) !important;
+:root[data-aew-theme="light"] .theme-chrome.workspace-mode[data-input-mode-button-pressed="true"] {
+  background-color: hsl(var(--petrol)) !important;
+  border-color: hsl(var(--petrol)) !important;
+  color: hsl(0 0% 100%) !important;
 }
-:root[data-aew-theme="light"] .theme-chrome.workspace-mode[data-input-mode="scroll"] {
-  background-color: hsl(var(--sidebar)) !important;
-  color: hsl(var(--foreground)) !important;
+:root[data-aew-theme="light"] .theme-chrome.workspace-mode[data-input-mode-button-pressed="false"] {
+  background-color: hsl(221 46% 7%) !important;
+  border-color: hsl(var(--gold)) !important;
+  color: hsl(var(--gold)) !important;
 }
 .dock-preview[data-toolbar-theme="dark"] {
   border-color: hsl(218 28% 28%);

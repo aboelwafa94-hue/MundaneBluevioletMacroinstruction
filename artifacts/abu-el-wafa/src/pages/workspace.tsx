@@ -4368,6 +4368,7 @@ function Workspace({
             type="button"
             data-testid="button-pen-scroll-write-toggle"
             data-input-mode={inputMode}
+            data-input-mode-button-pressed={inputModeButtonPressed ? 'true' : 'false'}
             data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
             aria-pressed={inputModeButtonPressed}
             aria-label={androidAutoInputRouting
@@ -4396,23 +4397,23 @@ function Workspace({
               else changeMode(inputMode === 'write' ? 'scroll' : 'write');
             }}
             className={cn(
-              'theme-chrome workspace-mode fixed z-[46] grid size-9 place-items-center rounded-xl border shadow-md backdrop-blur-md transition-[transform,background-color,border-color,color] duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
+              'theme-chrome workspace-mode fixed z-[46] grid size-12 place-items-center rounded-xl border-2 shadow-xl transition-[transform,background-color,border-color,color] duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
               inputModeButtonPressed
-                ? 'border-[hsl(var(--petrol)/.8)] bg-[hsl(var(--petrol)/.22)] text-[hsl(184_65%_78%)] shadow-[0_4px_16px_hsl(221_46%_7%/.42)]'
-                : 'border-[hsl(var(--gold)/.75)] bg-[hsl(221_46%_7%/.92)] text-[hsl(var(--gold))] shadow-[0_4px_16px_hsl(221_46%_7%/.42)] hover:bg-secondary',
+                ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white shadow-[0_6px_18px_hsl(221_46%_7%/.65)]'
+                : 'border-[hsl(var(--gold))] bg-[hsl(221_46%_7%)] text-[hsl(var(--gold))] shadow-[0_6px_18px_hsl(221_46%_7%/.65)] hover:bg-[hsl(221_46%_7%)]',
             )}
             style={{ left: modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
           >
             {androidAutoInputRouting
               ? androidFingerWritingEnabled
-                ? <Hand aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
-                : <PenLine aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
+                ? <Hand aria-hidden="true" className="size-6" strokeWidth={2.8} />
+                : <PenLine aria-hidden="true" className="size-6" strokeWidth={2.8} />
               : inputMode === 'write'
-                ? <PenLine aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />
-                : <Hand aria-hidden="true" className="size-[18px]" strokeWidth={2.4} />}
+                ? <PenLine aria-hidden="true" className="size-6" strokeWidth={2.8} />
+                : <Hand aria-hidden="true" className="size-6" strokeWidth={2.8} />}
             <span aria-hidden="true" className={cn(
-              'absolute bottom-1 end-1 size-1.5 rounded-full ring-2 ring-[hsl(221_46%_7%/.9)]',
-              inputModeButtonPressed ? 'bg-[hsl(var(--petrol))]' : 'bg-[hsl(var(--gold))]',
+              'absolute bottom-1.5 end-1.5 size-2 rounded-full ring-2 ring-[hsl(221_46%_7%/.95)]',
+              inputModeButtonPressed ? 'bg-white' : 'bg-[hsl(var(--gold))]',
             )} />
           </button>
         )}
