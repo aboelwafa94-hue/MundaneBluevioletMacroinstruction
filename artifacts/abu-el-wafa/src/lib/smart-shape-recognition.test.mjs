@@ -29,6 +29,23 @@ test('recognizes a connected shaft and two-sided arrowhead', () => {
   assert.equal(recognizeSmartShape(flat(points))?.type, 'arrow');
 });
 
+test('recognizes a shaft followed by one short arrowhead slash', () => {
+  for (const side of [-1, 1]) {
+    const points = [...line(0, 0, 100, 0, 24), ...line(100, 0, 80, side * 18, 8).slice(1)];
+    const shape = recognizeSmartShape(flat(points));
+    assert.equal(shape?.type, 'arrow');
+    assert.equal(shape?.x1, 0);
+    assert.equal(shape?.y1, 0);
+    assert.ok(Math.abs((shape?.x2 ?? 0) - 100) < 1);
+    assert.ok(Math.abs(shape?.y2 ?? 0) < 1);
+  }
+});
+
+test('does not mistake an L-shaped coordinate gesture for a single-wing arrow', () => {
+  const points = [...line(0, 80, 0, 0, 20), ...line(0, 0, 24, 0, 8).slice(1)];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'axes');
+});
+
 test('recognizes a closed rough rectangle as a clean rectangle', () => {
   const points = [
     ...line(0, 0, 90, 2, 10),

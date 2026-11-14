@@ -234,6 +234,23 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
             })}
           </div>
           <p className="text-[10px] text-muted-foreground">{t('يجب إبقاء أداة واحدة ظاهرة على الأقل.', 'Keep at least one tool visible.')}</p>
+          <label className="grid grid-cols-[minmax(0,1fr)_minmax(6rem,1.4fr)_2rem] items-center gap-2 border-t border-border pt-3 text-xs">
+            <span>{t('الأيقونات الظاهرة قبل السحب', 'Icons visible before scrolling')}</span>
+            <input
+              data-testid="range-toolbar-visible-count"
+              type="range"
+              min={3}
+              max={10}
+              step={1}
+              value={presentation.barVisibleCount}
+              onChange={(event) => patchPresentation({ barVisibleCount: Number(event.currentTarget.value) })}
+              className="accent-[hsl(var(--petrol))]"
+            />
+            <output data-testid="text-toolbar-visible-count" className="text-end font-mono-num">
+              {presentation.barVisibleCount}
+            </output>
+          </label>
+          <p className="text-[10px] text-muted-foreground">{t('يتغير عرض الشريط حسب العدد؛ وقد يحد عرض الهاتف من الأيقونات الظاهرة فعليًا.', 'The bar width follows this count; phone width may cap the number actually visible.')}</p>
         </section>}
 
         <section className="space-y-2">

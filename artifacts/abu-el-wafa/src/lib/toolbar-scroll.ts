@@ -71,9 +71,10 @@ export function toolbarPanPosition(input: {
 }): { dragging: boolean; scrollLeft: number } {
   const delta = input.currentX - input.startX;
   const dragging = input.alreadyDragging || Math.abs(delta) >= input.threshold;
-  const proposed = input.direction === 'rtl'
-    ? input.startScrollLeft + delta
-    : input.startScrollLeft - delta;
+  // Keep the content under the pointer in both writing directions. RTL
+  // scrollLeft values are negative in Chromium/WebView, so only the boundary
+  // changes; the pointer delta itself must not reverse.
+  const proposed = input.startScrollLeft - delta;
   return {
     dragging,
     scrollLeft: dragging

@@ -37,7 +37,7 @@ export interface ToolbarState { dock: Dock; x: number; y: number; positioned: bo
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; locked: boolean; autoClose: boolean;
-  theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[];
+  theme: ToolbarTheme; animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialTools: ToolbarItem[]; barTools: ToolbarItem[]; barVisibleCount: number;
   iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[];
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
@@ -45,6 +45,7 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
+  barVisibleCount: 6,
   closedRadialItems: ['quickColor1', 'quickColor2', 'quickColor3', 'inputMode'],
   iconSizes: DEFAULT_TOOLBAR_ICON_SIZES,
 };
@@ -98,6 +99,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     order: [...order, ...TOOLBAR_ITEMS.filter((item) => !order.includes(item))],
     radialTools: hasRadialTools ? radialTools : [...DEFAULT_TOOLBAR_PRESENTATION.radialTools],
     barTools: hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools],
+    barVisibleCount: Number.isFinite(value?.barVisibleCount)
+      ? Math.max(3, Math.min(10, Math.round(Number(value!.barVisibleCount))))
+      : DEFAULT_TOOLBAR_PRESENTATION.barVisibleCount,
     closedRadialItems: normalizeClosedRadialItems(value?.closedRadialItems),
     iconSizes: normalizeToolbarIconSizes(value?.iconSizes),
   };
@@ -446,6 +450,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const [toolbarPanning, setToolbarPanning] = useState(false);
   const toolbarPanRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number; direction: 'ltr' | 'rtl'; dragging: boolean } | null>(null);
+  const suppressToolbarClickRef = useRef(false);
   const dragInfo = useRef<{ ox: number; oy: number; pw: number; ph: number; w: number; h: number; px: number; py: number } | null>(null);
   const { dock } = p.state;
   const vertical = dock === 'left' || dock === 'right';
@@ -488,9 +493,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   }, [horizontalScroll]);
 
   const onToolbarScrollPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    suppressToolbarClickRef.current = false;
     const target = event.target;
     const element = target instanceof Element ? target : null;
     const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
+    if (element?.closest('.toolbar-horizontal-fixed-grip, .toolbar-horizontal-fixed-mode')) return;
     const isInteractiveTarget = !isScrollHandle && Boolean(element
       ?.closest('button, input, select, textarea, a, [role="button"], [contenteditable="true"]'));
     if (!shouldStartToolbarPan({
@@ -498,7 +505,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       button: event.button,
       isPrimary: event.isPrimary,
       isInteractiveTarget,
+      allowInteractiveTargets: true,
+      allowTouch: true,
     })) return;
+    if (event.currentTarget.scrollWidth <= event.currentTarget.clientWidth + 1) return;
     toolbarPanRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -529,8 +539,18 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   };
   const stopToolbarScrollPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     if (toolbarPanRef.current?.pointerId !== event.pointerId) return;
+    if (toolbarPanRef.current.dragging) {
+      suppressToolbarClickRef.current = true;
+      window.setTimeout(() => { suppressToolbarClickRef.current = false; }, 500);
+    }
     toolbarPanRef.current = null;
     setToolbarPanning(false);
+  };
+  const suppressToolbarClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!suppressToolbarClickRef.current) return;
+    suppressToolbarClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
   };
   const onToolbarScrollKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -688,13 +708,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         onPointerUp={horizontalScroll ? stopToolbarScrollPointer : undefined}
         onPointerCancel={horizontalScroll ? stopToolbarScrollPointer : undefined}
         onLostPointerCapture={horizontalScroll ? stopToolbarScrollPointer : undefined}
+        onClickCapture={horizontalScroll ? suppressToolbarClick : undefined}
         onKeyDown={horizontalScroll ? onToolbarScrollKeyDown : undefined}
         className={cn(
         'toolbar-surface flex items-center gap-1 p-1 rounded-xl border border-[hsl(218_30%_22%/0.8)]',
         'shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
         vertical ? 'flex-col flex-wrap max-h-[calc(100dvh-90px)]'
           : horizontalScroll
-            ? 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start w-[min(1100px,calc(100vw-24px))] max-w-[calc(100vw-24px)]'
+            ? 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start max-w-[calc(100vw-24px)]'
             : 'flex-row flex-wrap justify-center max-w-[calc(100vw-24px)] min-[900px]:w-max min-[900px]:flex-nowrap',
         p.state.style === 'compact' && 'toolbar-compact',
         p.state.collapsed && 'hidden',
@@ -706,13 +727,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-theme={p.presentation.theme}
         data-toolbar-scrollable={horizontalScroll}
         data-toolbar-panning={toolbarPanning}
-        style={{ '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
+        data-toolbar-visible-count={horizontalScroll ? p.presentation.barVisibleCount : undefined}
+        style={{
+          '--toolbar-surface-opacity': p.presentation.opacity / 100,
+          ...(horizontalScroll
+            ? { width: `min(calc(${p.presentation.barVisibleCount} * 42px + 100px), calc(100vw - 24px))` }
+            : {}),
+        } as CSSProperties}
       >
         <Tooltip>
           <TooltipTrigger asChild>
             <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
               onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
-              className={cn('grid place-items-center rounded-lg text-[hsl(216_16%_50%)] hover:text-[hsl(var(--gold))] cursor-grab active:cursor-grabbing touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', vertical ? 'h-4 w-8' : 'w-4 h-8')}>
+              className={cn('grid place-items-center rounded-lg text-[hsl(216_16%_50%)] hover:text-[hsl(var(--gold))] cursor-grab active:cursor-grabbing touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', horizontalScroll && 'toolbar-horizontal-fixed-grip', vertical ? 'h-4 w-8' : 'w-4 h-8')}>
               <GripVertical className={cn('size-4', vertical && 'rotate-90')} />
             </button>
           </TooltipTrigger>
@@ -722,7 +749,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           <button type="button" data-toolbar-scroll-handle data-testid="button-toolbar-scroll-handle"
             aria-label={t('اسحب لإظهار بقية الأدوات أفقيًا', 'Drag to reveal more tools horizontally')}
             title={t('اسحب لإظهار بقية الأدوات أفقيًا', 'Drag to reveal more tools horizontally')}
-            className="grid h-8 w-5 shrink-0 cursor-ew-resize place-items-center rounded-md text-[hsl(216_16%_58%)] hover:bg-secondary hover:text-[hsl(var(--gold))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]">
+            className={cn('grid h-8 w-5 shrink-0 cursor-ew-resize place-items-center rounded-md text-[hsl(216_16%_58%)] hover:bg-secondary hover:text-[hsl(var(--gold))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', horizontalScroll && 'toolbar-horizontal-fixed-scroll')}>
             <GripHorizontal className="size-4" />
           </button>
         )}
@@ -736,7 +763,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           shortcut={p.keys.toggleMode}
           active={p.inputMode === 'write'}
           onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
-          className={cn(p.inputMode === 'scroll' && 'bg-[hsl(184_50%_15%)] text-[hsl(184_55%_75%)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]', p.presenterOn && 'opacity-60')}
+           className={cn(p.inputMode === 'scroll' && 'bg-[hsl(184_50%_15%)] text-[hsl(184_55%_75%)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]', horizontalScroll && 'toolbar-horizontal-fixed-mode', p.presenterOn && 'opacity-60')}
         >
           {p.inputMode === 'write' ? <AnnotationPenIcon className="size-[18px] toolbar-scalable-icon" /> : <Hand className="size-[18px] toolbar-scalable-icon" />}
         </TBtn>
