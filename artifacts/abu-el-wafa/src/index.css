@@ -531,8 +531,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .radial-fixed-control:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .34); }
 .radial-fixed-control-active {
-  border-color: hsl(var(--gold));
-  box-shadow: 0 0 0 2px hsl(var(--gold) / .32);
+  border-color: hsl(41 80% 60% / 1);
+  border-width: 2px;
+  box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .3);
 }
 .radial-classic {
   border-color: transparent !important;
@@ -576,7 +577,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-color: hsl(174 44% 40% / .52);
   background: hsl(174 48% 92% / .98);
   color: hsl(175 70% 21%);
-  box-shadow: 0 0 0 2px hsl(174 48% 40% / .12);
+  box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 62% 48% / .98), 0 0 0 7px hsl(41 62% 48% / .28);
 }
 .radial-classic-tool-icon { width: var(--classic-tool-icon-size, 19px); height: var(--classic-tool-icon-size, 19px); }
 .toolbar-surface[data-toolbar-style="compact"] .toolbar-scalable-icon {
@@ -765,10 +766,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .radial-tool-button:hover { border-color: hsl(41 55% 57% / .82); }
 .radial-tool-button[data-active="true"] {
-  border-color: hsl(41 68% 63% / .95);
+  border-color: hsl(41 80% 63% / 1);
   background: hsl(177 58% 31% / .98);
   color: white;
-  box-shadow: 0 0 0 2px hsl(41 62% 60% / .2), inset 0 -2px 0 hsl(41 68% 63% / .8);
+  box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .32), inset 0 -2px 0 hsl(41 68% 63% / .8);
 }
 .radial-c-tool-button {
   border-color: transparent;
@@ -782,10 +783,18 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: none;
 }
 .radial-c-tool-button[data-active="true"] {
-  border-color: hsl(0 0% 100% / .86);
-  background: hsl(0 0% 100% / .14);
+  border-color: hsl(41 80% 63% / 1);
+  background: hsl(174 58% 26% / .92);
   color: hsl(0 0% 100%);
-  box-shadow: 0 0 0 2px hsl(0 0% 100% / .08);
+  box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .32);
+}
+.radial-tool-button:disabled {
+  opacity: 1;
+  border-style: dashed;
+  border-color: hsl(0 0% 100% / .54);
+  background-color: hsl(220 18% 50% / .14);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 .radial-c-color-swatch {
   width: 24px;
@@ -857,15 +866,30 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-c-center-button:hover .radial-c-center-tool-icon,
 .radial-c-center-button:focus-visible .radial-c-center-tool-icon { opacity: 0; }
 .radial-current-color-swatch {
-  right: -2px;
-  bottom: -2px;
-  z-index: 3;
+  right: -4px;
+  bottom: -4px;
+  z-index: 5;
   display: block;
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   border: 2px solid hsl(0 0% 100% / .98);
   border-radius: 9999px;
-  box-shadow: 0 0 0 1.5px hsl(220 24% 10% / .9), 0 2px 4px hsl(222 60% 2% / .38);
+  box-shadow: 0 0 0 2px hsl(220 24% 10% / .98), 0 0 0 4px hsl(41 80% 60% / .94), 0 2px 5px hsl(222 60% 2% / .42);
+  pointer-events: none;
+}
+.radial-tool-button[data-color-indicator="true"]::after,
+.radial-closed-tool[data-color-indicator="true"]::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  z-index: 6;
+  width: 16px;
+  height: 16px;
+  border: 2px solid hsl(0 0% 100% / .98);
+  border-radius: 9999px;
+  background: var(--radial-active-color, #087f69);
+  box-shadow: 0 0 0 2px hsl(220 24% 10% / .98), 0 0 0 4px hsl(41 80% 60% / .94), 0 2px 5px hsl(222 60% 2% / .42);
   pointer-events: none;
 }
 .radial-current-color-swatch::after {
@@ -928,8 +952,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   touch-action: manipulation;
 }
 .radial-closed-tool[aria-pressed="true"] {
-  border-color: hsl(var(--gold) / .82);
-  color: hsl(var(--gold));
+  border-color: hsl(41 80% 60% / 1);
+  border-width: 2px;
+  color: hsl(41 90% 62%);
+  box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .3);
 }
 .radial-closed-tool:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .22), 0 2px 6px hsl(222 60% 2% / .34); }
 .radial-closed-mode {
@@ -1059,6 +1085,12 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-color: hsl(41 54% 48%);
   background: hsl(174 58% 35%);
   color: white;
+  box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 70% 44% / .98), 0 0 0 7px hsl(41 70% 44% / .28), inset 0 -2px 0 hsl(41 68% 63% / .8);
+}
+[data-toolbar-theme="light"] .radial-tool-button:disabled {
+  border-style: dashed;
+  border-color: hsl(220 20% 40% / .62);
+  background-color: hsl(220 20% 40% / .08);
 }
 [data-toolbar-theme="light"] .radial-fixed-control {
   border-color: hsl(218 20% 68%);
@@ -1066,8 +1098,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(221 38% 15%);
 }
 [data-toolbar-theme="light"] .radial-fixed-control-active {
-  border-color: hsl(41 54% 48%);
-  box-shadow: 0 0 0 2px hsl(41 54% 48% / .28);
+  border-color: hsl(41 64% 42%);
+  border-width: 2px;
+  box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 64% 42% / .98), 0 0 0 7px hsl(41 64% 42% / .28);
 }
 [data-toolbar-theme="light"] .radial-mode-write {
   background: hsl(174 58% 35% / var(--toolbar-surface-opacity, .95));
@@ -1112,13 +1145,14 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 [data-toolbar-theme="light"] .radial-c-color-swatch { border-color: hsl(221 20% 40% / .6); }
 [data-toolbar-theme="light"] .radial-current-color-swatch {
   border-color: hsl(0 0% 100% / .98);
-  box-shadow: 0 0 0 1.5px hsl(221 38% 15% / .9), 0 2px 4px hsl(221 38% 15% / .28);
+  box-shadow: 0 0 0 2px hsl(221 38% 15% / .98), 0 0 0 4px hsl(41 64% 42% / .96), 0 2px 5px hsl(221 38% 15% / .35);
 }
 [data-toolbar-theme="light"] .radial-c-tool-button { color: hsl(221 38% 15%); }
 [data-toolbar-theme="light"] .radial-c-tool-button[data-active="true"] {
-  border-color: hsl(41 54% 48%);
+  border-color: hsl(41 64% 42%);
   background: hsl(174 58% 35%);
   color: white;
+  box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 64% 42% / .98), 0 0 0 7px hsl(41 64% 42% / .28);
 }
 [data-toolbar-theme="light"] .radial-c-option-badge {
   border-color: hsl(0 0% 100% / .35);

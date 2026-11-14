@@ -1946,7 +1946,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             '--classic-tool-label-row': `${classicLabelRow}px`,
             '--classic-tool-detail-row': `${classicDetailRow}px`,
             '--classic-tool-label-size': `${classicLabelSize}px`,
-          } as CSSProperties : {}) }}>
+          } as CSSProperties : {}) } as CSSProperties}>
         {isClassic
           ? <><Icon className="radial-classic-tool-icon" style={{ color: iconTint }} strokeWidth={entry.active ? 2.6 : 2.3} />
               <span className="radial-classic-tool-label">{classicLabel}</span>
