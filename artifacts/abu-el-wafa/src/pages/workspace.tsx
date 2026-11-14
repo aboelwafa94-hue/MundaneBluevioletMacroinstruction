@@ -13,11 +13,12 @@ import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-laye
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { QuickControlCenter } from '@/components/quick-control-center';
+import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
-import { GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
+import { GeometryToolDrawToggle, GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
 import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type TeacherAction } from '@/components/teacher-tools';
 import { TeacherSelectionOverlay } from '@/components/teacher-selection-overlay';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
@@ -60,7 +61,7 @@ import {
   type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode,
   type WhiteboardFileSettingsOverrides, type WhiteboardOrientation,
 } from '@/lib/whiteboard-state';
-import { shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
+import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   isInwardEdgeSwipe, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
@@ -238,6 +239,8 @@ export default function WorkspaceRoute() {
   const [openDocumentsDrawer, setOpenDocumentsDrawer] = useState(false);
   const [openDocumentsDrawerEdge, setOpenDocumentsDrawerEdge] = useState<WorkspaceFileDrawerEdge>('left');
   const [libraryFileDrag, setLibraryFileDrag] = useState<{ id: string; x: number; y: number; target: WorkspaceFileDropTarget } | null>(null);
+  const openDocumentPointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean } | null>(null);
+  const suppressOpenDocumentClick = useRef(false);
   useEffect(() => {
     setFloatingPdfFullscreen(false);
   }, [layout.mode, layout.secondaryId]);
@@ -268,6 +271,7 @@ export default function WorkspaceRoute() {
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [draggingDivider, setDraggingDivider] = useState(false);
   const [draggingFloating, setDraggingFloating] = useState(false);
+  const [floatingFitRevision, setFloatingFitRevision] = useState(0);
   const bodyRef = useRef<HTMLDivElement>(null);
   const floatingWindowRef = useRef<HTMLDivElement>(null);
   const dividerDrag = useRef(false);
@@ -455,6 +459,35 @@ export default function WorkspaceRoute() {
     window.dispatchEvent(new Event('aew:close-library-files'));
     if (next.primaryId !== layout.primaryId) navigate(`/document/${encodeURIComponent(next.primaryId)}`);
   };
+  const beginOpenDocumentDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    openDocumentPointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+  };
+  const moveOpenDocumentDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = openDocumentPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+    event.preventDefault();
+    event.stopPropagation();
+    drag.moved = true;
+    handleLibraryFileDrag(drag.docId, event.clientX, event.clientY, 'move');
+  };
+  const finishOpenDocumentDrag = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
+    const drag = openDocumentPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (drag.moved) {
+      handleLibraryFileDrag(drag.docId, event.clientX, event.clientY, cancelled ? 'cancel' : 'drop');
+      suppressOpenDocumentClick.current = true;
+      window.setTimeout(() => { suppressOpenDocumentClick.current = false; }, 0);
+    }
+    openDocumentPointerDrag.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
   const activateDrawerAction = (edge: WorkspaceFileDrawerEdge) => {
     const action: WorkspaceFileDrawerAction = workspaceFileDrawerActionForEdge(fileDrawerSettings, edge);
     if (action === 'none') return;
@@ -576,6 +609,10 @@ export default function WorkspaceRoute() {
   };
   const finishFloatingGesture = () => {
     const finalGeometry = floatingPreview.current;
+    const resized = !!finalGeometry && (
+      Math.abs(finalGeometry.width - layout.floating.width) > 1 ||
+      Math.abs(finalGeometry.height - layout.floating.height) > 1
+    );
     if (finalGeometry) setLayout((current) => ({
       ...current,
       floating: {
@@ -586,10 +623,21 @@ export default function WorkspaceRoute() {
         height: finalGeometry.height,
       },
     }));
+    if (resized) setFloatingFitRevision((revision) => revision + 1);
     floatingPreview.current = null;
     floatingDragOrigin.current = null;
     floatingResizeOrigin.current = null;
     setDraggingFloating(false);
+  };
+  const resizeFloatingBy = (factor: number) => {
+    if (layout.floating.pinned || floatingPdfFullscreen) return;
+    const box = bodyRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const next = scaleFloatingWindow(layout.floating, { width: box.width, height: box.height }, factor);
+    if (next.width === layout.floating.width && next.height === layout.floating.height
+      && next.x === layout.floating.x && next.y === layout.floating.y) return;
+    setLayout((current) => ({ ...current, floating: { ...current.floating, ...next } }));
+    setFloatingFitRevision((revision) => revision + 1);
   };
 
   const renderPane = (docId: string | null, pane: WorkspacePane) => {
@@ -604,6 +652,7 @@ export default function WorkspaceRoute() {
     return <div key={`${pane}-${docId}`} data-testid={`workspace-pane-${pane}`} className="relative h-full min-h-0 min-w-0 overflow-hidden" onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
         preserveZoomOnResize={layout.mode !== 'single'}
+        fitOnResizeRevision={layout.mode === 'floating' && pane === 'secondary' ? floatingFitRevision : 0}
         zoomSyncEnabled={layout.syncZoom}
         zoomSyncRequest={zoomSyncRequest}
         onZoomChange={reportPaneZoom}
@@ -725,7 +774,7 @@ export default function WorkspaceRoute() {
           {edge === 'left' ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
         </button>;
       })}
-      {layout.mode === 'floating' && layout.secondaryId && (
+      {layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
         <div className="pointer-events-auto absolute end-3 top-3 z-[70] flex items-center gap-1.5">
           <button type="button" data-testid="button-primary-pdf-fullscreen"
             aria-label={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('تكبير الملف الأساسي إلى ملء الشاشة', 'Fullscreen primary PDF')}
@@ -768,30 +817,67 @@ export default function WorkspaceRoute() {
             style={floatingPdfFullscreen
               ? { inset: 0, zIndex: 60 }
               : { left: layout.floating.x, top: layout.floating.y, width: layout.floating.width, height: layout.floating.height, zIndex: layout.floating.pinned ? 50 : 40 }}>
-            {(!isFullscreen || floatingPdfFullscreen) && <div data-testid="floating-pdf-titlebar" onPointerDown={floatingPdfFullscreen ? undefined : startFloatingDrag}
-              className={cn('theme-chrome flex h-9 shrink-0 items-center gap-1 border-b border-border bg-[hsl(221_46%_7%)] px-2', floatingPdfFullscreen ? 'cursor-default' : 'touch-none cursor-move')}>
-              <Move className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-xs">{docsById.get(layout.secondaryId)?.title ?? t('ملف عائم', 'Floating PDF')}</span>
-              <label className="flex items-center gap-1 text-[9px] text-muted-foreground"><span>%</span><input type="range" min="10" max="100" value={layout.floating.opacity} aria-label={t('شفافية الملف العائم', 'Floating PDF opacity')} data-testid="input-floating-opacity" onChange={(event) => patchLayout({ floating: { ...layout.floating, opacity: Number(event.target.value) } })} className="w-16 accent-[hsl(var(--gold))]" /></label>
-              <button type="button" data-testid="button-floating-pdf-fullscreen" aria-pressed={floatingPdfFullscreen}
-                aria-label={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
-                title={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
-                onPointerDown={(event) => event.stopPropagation()} onClick={() => setFloatingPdfFullscreen((value) => !value)}
-                className="grid size-7 place-items-center rounded-md hover:bg-secondary">
-                {floatingPdfFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-              </button>
-              <button type="button" data-testid="button-pin-floating" aria-pressed={layout.floating.pinned} aria-label={layout.floating.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')} onMouseDown={(event) => event.stopPropagation()} onClick={() => patchLayout({ floating: { ...layout.floating, pinned: !layout.floating.pinned } })} className={cn('grid size-7 place-items-center rounded-md hover:bg-secondary', layout.floating.pinned && 'text-[hsl(var(--gold))]')}><PanelTop className="size-3.5" /></button>
-              <button type="button" data-testid="button-hide-floating" aria-label={t('إخفاء النافذة', 'Hide window')} onMouseDown={(event) => event.stopPropagation()} onClick={() => patchLayout({ floating: { ...layout.floating, hidden: true } })} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><Minus className="size-3.5" /></button>
-              <button type="button" data-testid="button-close-floating" aria-label={t('إغلاق الملف العائم', 'Close floating PDF')} onMouseDown={(event) => event.stopPropagation()} onClick={closeSecondary} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button>
-            </div>}
-            {isFullscreen && !floatingPdfFullscreen && <button type="button" data-testid="button-floating-pdf-fullscreen-overlay" aria-pressed={false}
-              aria-label={t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
-              title={t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
-              onClick={() => setFloatingPdfFullscreen(true)}
-              className="theme-chrome absolute end-2 top-2 z-[55] grid size-9 place-items-center rounded-lg border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.86)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
-              <Maximize2 className="size-4" />
-            </button>}
+            <div data-testid="floating-pdf-titlebar" onPointerDown={floatingPdfFullscreen ? undefined : startFloatingDrag}
+              className={cn('theme-chrome flex h-10 shrink-0 items-center gap-2 border-b border-border bg-[hsl(221_46%_7%)] px-2', floatingPdfFullscreen ? 'cursor-default' : 'touch-none cursor-move')}>
+              <Move className="size-3.5 shrink-0 text-muted-foreground" />
+              <span dir="auto" className="min-w-0 flex-1 truncate text-xs">{docsById.get(layout.secondaryId)?.title ?? t('ملف عائم', 'Floating PDF')}</span>
+              <div dir="ltr" className="ms-auto flex shrink-0 items-center gap-1.5">
+                <label className="hidden shrink-0 items-center gap-1 text-[9px] text-muted-foreground sm:flex">
+                  <span>%</span>
+                  <input type="range" min="10" max="100" value={layout.floating.opacity} aria-label={t('شفافية الملف العائم', 'Floating PDF opacity')} data-testid="input-floating-opacity"
+                    onChange={(event) => patchLayout({ floating: { ...layout.floating, opacity: Number(event.target.value) } })}
+                    className="w-16 accent-[hsl(var(--gold))]" />
+                </label>
+                {!floatingPdfFullscreen && <div role="group" aria-label={t('حجم الملف العائم', 'Floating PDF size')} data-testid="floating-pdf-size-controls"
+                  className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/70 bg-background/40 p-0.5">
+                  <button type="button" data-testid="button-floating-size-down" aria-label={t('تصغير الملف العائم', 'Make floating PDF smaller')}
+                    title={t('تصغير الملف العائم', 'Make floating PDF smaller')} disabled={layout.floating.pinned}
+                    onClick={() => resizeFloatingBy(1 / 1.12)}
+                    className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary disabled:opacity-40"><Minus className="size-3.5" /></button>
+                  <button type="button" data-testid="button-floating-size-up" aria-label={t('تكبير الملف العائم', 'Make floating PDF larger')}
+                    title={t('تكبير الملف العائم', 'Make floating PDF larger')} disabled={layout.floating.pinned}
+                    onClick={() => resizeFloatingBy(1.12)}
+                    className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary disabled:opacity-40"><Plus className="size-3.5" /></button>
+                </div>}
+                <div role="group" aria-label={t('أدوات الملف العائم', 'Floating PDF controls')}
+                  className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/70 bg-background/40 p-0.5">
+                  <button type="button" data-testid="button-primary-pdf-fullscreen-from-floating"
+                    aria-label={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('ملء شاشة الملف الأساسي', 'Fullscreen primary PDF')}
+                    aria-pressed={isFullscreen}
+                    title={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('ملء شاشة الملف الأساسي', 'Fullscreen primary PDF')}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => window.dispatchEvent(new Event('aew:toggle-primary-pdf-fullscreen'))}
+                    className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary">
+                    {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                  </button>
+                  <button type="button" data-testid="button-floating-pdf-fullscreen" aria-pressed={floatingPdfFullscreen}
+                    aria-label={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+                    title={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+                    onPointerDown={(event) => event.stopPropagation()} onClick={() => setFloatingPdfFullscreen((value) => !value)}
+                    className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary">
+                    {floatingPdfFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                  </button>
+                  <button type="button" data-testid="button-pin-floating" aria-pressed={layout.floating.pinned}
+                    aria-label={layout.floating.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')}
+                    title={layout.floating.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => patchLayout({ floating: { ...layout.floating, pinned: !layout.floating.pinned } })}
+                    className={cn('grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary', layout.floating.pinned && 'text-[hsl(var(--gold))]')}><PanelTop className="size-3.5" /></button>
+                  <button type="button" data-testid="button-hide-floating" aria-label={t('إخفاء النافذة', 'Hide window')} title={t('إخفاء النافذة', 'Hide window')}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => patchLayout({ floating: { ...layout.floating, hidden: true } })}
+                    className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary"><Minus className="size-3.5" /></button>
+                  <button type="button" data-testid="button-close-floating" aria-label={t('إغلاق الملف العائم', 'Close floating PDF')} title={t('إغلاق الملف العائم', 'Close floating PDF')}
+                    onPointerDown={(event) => event.stopPropagation()} onClick={closeSecondary}
+                    className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button>
+                </div>
+              </div>
+            </div>
             <div className="min-h-0 flex-1" style={{ opacity: layout.floating.opacity / 100 }}>{renderPane(layout.secondaryId, 'secondary')}</div>
-            {!isFullscreen && !floatingPdfFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned} onPointerDown={startFloatingResize} aria-label={t('اسحب لتغيير حجم النافذة', 'Drag to resize floating window')} className="absolute bottom-0 right-0 z-50 grid size-6 touch-none cursor-nwse-resize place-items-center text-muted-foreground hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-3.5 rotate-90" /></button>}
+            {!floatingPdfFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned}
+              onPointerDown={startFloatingResize} aria-label={t('اسحب لتكبير أو تصغير الملف العائم', 'Drag to enlarge or shrink the floating PDF')}
+              title={t('اسحب لتكبير أو تصغير الملف العائم', 'Drag to enlarge or shrink the floating PDF')}
+              className="absolute bottom-0 right-0 z-50 grid size-8 touch-none cursor-nwse-resize place-items-center rounded-tl-lg border-s border-t border-border/70 bg-[hsl(221_46%_7%/0.8)] text-muted-foreground shadow-md hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-4 rotate-90" /></button>}
           </div>
         )}
       </>}
@@ -811,7 +897,10 @@ export default function WorkspaceRoute() {
               const doc = docsById.get(docId);
               if (!doc) return null;
               return <button key={docId} type="button" data-testid={`workspace-open-doc-${docId}`}
-                onClick={() => { activateTab(docId); setOpenDocumentsDrawer(false); }}
+                onClick={(event) => {
+                  if (suppressOpenDocumentClick.current) { event.preventDefault(); event.stopPropagation(); suppressOpenDocumentClick.current = false; return; }
+                  activateTab(docId); setOpenDocumentsDrawer(false);
+                }}
                 className={cn('mb-1 flex min-h-12 w-full items-center gap-2 rounded-lg p-2 text-start transition-colors hover:bg-secondary',
                   docId === layout.primaryId && 'bg-[hsl(var(--petrol)/.15)]')}>
                 <span className="grid size-8 shrink-0 place-items-center rounded-md document-kind-pdf"><FileText className="size-4" /></span>
@@ -819,6 +908,14 @@ export default function WorkspaceRoute() {
                   <span className="block truncate text-sm">{doc.title}</span>
                   <span className="block text-[11px] text-muted-foreground">{doc.pageCount} {t('صفحات', 'pages')}</span>
                 </span>
+                  <span aria-hidden="true" data-testid={`workspace-open-doc-drag-${docId}`} title={t('اسحب الملف إلى الصفحة أو طرف الشاشة للتقسيم', 'Drag the file to a pane or screen edge to split')}
+                    onPointerDown={(event) => beginOpenDocumentDrag(docId, event)}
+                    onPointerMove={moveOpenDocumentDrag}
+                    onPointerUp={(event) => finishOpenDocumentDrag(event)}
+                    onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
+                    className="grid size-8 shrink-0 touch-none place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-[hsl(var(--gold))]">
+                    <GripVertical className="size-4" />
+                  </span>
               </button>;
             })}
           </div>
@@ -857,10 +954,12 @@ export default function WorkspaceRoute() {
 
 function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
+  fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; preserveZoomOnResize?: boolean;
+  fitOnResizeRevision?: number;
   zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null; onZoomChange: (pane: WorkspacePane, zoom: number) => void;
   onPrimaryPdfSurfaceInteract?: () => void;
   onLibraryFileDrag?: (docId: string, x: number, y: number, phase: 'move' | 'drop' | 'cancel') => void;
@@ -1294,6 +1393,12 @@ function Workspace({
   const lastAppliedZoomSyncRevision = useRef(0);
   const [fit, setFit] = useState<LayerFitMode>(hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
   const [fitRequest, setFitRequest] = useState(0);
+  const appliedFloatingFitRevision = useRef(fitOnResizeRevision);
+  useEffect(() => {
+    if (appliedFloatingFitRevision.current === fitOnResizeRevision) return;
+    appliedFloatingFitRevision.current = fitOnResizeRevision;
+    if (fit) setFitRequest((request) => request + 1);
+  }, [fitOnResizeRevision, fit]);
   const fitApplied = useRef(false);
   const lastFitRequest = useRef(-1);
   const fullscreenRestoreView = useRef<{
@@ -1984,7 +2089,7 @@ function Workspace({
     if (!fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
-    if (layer === 'page' && !isFs && pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
+    if (layer === 'page' && !isFs && preserveZoomOnResize && pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
     if (isPdfFullscreen && fit === 'stretch') {
       setZoom(1);
     } else if (isPdfFullscreen) {
@@ -3707,11 +3812,6 @@ function Workspace({
           <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page') + hint('nextPage')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
           {meta?.kind === 'note' && <IconBtn testId="button-add-page" label={t('إضافة صفحة', 'Add page')} onClick={addNotePage}><FilePlus2 className="size-4" /></IconBtn>}
         </div>}
-        <div className="shrink-0">
-          <IconBtn testId="button-open-page-settings" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}>
-            <Settings2 className="size-4" />
-          </IconBtn>
-        </div>
         {meta?.kind === 'pdf' && <div className="hidden shrink-0 xl:block">
           <IconBtn testId="button-geometry-tools" label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
             active={geometryPanelOpen || !!geometryTools?.tool} onClick={() => setGeometryPanelOpen((open) => !open)}>
@@ -3724,6 +3824,12 @@ function Workspace({
             {geometryTools.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </IconBtn>
         </div>}
+        {meta?.kind === 'pdf' && geometryTools?.tool && <GeometryToolDrawToggle
+          state={geometryTools}
+          onChange={updateGeometryTools}
+          testId="button-geometry-lock-draw"
+          t={t}
+        />}
         {meta?.kind === 'pdf' && <div className="shrink-0">
           <IconBtn testId="button-open-teacher-tools" label={t('أدوات المعلم: قص السؤال وإخفاء الحل والامتحان', 'Teaching tools: crop, solution cover, exam')}
             active={teacherMenuOpen || !!teacherSelectionMode} expanded={teacherMenuOpen}
@@ -3786,13 +3892,6 @@ function Workspace({
               {meta?.kind === 'pdf' && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 <ClipboardCheck className="size-4" /><span>{t('أدوات المعلم', 'Teaching tools')}</span>
               </DropdownMenuItem>}
-              <DropdownMenuItem data-testid="menu-open-page-settings" onSelect={() => setPageSettingsOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
-                <Settings2 className="size-4" /><span>{t('إعدادات الصفحة', 'Page settings')}</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem data-testid="menu-open-settings-center" onSelect={() => goSettings('general')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
-                <Settings2 className="size-4" /><span>{t('إعدادات التطبيق', 'App settings')}</span>
-              </DropdownMenuItem>
               {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="button-fit-width" onSelect={() => applyFitMode('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
@@ -3801,11 +3900,20 @@ function Workspace({
               {layer === 'board' && <><DropdownMenuSeparator /><DropdownMenuItem data-testid="menu-toggle-board-overlay" onSelect={() => setOverlay((value) => !value)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Layers className="size-4" /><span>{t('إظهار الصفحة خلف السبورة', 'Toggle page overlay')}</span>{overlay && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem></>}
             </DropdownMenuContent>
           </DropdownMenu>}
-          {toolbarViewportWidth >= 640 && <IconBtn testId="button-open-unified-settings" label={t('إعدادات التطبيق', 'App settings')} onClick={() => goSettings('general')}><Settings2 className="size-4" /></IconBtn>}
-          <button type="button" data-testid="button-customize-main-toolbar" aria-label={t('تخصيص شريط التحكم الرئيسي', 'Customize main toolbar')} title={t('تخصيص شريط التحكم الرئيسي', 'Customize main toolbar')} onClick={() => setMainToolbarCustomizeOpen(true)} className="grid size-9 shrink-0 place-items-center rounded-lg border border-[hsl(var(--gold)/0.35)] bg-[hsl(var(--gold)/0.08)] text-[hsl(var(--gold))] transition-colors hover:bg-[hsl(var(--gold)/0.15)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><SlidersHorizontal className="size-4" /></button>
-          <MainToolbarCustomizer open={mainToolbarCustomizeOpen} onOpenChange={setMainToolbarCustomizeOpen} items={mainToolbarItems} onItemsChange={onMainToolbarItemsChange} t={t} />
+          <WorkspaceSettingsMenu
+            triggerTestId="button-open-workspace-settings"
+            pageSettingsTestId="button-open-page-settings"
+            triggerLabel={t('إعدادات المستند والتطبيق والشريط', 'Document, app and toolbar settings')}
+            pageSettingsLabel={t('إعدادات الصفحة الحالية', 'Current page settings')}
+            appSettingsLabel={t('إعدادات التطبيق', 'App settings')}
+            toolbarSettingsLabel={t('ترتيب أزرار شريط التحكم', 'Arrange toolbar buttons')}
+            onPageSettings={() => setPageSettingsOpen(true)}
+            onAppSettings={() => goSettings('general')}
+            onToolbarSettings={() => setMainToolbarCustomizeOpen(true)}
+          />
         </div>
       </header>}
+      <MainToolbarCustomizer open={mainToolbarCustomizeOpen} onOpenChange={setMainToolbarCustomizeOpen} items={mainToolbarItems} onItemsChange={onMainToolbarItemsChange} t={t} />
       <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} onClose={() => setTeacherMenuOpen(false)} onSelect={startTeacherAction} />
       <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
 
@@ -3819,13 +3927,15 @@ function Workspace({
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
         {isFs && shortcutOwner && (
-          <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]">
+          <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
+            style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'}
               dir="ltr" className="theme-chrome flex max-w-full flex-wrap items-center justify-start gap-1 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.82)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار شريط التحكم السفلي', 'Expand bottom control bar') : t('طي شريط التحكم السفلي', 'Collapse bottom control bar')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
-                  onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}>
-                  {readerControls.collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+                  onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}
+                  className="size-12 min-h-12 min-w-12 touch-manipulation rounded-lg bg-[hsl(var(--gold)/0.12)] text-[hsl(var(--gold))] shadow-[inset_0_0_0_1px_hsl(var(--gold)/0.38)] hover:bg-[hsl(var(--gold)/0.22)] focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] focus-visible:ring-offset-1">
+                  {readerControls.collapsed ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
                 </IconBtn>
                 {!readerControls.collapsed && (
                   <>
@@ -3852,7 +3962,17 @@ function Workspace({
                 {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}
                 <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                <IconBtn testId="button-open-page-settings-fullscreen" label={t('إعدادات الصفحة', 'Page settings')} onClick={() => setPageSettingsOpen(true)}><Settings2 className="size-4" /></IconBtn>
+                <WorkspaceSettingsMenu
+                  triggerTestId="button-open-workspace-settings-fullscreen"
+                  pageSettingsTestId="button-open-page-settings-fullscreen"
+                  triggerLabel={t('إعدادات المستند والتطبيق والشريط', 'Document, app and toolbar settings')}
+                  pageSettingsLabel={t('إعدادات الصفحة الحالية', 'Current page settings')}
+                  appSettingsLabel={t('إعدادات التطبيق', 'App settings')}
+                  toolbarSettingsLabel={t('ترتيب أزرار شريط التحكم', 'Arrange toolbar buttons')}
+                  onPageSettings={() => setPageSettingsOpen(true)}
+                  onAppSettings={() => goSettings('general')}
+                  onToolbarSettings={() => setMainToolbarCustomizeOpen(true)}
+                />
                 {!readerControls.collapsed && <>
                   {layer === 'board' && <>
                     <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>
@@ -4037,6 +4157,12 @@ function Workspace({
                 title={t('أدوات القياس الهندسية', 'Geometry tools')}>
                 <Ruler className="size-4" />
               </button>
+              {geometryTools?.tool && <GeometryToolDrawToggle
+                state={geometryTools}
+                onChange={updateGeometryTools}
+                testId="button-geometry-lock-draw-fullscreen"
+                t={t}
+              />}
             </>}
           </div>
         )}
@@ -4773,11 +4899,11 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   );
 });
 
-function IconBtn({ children, label, onClick, disabled, active, testId, expanded }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean }) {
+function IconBtn({ children, label, onClick, disabled, active, testId, expanded, className }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean; className?: string }) {
   return (
     <button type="button" data-testid={testId} title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled}
       className={cn('size-8 grid place-items-center rounded-md transition-colors disabled:opacity-30 disabled:pointer-events-none',
-        active ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary')}>
+        active ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary', className)}>
       {children}
     </button>
   );

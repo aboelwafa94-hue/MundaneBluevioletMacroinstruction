@@ -116,6 +116,13 @@ export function isGeometryDrawEnabled(state) {
   return state?.locked === true && state?.mode === 'draw';
 }
 
+export function canLockGeometryTool(state) {
+  if (state?.tool === 'ruler') return true;
+  if (state?.tool === 'protractor') return state.protractor.vertexReady === true;
+  if (state?.tool === 'compass') return state.compass.centerReady === true && state.compass.radiusReady === true;
+  return false;
+}
+
 export function geometryLockChange(locked, canLock) {
   if (!locked && !canLock) return null;
   return {

@@ -7,9 +7,10 @@ import {
 import {
   ANDROID_PEN_MOVE_BUFFER_LIMIT,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
-  getAndroidMultiTouchGestureAction, normalizeAndroidInputPreferences, readAndroidInputPreferences,
-  replayBufferedAndroidPenMoves, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
-  shouldJoinAndroidTwoFingerTapSequence, shouldRecognizeAndroidMultiTouchTap,
+  advanceAndroidMultiTouchTapSequence, getAndroidMultiTouchGestureAction, normalizeAndroidInputPreferences, readAndroidInputPreferences,
+  replayBufferedAndroidPenMoves, shouldAllowAndroidSingleFingerShortcut, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
+  shouldJoinAndroidMultiTouchTapSequence, shouldJoinAndroidTwoFingerTapSequence, shouldRecognizeAndroidMultiTouchTap,
+  settleAndroidMultiTouchTapSequence,
 } from './android-input-preferences';
 
 test('detects Android and Windows from runtime independently from device profile', () => {
@@ -97,36 +98,66 @@ test('Android multi-finger shortcuts default to undo, redo, and fit page and per
   };
   const selected = normalizeAndroidInputPreferences({
     multiTouchGestures: {
+      oneFingerDoubleTap: { enabled: true, action: 'calculator' },
+      oneFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
       twoFingerDoubleTap: { enabled: false, action: 'calculator' },
       twoFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
       threeFingerTap: { enabled: true, action: 'fitPage' },
+      threeFingerDoubleTap: { enabled: true, action: 'undo' },
+      threeFingerTripleTap: { enabled: true, action: 'redo' },
       tapIntervalMs: 420,
     },
   });
   assert.deepEqual(selected.multiTouchGestures, {
+    oneFingerDoubleTap: { enabled: true, action: 'calculator' },
+    oneFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
     twoFingerDoubleTap: { enabled: false, action: 'calculator' },
     twoFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
     threeFingerTap: { enabled: true, action: 'fitPage' },
+    threeFingerDoubleTap: { enabled: true, action: 'undo' },
+    threeFingerTripleTap: { enabled: true, action: 'redo' },
     tapIntervalMs: 420,
   });
   writeAndroidInputPreferences(storage, selected);
   assert.deepEqual(readAndroidInputPreferences(storage), selected);
+  const legacy = normalizeAndroidInputPreferences({
+    multiTouchGestures: {
+      twoFingerDoubleTap: { enabled: false, action: 'calculator' },
+      twoFingerTripleTap: { enabled: true, action: 'redo' },
+      threeFingerTap: { enabled: true, action: 'fitPage' },
+    },
+  });
+  assert.equal(legacy.multiTouchGestures.twoFingerDoubleTap.enabled, false);
+  assert.equal(legacy.multiTouchGestures.twoFingerTripleTap.enabled, true);
+  assert.equal(legacy.multiTouchGestures.oneFingerDoubleTap.enabled, false);
+  assert.equal(legacy.multiTouchGestures.oneFingerTripleTap.enabled, false);
+  assert.equal(legacy.multiTouchGestures.threeFingerDoubleTap.enabled, false);
+  assert.equal(legacy.multiTouchGestures.threeFingerTripleTap.enabled, false);
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerDoubleTap.enabled, false);
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerTripleTap.enabled, false);
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerDoubleTap.action, 'undo');
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerTripleTap.action, 'redo');
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTap.action, 'fitPage');
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerDoubleTap.enabled, false);
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTripleTap.enabled, false);
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 1, 2), 'calculator');
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 1, 3), 'togglePreviousTool');
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 2, 2), null);
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 2, 3), 'togglePreviousTool');
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 3, 1), 'fitPage');
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 3, 2), 'undo');
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 3, 3), 'redo');
 });
 
-test('Android multi-finger tap recognition rejects movement, long presses, and unrelated sequences', () => {
+test('Android screen tap recognition accepts one to three stationary fingers and rejects movement', () => {
   const firstTap = {
     fingerCount: 2, x: 120, y: 150, startedAt: 1000, endedAt: 1100, moved: false,
   };
   assert.equal(shouldRecognizeAndroidMultiTouchTap(firstTap), true);
   assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, moved: true }), false);
   assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, endedAt: 1300 }), false);
-  assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, fingerCount: 1 }), false);
+  assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, fingerCount: 1 }), true);
+  assert.equal(shouldRecognizeAndroidMultiTouchTap({ ...firstTap, fingerCount: 4 }), false);
   assert.equal(shouldJoinAndroidTwoFingerTapSequence(
     { taps: 1, x: 120, y: 150, endedAt: 1100 },
     { ...firstTap, startedAt: 1400 },
@@ -142,6 +173,67 @@ test('Android multi-finger tap recognition rejects movement, long presses, and u
     { ...firstTap, x: 300, startedAt: 1200 },
     340,
   ), false);
+  assert.equal(shouldJoinAndroidMultiTouchTapSequence(
+    { fingerCount: 1, taps: 1, x: 120, y: 150, endedAt: 1100 },
+    { ...firstTap, fingerCount: 1, startedAt: 1400 },
+    340,
+  ), true);
+  assert.equal(shouldJoinAndroidMultiTouchTapSequence(
+    { fingerCount: 3, taps: 1, x: 120, y: 150, endedAt: 1100 },
+    { ...firstTap, fingerCount: 2, startedAt: 1200 },
+    340,
+  ), false);
+});
+
+test('one-finger shortcuts do not intercept finger writing in WRITE mode', () => {
+  assert.equal(shouldAllowAndroidSingleFingerShortcut('scroll', false), true);
+  assert.equal(shouldAllowAndroidSingleFingerShortcut('scroll', true), true);
+  assert.equal(shouldAllowAndroidSingleFingerShortcut('write', false), true);
+  assert.equal(shouldAllowAndroidSingleFingerShortcut('write', true), false);
+});
+
+test('Android multi-tap sequences arbitrate double, triple, and three-finger single actions', () => {
+  const settings = normalizeAndroidInputPreferences({
+    multiTouchGestures: {
+      oneFingerDoubleTap: { enabled: true, action: 'undo' },
+      oneFingerTripleTap: { enabled: true, action: 'redo' },
+      threeFingerTap: { enabled: true, action: 'fitPage' },
+      threeFingerDoubleTap: { enabled: true, action: 'calculator' },
+      threeFingerTripleTap: { enabled: true, action: 'redo' },
+    },
+  }).multiTouchGestures;
+  const firstOneFingerTap = { fingerCount: 1, x: 120, y: 150, startedAt: 1000, endedAt: 1080, moved: false };
+  const secondOneFingerTap = { ...firstOneFingerTap, startedAt: 1200, endedAt: 1280 };
+  const thirdOneFingerTap = { ...firstOneFingerTap, startedAt: 1400, endedAt: 1480 };
+  const first = advanceAndroidMultiTouchTapSequence(settings, null, firstOneFingerTap, 340);
+  assert.equal(first.sequence?.taps, 1);
+  assert.deepEqual(first.actions, []);
+  const second = advanceAndroidMultiTouchTapSequence(settings, first.sequence, secondOneFingerTap, 340);
+  assert.equal(second.sequence?.taps, 2);
+  assert.deepEqual(second.actions, []);
+  const third = advanceAndroidMultiTouchTapSequence(settings, second.sequence, thirdOneFingerTap, 340);
+  assert.equal(third.sequence, null);
+  assert.deepEqual(third.actions, ['redo']);
+
+  const firstThreeFingerTap = { ...firstOneFingerTap, fingerCount: 3 };
+  const pendingSingle = advanceAndroidMultiTouchTapSequence(settings, null, firstThreeFingerTap, 340);
+  assert.equal(pendingSingle.sequence?.taps, 1);
+  assert.deepEqual(settleAndroidMultiTouchTapSequence(settings, pendingSingle.sequence!), ['fitPage']);
+  const secondThreeFingerTap = { ...firstThreeFingerTap, startedAt: 1200, endedAt: 1280 };
+  const pendingDouble = advanceAndroidMultiTouchTapSequence(settings, pendingSingle.sequence, secondThreeFingerTap, 340);
+  assert.equal(pendingDouble.sequence?.taps, 2);
+  assert.deepEqual(pendingDouble.actions, []);
+  assert.deepEqual(settleAndroidMultiTouchTapSequence(settings, pendingDouble.sequence!), ['calculator']);
+
+  const threeFingerSinglesOnly = normalizeAndroidInputPreferences({
+    multiTouchGestures: {
+      threeFingerTap: { enabled: true, action: 'fitPage' },
+      threeFingerTripleTap: { enabled: true, action: 'redo' },
+    },
+  }).multiTouchGestures;
+  const pendingIncompleteTriple = advanceAndroidMultiTouchTapSequence(threeFingerSinglesOnly, null, firstThreeFingerTap, 340);
+  const secondIncompleteTriple = advanceAndroidMultiTouchTapSequence(threeFingerSinglesOnly, pendingIncompleteTriple.sequence, secondThreeFingerTap, 340);
+  assert.deepEqual(settleAndroidMultiTouchTapSequence(threeFingerSinglesOnly, secondIncompleteTriple.sequence!), ['fitPage', 'fitPage']);
 });
 
 test('Android pen double tap accepts only short nearby stylus taps within the chosen interval', () => {

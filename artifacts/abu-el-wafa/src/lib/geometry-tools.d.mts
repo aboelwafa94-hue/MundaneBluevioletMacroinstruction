@@ -64,6 +64,11 @@ export function canStartGeometryPointer(
   allowTouch?: boolean,
   isPrimary?: boolean,
 ): boolean;
+export function canLockGeometryTool(state: {
+  tool?: 'ruler' | 'protractor' | 'compass' | null;
+  protractor?: { vertexReady?: boolean };
+  compass?: { centerReady?: boolean; radiusReady?: boolean };
+} | null | undefined): boolean;
 export function isGeometryDrawEnabled(state: { locked?: boolean; mode?: string } | null | undefined): boolean;
 export function geometryLockChange(locked: boolean, canLock: boolean): {
   locked: boolean;

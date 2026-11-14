@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
   clampFloatingBubblePosition,
   floatingBubblesShouldGroup,
+  scaleFloatingWindow,
   separateFloatingBubblePositions,
   shouldAutoCollapseFloatingWindow,
 } from './floating-bubble-layout.mjs';
@@ -44,15 +45,41 @@ test('primary PDF pointer interaction wires to auto-collapse and both windows ex
   assert.match(calculator, /aew:calculator-bubble-pinned/);
 });
 
+test('floating window size controls scale and clamp the window inside fullscreen viewport bounds', () => {
+  const enlarged = scaleFloatingWindow(
+    { x: 760, y: 560, width: 400, height: 360 },
+    { width: 1000, height: 700 },
+    1.12,
+  );
+  assert.deepEqual(enlarged, { x: 552, y: 297, width: 448, height: 403 });
+
+  const reduced = scaleFloatingWindow(enlarged, { width: 1000, height: 700 }, 1 / 1.12);
+  assert.equal(reduced.width, 400);
+  assert.equal(reduced.height, 360);
+  assert.ok(reduced.x + reduced.width <= 1000);
+  assert.ok(reduced.y + reduced.height <= 700);
+
+  const smallViewport = scaleFloatingWindow(
+    { x: 0, y: 0, width: 470, height: 510 },
+    { width: 280, height: 240 },
+    1.12,
+  );
+  assert.deepEqual(smallViewport, { x: 0, y: 0, width: 280, height: 240 });
+});
+
 test('primary and floating PDFs have separate fullscreen controls and states', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /data-testid="button-primary-pdf-fullscreen"/);
   assert.match(workspace, /aew:toggle-primary-pdf-fullscreen/);
   assert.match(workspace, /if \(pane !== 'primary'\) return;/);
   assert.match(workspace, /data-testid="button-floating-pdf-fullscreen"/);
-  assert.match(workspace, /data-testid="button-floating-pdf-fullscreen-overlay"/);
+  assert.match(workspace, /data-testid="button-floating-size-down"/);
+  assert.match(workspace, /data-testid="button-floating-size-up"/);
+  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen-from-floating"/);
   assert.match(workspace, /data-floating-fullscreen=\{floatingPdfFullscreen \? 'true' : 'false'\}/);
   assert.match(workspace, /inset: 0, zIndex: 60/);
+  assert.match(workspace, /data-testid="floating-pdf-resize" disabled=\{layout\.floating\.pinned\}/);
+  assert.match(workspace, /floatingFitRevision/);
 });
 
 test('ungrouped bubbles are separated and clamped even near a screen edge', () => {

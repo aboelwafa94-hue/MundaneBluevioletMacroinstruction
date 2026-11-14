@@ -642,7 +642,10 @@ export default function SettingsCenterPage() {
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
     multiTouchGestures?: Partial<Pick<
       AndroidInputPreferences['multiTouchGestures'],
-      'twoFingerDoubleTap' | 'twoFingerTripleTap' | 'threeFingerTap' | 'tapIntervalMs'
+      | 'oneFingerDoubleTap' | 'oneFingerTripleTap'
+      | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
+      | 'threeFingerTap' | 'threeFingerDoubleTap' | 'threeFingerTripleTap'
+      | 'tapIntervalMs'
     >>;
   }) => {
     const next = normalizeAndroidInputPreferences({
@@ -652,6 +655,14 @@ export default function SettingsCenterPage() {
       multiTouchGestures: {
         ...androidInputPreferences.multiTouchGestures,
         ...patch.multiTouchGestures,
+        oneFingerDoubleTap: {
+          ...androidInputPreferences.multiTouchGestures.oneFingerDoubleTap,
+          ...patch.multiTouchGestures?.oneFingerDoubleTap,
+        },
+        oneFingerTripleTap: {
+          ...androidInputPreferences.multiTouchGestures.oneFingerTripleTap,
+          ...patch.multiTouchGestures?.oneFingerTripleTap,
+        },
         twoFingerDoubleTap: {
           ...androidInputPreferences.multiTouchGestures.twoFingerDoubleTap,
           ...patch.multiTouchGestures?.twoFingerDoubleTap,
@@ -663,6 +674,14 @@ export default function SettingsCenterPage() {
         threeFingerTap: {
           ...androidInputPreferences.multiTouchGestures.threeFingerTap,
           ...patch.multiTouchGestures?.threeFingerTap,
+        },
+        threeFingerDoubleTap: {
+          ...androidInputPreferences.multiTouchGestures.threeFingerDoubleTap,
+          ...patch.multiTouchGestures?.threeFingerDoubleTap,
+        },
+        threeFingerTripleTap: {
+          ...androidInputPreferences.multiTouchGestures.threeFingerTripleTap,
+          ...patch.multiTouchGestures?.threeFingerTripleTap,
         },
       },
     });
@@ -1650,11 +1669,21 @@ export default function SettingsCenterPage() {
               </SettingCard>
               <SettingCard
                 id="android-multitouch-gestures"
-                title={t('اختصارات اللمس بإصبعين أو ثلاثة', 'Two- and three-finger shortcuts')}
-                description={t('تعمل هذه الإيماءات على Android فقط. الحركة المقصودة للتمرير أو التكبير تظل كما هي، وتُنفذ الاختصارات عند النقرات الثابتة فقط.', 'These shortcuts work only on Android. Normal scrolling and pinch zoom remain available; actions run only for stationary taps.')}
+                title={t('اختصارات نقرات الشاشة', 'Screen tap shortcuts')}
+                description={t('تعمل على Android فقط. اختر إجراءات نقر ثابت بإصبع أو إصبعين أو ثلاثة؛ السحب والتكبير بإصبعين يظلان كما هما.', 'Android only. Assign stationary taps with one, two, or three fingers; scrolling and two-finger pinch zoom remain unchanged.')}
               >
                 <div className="space-y-3">
                   {([
+                    {
+                      id: 'oneFingerDoubleTap',
+                      label: t('نقرتان بإصبع واحد', 'One-finger double tap'),
+                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                    },
+                    {
+                      id: 'oneFingerTripleTap',
+                      label: t('ثلاث نقرات بإصبع واحد', 'One-finger triple tap'),
+                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                    },
                     {
                       id: 'twoFingerDoubleTap',
                       label: t('نقرتان بإصبعين', 'Two-finger double tap'),
@@ -1669,6 +1698,16 @@ export default function SettingsCenterPage() {
                       id: 'threeFingerTap',
                       label: t('نقرة بثلاثة أصابع', 'Three-finger tap'),
                       hint: t('الافتراضي: ملاءمة الصفحة', 'Default: Fit page'),
+                    },
+                    {
+                      id: 'threeFingerDoubleTap',
+                      label: t('نقرتان بثلاثة أصابع', 'Three-finger double tap'),
+                      hint: t('مطفأ افتراضيًا؛ قد يلتقط Android إيماءات الأصابع الثلاثة.', 'Off by default; Android may intercept three-finger gestures.'),
+                    },
+                    {
+                      id: 'threeFingerTripleTap',
+                      label: t('ثلاث نقرات بثلاثة أصابع', 'Three-finger triple tap'),
+                      hint: t('مطفأ افتراضيًا؛ قد يلتقط Android إيماءات الأصابع الثلاثة.', 'Off by default; Android may intercept three-finger gestures.'),
                     },
                   ] as const).map((gesture) => {
                     const binding = androidInputPreferences.multiTouchGestures[gesture.id];
@@ -1706,7 +1745,7 @@ export default function SettingsCenterPage() {
                   })}
                   <label className="grid gap-2 text-xs">
                     <span className="flex justify-between">
-                      <span>{t('الفاصل الأقصى بين نقرات الإصبعين', 'Maximum interval between tap groups')}</span>
+                      <span>{t('الفاصل الأقصى بين مجموعات النقر', 'Maximum interval between tap groups')}</span>
                       <span className="font-mono-num">{androidInputPreferences.multiTouchGestures.tapIntervalMs} ms</span>
                     </span>
                     <input
@@ -1720,7 +1759,7 @@ export default function SettingsCenterPage() {
                     />
                   </label>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
-                    {t('تُحفظ اختصارات الإصبعين على هذا الجهاز فقط. إذا فعّلت النقر المزدوج والثلاثي معًا، ينتظر التطبيق لحظة قصيرة ليميز بينهما.', 'Finger shortcuts are saved on this device. If both two-finger double and triple taps are enabled, the app waits briefly to distinguish them.')}
+                    {t('تُحفظ اختصارات اللمس على هذا الجهاز فقط. عند تفعيل النقر المزدوج والثلاثي معًا، ينتظر التطبيق لحظة قصيرة للتمييز بينهما. قد يؤخر ذلك إجراء النقرة المفردة بثلاثة أصابع.', 'Touch shortcuts are saved on this device. When double and triple taps are both enabled, the app waits briefly to distinguish them; this may delay the single three-finger action.')}
                   </p>
                 </div>
               </SettingCard>

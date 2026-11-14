@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {
-  canStartGeometryPointer, clientToPagePoint, compassPoints, constrainCircleEndpoint, createMeasuredAngleObjects, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
+  canLockGeometryTool, canStartGeometryPointer, clientToPagePoint, compassPoints, constrainCircleEndpoint, createMeasuredAngleObjects, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
   normalizeDegrees, pointOnCircle, projectToGuide, rulerLengthFromPoint, shortestAngleDelta, snapDegrees,
 } from './geometry-tools.mjs';
 
@@ -111,4 +112,24 @@ test('geometry drawing is possible only after a valid lock and unlock returns to
   assert.equal(geometryLockChange(false, false), null);
   assert.deepEqual(geometryLockChange(false, true), { locked: true, mode: 'draw', placement: null });
   assert.deepEqual(geometryLockChange(true, false), { locked: false, mode: 'adjust', placement: null });
+});
+
+test('ruler, protractor, and compass lock only when their drawing setup is ready', () => {
+  assert.equal(canLockGeometryTool({ tool: 'ruler' }), true);
+  assert.equal(canLockGeometryTool({ tool: 'protractor', protractor: { vertexReady: false } }), false);
+  assert.equal(canLockGeometryTool({ tool: 'protractor', protractor: { vertexReady: true } }), true);
+  assert.equal(canLockGeometryTool({ tool: 'compass', compass: { centerReady: true, radiusReady: false } }), false);
+  assert.equal(canLockGeometryTool({ tool: 'compass', compass: { centerReady: true, radiusReady: true } }), true);
+  assert.equal(canLockGeometryTool(null), false);
+});
+
+test('geometry drawing has a direct lock toggle beside the guide in toolbar and fullscreen', async () => {
+  const [workspace, component] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/geometry-tools.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(workspace, /testId="button-geometry-lock-draw"/);
+  assert.match(workspace, /testId="button-geometry-lock-draw-fullscreen"/);
+  assert.match(component, /قفل الأداة وفعّل الرسم بالقلم/);
+  assert.match(component, /مقفل · القلم يرسم/);
 });
