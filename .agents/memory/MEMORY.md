@@ -12,6 +12,7 @@
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.
 - [Workspace bottom controls](workspace-bottom-controls.md) — left-anchor the fullscreen dock; keep only board, calculator, page settings, and its reveal handle when collapsed.
+- [Geometry-tool ink drawing](geometry-tool-ink-drawing.md) — ruler and protractor guides must expose a clear pen-drawing action, not only render as visual overlays.
 - [Subagent merge verification](subagent-merge-verification.md) — after delegated changes, inspect file contents and HEAD before inferring uncommitted edits were lost.
 - [Visual customization scope](visual-customization-scope.md) — theme wallpapers stay local and out of PDF/whiteboard; icon refresh must preserve behavior and layout.
 - [Cross-tab scroll test harness](cross-tab-scroll-test-harness.md) — dispatch wheel events in the reader tab, foreground it for smooth animation, and close it before shared-layout checks.

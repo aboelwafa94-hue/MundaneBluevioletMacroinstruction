@@ -3,7 +3,7 @@ import { Circle, Compass, Eye, EyeOff, Lock, Move, Redo2, Ruler, Undo2, Unlock, 
 import type { AnnObj, Brush } from '@/lib/annotations';
 import type { InputMode } from '@/hooks/use-input-mode';
 import {
-  canStartGeometryPointer, clientToPagePoint, compassPoints, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
+  canLockGeometryTool, canStartGeometryPointer, clientToPagePoint, compassPoints, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
   projectToGuide, rulerLengthFromPoint, shortestAngleDelta, snapDegrees,
 } from '@/lib/geometry-tools.mjs';
 
@@ -32,7 +32,7 @@ export function createGeometryToolState(tool: GeometryToolName, pageW: number, p
   return {
     tool, mode: 'adjust', locked: false, visible: true, opacity: 68, snap: true, snapStep: 15, showAngle: true, placement: null,
     ruler: { ...center, length: pageW * 0.46, angle: 0 },
-    protractor: { ...center, angle: 0, vertexReady: false, rays: [] },
+    protractor: { ...center, angle: 0, vertexReady: true, rays: [] },
     compass: { ...center, radius: Math.min(pageW, pageH) * 0.18, centerReady: false, radiusReady: false, drawType: 'circle' },
   };
 }
@@ -57,11 +57,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
     onChange(state?.tool === tool ? state : createGeometryToolState(tool, pageW, pageH));
   };
   const update = (patch: Partial<GeometryToolState>) => state && onChange({ ...state, ...patch });
-  const canLock = !!state && (
-    state.tool === 'ruler' ||
-    (state.tool === 'protractor' && state.protractor.vertexReady) ||
-    (state.tool === 'compass' && state.compass.centerReady && state.compass.radiusReady)
-  );
+  const canLock = canLockGeometryTool(state);
   const mode = (value: GeometryMode) => update({ mode: value, placement: null });
 
   return (
@@ -108,7 +104,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
               onClick={() => { const change = geometryLockChange(state.locked, canLock); if (change) update(change); }}
               className={`ms-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40 ${state.locked ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white'}`}>
               {state.locked ? <Unlock className="size-4" /> : <Lock className="size-4" />}
-              {state.locked ? t('مقفل', 'Locked') : t('اقفل قبل الرسم', 'Lock to draw')}
+               {state.locked ? t('مقفل · القلم يرسم', 'Locked · pen draws') : t('اقفل قبل الرسم', 'Lock to draw')}
             </button>
           </div>
           <p data-testid="geometry-mode-hint" className="rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] leading-relaxed text-slate-700">
@@ -122,7 +118,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
             {state.tool === 'ruler'
               ? t('المسطرة: اضبط طولها وميلها، اقفلها، ثم اسحب بمحاذاة الحافة لرسم خط مستقيم.', 'Ruler: set its length and angle, lock it, then drag along the edge to draw a straight line.')
               : state.tool === 'protractor'
-                ? t('المنقلة: ضع الرأس، اقفلها، ثم اسحب الضلع الأول وبعده الضلع الثاني من الرأس لعرض القياس.', 'Protractor: place the vertex, lock it, then draw the first and second rays from the vertex to show the angle.')
+                ? t('المنقلة: اضبط موضع رأسها، اقفلها من زر القفل، ثم اسحب الضلع الأول والثاني من الرأس.', 'Protractor: position its vertex, lock it with the lock button, then draw both rays from the vertex.')
                 : t('الفرجار: حدّد المركز ونصف القطر، اقفل الأداة، ثم اسحب حول المركز لرسم دائرة أو قوس.', 'Compass: set the center and radius, lock it, then drag around the center to draw a circle or arc.')}
           </p>
           <div className="grid grid-cols-2 gap-1.5">
@@ -141,7 +137,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
               <div className="grid grid-cols-2 gap-1.5">
                 <button type="button" data-testid="button-geometry-place-vertex" onClick={() => update({ locked: false, mode: 'adjust', placement: 'vertex' })}
                   className={`min-h-10 rounded-lg border px-2 text-xs font-semibold ${state.placement === 'vertex' ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.16)]' : 'border-slate-300 bg-white'}`}>
-                  {t('ضع رأس الزاوية', 'Place angle vertex')}
+                  {state.protractor.vertexReady ? t('تغيير رأس الزاوية', 'Change angle vertex') : t('ضع رأس الزاوية', 'Place angle vertex')}
                 </button>
                 <div data-testid="geometry-angle-readout" className="flex min-h-10 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-[hsl(var(--petrol))]">
                   <Compass className="size-3.5" />{angleReadout(state.protractor.rays, state.showAngle) ?? t('لا توجد زاوية', 'No angle yet')}
@@ -213,6 +209,35 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
         </div>
       )}
     </section>
+  );
+}
+
+export function GeometryToolDrawToggle({
+  state, onChange, testId, t,
+}: {
+  state: GeometryToolState;
+  onChange: (state: GeometryToolState) => void;
+  testId: string;
+  t: (ar: string, en: string) => string;
+}) {
+  const canLock = canLockGeometryTool(state);
+  const unavailableLabel = state.tool === 'protractor'
+    ? t('ضع رأس الزاوية من لوحة المنقلة أولًا', 'Set the protractor vertex in its panel first')
+    : t('حدّد المركز ونصف القطر من لوحة الفرجار أولًا', 'Set the compass center and radius in its panel first');
+  const label = state.locked
+    ? t('إلغاء قفل أداة القياس', 'Unlock the geometry guide')
+    : canLock
+      ? t('قفل الأداة وفعّل الرسم بالقلم', 'Lock the guide and enable pen drawing')
+      : unavailableLabel;
+  const change = geometryLockChange(state.locked, canLock);
+
+  return (
+    <button type="button" data-testid={testId} aria-label={label} title={label}
+      aria-pressed={isGeometryDrawEnabled(state)} disabled={!state.locked && !canLock}
+      onClick={() => { if (change) onChange({ ...state, ...change }); }}
+      className={`theme-chrome grid size-9 shrink-0 place-items-center rounded-lg border border-[hsl(var(--gold)/.4)] bg-[hsl(221_46%_7%/.82)] text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40 ${isGeometryDrawEnabled(state) ? 'border-primary bg-primary/20 text-primary' : ''}`}>
+      {state.locked ? <Unlock className="size-4" /> : <Lock className="size-4" />}
+    </button>
   );
 }
 

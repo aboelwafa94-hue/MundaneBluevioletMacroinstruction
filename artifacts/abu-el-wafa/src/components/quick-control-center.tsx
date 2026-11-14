@@ -29,7 +29,7 @@ export function QuickControlCenter({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" data-testid="button-quick-control-center" aria-label="مركز التحكم السريع"
+        <button type="button" data-testid="button-quick-control-center" aria-label="مركز التحكم السريع" title="مركز التحكم السريع"
           className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background/70 text-muted-foreground backdrop-blur-md hover:bg-secondary hover:text-foreground">
           <SlidersHorizontal className="size-4" />
         </button>

@@ -16,6 +16,22 @@ export function shouldAutoCollapseFloatingWindow({ primaryPdf = false, pinned = 
   return primaryPdf && !pinned;
 }
 
+export function scaleFloatingWindow(rect, viewport, factor) {
+  const viewportWidth = Math.max(1, Number(viewport?.width) || 1);
+  const viewportHeight = Math.max(1, Number(viewport?.height) || 1);
+  const minWidth = Math.min(320, viewportWidth);
+  const minHeight = Math.min(300, viewportHeight);
+  const scale = Number.isFinite(factor) && factor > 0 ? factor : 1;
+  const width = Math.max(minWidth, Math.min(viewportWidth, Math.round((Number(rect?.width) || minWidth) * scale)));
+  const height = Math.max(minHeight, Math.min(viewportHeight, Math.round((Number(rect?.height) || minHeight) * scale)));
+  return {
+    x: Math.max(0, Math.min(viewportWidth - width, Number(rect?.x) || 0)),
+    y: Math.max(0, Math.min(viewportHeight - height, Number(rect?.y) || 0)),
+    width,
+    height,
+  };
+}
+
 export function separateFloatingBubblePositions(point, viewport, bubbleSize = 48, gap = 6, margin = 8) {
   const center = clampFloatingBubblePosition(point, viewport, bubbleSize, margin);
   const horizontalRoom = viewport.width >= bubbleSize * 2 + gap + margin * 2;

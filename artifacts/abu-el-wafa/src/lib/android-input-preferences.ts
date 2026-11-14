@@ -16,7 +16,10 @@ export interface AndroidInputPreferences {
   multiTouchGestures: AndroidMultiTouchGestureSettings;
 }
 
-export type AndroidMultiTouchGestureId = 'twoFingerDoubleTap' | 'twoFingerTripleTap' | 'threeFingerTap';
+export type AndroidMultiTouchGestureId =
+  | 'oneFingerDoubleTap' | 'oneFingerTripleTap'
+  | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
+  | 'threeFingerTap' | 'threeFingerDoubleTap' | 'threeFingerTripleTap';
 
 export interface AndroidMultiTouchGestureBinding {
   enabled: boolean;
@@ -24,9 +27,13 @@ export interface AndroidMultiTouchGestureBinding {
 }
 
 export interface AndroidMultiTouchGestureSettings {
+  oneFingerDoubleTap: AndroidMultiTouchGestureBinding;
+  oneFingerTripleTap: AndroidMultiTouchGestureBinding;
   twoFingerDoubleTap: AndroidMultiTouchGestureBinding;
   twoFingerTripleTap: AndroidMultiTouchGestureBinding;
   threeFingerTap: AndroidMultiTouchGestureBinding;
+  threeFingerDoubleTap: AndroidMultiTouchGestureBinding;
+  threeFingerTripleTap: AndroidMultiTouchGestureBinding;
   tapIntervalMs: number;
 }
 
@@ -47,6 +54,14 @@ export interface AndroidMultiTouchTapSample {
 }
 
 export interface AndroidTwoFingerTapSequence {
+  taps: 1 | 2;
+  x: number;
+  y: number;
+  endedAt: number;
+}
+
+export interface AndroidMultiTouchTapSequence {
+  fingerCount: 1 | 2 | 3;
   taps: 1 | 2;
   x: number;
   y: number;
@@ -82,9 +97,13 @@ export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
     windowMs: 300,
   },
   multiTouchGestures: {
+    oneFingerDoubleTap: { enabled: false, action: 'undo' },
+    oneFingerTripleTap: { enabled: false, action: 'redo' },
     twoFingerDoubleTap: { enabled: true, action: 'undo' },
     twoFingerTripleTap: { enabled: true, action: 'redo' },
     threeFingerTap: { enabled: true, action: 'fitPage' },
+    threeFingerDoubleTap: { enabled: false, action: 'undo' },
+    threeFingerTripleTap: { enabled: false, action: 'redo' },
     tapIntervalMs: ANDROID_MULTI_TOUCH_TAP_INTERVAL_MS,
   },
 };
@@ -125,6 +144,14 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
         : DEFAULT_ANDROID_INPUT_PREFERENCES.penDoubleTap.windowMs,
     },
     multiTouchGestures: {
+      oneFingerDoubleTap: normalizeGesture(
+        rawGestures.oneFingerDoubleTap,
+        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerDoubleTap,
+      ),
+      oneFingerTripleTap: normalizeGesture(
+        rawGestures.oneFingerTripleTap,
+        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerTripleTap,
+      ),
       twoFingerDoubleTap: normalizeGesture(
         rawGestures.twoFingerDoubleTap,
         DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerDoubleTap,
@@ -137,6 +164,14 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
         rawGestures.threeFingerTap,
         DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTap,
       ),
+      threeFingerDoubleTap: normalizeGesture(
+        rawGestures.threeFingerDoubleTap,
+        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerDoubleTap,
+      ),
+      threeFingerTripleTap: normalizeGesture(
+        rawGestures.threeFingerTripleTap,
+        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTripleTap,
+      ),
       tapIntervalMs: Number.isFinite(tapIntervalMs)
         ? Math.max(220, Math.min(500, Math.round(tapIntervalMs)))
         : DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.tapIntervalMs,
@@ -146,11 +181,18 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
 
 export function shouldRecognizeAndroidMultiTouchTap(sample: AndroidMultiTouchTapSample): boolean {
   const duration = sample.endedAt - sample.startedAt;
-  return (sample.fingerCount === 2 || sample.fingerCount === 3)
+  return (sample.fingerCount === 1 || sample.fingerCount === 2 || sample.fingerCount === 3)
     && Number.isFinite(duration)
     && duration >= 0
     && duration <= ANDROID_MULTI_TOUCH_TAP_MAX_DURATION_MS
     && !sample.moved;
+}
+
+export function shouldAllowAndroidSingleFingerShortcut(
+  mode: 'scroll' | 'write',
+  fingerWritingEnabled: boolean,
+): boolean {
+  return mode !== 'write' || !fingerWritingEnabled;
 }
 
 export function shouldJoinAndroidTwoFingerTapSequence(
@@ -165,19 +207,102 @@ export function shouldJoinAndroidTwoFingerTapSequence(
     && Math.hypot(current.x - previous.x, current.y - previous.y) <= ANDROID_MULTI_TOUCH_TAP_POSITION_TOLERANCE_PX;
 }
 
+export function shouldJoinAndroidMultiTouchTapSequence(
+  previous: AndroidMultiTouchTapSequence,
+  current: AndroidMultiTouchTapSample,
+  intervalMs: number,
+): boolean {
+  const interval = current.startedAt - previous.endedAt;
+  return current.fingerCount === previous.fingerCount
+    && interval >= 0
+    && interval <= intervalMs
+    && Math.hypot(current.x - previous.x, current.y - previous.y) <= ANDROID_MULTI_TOUCH_TAP_POSITION_TOLERANCE_PX;
+}
+
 export function getAndroidMultiTouchGestureAction(
   settings: AndroidMultiTouchGestureSettings,
   fingerCount: number,
   tapCount: number,
 ): TactGestureAction | null {
-  const binding = fingerCount === 2 && tapCount === 2
-    ? settings.twoFingerDoubleTap
-    : fingerCount === 2 && tapCount === 3
-      ? settings.twoFingerTripleTap
-      : fingerCount === 3 && tapCount === 1
-        ? settings.threeFingerTap
-        : null;
+  const key = fingerCount === 1 && tapCount === 2 ? 'oneFingerDoubleTap'
+    : fingerCount === 1 && tapCount === 3 ? 'oneFingerTripleTap'
+      : fingerCount === 2 && tapCount === 2 ? 'twoFingerDoubleTap'
+        : fingerCount === 2 && tapCount === 3 ? 'twoFingerTripleTap'
+          : fingerCount === 3 && tapCount === 1 ? 'threeFingerTap'
+            : fingerCount === 3 && tapCount === 2 ? 'threeFingerDoubleTap'
+              : fingerCount === 3 && tapCount === 3 ? 'threeFingerTripleTap'
+                : null;
+  const binding = key ? settings[key] : null;
   return binding?.enabled ? binding.action : null;
+}
+
+export function settleAndroidMultiTouchTapSequence(
+  settings: AndroidMultiTouchGestureSettings,
+  sequence: AndroidMultiTouchTapSequence,
+): TactGestureAction[] {
+  if (sequence.taps === 2) {
+    const doubleTapAction = getAndroidMultiTouchGestureAction(settings, sequence.fingerCount, 2);
+    if (doubleTapAction) return [doubleTapAction];
+    const singleThreeFingerAction = sequence.fingerCount === 3
+      ? getAndroidMultiTouchGestureAction(settings, 3, 1)
+      : null;
+    return singleThreeFingerAction ? [singleThreeFingerAction, singleThreeFingerAction] : [];
+  }
+  const singleTapAction = sequence.fingerCount === 3
+    ? getAndroidMultiTouchGestureAction(settings, 3, 1)
+    : null;
+  return singleTapAction ? [singleTapAction] : [];
+}
+
+export function advanceAndroidMultiTouchTapSequence(
+  settings: AndroidMultiTouchGestureSettings,
+  previous: AndroidMultiTouchTapSequence | null,
+  current: AndroidMultiTouchTapSample,
+  intervalMs: number,
+): { sequence: AndroidMultiTouchTapSequence | null; actions: TactGestureAction[] } {
+  const actions: TactGestureAction[] = [];
+  const currentIsTap = shouldRecognizeAndroidMultiTouchTap(current);
+  const joinsPrevious = currentIsTap && previous
+    ? shouldJoinAndroidMultiTouchTapSequence(previous, current, intervalMs)
+    : false;
+
+  if (previous && !joinsPrevious) {
+    actions.push(...settleAndroidMultiTouchTapSequence(settings, previous));
+  }
+  if (!currentIsTap) return { sequence: null, actions };
+
+  if (joinsPrevious && previous) {
+    if (previous.taps === 1) {
+      const tripleTapAction = getAndroidMultiTouchGestureAction(settings, current.fingerCount, 3);
+      if (tripleTapAction) {
+        return {
+          sequence: { fingerCount: current.fingerCount as 1 | 2 | 3, taps: 2, x: current.x, y: current.y, endedAt: current.endedAt },
+          actions,
+        };
+      }
+      const doubleTapAction = getAndroidMultiTouchGestureAction(settings, current.fingerCount, 2);
+      if (doubleTapAction) actions.push(doubleTapAction);
+      return { sequence: null, actions };
+    }
+    const tripleTapAction = getAndroidMultiTouchGestureAction(settings, current.fingerCount, 3);
+    if (tripleTapAction) actions.push(tripleTapAction);
+    return { sequence: null, actions };
+  }
+
+  const doubleTapAction = getAndroidMultiTouchGestureAction(settings, current.fingerCount, 2);
+  const tripleTapAction = getAndroidMultiTouchGestureAction(settings, current.fingerCount, 3);
+  if (doubleTapAction || tripleTapAction) {
+    return {
+      sequence: { fingerCount: current.fingerCount as 1 | 2 | 3, taps: 1, x: current.x, y: current.y, endedAt: current.endedAt },
+      actions,
+    };
+  }
+
+  const singleTapAction = current.fingerCount === 3
+    ? getAndroidMultiTouchGestureAction(settings, 3, 1)
+    : null;
+  if (singleTapAction) actions.push(singleTapAction);
+  return { sequence: null, actions };
 }
 
 export function readAndroidInputPreferences(
