@@ -497,7 +497,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const [toolbarPanning, setToolbarPanning] = useState(false);
   const toolbarPanRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number; direction: 'ltr' | 'rtl'; dragging: boolean } | null>(null);
   const suppressToolbarClickRef = useRef(false);
-  const dragInfo = useRef<{ ox: number; oy: number; pw: number; ph: number; w: number; h: number; px: number; py: number } | null>(null);
+  const dragInfo = useRef<{
+    ox: number; oy: number; pw: number; ph: number; w: number; h: number; px: number; py: number;
+    startX: number; startY: number; moved: boolean; collapsedFloatingBar: boolean;
+  } | null>(null);
   const { dock } = p.state;
   const vertical = p.state.style !== 'compact' && (dock === 'left' || dock === 'right');
   const horizontalScroll = p.state.style === 'compact';
@@ -634,13 +637,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     if (e.button > 0) return;
     const el = rootRef.current; if (!el) return;
     const r = el.getBoundingClientRect(); const pb = parentBox();
-    dragInfo.current = { ox: e.clientX - r.left, oy: e.clientY - r.top, pw: pb.width, ph: pb.height, w: r.width, h: r.height, px: pb.left, py: pb.top };
+    dragInfo.current = {
+      ox: e.clientX - r.left, oy: e.clientY - r.top, pw: pb.width, ph: pb.height,
+      w: r.width, h: r.height, px: pb.left, py: pb.top,
+      startX: e.clientX, startY: e.clientY, moved: false,
+      collapsedFloatingBar: p.state.style === 'compact' && p.state.collapsed,
+    };
     e.currentTarget.setPointerCapture(e.pointerId);
     setFly(null);
     setDrag({ x: r.left - pb.left, y: r.top - pb.top });
   };
   const onGripMove = (e: React.PointerEvent) => {
     const d = dragInfo.current; if (!d) return;
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 5) d.moved = true;
     setDrag({
       x: Math.max(0, Math.min(d.pw - d.w, e.clientX - d.px - d.ox)),
       y: Math.max(0, Math.min(d.ph - d.h, e.clientY - d.py - d.oy)),
@@ -648,7 +657,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   };
   const onGripUp = (e: React.PointerEvent) => {
     const d = dragInfo.current; dragInfo.current = null;
-    if (!d || !drag) { setDrag(null); return; }
+    if (!d) { setDrag(null); return; }
+    if (d.collapsedFloatingBar && !d.moved) { setDrag(null); return; }
+    if (!d.collapsedFloatingBar && !drag) { setDrag(null); return; }
+    if (d.collapsedFloatingBar && d.moved) {
+      suppressToolbarClickRef.current = true;
+      window.setTimeout(() => { suppressToolbarClickRef.current = false; }, 150);
+    }
     const next = resolveToolbarDragDrop({
       pointerX: e.clientX - d.px,
       pointerY: e.clientY - d.py,
@@ -689,7 +704,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   };
 
   /* ---------- placement ---------- */
-  const pos = toolbarPositionStyle(p.state, p.fullscreen, drag) as CSSProperties;
+  const defaultCompactTopLeft = p.state.style === 'compact' && dock === 'top'
+    && !p.state.positioned && !drag;
+  const pos = {
+    ...toolbarPositionStyle(p.state, p.fullscreen, drag),
+    ...(defaultCompactTopLeft
+      ? { top: p.fullscreen ? 48 : 12, left: 12, right: 'auto', bottom: 'auto' }
+      : {}),
+  } as CSSProperties;
 
   const below = dock !== 'bottom' && !(dock === 'float' && p.state.y > 320);
   const flyPos: CSSProperties = dock === 'left' ? { left: 'calc(100% + 10px)', top: '50%', transform: 'translateY(-50%)' }
@@ -735,6 +757,75 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     else if (f === 'shape') p.onTool(p.shape);
     setFly((cur) => (cur === f ? null : f));
   };
+
+  if (p.state.collapsed) {
+    const selectedShape = Object.prototype.hasOwnProperty.call(SHAPE_META, p.tool)
+      ? SHAPE_META[p.tool as ShapeTool].icon
+      : null;
+    const selectedToolId = p.teacherToolsActive ? 'teacher-tools'
+      : p.tool === 'pen' ? barPenIconId
+        : p.tool === 'highlight' || p.tool === 'eraser' || p.tool === 'select' || p.tool === 'text'
+          ? p.tool
+          : selectedShape && ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'].includes(p.tool)
+            ? p.tool
+            : 'shapes';
+    const SelectedShapeIcon = selectedShape ?? SHAPE_META.rect.icon;
+    const selectedToolFallback = p.teacherToolsActive
+      ? <ClipboardCheck className="floating-bar-collapsed-ink-icon" />
+      : p.tool === 'pen' ? <BrushI className="floating-bar-collapsed-ink-icon" />
+        : p.tool === 'highlight' ? <Highlighter className="floating-bar-collapsed-ink-icon" />
+          : p.tool === 'eraser' ? <AnnotationEraserIcon className="floating-bar-collapsed-ink-icon" />
+            : p.tool === 'select' ? <MousePointer2 className="floating-bar-collapsed-ink-icon" />
+              : p.tool === 'text' ? <Type className="floating-bar-collapsed-ink-icon" />
+                : <SelectedShapeIcon className="floating-bar-collapsed-ink-icon" />;
+    const selectedToolLabel = p.teacherToolsActive
+      ? t('أدوات المعلم', 'Teacher tools')
+      : p.tool === 'pen' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
+        : p.tool === 'highlight' ? t('قلم تظليل', 'Highlighter')
+          : p.tool === 'eraser' ? t('ممحاة', 'Eraser')
+            : p.tool === 'select' ? t('تحديد', 'Select')
+              : p.tool === 'text' ? t('نص', 'Text')
+                : selectedShape ? t(SHAPE_META[p.tool as ShapeTool].ar, SHAPE_META[p.tool as ShapeTool].en)
+                  : t('أداة الرسم', 'Drawing tool');
+    return (
+        <div
+        ref={rootRef}
+        data-testid="floating-toolbar"
+        data-toolbar-collapsed="true"
+        data-toolbar-style="compact"
+        data-toolbar-theme={toolbarTheme}
+        data-floating-bar-icon-style={p.presentation.floatingBarIconStyle}
+        data-toolbar-dock={dock}
+        data-toolbar-selected-tool={selectedToolId}
+        className={cn('floating-toolbar-root floating-bar-collapsed-root absolute z-30 select-none', toolbarTheme === 'dark' && 'dark-fixed-surface', !drag && 'transition-[top,left,right,bottom] duration-200')}
+        style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px`, '--toolbar-surface-opacity': toolbarOpacity / 100 } as CSSProperties}
+      >
+        <button
+          type="button"
+          data-testid="button-toolbar-expand"
+          data-selected-tool={selectedToolId}
+          aria-label={t(`فتح الشريط، الأداة الحالية: ${selectedToolLabel}`, `Expand floating bar; current tool: ${selectedToolLabel}`)}
+          title={t(`اسحب لتحريك الشريط · ${selectedToolLabel}`, `Drag to move · ${selectedToolLabel}`)}
+          onPointerDown={onGripDown}
+          onPointerMove={onGripMove}
+          onPointerUp={onGripUp}
+          onPointerCancel={onGripUp}
+          onKeyDown={onGripKey}
+          onClick={(event) => {
+            if (suppressToolbarClickRef.current) {
+              suppressToolbarClickRef.current = false;
+              event.preventDefault();
+              return;
+            }
+            p.onState({ ...p.state, collapsed: false });
+          }}
+          className="floating-bar-collapsed-trigger touch-none cursor-grab active:cursor-grabbing"
+        >
+          {floatingBarIcon(selectedToolId, selectedToolFallback)}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -787,7 +878,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         style={{
           '--toolbar-surface-opacity': toolbarOpacity / 100,
           ...(horizontalScroll
-            ? { width: `min(calc(${p.presentation.barVisibleCount} * 42px + 100px), calc(100vw - 24px))` }
+            ? { width: `min(calc(${p.presentation.barVisibleCount} * 42px + 300px), calc(100vw - 24px))` }
             : {}),
         } as CSSProperties}
       >
@@ -801,15 +892,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TooltipTrigger>
           <TooltipContent side={tipSide}>{t('اسحب للتحريك؛ أفلته قرب حافة للالتصاق', 'Drag; drop near an edge to dock')}</TooltipContent>
         </Tooltip>
-        {horizontalScroll && (
-          <button type="button" data-toolbar-scroll-handle data-testid="button-toolbar-scroll-handle"
-            aria-label={t('اسحب لإظهار بقية الأدوات أفقيًا', 'Drag to reveal more tools horizontally')}
-            title={t('اسحب لإظهار بقية الأدوات أفقيًا', 'Drag to reveal more tools horizontally')}
-            className={cn('grid h-8 w-5 shrink-0 cursor-ew-resize place-items-center rounded-md text-[hsl(216_16%_58%)] hover:bg-secondary hover:text-[hsl(var(--gold))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', horizontalScroll && 'toolbar-horizontal-fixed-scroll')}>
-            <GripHorizontal className="size-4" />
-          </button>
-        )}
-
         <TBtn
           side={tipSide}
           testId={p.state.collapsed ? 'input-mode-toggle-full' : 'input-mode-toggle'}
@@ -847,11 +929,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TBtn>
         </div>
 
-        <div className={cn('relative flex items-center', !barToolVisible('pen') && 'hidden')} style={{ order: p.presentation.order.indexOf('pen') + 1 }}>
-          <TBtn side={tipSide} testId="tool-pen" label={`${t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}`} shortcut={p.keys.toolPen}
-            active={p.tool === 'pen'} onClick={() => p.tool === 'pen' ? toggle('pen') : p.onTool('pen')}>
-            {floatingBarIcon(barPenIconId, <BrushI className="size-[18px] toolbar-scalable-icon" />)}
-          </TBtn>
+        <div className={cn('relative flex items-center gap-0.5', !barToolVisible('pen') && 'hidden')} style={{ order: p.presentation.order.indexOf('pen') + 1 }}>
+          {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
+            const BrushIcon = BRUSH_META[brush].icon;
+            const iconId = brush === 'pencil' ? 'pencil' : brush === 'fountain' ? 'fountain' : brush === 'marker' ? 'marker' : 'pen';
+            return (
+              <TBtn key={brush} side={tipSide} testId={brush === 'pen' ? 'tool-pen' : `tool-pen-${brush}`}
+                label={t(BRUSH_META[brush].ar, BRUSH_META[brush].en)} shortcut={brush === 'pen' ? p.keys.toolPen : undefined}
+                active={p.tool === 'pen' && p.brush === brush}
+                onClick={() => { p.onBrush(brush); p.onTool('pen'); }}>
+                {floatingBarIcon(iconId, <BrushIcon className="size-[18px] toolbar-scalable-icon" />)}
+              </TBtn>
+            );
+          })}
           <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
           {fly === 'pen' && (
             <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات القلم', 'Pen settings')} anchorToTrigger={horizontalScroll}><DrawingToolOptionsPanel p={p} profileKind="pen" /></Flyout>
@@ -914,13 +1004,28 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
         <Sep />
 
-        <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
-          opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
-          activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
-          onApply={p.onQuickColor}
-          theme={toolbarTheme} portalMenus={horizontalScroll}
-          activeColor={p.color} orientation={vertical ? 'vertical' : 'horizontal'}
-          side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
+        <div className="floating-bar-palette" role="group" aria-label={t('ألوان سريعة', 'Quick colors')}>
+          {p.palette.map((color, index) => (
+            <button key={`${color}-${index}`} type="button" data-testid={`floating-bar-color-${index}`}
+              aria-label={t(`لون ${index + 1}`, `Color ${index + 1}`)} aria-pressed={p.color.toLowerCase() === color.toLowerCase()}
+              title={color} onClick={() => p.onColor(color)}
+              className="floating-bar-color-swatch"
+              style={{ backgroundColor: color }} />
+          ))}
+          <button type="button" data-testid="button-floating-bar-quick-colors" aria-label={t('إدارة الألوان السريعة', 'Manage quick colors')}
+            aria-expanded={fly === 'quickColors'} onClick={() => toggle('quickColors')}
+            className="floating-bar-color-more"><MoreHorizontal className="size-4" /></button>
+          {fly === 'quickColors' && (
+            <Flyout theme={toolbarTheme} style={flyPos} label={t('الألوان السريعة', 'Quick colors')} anchorToTrigger={horizontalScroll}>
+              <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
+                opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
+                activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+                onApply={p.onQuickColor} theme={toolbarTheme} portalMenus={horizontalScroll}
+                activeColor={p.color} orientation="horizontal"
+                side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
+            </Flyout>
+          )}
+        </div>
         <div className="toolbar-compact-width hidden items-center gap-0.5 px-1" role="group" aria-label={t('سماكة سريعة', 'Quick stroke widths')}>
           {quickSizeIndexes.map((lv) => (
             <button key={lv} type="button" data-testid={`quick-width-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} aria-pressed={p.level === lv} onClick={() => p.onLevel(lv)}
@@ -1034,31 +1139,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <TBtn side={tipSide} testId="button-toolbar-collapse" label={t('طي شريط الأدوات', 'Collapse toolbar')} onClick={() => p.onState({ ...p.state, collapsed: true })}><ChevronUp className="size-[17px] toolbar-scalable-icon" /></TBtn>
         <TBtn side={tipSide} testId="button-hide-toolbar" label={t('إخفاء الشريط', 'Hide toolbar')} shortcut={p.keys.toolbar} onClick={() => { setFly(null); p.onState({ ...p.state, hidden: true }); }}><EyeOff className="size-[17px] toolbar-scalable-icon" /></TBtn>
       </div>
-      {p.state.collapsed && (
-        <div data-testid="toolbar-collapsed-controls"
-          className="toolbar-collapsed-controls toolbar-collapsed-surface flex items-center gap-2 rounded-xl border p-2 shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72)]">
-          <button type="button" data-testid="button-toolbar-grip-collapsed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
-            onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
-            className="grid size-10 shrink-0 place-items-center rounded-lg text-[hsl(var(--gold))] hover:bg-secondary touch-none cursor-grab active:cursor-grabbing">
-            <GripVertical className="size-5" />
-          </button>
-          <button type="button" data-testid="input-mode-toggle" aria-label={p.inputMode === 'scroll' ? t('التبديل إلى وضع الكتابة', 'Switch to write mode') : t('التبديل إلى وضع التمرير', 'Switch to scroll mode')} aria-pressed={p.inputMode === 'write'} onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
-            className={cn('min-h-11 min-w-[132px] rounded-lg border border-border/70 px-3 text-xs font-bold tracking-wide shadow-sm', p.inputMode === 'write' ? 'bg-[hsl(var(--petrol))] text-white' : 'bg-secondary text-foreground')}>
-            {p.inputMode === 'write' ? 'WRITE · كتابة' : 'SCROLL · تمرير'}
-          </button>
-          <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
-            opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
-            activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
-            onApply={p.onQuickColor} activeColor={p.color}
-             theme={toolbarTheme}
-            testPrefix="compact" side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'}
-            touchTargets />
-          <button type="button" data-testid="button-toolbar-expand" aria-label={t('فتح شريط الأدوات', 'Expand toolbar')} onClick={() => p.onState({ ...p.state, collapsed: false })}
-            className="grid size-10 shrink-0 place-items-center rounded-lg text-foreground hover:bg-secondary">
-            <ChevronDown className="size-5" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }
