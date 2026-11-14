@@ -588,7 +588,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
-  touch-action: pan-x;
+  touch-action: none;
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--gold) / .58) transparent;
   cursor: grab;
@@ -599,6 +599,21 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   outline-offset: 2px;
 }
 .toolbar-horizontal-scroll--dragging { cursor: grabbing; user-select: none; }
+.toolbar-horizontal-scroll .toolbar-horizontal-fixed-grip,
+.toolbar-horizontal-scroll .toolbar-horizontal-fixed-scroll,
+.toolbar-horizontal-scroll .toolbar-horizontal-fixed-mode {
+  position: sticky;
+  z-index: 3;
+  background-color: hsl(220 25% 10% / var(--toolbar-surface-opacity, .94));
+}
+.toolbar-horizontal-scroll .toolbar-horizontal-fixed-grip { inset-inline-start: 0; }
+.toolbar-horizontal-scroll .toolbar-horizontal-fixed-scroll { inset-inline-start: 20px; }
+.toolbar-horizontal-scroll .toolbar-horizontal-fixed-mode { inset-inline-start: 48px; }
+[data-toolbar-theme="light"].toolbar-horizontal-scroll .toolbar-horizontal-fixed-grip,
+[data-toolbar-theme="light"].toolbar-horizontal-scroll .toolbar-horizontal-fixed-scroll,
+[data-toolbar-theme="light"].toolbar-horizontal-scroll .toolbar-horizontal-fixed-mode {
+  background-color: hsl(42 33% 98% / var(--toolbar-surface-opacity, .96));
+}
 .toolbar-horizontal-scroll::-webkit-scrollbar { height: 4px; }
 .toolbar-horizontal-scroll::-webkit-scrollbar-track { background: transparent; }
 .toolbar-horizontal-scroll::-webkit-scrollbar-thumb {

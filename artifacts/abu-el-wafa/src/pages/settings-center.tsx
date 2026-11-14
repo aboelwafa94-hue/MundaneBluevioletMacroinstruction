@@ -1284,26 +1284,16 @@ export default function SettingsCenterPage() {
       );
       case 'annotation': return (
         <div className="space-y-3">
-          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="ارسم بالقلم شكلًا واحدًا متصلًا، ثم اثبت قليلًا: الخط والسهم والدائرة والمربع والمثلث والنجمة، أو حرف L لمحوري X وY. يعمل في PDF والسبورة.">
+          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="ارسم بالقلم وارفعه: يتعرّف التطبيق على الخط والسهم والدائرة والمربع والمثلث والنجمة ومحوري X وY. يعمل في PDF والسبورة.">
             <div className="space-y-3">
               <ToggleField
                 testId="toggle-smart-shape-recognition"
                 label="تفعيل Gestures بالقلم"
-                description="حوّل الرسمة الواضحة بعد التوقف؛ وعند الإيقاف يظل الرسم الحر كما هو."
+                description="حوّل الرسمة الواضحة بعد رفع القلم؛ وعند الإيقاف يظل الرسم الحر كما هو."
                 checked={smartShapeSettings.enabled}
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
-              <RangeField
-                testId="slider-smart-shape-hold-delay"
-                label="مدة التوقف قبل التعرّف"
-                value={smartShapeSettings.holdDelayMs}
-                min={300}
-                max={1500}
-                step={50}
-                onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
-                suffix=" ms"
-              />
-              <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
+              <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. للسهم ارسم الذيل إلى الرأس ثم شرطة قصيرة مائلة عند الرأس قبل رفع القلم. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>
           </SettingCard>
           <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">

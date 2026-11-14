@@ -192,6 +192,47 @@ function lineCandidate(points, diagonal) {
   };
 }
 
+function singleWingArrowCandidate(points, diagonal) {
+  const vertices = rdp(points, Math.max(1.5, diagonal * 0.025));
+  if (vertices.length !== 3) return null;
+  const [tail, tip, wing] = vertices;
+  const shaftLength = distance(tail, tip);
+  const wingLength = distance(tip, wing);
+  const total = pathLength(points);
+  if (shaftLength < total * 0.70 || shaftLength < 24) return null;
+  if (wingLength < diagonal * 0.07 || wingLength > Math.min(diagonal * 0.32, shaftLength * 0.35)) return null;
+
+  let tipIndex = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (distance(points[i], tip) < distance(points[tipIndex], tip)) tipIndex = i;
+  }
+  if (tipIndex < 4 || tipIndex > points.length - 4) return null;
+  const shaftErrors = points.slice(0, tipIndex + 1)
+    .map((point) => pointSegmentDistance(point, tail, tip));
+  const branchErrors = points.slice(tipIndex)
+    .map((point) => pointSegmentDistance(point, tip, wing));
+  if (!shaftErrors.length || percentile(shaftErrors, 0.9) / shaftLength > 0.045) return null;
+  if (percentile(branchErrors, 0.9) / wingLength > 0.08) return null;
+
+  const backward = { x: tail.x - tip.x, y: tail.y - tip.y };
+  const branch = { x: wing.x - tip.x, y: wing.y - tip.y };
+  const angle = Math.acos(clamp(
+    (backward.x * branch.x + backward.y * branch.y) / (shaftLength * wingLength),
+    -1,
+    1,
+  ));
+  if (angle < 0.4 || angle > 1.25) return null;
+
+  return {
+    type: 'arrow',
+    x1: tail.x,
+    y1: tail.y,
+    x2: tip.x,
+    y2: tip.y,
+    confidence: Math.min(0.98, 0.96 - Math.abs(angle - 0.72) * 0.018),
+  };
+}
+
 function arrowCandidate(points, diagonal) {
   if (points.length < 8 || distance(points[0], points[points.length - 1]) <= Math.max(5, diagonal * 0.16)) return null;
   const samples = points.length > 180
@@ -296,6 +337,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence = 0.92 } = {}) {
 
   const arrow = arrowCandidate(points, diagonal);
   if (arrow && arrow.confidence >= minConfidence) return arrow;
+  const singleWingArrow = singleWingArrowCandidate(points, diagonal);
+  if (singleWingArrow && singleWingArrow.confidence >= minConfidence) return singleWingArrow;
 
   const straight = lineCandidate(points, diagonal);
   if (straight && straight.confidence >= minConfidence) return straight;

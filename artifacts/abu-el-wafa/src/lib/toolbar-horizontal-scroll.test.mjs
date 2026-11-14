@@ -22,7 +22,7 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(component, /floating-toolbar-root absolute/);
   assert.match(component, /toolbar-action relative shrink-0 size-8/);
   assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*overflow-x:\s*auto/s);
-  assert.match(css, /touch-action:\s*pan-x/);
+  assert.match(css, /touch-action:\s*none/);
   assert.match(css, /scrollbar-width:\s*thin/);
   assert.match(css, /\.toolbar-horizontal-scroll > \* \{ flex-shrink: 0; \}/);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-classic-only \{ display: inline-flex; \}/);
