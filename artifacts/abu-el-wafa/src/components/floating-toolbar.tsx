@@ -1485,7 +1485,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       draggable={false}
       data-radial-modern-icon={id}
       className="radial-modern-3d-icon"
-      style={{ width: Math.round(size * 1.35), height: Math.round(size * 1.35), transform: radialModern3DIconIsMirrored(id) ? 'scaleX(-1)' : undefined }}
+      style={{ width: Math.round(size * 1.75), height: Math.round(size * 1.75), transform: radialModern3DIconIsMirrored(id) ? 'scaleX(-1)' : undefined }}
     />;
   };
   const preferredOpenSize = isClassic

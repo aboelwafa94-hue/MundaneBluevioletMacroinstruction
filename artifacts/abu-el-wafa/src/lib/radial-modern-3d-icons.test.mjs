@@ -55,12 +55,14 @@ test('3D images replace only Huawei radial icons and keep their layout handlers 
   assert.match(toolbar, /radialIconVisual\(centerToolIconId/);
   assert.match(toolbar, /entry\.onClick\(\);\s*closeAfterSelection\(\)/);
   assert.match(toolbar, /const isModern3D = isMate && p\.presentation\.radialIconStyle === 'modern3d'/);
-  assert.match(toolbar, /Math\.round\(size \* 1\.35\)/);
+  assert.match(toolbar, /Math\.round\(size \* 1\.75\)/);
   assert.match(toolbar, /data-radial-modern-3d=\{isModern3D \? 'true' : undefined\}/);
   assert.match(toolbar, /radialIconVisual\(centerToolIconId,[\s\S]*?CenterToolIcon className="size-4"/);
   assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*opacity:\s*1 !important;[^}]*drop-shadow/s);
-  assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*max-width: calc\(100% - 4px\);[^}]*max-height: calc\(100% - 4px\)/s);
+  assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*max-width: 100%;[^}]*max-height: 100%/s);
   assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button,[\s\S]*?background: transparent !important;/);
   assert.match(css, /\.radial-tool-button\[data-active="true"\]\s*\{[^}]*box-shadow: 0 0 0 2px/s);
+  assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button\s*\{[^}]*border-width: 0 !important;/s);
+  assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button:not\(\[data-active="true"\]\)\s*\{[^}]*box-shadow: none !important;/s);
   assert.match(css, /mix-blend-mode:\s*normal/);
 });

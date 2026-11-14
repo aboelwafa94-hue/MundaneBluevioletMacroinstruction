@@ -775,8 +775,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   display: block;
   flex: none;
   object-fit: contain;
-  max-width: calc(100% - 4px);
-  max-height: calc(100% - 4px);
+  max-width: 100%;
+  max-height: 100%;
   opacity: 1 !important;
   mix-blend-mode: normal;
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / .86)) drop-shadow(0 0 1px rgb(255 255 255 / .96));
@@ -1464,4 +1464,14 @@ html[data-app-language="en"] [dir="rtl"] {
 [data-radial-modern-3d="true"].radial-center-surface,
 [data-radial-modern-3d="true"].radial-closed-center {
   box-shadow: 0 1px 4px hsl(222 45% 6% / .34), 0 0 0 1px hsl(0 0% 100% / .32);
+}
+
+/* Modern 3D tool art sits directly on the workspace; keep the hit area and active ring. */
+[data-radial-modern-3d="true"].radial-tool-button {
+  border-color: transparent !important;
+  border-width: 0 !important;
+}
+
+[data-radial-modern-3d="true"].radial-tool-button:not([data-active="true"]) {
+  box-shadow: none !important;
 }
