@@ -79,6 +79,8 @@ import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whitebo
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { isTauri } from '@tauri-apps/api/core';
+import handModeIconUrl from '../assets/mode-switch/hand.png?url';
+import penModeIconUrl from '../assets/mode-switch/pen.png?url';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { historyChanges } from '@/lib/annotation-history.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
@@ -4404,17 +4406,15 @@ function Workspace({
             )}
             style={{ left: modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
           >
-            {androidAutoInputRouting
-              ? androidFingerWritingEnabled
-                ? <Hand aria-hidden="true" className="size-6" strokeWidth={2.8} />
-                : <PenLine aria-hidden="true" className="size-6" strokeWidth={2.8} />
-              : inputMode === 'write'
-                ? <PenLine aria-hidden="true" className="size-6" strokeWidth={2.8} />
-                : <Hand aria-hidden="true" className="size-6" strokeWidth={2.8} />}
-            <span aria-hidden="true" className={cn(
-              'absolute bottom-1.5 end-1.5 size-2 rounded-full ring-2 ring-[hsl(221_46%_7%/.95)]',
-              inputModeButtonPressed ? 'bg-white' : 'bg-[hsl(var(--gold))]',
-            )} />
+            <img
+              src={androidAutoInputRouting
+                ? (androidFingerWritingEnabled ? handModeIconUrl : penModeIconUrl)
+                : (inputMode === 'write' ? penModeIconUrl : handModeIconUrl)}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="pointer-events-none size-8 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]"
+            />
           </button>
         )}
 
