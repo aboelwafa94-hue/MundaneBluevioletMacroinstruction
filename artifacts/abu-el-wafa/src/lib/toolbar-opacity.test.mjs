@@ -33,5 +33,10 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(toolbar, /RADIAL_ICON_TINTS/);
   assert.match(toolbar, /data-testid="radial-current-color"/);
   assert.match(toolbar, /backgroundColor: activeRadialColor/);
-  assert.match(toolbar, /disabled:opacity-75 disabled:pointer-events-none/);
+  assert.match(toolbar, /disabled:opacity-100 disabled:pointer-events-none/);
+  assert.match(toolbar, /data-color-indicator=\{showColorIndicator \? 'true' : undefined\}/);
+  assert.match(toolbar, /function radialEntryShowsColor/);
+  assert.match(css, /\.radial-tool-button\[data-color-indicator="true"\]::after/);
+  assert.match(css, /\.radial-current-color-swatch\s*\{[^}]*width:\s*16px/s);
+  assert.match(css, /\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*0 0 0 4px/s);
 });
