@@ -79,8 +79,10 @@ import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whitebo
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { isTauri } from '@tauri-apps/api/core';
-import handModeIconUrl from '../assets/mode-switch/hand.png?url';
-import penModeIconUrl from '../assets/mode-switch/pen.png?url';
+import handModeDarkIconUrl from '../assets/mode-switch/hand-dark.png?url';
+import handModeLightIconUrl from '../assets/mode-switch/hand-light.png?url';
+import penModeDarkIconUrl from '../assets/mode-switch/pen-dark.png?url';
+import penModeLightIconUrl from '../assets/mode-switch/pen-light.png?url';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { historyChanges } from '@/lib/annotation-history.mjs';
 import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
@@ -989,7 +991,7 @@ function Workspace({
   };
   const {
     t, boardBackground, boardCustomColor, boardRuled, boardLineSpacing, boardLineColor,
-    whiteboardDisplay: globalWhiteboardDisplay,
+    theme, whiteboardDisplay: globalWhiteboardDisplay,
   } = useSettings();
   const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
   const whiteboardFileDefaults: WhiteboardFileSettingsOverrides = {
@@ -1167,6 +1169,10 @@ function Workspace({
     windowsDesktopInput,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
+  const modeToggleShowsHand = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode !== 'write';
+  const modeToggleIconUrl = modeToggleShowsHand
+    ? (theme === 'dark' ? handModeDarkIconUrl : handModeLightIconUrl)
+    : (theme === 'dark' ? penModeDarkIconUrl : penModeLightIconUrl);
   const androidFingerModeStatus = androidFingerWritingEnabled
     ? t('القلم واللمس', 'Pen + touch')
     : t('القلم فقط', 'Pen only');
@@ -4399,21 +4405,16 @@ function Workspace({
               else changeMode(inputMode === 'write' ? 'scroll' : 'write');
             }}
             className={cn(
-              'theme-chrome workspace-mode fixed z-[46] grid size-12 place-items-center rounded-xl border-2 shadow-xl transition-[transform,background-color,border-color,color] duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
-              inputModeButtonPressed
-                ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white shadow-[0_6px_18px_hsl(221_46%_7%/.65)]'
-                : 'border-[hsl(var(--gold))] bg-[hsl(221_46%_7%)] text-[hsl(var(--gold))] shadow-[0_6px_18px_hsl(221_46%_7%/.65)] hover:bg-[hsl(221_46%_7%)]',
+              'workspace-mode fixed z-[46] grid size-12 place-items-center rounded-full border-0 bg-transparent p-0 transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
             )}
             style={{ left: modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
           >
             <img
-              src={androidAutoInputRouting
-                ? (androidFingerWritingEnabled ? handModeIconUrl : penModeIconUrl)
-                : (inputMode === 'write' ? penModeIconUrl : handModeIconUrl)}
+              src={modeToggleIconUrl}
               alt=""
               aria-hidden="true"
               draggable={false}
-              className="pointer-events-none size-8 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]"
+              className="pointer-events-none size-full object-contain"
             />
           </button>
         )}
