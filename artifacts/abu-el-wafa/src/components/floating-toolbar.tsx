@@ -1983,8 +1983,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         title={entry.label}
         disabled={entry.disabled} onClick={(event) => {
           if (isPalette) toggleFly('color', event);
-          else if (entry.id === 'pen' && p.tool === 'pen') toggleFly('pen', event);
-          else if (entry.id === 'highlight' && p.tool === 'highlight') toggleFly('highlight', event);
+          else if (entry.option && entry.active) toggleFly(entry.option, event);
           else { entry.onClick(); closeAfterSelection(); }
         }}
         className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-100 disabled:pointer-events-none',

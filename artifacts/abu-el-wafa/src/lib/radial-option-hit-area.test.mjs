@@ -16,3 +16,8 @@ test('Huawei radial settings arrows keep their small appearance with a larger of
   assert.match(styles, /\.radial-c-option-badge\s*\{[^}]*width:\s*13px;[^}]*height:\s*13px;/s);
   assert.match(styles, /\.radial-option-hit-target::before\s*\{[^}]*inset:\s*-5\.5px;[^}]*border-radius:\s*9999px;/s);
 });
+
+test('tapping an already-selected settings tool opens its panel without a timed double-click', () => {
+  assert.match(component, /else if \(entry\.option && entry\.active\) toggleFly\(entry\.option, event\)/);
+  assert.match(component, /onClick=\{\(event\) => toggleFly\(entry\.option!, event\)\}/);
+});
