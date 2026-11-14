@@ -27,6 +27,15 @@ export interface WhiteboardDisplaySettings {
   scrollAxis: ScrollAxis;
 }
 
+export interface WhiteboardFileSettingsOverrides extends Partial<WhiteboardDisplaySettings> {
+  background?: 'light' | 'dark' | 'custom';
+  customColor?: string;
+  ruled?: boolean;
+  lineSpacing?: number;
+  lineColor?: string;
+  scroll?: { preset?: 'slow' | 'normal' | 'fast' | 'turbo'; sensitivity?: number };
+}
+
 export const DEFAULT_LAYER_VIEW: LayerViewState = {
   page: 1,
   zoom: 1,
@@ -37,7 +46,7 @@ export const DEFAULT_LAYER_VIEW: LayerViewState = {
 
 export const DEFAULT_WHITEBOARD_DISPLAY: WhiteboardDisplaySettings = {
   orientation: 'original',
-  displayMode: 'fit-page',
+  displayMode: 'full-screen',
   scrollAxis: 'vertical',
 };
 
@@ -98,13 +107,125 @@ export function withLayerView(
   return { ...stored, ...normalized, layer, layerViews };
 }
 
-export function normalizeWhiteboardDisplaySettings(value: unknown): WhiteboardDisplaySettings {
+export function normalizeWhiteboardDisplaySettings(
+  value: unknown,
+  fallback: WhiteboardDisplaySettings = DEFAULT_WHITEBOARD_DISPLAY,
+): WhiteboardDisplaySettings {
   const input = value && typeof value === 'object' ? value as Partial<WhiteboardDisplaySettings> : {};
   return {
-    orientation: input.orientation === 'portrait' || input.orientation === 'landscape' ? input.orientation : 'original',
-    displayMode: input.displayMode === 'full-screen' || input.displayMode === 'stretch' ? input.displayMode : 'fit-page',
-    scrollAxis: input.scrollAxis === 'horizontal' ? 'horizontal' : 'vertical',
+    orientation: input.orientation === 'original' || input.orientation === 'portrait' || input.orientation === 'landscape'
+      ? input.orientation : fallback.orientation,
+    displayMode: input.displayMode === 'full-screen' || input.displayMode === 'stretch' || input.displayMode === 'fit-page'
+      ? input.displayMode : fallback.displayMode,
+    scrollAxis: input.scrollAxis === 'horizontal' || input.scrollAxis === 'vertical' ? input.scrollAxis : fallback.scrollAxis,
   };
+}
+
+export function normalizeWhiteboardDisplayOverrides(value: unknown): Partial<WhiteboardDisplaySettings> {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const versioned = raw.version === 2 && raw.overrides && typeof raw.overrides === 'object'
+    ? raw.overrides as Partial<WhiteboardDisplaySettings>
+    : raw as Partial<WhiteboardDisplaySettings>;
+  const result: Partial<WhiteboardDisplaySettings> = {
+    ...(versioned.orientation === 'original' || versioned.orientation === 'portrait' || versioned.orientation === 'landscape'
+      ? { orientation: versioned.orientation } : {}),
+    ...(versioned.displayMode === 'fit-page' || versioned.displayMode === 'full-screen' || versioned.displayMode === 'stretch'
+      ? { displayMode: versioned.displayMode } : {}),
+    ...(versioned.scrollAxis === 'vertical' || versioned.scrollAxis === 'horizontal'
+      ? { scrollAxis: versioned.scrollAxis } : {}),
+  };
+  // Older versions wrote defaults for every opened file, even when untouched.
+  // Drop those legacy defaults so the new app-wide defaults can take effect.
+  if (raw.version !== 2) {
+    if (result.orientation === 'original') delete result.orientation;
+    if (result.displayMode === 'fit-page') delete result.displayMode;
+    if (result.scrollAxis === 'vertical') delete result.scrollAxis;
+  }
+  return result;
+}
+
+export function normalizeWhiteboardFileSettingsOverrides(value: unknown): WhiteboardFileSettingsOverrides {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const source = raw.version === 2 && raw.overrides && typeof raw.overrides === 'object'
+    ? raw.overrides as Record<string, unknown>
+    : raw;
+  const display = normalizeWhiteboardDisplayOverrides(raw.version === 2 ? value : source);
+  const scroll = source.scroll && typeof source.scroll === 'object'
+    ? source.scroll as Record<string, unknown>
+    : {};
+  return {
+    ...display,
+    ...(source.background === 'light' || source.background === 'dark' || source.background === 'custom'
+      ? { background: source.background } : {}),
+    ...(typeof source.customColor === 'string' && /^#[0-9a-f]{6}$/i.test(source.customColor)
+      ? { customColor: source.customColor } : {}),
+    ...(typeof source.ruled === 'boolean' ? { ruled: source.ruled } : {}),
+    ...(typeof source.lineSpacing === 'number' && Number.isFinite(source.lineSpacing)
+      ? { lineSpacing: Math.max(12, Math.min(72, Math.round(source.lineSpacing))) } : {}),
+    ...(typeof source.lineColor === 'string' && /^#[0-9a-f]{6}$/i.test(source.lineColor)
+      ? { lineColor: source.lineColor } : {}),
+    ...(scroll.preset === 'slow' || scroll.preset === 'normal' || scroll.preset === 'fast' || scroll.preset === 'turbo'
+      || (typeof scroll.sensitivity === 'number' && Number.isFinite(scroll.sensitivity))
+      ? { scroll: {
+          ...(scroll.preset === 'slow' || scroll.preset === 'normal' || scroll.preset === 'fast' || scroll.preset === 'turbo'
+            ? { preset: scroll.preset } : {}),
+          ...(typeof scroll.sensitivity === 'number' && Number.isFinite(scroll.sensitivity)
+            ? { sensitivity: Math.max(50, Math.min(200, Math.round(scroll.sensitivity))) } : {}),
+        } }
+      : {}),
+  };
+}
+
+export function resolveWhiteboardDisplaySettings(
+  defaults: WhiteboardDisplaySettings,
+  overrides: unknown,
+): WhiteboardDisplaySettings {
+  return normalizeWhiteboardDisplaySettings({
+    ...defaults,
+    ...normalizeWhiteboardDisplayOverrides(overrides),
+  });
+}
+
+export function patchWhiteboardDisplayOverrides(
+  current: unknown,
+  patch: Partial<WhiteboardDisplaySettings>,
+  defaults: WhiteboardDisplaySettings,
+): Partial<WhiteboardDisplaySettings> {
+  const next = normalizeWhiteboardDisplayOverrides({ version: 2, overrides: current });
+  for (const key of Object.keys(patch) as Array<keyof WhiteboardDisplaySettings>) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    if (value === defaults[key]) delete next[key];
+    else Object.assign(next, { [key]: value });
+  }
+  return next;
+}
+
+export function patchWhiteboardFileSettingsOverrides(
+  current: unknown,
+  patch: Partial<WhiteboardFileSettingsOverrides>,
+  defaults: WhiteboardFileSettingsOverrides,
+): WhiteboardFileSettingsOverrides {
+  const next = normalizeWhiteboardFileSettingsOverrides({ version: 2, overrides: current });
+  Object.assign(next, patchWhiteboardDisplayOverrides(next, patch, defaults as WhiteboardDisplaySettings));
+  for (const key of ['background', 'customColor', 'ruled', 'lineSpacing', 'lineColor'] as const) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    if (value === defaults[key]) delete next[key];
+    else Object.assign(next, { [key]: value });
+  }
+  if (patch.scroll) {
+    const scroll = { ...(next.scroll ?? {}) };
+    for (const key of ['preset', 'sensitivity'] as const) {
+      const value = patch.scroll[key];
+      if (value === undefined) continue;
+      if (value === defaults.scroll?.[key]) delete scroll[key];
+      else Object.assign(scroll, { [key]: value });
+    }
+    if (Object.keys(scroll).length) next.scroll = scroll;
+    else delete next.scroll;
+  }
+  return next;
 }
 
 export type BoardPageReferences = Record<string, number | null>;

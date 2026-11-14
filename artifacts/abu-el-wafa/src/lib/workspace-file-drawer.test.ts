@@ -21,6 +21,7 @@ const baseLayout = {
   orientation: 'vertical' as const,
   ratio: 0.5,
   syncScroll: false,
+  syncZoom: false,
   maximizedPane: null,
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
 };
@@ -73,6 +74,12 @@ test('dropping into the floating PDF replaces its document without deleting eith
   assert.equal(next.mode, 'floating');
 });
 
+test('file drops preserve the independent zoom-lock preference', () => {
+  const lockedLayout = { ...baseLayout, syncZoom: true };
+  const next = applyWorkspaceFileDrop(lockedLayout, 'split-left', 'new-left', false);
+  assert.equal(next.syncZoom, true);
+});
+
 test('split drops place the new document in the requested physical region', () => {
   const rightInRtl = applyWorkspaceFileDrop(baseLayout, 'split-right', 'new-right', true);
   assert.equal(rightInRtl.mode, 'split');
@@ -95,6 +102,8 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
     readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
   ]);
   assert.match(workspace, /data-testid="button-fullscreen-files"/);
+  assert.match(workspace, /data-testid="button-sync-zoom"/);
+  assert.match(workspace, /data-testid="workspace-document-loading"/);
   assert.match(workspace, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
   assert.match(workspace, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
   assert.match(workspace, /data-testid=\{`sidebar-file-drag-\$\{d\.id\}`\}/);

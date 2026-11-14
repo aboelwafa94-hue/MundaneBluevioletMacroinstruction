@@ -42,7 +42,7 @@ export function calculatorContentScale(
   showHistory = false,
 ): number {
   const base = mode === 'scientific'
-    ? { w: 420, h: showHistory ? 960 : 900 }
+    ? { w: 420, h: showHistory ? 960 : 800 }
     : { w: 380, h: showHistory ? 660 : 600 };
   return Math.min(1, size.w / base.w, size.h / base.h);
 }
@@ -105,6 +105,6 @@ export function fittedCalculatorSize(
   viewport: { width: number; height: number },
   mode: CalculatorKeypadMode,
 ): CalculatorSize {
-  const preferred = mode === 'scientific' ? { w: 420, h: 900 } : { w: 380, h: 600 };
+  const preferred = mode === 'scientific' ? { w: 420, h: 800 } : { w: 380, h: 600 };
   return constrainCalculatorSize(viewport, mode, preferred);
 }

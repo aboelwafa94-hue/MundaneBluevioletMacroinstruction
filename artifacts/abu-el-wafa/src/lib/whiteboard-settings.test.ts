@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
+  DEFAULT_WHITEBOARD_DISPLAY,
+  normalizeWhiteboardDisplayOverrides,
+  normalizeWhiteboardFileSettingsOverrides,
+  patchWhiteboardDisplayOverrides,
+  patchWhiteboardFileSettingsOverrides,
+  resolveWhiteboardDisplaySettings,
+  whiteboardDisplaySettingsKey,
+} from './whiteboard-state';
+import {
   DEFAULT_SCROLL_SETTINGS,
   DEFAULT_WHITEBOARD_SCROLL_SETTINGS,
   SCROLL_SETTINGS_KEY,
@@ -10,6 +19,68 @@ import {
   scrollGain,
   scrollSettingsForLayer,
 } from './scroll-settings';
+
+test('whiteboard defaults are fullscreen and file overrides inherit app defaults', () => {
+  assert.equal(DEFAULT_WHITEBOARD_DISPLAY.displayMode, 'full-screen');
+  const appDefaults = { ...DEFAULT_WHITEBOARD_DISPLAY, orientation: 'landscape' as const };
+  const fileOverrides = normalizeWhiteboardDisplayOverrides({
+    version: 2,
+    overrides: { displayMode: 'stretch' },
+  });
+  assert.deepEqual(resolveWhiteboardDisplaySettings(appDefaults, fileOverrides), {
+    orientation: 'landscape',
+    displayMode: 'stretch',
+    scrollAxis: 'vertical',
+  });
+  assert.deepEqual(
+    patchWhiteboardDisplayOverrides(fileOverrides, { displayMode: 'full-screen' }, appDefaults),
+    {},
+    'choosing the app default removes that file-specific override',
+  );
+  assert.deepEqual(
+    normalizeWhiteboardDisplayOverrides({ orientation: 'landscape', displayMode: 'fit-page', scrollAxis: 'vertical' }),
+    { orientation: 'landscape' },
+    'legacy automatically persisted defaults inherit the new app defaults',
+  );
+  assert.equal(whiteboardDisplaySettingsKey('doc-a'), 'aew:whiteboard-display:doc-a');
+});
+
+test('whiteboard file overrides cover background, ruled lines, and scroll preferences', () => {
+  const defaults = {
+    ...DEFAULT_WHITEBOARD_DISPLAY,
+    background: 'light' as const,
+    customColor: '#ffffff',
+    ruled: false,
+    lineSpacing: 32,
+    lineColor: '#c4d5df',
+    scroll: { preset: 'normal' as const, sensitivity: 100 },
+  };
+  const saved = normalizeWhiteboardFileSettingsOverrides({
+    version: 2,
+    overrides: {
+      background: 'dark',
+      ruled: true,
+      lineSpacing: 48,
+      scroll: { preset: 'fast', sensitivity: 145 },
+    },
+  });
+  assert.deepEqual(saved, {
+    background: 'dark',
+    ruled: true,
+    lineSpacing: 48,
+    scroll: { preset: 'fast', sensitivity: 145 },
+  });
+  assert.deepEqual(
+    patchWhiteboardFileSettingsOverrides(saved, {
+      background: 'light',
+      ruled: false,
+      lineSpacing: 32,
+      scroll: { preset: 'normal', sensitivity: 100 },
+    }, defaults),
+    {},
+    'returning every changed setting to its app default clears the file override',
+  );
+});
 
 test('whiteboard scrolling has independent local settings and does not alter PDF scroll gain', () => {
   assert.notEqual(WHITEBOARD_SCROLL_SETTINGS_KEY, SCROLL_SETTINGS_KEY);
@@ -34,6 +105,9 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /onOrientationChange=\{changeWhiteboardOrientation\}/);
   assert.match(workspace, /onDisplayModeChange=\{changeWhiteboardDisplayMode\}/);
   assert.match(workspace, /if \(nextLayer === 'board' && !document\.fullscreenElement\) toggleFullscreen\(\)/);
+  assert.match(workspace, /resolveWhiteboardDisplaySettings\(globalWhiteboardDisplay, whiteboardDisplayOverrides\)/);
+  assert.match(workspace, /onResetFileSettings=\{resetWhiteboardSettingsForDocument\}/);
+  assert.match(workspace, /if \(layer === 'board' && !isFs\) toggleFullscreen\(\)/);
   assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : 'page'/);
   assert.match(workspace, /if \(layer === 'board'\) \{\s*applyFitMode\('page'\)/);
   assert.match(workspace, /onSourcePageChange=\{\(sourcePage\) => updateBoardSourceReference\(page, sourcePage\)\}/);
@@ -42,6 +116,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /if \(!meta \|\| layer !== 'page'\) return/);
   assert.match(menu, /data-testid=\{`whiteboard-orientation-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid=\{`whiteboard-display-\$\{choice\.value\}`\}/);
+  assert.match(menu, /data-testid="button-whiteboard-app-settings"/);
   assert.match(menu, /data-testid="whiteboard-source-page"/);
   assert.match(menu, /data-testid="button-whiteboard-export"/);
   assert.match(workspace, /useInputMode\(\s*\(factor\) => pinchZoomRef\.current\(factor\),\s*activeScrollSettings/);
@@ -52,6 +127,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(menu, /data-testid={`whiteboard-scroll-\$\{preset\.value\}`}/);
   assert.match(settings, /boardRuled: false/);
   assert.match(settings, /boardLineSpacing: 32/);
+  assert.match(settings, /whiteboardDisplay: \{ \.\.\.DEFAULT_WHITEBOARD_DISPLAY \}/);
   assert.match(scrollSettings, /WHITEBOARD_SCROLL_SETTINGS_KEY/);
   assert.match(css, /\.whiteboard-surface\.is-ruled/);
 });
