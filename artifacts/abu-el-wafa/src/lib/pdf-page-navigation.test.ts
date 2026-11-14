@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  arrowScrollStepDistance,
   hasReachedPageScrollTarget,
   shouldPreserveNativeSmoothPageNavigation,
   shouldUseSmoothPageJump,
 } from './pdf-page-navigation';
+
+test('arrow scrolling uses smaller steps and keeps held-key repeats gradual', () => {
+  assert.equal(arrowScrollStepDistance({ viewportExtent: 1000, gain: 1 }), 120);
+  assert.equal(arrowScrollStepDistance({ viewportExtent: 1000, gain: 1, repeated: true }), 84);
+  assert.equal(arrowScrollStepDistance({ viewportExtent: 1000, gain: 1, presentationMode: true }), 144);
+  assert.equal(arrowScrollStepDistance({ viewportExtent: 120, gain: 1 }), 48);
+});
 
 test('native smooth page navigation is not overwritten while its lock is active', () => {
   assert.equal(shouldPreserveNativeSmoothPageNavigation({

@@ -70,6 +70,7 @@ import {
 } from '@/lib/workspace-file-drawer';
 import {
   hasReachedPageScrollTarget,
+  arrowScrollStepDistance,
   shouldPreserveNativeSmoothPageNavigation,
   shouldUseSmoothPageJump,
 } from '@/lib/pdf-page-navigation';
@@ -120,6 +121,7 @@ import {
 
 const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
+const PDF_CONTINUOUS_PAGE_GAP = 2;
 const mainToolbarGroupById = new Map(MAIN_TOOLBAR_CATALOG.map((entry) => [entry.id, entry.group] as const));
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
@@ -1992,7 +1994,7 @@ function Workspace({
         viewportHeight: box.h,
         mode: displayMode,
         manualScale: zoom,
-        gap: GAP,
+        gap: PDF_CONTINUOUS_PAGE_GAP,
       });
       return { ...continuous, horizontal: false };
     }
@@ -2032,14 +2034,15 @@ function Workspace({
       maxW += 24;
       totalWidth = maxW;
     } else {
+      const pageGap = layer === 'page' ? PDF_CONTINUOUS_PAGE_GAP : GAP;
       let y = pagePad;
       for (let i = 0; i < sizes.length; i++) {
         tops[i] = y;
-        y += hs[i] + GAP;
+        y += hs[i] + pageGap;
         maxW = Math.max(maxW, ws[i]);
         maxPtW = Math.max(maxPtW, pages[i].w);
       }
-      total = y - GAP + bottomPad;
+      total = y - pageGap + bottomPad;
       totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
@@ -3431,21 +3434,24 @@ function Workspace({
     // navigation passes false so arrows move on their physical screen axis.
     const resolvedAxis = followSelectedAxis && axis === 'vertical' ? scrollAxis : axis;
     const extent = resolvedAxis === 'vertical' ? el.clientHeight : el.clientWidth;
-    const presentationBoost = remote.presenter.presentationMode ? 1.2 : 1;
-    const repeatBoost = event?.repeat ? 1.12 : 1;
-    const distance = Math.max(90, Math.min(320, extent * 0.18)) * scrollGain(settings) * presentationBoost * repeatBoost;
+    const distance = arrowScrollStepDistance({
+      viewportExtent: extent,
+      gain: scrollGain(settings),
+      presentationMode: remote.presenter.presentationMode,
+      repeated: Boolean(event?.repeat),
+    });
     const top = resolvedAxis === 'vertical' ? direction * distance : 0;
     const left = resolvedAxis === 'horizontal' ? direction * distance : 0;
     const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
     const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
-    if (!settings.smooth || event?.repeat) {
-      // Native smooth-scroll restarts on every key-repeat and feels like the
-      // remote is lagging. Repeats advance immediately instead.
+    if (!settings.smooth) {
       cancelWheelMotion();
       el.scrollTop = Math.max(0, Math.min(maxTop, el.scrollTop + top));
       el.scrollLeft = Math.max(0, Math.min(maxLeft, el.scrollLeft + left));
       return;
     }
+    // Repeated arrow presses keep advancing this target while the animation
+    // eases toward it, instead of jumping by a full step on every key repeat.
     const current = wheelTargetRef.current ?? { top: el.scrollTop, left: el.scrollLeft };
     wheelTargetRef.current = {
       top: Math.max(0, Math.min(maxTop, current.top + top)),
