@@ -1920,7 +1920,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicLabelRow = Math.max(10, Math.min(13, Math.round(openSize * 0.034)));
     const classicDetailRow = Math.max(8, Math.min(10, Math.round(openSize * 0.026)));
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
-    const iconTint = radialIconTint(entry.id, p.presentation.theme, isMate);
+    const iconTint = radialIconTint(entry.id, p.presentation.theme, true);
     const showColorIndicator = Boolean(entry.active && radialEntryShowsColor(entry.id));
     return <div key={entry.id} className="absolute"
       data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
@@ -1950,7 +1950,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             '--classic-tool-label-size': `${classicLabelSize}px`,
           } as CSSProperties : {}) } as CSSProperties}>
         {isClassic
-          ? <><Icon className="radial-classic-tool-icon" style={{ color: iconTint }} strokeWidth={entry.active ? 2.6 : 2.3} />
+          ? <><Icon className="radial-classic-tool-icon" style={{ color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }} strokeWidth={entry.active ? 2.9 : 2.65} />
               <span className="radial-classic-tool-label">{classicLabel}</span>
               {entry.id === 'pen' && <span className="radial-classic-tool-detail">
                 <i style={{ background: p.color }} />{p.widths[p.level]}
@@ -1958,7 +1958,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </>
           : isPalette
             ? <span className="radial-c-color-swatch" style={{ background: p.color }} />
-              : <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint, strokeWidth: entry.active ? 2.8 : 2.55 }} strokeWidth={entry.active ? 2.8 : 2.55} />}
+              : <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }} strokeWidth={entry.active ? 2.9 : 2.65} />}
       </button>
       {entry.option && <button type="button" data-radial-ignore-swipe data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
         aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
@@ -2195,7 +2195,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
               active && 'radial-fixed-control-active')}
             style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor } as CSSProperties}>
-            <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.7 }} strokeWidth={2.7} />
+            <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.9, opacity: 1 }} strokeWidth={2.9} />
           </button>;
         })}
         <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}

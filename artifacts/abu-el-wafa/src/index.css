@@ -560,23 +560,23 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   grid-template-rows: var(--classic-tool-icon-row, 21px) var(--classic-tool-label-row, 13px) var(--classic-tool-detail-row, 10px);
   row-gap: 1px;
   overflow: visible;
-  border-color: transparent;
+  border-color: hsl(220 18% 40% / .48);
   border-radius: 12px;
-  background: transparent;
-  color: hsl(220 13% 13%);
-  box-shadow: none;
+  background: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .22), inset 0 1px 0 white;
   padding: 2px 3px;
 }
 .radial-tool-button.radial-classic-tool:hover {
-  border-color: hsl(174 40% 42% / .4);
-  background: hsl(174 40% 94% / .92);
-  color: hsl(175 64% 22%);
-  box-shadow: none;
+  border-color: hsl(41 68% 50% / .9);
+  background: hsl(0 0% 100% / .99);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 2px 8px hsl(222 60% 2% / .26), inset 0 1px 0 white;
 }
 .radial-tool-button.radial-classic-tool[data-active="true"] {
-  border-color: hsl(174 44% 40% / .52);
-  background: hsl(174 48% 92% / .98);
-  color: hsl(175 70% 21%);
+  border-color: hsl(41 80% 60% / 1);
+  background: hsl(45 95% 93% / .99);
+  color: hsl(221 38% 15%);
   box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 62% 48% / .98), 0 0 0 7px hsl(41 62% 48% / .28);
 }
 .radial-classic-tool-icon { width: var(--classic-tool-icon-size, 19px); height: var(--classic-tool-icon-size, 19px); }
@@ -759,17 +759,17 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(0 0% 98%);
 }
 .radial-tool-button {
-  border-color: hsl(218 24% 40% / .82);
-  background: hsl(220 26% 13% / .98);
-  color: hsl(0 0% 96%);
-  box-shadow: 0 2px 5px hsl(222 60% 2% / .26), inset 0 1px 0 hsl(0 0% 100% / .1);
+  border-color: hsl(220 18% 40% / .48);
+  background: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .24), inset 0 1px 0 white;
 }
-.radial-tool-button:hover { border-color: hsl(41 55% 57% / .82); }
+.radial-tool-button:hover { border-color: hsl(41 68% 50% / .9); background: hsl(0 0% 100% / .99); }
 .radial-tool-button[data-active="true"] {
   border-color: hsl(41 80% 63% / 1);
-  background: hsl(177 58% 31% / .98);
-  color: white;
-  box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .32), inset 0 -2px 0 hsl(41 68% 63% / .8);
+  background: hsl(45 95% 93% / .99);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .32), inset 0 -2px 0 hsl(41 68% 63% / .8);
 }
 .radial-c-tool-button {
   border-color: hsl(220 18% 40% / .48);
@@ -932,9 +932,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: 0 0 0 2px hsl(var(--gold) / .22), 0 2px 6px hsl(222 60% 2% / .34);
 }
 .radial-closed-width {
-  border-color: hsl(0 0% 100% / .38);
-  background: hsl(220 28% 12% / var(--toolbar-surface-opacity, .98));
-  color: hsl(0 0% 97%);
+  border-color: hsl(220 18% 40% / .48);
+  background: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
   touch-action: manipulation;
 }
 .radial-closed-width > span {
@@ -1084,8 +1084,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 [data-toolbar-theme="light"] .radial-tool-button[data-active="true"] {
   border-color: hsl(41 54% 48%);
-  background: hsl(174 58% 35%);
-  color: white;
+  background: hsl(45 95% 93% / .99);
+  color: hsl(221 38% 15%);
   box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 70% 44% / .98), 0 0 0 7px hsl(41 70% 44% / .28), inset 0 -2px 0 hsl(41 68% 63% / .8);
 }
 [data-toolbar-theme="light"] .radial-tool-button:disabled {
