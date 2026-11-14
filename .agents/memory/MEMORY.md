@@ -1,4 +1,4 @@
-- [Toolbar docking layout](toolbar-docking-layout.md) — toolbar positions stay as translucent overlays and never reserve PDF reading space.
+- [Toolbar docking layout](toolbar-docking-layout.md) — positions stay overlay-only; collapsed Floating Bar shows the selected tool icon and snaps to edges when dragged.
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
 - [Android palm rejection](android-palm-rejection.md) — use native cancellation signals and real MatePad validation; never change Windows WRITE/SCROLL.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.

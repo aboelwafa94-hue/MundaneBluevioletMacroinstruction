@@ -10,9 +10,9 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
     readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
   ]);
-  assert.match(component, /const horizontalScroll = p\.state\.style === 'compact' && !vertical/);
+  assert.match(component, /const horizontalScroll = p\.state\.style === 'compact'/);
   assert.match(component, /data-testid=\{horizontalScroll \? 'toolbar-scroll-viewport' : undefined\}/);
-  assert.match(component, /data-testid="button-toolbar-scroll-handle"/);
+  assert.doesNotMatch(component, /data-testid="button-toolbar-scroll-handle"/);
   assert.match(component, /toolbar-horizontal-scroll flex-row flex-nowrap justify-start/);
   assert.match(component, /onPointerDown=\{horizontalScroll \? onToolbarScrollPointerDown : undefined\}/);
   assert.match(component, /const isScrollHandle = Boolean\(element\?\.closest\('\[data-toolbar-scroll-handle\]'\)\)/);
@@ -25,7 +25,7 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(css, /touch-action:\s*none/);
   assert.match(css, /scrollbar-width:\s*thin/);
   assert.match(css, /\.toolbar-horizontal-scroll > \* \{ flex-shrink: 0; \}/);
-  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-classic-only \{ display: inline-flex; \}/);
+  assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-classic-only \{ display: none; \}/);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator\s*\{[^}]*display:\s*block;/s);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator\s*\{[^}]*height:\s*20px;[^}]*margin-inline:\s*3px;/s);
   assert.match(css, /\[data-toolbar-theme="dark"\]\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\[aria-pressed="true"\]/);
@@ -38,8 +38,11 @@ test('compact toolbar menus are portaled outside the scroller and keep quick-col
   assert.match(source, /anchorToTrigger=\{horizontalScroll\}/);
   assert.match(source, /createPortal\(content,\s*document\.body\)/);
   assert.match(source, /data-toolbar-flyout=\{anchorToTrigger \? 'compact'/);
-  assert.match(source, /theme=\{p\.presentation\.theme\}\s+portalMenus=\{horizontalScroll\}/);
+  assert.match(source, /theme=\{toolbarTheme\}\s+portalMenus=\{horizontalScroll\}/);
+  assert.match(source, /data-testid=\{`floating-bar-color-\$\{index\}`\}/);
+  assert.match(source, /button-floating-bar-quick-colors/);
   assert.match(source, /insidePortaledMenu = target instanceof Element && target\.closest\([\s\S]*data-toolbar-flyout="compact"/);
   assert.match(source, /data-toolbar-theme=\{theme\}/);
-  assert.match(source, /border-\[hsl\(220_16%_78%\/0\.9\)\] bg-\[hsl\(42_36%_99%\/0\.96\)\]/);
+  assert.match(source, /border-\[hsl\(220_16%_78%\/0\.9\)\]/);
+  assert.match(source, /bg-\[hsl\(42_36%_99%\/0\.96\)\]/);
 });

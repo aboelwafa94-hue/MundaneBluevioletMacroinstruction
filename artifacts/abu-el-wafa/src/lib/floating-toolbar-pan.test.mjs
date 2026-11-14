@@ -18,9 +18,18 @@ test('Floating Bar can pan from tool buttons on touch without turning a drag int
 test('Floating Bar keeps its mode and move controls fixed and exposes a saved visible-count setting', () => {
   assert.match(component, /barVisibleCount:\s*6/);
   assert.match(component, /data-toolbar-visible-count=\{horizontalScroll \? p\.presentation\.barVisibleCount : undefined\}/);
-  assert.match(component, /toolbar-horizontal-fixed-(?:grip|scroll|mode)/);
+  assert.match(component, /toolbar-horizontal-fixed-(?:grip|mode)/);
+  assert.match(component, /width: `min\(calc\(\$\{p\.presentation\.barVisibleCount\} \* 42px \+ 300px\)/);
   assert.match(settings, /data-testid="range-toolbar-visible-count"/);
   assert.match(styles, /\.toolbar-horizontal-scroll \.toolbar-horizontal-fixed-mode\s*\{ inset-inline-start: 48px; \}/);
+});
+
+test('Floating Bar collapses to one draggable selected-tool icon and expands on tap', () => {
+  assert.match(component, /data-testid="button-toolbar-expand"/);
+  assert.match(component, /data-toolbar-selected-tool=\{selectedToolId\}/);
+  assert.match(component, /collapsedFloatingBar:\s*p\.state\.style === 'compact' && p\.state\.collapsed/);
+  assert.match(component, /defaultCompactTopLeft/);
+  assert.doesNotMatch(component, /toolbar-collapsed-controls/);
 });
 
 test('Floating Bar has independent 3D artwork, theme, opacity, and adjustment controls', () => {
