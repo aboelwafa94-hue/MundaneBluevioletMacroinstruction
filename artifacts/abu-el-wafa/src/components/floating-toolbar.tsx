@@ -150,10 +150,15 @@ const RADIAL_ICON_TINTS: Record<string, { dark: string; light: string }> = {
   undo: { dark: '#c6a2ff', light: '#7042ad' },
   redo: { dark: '#9dd780', light: '#397b37' },
   delete: { dark: '#ff8585', light: '#bd3434' },
+  'width-settings': { dark: '#ffc857', light: '#986300' },
 };
 function radialIconTint(id: string, theme: ToolbarTheme) {
   const normalizedId = id.startsWith('shape-') ? id.slice('shape-'.length) : id;
   return RADIAL_ICON_TINTS[normalizedId]?.[theme] ?? (theme === 'light' ? '#176f7a' : '#70d8ce');
+}
+function radialEntryShowsColor(id: string) {
+  return id === 'pen' || id === 'highlight' || id === 'text' || id === 'shapes'
+    || id.startsWith('shape-');
 }
 const SAMPLE = [4, 22, 14, 12, 26, 8, 38, 14, 50, 22, 62, 16, 74, 8];
 const SAMPLE_W = [0.6, 0.8, 1.1, 1.25, 1, 0.75, 0.6];
@@ -1914,9 +1919,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicDetailRow = Math.max(8, Math.min(10, Math.round(openSize * 0.026)));
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
     const iconTint = radialIconTint(entry.id, p.presentation.theme);
+    const showColorIndicator = Boolean(entry.active && radialEntryShowsColor(entry.id));
     return <div key={entry.id} className="absolute"
       data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
       <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
+        data-color-indicator={showColorIndicator ? 'true' : undefined}
         aria-expanded={isPalette ? fly === 'color' : undefined}
         data-active={entry.active ? 'true' : 'false'}
         title={entry.label}
@@ -1926,12 +1933,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           else if (entry.id === 'highlight' && p.tool === 'highlight') toggleFly('highlight', event);
           else { entry.onClick(); closeAfterSelection(); }
         }}
-        className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-75 disabled:pointer-events-none',
+        className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-100 disabled:pointer-events-none',
           isMate && 'radial-c-tool-button',
           isClassic && 'radial-classic-tool',
           entry.active && 'radial-tool-active')}
         style={{ width: isClassic ? Math.max(42, openSize * 0.20) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
           height: isClassic ? Math.max(40, openSize * 0.16) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
+          '--radial-active-color': activeRadialColor,
           ...(isClassic ? {
             '--classic-tool-icon-size': `${classicIconSize}px`,
             '--classic-tool-icon-row': `${classicIconRow}px`,
@@ -2059,10 +2067,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       </>}
       {open && <>
         {!isMate && <>
-          <button type="button" data-testid="radial-page-prev" aria-label={t('مجموعة الأدوات السابقة', 'Previous tool group')} onClick={() => changePage(page - 1)}
-            className="radial-page-control absolute left-0 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronLeft className="size-3.5" /></button>
+           <button type="button" data-testid="radial-page-prev" aria-label={t('مجموعة الأدوات السابقة', 'Previous tool group')} onClick={() => changePage(page - 1)}
+             className="radial-page-control absolute left-0 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronLeft className="size-3.5" style={{ color: radialIconTint('previous-page', p.presentation.theme) }} /></button>
           <button type="button" data-testid="radial-page-next" aria-label={t('مجموعة الأدوات التالية', 'Next tool group')} onClick={() => changePage(page + 1)}
-            className="radial-page-control absolute right-0 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronRight className="size-3.5" /></button>
+             className="radial-page-control absolute right-0 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full border shadow-md"><ChevronRight className="size-3.5" style={{ color: radialIconTint('next-page', p.presentation.theme) }} /></button>
         </>}
         {isMate
           ? <div data-testid="button-radial-grip" role="group" aria-label={t('مقبض تحريك الشريط', 'Toolbar drag handle')} tabIndex={p.presentation.locked ? -1 : 0}
@@ -2154,7 +2162,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               onClick={(event) => { if (!open) setOpen(true); toggleFly('width', event); }}
               className="radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
               style={{ left: position.left - 14, top: position.top - 14 }}>
-              <SlidersHorizontal className="size-4" />
+              <SlidersHorizontal className="size-4" style={{ color: radialIconTint('width-settings', p.presentation.theme) }} />
             </button>;
           }
           if (item === 'inputMode') {
@@ -2176,13 +2184,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           const entry = toolEntry(tool);
           const Icon = entry.icon;
           const active = tool === 'shapes' ? isShape : p.tool === tool;
+          const showColorIndicator = Boolean(active && radialEntryShowsColor(entry.id));
           return <button key={item} type="button" data-radial-fixed-control
             data-testid={`radial-closed-tool-${tool}`} aria-label={entry.label} title={entry.label}
             aria-pressed={active}
+            data-color-indicator={showColorIndicator ? 'true' : undefined}
             onClick={() => p.onTool(tool === 'shapes' ? p.shape : tool)}
             className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
               active && 'radial-fixed-control-active')}
-            style={{ left: position.left - 14, top: position.top - 14 }}>
+            style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor } as CSSProperties}>
             <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme) }} strokeWidth={2.4} />
           </button>;
         })}

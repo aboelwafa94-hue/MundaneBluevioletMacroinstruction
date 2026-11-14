@@ -121,6 +121,15 @@ describe('PDF display geometry', () => {
     assert.ok(layout.total > layout.hs.reduce((sum, height) => sum + height, 0));
   });
 
+  it('supports a nearly invisible divider between continuous pages', () => {
+    const layout = computePdfContinuousPageLayout({
+      pages: [{ w: 600, h: 800 }, { w: 600, h: 800 }],
+      referencePage: 0, viewportWidth: 900, viewportHeight: 700, mode: 'width', gap: 2,
+    });
+    assert.equal(layout.tops[1], layout.tops[0] + layout.hs[0] + 2);
+    assert.equal(layout.total, layout.hs[0] + layout.hs[1] + 2);
+  });
+
   it('uses the selected reference page for a stable fullscreen scale across mixed page sizes', () => {
     const layout = computePdfContinuousPageLayout({
       pages: [{ w: 600, h: 800 }, { w: 1200, h: 900 }],
