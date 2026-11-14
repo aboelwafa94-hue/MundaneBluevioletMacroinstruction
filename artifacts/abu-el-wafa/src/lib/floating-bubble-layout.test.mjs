@@ -82,6 +82,14 @@ test('primary and floating PDFs have separate fullscreen controls and states', a
   assert.match(workspace, /floatingFitRevision/);
 });
 
+test('fullscreen utility icons are separated into labeled groups with touch-sized buttons', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /data-testid="fullscreen-top-utility-controls"[^]*max-w-\[calc\(100vw-5rem\)\][^]*gap-3/);
+  assert.match(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*items-center gap-2 rounded-2xl/);
+  assert.match(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*items-center gap-2 rounded-2xl/);
+  assert.match(workspace, /size-10 shrink-0 place-items-center rounded-xl/);
+});
+
 test('ungrouped bubbles are separated and clamped even near a screen edge', () => {
   const [first, second] = separateFloatingBubblePositions(
     { x: 8, y: 100 },

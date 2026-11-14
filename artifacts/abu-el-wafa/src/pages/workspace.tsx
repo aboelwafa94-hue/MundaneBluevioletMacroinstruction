@@ -4130,39 +4130,46 @@ function Workspace({
         )}
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-top-utility-controls" dir="ltr"
-            className="pointer-events-auto absolute left-3 top-3 z-[45] flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-            <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
-              aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
-              className="theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
-              title={t('الملفات السابقة', 'Previous files')}>
-              <FolderOpen className="size-4" />
-            </button>
-            <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
-              onClick={backToLibrary}
-              className="theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.76)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
-              title={t('العودة إلى المكتبة', 'Back to library')}>
-              <ArrowLeft className="size-4 rtl:rotate-180" />
-            </button>
+            className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-5rem)] flex-wrap items-center gap-3">
+            <div role="group" aria-label={t('التنقل بين الملفات', 'File navigation')}
+              className="flex shrink-0 items-center gap-2 rounded-2xl border border-border/70 bg-[hsl(221_46%_7%/0.92)] p-1.5 shadow-lg backdrop-blur-md">
+              <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
+                aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
+                className="theme-chrome grid size-10 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.96)] text-foreground shadow-sm hover:bg-secondary"
+                title={t('الملفات السابقة', 'Previous files')}>
+                <FolderOpen className="size-4" />
+              </button>
+              <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
+                onClick={backToLibrary}
+                className="theme-chrome grid size-10 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.96)] text-foreground shadow-sm hover:bg-secondary"
+                title={t('العودة إلى المكتبة', 'Back to library')}>
+                <ArrowLeft className="size-4 rtl:rotate-180" />
+              </button>
+            </div>
             {meta?.kind === 'pdf' && <>
-              <button type="button" data-testid="button-open-teacher-tools-fullscreen" aria-label={t('أدوات المعلم', 'Teaching tools')}
-                aria-pressed={teacherMenuOpen || !!teacherSelectionMode} aria-expanded={teacherMenuOpen}
-                onClick={() => setTeacherMenuOpen((open) => !open)}
-                className={cn('theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary', (teacherMenuOpen || !!teacherSelectionMode) && 'bg-primary text-primary-foreground')}
-                title={t('أدوات المعلم', 'Teaching tools')}>
-                <ClipboardCheck className="size-4" />
-              </button>
-              <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
-                aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
-                className={cn('theme-chrome grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary', geometryPanelOpen && 'bg-primary text-primary-foreground')}
-                title={t('أدوات القياس الهندسية', 'Geometry tools')}>
-                <Ruler className="size-4" />
-              </button>
-              {geometryTools?.tool && <GeometryToolDrawToggle
-                state={geometryTools}
-                onChange={updateGeometryTools}
-                testId="button-geometry-lock-draw-fullscreen"
-                t={t}
-              />}
+              <span aria-hidden="true" className="h-9 w-px shrink-0 bg-border/80" />
+              <div role="group" aria-label={t('أدوات الدرس والرسم', 'Teaching and drawing tools')}
+                className="flex shrink-0 items-center gap-2 rounded-2xl border border-border/70 bg-[hsl(221_46%_7%/0.92)] p-1.5 shadow-lg backdrop-blur-md">
+                <button type="button" data-testid="button-open-teacher-tools-fullscreen" aria-label={t('أدوات المعلم', 'Teaching tools')}
+                  aria-pressed={teacherMenuOpen || !!teacherSelectionMode} aria-expanded={teacherMenuOpen}
+                  onClick={() => setTeacherMenuOpen((open) => !open)}
+                  className={cn('theme-chrome grid size-10 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.96)] text-foreground shadow-sm hover:bg-secondary', (teacherMenuOpen || !!teacherSelectionMode) && 'bg-primary text-primary-foreground')}
+                  title={t('أدوات المعلم', 'Teaching tools')}>
+                  <ClipboardCheck className="size-4" />
+                </button>
+                <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
+                  aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
+                  className={cn('theme-chrome grid size-10 shrink-0 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.96)] text-foreground shadow-sm hover:bg-secondary', geometryPanelOpen && 'bg-primary text-primary-foreground')}
+                  title={t('أدوات القياس الهندسية', 'Geometry tools')}>
+                  <Ruler className="size-4" />
+                </button>
+                {geometryTools?.tool && <GeometryToolDrawToggle
+                  state={geometryTools}
+                  onChange={updateGeometryTools}
+                  testId="button-geometry-lock-draw-fullscreen"
+                  t={t}
+                />}
+              </div>
             </>}
           </div>
         )}
