@@ -12,6 +12,8 @@ test('editable angle keeps its rays linked and recalculates the degree label', (
     vertex: { x: 10, y: 10 }, firstEnd: { x: 60, y: 10 }, secondEnd: { x: 10, y: 60 },
   };
   assert.equal(angleMetrics(angle).degrees, 90);
+  assert.equal(angleMetrics(angle).label.text, '90°');
+  assert.ok(angleMetrics(angle).label.width >= 34 && angleMetrics(angle).label.height >= 21);
   const changed = setAngleDegrees(angle, 45);
   assert.equal(angleMetrics(changed).degrees, 45);
   assert.equal(Math.round(Math.hypot(changed.secondEnd.x - changed.vertex.x, changed.secondEnd.y - changed.vertex.y)), 50);

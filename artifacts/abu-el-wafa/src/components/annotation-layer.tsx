@@ -67,10 +67,12 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
         <line x1={o.vertex.x} y1={o.vertex.y} x2={o.secondEnd.x} y2={o.secondEnd.y} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
         {o.showMeasurement !== false && <>
           <polyline points={arc} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, o.width * 0.55)} />
-          <text x={metrics.labelPoint.x} y={metrics.labelPoint.y} textAnchor="middle" dominantBaseline="middle"
-            fontSize="12" fontFamily={TEXT_FONT} fill={color} stroke="white" strokeWidth="2.5" paintOrder="stroke" pointerEvents="none">
-            {metrics.label.text}
-          </text>
+          <g data-testid="angle-measurement-badge" transform={`translate(${metrics.labelPoint.x} ${metrics.labelPoint.y})`} pointerEvents="none">
+            <rect x={-metrics.label.width / 2} y={-metrics.label.height / 2} width={metrics.label.width} height={metrics.label.height}
+              rx="7" fill="#17212b" stroke="#fff" strokeWidth="1.5" />
+            <text x="0" y="0" textAnchor="middle" dominantBaseline="middle" fontSize="12" fontWeight="700"
+              fontFamily={TEXT_FONT} fill="#fff">{metrics.label.text}</text>
+          </g>
         </>}
       </g>;
     }
@@ -1046,9 +1048,13 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
             strokeDasharray={`${5 / scale} ${4 / scale}`} pointerEvents="none" />
         )}
         {anglePreviewLabel && anglePreviewLabelPoint && (
-          <text data-testid="angle-live-measurement" x={anglePreviewLabelPoint.x} y={anglePreviewLabelPoint.y}
-            textAnchor="middle" fill={angleConstruction?.color ?? color} fontSize={14 / Math.max(scale, 0.5)}
-            fontWeight="700" pointerEvents="none">{anglePreviewLabel}</text>
+          <g transform={`translate(${anglePreviewLabelPoint.x} ${anglePreviewLabelPoint.y})`} pointerEvents="none">
+            <rect data-testid="angle-live-measurement-bg" x={-24 / Math.max(scale, 0.5)} y={-11 / Math.max(scale, 0.5)}
+              width={48 / Math.max(scale, 0.5)} height={22 / Math.max(scale, 0.5)} rx={8 / Math.max(scale, 0.5)}
+              fill="#17212b" stroke="#fff" strokeWidth={1.5 / Math.max(scale, 0.5)} />
+            <text data-testid="angle-live-measurement" x="0" y="0" textAnchor="middle" dominantBaseline="middle"
+              fill="#fff" fontSize={13 / Math.max(scale, 0.5)} fontWeight="700">{anglePreviewLabel}</text>
+          </g>
         )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}
         {(interactive || androidAutoInputRouting) && tool === 'eraser' && eraserCursor && (

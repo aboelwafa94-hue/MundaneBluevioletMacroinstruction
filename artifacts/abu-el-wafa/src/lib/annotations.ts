@@ -80,7 +80,7 @@ export function bbox(o: AnnObj): Box {
   if (o.type === 'angle') {
     const { radius, labelPoint, label } = angleMetrics(o);
     const xs = [o.vertex.x, o.firstEnd.x, o.secondEnd.x, labelPoint.x - label.width / 2, labelPoint.x + label.width / 2];
-    const ys = [o.vertex.y, o.firstEnd.y, o.secondEnd.y, labelPoint.y - label.height, labelPoint.y + label.height / 2];
+    const ys = [o.vertex.y, o.firstEnd.y, o.secondEnd.y, labelPoint.y - label.height / 2, labelPoint.y + label.height / 2];
     return {
       x: Math.min(...xs) - radius - o.width,
       y: Math.min(...ys) - radius - o.width,
@@ -168,7 +168,7 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
       if (distSeg(x, y, arcPoints[i]!, arcPoints[i + 1]!, arcPoints[i + 2]!, arcPoints[i + 3]!) <= r) return true;
     }
     return o.showMeasurement !== false
-      && inBox(x, y, { x: labelPoint.x - label.width / 2, y: labelPoint.y - label.height, w: label.width, h: label.height * 1.5 }, tol);
+      && inBox(x, y, { x: labelPoint.x - label.width / 2, y: labelPoint.y - label.height / 2, w: label.width, h: label.height }, tol);
   }
   const r = tol + o.width / 2;
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
