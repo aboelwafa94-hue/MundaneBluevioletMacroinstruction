@@ -26,11 +26,10 @@ function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
   const arc = metrics.arcPoints.map((value, index) => index % 2 === 0 ? `${value},${metrics.arcPoints[index + 1]}` : '').filter(Boolean).join(' ');
   return <g pointerEvents="none">
     {showArc && <polyline points={arc} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, angle.width * 0.55)} />}
-    <g data-testid="angle-measurement-badge" transform={`translate(${metrics.labelPoint.x} ${metrics.labelPoint.y})`}>
-      <rect x={-metrics.label.width / 2} y={-metrics.label.height / 2} width={metrics.label.width} height={metrics.label.height}
-        rx="7" fill="#17212b" stroke="#fff" strokeWidth="1.5" />
-      <text x="0" y="0" textAnchor="middle" dominantBaseline="middle" fontSize={metrics.label.fontSize} fontWeight="700"
-        fontFamily={TEXT_FONT} fill="#fff">{metrics.label.text}</text>
+    <g transform={`translate(${metrics.labelPoint.x} ${metrics.labelPoint.y})`}>
+      <text data-testid="angle-measurement-label" x="0" y="0" textAnchor="middle" dominantBaseline="middle"
+        fontSize={Math.max(7, metrics.label.fontSize * 0.78)} fontWeight="500"
+        fontFamily={TEXT_FONT} fill={color} fillOpacity={strokeOpacity}>{metrics.label.text}</text>
     </g>
   </g>;
 }
@@ -1048,13 +1047,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
             stroke={angleConstruction.color} strokeWidth={angleConstruction.width}
             strokeDasharray={`${5 / scale} ${4 / scale}`} pointerEvents="none" />
         )}
-        {anglePreviewMetrics && (
+        {anglePreviewMetrics && angleConstruction && (
           <g transform={`translate(${anglePreviewMetrics.labelPoint.x} ${anglePreviewMetrics.labelPoint.y})`} pointerEvents="none">
-            <rect data-testid="angle-live-measurement-bg" x={-anglePreviewMetrics.label.width / 2} y={-anglePreviewMetrics.label.height / 2}
-              width={anglePreviewMetrics.label.width} height={anglePreviewMetrics.label.height} rx="7"
-              fill="#17212b" stroke="#fff" strokeWidth={1.5 / Math.max(scale, 0.5)} />
             <text data-testid="angle-live-measurement" x="0" y="0" textAnchor="middle" dominantBaseline="middle"
-              fill="#fff" fontSize={anglePreviewMetrics.label.fontSize} fontWeight="700">{anglePreviewMetrics.label.text}</text>
+              fill={angleConstruction.color} fontSize={Math.max(7, anglePreviewMetrics.label.fontSize * 0.78)}
+              fontWeight="500">{anglePreviewMetrics.label.text}</text>
           </g>
         )}
         {objects.filter((o) => erasing.has(o.id)).map((o) => <g key={o.id} opacity={0.18}><AnnShape o={o} /></g>)}

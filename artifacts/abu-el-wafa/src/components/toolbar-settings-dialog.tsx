@@ -36,6 +36,9 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
   const { t } = useSettings();
   const patch = (next: Partial<ToolbarState>) => onState({ ...state, ...next });
   const patchPresentation = (next: Partial<ToolbarPresentation>) => onPresentation({ ...presentation, ...next });
+  const isFloatingBar = state.style === 'compact';
+  const opacity = isFloatingBar ? presentation.floatingBarOpacity : presentation.opacity;
+  const theme = isFloatingBar ? presentation.floatingBarTheme : presentation.theme;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -96,25 +99,25 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
           <h3 className="text-sm font-semibold">{t('راحة الاستخدام', 'Comfort')}</h3>
           <label className="flex items-center gap-3 text-sm">
             <span className="min-w-20">{t('الشفافية', 'Opacity')}</span>
-            <input data-testid="input-toolbar-opacity" aria-label={t('شفافية الشريط', 'Toolbar opacity')} type="range" min="10" max="100" value={presentation.opacity} onChange={(e) => patchPresentation({ opacity: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
-            <output data-testid="text-toolbar-opacity" className="w-10 text-end font-mono-num text-xs">{presentation.opacity}%</output>
+            <input data-testid="input-toolbar-opacity" aria-label={t('شفافية الشريط', 'Toolbar opacity')} type="range" min="10" max="100" value={opacity} onChange={(e) => patchPresentation(isFloatingBar ? { floatingBarOpacity: Number(e.target.value) } : { opacity: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
+            <output data-testid="text-toolbar-opacity" className="w-10 text-end font-mono-num text-xs">{opacity}%</output>
           </label>
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('حجم الشريط', 'Toolbar size')}>
             {(['small', 'medium', 'large'] as const).map((size) => <button key={size} type="button" role="radio" aria-checked={presentation.size === size} data-testid={`toolbar-size-${size}`} onClick={() => patchPresentation({ size, classicRadialSize: size === 'small' ? 260 : size === 'medium' ? 320 : 440 })} className={cn('h-8 rounded-lg border px-3 text-xs', presentation.size === size ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border hover:bg-secondary')}>{t(size === 'small' ? 'صغير' : size === 'large' ? 'كبير' : 'متوسط', size)}</button>)}
           </div>
           <label className="flex items-center gap-2 text-sm"><input data-testid="checkbox-toolbar-lock" type="checkbox" checked={presentation.locked} onChange={(e) => patchPresentation({ locked: e.target.checked })} className="accent-[hsl(var(--gold))]" />{t('قفل موضع الشريط', 'Lock toolbar position')}</label>
-          <label className="flex items-center gap-2 text-sm"><input data-testid="checkbox-toolbar-autoclose" type="checkbox" checked={presentation.autoClose} onChange={(e) => patchPresentation({ autoClose: e.target.checked })} className="accent-[hsl(var(--gold))]" />{t('إغلاق الدائرة بعد اختيار الأداة', 'Close radial after choosing a tool')}</label>
+          {!isFloatingBar && <label className="flex items-center gap-2 text-sm"><input data-testid="checkbox-toolbar-autoclose" type="checkbox" checked={presentation.autoClose} onChange={(e) => patchPresentation({ autoClose: e.target.checked })} className="accent-[hsl(var(--gold))]" />{t('إغلاق الدائرة بعد اختيار الأداة', 'Close radial after choosing a tool')}</label>}
           <div className="space-y-1.5">
-            <h4 className="text-xs font-semibold text-muted-foreground">{t('مظهر الشريط', 'Toolbar appearance')}</h4>
+            <h4 className="text-xs font-semibold text-muted-foreground">{t(isFloatingBar ? 'خلفية Floating Bar' : 'مظهر الشريط', isFloatingBar ? 'Floating Bar background' : 'Toolbar appearance')}</h4>
             <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label={t('مظهر الشريط', 'Toolbar appearance')}>
-              {(['dark', 'light'] as const).map((theme) => <button key={theme} type="button" role="radio" aria-checked={presentation.theme === theme}
-                data-testid={`toolbar-theme-${theme}`} onClick={() => patchPresentation({ theme })}
-                className={cn('h-8 rounded-lg border text-xs', presentation.theme === theme ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border hover:bg-secondary')}>
+              {(['dark', 'light'] as const).map((theme) => <button key={theme} type="button" role="radio" aria-checked={(isFloatingBar ? presentation.floatingBarTheme : presentation.theme) === theme}
+                data-testid={`toolbar-theme-${theme}`} onClick={() => patchPresentation(isFloatingBar ? { floatingBarTheme: theme } : { theme })}
+                className={cn('h-8 rounded-lg border text-xs', (isFloatingBar ? presentation.floatingBarTheme : presentation.theme) === theme ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border hover:bg-secondary')}>
                 {t(theme === 'dark' ? 'داكن' : 'فاتح', theme === 'dark' ? 'Dark' : 'Light')}
               </button>)}
             </div>
           </div>
-          <div className="space-y-1.5">
+          {!isFloatingBar && <div className="space-y-1.5">
             <h4 className="text-xs font-semibold text-muted-foreground">{t('سرعة الحركة', 'Animation speed')}</h4>
             <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('سرعة الحركة', 'Animation speed')}>
               {(['fast', 'normal', 'slow'] as const).map((animationSpeed) => <button key={animationSpeed} type="button" role="radio" aria-checked={presentation.animationSpeed === animationSpeed}
@@ -123,8 +126,30 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
                 {t(animationSpeed === 'fast' ? 'سريع' : animationSpeed === 'slow' ? 'بطيء' : 'متوسط', animationSpeed)}
               </button>)}
             </div>
-          </div>
+          </div>}
         </section>
+
+        {isFloatingBar && <section data-testid="floating-bar-appearance-settings" className="space-y-3 rounded-xl border border-border p-3">
+          <h3 className="text-sm font-semibold">{t('شكل Floating Bar', 'Floating Bar style')}</h3>
+          <label className="flex min-h-10 items-center justify-between gap-3 text-sm">
+            <span>{t('رسومات الأدوات', 'Tool artwork')}</span>
+            <select data-testid="select-floating-bar-icon-style" value={presentation.floatingBarIconStyle}
+              onChange={(event) => patchPresentation({ floatingBarIconStyle: event.target.value as ToolbarPresentation['floatingBarIconStyle'] })}
+              className="min-h-9 min-w-40 rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="modern3d">{t('Modern 3D · أدوات واقعية', 'Modern 3D · realistic tools')}</option>
+              <option value="classic">{t('Classic · أيقونات خطية', 'Classic · outline icons')}</option>
+            </select>
+          </label>
+          <label className="grid grid-cols-[minmax(0,1fr)_minmax(6rem,1.4fr)_2rem] items-center gap-2 text-xs">
+            <span>{t('حجم أيقونات الأدوات', 'Tool icon size')}</span>
+            <input data-testid="range-floating-bar-icon-size" type="range" min="12" max="32" step="1"
+              value={presentation.iconSizes.dock}
+              onChange={(event) => patchPresentation({ iconSizes: { ...presentation.iconSizes, dock: Number(event.currentTarget.value) } })}
+              className="accent-[hsl(var(--petrol))]" />
+            <output data-testid="text-floating-bar-icon-size" className="text-end font-mono-num">{presentation.iconSizes.dock}</output>
+          </label>
+          <p className="text-[10px] text-muted-foreground">{t('الشريط أفقي ومستدير؛ اسحبي المقبض لتحريكه، وتُحفظ إعداداته بعيدًا عن الراديال وSmart Dock.', 'The bar stays horizontal and rounded. Drag its grip to move it; these settings remain independent from the radial toolbar and Smart Dock.')}</p>
+        </section>}
 
         <section className="flex flex-wrap items-center gap-3 rounded-xl border border-[hsl(var(--petrol)/0.4)] bg-[hsl(var(--petrol)/0.06)] p-3">
           <PenTool className="size-4 shrink-0 text-[hsl(var(--petrol))]" />
