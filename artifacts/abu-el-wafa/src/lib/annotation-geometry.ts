@@ -37,7 +37,10 @@ export function angleMetrics(angle: AngleObj) {
   };
   const degrees = Math.round(Math.abs(sweep) * 180 / Math.PI);
   const text = `${degrees}°`;
-  return { firstAngle, secondAngle, sweep, degrees, radius, arcPoints, labelPoint, label: { text, width: Math.max(16, text.length * 8), height: 14 } };
+  return {
+    firstAngle, secondAngle, sweep, degrees, radius, arcPoints, labelPoint,
+    label: { text, width: Math.max(34, text.length * 8 + 10), height: 21 },
+  };
 }
 
 function localCorners(object: ShapeObj) {

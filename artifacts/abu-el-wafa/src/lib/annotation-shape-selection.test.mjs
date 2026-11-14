@@ -21,6 +21,9 @@ test('new angle annotations stay linked so rays, arc, and measurement update tog
   assert.match(source, /geometryHandlePositions\(displaySelectedGeometry\)/);
   assert.match(source, /setAngleDegrees\(next, angleDegrees\)/);
   assert.match(source, /data-testid="editable-angle"/);
+  assert.match(source, /data-testid="angle-measurement-badge"/);
+  assert.match(source, /fill="#17212b" stroke="#fff"/);
+  assert.match(source, /data-testid="angle-live-measurement"/);
 });
 
 test('selected geometry exposes rotation, fill, border, and angle controls', () => {
