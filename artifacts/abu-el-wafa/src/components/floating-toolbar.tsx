@@ -127,6 +127,34 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   circle: { icon: Circle, ar: 'دائرة', en: 'Circle', key: 'C' },
   angle: { icon: Triangle, ar: 'زاوية', en: 'Angle', key: 'G' },
 };
+const RADIAL_ICON_TINTS: Record<string, { dark: string; light: string }> = {
+  select: { dark: '#62c9ff', light: '#087eb9' },
+  pen: { dark: '#41dfbd', light: '#087f69' },
+  highlight: { dark: '#ffd166', light: '#9b6800' },
+  eraser: { dark: '#ff91ad', light: '#c93f68' },
+  text: { dark: '#c6a2ff', light: '#7042ad' },
+  shapes: { dark: '#82baff', light: '#315fba' },
+  'teacher-tools': { dark: '#ffd166', light: '#966000' },
+  line: { dark: '#5bd5ef', light: '#007e98' },
+  arrow: { dark: '#ffc857', light: '#986300' },
+  rect: { dark: '#70d6ff', light: '#116eaa' },
+  ellipse: { dark: '#a2e9d0', light: '#087e70' },
+  circle: { dark: '#ffa36c', light: '#b84b20' },
+  angle: { dark: '#d5a6ff', light: '#7842b2' },
+  pointer: { dark: '#ff987e', light: '#bd5030' },
+  'previous-page': { dark: '#9edfff', light: '#1669a0' },
+  'next-page': { dark: '#9edfff', light: '#1669a0' },
+  calculator: { dark: '#75dbc9', light: '#087d72' },
+  whiteboard: { dark: '#8db7ff', light: '#315fba' },
+  files: { dark: '#a9ceff', light: '#315fba' },
+  undo: { dark: '#c6a2ff', light: '#7042ad' },
+  redo: { dark: '#9dd780', light: '#397b37' },
+  delete: { dark: '#ff8585', light: '#bd3434' },
+};
+function radialIconTint(id: string, theme: ToolbarTheme) {
+  const normalizedId = id.startsWith('shape-') ? id.slice('shape-'.length) : id;
+  return RADIAL_ICON_TINTS[normalizedId]?.[theme] ?? (theme === 'light' ? '#176f7a' : '#70d8ce');
+}
 const SAMPLE = [4, 22, 14, 12, 26, 8, 38, 14, 50, 22, 62, 16, 74, 8];
 const SAMPLE_W = [0.6, 0.8, 1.1, 1.25, 1, 0.75, 0.6];
 
@@ -696,7 +724,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'floating-toolbar-root absolute z-30 select-none', !drag && 'transition-[top,left,right,bottom] duration-200')}
-      style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px` } as CSSProperties}
+      style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px`, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
     >
       <div
         ref={horizontalScroll ? scrollViewportRef : undefined}
@@ -963,14 +991,15 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <TBtn side={tipSide} testId="button-hide-toolbar" label={t('إخفاء الشريط', 'Hide toolbar')} shortcut={p.keys.toolbar} onClick={() => { setFly(null); p.onState({ ...p.state, hidden: true }); }}><EyeOff className="size-[17px] toolbar-scalable-icon" /></TBtn>
       </div>
       {p.state.collapsed && (
-        <div className="flex items-center gap-1 rounded-xl border border-[hsl(218_30%_22%/0.8)] bg-[hsl(221_46%_8%/0.78)] p-1 shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72)]">
+        <div data-testid="toolbar-collapsed-controls"
+          className="toolbar-collapsed-controls toolbar-collapsed-surface flex items-center gap-2 rounded-xl border p-2 shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72)]">
           <button type="button" data-testid="button-toolbar-grip-collapsed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
             onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary touch-none cursor-grab active:cursor-grabbing">
-            <GripVertical className="size-4" />
+            className="grid size-10 shrink-0 place-items-center rounded-lg text-[hsl(var(--gold))] hover:bg-secondary touch-none cursor-grab active:cursor-grabbing">
+            <GripVertical className="size-5" />
           </button>
           <button type="button" data-testid="input-mode-toggle" aria-label={p.inputMode === 'scroll' ? t('التبديل إلى وضع الكتابة', 'Switch to write mode') : t('التبديل إلى وضع التمرير', 'Switch to scroll mode')} aria-pressed={p.inputMode === 'write'} onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
-            className={cn('h-7 rounded-md px-2 text-[10px] font-bold tracking-wide', p.inputMode === 'write' ? 'bg-[hsl(var(--petrol))] text-white' : 'bg-secondary text-foreground')}>
+            className={cn('min-h-11 min-w-[132px] rounded-lg border border-border/70 px-3 text-xs font-bold tracking-wide shadow-sm', p.inputMode === 'write' ? 'bg-[hsl(var(--petrol))] text-white' : 'bg-secondary text-foreground')}>
             {p.inputMode === 'write' ? 'WRITE · كتابة' : 'SCROLL · تمرير'}
           </button>
           <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
@@ -978,10 +1007,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
             onApply={p.onQuickColor} activeColor={p.color}
             theme={p.presentation.theme}
-            testPrefix="compact" side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'} />
+            testPrefix="compact" side={dock === 'right' ? 'left' : dock === 'left' ? 'right' : dock === 'bottom' ? 'top' : 'bottom'}
+            touchTargets />
           <button type="button" data-testid="button-toolbar-expand" aria-label={t('فتح شريط الأدوات', 'Expand toolbar')} onClick={() => p.onState({ ...p.state, collapsed: false })}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary">
-            <ChevronDown className="size-4" />
+            className="grid size-10 shrink-0 place-items-center rounded-lg text-foreground hover:bg-secondary">
+            <ChevronDown className="size-5" />
           </button>
         </div>
       )}
@@ -1090,7 +1120,7 @@ function CustomColorPicker({ value, onChange, testId, label }: {
 function QuickColorRack({
   colors, onColorsChange, opacities, onOpacitiesChange, onApply, activeColor, activeOpacity, supportsOpacity,
   orientation = 'horizontal', side = 'top', testPrefix = 'toolbar',
-  theme = 'dark', portalMenus = false,
+  theme = 'dark', portalMenus = false, touchTargets = false,
 }: {
   colors: [string, string, string];
   onColorsChange: (colors: [string, string, string]) => void;
@@ -1105,6 +1135,7 @@ function QuickColorRack({
   testPrefix?: string;
   theme?: ToolbarTheme;
   portalMenus?: boolean;
+  touchTargets?: boolean;
 }) {
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1151,8 +1182,8 @@ function QuickColorRack({
       className={cn(
         'relative flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-1 shadow-sm',
         theme === 'light'
-          ? 'border-[hsl(220_16%_78%/0.9)] bg-[hsl(42_36%_99%/0.96)]'
-          : 'border-[hsl(218_30%_30%/0.75)] bg-[hsl(221_46%_7%/0.76)]',
+          ? cn('border-[hsl(220_16%_78%/0.9)]', touchTargets ? 'toolbar-collapsed-quick-colors' : 'bg-[hsl(42_36%_99%/0.96)]')
+          : cn('border-[hsl(218_30%_30%/0.75)]', touchTargets ? 'toolbar-collapsed-quick-colors' : 'bg-[hsl(221_46%_7%/0.76)]'),
         orientation === 'vertical' ? 'flex-col' : 'flex-row',
       )}>
       {colors.map((color, index) => (
@@ -1162,7 +1193,8 @@ function QuickColorRack({
             aria-pressed={activeColor.toLowerCase() === color.toLowerCase()}
             onClick={() => onApply(color, opacities[index] ?? undefined)}
             className={cn(
-              'size-6 rounded-full border shadow-sm transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              touchTargets ? 'size-8' : 'size-6',
+              'rounded-full border shadow-sm transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
               theme === 'light' ? 'border-black/20' : 'border-white/40',
               activeColor.toLowerCase() === color.toLowerCase()
                 && (theme === 'light' ? 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-white' : 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-[hsl(221_46%_8%)]'),
@@ -1173,12 +1205,13 @@ function QuickColorRack({
             aria-expanded={editingSlot === index}
             onClick={() => setEditingSlot((current) => current === index ? null : index)}
             className={cn(
-              'grid size-4 shrink-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              'grid shrink-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              touchTargets ? 'size-5' : 'size-4',
               theme === 'light'
                 ? 'border border-black/10 bg-[hsl(220_16%_92%)] text-[hsl(220_30%_25%)] hover:bg-[hsl(220_16%_86%)]'
                 : 'bg-[hsl(221_46%_4%/0.85)] text-[hsl(var(--gold))] hover:bg-secondary',
             )}>
-            <ChevronDown className="size-2.5" />
+            <ChevronDown className={touchTargets ? 'size-3' : 'size-2.5'} />
           </button>
           {editingSlot === index && (
             <Flyout theme={theme} style={flyStyle} label={t(`ألوان الخانة ${index + 1}`, `Color slot ${index + 1}`)} anchorToTrigger={portalMenus}>
@@ -1461,6 +1494,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const CenterToolIcon = isShape
     ? SHAPE_META[p.tool as ShapeTool].icon
     : p.tool === 'pen' ? BRUSH_META[p.brush].icon : TOOL_META[p.tool as ToolbarItem].icon;
+  const centerToolTint = radialIconTint(p.tool, p.presentation.theme);
   const centerToolLabel = isShape
     ? t(SHAPE_META[p.tool as ShapeTool].ar, SHAPE_META[p.tool as ShapeTool].en)
     : p.tool === 'pen' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
@@ -1879,6 +1913,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicLabelRow = Math.max(10, Math.min(13, Math.round(openSize * 0.034)));
     const classicDetailRow = Math.max(8, Math.min(10, Math.round(openSize * 0.026)));
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
+    const iconTint = radialIconTint(entry.id, p.presentation.theme);
     return <div key={entry.id} className="absolute"
       data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
       <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
@@ -1905,7 +1940,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             '--classic-tool-label-size': `${classicLabelSize}px`,
           } as CSSProperties : {}) }}>
         {isClassic
-          ? <><Icon className="radial-classic-tool-icon" strokeWidth={entry.active ? 2.4 : 2} />
+          ? <><Icon className="radial-classic-tool-icon" style={{ color: iconTint }} strokeWidth={entry.active ? 2.6 : 2.3} />
               <span className="radial-classic-tool-label">{classicLabel}</span>
               {entry.id === 'pen' && <span className="radial-classic-tool-detail">
                 <i style={{ background: p.color }} />{p.widths[p.level]}
@@ -1913,7 +1948,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </>
           : isPalette
             ? <span className="radial-c-color-swatch" style={{ background: p.color }} />
-             : <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px` }} strokeWidth={entry.active ? 2.4 : 2} />}
+             : <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint }} strokeWidth={entry.active ? 2.6 : 2.3} />}
       </button>
       {entry.option && <button type="button" data-radial-ignore-swipe data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
         aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
@@ -1927,7 +1962,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateFixedControls = [
     {
       id: 'quick-colors-edit', angle: 12, label: t('تعديل الألوان السريعة', 'Edit quick colors'),
-      icon: <Pencil className="size-3.5" />,
+      icon: <Pencil className="size-3.5" style={{ color: radialIconTint('pen', p.presentation.theme) }} />,
       action: (event: React.MouseEvent<HTMLButtonElement>) => toggleFly('quickColors', event),
       active: fly === 'quickColors',
     },
@@ -1935,7 +1970,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       id: 'input-mode', angle: 40,
       label: t(p.inputMode === 'write' ? 'وضع الكتابة، اضغط للتبديل إلى السحب' : 'وضع السحب، اضغط للتبديل إلى الكتابة',
         p.inputMode === 'write' ? 'WRITE mode, click to switch to SCROLL' : 'SCROLL mode, click to switch to WRITE'),
-      icon: p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />,
+      icon: p.inputMode === 'write'
+        ? <AnnotationPenIcon className="size-4" style={{ color: radialIconTint('pen', p.presentation.theme) }} />
+        : <Hand className="size-4" style={{ color: radialIconTint('select', p.presentation.theme) }} />,
       action: () => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'),
       active: false,
     },
@@ -1943,7 +1980,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       id: 'tool-arc-toggle', angle: 68,
       label: t(mateToolArcVisible ? 'إخفاء قوس الأدوات' : 'إظهار قوس الأدوات',
         mateToolArcVisible ? 'Hide tool arc' : 'Show tool arc'),
-      icon: mateToolArcVisible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />,
+      icon: mateToolArcVisible
+        ? <EyeOff className="size-3.5" style={{ color: radialIconTint('teacher-tools', p.presentation.theme) }} />
+        : <Eye className="size-3.5" style={{ color: radialIconTint('teacher-tools', p.presentation.theme) }} />,
       action: () => setMateToolArcVisible((visible) => !visible),
       active: false,
     },
@@ -2041,8 +2080,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 onKeyDown={onGripKey}
                 className="radial-c-center-button grid size-7 place-items-center rounded-full">
                 <span aria-hidden="true" className="radial-c-center-ring" />
-                <CenterToolIcon aria-hidden="true" className="radial-c-center-tool-icon absolute size-4" />
+                <CenterToolIcon aria-hidden="true" className="radial-c-center-tool-icon absolute size-4"
+                  style={{ color: centerToolTint }} />
                 <X aria-hidden="true" className="radial-c-center-x absolute size-4" />
+                <span aria-hidden="true" data-testid="radial-current-color"
+                  className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />
               </button>
             </div>
           : isClassic
@@ -2057,6 +2099,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                   className="radial-classic-center-button grid size-9 place-items-center rounded-full">
                   <span aria-hidden="true" className="radial-classic-center-mark"><i /><i /></span>
                   <X aria-hidden="true" className="radial-classic-center-x absolute size-4" />
+                  <span aria-hidden="true" data-testid="radial-current-color"
+                    className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />
                 </button>
               </div>
           : <div className="radial-center-surface absolute z-10 flex flex-row items-center justify-center gap-0.5 rounded-full border p-1 shadow-[0_5px_12px_-8px_hsl(222_60%_2%/0.8)]">
@@ -2122,7 +2166,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               className={cn('radial-closed-mode absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
                 p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}
               style={{ left: position.left - 14, top: position.top - 14 }}>
-              {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}
+              {p.inputMode === 'write'
+                ? <AnnotationPenIcon className="size-4" style={{ color: radialIconTint('pen', p.presentation.theme) }} />
+                : <Hand className="size-4" style={{ color: radialIconTint('select', p.presentation.theme) }} />}
             </button>;
           }
 
@@ -2137,7 +2183,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
               active && 'radial-fixed-control-active')}
             style={{ left: position.left - 14, top: position.top - 14 }}>
-            <Icon className="size-4" />
+            <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme) }} strokeWidth={2.4} />
           </button>;
         })}
         <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
@@ -2149,18 +2195,24 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           className={cn('radial-closed-center absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
             p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
           style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
-          <CenterToolIcon aria-hidden="true" className="size-4" />
+          <CenterToolIcon aria-hidden="true" className="size-4" style={{ color: centerToolTint }} />
+          <span aria-hidden="true" data-testid="radial-current-color"
+            className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />
         </button>
       </>}
       {!open && !isMate && <>
         <button type="button" data-testid="button-radial-open" aria-label={t('فتح أدوات التعليق', 'Open annotation tools')} onClick={() => setOpen(true)}
-          className="relative grid size-12 place-items-center rounded-full border border-[hsl(var(--gold)/0.42)] bg-[hsl(220_40%_12%)] text-[hsl(var(--gold))] shadow-lg">
-          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-5" /> : <Hand className="size-5" />}
-          <span className="absolute -bottom-1 rounded-full bg-[hsl(220_40%_8%)] px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-[hsl(var(--petrol))]">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
+          className="radial-closed-center relative grid size-12 place-items-center rounded-full border shadow-lg">
+          {p.inputMode === 'write'
+            ? <AnnotationPenIcon className="size-5" style={{ color: radialIconTint('pen', p.presentation.theme) }} />
+            : <Hand className="size-5" style={{ color: radialIconTint('select', p.presentation.theme) }} />}
+          <span aria-hidden="true" data-testid="radial-current-color"
+            className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />
+          <span className="radial-mode-label absolute -bottom-1 rounded-full px-1.5 py-0.5 text-[8px] font-semibold tracking-wide">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
         </button>
         <button type="button" data-testid="button-radial-grip-closed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
           disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
-          className="absolute -bottom-7 grid size-6 place-items-center rounded-full bg-[hsl(220_40%_12%)] text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>
+          className="radial-closed-grip absolute -bottom-7 grid size-6 place-items-center rounded-full text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>
         <div className="absolute start-[60px] top-1">
           <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
             opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
