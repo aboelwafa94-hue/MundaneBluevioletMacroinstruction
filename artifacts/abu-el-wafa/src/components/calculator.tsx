@@ -1007,7 +1007,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
             </div>
           </div>
         ) : (
-          <div className="calculator-keypad">
+          <div className={cn('calculator-keypad', !showModeMenu && !showQuickMenu && !showQuickSettings && 'calculator-keypad--fill')}>
             <div className="calculator-top-tools" role="toolbar" aria-label={t('أدوات الآلة الحاسبة', 'Calculator tools')}>
               <button type="button" data-testid="calc-tool-menu" aria-label={t('القائمة السريعة', 'Quick menu')} aria-expanded={showQuickMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickMenu((value) => !value); setShowQuickSettings(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickMenu && 'is-active')} title={t('السجل ومسح الإدخال الحالي', 'History and clear current input')}><Menu className="size-4" /></button>
               <button type="button" data-testid="calc-tool-sigma" aria-label={t('العمليات الإحصائية', 'Statistical functions')} onMouseDown={(e) => e.preventDefault()} onClick={() => openModeCategory('statistics')} className="calculator-top-tool" title={t('المتوسط والوسيط والانحراف المعياري', 'Mean, median, and standard deviation')}><Sigma className="size-4" /></button>

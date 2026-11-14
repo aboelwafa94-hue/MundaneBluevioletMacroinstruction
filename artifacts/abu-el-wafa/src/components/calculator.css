@@ -602,16 +602,16 @@
 .calculator-mode-option:focus-visible { outline: 2px solid var(--calc-petrol); outline-offset: 1px; }
 .calculator-resize-handle {
   position: absolute;
-  right: -8px;
-  bottom: -8px;
+  right: -14px;
+  bottom: -14px;
   z-index: 4;
   display: grid;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   place-items: center;
-  border: 1px solid #a8c2be;
-  border-radius: 7px;
-  background: #dce8e5;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
   color: #506c70;
   cursor: nwse-resize;
   touch-action: none;
@@ -621,37 +621,51 @@
   z-index: 4;
   display: grid;
   place-items: center;
-  border: 1px solid #a8c2be;
-  background: #dce8e5;
+  border: 1px solid transparent;
+  background: transparent;
   color: #506c70;
   touch-action: none;
   user-select: none;
 }
+.calculator-resize-edge > svg,
+.calculator-resize-handle > svg { opacity: 0; }
+.calculator-resize-edge::before,
+.calculator-resize-handle::before {
+  content: "";
+  display: block;
+  border-radius: 999px;
+  background: #668783;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 90%), 0 1px 3px rgb(14 39 43 / 24%);
+  pointer-events: none;
+}
 .calculator-resize-width {
   top: 50%;
-  right: -8px;
-  width: 16px;
-  height: 50px;
+  right: -14px;
+  width: 32px;
+  height: 52px;
   transform: translateY(-50%);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 12px 12px 0;
   cursor: ew-resize;
 }
+.calculator-resize-width::before { width: 4px; height: 27px; }
 .calculator-resize-height {
-  bottom: -8px;
+  bottom: -14px;
   left: 50%;
-  width: 52px;
-  height: 16px;
+  width: 56px;
+  height: 32px;
   transform: translateX(-50%);
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 12px 12px;
   cursor: ns-resize;
 }
+.calculator-resize-height::before { width: 31px; height: 4px; }
+.calculator-resize-handle::before { width: 18px; height: 4px; transform: rotate(-45deg); }
 .calculator-resize-edge:hover,
 .calculator-resize-edge:focus-visible,
 .calculator-resize-handle:hover,
 .calculator-resize-handle:focus-visible {
   outline: 2px solid var(--calc-petrol);
   outline-offset: 1px;
-  background: #cbdedb;
+  background: rgb(203 222 219 / 72%);
   color: var(--calc-petrol-dark);
 }
 .calculator-control.is-active { border-color: var(--calc-gold); color: #624b18; background: #f2e8cf; }
@@ -1177,4 +1191,38 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .calculator-key { transition: none; }
+}
+
+@media (min-height: 640px) {
+  .calculator-keypad--fill {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .calculator-keypad--fill > [data-testid="calculator-basic-panel"],
+  .calculator-keypad--fill > [data-testid="calculator-scientific-panel"] {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .calculator-keypad--fill .calculator-scientific-layout,
+  .calculator-keypad--fill .calculator-basic-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .calculator-keypad--fill .calculator-science,
+  .calculator-keypad--fill .calculator-number-pad {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .calculator-keypad--fill .calculator-science-row,
+  .calculator-keypad--fill .calculator-number-row {
+    flex: 1 1 0;
+    min-height: 34px;
+    padding-top: 4px;
+  }
+  .calculator-keypad--fill .calculator-key {
+    height: 100%;
+    min-height: 34px;
+  }
 }

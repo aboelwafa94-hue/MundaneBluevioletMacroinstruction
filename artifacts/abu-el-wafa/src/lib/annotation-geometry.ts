@@ -17,6 +17,21 @@ export function isEditableGeometry(object: AnnObj | undefined): object is Editab
   );
 }
 
+export function angleFromPolyline(object: PolygonObj): AngleObj | null {
+  if (object.type !== 'polyline' || object.closed || object.points.length !== 6) return null;
+  const [x1, y1, vx, vy, x2, y2] = object.points;
+  if (![x1, y1, vx, vy, x2, y2].every(Number.isFinite)
+    || Math.hypot(x1! - vx!, y1! - vy!) < 1
+    || Math.hypot(x2! - vx!, y2! - vy!) < 1) return null;
+  return {
+    id: object.id, type: 'angle', color: object.color, width: object.width,
+    vertex: { x: vx!, y: vy! },
+    firstEnd: { x: x1!, y: y1! },
+    secondEnd: { x: x2!, y: y2! },
+    showMeasurement: true,
+  };
+}
+
 export function angleMetrics(angle: AngleObj) {
   const firstAngle = Math.atan2(angle.firstEnd.y - angle.vertex.y, angle.firstEnd.x - angle.vertex.x);
   const secondAngle = Math.atan2(angle.secondEnd.y - angle.vertex.y, angle.secondEnd.x - angle.vertex.x);
@@ -30,16 +45,25 @@ export function angleMetrics(angle: AngleObj) {
     return [angle.vertex.x + Math.cos(a) * radius, angle.vertex.y + Math.sin(a) * radius];
   }).flat();
   const labelAngle = firstAngle + sweep / 2;
-  const labelRadius = radius + 14;
+  const shortestRay = Math.min(firstLength, secondLength);
+  const text = `${Math.round(Math.abs(sweep) * 180 / Math.PI)}°`;
+  const preferredWidth = Math.max(29, text.length * 7 + 8);
+  const tangent = Math.max(0.04, Math.tan(Math.min(Math.PI / 2 - 0.001, Math.abs(sweep) / 2)));
+  const maxLabelRadius = Math.max(8, shortestRay * 0.82);
+  const labelRadius = Math.min(
+    maxLabelRadius,
+    Math.max(radius + 7, (preferredWidth / 2 + 3) / tangent),
+  );
+  const labelWidth = Math.max(20, Math.min(preferredWidth, 2 * labelRadius * tangent - 3));
+  const labelHeight = 18;
+  const fontSize = Math.max(8, Math.min(12, (labelWidth - 8) / (text.length * 0.65)));
   const labelPoint = {
     x: angle.vertex.x + Math.cos(labelAngle) * labelRadius,
     y: angle.vertex.y + Math.sin(labelAngle) * labelRadius,
   };
-  const degrees = Math.round(Math.abs(sweep) * 180 / Math.PI);
-  const text = `${degrees}°`;
   return {
-    firstAngle, secondAngle, sweep, degrees, radius, arcPoints, labelPoint,
-    label: { text, width: Math.max(34, text.length * 8 + 10), height: 21 },
+    firstAngle, secondAngle, sweep, degrees: Number.parseInt(text, 10), radius, arcPoints, labelPoint,
+    label: { text, width: labelWidth, height: labelHeight, fontSize },
   };
 }
 

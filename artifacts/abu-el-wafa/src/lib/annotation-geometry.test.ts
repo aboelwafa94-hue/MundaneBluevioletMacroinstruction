@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { AngleObj, ShapeObj } from './annotations';
 import { bbox, hitTest, translate } from './annotations';
 import {
-  angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees,
+  angleFromPolyline, angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees,
 } from './annotation-geometry';
 
 test('editable angle keeps its rays linked and recalculates the degree label', () => {
@@ -13,13 +13,33 @@ test('editable angle keeps its rays linked and recalculates the degree label', (
   };
   assert.equal(angleMetrics(angle).degrees, 90);
   assert.equal(angleMetrics(angle).label.text, '90°');
-  assert.ok(angleMetrics(angle).label.width >= 34 && angleMetrics(angle).label.height >= 21);
+  assert.ok(angleMetrics(angle).label.width >= 20 && angleMetrics(angle).label.height >= 18);
+  const acute = angleMetrics({
+    ...angle, firstEnd: { x: 110, y: 10 }, secondEnd: { x: 110, y: 48 },
+  });
+  const acuteRadius = Math.hypot(acute.labelPoint.x - angle.vertex.x, acute.labelPoint.y - angle.vertex.y);
+  assert.ok(acuteRadius > acute.radius && acuteRadius < 100);
   const changed = setAngleDegrees(angle, 45);
   assert.equal(angleMetrics(changed).degrees, 45);
   assert.equal(Math.round(Math.hypot(changed.secondEnd.x - changed.vertex.x, changed.secondEnd.y - changed.vertex.y)), 50);
   const moved = resizeGeometryFromHandle(changed, 'vertex', { x: 20, y: 30 });
   assert.deepEqual(moved.vertex, { x: 20, y: 30 });
   assert.equal(Math.round(Math.hypot(moved.firstEnd.x - moved.vertex.x, moved.firstEnd.y - moved.vertex.y)), 50);
+});
+
+test('a connected two-side polyline shows the angle at its shared middle vertex', () => {
+  const path = {
+    id: 'path', type: 'polyline' as const, color: '#123456', width: 2,
+    points: [60, 10, 10, 10, 10, 60],
+  };
+  const angle = angleFromPolyline(path);
+  assert.ok(angle);
+  const metrics = angleMetrics(angle);
+  assert.equal(metrics.degrees, 90);
+  assert.equal(hitTest(path, metrics.labelPoint.x, metrics.labelPoint.y, 0), true);
+  const box = bbox(path);
+  assert.ok(metrics.labelPoint.x >= box.x && metrics.labelPoint.x <= box.x + box.w);
+  assert.ok(metrics.labelPoint.y >= box.y && metrics.labelPoint.y <= box.y + box.h);
 });
 
 test('rectangles expose resize and rotation controls without changing the hit-area model', () => {
