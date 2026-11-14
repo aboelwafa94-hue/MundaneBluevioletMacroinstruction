@@ -2153,13 +2153,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 onKeyDown={onGripKey}
                 className="radial-c-center-button grid size-7 place-items-center rounded-full">
                 <span aria-hidden="true" className="radial-c-center-ring" />
-                <span aria-hidden="true" className="radial-c-center-tool-icon absolute grid size-7 place-items-center">
+                <span aria-hidden="true" className={cn('radial-c-center-tool-icon absolute grid size-7 place-items-center', isModern3D && 'size-9')}>
                   {radialIconVisual(centerToolIconId,
-                    <CenterToolIcon className="size-4" style={{ color: centerToolTint }} />, 16)}
+                    <CenterToolIcon className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
+                    isModern3D ? 20 : 16)}
                 </span>
                 <X aria-hidden="true" className="radial-c-center-x absolute size-4" />
-                <span aria-hidden="true" data-testid="radial-current-color"
-                  className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />
+                {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
+                  className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
               </button>
             </div>
           : isClassic
@@ -2283,9 +2284,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
           style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
           {radialIconVisual(centerToolIconId,
-            <CenterToolIcon aria-hidden="true" className="size-4" style={{ color: centerToolTint }} />, 16)}
-          <span aria-hidden="true" data-testid="radial-current-color"
-            className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />
+            <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
+            isModern3D ? 20 : 16)}
+          {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
+            className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
         </button>
       </>}
       {!open && !isMate && <>
