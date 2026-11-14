@@ -23,4 +23,14 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(css, /\.toolbar-surface\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-classic\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-matepad-c-track[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.match(css, /\.radial-closed-half-arc path\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.match(css, /\.radial-closed-center\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.match(css, /\.radial-closed-tool\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.match(css, /\.radial-fixed-control\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.match(toolbar, /data-testid="toolbar-collapsed-controls"/);
+  assert.match(toolbar, /min-h-11 min-w-\[132px\]/);
+  assert.match(toolbar, /touchTargets \? 'size-8' : 'size-6'/);
+  assert.match(toolbar, /RADIAL_ICON_TINTS/);
+  assert.match(toolbar, /data-testid="radial-current-color"/);
+  assert.match(toolbar, /backgroundColor: activeRadialColor/);
 });
