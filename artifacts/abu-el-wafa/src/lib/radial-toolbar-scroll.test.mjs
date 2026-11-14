@@ -73,7 +73,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(settings, /id: 'closed-radial-items', categoryId: 'radial'/);
   assert.match(settings, /items=\{toolbarPresentation\.closedRadialItems\}/);
   assert.match(component, /matepadRadialClosedSize/);
-  assert.match(component, /applyMateQuickColor\(color, event\)/);
+  assert.match(component, /applyMateQuickColor\(color, p\.quickColorOpacities\[colorIndex\] \?\? undefined, event, colorIndex\)/);
   assert.match(component, /لوحة ألوان كاملة/);
   const utilityRailStart = component.indexOf('className="radial-utility-rail');
   const utilityMenuStart = component.indexOf('data-testid="radial-utility-menu"', utilityRailStart);

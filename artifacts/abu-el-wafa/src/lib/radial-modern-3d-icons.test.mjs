@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+const appRoot = resolve(import.meta.dirname, '../..');
+const iconDirectory = resolve(appRoot, 'src/assets/radial-modern-3d');
+
+const expectedAssets = [
+  'angle', 'calculator', 'circle', 'color-edit', 'ellipse', 'eraser',
+  'eye-closed', 'eye-open', 'files', 'fountain', 'hand', 'highlighter',
+  'history-arrow', 'line', 'more-dots', 'page-arrow', 'pen', 'pencil',
+  'pointer', 'rectangle', 'select', 'shape-arrow', 'shapes', 'sliders',
+  'teacher-tools', 'text', 'whiteboard',
+].map((name) => `${name}.png`);
+
+test('Modern 3D radial actions resolve to locally bundled icon assets', async () => {
+  const assets = (await readdir(iconDirectory)).filter((name) => name.endsWith('.png')).sort();
+  assert.deepEqual(assets, expectedAssets);
+
+  const registry = await readFile(resolve(appRoot, 'src/lib/radial-modern-3d-assets.ts'), 'utf8');
+  assert.match(registry, /import\s+\w+\s+from '\.\.\/assets\/radial-modern-3d\/[^']+\.png\?url'/);
+  for (const name of expectedAssets) {
+    assert.ok(registry.includes(`/radial-modern-3d/${name}?url'`), `missing static local import for ${name}`);
+  }
+});
+
+test('Classic remains the default and the Modern 3D choice persists in existing toolbar preferences', async () => {
+  const [toolbar, settings, workspace] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8'),
+  ]);
+
+  assert.match(toolbar, /radialIconStyle: 'classic'/);
+  assert.match(toolbar, /radialIconStyle: value\?\.radialIconStyle === 'modern3d' \? 'modern3d' : 'classic'/);
+  assert.match(settings, /readJSON<Partial<ToolbarPresentation>>\(TOOLBAR_PRESENTATION_KEY/);
+  assert.match(settings, /writeJSON\(TOOLBAR_PRESENTATION_KEY, toolbarPresentation\)/);
+  assert.match(settings, /testId="select-radial-icon-style"[^]*value=\{toolbarPresentation\.radialIconStyle\}/);
+  assert.match(settings, /value: 'classic', label: 'Classic'.*value: 'modern3d', label: 'Modern 3D'/);
+  assert.match(workspace, /normalizeToolbarPresentation\(readJSON<Partial<ToolbarPresentation>>\(TB_PRESENTATION_KEY/);
+  assert.match(workspace, /writeJSON\(TB_PRESENTATION_KEY, toolbarPresentation\)/);
+});
+
+test('3D images replace only Huawei radial icons and keep their layout handlers unchanged', async () => {
+  const [toolbar, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+
+  assert.match(toolbar, /const radialIconVisual = \(id: string, fallback: ReactNode, size: number, enabled = isMate\)/);
+  assert.match(toolbar, /if \(!enabled \|\| p\.presentation\.radialIconStyle !== 'modern3d'\) return fallback/);
+  assert.match(toolbar, /data-radial-modern-icon=\{id\}/);
+  assert.match(toolbar, /radialIconVisual\(entry\.id/);
+  assert.match(toolbar, /radialIconVisual\(centerToolIconId/);
+  assert.match(toolbar, /entry\.onClick\(\);\s*closeAfterSelection\(\)/);
+  assert.match(toolbar, /const isModern3D = isMate && p\.presentation\.radialIconStyle === 'modern3d'/);
+  assert.match(toolbar, /Math\.round\(size \* 1\.35\)/);
+  assert.match(toolbar, /data-radial-modern-3d=\{isModern3D \? 'true' : undefined\}/);
+  assert.match(toolbar, /radialIconVisual\(centerToolIconId,[\s\S]*?CenterToolIcon className="size-4"/);
+  assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*opacity:\s*1 !important;[^}]*drop-shadow/s);
+  assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*max-width: calc\(100% - 4px\);[^}]*max-height: calc\(100% - 4px\)/s);
+  assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button,[\s\S]*?background: transparent !important;/);
+  assert.match(css, /\.radial-tool-button\[data-active="true"\]\s*\{[^}]*box-shadow: 0 0 0 2px/s);
+  assert.match(css, /mix-blend-mode:\s*normal/);
+});

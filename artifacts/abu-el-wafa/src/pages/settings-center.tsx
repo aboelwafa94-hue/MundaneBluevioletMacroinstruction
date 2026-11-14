@@ -1401,6 +1401,10 @@ export default function SettingsCenterPage() {
           </SettingCard>
           <SettingCard id="toolbar-opacity" title="حجم الأشرطة وشفافيتها وموضعها">
             <div className="space-y-4">
+              <SelectField testId="select-radial-icon-style" label={t('مظهر أيقونات Huawei Radial', 'Huawei radial icon style')}
+                value={toolbarPresentation.radialIconStyle}
+                onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'] })}
+                options={[{ value: 'classic', label: 'Classic' }, { value: 'modern3d', label: 'Modern 3D' }]} />
               <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
               <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
                 <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"

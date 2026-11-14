@@ -653,6 +653,7 @@ export default function WorkspaceRoute() {
     </div>;
     return <div key={`${pane}-${docId}`} data-testid={`workspace-pane-${pane}`} className="relative h-full min-h-0 min-w-0 overflow-hidden" onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+        hidePinnedFullscreenExit={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
         preserveZoomOnResize={layout.mode !== 'single'}
         fitOnResizeRevision={layout.mode === 'floating' && pane === 'secondary' ? floatingFitRevision : 0}
         zoomSyncEnabled={layout.syncZoom}
@@ -777,7 +778,10 @@ export default function WorkspaceRoute() {
         </button>;
       })}
       {layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
-        <div className="pointer-events-auto absolute end-3 top-3 z-[70] flex items-center gap-1.5">
+        <div data-testid="fullscreen-floating-actions" className={cn(
+          'pointer-events-auto absolute right-3 z-[70] flex items-center gap-2',
+          isFullscreen ? 'top-3' : 'top-14',
+        )}>
           <button type="button" data-testid="button-primary-pdf-fullscreen"
             aria-label={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('تكبير الملف الأساسي إلى ملء الشاشة', 'Fullscreen primary PDF')}
             aria-pressed={isFullscreen}
@@ -956,11 +960,13 @@ export default function WorkspaceRoute() {
 
 function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
+  hidePinnedFullscreenExit = false,
   fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; preserveZoomOnResize?: boolean;
+  hidePinnedFullscreenExit?: boolean;
   fitOnResizeRevision?: number;
   zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null; onZoomChange: (pane: WorkspacePane, zoom: number) => void;
   onPrimaryPdfSurfaceInteract?: () => void;
@@ -4136,9 +4142,9 @@ function Workspace({
         )}
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-top-utility-controls" dir="ltr"
-            className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-5rem)] flex-wrap items-center gap-4">
+            className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-6">
             <div role="group" aria-label={t('التنقل بين الملفات', 'File navigation')}
-              className="flex shrink-0 items-center gap-3">
+              className="flex shrink-0 items-center gap-4">
               <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
                 aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
                 className="theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80"
@@ -4155,7 +4161,7 @@ function Workspace({
             {meta?.kind === 'pdf' && <>
               <span aria-hidden="true" className="h-9 w-px shrink-0 bg-border/60" />
               <div role="group" aria-label={t('أدوات الدرس والرسم', 'Teaching and drawing tools')}
-                className="flex shrink-0 items-center gap-3">
+                className="flex shrink-0 items-center gap-4">
                 <button type="button" data-testid="button-open-teacher-tools-fullscreen" aria-label={t('أدوات المعلم', 'Teaching tools')}
                   aria-pressed={teacherMenuOpen || !!teacherSelectionMode} aria-expanded={teacherMenuOpen}
                   onClick={() => setTeacherMenuOpen((open) => !open)}
@@ -4179,7 +4185,7 @@ function Workspace({
             </>}
           </div>
         )}
-        {isFs && shortcutOwner && (
+        {isFs && shortcutOwner && !hidePinnedFullscreenExit && (
           <button type="button" data-testid="button-fullscreen-toggle-pinned"
             aria-label={t('الخروج من ملء الشاشة', 'Exit fullscreen')}
             title={t('الخروج من ملء الشاشة', 'Exit fullscreen')}

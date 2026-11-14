@@ -535,6 +535,13 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-width: 2px;
   box-shadow: 0 0 0 2px hsl(220 26% 8% / .98), 0 0 0 4px hsl(41 80% 60% / .98), 0 0 0 7px hsl(41 80% 60% / .3);
 }
+.radial-quick-color-fill {
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 1px hsl(0 0% 0% / .24);
+  pointer-events: none;
+}
 .radial-classic {
   border-color: transparent !important;
   box-shadow: none !important;
@@ -764,6 +771,18 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(221 38% 15%);
   box-shadow: 0 2px 6px hsl(222 60% 2% / .24), inset 0 1px 0 white;
 }
+.radial-modern-3d-icon {
+  display: block;
+  flex: none;
+  object-fit: contain;
+  max-width: calc(100% - 4px);
+  max-height: calc(100% - 4px);
+  opacity: 1 !important;
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / .86)) drop-shadow(0 0 1px rgb(255 255 255 / .96));
+  pointer-events: none;
+  user-select: none;
+}
 .radial-tool-button:hover { border-color: hsl(41 68% 50% / .9); background: hsl(0 0% 100% / .99); }
 .radial-tool-button[data-active="true"] {
   border-color: hsl(41 80% 63% / 1);
@@ -915,6 +934,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-closed-center:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .25), 0 4px 12px hsl(222 60% 2% / .35); }
 .radial-closed-color {
   border-color: hsl(0 0% 100% / .68);
+  background: hsl(0 0% 98% / .97);
   box-shadow: 0 2px 6px hsl(222 60% 2% / .34);
 }
 .radial-closed-width {
@@ -963,10 +983,12 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   touch-action: manipulation;
 }
 .radial-page-control {
-  border-color: hsl(0 0% 100% / .2);
-  background: hsl(220 25% 10% / .94);
-  color: hsl(0 0% 96%);
+  border-color: hsl(220 18% 40% / .5);
+  background: hsl(0 0% 98% / .98);
+  color: hsl(221 38% 15%);
+  box-shadow: 0 2px 7px hsl(222 60% 2% / .3);
 }
+.radial-page-control:hover { border-color: hsl(41 68% 50%); background: white; }
 .radial-utility-rail {
   min-height: 32px;
   padding: 2px 5px 2px 3px;
@@ -975,32 +997,42 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(0 0% 92%);
   box-shadow: 0 5px 14px hsl(222 60% 2% / .24);
 }
+.radial-utility-rail button {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid hsl(220 18% 48% / .5);
+  background: hsl(0 0% 98% / .97);
+  color: hsl(221 38% 15%);
+}
+.radial-utility-rail button:hover { border-color: hsl(41 68% 50%); background: white; }
 .radial-scroll-track {
   position: relative;
   display: block;
-  width: 30px;
-  height: 3px;
+  width: 48px;
+  height: 6px;
   overflow: hidden;
   border-radius: 9999px;
-  background: hsl(0 0% 100% / .24);
+  background: hsl(0 0% 100% / .5);
 }
 .radial-scroll-track i {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: hsl(var(--gold));
+  background: hsl(41 82% 58%);
   transition: margin 120ms ease, width 120ms ease;
 }
 .radial-mode-switch {
   border: 1px solid hsl(0 0% 100% / .12);
 }
 .radial-mode-write {
-  background: hsl(174 64% 30% / var(--toolbar-surface-opacity, .95));
+  border-color: hsl(174 62% 26%);
+  background: hsl(174 64% 34%);
   color: hsl(0 0% 100%);
 }
 .radial-mode-scroll {
-  background: hsl(218 20% 20% / var(--toolbar-surface-opacity, .95));
-  color: hsl(0 0% 91%);
+  border-color: hsl(218 20% 53%);
+  background: hsl(218 24% 91%);
+  color: hsl(221 38% 15%);
 }
 .radial-mode-label {
   border: 1px solid hsl(0 0% 100% / .34);
@@ -1043,7 +1075,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background: hsl(0 0% 100% / var(--toolbar-surface-opacity, .98));
   color: hsl(221 38% 15%);
 }
-[data-toolbar-theme="light"] .radial-closed-color { border-color: hsl(0 0% 12% / .34); }
+[data-toolbar-theme="light"] .radial-closed-color {
+  border-color: hsl(0 0% 12% / .42);
+  background: hsl(0 0% 98% / .97);
+}
 [data-toolbar-theme="light"] .radial-closed-tool {
   border-color: hsl(220 18% 40% / .48);
   background: hsl(0 0% 98% / .97);
@@ -1104,11 +1139,13 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: 0 0 0 2px hsl(0 0% 100% / .98), 0 0 0 4px hsl(41 64% 42% / .98), 0 0 0 7px hsl(41 64% 42% / .28);
 }
 [data-toolbar-theme="light"] .radial-mode-write {
-  background: hsl(174 58% 35% / var(--toolbar-surface-opacity, .95));
+  border-color: hsl(174 62% 26%);
+  background: hsl(174 64% 34%);
   color: white;
 }
 [data-toolbar-theme="light"] .radial-mode-scroll {
-  background: hsl(218 20% 88% / var(--toolbar-surface-opacity, .95));
+  border-color: hsl(218 20% 53%);
+  background: hsl(218 24% 91%);
   color: hsl(221 38% 15%);
 }
 [data-toolbar-theme="light"] .radial-mode-label {
@@ -1139,7 +1176,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background-color: hsl(0 0% 98% / var(--toolbar-surface-opacity, .98));
 }
 [data-toolbar-theme="light"] .radial-scroll-track {
-  background: hsl(220 20% 35% / .22);
+  background: hsl(220 20% 35% / .48);
 }
 [data-toolbar-theme="light"] .radial-c-center-button { color: hsl(221 38% 15%); }
 [data-toolbar-theme="light"] .radial-c-center-ring { border-color: hsl(221 38% 15% / .76); }
@@ -1409,4 +1446,22 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 
 html[data-app-language="en"] [dir="rtl"] {
   direction: ltr !important;
+}
+
+/* Modern 3D art uses the existing button hit areas, but no opaque face behind each image. */
+[data-radial-modern-3d="true"].radial-tool-button,
+[data-radial-modern-3d="true"].radial-fixed-control:not(.radial-mode-write):not(.radial-mode-scroll),
+[data-radial-modern-3d="true"].radial-closed-tool,
+[data-radial-modern-3d="true"].radial-center-surface,
+[data-radial-modern-3d="true"].radial-closed-center {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+[data-radial-modern-3d="true"].radial-tool-button:not([data-active="true"]),
+[data-radial-modern-3d="true"].radial-fixed-control:not(.radial-fixed-control-active):not(.radial-mode-write):not(.radial-mode-scroll),
+[data-radial-modern-3d="true"].radial-closed-tool:not([aria-pressed="true"]),
+[data-radial-modern-3d="true"].radial-center-surface,
+[data-radial-modern-3d="true"].radial-closed-center {
+  box-shadow: 0 1px 4px hsl(222 45% 6% / .34), 0 0 0 1px hsl(0 0% 100% / .32);
 }
