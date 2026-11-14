@@ -2019,7 +2019,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
         title={`${entry.label} ${t('خيارات', 'options')}`}
         className={cn('radial-option-badge absolute z-10 grid size-4 place-items-center rounded-full border shadow-sm',
-          isClassic ? 'radial-classic-option-badge -top-0.5 -end-0.5' : '-bottom-0.5 -end-0.5',
+          isClassic
+            ? 'radial-classic-option-badge -top-0.5 -end-0.5'
+            : isMate
+              ? 'radial-option-hit-target -bottom-1 -end-1'
+              : '-bottom-0.5 -end-0.5',
           isMate && 'radial-c-option-badge')}>
         <ChevronDown className="size-2.5" /></button>}
     </div>;
