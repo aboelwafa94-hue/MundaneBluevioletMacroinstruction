@@ -11,9 +11,9 @@ import {
   resizeCalculatorFromDrag,
 } from './calculator-layout.ts';
 
-test('scientific mode opens tall enough to show the full keypad when the viewport allows it', () => {
+test('scientific mode opens with the full keypad without an oversized empty footer', () => {
   assert.deepEqual(fittedCalculatorSize({ width: 1024, height: 576 }, 'scientific'), { w: 420, h: 560 });
-  assert.deepEqual(fittedCalculatorSize({ width: 1440, height: 1080 }, 'scientific'), { w: 420, h: 850 });
+  assert.deepEqual(fittedCalculatorSize({ width: 1440, height: 1080 }, 'scientific'), { w: 420, h: 800 });
 });
 
 test('basic mode remains a smaller optional keypad layout while fitting available height', () => {
@@ -29,8 +29,8 @@ test('scientific keypad can be narrowed modestly without dropping below a usable
   assert.deepEqual(minimumCalculatorSize(viewport, 'scientific'), { w: 280, h: 280 });
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 260, h: 240 }), { w: 280, h: 280 });
   assert.deepEqual(constrainCalculatorSize(viewport, 'scientific', { w: 410, h: 470 }), { w: 410, h: 470 });
-  assert.equal(calculatorContentScale({ w: 420, h: 900 }, 'scientific'), 1);
-  assert.ok(Math.abs(calculatorContentScale({ w: 280, h: 280 }, 'scientific') - 280 / 900) < 0.001);
+  assert.equal(calculatorContentScale({ w: 420, h: 800 }, 'scientific'), 1);
+  assert.ok(Math.abs(calculatorContentScale({ w: 280, h: 280 }, 'scientific') - 280 / 800) < 0.001);
   assert.ok(Math.abs(calculatorContentScale({ w: 420, h: 850 }, 'scientific', true) - 850 / 960) < 0.001);
 });
 

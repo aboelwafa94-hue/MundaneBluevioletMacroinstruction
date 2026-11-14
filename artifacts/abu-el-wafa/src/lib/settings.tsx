@@ -1,6 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { deleteThemeWallpaper, getThemeWallpaper, saveThemeWallpaper, type ThemeWallpaper } from './db';
 import { applyAppLanguage, localizeText, normalizeAppLanguage } from './app-language';
+import {
+  DEFAULT_WHITEBOARD_DISPLAY, normalizeWhiteboardDisplaySettings,
+  type WhiteboardDisplaySettings,
+} from './whiteboard-state';
 
 export type BoardBackground = 'light' | 'dark' | 'custom';
 export type AppTheme = 'dark' | 'light';
@@ -18,6 +22,7 @@ export interface Settings {
   boardRuled: boolean;
   boardLineSpacing: number;
   boardLineColor: string;
+  whiteboardDisplay: WhiteboardDisplaySettings;
   theme: AppTheme;
   themeWallpaperOverlay: Record<AppTheme, number>;
   accent: AppAccent;
@@ -46,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   boardRuled: false,
   boardLineSpacing: 32,
   boardLineColor: '#c4d5df',
+  whiteboardDisplay: { ...DEFAULT_WHITEBOARD_DISPLAY },
   theme: 'dark',
   themeWallpaperOverlay: { dark: 48, light: 58 },
   accent: 'petrol',
@@ -92,6 +98,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         ? Math.round(Math.max(12, Math.min(72, saved.boardLineSpacing!))) : DEFAULT_SETTINGS.boardLineSpacing,
       boardLineColor: typeof saved.boardLineColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardLineColor)
         ? saved.boardLineColor : DEFAULT_SETTINGS.boardLineColor,
+      whiteboardDisplay: normalizeWhiteboardDisplaySettings(saved.whiteboardDisplay ?? DEFAULT_SETTINGS.whiteboardDisplay),
       theme: saved.theme === 'light' ? 'light' : 'dark',
       themeWallpaperOverlay: {
         dark: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.dark, DEFAULT_SETTINGS.themeWallpaperOverlay.dark),

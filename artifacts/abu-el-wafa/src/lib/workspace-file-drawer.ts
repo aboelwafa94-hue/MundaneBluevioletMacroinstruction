@@ -115,6 +115,7 @@ export type WorkspaceFileDropLayout = {
   orientation: 'vertical' | 'horizontal';
   ratio: number;
   syncScroll: boolean;
+  syncZoom: boolean;
   maximizedPane: 'primary' | 'secondary' | null;
   floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
 };

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
@@ -17,7 +17,8 @@ import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
 import { ACTIONS, useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
-import { useScrollSettings, DEFAULT_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
+import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
+import type { WhiteboardDisplaySettings } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -146,6 +147,12 @@ const navGroups: SettingsNavigationSection[] = [
       { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
     ],
   },
+    {
+      id: 'whiteboard', title: 'السبورة',
+      items: [
+        { id: 'whiteboard', label: 'السبورة البيضاء', description: 'ملء الشاشة والعرض الافتراضي لكل الملفات', icon: Presentation },
+      ],
+    },
   {
     id: 'controls', title: 'التحكم ومساحة العمل',
     items: [
@@ -177,6 +184,7 @@ const navEnglish: Record<string, [string, string]> = {
   radial: ['الشريط العائم والراديال', 'Floating toolbar & radial'],
   'toolbar-customize': ['تخصيص Smart Dock', 'Customize Smart Dock'],
   tact: ['قلم TACT', 'Pen settings'],
+  whiteboard: ['السبورة البيضاء', 'Whiteboard'],
   shortcuts: ['الاختصارات والتحكم', 'Shortcuts & controls'],
   calculator: ['الآلة الحاسبة', 'Calculator'],
   workspace: ['مساحة العمل', 'Workspace'],
@@ -193,6 +201,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   radial: ['التخطيط والحجم والشفافية وترتيب الراديال', 'Layout, size, opacity, and radial order'],
   'toolbar-customize': ['تثبيت الحواف وإدارة الأدوات والترتيب', 'Docking, tools, and ordering'],
   tact: ['السرعة والتنعيم واختبار القلم', 'Speed, smoothing, and pen test'],
+  whiteboard: ['ملء الشاشة والعرض الافتراضي لكل الملفات', 'Fullscreen and default view for all files'],
   shortcuts: ['لوحة المفاتيح وAir Mouse ومؤشر العرض', 'Keyboard, Air Mouse, and presenter pointer'],
   calculator: ['الدرجات والكسور والسجل والذاكرة', 'Angles, fractions, history, and memory'],
   workspace: ['التبويبات والتقسيم والملفات العائمة والسحب من الحواف', 'Tabs, split view, floating files, and edge gestures'],
@@ -206,6 +215,9 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   startup: ['استعادة آخر مستند عند بدء التشغيل', 'Restore last document on startup', 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.', 'Open the library or resume the last document.'],
   'confirm-delete': ['تأكيد قبل الحذف', 'Confirm before deleting', 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.', 'Ask before deleting a file or folder.'],
   'board-background': ['خلفية السبورة', 'Whiteboard background', 'اختيار السبورة البيضاء أو السوداء.', 'Choose a light or dark whiteboard.'],
+  'whiteboard-display-default': ['طريقة عرض السبورة الافتراضية', 'Default whiteboard display', 'تُطبق على كل الملفات ما لم تضبط عرضًا خاصًا لملف.', 'Applies to all files unless a file has its own view settings.'],
+  'whiteboard-orientation-default': ['اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own orientation.'],
+  'whiteboard-axis-default': ['اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own scroll direction.'],
   theme: ['السمة الفاتحة أو الداكنة', 'Light or dark theme', 'تغيير ألوان واجهة التطبيق.', 'Change the app interface colors.'],
   'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose a local wallpaper for the library and settings.'],
   accent: ['لون الواجهة', 'Interface accent', 'اختيار البترولي أو الأزرق أو الذهبي.', 'Choose petrol, blue, or gold.'],
@@ -257,7 +269,10 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'english', categoryId: 'general', title: 'تسميات إنجليزية مساعدة / English labels', description: 'إظهار الإنجليزية أسفل النصوص العربية.' },
   { id: 'startup', categoryId: 'general', title: 'استعادة آخر مستند عند بدء التشغيل', description: 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.' },
   { id: 'confirm-delete', categoryId: 'general', title: 'تأكيد قبل الحذف', description: 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.' },
-  { id: 'board-background', categoryId: 'general', title: 'خلفية السبورة', description: 'اختيار السبورة البيضاء أو السوداء.' },
+  { id: 'board-background', categoryId: 'whiteboard', title: 'خلفية السبورة', description: 'اختيار السبورة البيضاء أو السوداء.' },
+  { id: 'whiteboard-display-default', categoryId: 'whiteboard', title: 'طريقة عرض السبورة الافتراضية', description: 'ملء الشاشة أو ملاءمة الصفحة أو التمديد.' },
+  { id: 'whiteboard-orientation-default', categoryId: 'whiteboard', title: 'اتجاه صفحة السبورة الافتراضي', description: 'حسب الملف أو طولي أو عرضي.' },
+  { id: 'whiteboard-axis-default', categoryId: 'whiteboard', title: 'اتجاه تمرير السبورة الافتراضي', description: 'تمرير رأسي أو أفقي.' },
   { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'تغيير ألوان واجهة التطبيق.' },
   { id: 'theme-wallpapers', categoryId: 'appearance', title: 'صورة خلفية لكل سمة', description: 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.' },
   { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
@@ -398,6 +413,7 @@ export default function SettingsCenterPage() {
   const [, , resetTactInputShortcuts] = useTactInputShortcutSettings();
   const calc = useCalculator();
   const [scrollSettings, setScrollSettings] = useScrollSettings();
+  const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
   const params = new URLSearchParams(window.location.search);
   const initialSection = params.get('section') ?? 'general';
   const docId = params.get('doc');
@@ -708,6 +724,10 @@ export default function SettingsCenterPage() {
     setScrollSettings({ ...scrollSettings, ...patch });
     markSaved();
   };
+  const updateWhiteboardScroll = (patch: Partial<typeof whiteboardScrollSettings>) => {
+    setWhiteboardScrollSettings({ ...whiteboardScrollSettings, ...patch });
+    markSaved();
+  };
   const updatePen = (patch: Partial<PenSettings>) => {
     setPenSettings((current) => normalizePenSettings({ ...current, ...patch }));
     markSaved();
@@ -864,11 +884,15 @@ export default function SettingsCenterPage() {
         updateSetting('english', DEFAULT_SETTINGS.english);
         updateSetting('startupBehavior', DEFAULT_SETTINGS.startupBehavior);
         updateSetting('confirmBeforeDelete', DEFAULT_SETTINGS.confirmBeforeDelete);
+        break;
+      case 'whiteboard':
+        updateSetting('whiteboardDisplay', { ...DEFAULT_SETTINGS.whiteboardDisplay });
         updateSetting('boardBackground', DEFAULT_SETTINGS.boardBackground);
         updateSetting('boardCustomColor', DEFAULT_SETTINGS.boardCustomColor);
         updateSetting('boardRuled', DEFAULT_SETTINGS.boardRuled);
         updateSetting('boardLineSpacing', DEFAULT_SETTINGS.boardLineSpacing);
         updateSetting('boardLineColor', DEFAULT_SETTINGS.boardLineColor);
+        setWhiteboardScrollSettings({ ...DEFAULT_WHITEBOARD_SCROLL_SETTINGS });
         break;
       case 'appearance':
         updateSetting('theme', DEFAULT_SETTINGS.theme);
@@ -1008,6 +1032,7 @@ export default function SettingsCenterPage() {
   const activeLabel = localizedNavGroups.flatMap((group) => group.items).find((item) => item.id === activeSection)?.label;
   const descriptions: Record<string, string> = {
     general: 'إعدادات عامة محفوظة على هذا الجهاز، منفصلة عن موضع كل مستند وتعليقاته.',
+    whiteboard: 'تُستخدم هذه القيم افتراضيًا في كل الملفات. إعدادات العرض التي تغيّرها من الملف نفسه تبقى خاصة به.',
     appearance: 'خصص ألوان ومسافات الواجهة. تتطبق التغييرات فورًا وتحفظ محليًا.',
     library: 'إعدادات المكتبة لا تغيّر ملفاتك؛ أنشئ المجلدات واستورد PDF من شاشة المكتبة.',
     pdf: docId ? 'إعدادات العرض التالية تخص المستند المفتوح حاليًا فقط؛ رقم الصفحة وموضع التمرير يبقيان محفوظين.' : 'إعدادات موضع الصفحة والتكبير محفوظة لكل PDF على حدة. افتح مستندًا لتعديل عرضه هنا.',
@@ -1046,17 +1071,80 @@ export default function SettingsCenterPage() {
           <SettingCard id="confirm-delete" title={t('تأكيد قبل الحذف', 'Confirm before deleting')}>
             <ToggleField testId="toggle-confirm-delete" label={t('اطلب تأكيدًا قبل حذف مستند أو مجلد', 'Ask before deleting a document or folder')} checked={settings.confirmBeforeDelete} onChange={(v) => updateSetting('confirmBeforeDelete', v)} />
           </SettingCard>
-          <SettingCard id="board-background" title={t('خلفية السبورة', 'Whiteboard background')} description={t('تتغير السبورة فقط، ولا يتغير لون صفحات PDF أو التعليقات الموجودة.', 'Only the whiteboard changes; PDF pages and saved annotations are unchanged.')}>
-            <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
-              options={[{ value: 'light', label: t('بيضاء', 'White') }, { value: 'dark', label: t('سوداء', 'Black') }, { value: 'custom', label: t('مخصصة', 'Custom') }]} />
-            {settings.boardBackground === 'custom' && (
-              <label className="mt-2 flex items-center justify-between gap-3 text-sm">
-                <span>{t('لون خلفية مخصص', 'Custom background color')}</span>
-                <input data-testid="setting-board-custom-color" type="color" value={settings.boardCustomColor}
-                  onChange={(event) => updateSetting('boardCustomColor', event.currentTarget.value)}
-                  aria-label={t('لون خلفية السبورة المخصص', 'Custom whiteboard background color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
-              </label>
-            )}
+        </div>
+      );
+      case 'whiteboard': return (
+        <div className="space-y-3" data-testid="whiteboard-app-settings">
+          <SettingCard id="whiteboard-display-default" title={t('طريقة عرض السبورة الافتراضية', 'Default whiteboard display')}
+            description={t('يدخل اللوح بملء الشاشة عند فتحه. تُستخدم هذه الاختيارات لكل الملفات ما لم تحفظ استثناءً لملف بعينه.', 'The board opens fullscreen. These defaults apply to every file unless you save a file-specific override.')}>
+            <ChoiceButtons value={settings.whiteboardDisplay.displayMode} testPrefix="whiteboard-display-default"
+              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, displayMode: value as WhiteboardDisplaySettings['displayMode'] })}
+              options={[
+                { value: 'full-screen', label: t('ملء الشاشة', 'Fullscreen') },
+                { value: 'fit-page', label: t('ملاءمة الصفحة', 'Fit page') },
+                { value: 'stretch', label: t('تمديد', 'Stretch') },
+              ]} />
+          </SettingCard>
+          <SettingCard id="whiteboard-orientation-default" title={t('اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation')}>
+            <ChoiceButtons value={settings.whiteboardDisplay.orientation} testPrefix="whiteboard-orientation-default"
+              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, orientation: value as WhiteboardDisplaySettings['orientation'] })}
+              options={[
+                { value: 'original', label: t('حسب أبعاد الملف', 'Match file') },
+                { value: 'portrait', label: t('طولي', 'Portrait') },
+                { value: 'landscape', label: t('عرضي', 'Landscape') },
+              ]} />
+          </SettingCard>
+          <SettingCard id="whiteboard-axis-default" title={t('اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction')}>
+            <ChoiceButtons value={settings.whiteboardDisplay.scrollAxis} testPrefix="whiteboard-axis-default"
+              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, scrollAxis: value as WhiteboardDisplaySettings['scrollAxis'] })}
+              options={[
+                { value: 'vertical', label: t('رأسي', 'Vertical') },
+                { value: 'horizontal', label: t('أفقي', 'Horizontal') },
+              ]} />
+          </SettingCard>
+          <SettingCard id="board-background" title={t('الخلفية والسطور', 'Background and ruled lines')}
+            description={t('إعداد عام للسبورات كلها، منفصل عن صفحات PDF والتعليقات المحفوظة.', 'App-wide whiteboard appearance, separate from PDF pages and saved annotations.')}>
+            <div className="space-y-3">
+              <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
+                options={[{ value: 'light', label: t('بيضاء', 'White') }, { value: 'dark', label: t('سوداء', 'Black') }, { value: 'custom', label: t('مخصصة', 'Custom') }]} />
+              {settings.boardBackground === 'custom' && (
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <span>{t('لون خلفية مخصص', 'Custom background color')}</span>
+                  <input data-testid="setting-board-custom-color" type="color" value={settings.boardCustomColor}
+                    onChange={(event) => updateSetting('boardCustomColor', event.currentTarget.value)}
+                    aria-label={t('لون خلفية السبورة المخصص', 'Custom whiteboard background color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+                </label>
+              )}
+              <ToggleField testId="setting-whiteboard-ruled" label={t('إظهار سطور على السبورة', 'Show ruled lines')}
+                checked={settings.boardRuled} onChange={(value) => updateSetting('boardRuled', value)} />
+              {settings.boardRuled && <>
+                <RangeField testId="setting-whiteboard-line-spacing" label={t('المسافة بين السطور', 'Line spacing')}
+                  value={settings.boardLineSpacing} min={12} max={72} step={2}
+                  onChange={(value) => updateSetting('boardLineSpacing', value)} suffix=" px" />
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <span>{t('لون السطور', 'Line color')}</span>
+                  <input data-testid="setting-whiteboard-line-color" type="color" value={settings.boardLineColor}
+                    onChange={(event) => updateSetting('boardLineColor', event.currentTarget.value)}
+                    aria-label={t('لون سطور السبورة', 'Whiteboard line color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+                </label>
+              </>}
+            </div>
+          </SettingCard>
+          <SettingCard id="whiteboard-scroll-default" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
+            description={t('سرعة مستقلة عن تمرير صفحات PDF، وتُطبق على كل الملفات.', 'Separate from PDF scrolling and shared across files.')}>
+            <div className="space-y-3">
+              <ChoiceButtons value={whiteboardScrollSettings.preset} testPrefix="whiteboard-scroll-default"
+                onChange={(value) => updateWhiteboardScroll({ preset: value as ScrollPreset })}
+                options={[
+                  { value: 'slow', label: t('بطيء', 'Slow') },
+                  { value: 'normal', label: t('عادي', 'Normal') },
+                  { value: 'fast', label: t('سريع', 'Fast') },
+                  { value: 'turbo', label: t('توربو', 'Turbo') },
+                ]} />
+              <RangeField testId="setting-whiteboard-scroll-sensitivity" label={t('حساسية إضافية', 'Fine sensitivity')}
+                value={whiteboardScrollSettings.sensitivity} min={50} max={200} step={5}
+                onChange={(value) => updateWhiteboardScroll({ sensitivity: value })} />
+            </div>
           </SettingCard>
         </div>
       );
