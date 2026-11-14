@@ -21,8 +21,11 @@ test('new angle annotations stay linked so rays, arc, and measurement update tog
   assert.match(source, /geometryHandlePositions\(displaySelectedGeometry\)/);
   assert.match(source, /setAngleDegrees\(next, angleDegrees\)/);
   assert.match(source, /data-testid="editable-angle"/);
-  assert.match(source, /data-testid="angle-measurement-badge"/);
-  assert.match(source, /fill="#17212b" stroke="#fff"/);
+  assert.match(source, /data-testid="angle-measurement-label"/);
+  assert.match(source, /fontSize={Math\.max\(7, metrics\.label\.fontSize \* 0\.78\)}/);
+  assert.match(source, /fontFamily={TEXT_FONT} fill={color} fillOpacity={strokeOpacity}/);
+  assert.match(source, /fill={angleConstruction\.color} fontSize={Math\.max\(7, anglePreviewMetrics\.label\.fontSize \* 0\.78\)}/);
+  assert.doesNotMatch(source, /angle-live-measurement-bg|fill="#17212b" stroke="#fff"/);
   assert.match(source, /data-testid="angle-live-measurement"/);
 });
 

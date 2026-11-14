@@ -1399,14 +1399,35 @@ export default function SettingsCenterPage() {
             <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
               options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }, { value: 'smart-dock', label: 'Smart Dock' }]} />
           </SettingCard>
+          {toolbar.style === 'compact' && <SettingCard id="floating-bar-settings" title="إعدادات Floating Bar" description="هذه الإعدادات تخص الشريط الأفقي فقط، ولا تغيّر Huawei Radial أو Smart Dock.">
+            <div className="space-y-4">
+              <SelectField testId="select-floating-bar-icon-style" label="رسومات الأدوات"
+                value={toolbarPresentation.floatingBarIconStyle}
+                onChange={(floatingBarIconStyle) => updateToolbarPresentation({ floatingBarIconStyle: floatingBarIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
+                options={[{ value: 'modern3d', label: 'Modern 3D · أدوات واقعية' }, { value: 'classic', label: 'Classic · أيقونات خطية' }]} />
+              <SelectField testId="select-floating-bar-theme" label="مظهر الخلفية"
+                value={toolbarPresentation.floatingBarTheme}
+                onChange={(floatingBarTheme) => updateToolbarPresentation({ floatingBarTheme: floatingBarTheme as ToolbarPresentation['floatingBarTheme'] })}
+                options={[{ value: 'light', label: 'فاتح' }, { value: 'dark', label: 'داكن' }]} />
+              <RangeField testId="range-floating-bar-opacity" label="شفافية خلفية Floating Bar"
+                value={toolbarPresentation.floatingBarOpacity} min={10} max={100}
+                onChange={(floatingBarOpacity) => updateToolbarPresentation({ floatingBarOpacity })} />
+              <RangeField testId="range-floating-bar-icon-size" label="حجم أيقونات Floating Bar"
+                value={toolbarPresentation.iconSizes.dock} min={12} max={32} suffix=" px"
+                onChange={(dock) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, dock } })} />
+              <RangeField testId="range-floating-bar-visible-count" label="الأدوات الظاهرة قبل السحب"
+                value={toolbarPresentation.barVisibleCount} min={3} max={10} suffix=" أدوات"
+                onChange={(barVisibleCount) => updateToolbarPresentation({ barVisibleCount })} />
+            </div>
+          </SettingCard>}
           <SettingCard id="toolbar-opacity" title="حجم الأشرطة وشفافيتها وموضعها">
             <div className="space-y-4">
-              <SelectField testId="select-radial-icon-style" label={t('مظهر أيقونات Huawei Radial', 'Huawei radial icon style')}
+              {toolbar.style !== 'compact' && <SelectField testId="select-radial-icon-style" label={t('مظهر أيقونات Huawei Radial', 'Huawei radial icon style')}
                 value={toolbarPresentation.radialIconStyle}
                 onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'] })}
-                options={[{ value: 'classic', label: 'Classic' }, { value: 'modern3d', label: 'Modern 3D' }]} />
-              <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />
-              <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
+                options={[{ value: 'classic', label: 'Classic' }, { value: 'modern3d', label: 'Modern 3D' }]} />}
+              {toolbar.style !== 'compact' && <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />}
+              {toolbar.style !== 'compact' && <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
                 <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"
                   onChange={(matepad) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, matepad } })} />
                 <RangeField testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial" value={toolbarPresentation.matepadIconSpacing} min={80} max={150} step={5} suffix="%"
@@ -1420,10 +1441,10 @@ export default function SettingsCenterPage() {
                 <RangeField testId="range-floating-bar-icon-size" label="أيقونات Floating Bar" value={toolbarPresentation.iconSizes.dock} min={12} max={32} suffix=" px"
                   onChange={(dock) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, dock } })} />
                 <p className="self-center text-xs leading-relaxed text-muted-foreground">حجم كل تخطيط مستقل ومحفوظ، بينما يحتفظ Smart Dock بحجمه الخاص في إعداداته.</p>
-              </div>
-              <p data-testid="help-matepad-icon-spacing" className="text-xs leading-relaxed text-muted-foreground">
+              </div>}
+              {toolbar.style !== 'compact' && <p data-testid="help-matepad-icon-spacing" className="text-xs leading-relaxed text-muted-foreground">
                 ارفع النسبة لتباعد الألوان وأيقونة WRITE/SCROLL والأدوات؛ وخفّضها لتقريبها. التغيير خاص بـ Huawei Radial ولا يغيّر Smart Dock أو الراديال المقسّم.
-              </p>
+              </p>}
               <p className="text-xs text-muted-foreground">المقاسات الجاهزة بداية سريعة؛ حرّك المنزلق لتحديد الحجم بالبكسل بدقة.</p>
               <ChoiceButtons value={toolbar.style === 'classic'
                 ? toolbarPresentation.classicRadialSize <= 280 ? 'small' : toolbarPresentation.classicRadialSize <= 380 ? 'medium' : 'large'
@@ -1432,30 +1453,32 @@ export default function SettingsCenterPage() {
                 updateToolbarPresentation({ size, classicRadialSize: size === 'small' ? 260 : size === 'medium' ? 320 : 440 });
               }}
                 options={[{ value: 'small', label: 'صغير' }, { value: 'medium', label: 'متوسط' }, { value: 'large', label: 'كبير' }]} />
-              <div className="rounded-xl border border-[hsl(var(--petrol)/0.35)] bg-[hsl(var(--petrol)/0.05)] p-3">
+              {toolbar.style !== 'compact' && <div className="rounded-xl border border-[hsl(var(--petrol)/0.35)] bg-[hsl(var(--petrol)/0.05)] p-3">
                 <RangeField testId="input-classic-radial-size" label="الحجم الدقيق للراديال المقسّم"
                   value={toolbarPresentation.classicRadialSize} min={220} max={480} step={1} suffix=" px"
                   onChange={(classicRadialSize) => updateToolbarPresentation({ classicRadialSize })} />
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">حرك المؤشر لاختيار أي حجم من 220 إلى 480 بكسل. يتقلص تلقائيًا إذا كانت الشاشة أصغر.</p>
-              </div>
+              </div>}
               <SelectField testId="select-toolbar-dock" label="موضع التثبيت" value={toolbar.dock} onChange={(dock) => updateToolbar({ dock: dock as ToolbarState['dock'] })}
                 options={[{ value: 'top', label: 'أعلى' }, { value: 'bottom', label: 'أسفل' }, { value: 'left', label: 'يسار' }, { value: 'right', label: 'يمين' }, { value: 'float', label: 'عائم حر' }]} />
               <ToggleField testId="toggle-toolbar-lock" label="قفل الموضع" checked={toolbarPresentation.locked} onChange={(v) => updateToolbarPresentation({ locked: v })} />
-              <ToggleField testId="toggle-toolbar-autoclose" label="إغلاق بعد اختيار أداة" checked={toolbarPresentation.autoClose} onChange={(v) => updateToolbarPresentation({ autoClose: v })} />
+              {toolbar.style !== 'compact' && <ToggleField testId="toggle-toolbar-autoclose" label="إغلاق القائمة بعد اختيار أداة" checked={toolbarPresentation.autoClose} onChange={(v) => updateToolbarPresentation({ autoClose: v })} />}
               <ToggleField testId="toggle-toolbar-collapsed" label="ابدأ مطويًا" checked={toolbar.collapsed} onChange={(v) => updateToolbar({ collapsed: v })} />
               <ToggleField testId="toggle-toolbar-visible" label="إظهار الشريط" checked={!toolbar.hidden} onChange={(v) => updateToolbar({ hidden: !v })} />
-              <SelectField testId="select-toolbar-theme" label="مظهر الشريط" value={toolbarPresentation.theme} onChange={(theme) => updateToolbarPresentation({ theme: theme as ToolbarPresentation['theme'] })}
+              {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-theme" label="مظهر الشريط" value={toolbarPresentation.theme} onChange={(theme) => updateToolbarPresentation({ theme: theme as ToolbarPresentation['theme'] })}
                 options={[{ value: 'dark', label: 'داكن' }, { value: 'light', label: 'فاتح' }]} />
-              <SelectField testId="select-toolbar-animation" label="سرعة الحركة" value={toolbarPresentation.animationSpeed} onChange={(animationSpeed) => updateToolbarPresentation({ animationSpeed: animationSpeed as ToolbarPresentation['animationSpeed'] })}
+              }
+              {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-animation" label="سرعة الحركة" value={toolbarPresentation.animationSpeed} onChange={(animationSpeed) => updateToolbarPresentation({ animationSpeed: animationSpeed as ToolbarPresentation['animationSpeed'] })}
                 options={[{ value: 'fast', label: 'سريعة' }, { value: 'normal', label: 'عادية' }, { value: 'slow', label: 'هادئة' }]} />
+              }
             </div>
           </SettingCard>
-          <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
+          {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}
               onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}
             />
-          </SettingCard>
+          </SettingCard>}
           <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها">
             <div className="space-y-2">
               {toolbarPresentation.order.map((tool, index) => (

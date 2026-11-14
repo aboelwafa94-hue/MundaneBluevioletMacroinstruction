@@ -5,6 +5,8 @@ import test from 'node:test';
 
 const component = await readFile(resolve(import.meta.dirname, '../components/floating-toolbar.tsx'), 'utf8');
 const settings = await readFile(resolve(import.meta.dirname, '../components/toolbar-settings-dialog.tsx'), 'utf8');
+const settingsCenter = await readFile(resolve(import.meta.dirname, '../pages/settings-center.tsx'), 'utf8');
+const modern3DAssets = await readFile(resolve(import.meta.dirname, './radial-modern-3d-assets.ts'), 'utf8');
 const styles = await readFile(resolve(import.meta.dirname, '../index.css'), 'utf8');
 
 test('Floating Bar can pan from tool buttons on touch without turning a drag into a click', () => {
@@ -19,4 +21,27 @@ test('Floating Bar keeps its mode and move controls fixed and exposes a saved vi
   assert.match(component, /toolbar-horizontal-fixed-(?:grip|scroll|mode)/);
   assert.match(settings, /data-testid="range-toolbar-visible-count"/);
   assert.match(styles, /\.toolbar-horizontal-scroll \.toolbar-horizontal-fixed-mode\s*\{ inset-inline-start: 48px; \}/);
+});
+
+test('Floating Bar has independent 3D artwork, theme, opacity, and adjustment controls', () => {
+  assert.match(component, /floatingBarTheme:\s*'light'/);
+  assert.match(component, /floatingBarIconStyle:\s*'modern3d'/);
+  assert.match(component, /floatingBarOpacity:\s*92/);
+  assert.match(component, /radialModern3DIconUrl\(id\)/);
+  assert.match(settingsCenter, /id="floating-bar-settings"/);
+  assert.match(settingsCenter, /select-floating-bar-icon-style/);
+  assert.match(settingsCenter, /range-floating-bar-opacity/);
+  assert.match(settingsCenter, /range-floating-bar-icon-size/);
+  assert.match(settingsCenter, /range-floating-bar-visible-count/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule/);
+});
+
+test('every Modern 3D artwork used by Floating Bar resolves to a bundled asset', () => {
+  const assetIds = new Set([...modern3DAssets.matchAll(/^\s*(?:'([^']+)'|([A-Za-z][\w-]*)):\s*'/gm)]
+    .map(([, quoted, plain]) => quoted ?? plain));
+  const floatingBarIconIds = [
+    'input-mode-write', 'input-mode-scroll', 'pointer', 'select', 'pen', 'pencil', 'marker', 'fountain',
+    'highlight', 'eraser', 'shapes', 'text', 'teacher-tools', 'line', 'shape-arrow', 'rect', 'ellipse', 'circle', 'angle',
+  ];
+  for (const id of floatingBarIconIds) assert.ok(assetIds.has(id), `missing locally bundled 3D artwork mapping for ${id}`);
 });
