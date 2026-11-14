@@ -84,9 +84,10 @@ test('primary and floating PDFs have separate fullscreen controls and states', a
 
 test('fullscreen utility icons are separated into labeled groups with touch-sized buttons', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /data-testid="fullscreen-top-utility-controls"[^]*max-w-\[calc\(100vw-5rem\)\][^]*gap-4/);
-  assert.match(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*items-center gap-3/);
-  assert.match(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*items-center gap-3/);
+  assert.match(workspace, /data-testid="fullscreen-top-utility-controls"[^]*max-w-\[calc\(100vw-8rem\)\][^]*gap-6/);
+  assert.match(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*items-center gap-4/);
+  assert.match(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*items-center gap-4/);
+  assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[70\][^]*isFullscreen \? 'top-3' : 'top-14'/);
   assert.match(workspace, /size-11 shrink-0 place-items-center rounded-xl/);
   assert.doesNotMatch(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);
   assert.doesNotMatch(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);

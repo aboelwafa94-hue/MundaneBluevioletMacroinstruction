@@ -9,9 +9,11 @@ const workspaceSource = readFileSync(
 );
 
 test('fullscreen file, back, teacher, and geometry controls share one responsive row', () => {
-  const controlGroup = workspaceSource.match(
-    /<div data-testid="fullscreen-top-utility-controls"[\s\S]*?<\/div>/,
-  )?.[0];
+  const groupStart = workspaceSource.indexOf('<div data-testid="fullscreen-top-utility-controls"');
+  const groupEnd = workspaceSource.indexOf('\n          </div>\n        )}', groupStart);
+  const controlGroup = groupStart >= 0 && groupEnd >= 0
+    ? workspaceSource.slice(groupStart, groupEnd)
+    : null;
 
   assert.ok(controlGroup, 'expected a shared fullscreen utility-control group');
   for (const testId of [
@@ -22,7 +24,10 @@ test('fullscreen file, back, teacher, and geometry controls share one responsive
   ]) {
     assert.ok(controlGroup.includes(`data-testid="${testId}"`), `${testId} must be in the shared group`);
   }
-  assert.match(controlGroup, /absolute left-3 top-3[\s\S]*sm:flex-row/);
+  assert.match(controlGroup, /absolute left-3 top-3[\s\S]*flex-wrap/);
+  assert.match(controlGroup, /max-w-\[calc\(100vw-8rem\)\][\s\S]*gap-6/);
+  assert.match(controlGroup, /File navigation[\s\S]*items-center gap-4/);
+  assert.match(workspaceSource, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[70\][\s\S]*isFullscreen \? 'top-3' : 'top-14'/);
   assert.equal(
     (workspaceSource.match(/data-testid="button-open-teacher-tools-fullscreen"/g) ?? []).length,
     1,
@@ -35,7 +40,7 @@ test('fullscreen file, back, teacher, and geometry controls share one responsive
   );
 });
 
-test('fullscreen exit stays visible at the upper-right even when the bottom bar is collapsed', () => {
+test('fullscreen exit stays visible unless a persistent floating-mode toggle already occupies that corner', () => {
   const control = workspaceSource.match(
     /<button type="button" data-testid="button-fullscreen-toggle-pinned"[\s\S]*?<\/button>/,
   )?.[0];
@@ -44,5 +49,14 @@ test('fullscreen exit stays visible at the upper-right even when the bottom bar 
   assert.match(control, /absolute right-3 top-3/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);
   assert.match(control, /<Minimize2/);
-  assert.match(workspaceSource, /\{isFs && shortcutOwner && \(\s*<button type="button" data-testid="button-fullscreen-toggle-pinned"/);
+  assert.match(workspaceSource, /\{isFs && shortcutOwner && !hidePinnedFullscreenExit && \(\s*<button type="button" data-testid="button-fullscreen-toggle-pinned"/);
+});
+
+test('floating hidden mode keeps one fullscreen toggle available in normal and fullscreen states', () => {
+  assert.match(
+    workspaceSource,
+    /layout\.mode === 'floating' && layout\.secondaryId && layout\.floating\.hidden && \(\s*<div data-testid="fullscreen-floating-actions"/,
+  );
+  assert.match(workspaceSource, /data-testid="button-primary-pdf-fullscreen"[\s\S]*?onClick=\{\(\) => window\.dispatchEvent\(new Event\('aew:toggle-primary-pdf-fullscreen'\)\)\}/);
+  assert.match(workspaceSource, /hidePinnedFullscreenExit=\{layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\}/);
 });

@@ -44,6 +44,16 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(css, /\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*0 0 0 4px/s);
   assert.match(css, /\.radial-c-tool-button\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
   assert.match(css, /\.radial-closed-tool\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
+  assert.match(css, /\.radial-scroll-track\s*\{[^}]*width:\s*48px;[^}]*height:\s*6px/s);
+  assert.match(css, /\.radial-mode-write\s*\{[^}]*background:\s*hsl\(174 64% 34%\)/s);
+  assert.match(css, /\.radial-mode-scroll\s*\{[^}]*background:\s*hsl\(218 24% 91%\)/s);
+  assert.match(toolbar, /data-testid="radial-page-prev"[^]*size-8[^]*ChevronLeft className="size-5"/);
+  assert.match(toolbar, /data-testid="radial-page-next"[^]*size-8[^]*ChevronRight className="size-5"/);
+  assert.match(toolbar, /width:\s*`\$\{Math\.max\(22,/);
+  assert.match(toolbar, /data-testid="radial-utility-menu"[^]*size-8[^]*MoreHorizontal className="size-5"/);
   assert.match(toolbar, /const setSlotColor = \(index: number, color: string\) => \{[\s\S]*?next\[index\] = color;[\s\S]*?onColorsChange\(next\)/);
   assert.match(toolbar, /data-testid=\{`\$\{testPrefix\}-quick-color-edit-\$\{index \+ 1\}`\}/);
+  assert.match(toolbar, /mateQuickColorEditSlotRef\.current = slotIndex/);
+  assert.match(toolbar, /replaceQuickColorSlot\(p\.quickColors, quickColorEditSlot, color\)/);
+  assert.match(toolbar, /This replaces quick color/);
 });
