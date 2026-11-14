@@ -838,6 +838,13 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(221 38% 15%);
   touch-action: manipulation;
 }
+.radial-option-hit-target::before {
+  content: '';
+  position: absolute;
+  inset: -5.5px;
+  border-radius: 9999px;
+  background: transparent;
+}
 .radial-option-badge:hover { border-color: hsl(41 68% 50%); background: hsl(0 0% 100%); color: hsl(221 38% 15%); }
 .radial-center-surface {
   border-color: hsl(0 0% 100% / .18);
