@@ -27,7 +27,7 @@ import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { radialModern3DIconIsMirrored, radialModern3DIconUrl } from '@/lib/radial-modern-3d-assets';
-import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
+import { floatingBar3DIconUrl, floatingBarReference3DIconUrl } from '@/lib/floating-bar-3d-assets';
 
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -710,7 +710,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const pos = {
     ...toolbarPositionStyle(p.state, p.fullscreen, drag),
     ...(defaultCompactTopLeft
-      ? { top: 0, left: 12, right: 'auto', bottom: 'auto' }
+      ? { top: 0, left: 12, right: 'auto', bottom: 'auto', transform: 'none' }
       : {}),
     ...(p.state.style === 'compact' && dock === 'top' && !drag ? { top: 0 } : {}),
   } as CSSProperties;
@@ -746,9 +746,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
   const barPenIconId = p.brush === 'pencil' ? 'pencil' : p.brush === 'fountain' ? 'fountain' : p.brush === 'marker' ? 'marker' : 'pen';
-  const floatingBarIcon = (id: string, fallback: ReactNode) => p.presentation.floatingBarIconStyle === 'modern3d'
-    ? <img src={floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} className="floating-bar-3d-icon" />
-    : fallback;
+  const floatingBarIcon = (id: string, fallback: ReactNode) => {
+    if (p.presentation.floatingBarIconStyle !== 'modern3d') return fallback;
+    const referenceAsset = toolbarTheme === 'light' ? floatingBarReference3DIconUrl(id) : null;
+    return <img src={referenceAsset ?? floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} className="floating-bar-3d-icon" />;
+  };
   const widthLabel = (width: number) => Number.isInteger(width) ? String(width) : String(Number(width.toFixed(1)));
   const barToolVisible = (item: ToolbarItem) => p.presentation.barTools.includes(item);
   const Sep = () => <div aria-hidden className={cn('toolbar-separator bg-[hsl(218_30%_24%)] shrink-0', vertical ? 'h-px w-6 my-1' : 'w-px h-6 mx-1')} />;
