@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripHorizontal, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
+  Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon,
 } from 'lucide-react';
@@ -23,7 +23,7 @@ import type { PressureCapability } from '@/lib/pen-settings';
 import { radialToolDragDelta, radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import { isRepeatedQuickColorTap, replaceQuickColorSlot } from '@/lib/radial-color-actions.mjs';
 import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
-import { resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
+import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { radialModern3DIconIsMirrored, radialModern3DIconUrl } from '@/lib/radial-modern-3d-assets';
@@ -379,10 +379,13 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
         <div className="grid grid-cols-2 gap-1">
           {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
             const MetaIcon = BRUSH_META[brush].icon;
+            const iconId = brush === 'pencil' ? 'pencil' : brush === 'fountain' ? 'fountain' : brush === 'marker' ? 'marker' : 'pen';
             return <button key={brush} type="button" data-testid={`brush-${brush}`} aria-pressed={p.brush === brush}
-              onClick={() => p.onBrush(brush)}
+              onClick={() => { p.onBrush(brush); p.onTool('pen'); }}
               className={cn('flex min-h-8 items-center gap-1.5 rounded-md border border-transparent px-1.5 text-start text-[10.5px] transition-colors', p.brush === brush ? 'border-[hsl(var(--petrol)/.55)] bg-secondary text-foreground ring-1 ring-[hsl(var(--petrol)/.25)]' : 'text-muted-foreground hover:bg-secondary')}>
-              <MetaIcon className="size-4 shrink-0" />
+              {p.presentation.floatingBarIconStyle === 'modern3d'
+                ? <img src={floatingBar3DIconUrl(iconId)} alt="" aria-hidden="true" className="floating-bar-brush-option-icon" />
+                : <MetaIcon className="size-4 shrink-0" />}
               <span className="min-w-0 flex-1">{t(BRUSH_META[brush].ar, BRUSH_META[brush].en)}</span>
               <svg viewBox="0 0 80 30" className="h-5 w-12 shrink-0 rounded bg-[hsl(var(--paper))]" aria-hidden>
                 <AnnShape o={{ id: brush, type: 'pen', brush, color: profile.color, width: brush === 'marker' ? 5 : brush === 'pencil' ? 1.8 : 2.4, points: SAMPLE, widths: brush === 'fountain' ? SAMPLE_W : undefined }} />
@@ -536,14 +539,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactScroll = p.state.style === 'compact';
   const horizontalScroll = compactScroll && !vertical;
   const verticalScroll = compactScroll && vertical;
+  const verticalRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 56 : 68;
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
   const tipSide = dock === 'top' ? 'bottom' : dock === 'bottom' ? 'top' : dock === 'left' ? 'right' : dock === 'right' ? 'left' : 'bottom';
-
-  useEffect(() => {
-    if (p.state.style !== 'compact' || p.state.dock === 'float' || !p.state.collapsed) return;
-    p.onState({ ...p.state, collapsed: false });
-  }, [p.onState, p.state]);
 
   useEffect(() => {
     if (autoCollapseTimerRef.current !== null) {
@@ -553,19 +552,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const selectionChanged = previousToolSelectionRef.current !== toolSelectionSignature;
     previousToolSelectionRef.current = toolSelectionSignature;
     if (!selectionChanged) return;
-    if (p.state.style !== 'compact' || p.state.dock !== 'float' || p.state.collapsed
+    if (p.state.style !== 'compact' || p.state.collapsed
       || !p.presentation.floatingBarAutoCollapse) return;
     autoCollapseTimerRef.current = window.setTimeout(() => {
       const latest = toolbarStateRef.current;
-      if (latest.style === 'compact' && latest.dock === 'float' && !latest.hidden && !latest.collapsed) {
+      if (latest.style === 'compact' && !latest.hidden && !latest.collapsed) {
         setFly(null);
         p.onState({ ...latest, collapsed: true });
       }
       autoCollapseTimerRef.current = null;
     }, p.presentation.floatingBarAutoCollapseDelay);
   }, [
-    p.onState, p.presentation.floatingBarAutoCollapse, p.presentation.floatingBarAutoCollapseDelay,
-    p.state.collapsed, p.state.dock, p.state.style, toolSelectionSignature,
+     p.onState, p.presentation.floatingBarAutoCollapse, p.presentation.floatingBarAutoCollapseDelay,
+     p.state.collapsed, p.state.style, toolSelectionSignature,
   ]);
 
   useEffect(() => () => {
@@ -646,7 +645,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       direction: getComputedStyle(event.currentTarget).direction === 'rtl' ? 'rtl' : 'ltr',
       dragging: false,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onToolbarScrollPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const pan = toolbarPanRef.current;
@@ -656,6 +654,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     if (!pan.dragging && isDragging) {
       pan.dragging = true;
       setToolbarPanning(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
     }
     if (!isDragging) return;
     if (pan.axis === 'y') {
@@ -727,21 +726,80 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     return par ? par.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
   };
 
+  useLayoutEffect(() => {
+    if (p.state.style !== 'compact' || p.state.hidden || drag
+      || (p.state.dock !== 'float' && p.state.dock !== 'left' && p.state.dock !== 'right')) return;
+    const element = rootRef.current;
+    if (!element) return;
+    let frame = 0;
+    const clampToViewport = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const parent = parentBox();
+        const rect = element.getBoundingClientRect();
+        const state = toolbarStateRef.current;
+        const clamped = clampToolbarToBounds({
+          x: rect.left - parent.left,
+          y: rect.top - parent.top,
+          parentWidth: parent.width,
+          parentHeight: parent.height,
+          toolbarWidth: rect.width,
+          toolbarHeight: rect.height,
+          margin: 8,
+        });
+        const x = state.dock === 'float' ? clamped.x : state.x;
+        const y = clamped.y;
+        if (Math.abs(x - state.x) > 1 || Math.abs(y - state.y) > 1) {
+          p.onState({ ...state, x, y, positioned: true });
+        }
+      });
+    };
+    const observer = new ResizeObserver(clampToViewport);
+    observer.observe(element);
+    if (element.offsetParent instanceof HTMLElement) observer.observe(element.offsetParent);
+    window.addEventListener('resize', clampToViewport);
+    clampToViewport();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('resize', clampToViewport);
+    };
+  }, [drag, p.onState, p.state.dock, p.state.hidden, p.state.style, p.state.x, p.state.y]);
+
   /* ---------- drag & snap ---------- */
   const onGripDown = (e: React.PointerEvent<HTMLElement>) => {
     if (p.presentation.locked) return;
     if (e.button > 0) return;
     const el = rootRef.current; if (!el) return;
     const r = el.getBoundingClientRect(); const pb = parentBox();
+    const edgeFilled = p.state.style === 'compact' && p.state.positioned && !p.state.collapsed
+      && (p.state.dock === 'top' || p.state.dock === 'bottom');
+    const surface = scrollViewportRef.current;
+    const surfaceStyle = surface ? getComputedStyle(surface) : null;
+    const surfaceChildren = surface ? Array.from(surface.children) as HTMLElement[] : [];
+    const childWidth = surfaceChildren.reduce((total, child) => total + child.getBoundingClientRect().width, 0);
+    const gap = Number.parseFloat(surfaceStyle?.columnGap ?? '0') || 0;
+    const surfacePadding = (Number.parseFloat(surfaceStyle?.paddingLeft ?? '0') || 0)
+      + (Number.parseFloat(surfaceStyle?.paddingRight ?? '0') || 0)
+      + (Number.parseFloat(surfaceStyle?.borderLeftWidth ?? '0') || 0)
+      + (Number.parseFloat(surfaceStyle?.borderRightWidth ?? '0') || 0);
+    const floatingWidth = edgeFilled
+      ? Math.min(Math.max(180, childWidth + Math.max(0, surfaceChildren.length - 1) * gap + surfacePadding), Math.max(180, pb.width - 16))
+      : r.width;
+    const pointerOffsetX = e.clientX - r.left;
+    const offsetX = edgeFilled ? Math.min(Math.max(0, pointerOffsetX), floatingWidth) : pointerOffsetX;
+    const startX = edgeFilled
+      ? Math.max(0, Math.min(pb.width - floatingWidth, e.clientX - pb.left - offsetX))
+      : r.left - pb.left;
     dragInfo.current = {
-      ox: e.clientX - r.left, oy: e.clientY - r.top, pw: pb.width, ph: pb.height,
-      w: r.width, h: r.height, px: pb.left, py: pb.top,
+      ox: offsetX, oy: e.clientY - r.top, pw: pb.width, ph: pb.height,
+      w: floatingWidth, h: r.height, px: pb.left, py: pb.top,
       startX: e.clientX, startY: e.clientY, moved: false,
       collapsedFloatingBar: p.state.style === 'compact' && p.state.collapsed,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
     setFly(null);
-    setDrag({ x: r.left - pb.left, y: r.top - pb.top });
+    setDrag({ x: startX, y: r.top - pb.top });
   };
   const onGripMove = (e: React.PointerEvent) => {
     const d = dragInfo.current; if (!d) return;
@@ -806,6 +864,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   /* ---------- placement ---------- */
   const defaultCompactTopLeft = p.state.style === 'compact' && dock === 'top'
     && !p.state.positioned && !drag;
+  const compactDockedHorizontal = compactScroll && p.state.positioned
+    && (dock === 'top' || dock === 'bottom');
+  const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
+  const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
     ? { top: 0, bottom: 'auto' }
     : dock === 'bottom' ? { bottom: 0, top: 'auto' }
@@ -817,6 +879,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       ? { top: 0, left: 12, right: 'auto', bottom: 'auto', transform: 'none' }
       : {}),
     ...compactFlushStyle,
+    ...(compactDockedExpanded ? { left: 0, right: 0, transform: 'none' } : {}),
+    ...(compactCollapsedEdge ? { left: '50%', right: 'auto', transform: 'translateX(-50%)' } : {}),
   } as CSSProperties;
 
   const below = dock !== 'bottom' && !(dock === 'float' && p.state.y > 320);
@@ -985,16 +1049,21 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-style={p.state.style}
         data-toolbar-size={p.presentation.size}
         data-toolbar-theme={toolbarTheme}
+        data-toolbar-flow-mode={dock === 'float' || (drag && compactDockedHorizontal) ? 'floating' : 'docked'}
+        data-toolbar-edge-fill={compactDockedExpanded ? dock : undefined}
         data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
         data-toolbar-scrollable={compactScroll}
         data-toolbar-panning={toolbarPanning}
         data-toolbar-visible-count={compactScroll ? p.presentation.barVisibleCount : undefined}
         style={{
           '--toolbar-surface-opacity': toolbarOpacity / 100,
-          width: horizontalScroll
-            ? `min(calc(${p.presentation.barVisibleCount} * 42px + 300px), calc(100vw - 24px))`
-            : verticalScroll ? 'max-content' : undefined,
-          maxWidth: verticalScroll ? 'calc(100vw - 24px)' : undefined,
+          minWidth: verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
+          maxWidth: compactDockedExpanded ? '100%' : horizontalScroll
+            ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 36 : 42}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
+            : verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
+          width: compactDockedExpanded ? '100%' : verticalScroll
+            ? `min(${verticalRailWidth}px, calc(100vw - 16px))`
+            : horizontalScroll ? 'max-content' : undefined,
           maxHeight: verticalScroll
             ? `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))` : undefined,
         } as CSSProperties}
@@ -1004,7 +1073,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
               onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
                className={cn('grid place-items-center rounded-lg text-[hsl(216_16%_50%)] hover:text-[hsl(var(--gold))] cursor-grab active:cursor-grabbing touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', horizontalScroll && 'toolbar-horizontal-fixed-grip', verticalScroll && 'toolbar-vertical-fixed-grip', vertical ? 'h-4 w-8' : 'w-4 h-8')}>
-              <GripVertical className={cn('size-4', vertical && 'rotate-90')} />
+              {compactScroll
+                ? <span aria-hidden="true" className={cn('toolbar-grip-line', vertical ? 'toolbar-grip-line-vertical' : 'toolbar-grip-line-horizontal')} />
+                : <GripVertical className={cn('size-4', vertical && 'rotate-90')} />}
             </button>
           </TooltipTrigger>
           <TooltipContent side={tipSide}>{t('اسحب للتحريك؛ أفلته قرب حافة للالتصاق', 'Drag; drop near an edge to dock')}</TooltipContent>
@@ -1018,7 +1089,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           shortcut={p.keys.toggleMode}
           active={p.inputMode === 'write'}
           onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
-            className={cn(p.inputMode === 'scroll' && 'bg-[hsl(184_50%_15%)] text-[hsl(184_55%_75%)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]', horizontalScroll && 'toolbar-horizontal-fixed-mode', verticalScroll && 'toolbar-vertical-fixed-mode', p.presenterOn && p.presentation.floatingBarIconStyle !== 'modern3d' && 'opacity-60')}
+            className={cn(p.inputMode === 'scroll' && 'bg-[hsl(184_50%_15%)] text-[hsl(184_55%_75%)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]', horizontalScroll && 'toolbar-horizontal-fixed-mode toolbar-horizontal-flow-mode', verticalScroll && 'toolbar-vertical-fixed-mode', p.presenterOn && p.presentation.floatingBarIconStyle !== 'modern3d' && 'opacity-60')}
         >
           {p.inputMode === 'write'
             ? floatingBarIcon('input-mode-write', <AnnotationPenIcon className="size-[18px] toolbar-scalable-icon" />)
@@ -1047,19 +1118,30 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center gap-0.5', !barToolVisible('pen') && 'hidden')} style={{ order: barOrder.indexOf('pen') + 1 }}>
-          {(Object.keys(BRUSH_META) as Brush[]).map((brush) => {
-            const BrushIcon = BRUSH_META[brush].icon;
-            const iconId = brush === 'pencil' ? 'pencil' : brush === 'fountain' ? 'fountain' : brush === 'marker' ? 'marker' : 'pen';
-            return (
-              <TBtn key={brush} side={tipSide} testId={brush === 'pen' ? 'tool-pen' : `tool-pen-${brush}`}
-                label={t(BRUSH_META[brush].ar, BRUSH_META[brush].en)} shortcut={brush === 'pen' ? p.keys.toolPen : undefined}
-                active={p.tool === 'pen' && p.brush === brush}
-                onClick={() => { p.onBrush(brush); p.onTool('pen'); }}>
-                {floatingBarIcon(iconId, <BrushIcon className="size-[18px] toolbar-scalable-icon" />)}
-              </TBtn>
-            );
-          })}
-          <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          {p.presentation.floatingBarIconStyle === 'modern3d' ? (
+            <TBtn side={tipSide} testId="tool-pen" label={t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
+              shortcut={p.keys.toolPen} active={p.tool === 'pen'}
+              onClick={() => {
+                if (p.tool === 'pen') toggle('pen');
+                else { setFly(null); p.onTool('pen'); }
+              }}>
+              {floatingBarIcon(barPenIconId, <BrushI className="size-[18px] toolbar-scalable-icon" />)}
+            </TBtn>
+          ) : (
+            (Object.keys(BRUSH_META) as Brush[]).map((brush) => {
+              const BrushIcon = BRUSH_META[brush].icon;
+              const iconId = brush === 'pencil' ? 'pencil' : brush === 'fountain' ? 'fountain' : brush === 'marker' ? 'marker' : 'pen';
+              return (
+                <TBtn key={brush} side={tipSide} testId={brush === 'pen' ? 'tool-pen' : `tool-pen-${brush}`}
+                  label={t(BRUSH_META[brush].ar, BRUSH_META[brush].en)} shortcut={brush === 'pen' ? p.keys.toolPen : undefined}
+                  active={p.tool === 'pen' && p.brush === brush}
+                  onClick={() => { p.onBrush(brush); p.onTool('pen'); }}>
+                  {floatingBarIcon(iconId, <BrushIcon className="size-[18px] toolbar-scalable-icon" />)}
+                </TBtn>
+              );
+            })
+          )}
+          {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'pen' && (
             <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات القلم', 'Pen settings')} anchorToTrigger={compactScroll}><DrawingToolOptionsPanel p={p} profileKind="pen" /></Flyout>
           )}
@@ -1069,23 +1151,24 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => p.tool === 'highlight' ? toggle('highlight') : p.onTool('highlight')}>
             {floatingBarIcon('highlight', <Highlighter className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
-          <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'highlight' && <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={compactScroll}><DrawingToolOptionsPanel p={p} profileKind="highlight" /></Flyout>}
         </div>
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: barOrder.indexOf('eraser') + 1 }}>
-          <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'} onClick={() => p.onTool('eraser')}>
+          <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
+            onClick={() => p.presentation.floatingBarIconStyle === 'modern3d' && p.tool === 'eraser' ? toggle('eraser') : p.onTool('eraser')}>
             {floatingBarIcon('eraser', <AnnotationEraserIcon className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
-          <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'eraser' && <Flyout theme={toolbarTheme} style={flyPos} label={t('خيارات الممحاة', 'Eraser options')} anchorToTrigger={compactScroll}><EraserOptionsPanel p={p} onClose={() => setFly(null)} /></Flyout>}
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('shapes') && 'hidden')} style={{ order: barOrder.indexOf('shapes') + 1 }}>
           <TBtn side={tipSide} testId="tool-shape" label={`${t('الأشكال', 'Shapes')}: ${t(SHAPE_META[p.shape].ar, SHAPE_META[p.shape].en)}`} shortcut={SHAPE_META[p.shape].key}
-            active={isShape} onClick={() => p.onTool(p.shape)}>
+            active={isShape} onClick={() => p.presentation.floatingBarIconStyle === 'modern3d' && isShape ? toggle('shape') : p.onTool(p.shape)}>
             {floatingBarIcon('shapes', <ShapeIcon className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
-          <button type="button" data-testid="options-shape" aria-label={t('خيارات الأشكال', 'Shape options')} aria-expanded={fly === 'shape'} onClick={() => toggle('shape')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>
+          {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-shape" aria-label={t('خيارات الأشكال', 'Shape options')} aria-expanded={fly === 'shape'} onClick={() => toggle('shape')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'shape' && (
             <Flyout theme={toolbarTheme} style={flyPos} label={t('الأشكال', 'Shapes')} anchorToTrigger={compactScroll}>
               <div className={cn('flex gap-1', vertical && 'flex-col')}>
@@ -1229,13 +1312,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             <Flyout theme={toolbarTheme} style={flyPos} label={t('موضع الشريط', 'Toolbar position')} anchorToTrigger={compactScroll}>
               <div className="grid grid-cols-3 gap-1 w-[132px]">
                 <span />
-                <DockBtn label={t('أعلى', 'Top')} id="top" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false } : {}) }); setFly(null); }}><PanelTop className="size-4" /></DockBtn>
+                <DockBtn label={t('أعلى', 'Top')} id="top" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false, positioned: true } : {}) }); setFly(null); }}><PanelTop className="size-4" /></DockBtn>
                 <span />
-                <DockBtn label={t('يسار', 'Left')} id="left" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false } : {}) }); setFly(null); }}><PanelLeft className="size-4" /></DockBtn>
-                <DockBtn label={t('عائم حر', 'Floating')} id="float" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d }); setFly(null); }}><Move className="size-4" /></DockBtn>
-                <DockBtn label={t('يمين', 'Right')} id="right" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false } : {}) }); setFly(null); }}><PanelRight className="size-4" /></DockBtn>
+                <DockBtn label={t('يسار', 'Left')} id="left" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false, positioned: true } : {}) }); setFly(null); }}><PanelLeft className="size-4" /></DockBtn>
+                <DockBtn label={t('عائم حر', 'Floating')} id="float" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { positioned: true } : {}) }); setFly(null); }}><Move className="size-4" /></DockBtn>
+                <DockBtn label={t('يمين', 'Right')} id="right" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false, positioned: true } : {}) }); setFly(null); }}><PanelRight className="size-4" /></DockBtn>
                 <span />
-                <DockBtn label={t('أسفل', 'Bottom')} id="bottom" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false } : {}) }); setFly(null); }}><PanelBottom className="size-4" /></DockBtn>
+                <DockBtn label={t('أسفل', 'Bottom')} id="bottom" cur={dock} onPick={(d) => { p.onState({ ...p.state, dock: d, ...(compactScroll ? { collapsed: false, positioned: true } : {}) }); setFly(null); }}><PanelBottom className="size-4" /></DockBtn>
                 <span />
               </div>
             </Flyout>

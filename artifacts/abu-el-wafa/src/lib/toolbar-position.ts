@@ -35,6 +35,22 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
+export function clampToolbarToBounds(input: {
+  x: number;
+  y: number;
+  parentWidth: number;
+  parentHeight: number;
+  toolbarWidth: number;
+  toolbarHeight: number;
+  margin?: number;
+}): { x: number; y: number } {
+  const margin = Math.max(0, Number.isFinite(input.margin) ? input.margin! : 0);
+  return {
+    x: clamp(input.x, 0, input.parentWidth - input.toolbarWidth - margin),
+    y: clamp(input.y, 0, input.parentHeight - input.toolbarHeight - margin),
+  };
+}
+
 export function normalizeToolbarPosition(value: Partial<ToolbarPositionState> | null | undefined): ToolbarPositionState {
   const dock = DOCKS.includes(value?.dock as ToolbarDock) ? value!.dock as ToolbarDock : 'top';
   const x = Number.isFinite(value?.x) ? clamp(Number(value!.x), 0, 100_000) : DEFAULT_X;
