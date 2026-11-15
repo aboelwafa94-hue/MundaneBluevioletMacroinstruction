@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  clampToolbarToBounds,
   normalizeToolbarPosition,
   resolveToolbarDragDrop,
   shouldExpandFloatingBarAfterDrop,
@@ -8,6 +9,21 @@ import {
   toolbarBottomObstructionOffset,
   toolbarPositionStyle,
 } from './toolbar-position';
+
+test('compact toolbar coordinates remain inside the available screen after resizing', () => {
+  assert.deepEqual(clampToolbarToBounds({
+    x: 900, y: 800, parentWidth: 800, parentHeight: 600,
+    toolbarWidth: 240, toolbarHeight: 160, margin: 8,
+  }), { x: 552, y: 432 });
+  assert.deepEqual(clampToolbarToBounds({
+    x: 120, y: 80, parentWidth: 800, parentHeight: 600,
+    toolbarWidth: 240, toolbarHeight: 160, margin: 8,
+  }), { x: 120, y: 80 });
+  assert.deepEqual(clampToolbarToBounds({
+    x: 20, y: 10, parentWidth: 120, parentHeight: 90,
+    toolbarWidth: 240, toolbarHeight: 160, margin: 8,
+  }), { x: 0, y: 0 });
+});
 
 test('Floating Bar uses vertical layout only for side docks', () => {
   assert.equal(toolbarDockAxis('left'), 'vertical');
