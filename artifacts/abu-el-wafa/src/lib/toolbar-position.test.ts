@@ -3,9 +3,27 @@ import test from 'node:test';
 import {
   normalizeToolbarPosition,
   resolveToolbarDragDrop,
+  shouldExpandFloatingBarAfterDrop,
+  toolbarDockAxis,
   toolbarBottomObstructionOffset,
   toolbarPositionStyle,
 } from './toolbar-position';
+
+test('Floating Bar uses vertical layout only for side docks', () => {
+  assert.equal(toolbarDockAxis('left'), 'vertical');
+  assert.equal(toolbarDockAxis('right'), 'vertical');
+  assert.equal(toolbarDockAxis('top'), 'horizontal');
+  assert.equal(toolbarDockAxis('bottom'), 'horizontal');
+  assert.equal(toolbarDockAxis('float'), 'horizontal');
+});
+
+test('dropping a Floating Bar on an edge expands it, while free floating can stay collapsed', () => {
+  for (const dock of ['top', 'bottom', 'left', 'right'] as const) {
+    assert.equal(shouldExpandFloatingBarAfterDrop('compact', dock), true);
+  }
+  assert.equal(shouldExpandFloatingBarAfterDrop('compact', 'float'), false);
+  assert.equal(shouldExpandFloatingBarAfterDrop('matepad', 'left'), false);
+});
 
 test('default toolbar remains centered until the user moves it', () => {
   const state = normalizeToolbarPosition({ dock: 'top', x: 80, y: 80 });
