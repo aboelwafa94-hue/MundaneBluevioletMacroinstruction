@@ -93,3 +93,26 @@ test('every Modern 3D artwork used by Floating Bar resolves to a bundled asset',
   ];
   for (const id of floatingBarIconIds) assert.ok(assetIds.has(id), `missing locally bundled 3D artwork mapping for ${id}`);
 });
+
+test('uploaded transparent tool art is split cleanly and mapped to existing actions', async () => {
+  const uploadedFiles = [
+    'ballpoint.png', 'eraser.png', 'fountain.png', 'highlighter.png', 'laser-pen.png',
+    'lasso.png', 'masking-tape.png', 'pencil.png', 'shape-pen.png',
+  ];
+  for (const file of uploadedFiles) {
+    const png = await readFile(resolve(import.meta.dirname, `../assets/floating-bar-uploaded-tools/${file}`));
+    assert.equal(png.readUInt32BE(16), 256, `${file} width`);
+    assert.equal(png.readUInt32BE(20), 256, `${file} height`);
+    assert.equal(png[25], 6, `${file} must retain an RGBA alpha channel`);
+  }
+
+  assert.match(floatingBar3DAssets, /pen:\s*ballpointUrl/);
+  assert.match(floatingBar3DAssets, /pencil:\s*pencilUrl/);
+  assert.match(floatingBar3DAssets, /fountain:\s*fountainUrl/);
+  assert.match(floatingBar3DAssets, /highlight:\s*highlighterUrl/);
+  assert.match(floatingBar3DAssets, /eraser:\s*eraserUrl/);
+  assert.match(floatingBar3DAssets, /select:\s*lassoUrl/);
+  assert.match(floatingBar3DAssets, /shapes:\s*shapePenUrl/);
+  assert.match(floatingBar3DAssets, /pointer:\s*laserPenUrl/);
+  assert.match(floatingBar3DAssets, /masking-tape cutout has no matching action/);
+});
