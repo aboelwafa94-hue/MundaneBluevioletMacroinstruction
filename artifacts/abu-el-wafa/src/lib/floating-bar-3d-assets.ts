@@ -1,20 +1,28 @@
-import eraserUrl from '../assets/floating-bar-3d/eraser.png?url';
-import fountainUrl from '../assets/floating-bar-3d/fountain.png?url';
-import highlighterUrl from '../assets/floating-bar-3d/highlighter.png?url';
+import eraserUrl from '../assets/floating-bar-uploaded-tools/eraser.png?url';
+import fountainUrl from '../assets/floating-bar-uploaded-tools/fountain.png?url';
+import highlighterUrl from '../assets/floating-bar-uploaded-tools/highlighter.png?url';
+import laserPenUrl from '../assets/floating-bar-uploaded-tools/laser-pen.png?url';
+import lassoUrl from '../assets/floating-bar-uploaded-tools/lasso.png?url';
+import ballpointUrl from '../assets/floating-bar-uploaded-tools/ballpoint.png?url';
 import markerUrl from '../assets/floating-bar-3d/marker.png?url';
-import penUrl from '../assets/floating-bar-3d/pen.png?url';
-import pencilUrl from '../assets/floating-bar-3d/pencil.png?url';
+import pencilUrl from '../assets/floating-bar-uploaded-tools/pencil.png?url';
+import shapePenUrl from '../assets/floating-bar-uploaded-tools/shape-pen.png?url';
 import { radialModern3DIconUrl } from './radial-modern-3d-assets';
 
 const floatingBar3DAssets: Record<string, string> = {
-  pen: penUrl,
+  pen: ballpointUrl,
   pencil: pencilUrl,
   fountain: fountainUrl,
   marker: markerUrl,
   highlight: highlighterUrl,
   eraser: eraserUrl,
+  select: lassoUrl,
+  shapes: shapePenUrl,
+  pointer: laserPenUrl,
+  'input-mode-write': fountainUrl,
 };
 
+// The masking-tape cutout has no matching action in the current toolbar, so it is not exposed as a fake tool.
 export function floatingBar3DIconUrl(id: string): string {
   return floatingBar3DAssets[id] ?? radialModern3DIconUrl(id);
 }
