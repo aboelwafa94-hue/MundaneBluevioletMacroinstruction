@@ -7,6 +7,7 @@ const component = await readFile(resolve(import.meta.dirname, '../components/flo
 const settings = await readFile(resolve(import.meta.dirname, '../components/toolbar-settings-dialog.tsx'), 'utf8');
 const settingsCenter = await readFile(resolve(import.meta.dirname, '../pages/settings-center.tsx'), 'utf8');
 const modern3DAssets = await readFile(resolve(import.meta.dirname, './radial-modern-3d-assets.ts'), 'utf8');
+const floatingBar3DAssets = await readFile(resolve(import.meta.dirname, './floating-bar-3d-assets.ts'), 'utf8');
 const styles = await readFile(resolve(import.meta.dirname, '../index.css'), 'utf8');
 
 test('Floating Bar can pan from tool buttons on touch without turning a drag into a click', () => {
@@ -27,16 +28,27 @@ test('Floating Bar keeps its mode and move controls fixed and exposes a saved vi
 test('Floating Bar collapses to one draggable selected-tool icon and expands on tap', () => {
   assert.match(component, /data-testid="button-toolbar-expand"/);
   assert.match(component, /data-toolbar-selected-tool=\{selectedToolId\}/);
+  assert.match(component, /data-testid="floating-bar-current-tool"/);
   assert.match(component, /collapsedFloatingBar:\s*p\.state\.style === 'compact' && p\.state\.collapsed/);
   assert.match(component, /defaultCompactTopLeft/);
   assert.doesNotMatch(component, /toolbar-collapsed-controls/);
+});
+
+test('Floating Bar can collapse, identifies its active tool, and docks flush to the top edge', () => {
+  assert.match(component, /data-testid="button-toolbar-collapse"/);
+  assert.match(component, /toolbar-horizontal-fixed-collapse/);
+  assert.match(component, /p\.state\.style === 'compact' && dock === 'top' && !drag \? \{ top: 0 \}/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0;/s);
 });
 
 test('Floating Bar has independent 3D artwork, theme, opacity, and adjustment controls', () => {
   assert.match(component, /floatingBarTheme:\s*'light'/);
   assert.match(component, /floatingBarIconStyle:\s*'modern3d'/);
   assert.match(component, /floatingBarOpacity:\s*92/);
-  assert.match(component, /radialModern3DIconUrl\(id\)/);
+  assert.match(component, /floatingBar3DIconUrl\(id\)/);
+  for (const file of ['pen.png', 'fountain.png', 'pencil.png', 'marker.png', 'highlighter.png', 'eraser.png']) {
+    assert.match(floatingBar3DAssets, new RegExp(file.replace('.', '\\.')));
+  }
   assert.match(settingsCenter, /id="floating-bar-settings"/);
   assert.match(settingsCenter, /select-floating-bar-icon-style/);
   assert.match(settingsCenter, /range-floating-bar-opacity/);
