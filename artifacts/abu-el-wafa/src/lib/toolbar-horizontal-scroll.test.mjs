@@ -12,10 +12,11 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   ]);
   assert.match(component, /const compactScroll = p\.state\.style === 'compact'/);
   assert.match(component, /const horizontalScroll = compactScroll && !vertical/);
-  assert.match(component, /data-testid=\{compactScroll \? 'toolbar-scroll-viewport' : undefined\}/);
+  assert.match(component, /ref=\{scrollViewportRef\}[\s\S]*?data-testid="toolbar-scroll-viewport"/);
   assert.doesNotMatch(component, /data-testid="button-toolbar-scroll-handle"/);
   assert.match(component, /toolbar-horizontal-scroll flex-row flex-nowrap justify-start/);
-  assert.match(component, /onPointerDown=\{compactScroll \? onToolbarScrollPointerDown : undefined\}/);
+  assert.match(component, /onPointerDown=\{onToolbarScrollPointerDown\}/);
+  assert.match(component, /onWheel=\{onToolbarScrollWheel\}/);
   assert.match(component, /const isScrollHandle = Boolean\(element\?\.closest\('\[data-toolbar-scroll-handle\]'\)\)/);
   assert.match(component, /onWheel/);
   assert.match(component, /getComputedStyle\(viewport\)\.direction === 'rtl'/);
@@ -23,15 +24,16 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(component, /floating-toolbar-root absolute/);
   assert.match(component, /toolbar-action relative shrink-0 size-8/);
   assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*overflow-x:\s*auto/s);
-  assert.match(css, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-scroll\s*\{[^}]*overflow-y:\s*auto;[^}]*touch-action:\s*pan-y/s);
+  assert.match(css, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll\s*\{[^}]*overflow-y:\s*auto;[^}]*touch-action:\s*pan-y/s);
   assert.match(css, /touch-action:\s*none/);
-  assert.match(css, /scrollbar-width:\s*thin/);
+  assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*scrollbar-width:\s*none/s);
+  assert.match(css, /\.toolbar-horizontal-scroll::-webkit-scrollbar\s*\{\s*display:\s*none;/);
   assert.match(css, /\.toolbar-horizontal-scroll > \* \{ flex-shrink: 0; \}/);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-classic-only:not\(\.toolbar-classic-essential\),\s*\.toolbar-compact\.toolbar-vertical-scroll \.toolbar-classic-only:not\(\.toolbar-classic-essential\) \{ display: none; \}/);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator\s*\{[^}]*display:\s*block;/s);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-separator\s*\{[^}]*height:\s*20px;[^}]*margin-inline:\s*3px;/s);
-  assert.match(css, /\[data-toolbar-theme="dark"\]\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\[aria-pressed="true"\]/);
-  assert.match(css, /\[data-toolbar-theme="light"\]\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\[aria-pressed="true"\]/);
+  assert.match(css, /\[data-toolbar-theme="dark"\] \.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\[aria-pressed="true"\]/);
+  assert.match(css, /\[data-toolbar-theme="light"\] \.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\[aria-pressed="true"\]/);
   assert.match(css, /\.toolbar-compact\.toolbar-horizontal-scroll \.toolbar-action\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px;/s);
 });
 

@@ -13,35 +13,36 @@ const styles = await readFile(resolve(import.meta.dirname, '../index.css'), 'utf
 test('Floating Bar can pan from tool buttons on touch without turning a drag into a click', () => {
   assert.match(component, /allowInteractiveTargets:\s*true,\s*allowTouch:\s*true/);
   assert.match(component, /suppressToolbarClickRef\.current = true/);
-  assert.match(component, /onClickCapture=\{compactScroll \? suppressToolbarClick : undefined\}/);
+  assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
 });
 
-test('Floating Bar scrolls horizontally or vertically without pinning the mode over tool icons', () => {
+test('Floating Bar keeps mode and presenter controls fixed outside its tool scroller', () => {
   assert.match(component, /const vertical = toolbarDockAxis\(dock\) === 'vertical'/);
   assert.match(component, /toolbar-vertical-scroll flex-col flex-nowrap/);
   assert.match(component, /const verticalRailWidth = p\.presentation\.floatingBarIconStyle === 'modern3d' \? 56 : 68/);
   assert.match(component, /verticalScroll\s*\?\s*`min\(\$\{verticalRailWidth\}px, calc\(100vw - 16px\)\)`/);
   assert.match(component, /onWheel = \(event: WheelEvent\) => \{\s*if \(verticalScroll\)/);
   assert.match(component, /toolbar-vertical-fixed-mode/);
-  assert.match(component, /horizontalScroll && 'toolbar-horizontal-fixed-mode toolbar-horizontal-flow-mode'/);
-  assert.match(component, /data-toolbar-scrollable=\{compactScroll\}/);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-horizontal-scroll \.toolbar-horizontal-flow-mode\s*\{\s*position:\s*static;/);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-scroll \.floating-bar-palette\s*\{[^}]*grid-template-columns:\s*repeat\(2, 18px\)/s);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-scroll \.toolbar-compact-width\s*\{[^}]*flex-direction:\s*column/s);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-scroll \.relative\.flex\.items-center\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(component, /toolbar-fixed-controls[\s\S]*?toolbar-horizontal-fixed-mode/);
+  assert.match(component, /toolbar-fixed-controls[\s\S]*?button-presenter-pointer/);
+  assert.match(component, /data-testid="toolbar-scroll-viewport"[\s\S]*?onPointerDown=\{onToolbarScrollPointerDown\}/);
+  assert.ok(component.indexOf('data-testid="toolbar-fixed-controls"') < component.indexOf('data-testid="toolbar-scroll-viewport'));
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.floating-bar-palette\s*\{[^}]*grid-template-columns:\s*repeat\(2, 18px\)/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.toolbar-compact-width\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-shell \.toolbar-fixed-controls \.relative\.flex\.items-center[\s\S]*?flex-direction:\s*column/s);
 });
 
-test('Floating Bar uses a compact drag line and preserves the saved visible-count setting', () => {
+test('Floating Bar uses an overlay drag line without adding toolbar height', () => {
   assert.match(component, /barVisibleCount:\s*6/);
   assert.match(component, /data-toolbar-visible-count=\{compactScroll \? p\.presentation\.barVisibleCount : undefined\}/);
   assert.match(component, /toolbar-horizontal-fixed-grip/);
   assert.match(component, /toolbar-grip-line-horizontal/);
-  assert.match(component, /compactScroll\s*\?\s*<span[\s\S]*?toolbar-grip-line[\s\S]*?: <GripVertical/);
+  assert.match(component, /const gripControl = \(positionClass: string\)/);
   assert.match(component, /width: compactDockedExpanded \? '100%' : verticalScroll\s*\?\s*`min\(\$\{verticalRailWidth\}px, calc\(100vw - 16px\)\)`\s*:\s*horizontalScroll \? 'max-content' : undefined/);
   assert.match(component, /maxWidth: compactDockedExpanded \? '100%' : horizontalScroll/);
   assert.match(settings, /data-testid="range-toolbar-visible-count"/);
   assert.match(styles, /\.toolbar-grip-line-horizontal\s*\{\s*width:\s*18px;\s*height:\s*4px;/);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-grip,\s*\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-fixed-grip\s*\{[^}]*width:\s*28px;[^}]*height:\s*28px;/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-horizontal-shell \.toolbar-floating-grip\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*-7px;[^}]*height:\s*14px;/s);
 });
 
 test('Floating Bar collapses to one draggable selected-tool icon and expands on tap', () => {
@@ -53,16 +54,25 @@ test('Floating Bar collapses to one draggable selected-tool icon and expands on 
   assert.doesNotMatch(component, /toolbar-collapsed-controls/);
 });
 
-test('Floating Bar auto-collapses after tool changes at every dock and remains draggable', () => {
+test('Floating Bar auto-collapses only when it is free-floating', () => {
   assert.match(component, /testId="button-toolbar-collapse"/);
   assert.match(component, /toolbar-horizontal-fixed-collapse/);
   assert.match(component, /shouldExpandFloatingBarAfterDrop\(p\.state\.style, next\.dock\)/);
   assert.match(component, /compactFlushStyle/);
   assert.match(component, /\{dock === 'float' && <TBtn side=\{tipSide\} testId="button-toolbar-collapse"/);
-  assert.match(component, /if \(p\.state\.style !== 'compact' \|\| p\.state\.collapsed\s*\|\|\s*!p\.presentation\.floatingBarAutoCollapse\)/);
-  assert.match(component, /latest\.style === 'compact' && !latest\.hidden && !latest\.collapsed/);
-  assert.doesNotMatch(component, /latest\.dock === 'float'/);
+  assert.match(component, /if \(p\.state\.style !== 'compact' \|\| p\.state\.collapsed\s*\|\|\s*p\.state\.dock !== 'float' \|\| !p\.presentation\.floatingBarAutoCollapse\)/);
+  assert.match(component, /latest\.style === 'compact' && latest\.dock === 'float' && !latest\.hidden && !latest\.collapsed/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0;/s);
+});
+
+test('fullscreen top docking merges the bar without moving existing controls', () => {
+  assert.match(component, /data-fullscreen-top-merged=\{fullscreenTopDocked \? 'true' : undefined\}/);
+  assert.match(component, /fullscreenTopDocked = compactScroll && p\.fullscreen && dock === 'top'/);
+  assert.match(component, /fullscreen-top-utility-controls/);
+  assert.match(component, /button-fullscreen-toggle-pinned/);
+  assert.match(component, /fullscreen-toolbar-left-reserve/);
+  assert.match(component, /fullscreen-toolbar-right-reserve/);
+  assert.match(styles, /data-fullscreen-top-merged="true"\]\s*\{\s*padding-left:\s*var\(--fullscreen-toolbar-left-reserve/);
 });
 
 test('docked Floating Bar fills top and bottom edges; floating mode stays compact', () => {
