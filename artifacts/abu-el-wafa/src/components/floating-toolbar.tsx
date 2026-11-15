@@ -516,6 +516,7 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
 export function FloatingToolbar(p: FloatingToolbarProps) {
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
   const toolbarStateRef = useRef(p.state);
   toolbarStateRef.current = p.state;
@@ -539,6 +540,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactScroll = p.state.style === 'compact';
   const horizontalScroll = compactScroll && !vertical;
   const verticalScroll = compactScroll && vertical;
+  const fullscreenTopDocked = compactScroll && p.fullscreen && dock === 'top'
+    && p.state.positioned && !p.state.collapsed && !drag;
   const verticalRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 56 : 68;
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
@@ -553,10 +556,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     previousToolSelectionRef.current = toolSelectionSignature;
     if (!selectionChanged) return;
     if (p.state.style !== 'compact' || p.state.collapsed
-      || !p.presentation.floatingBarAutoCollapse) return;
+      || p.state.dock !== 'float' || !p.presentation.floatingBarAutoCollapse) return;
     autoCollapseTimerRef.current = window.setTimeout(() => {
       const latest = toolbarStateRef.current;
-      if (latest.style === 'compact' && !latest.hidden && !latest.collapsed) {
+      if (latest.style === 'compact' && latest.dock === 'float' && !latest.hidden && !latest.collapsed) {
         setFly(null);
         p.onState({ ...latest, collapsed: true });
       }
@@ -564,7 +567,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     }, p.presentation.floatingBarAutoCollapseDelay);
   }, [
      p.onState, p.presentation.floatingBarAutoCollapse, p.presentation.floatingBarAutoCollapseDelay,
-     p.state.collapsed, p.state.style, toolSelectionSignature,
+      p.state.collapsed, p.state.dock, p.state.style, toolSelectionSignature,
   ]);
 
   useEffect(() => () => {
@@ -766,6 +769,44 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     };
   }, [drag, p.onState, p.state.dock, p.state.hidden, p.state.style, p.state.x, p.state.y]);
 
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!fullscreenTopDocked || !surface) return;
+    const leftControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-top-utility-controls"]');
+    const rightControls = [
+      document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]'),
+      document.querySelector<HTMLElement>('[data-testid="fullscreen-floating-actions"]'),
+      document.querySelector<HTMLElement>('[data-testid="button-pptx-actions"]'),
+    ].filter((element): element is HTMLElement => Boolean(element));
+    const updateInsets = () => {
+      const bounds = surface.getBoundingClientRect();
+      const leftBounds = leftControls?.getBoundingClientRect();
+      const leftReserve = leftBounds && leftBounds.width > 0
+        ? Math.max(12, leftBounds.right - bounds.left + 12)
+        : 12;
+      const rightReserve = rightControls.reduce((reserve, element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.left > bounds.left + bounds.width / 2
+          ? Math.max(reserve, bounds.right - rect.left + 12)
+          : reserve;
+      }, 12);
+      surface.style.setProperty('--fullscreen-toolbar-left-reserve', `${leftReserve}px`);
+      surface.style.setProperty('--fullscreen-toolbar-right-reserve', `${rightReserve}px`);
+    };
+    updateInsets();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
+    observer?.observe(surface);
+    if (leftControls) observer?.observe(leftControls);
+    rightControls.forEach((element) => observer?.observe(element));
+    window.addEventListener('resize', updateInsets);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateInsets);
+      surface.style.removeProperty('--fullscreen-toolbar-left-reserve');
+      surface.style.removeProperty('--fullscreen-toolbar-right-reserve');
+    };
+  }, [fullscreenTopDocked]);
+
   /* ---------- drag & snap ---------- */
   const onGripDown = (e: React.PointerEvent<HTMLElement>) => {
     if (p.presentation.locked) return;
@@ -774,17 +815,30 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const r = el.getBoundingClientRect(); const pb = parentBox();
     const edgeFilled = p.state.style === 'compact' && p.state.positioned && !p.state.collapsed
       && (p.state.dock === 'top' || p.state.dock === 'bottom');
-    const surface = scrollViewportRef.current;
+    const surface = surfaceRef.current;
+    const viewport = scrollViewportRef.current;
     const surfaceStyle = surface ? getComputedStyle(surface) : null;
-    const surfaceChildren = surface ? Array.from(surface.children) as HTMLElement[] : [];
-    const childWidth = surfaceChildren.reduce((total, child) => total + child.getBoundingClientRect().width, 0);
-    const gap = Number.parseFloat(surfaceStyle?.columnGap ?? '0') || 0;
-    const surfacePadding = (Number.parseFloat(surfaceStyle?.paddingLeft ?? '0') || 0)
+    const viewportStyle = viewport ? getComputedStyle(viewport) : null;
+    const toolChildren = viewport ? Array.from(viewport.children) as HTMLElement[] : [];
+    const toolsWidth = toolChildren.reduce((total, child) => total + child.getBoundingClientRect().width, 0);
+    const toolsGap = Number.parseFloat(viewportStyle?.columnGap ?? '0') || 0;
+    const surfaceGap = Number.parseFloat(surfaceStyle?.columnGap ?? '0') || 0;
+    const fixedControlsWidth = surface?.querySelector<HTMLElement>('.toolbar-fixed-controls')?.getBoundingClientRect().width ?? 0;
+    const fullscreenReserve = fullscreenTopDocked
+      ? (Number.parseFloat(surfaceStyle?.getPropertyValue('--fullscreen-toolbar-left-reserve') ?? '0') || 0)
+        + (Number.parseFloat(surfaceStyle?.getPropertyValue('--fullscreen-toolbar-right-reserve') ?? '0') || 0)
+      : 0;
+    const surfacePadding = Math.max(0,
+      (Number.parseFloat(surfaceStyle?.paddingLeft ?? '0') || 0)
       + (Number.parseFloat(surfaceStyle?.paddingRight ?? '0') || 0)
       + (Number.parseFloat(surfaceStyle?.borderLeftWidth ?? '0') || 0)
-      + (Number.parseFloat(surfaceStyle?.borderRightWidth ?? '0') || 0);
+      + (Number.parseFloat(surfaceStyle?.borderRightWidth ?? '0') || 0)
+      - fullscreenReserve);
     const floatingWidth = edgeFilled
-      ? Math.min(Math.max(180, childWidth + Math.max(0, surfaceChildren.length - 1) * gap + surfacePadding), Math.max(180, pb.width - 16))
+      ? Math.min(
+        Math.max(180, fixedControlsWidth + toolsWidth + Math.max(0, toolChildren.length - 1) * toolsGap + surfaceGap + surfacePadding),
+        Math.max(0, pb.width - 16),
+      )
       : r.width;
     const pointerOffsetX = e.clientX - r.left;
     const offsetX = edgeFilled ? Math.min(Math.max(0, pointerOffsetX), floatingWidth) : pointerOffsetX;
@@ -919,6 +973,18 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     return <img src={floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} className="floating-bar-3d-icon" />;
   };
   const widthLabel = (width: number) => Number.isInteger(width) ? String(width) : String(Number(width.toFixed(1)));
+  const gripControl = (positionClass: string) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
+          onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+          className={cn('toolbar-floating-grip grid place-items-center text-[hsl(216_16%_50%)] hover:text-[hsl(var(--gold))] cursor-grab active:cursor-grabbing touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', positionClass)}>
+          <span aria-hidden="true" className={cn('toolbar-grip-line', vertical ? 'toolbar-grip-line-vertical' : 'toolbar-grip-line-horizontal')} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side={tipSide}>{t('اسحب للتحريك؛ أفلته قرب حافة للالتصاق', 'Drag; drop near an edge to dock')}</TooltipContent>
+    </Tooltip>
+  );
   const barToolVisible = (item: ToolbarItem) => p.presentation.barTools.includes(item);
   const barOrder = p.presentation.floatingBarOrder;
   const Sep = () => <div aria-hidden className={cn('toolbar-separator bg-[hsl(218_30%_24%)] shrink-0', vertical ? 'h-px w-6 my-1' : 'w-px h-6 mx-1')} />;
@@ -1019,38 +1085,24 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px`, '--toolbar-surface-opacity': toolbarOpacity / 100 } as CSSProperties}
     >
       <div
-        ref={compactScroll ? scrollViewportRef : undefined}
-        data-testid={compactScroll ? 'toolbar-scroll-viewport' : undefined}
-        tabIndex={compactScroll ? 0 : undefined}
-        aria-label={compactScroll ? verticalScroll
-          ? t('أدوات التعليق القابلة للتمرير رأسيًا', 'Vertically scrollable annotation tools')
-          : t('أدوات التعليق القابلة للتمرير أفقيًا', 'Horizontally scrollable annotation tools') : undefined}
-        onPointerDown={compactScroll ? onToolbarScrollPointerDown : undefined}
-        onPointerMove={compactScroll ? onToolbarScrollPointerMove : undefined}
-        onPointerUp={compactScroll ? stopToolbarScrollPointer : undefined}
-        onPointerCancel={compactScroll ? stopToolbarScrollPointer : undefined}
-        onLostPointerCapture={compactScroll ? stopToolbarScrollPointer : undefined}
-        onClickCapture={compactScroll ? suppressToolbarClick : undefined}
-        onKeyDown={compactScroll ? onToolbarScrollKeyDown : undefined}
+        ref={surfaceRef}
+        data-testid="floating-bar-surface"
         className={cn(
-        'toolbar-surface flex items-center gap-1 p-1 rounded-xl border border-[hsl(218_30%_22%/0.8)]',
+        'toolbar-surface toolbar-surface-frame relative flex items-center gap-1 p-1 rounded-xl border border-[hsl(218_30%_22%/0.8)]',
         'shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
-        verticalScroll ? 'toolbar-vertical-scroll flex-col flex-nowrap justify-start max-h-[calc(100dvh-24px)]'
-          : vertical ? 'flex-col flex-wrap max-h-[calc(100dvh-90px)]'
-          : horizontalScroll
-            ? 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start max-w-[calc(100vw-24px)]'
-            : 'flex-row flex-wrap justify-center max-w-[calc(100vw-24px)] min-[900px]:w-max min-[900px]:flex-nowrap',
-        p.state.style === 'compact' && 'toolbar-compact',
-        p.state.style === 'compact' && 'floating-bar-capsule rounded-full',
+        verticalScroll ? 'toolbar-vertical-shell flex-col flex-nowrap justify-start'
+          : 'toolbar-horizontal-shell flex-row flex-nowrap',
+        'toolbar-compact floating-bar-capsule rounded-full',
         p.state.collapsed && 'hidden',
         drag && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
-        toolbarPanning && 'toolbar-horizontal-scroll--dragging',
       )}
         data-toolbar-style={p.state.style}
         data-toolbar-size={p.presentation.size}
         data-toolbar-theme={toolbarTheme}
         data-toolbar-flow-mode={dock === 'float' || (drag && compactDockedHorizontal) ? 'floating' : 'docked'}
         data-toolbar-edge-fill={compactDockedExpanded ? dock : undefined}
+        data-toolbar-dock={dock}
+        data-fullscreen-top-merged={fullscreenTopDocked ? 'true' : undefined}
         data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
         data-toolbar-scrollable={compactScroll}
         data-toolbar-panning={toolbarPanning}
@@ -1068,18 +1120,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             ? `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))` : undefined,
         } as CSSProperties}
       >
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
-              onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
-               className={cn('grid place-items-center rounded-lg text-[hsl(216_16%_50%)] hover:text-[hsl(var(--gold))] cursor-grab active:cursor-grabbing touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', horizontalScroll && 'toolbar-horizontal-fixed-grip', verticalScroll && 'toolbar-vertical-fixed-grip', vertical ? 'h-4 w-8' : 'w-4 h-8')}>
-              {compactScroll
-                ? <span aria-hidden="true" className={cn('toolbar-grip-line', vertical ? 'toolbar-grip-line-vertical' : 'toolbar-grip-line-horizontal')} />
-                : <GripVertical className={cn('size-4', vertical && 'rotate-90')} />}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side={tipSide}>{t('اسحب للتحريك؛ أفلته قرب حافة للالتصاق', 'Drag; drop near an edge to dock')}</TooltipContent>
-        </Tooltip>
+        <div className={cn('toolbar-fixed-controls flex shrink-0 items-center gap-1', verticalScroll && 'flex-col')} data-testid="toolbar-fixed-controls">
+        {verticalScroll && gripControl('toolbar-vertical-fixed-grip')}
         <TBtn
           side={tipSide}
           testId={p.state.collapsed ? 'input-mode-toggle-full' : 'input-mode-toggle'}
@@ -1089,7 +1131,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           shortcut={p.keys.toggleMode}
           active={p.inputMode === 'write'}
           onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
-            className={cn(p.inputMode === 'scroll' && 'bg-[hsl(184_50%_15%)] text-[hsl(184_55%_75%)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]', horizontalScroll && 'toolbar-horizontal-fixed-mode toolbar-horizontal-flow-mode', verticalScroll && 'toolbar-vertical-fixed-mode', p.presenterOn && p.presentation.floatingBarIconStyle !== 'modern3d' && 'opacity-60')}
+            className={cn(p.inputMode === 'scroll' && 'bg-[hsl(184_50%_15%)] text-[hsl(184_55%_75%)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]', horizontalScroll && 'toolbar-horizontal-fixed-mode', verticalScroll && 'toolbar-vertical-fixed-mode', p.presenterOn && p.presentation.floatingBarIconStyle !== 'modern3d' && 'opacity-60')}
         >
           {p.inputMode === 'write'
             ? floatingBarIcon('input-mode-write', <AnnotationPenIcon className="size-[18px] toolbar-scalable-icon" />)
@@ -1110,6 +1152,32 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TBtn>
         )}
         <Sep />
+        </div>
+        <div
+          ref={scrollViewportRef}
+          data-testid="toolbar-scroll-viewport"
+          data-toolbar-scrollable={compactScroll}
+          data-toolbar-panning={toolbarPanning}
+          data-toolbar-visible-count={p.presentation.barVisibleCount}
+          tabIndex={0}
+          aria-label={verticalScroll
+            ? t('أدوات التعليق القابلة للتمرير رأسيًا', 'Vertically scrollable annotation tools')
+            : t('أدوات التعليق القابلة للتمرير أفقيًا', 'Horizontally scrollable annotation tools')}
+          onPointerDown={onToolbarScrollPointerDown}
+          onPointerMove={onToolbarScrollPointerMove}
+          onPointerUp={stopToolbarScrollPointer}
+          onPointerCancel={stopToolbarScrollPointer}
+          onLostPointerCapture={stopToolbarScrollPointer}
+          onClickCapture={suppressToolbarClick}
+          onKeyDown={onToolbarScrollKeyDown}
+          className={cn(
+            'toolbar-tools-viewport toolbar-compact flex items-center gap-1 min-w-0 min-h-0',
+            verticalScroll
+              ? 'toolbar-vertical-scroll flex-col flex-nowrap justify-start'
+              : 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start',
+            toolbarPanning && 'toolbar-horizontal-scroll--dragging',
+          )}
+        >
 
         <div className={cn('relative', !barToolVisible('select') && 'hidden')} style={{ order: barOrder.indexOf('select') + 1 }}>
           <TBtn side={tipSide} testId="tool-select" label={t('تحديد (لاسو)', 'Select / lasso')} shortcut={p.keys.toolSelect} active={p.tool === 'select'} onClick={() => p.onTool('select')}>
@@ -1342,6 +1410,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           <ChevronUp className="size-[17px] toolbar-scalable-icon" />
         </TBtn>}
         <TBtn side={tipSide} testId="button-hide-toolbar" label={t('إخفاء الشريط', 'Hide toolbar')} shortcut={p.keys.toolbar} onClick={() => { setFly(null); p.onState({ ...p.state, hidden: true }); }}><EyeOff className="size-[17px] toolbar-scalable-icon" /></TBtn>
+        </div>
+        {horizontalScroll && gripControl('toolbar-horizontal-fixed-grip')}
       </div>
     </div>
   );
