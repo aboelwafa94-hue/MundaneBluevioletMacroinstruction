@@ -27,6 +27,7 @@ import { resolveToolbarDragDrop, toolbarPositionStyle, type ToolbarDock } from '
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { radialModern3DIconIsMirrored, radialModern3DIconUrl } from '@/lib/radial-modern-3d-assets';
+import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -709,8 +710,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const pos = {
     ...toolbarPositionStyle(p.state, p.fullscreen, drag),
     ...(defaultCompactTopLeft
-      ? { top: p.fullscreen ? 48 : 12, left: 12, right: 'auto', bottom: 'auto' }
+      ? { top: 0, left: 12, right: 'auto', bottom: 'auto' }
       : {}),
+    ...(p.state.style === 'compact' && dock === 'top' && !drag ? { top: 0 } : {}),
   } as CSSProperties;
 
   const below = dock !== 'bottom' && !(dock === 'float' && p.state.y > 320);
@@ -745,7 +747,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const BrushI = BRUSH_META[p.brush].icon;
   const barPenIconId = p.brush === 'pencil' ? 'pencil' : p.brush === 'fountain' ? 'fountain' : p.brush === 'marker' ? 'marker' : 'pen';
   const floatingBarIcon = (id: string, fallback: ReactNode) => p.presentation.floatingBarIconStyle === 'modern3d'
-    ? <img src={radialModern3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} className="floating-bar-3d-icon" />
+    ? <img src={floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} className="floating-bar-3d-icon" />
     : fallback;
   const widthLabel = (width: number) => Number.isInteger(width) ? String(width) : String(Number(width.toFixed(1)));
   const barToolVisible = (item: ToolbarItem) => p.presentation.barTools.includes(item);
@@ -823,6 +825,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         >
           {floatingBarIcon(selectedToolId, selectedToolFallback)}
         </button>
+        <span data-testid="floating-bar-current-tool" className="floating-bar-current-tool-label" aria-hidden="true">
+          {selectedToolLabel}
+        </span>
       </div>
     );
   }
@@ -1136,7 +1141,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="toolbar-classic-only"><Keyboard className="size-[17px] toolbar-scalable-icon" /></TBtn>
         <TBtn side={tipSide} testId="button-toolbar-pen-settings" label={t('إعدادات قلم TACT واختباره', 'TACT pen settings and test')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="toolbar-classic-only"><PenTool className="size-[17px] toolbar-scalable-icon" /></TBtn>
         <TBtn side={tipSide} testId="button-toolbar-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => p.onOpenScrollSettings()} className="toolbar-classic-only toolbar-classic-essential"><MoveVertical className="size-[17px] toolbar-scalable-icon" /></TBtn>
-        <TBtn side={tipSide} testId="button-toolbar-collapse" label={t('طي شريط الأدوات', 'Collapse toolbar')} onClick={() => p.onState({ ...p.state, collapsed: true })}><ChevronUp className="size-[17px] toolbar-scalable-icon" /></TBtn>
+        <TBtn side={tipSide} testId="button-toolbar-collapse" label={t('طي شريط الأدوات', 'Collapse toolbar')}
+          onClick={() => p.onState({ ...p.state, collapsed: true })}
+          className={horizontalScroll ? 'toolbar-horizontal-fixed-collapse' : undefined}>
+          <ChevronUp className="size-[17px] toolbar-scalable-icon" />
+        </TBtn>
         <TBtn side={tipSide} testId="button-hide-toolbar" label={t('إخفاء الشريط', 'Hide toolbar')} shortcut={p.keys.toolbar} onClick={() => { setFly(null); p.onState({ ...p.state, hidden: true }); }}><EyeOff className="size-[17px] toolbar-scalable-icon" /></TBtn>
       </div>
     </div>
