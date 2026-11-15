@@ -106,6 +106,21 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
             {(['small', 'medium', 'large'] as const).map((size) => <button key={size} type="button" role="radio" aria-checked={presentation.size === size} data-testid={`toolbar-size-${size}`} onClick={() => patchPresentation({ size, classicRadialSize: size === 'small' ? 260 : size === 'medium' ? 320 : 440 })} className={cn('h-8 rounded-lg border px-3 text-xs', presentation.size === size ? 'border-[hsl(var(--gold))] bg-secondary' : 'border-border hover:bg-secondary')}>{t(size === 'small' ? 'صغير' : size === 'large' ? 'كبير' : 'متوسط', size)}</button>)}
           </div>
           <label className="flex items-center gap-2 text-sm"><input data-testid="checkbox-toolbar-lock" type="checkbox" checked={presentation.locked} onChange={(e) => patchPresentation({ locked: e.target.checked })} className="accent-[hsl(var(--gold))]" />{t('قفل موضع الشريط', 'Lock toolbar position')}</label>
+          {isFloatingBar && <>
+            <label className="flex items-center gap-2 text-sm">
+              <input data-testid="checkbox-floating-bar-auto-collapse" type="checkbox" checked={presentation.floatingBarAutoCollapse}
+                onChange={(e) => patchPresentation({ floatingBarAutoCollapse: e.target.checked })} className="accent-[hsl(var(--gold))]" />
+              {t('طي Floating Bar تلقائيًا بعد اختيار أداة', 'Auto-collapse Floating Bar after choosing a tool')}
+            </label>
+            {presentation.floatingBarAutoCollapse && <label className="grid grid-cols-[minmax(0,1fr)_minmax(6rem,1.4fr)_3.5rem] items-center gap-2 text-xs">
+              <span>{t('مهلة الطي', 'Collapse delay')}</span>
+              <input data-testid="range-floating-bar-auto-collapse-delay" aria-label={t('مهلة طي Floating Bar', 'Floating Bar collapse delay')}
+                type="range" min="300" max="3000" step="100" value={presentation.floatingBarAutoCollapseDelay}
+                onChange={(e) => patchPresentation({ floatingBarAutoCollapseDelay: Number(e.currentTarget.value) })}
+                className="accent-[hsl(var(--petrol))]" />
+              <output data-testid="text-floating-bar-auto-collapse-delay" className="text-end font-mono-num">{presentation.floatingBarAutoCollapseDelay}ms</output>
+            </label>}
+          </>}
           {!isFloatingBar && <label className="flex items-center gap-2 text-sm"><input data-testid="checkbox-toolbar-autoclose" type="checkbox" checked={presentation.autoClose} onChange={(e) => patchPresentation({ autoClose: e.target.checked })} className="accent-[hsl(var(--gold))]" />{t('إغلاق الدائرة بعد اختيار الأداة', 'Close radial after choosing a tool')}</label>}
           <div className="space-y-1.5">
             <h4 className="text-xs font-semibold text-muted-foreground">{t(isFloatingBar ? 'خلفية Floating Bar' : 'مظهر الشريط', isFloatingBar ? 'Floating Bar background' : 'Toolbar appearance')}</h4>
@@ -148,7 +163,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
               className="accent-[hsl(var(--petrol))]" />
             <output data-testid="text-floating-bar-icon-size" className="text-end font-mono-num">{presentation.iconSizes.dock}</output>
           </label>
-          <p className="text-[10px] text-muted-foreground">{t('الشريط أفقي ومستدير؛ اسحبي المقبض لتحريكه، وتُحفظ إعداداته بعيدًا عن الراديال وSmart Dock.', 'The bar stays horizontal and rounded. Drag its grip to move it; these settings remain independent from the radial toolbar and Smart Dock.')}</p>
+          <p className="text-[10px] text-muted-foreground">{t('يصبح رأسيًا عند تثبيته على جانب الشاشة، ويمكن طيه عند العوم. تُحفظ إعداداته بعيدًا عن الراديال وSmart Dock.', 'The bar becomes vertical when docked to a side and can collapse while floating. Its settings stay independent from the radial toolbar and Smart Dock.')}</p>
         </section>}
 
         <section className="flex flex-wrap items-center gap-3 rounded-xl border border-[hsl(var(--petrol)/0.4)] bg-[hsl(var(--petrol)/0.06)] p-3">

@@ -13,14 +13,22 @@ const styles = await readFile(resolve(import.meta.dirname, '../index.css'), 'utf
 test('Floating Bar can pan from tool buttons on touch without turning a drag into a click', () => {
   assert.match(component, /allowInteractiveTargets:\s*true,\s*allowTouch:\s*true/);
   assert.match(component, /suppressToolbarClickRef\.current = true/);
-  assert.match(component, /onClickCapture=\{horizontalScroll \? suppressToolbarClick : undefined\}/);
+  assert.match(component, /onClickCapture=\{compactScroll \? suppressToolbarClick : undefined\}/);
+});
+
+test('Floating Bar scrolls horizontally or vertically and keeps the active mode reachable', () => {
+  assert.match(component, /const vertical = toolbarDockAxis\(dock\) === 'vertical'/);
+  assert.match(component, /toolbar-vertical-scroll flex-col flex-nowrap/);
+  assert.match(component, /onWheel = \(event: WheelEvent\) => \{\s*if \(verticalScroll\)/);
+  assert.match(component, /toolbar-vertical-fixed-mode/);
+  assert.match(component, /data-toolbar-scrollable=\{compactScroll\}/);
 });
 
 test('Floating Bar keeps its mode and move controls fixed and exposes a saved visible-count setting', () => {
   assert.match(component, /barVisibleCount:\s*6/);
-  assert.match(component, /data-toolbar-visible-count=\{horizontalScroll \? p\.presentation\.barVisibleCount : undefined\}/);
+  assert.match(component, /data-toolbar-visible-count=\{compactScroll \? p\.presentation\.barVisibleCount : undefined\}/);
   assert.match(component, /toolbar-horizontal-fixed-(?:grip|mode)/);
-  assert.match(component, /width: `min\(calc\(\$\{p\.presentation\.barVisibleCount\} \* 42px \+ 300px\)/);
+  assert.match(component, /width: horizontalScroll\s*\?\s*`min\(calc\(\$\{p\.presentation\.barVisibleCount\} \* 42px \+ 300px\)/);
   assert.match(settings, /data-testid="range-toolbar-visible-count"/);
   assert.match(styles, /\.toolbar-horizontal-scroll \.toolbar-horizontal-fixed-mode\s*\{ inset-inline-start: 48px; \}/);
 });
@@ -34,14 +42,24 @@ test('Floating Bar collapses to one draggable selected-tool icon and expands on 
   assert.doesNotMatch(component, /toolbar-collapsed-controls/);
 });
 
-test('Floating Bar can collapse, identifies its active tool, and docks flush to the top edge', () => {
+test('Floating Bar expands when docked and exposes collapse only while floating', () => {
   assert.match(component, /testId="button-toolbar-collapse"/);
   assert.match(component, /toolbar-horizontal-fixed-collapse/);
-  assert.match(component, /p\.state\.style === 'compact' && dock === 'top' && !drag \? \{ top: 0 \}/);
+  assert.match(component, /shouldExpandFloatingBarAfterDrop\(p\.state\.style, next\.dock\)/);
+  assert.match(component, /compactFlushStyle/);
+  assert.match(component, /\{dock === 'float' && <TBtn side=\{tipSide\} testId="button-toolbar-collapse"/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0;/s);
 });
 
-test('Floating Bar has independent 3D artwork, theme, opacity, and adjustment controls', () => {
+test('Floating Bar ordering stays independent from radial ordering', () => {
+  assert.match(component, /floatingBarOrder:\s*\['pen', 'text', 'highlight', 'eraser', 'select', 'shapes', 'teacherTools'\]/);
+  assert.match(component, /const barOrder = p\.presentation\.floatingBarOrder/);
+  assert.match(settingsCenter, /const activeToolbarOrder = toolbar\.style === 'compact'\s*\? toolbarPresentation\.floatingBarOrder : toolbarPresentation\.order/);
+  assert.match(settingsCenter, /updateToolbarPresentation\(toolbar\.style === 'compact' \? \{ floatingBarOrder: order \} : \{ order \}\)/);
+  assert.match(settingsCenter, /button-floating-bar-restore-tools/);
+});
+
+test('Floating Bar has independent 3D artwork, collapse timing, and adjustment controls', () => {
   assert.match(component, /floatingBarTheme:\s*'light'/);
   assert.match(component, /floatingBarIconStyle:\s*'modern3d'/);
   assert.match(component, /floatingBarOpacity:\s*92/);
@@ -49,15 +67,20 @@ test('Floating Bar has independent 3D artwork, theme, opacity, and adjustment co
   for (const file of ['pen.png', 'fountain.png', 'pencil.png', 'marker.png', 'highlighter.png', 'eraser.png']) {
     assert.match(floatingBar3DAssets, new RegExp(file.replace('.', '\\.')));
   }
-  assert.match(component, /floatingBarReference3DIconUrl\(id\)/);
-  for (const file of ['pen.png', 'fountain.png', 'pencil.png', 'marker.png', 'highlighter.png', 'eraser.png']) {
-    assert.match(floatingBar3DAssets, new RegExp(`floating-bar-reference\\/${file.replace('.', '\\.')}`));
-  }
+  assert.match(component, /floatingBarAutoCollapse:\s*true/);
+  assert.match(component, /floatingBarAutoCollapseDelay:\s*800/);
+  assert.match(component, /p\.state\.dock !== 'float'/);
+  assert.match(component, /latest\.dock === 'float' && !latest\.hidden/);
+  assert.match(component, /const toolSelectionSignature = `\$\{p\.tool\}:\$\{p\.brush\}:\$\{p\.shape\}:\$\{p\.teacherToolsActive\}`/);
+  assert.doesNotMatch(floatingBar3DAssets, /floating-bar-reference/);
+  assert.match(settings, /checkbox-floating-bar-auto-collapse/);
+  assert.match(settings, /range-floating-bar-auto-collapse-delay/);
   assert.match(settingsCenter, /id="floating-bar-settings"/);
   assert.match(settingsCenter, /select-floating-bar-icon-style/);
   assert.match(settingsCenter, /range-floating-bar-opacity/);
   assert.match(settingsCenter, /range-floating-bar-icon-size/);
   assert.match(settingsCenter, /range-floating-bar-visible-count/);
+  assert.match(settingsCenter, /button-floating-bar-restore-tools/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule/);
 });
 

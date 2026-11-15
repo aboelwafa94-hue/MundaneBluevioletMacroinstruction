@@ -1393,13 +1393,16 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
-      case 'radial': return (
+      case 'radial': {
+        const activeToolbarOrder = toolbar.style === 'compact'
+          ? toolbarPresentation.floatingBarOrder : toolbarPresentation.order;
+        return (
         <div className="space-y-3">
           <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="Smart Dock والراديال والشريط الأفقي تخطيطات منفصلة، ولكل منها موضعها وإعداداتها.">
             <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
               options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }, { value: 'smart-dock', label: 'Smart Dock' }]} />
           </SettingCard>
-          {toolbar.style === 'compact' && <SettingCard id="floating-bar-settings" title="إعدادات Floating Bar" description="هذه الإعدادات تخص الشريط الأفقي فقط، ولا تغيّر Huawei Radial أو Smart Dock.">
+          {toolbar.style === 'compact' && <SettingCard id="floating-bar-settings" title="إعدادات Floating Bar" description="هذه الإعدادات تخص Floating Bar فقط، ولا تغيّر Huawei Radial أو Smart Dock.">
             <div className="space-y-4">
               <SelectField testId="select-floating-bar-icon-style" label="رسومات الأدوات"
                 value={toolbarPresentation.floatingBarIconStyle}
@@ -1463,8 +1466,19 @@ export default function SettingsCenterPage() {
                 options={[{ value: 'top', label: 'أعلى' }, { value: 'bottom', label: 'أسفل' }, { value: 'left', label: 'يسار' }, { value: 'right', label: 'يمين' }, { value: 'float', label: 'عائم حر' }]} />
               <ToggleField testId="toggle-toolbar-lock" label="قفل الموضع" checked={toolbarPresentation.locked} onChange={(v) => updateToolbarPresentation({ locked: v })} />
               {toolbar.style !== 'compact' && <ToggleField testId="toggle-toolbar-autoclose" label="إغلاق القائمة بعد اختيار أداة" checked={toolbarPresentation.autoClose} onChange={(v) => updateToolbarPresentation({ autoClose: v })} />}
-              <ToggleField testId="toggle-toolbar-collapsed" label="ابدأ مطويًا" checked={toolbar.collapsed} onChange={(v) => updateToolbar({ collapsed: v })} />
+              <ToggleField testId="toggle-toolbar-collapsed" label="ابدأ مطويًا"
+                checked={toolbar.collapsed && (toolbar.style !== 'compact' || toolbar.dock === 'float')}
+                onChange={(v) => updateToolbar(v
+                  ? { collapsed: true, ...(toolbar.style === 'compact' ? { dock: 'float' as const } : {}) }
+                  : { collapsed: false })} />
               <ToggleField testId="toggle-toolbar-visible" label="إظهار الشريط" checked={!toolbar.hidden} onChange={(v) => updateToolbar({ hidden: !v })} />
+              {toolbar.style === 'compact' && <>
+                <ToggleField testId="toggle-floating-bar-auto-collapse" label="طي Floating Bar بعد اختيار أداة" checked={toolbarPresentation.floatingBarAutoCollapse}
+                  onChange={(v) => updateToolbarPresentation({ floatingBarAutoCollapse: v })} />
+                {toolbarPresentation.floatingBarAutoCollapse && <RangeField testId="input-floating-bar-auto-collapse-delay" label="مهلة الطي التلقائي"
+                  value={toolbarPresentation.floatingBarAutoCollapseDelay} min={300} max={3000} step={100} suffix=" ms"
+                  onChange={(floatingBarAutoCollapseDelay) => updateToolbarPresentation({ floatingBarAutoCollapseDelay })} />}
+              </>}
               {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-theme" label="مظهر الشريط" value={toolbarPresentation.theme} onChange={(theme) => updateToolbarPresentation({ theme: theme as ToolbarPresentation['theme'] })}
                 options={[{ value: 'dark', label: 'داكن' }, { value: 'light', label: 'فاتح' }]} />
               }
@@ -1481,17 +1495,24 @@ export default function SettingsCenterPage() {
           </SettingCard>}
           <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها">
             <div className="space-y-2">
-              {toolbarPresentation.order.map((tool, index) => (
+              {toolbar.style === 'compact' && <button type="button" data-testid="button-floating-bar-restore-tools"
+                onClick={() => updateToolbarPresentation({ barTools: [...DEFAULT_TOOLBAR_PRESENTATION.barTools] })}
+                className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/70">
+                استعادة أدوات Floating Bar المخفية
+              </button>}
+              {activeToolbarOrder.map((tool, index) => (
                 <div key={tool} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
                   <span className="min-w-0 flex-1 text-sm">{({ select: 'تحديد', pen: 'قلم', highlight: 'تظليل', eraser: 'ممحاة', shapes: 'أشكال', text: 'نص', teacherTools: 'أدوات المعلم' } as Record<ToolbarItem, string>)[tool]}</span>
                   <button type="button" data-testid={`toolbar-order-up-${tool}`} disabled={index === 0} onClick={() => {
-                    const order = [...toolbarPresentation.order]; [order[index - 1], order[index]] = [order[index]!, order[index - 1]!]; updateToolbarPresentation({ order });
+                    const order = [...activeToolbarOrder]; [order[index - 1], order[index]] = [order[index]!, order[index - 1]!];
+                    updateToolbarPresentation(toolbar.style === 'compact' ? { floatingBarOrder: order } : { order });
                   }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأعلى">↑</button>
-                  <button type="button" data-testid={`toolbar-order-down-${tool}`} disabled={index === toolbarPresentation.order.length - 1} onClick={() => {
-                    const order = [...toolbarPresentation.order]; [order[index + 1], order[index]] = [order[index]!, order[index + 1]!]; updateToolbarPresentation({ order });
+                  <button type="button" data-testid={`toolbar-order-down-${tool}`} disabled={index === activeToolbarOrder.length - 1} onClick={() => {
+                    const order = [...activeToolbarOrder]; [order[index + 1], order[index]] = [order[index + 1]!, order[index]!];
+                    updateToolbarPresentation(toolbar.style === 'compact' ? { floatingBarOrder: order } : { order });
                   }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأسفل">↓</button>
-                  <ToggleField testId={`toggle-radial-tool-${tool}`} label={tool === 'teacherTools' ? 'إظهار في الراديال' : 'الدائري'} checked={toolbarPresentation.radialTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ radialTools: v ? [...toolbarPresentation.radialTools, tool] : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />
-                  <ToggleField testId={`toggle-bar-tool-${tool}`} label={tool === 'teacherTools' ? 'إظهار في Floating Bar' : 'الأفقي'} checked={toolbarPresentation.barTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ barTools: v ? [...toolbarPresentation.barTools, tool] : toolbarPresentation.barTools.filter((item) => item !== tool) })} />
+                  {toolbar.style !== 'compact' && <ToggleField testId={`toggle-radial-tool-${tool}`} label={tool === 'teacherTools' ? 'إظهار في الراديال' : 'الدائري'} checked={toolbarPresentation.radialTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ radialTools: v ? [...toolbarPresentation.radialTools, tool] : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />}
+                  <ToggleField testId={`toggle-bar-tool-${tool}`} label={toolbar.style === 'compact' || tool === 'teacherTools' ? 'إظهار في Floating Bar' : 'الأفقي'} checked={toolbarPresentation.barTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ barTools: v ? [...toolbarPresentation.barTools, tool] : toolbarPresentation.barTools.filter((item) => item !== tool) })} />
                 </div>
               ))}
             </div>
@@ -1505,6 +1526,7 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
+      }
       case 'toolbar-customize': {
         const smartVertical = smartDock.edge === 'left' || smartDock.edge === 'right';
         const availableSmartItems = SMART_DOCK_CATALOG.filter((item) => !smartDock.items.includes(item.id));

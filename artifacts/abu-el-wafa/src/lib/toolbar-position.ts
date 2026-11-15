@@ -23,6 +23,14 @@ const DOCKS: ToolbarDock[] = ['top', 'bottom', 'left', 'right', 'float'];
 const DEFAULT_X = 80;
 const DEFAULT_Y = 80;
 
+export function toolbarDockAxis(dock: ToolbarDock): 'horizontal' | 'vertical' {
+  return dock === 'left' || dock === 'right' ? 'vertical' : 'horizontal';
+}
+
+export function shouldExpandFloatingBarAfterDrop(style: string, dock: ToolbarDock): boolean {
+  return style === 'compact' && dock !== 'float';
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }

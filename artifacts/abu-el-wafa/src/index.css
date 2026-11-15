@@ -1278,7 +1278,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-compact .toolbar-separator { display: none; }
 .toolbar-compact .toolbar-compact-swatches,
 .toolbar-compact .toolbar-compact-width { display: flex; }
-.toolbar-compact.toolbar-horizontal-scroll .toolbar-classic-only { display: none; }
+.toolbar-compact.toolbar-horizontal-scroll .toolbar-classic-only:not(.toolbar-classic-essential),
+.toolbar-compact.toolbar-vertical-scroll .toolbar-classic-only:not(.toolbar-classic-essential) { display: none; }
+.toolbar-compact.toolbar-horizontal-scroll .toolbar-classic-only.toolbar-classic-essential,
+.toolbar-compact.toolbar-vertical-scroll .toolbar-classic-only.toolbar-classic-essential { display: inline-flex; }
 .toolbar-compact.toolbar-horizontal-scroll .toolbar-separator {
   display: block;
   width: 1px;
@@ -1293,6 +1296,19 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   flex: 0 0 32px;
   border: 1px solid transparent;
   border-radius: 9px;
+}
+.toolbar-compact.toolbar-vertical-scroll .toolbar-separator {
+  display: block;
+  width: 24px;
+  height: 1px;
+  margin: 4px 0;
+  flex: 0 0 1px;
+  opacity: .82;
+}
+.toolbar-compact.toolbar-vertical-scroll .toolbar-action {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
 }
 [data-toolbar-theme="dark"].toolbar-compact.toolbar-horizontal-scroll .toolbar-separator {
   background: hsl(190 24% 42% / .78);
@@ -1427,6 +1443,12 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-compact.toolbar-horizontal-scroll {
   scroll-padding-inline: 8px;
 }
+.toolbar-compact.toolbar-vertical-scroll {
+  scroll-padding-block: 8px;
+}
+.toolbar-vertical-scroll > * {
+  flex-shrink: 0;
+}
 .toolbar-compact.toolbar-horizontal-scroll .toolbar-action {
   width: 34px;
   height: 34px;
@@ -1448,6 +1470,17 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-surface.floating-bar-capsule.toolbar-horizontal-scroll::-webkit-scrollbar {
   display: none;
 }
+.toolbar-surface.floating-bar-capsule.toolbar-vertical-scroll {
+  max-height: calc(100dvh - 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+.toolbar-surface.floating-bar-capsule.toolbar-vertical-scroll::-webkit-scrollbar {
+  display: none;
+}
 .toolbar-surface.floating-bar-capsule .toolbar-action {
   width: max(38px, min(50px, calc(var(--toolbar-icon-size) * 1.55)));
   height: max(44px, min(54px, calc(var(--toolbar-icon-size) * 1.7)));
@@ -1459,6 +1492,42 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   height: 42px;
   flex: 0 0 42px;
   border-radius: 50%;
+}
+.toolbar-surface.floating-bar-capsule .toolbar-vertical-fixed-grip {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 50%;
+}
+.toolbar-surface.floating-bar-capsule .toolbar-vertical-fixed-mode {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  width: max(38px, min(50px, calc(var(--toolbar-icon-size) * 1.55)));
+  height: max(44px, min(54px, calc(var(--toolbar-icon-size) * 1.7)));
+  flex: 0 0 max(44px, min(54px, calc(var(--toolbar-icon-size) * 1.7)));
+  border-radius: 50%;
+  background: hsl(42 33% 98% / var(--toolbar-surface-opacity, .96));
+  box-shadow: 0 8px 10px hsl(220 35% 12% / .08);
+}
+.toolbar-surface.floating-bar-capsule[data-toolbar-theme="dark"] .toolbar-vertical-fixed-mode {
+  background: hsl(220 39% 10% / var(--toolbar-surface-opacity, .92));
+  box-shadow: 0 8px 10px hsl(222 60% 2% / .24);
+}
+.toolbar-surface.floating-bar-capsule .toolbar-vertical-fixed-collapse {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 50%;
+  background: hsl(42 33% 98% / var(--toolbar-surface-opacity, .96));
+  box-shadow: 0 -8px 10px hsl(220 35% 12% / .08);
+}
+.toolbar-surface.floating-bar-capsule[data-toolbar-theme="dark"] .toolbar-vertical-fixed-collapse {
+  background: hsl(220 39% 10% / var(--toolbar-surface-opacity, .92));
+  box-shadow: 0 -8px 10px hsl(222 60% 2% / .24);
 }
 .toolbar-surface.floating-bar-capsule .toolbar-horizontal-fixed-scroll {
   display: none;
