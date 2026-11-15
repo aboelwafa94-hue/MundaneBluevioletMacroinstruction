@@ -1469,10 +1469,25 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   height: max(44px, min(54px, calc(var(--toolbar-icon-size) * 1.7)));
   border-radius: 50%;
 }
+.toolbar-surface.floating-bar-capsule .toolbar-horizontal-fixed-collapse {
+  position: sticky;
+  right: 0;
+  z-index: 4;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 50%;
+  background: hsl(42 33% 98% / var(--toolbar-surface-opacity, .96));
+  box-shadow: -8px 0 10px hsl(220 35% 12% / .08);
+}
+.toolbar-surface.floating-bar-capsule[data-toolbar-theme="dark"] .toolbar-horizontal-fixed-collapse {
+  background: hsl(220 39% 10% / var(--toolbar-surface-opacity, .92));
+  box-shadow: -8px 0 10px hsl(222 60% 2% / .24);
+}
 .floating-bar-3d-icon {
   display: block;
-  width: min(44px, calc(var(--toolbar-icon-size) * 1.65));
-  height: min(44px, calc(var(--toolbar-icon-size) * 1.65));
+  width: min(44px, calc(var(--toolbar-icon-size) * 2.25));
+  height: min(44px, calc(var(--toolbar-icon-size) * 2.25));
   flex: 0 0 auto;
   object-fit: contain;
   opacity: 1 !important;
@@ -1510,6 +1525,31 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .floating-bar-collapsed-trigger .floating-bar-3d-icon {
   width: 46px;
   height: 46px;
+}
+.floating-bar-current-tool-label {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  z-index: 1;
+  max-width: min(150px, calc(100vw - 20px));
+  transform: translateX(-50%);
+  overflow: hidden;
+  padding: 2px 7px;
+  border: 1px solid hsl(218 22% 77% / .84);
+  border-radius: 999px;
+  background: hsl(42 33% 98% / .96);
+  color: hsl(220 40% 14%);
+  box-shadow: 0 2px 8px hsl(220 35% 10% / .15);
+  font-size: 10px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+[data-toolbar-theme="dark"] .floating-bar-current-tool-label {
+  border-color: hsl(218 27% 34% / .95);
+  background: hsl(220 39% 10% / .96);
+  color: hsl(40 28% 91%);
 }
 [data-toolbar-theme="dark"] .floating-bar-collapsed-trigger {
   border-color: hsl(218 27% 34% / .95);
@@ -1602,8 +1642,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     inset-inline-start: 42px;
   }
   .floating-bar-3d-icon {
-    width: min(40px, calc(var(--toolbar-icon-size) * 1.55));
-    height: min(40px, calc(var(--toolbar-icon-size) * 1.55));
+    width: min(42px, calc(var(--toolbar-icon-size) * 2.1));
+    height: min(42px, calc(var(--toolbar-icon-size) * 2.1));
   }
   .toolbar-popover-surface {
     max-width: calc(100vw - 16px);
