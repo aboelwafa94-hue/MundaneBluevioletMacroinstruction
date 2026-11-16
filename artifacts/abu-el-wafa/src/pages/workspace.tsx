@@ -31,7 +31,12 @@ import {
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
-import { resolvePptxScrollAxis, resolvePptxSwipeDirection, resolvePptxWheelDirection } from '@/lib/pptx-rendering';
+import {
+  resolvePptxScrollAxis,
+  resolvePptxSwipeDirection,
+  resolvePptxWheelDirection,
+  resolvePptxWheelPageSteps,
+} from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
 import { parsePageSelection } from '@/lib/whiteboard-state';
@@ -1401,8 +1406,17 @@ function Workspace({
     fromPage: number; toPage: number; id: number;
   } | null>(null);
   const pptxTransitionId = useRef(0);
+  const lastPptxTransitionRequest = useRef<{ fromPage: number; toPage: number; at: number } | null>(null);
   const requestPptxTransition = useCallback((fromPage: number, toPage: number) => {
     if (meta?.kind !== 'pptx' || fromPage === toPage) return;
+    const now = performance.now();
+    const previous = lastPptxTransitionRequest.current;
+    if (previous?.fromPage === fromPage && previous.toPage === toPage) return;
+    lastPptxTransitionRequest.current = { fromPage, toPage, at: now };
+    if (Math.abs(toPage - fromPage) !== 1 || (previous && now - previous.at < 1200)) {
+      setPptxTransitionRequest(null);
+      return;
+    }
     setPptxTransitionRequest({ fromPage, toPage, id: ++pptxTransitionId.current });
   }, [meta?.kind]);
   const completePptxTransition = useCallback((id: number) => {
@@ -1418,6 +1432,7 @@ function Workspace({
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
+  const navigationPageRef = useRef(initialPage);
   const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
   const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
   const [pageInput, setPageInput] = useState(String(initialPage));
