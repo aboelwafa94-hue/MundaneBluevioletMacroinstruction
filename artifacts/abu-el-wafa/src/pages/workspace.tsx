@@ -1406,19 +1406,17 @@ function Workspace({
     fromPage: number; toPage: number; id: number;
   } | null>(null);
   const pptxTransitionId = useRef(0);
-  const lastPptxTransitionRequest = useRef<{ fromPage: number; toPage: number; at: number } | null>(null);
+  const lastPptxTransitionRequest = useRef<{ fromPage: number; toPage: number } | null>(null);
   const activePptxTransitionId = useRef<number | null>(null);
   const requestPptxTransition = useCallback((fromPage: number, toPage: number) => {
     if (meta?.kind !== 'pptx' || fromPage === toPage) return;
-    const now = performance.now();
     const previous = lastPptxTransitionRequest.current;
     if (previous?.fromPage === fromPage && previous.toPage === toPage) return;
-    lastPptxTransitionRequest.current = { fromPage, toPage, at: now };
-    // Never make rapid navigation wait for another full-slide transition render.
+    lastPptxTransitionRequest.current = { fromPage, toPage };
+    // Navigation is immediate; cancel animation work if another jump arrives mid-transition.
     if (
       Math.abs(toPage - fromPage) !== 1
       || activePptxTransitionId.current !== null
-      || (previous && now - previous.at < 1200)
     ) {
       activePptxTransitionId.current = null;
       setPptxTransitionRequest(null);

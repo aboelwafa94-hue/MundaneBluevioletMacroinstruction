@@ -15,7 +15,7 @@ export function normalizePptxSlideTransition(value: PptxSlideTransition | null |
   if (!value || typeof value.type !== 'string' || value.type.toLowerCase() === 'cut') return null;
   return {
     type: value.type.toLowerCase(),
-    duration: Number.isFinite(value.duration) ? Math.max(120, Math.min(5000, value.duration)) : 700,
+    duration: Number.isFinite(value.duration) ? Math.max(120, Math.min(600, value.duration)) : 450,
     dir: value.dir === 'r' || value.dir === 'u' || value.dir === 'd' ? value.dir : 'l',
   };
 }
