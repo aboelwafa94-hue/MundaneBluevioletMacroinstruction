@@ -1,7 +1,8 @@
-import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, RotateCcw, Shapes, Type } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, Redo2, Ruler, RotateCcw, Shapes, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
-import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
+import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, type FloatingBarTool, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
+import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 
@@ -31,6 +32,13 @@ const radialToolMeta = {
   text: { icon: Type, ar: 'نص', en: 'Text' },
   teacherTools: { icon: ClipboardCheck, ar: 'أدوات المعلم', en: 'Teacher tools' },
 } as const;
+const floatingBarUtilityOptions: Array<{ tool: FloatingBarTool; icon: LucideIcon; ar: string; en: string }> = [
+  { tool: 'undo', icon: Undo2, ar: 'تراجع', en: 'Undo' },
+  { tool: 'redo', icon: Redo2, ar: 'إعادة', en: 'Redo' },
+  { tool: 'ruler', icon: Ruler, ar: 'المسطرة والمنقلة والفرجار', en: 'Ruler, protractor and compass' },
+  { tool: 'delete', icon: Trash2, ar: 'حذف المحدد', en: 'Delete selection' },
+  { tool: 'viewControls', icon: PanelBottom, ar: 'أدوات العرض والتنقل', en: 'View and navigation controls' },
+];
 
 export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, presentation, onPresentation, onOpenPenSettings }: Props) {
   const { t } = useSettings();
@@ -39,6 +47,13 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
   const isFloatingBar = state.style === 'compact';
   const opacity = isFloatingBar ? presentation.floatingBarOpacity : presentation.opacity;
   const theme = isFloatingBar ? presentation.floatingBarTheme : presentation.theme;
+  const floatingBarOptions = [
+    ...presentation.order.map((tool) => ({ tool, ...radialToolMeta[tool] })),
+    ...floatingBarUtilityOptions,
+    ...MAIN_TOOLBAR_CATALOG.map((item) => ({
+      tool: item.id, icon: item.icon, ar: item.labelAr, en: item.labelEn,
+    })),
+  ];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -244,28 +259,27 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
         {state.style === 'compact' && <section className="space-y-2 rounded-xl border border-border p-3">
           <div>
             <h3 className="text-sm font-semibold">{t('أدوات الشريط العادي', 'Floating bar tools')}</h3>
-            <p className="text-xs text-muted-foreground">{t('أخفِ الأدوات غير المستخدمة أو أعد إضافتها. ترتيبها من القائمة أعلاه، ويظل وضع السحب/الكتابة متاحًا عند الطي.', 'Hide tools you do not use or add them back. Reorder them above; Scroll/Write stays available when collapsed.')}</p>
+            <p className="text-xs text-muted-foreground">{t('اختاري أدوات الرسم وأوامر التطبيق التي تريدينها في الشريط. ترتيب العناصر من قسم ترتيب الشريط، ويظل وضع السحب/الكتابة متاحًا عند الطي.', 'Choose the drawing tools and app actions you want on the bar. Reorder them in the toolbar order settings; Scroll/Write stays available when collapsed.')}</p>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="group" aria-label={t('الأدوات الظاهرة في الشريط العادي', 'Visible floating bar tools')}>
-            {presentation.order.map((tool: ToolbarItem) => {
-              const item = radialToolMeta[tool];
-              const Icon = item.icon;
-              const checked = presentation.barTools.includes(tool);
-              const lockedAtMinimum = checked && presentation.barTools.length <= 1 && tool !== 'teacherTools';
+          <div className="grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-3" role="group" aria-label={t('الأدوات الظاهرة في الشريط العادي', 'Visible floating bar tools')}>
+            {floatingBarOptions.map((option) => {
+              const Icon = option.icon;
+              const checked = presentation.barTools.includes(option.tool);
+              const lockedAtMinimum = checked && presentation.barTools.length <= 1 && option.tool !== 'teacherTools';
               const toggle = () => {
                 if (lockedAtMinimum) return;
                 const barTools = checked
-                  ? presentation.barTools.filter((candidate) => candidate !== tool)
-                  : [...presentation.barTools, tool];
+                  ? presentation.barTools.filter((candidate) => candidate !== option.tool)
+                  : [...presentation.barTools, option.tool];
                 patchPresentation({ barTools });
               };
-              return <button key={tool} type="button" role="checkbox" aria-checked={checked}
-                aria-label={t(item.ar, item.en)} disabled={lockedAtMinimum}
-                data-testid={`toolbar-bar-tool-${tool}`} onClick={toggle}
+              return <button key={option.tool} type="button" role="checkbox" aria-checked={checked}
+                aria-label={t(option.ar, option.en)} disabled={lockedAtMinimum}
+                data-testid={`toolbar-bar-tool-${option.tool}`} onClick={toggle}
                 className={cn('flex min-h-10 items-center gap-2 rounded-lg border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-55',
                   checked ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] text-foreground' : 'border-border bg-background/40 text-muted-foreground hover:bg-secondary')}>
                 <Icon className="size-4 shrink-0" />
-                <span className="min-w-0 flex-1 truncate text-start">{t(item.ar, item.en)}</span>
+                <span className="min-w-0 flex-1 truncate text-start">{t(option.ar, option.en)}</span>
                 <span aria-hidden className={cn('grid size-4 shrink-0 place-items-center rounded-full border text-[9px]',
                   checked ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white' : 'border-muted-foreground/50')}>
                   {checked ? '✓' : ''}

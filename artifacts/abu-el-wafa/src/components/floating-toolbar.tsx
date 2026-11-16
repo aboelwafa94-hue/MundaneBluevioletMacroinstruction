@@ -28,6 +28,8 @@ import {
 import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
+import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
+import { MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { radialModern3DIconIsMirrored } from '@/lib/radial-modern-3d-assets';
 import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
@@ -38,7 +40,7 @@ export type ToolbarTheme = 'dark' | 'light';
 export type RadialIconStyle = 'classic' | 'modern3d';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
-export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls';
+export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls' | MainToolbarItem;
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
 export type FloatingBarItem = FloatingBarTool | FloatingBarSeparator | 'palette' | 'strokeWidth';
 export type RadialToolItem = ToolbarItem | 'laser';
@@ -70,7 +72,10 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   iconSizes: DEFAULT_TOOLBAR_ICON_SIZES,
 };
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
-export const FLOATING_BAR_TOOLS: FloatingBarTool[] = [...TOOLBAR_ITEMS, 'undo', 'redo', 'ruler', 'delete', 'viewControls'];
+export const FLOATING_BAR_TOOLS: FloatingBarTool[] = [
+  ...TOOLBAR_ITEMS, 'undo', 'redo', 'ruler', 'delete', 'viewControls',
+  ...MAIN_TOOLBAR_CATALOG.map(({ id }) => id),
+];
 export const FLOATING_BAR_SEPARATORS: FloatingBarSeparator[] = ['separator1', 'separator2', 'separator3'];
 export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation> | null | undefined): ToolbarPresentation {
   const rawOrder = Array.isArray(value?.order) ? value.order as unknown as string[] : [];
@@ -291,6 +296,9 @@ export interface FloatingToolbarProps {
   filesOpen: boolean; onToggleFiles: () => void;
   calculatorOpen: boolean; onToggleCalculator: () => void;
   onToggleBoard: () => void;
+  whiteboardOpen: boolean;
+  onMainToolbarAction: (item: MainToolbarItem) => void;
+  quickControlCenterProps?: QuickControlCenterProps;
   androidRuntime: boolean;
   onOpenScrollSettings: () => void;
   currentPage: number; totalPages: number; onNextPage: () => void; onPrevPage: () => void;
@@ -611,10 +619,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactScroll = p.state.style === 'compact';
   const horizontalScroll = compactScroll && !vertical;
   const verticalScroll = compactScroll && vertical;
+  const floatingBarScrollStartKey = `${p.presentation.floatingBarOrder.join(',')}|${p.presentation.barTools.join(',')}`;
   const fullscreenTopDocked = compactScroll && p.fullscreen && dock === 'top'
     && !p.state.collapsed && !drag;
-  const topDockedExpanded = compactScroll && dock === 'top'
-    && (p.state.positioned || p.fullscreen) && !p.state.collapsed && !drag;
+  const topDockedExpanded = compactScroll && dock === 'top' && !p.state.collapsed && !drag;
   const verticalRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 56 : 68;
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
@@ -690,6 +698,15 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     viewport.addEventListener('wheel', onWheel, { passive: false });
     return () => viewport.removeEventListener('wheel', onWheel);
   }, [compactScroll, verticalScroll]);
+
+  useLayoutEffect(() => {
+    if (!horizontalScroll || p.state.collapsed) return;
+    const viewport = scrollViewportRef.current;
+    if (!viewport) return;
+    // In RTL, scrollLeft = 0 is the beginning of the flex order (the right edge).
+    // Reset after customization so the first enabled tools are visible first.
+    viewport.scrollLeft = 0;
+  }, [floatingBarScrollStartKey, horizontalScroll, p.state.collapsed]);
 
   const onToolbarScrollPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     suppressToolbarClickRef.current = false;
@@ -785,7 +802,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const isRtl = getComputedStyle(viewport).direction === 'rtl';
       const direction = event.key === 'ArrowLeft' ? -1 : 1;
       const delta = direction * step * (isRtl ? -1 : 1);
-      const endPosition = isRtl ? -viewport.scrollWidth : viewport.scrollWidth;
+      const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const endPosition = isRtl ? -maxScroll : maxScroll;
       viewport.scrollTo({ left: event.key === 'Home' ? 0 : event.key === 'End' ? endPosition : viewport.scrollLeft + delta, behavior: 'smooth' });
     }
   };
@@ -846,7 +864,20 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!topDockedExpanded || !surface) return;
-    const leftControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-top-utility-controls"]');
+    const fullscreenLeftControls = p.fullscreen
+      ? document.querySelector<HTMLElement>('[data-testid="fullscreen-top-utility-controls"]')
+      : null;
+    const mainToolbar = !p.fullscreen
+      ? document.querySelector<HTMLElement>('[data-testid="main-document-toolbar"]')
+      : null;
+    const mainToolbarControls = () => Array.from(
+      mainToolbar?.querySelectorAll<HTMLElement>('button, input, [role="button"]') ?? [],
+    );
+    const mainToolbarLeftGroups = () => [
+      mainToolbar?.querySelector<HTMLElement>('.main-toolbar-end'),
+      mainToolbar?.querySelector<HTMLElement>('[data-testid="button-open-teacher-tools"]'),
+      mainToolbar?.querySelector<HTMLElement>('[data-testid="button-main-toolbar-overflow"]'),
+    ].filter((element): element is HTMLElement => Boolean(element));
     const rightControls = [
       document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]'),
       document.querySelector<HTMLElement>('[data-testid="fullscreen-floating-actions"]'),
@@ -857,35 +888,53 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     ].filter((element): element is HTMLElement => Boolean(element));
     const updateInsets = () => {
       const bounds = surface.getBoundingClientRect();
-      const overlapsToolbarBand = (rect: DOMRect) => rect.width > 0 && rect.height > 0
-        && rect.bottom > bounds.top && rect.top < bounds.bottom;
-      const leftBounds = leftControls?.getBoundingClientRect();
-      const requestedLeftReserve = leftBounds && overlapsToolbarBand(leftBounds)
-        ? Math.max(208, leftBounds.right - bounds.left + 16)
-        : 0;
-      const requestedRightReserve = rightControls.reduce((reserve, element) => {
-        const rect = element.getBoundingClientRect();
-        return overlapsToolbarBand(rect) && rect.right > bounds.left + bounds.width / 2
-          ? Math.max(reserve, 144, bounds.right - rect.left + 16)
-          : reserve;
+      const centerX = bounds.left + bounds.width / 2;
+      const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
+      const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect());
+      const leftRects = [
+        ...(fixedLeftRect ? [{ rect: fixedLeftRect, minimum: 208 }] : []),
+        ...mainToolbarLeftGroups().map((element) => ({ rect: element.getBoundingClientRect(), minimum: 0 })),
+        ...mainToolbarButtonRects
+          .filter((rect) => rect.width > 0 && rect.height > 0 && rect.left + rect.width / 2 < centerX)
+          .map((rect) => ({ rect, minimum: 0 })),
+      ];
+      const requestedLeftReserve = leftRects.reduce((reserve, { rect, minimum }) => {
+        if (rect.width <= 0 || rect.height <= 0) return reserve;
+        return Math.max(reserve, minimum, rect.right - bounds.left + 16);
       }, 0);
-      const maxReserve = Math.max(0, bounds.width - 160);
-      const requestedReserve = requestedLeftReserve + requestedRightReserve;
-      const insetScale = requestedReserve > maxReserve && requestedReserve > 0
-        ? maxReserve / requestedReserve : 1;
-      const leftReserve = Math.round(requestedLeftReserve * insetScale);
-      const rightReserve = Math.round(requestedRightReserve * insetScale);
-      surface.style.setProperty('--fullscreen-toolbar-left-reserve', `${leftReserve}px`);
-      surface.style.setProperty('--fullscreen-toolbar-right-reserve', `${rightReserve}px`);
+      const rightRects = [
+        ...rightControls.map((element) => element.getBoundingClientRect()),
+        ...mainToolbarButtonRects.filter((rect) => rect.width > 0 && rect.height > 0 && rect.right > centerX),
+      ];
+      const requestedRightReserve = rightRects.reduce((reserve, rect) =>
+        rect.width > 0 && rect.height > 0 && rect.right > centerX
+          ? Math.max(reserve, bounds.right - rect.left + 16)
+          : reserve, 0);
+      const leftReserve = Math.ceil(Math.min(bounds.width, requestedLeftReserve));
+      const rightReserve = Math.ceil(Math.min(bounds.width, requestedRightReserve));
+      const leftValue = `${leftReserve}px`;
+      const rightValue = `${rightReserve}px`;
+      if (surface.style.getPropertyValue('--fullscreen-toolbar-left-reserve') !== leftValue) {
+        surface.style.setProperty('--fullscreen-toolbar-left-reserve', leftValue);
+      }
+      if (surface.style.getPropertyValue('--fullscreen-toolbar-right-reserve') !== rightValue) {
+        surface.style.setProperty('--fullscreen-toolbar-right-reserve', rightValue);
+      }
     };
     updateInsets();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
     observer?.observe(surface);
-    if (leftControls) observer?.observe(leftControls);
+    if (fullscreenLeftControls) observer?.observe(fullscreenLeftControls);
+    if (mainToolbar) observer?.observe(mainToolbar);
+    mainToolbarLeftGroups().forEach((element) => observer?.observe(element));
+    mainToolbarControls().forEach((element) => observer?.observe(element));
     rightControls.forEach((element) => observer?.observe(element));
+    const mutations = mainToolbar && typeof MutationObserver !== 'undefined' ? new MutationObserver(updateInsets) : null;
+    mutations?.observe(mainToolbar!, { childList: true, subtree: true });
     window.addEventListener('resize', updateInsets);
     return () => {
       observer?.disconnect();
+      mutations?.disconnect();
       window.removeEventListener('resize', updateInsets);
       surface.style.removeProperty('--fullscreen-toolbar-left-reserve');
       surface.style.removeProperty('--fullscreen-toolbar-right-reserve');
@@ -1004,10 +1053,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   };
 
   /* ---------- placement ---------- */
-  const defaultCompactTopLeft = p.state.style === 'compact' && dock === 'top'
-    && !p.state.positioned && !drag;
-  const compactDockedHorizontal = compactScroll && (p.state.positioned || (p.fullscreen && dock === 'top'))
-    && (dock === 'top' || dock === 'bottom');
+  const compactDockedHorizontal = compactScroll && (dock === 'top' || dock === 'bottom');
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
@@ -1017,9 +1063,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         : dock === 'right' ? { right: 0, left: 'auto' } : {};
   const pos = {
     ...toolbarPositionStyle(p.state, p.fullscreen, drag),
-    ...(defaultCompactTopLeft
-      ? { top: 0, left: 12, right: 'auto', bottom: 'auto', transform: 'none' }
-      : {}),
     ...compactFlushStyle,
     ...(compactDockedExpanded ? { left: 0, right: 0, transform: 'none' } : {}),
     ...(compactCollapsedEdge ? { left: '50%', right: 'auto', transform: 'translateX(-50%)' } : {}),
@@ -1326,6 +1369,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           data-toolbar-scrollable={compactScroll}
           data-toolbar-panning={toolbarPanning}
           data-toolbar-visible-count={p.presentation.barVisibleCount}
+          data-toolbar-scroll-start="ordered-first-tool"
           tabIndex={0}
           aria-label={verticalScroll
             ? t('أدوات التعليق القابلة للتمرير رأسيًا', 'Vertically scrollable annotation tools')
@@ -1472,6 +1516,73 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             <Trash2 className="size-[18px] toolbar-scalable-icon text-[hsl(5_70%_68%)]" />
           </TBtn>
         </div>
+        {MAIN_TOOLBAR_CATALOG.map((action) => {
+          if (!barToolVisible(action.id)) return null;
+          const Icon = action.icon;
+          const order = { order: barOrder.indexOf(action.id) + 1 };
+          const label = action.id === 'whiteboard'
+            ? p.whiteboardOpen ? t('العودة إلى المستند', 'Back to document') : t(action.labelAr, action.labelEn)
+            : action.id === 'fullscreen' && p.fullscreen
+              ? t('الخروج من ملء الشاشة', 'Exit fullscreen')
+              : t(action.labelAr, action.labelEn);
+          if (action.id === 'page-nav') return (
+            <div key={action.id} data-testid="floating-bar-app-page-nav" role="group" aria-label={label}
+              className="flex shrink-0 items-center gap-0.5" style={order}>
+              <TBtn side={tipSide} testId="floating-app-page-prev" label={t('الصفحة السابقة', 'Previous page')}
+                shortcut={p.keys.prevPage} onClick={p.onPrevPage} disabled={p.currentPage <= 1}>
+                <ChevronRight className="size-[18px] toolbar-scalable-icon" />
+              </TBtn>
+              <span data-testid="floating-app-page-count" className="shrink-0 px-0.5 text-[10px] font-mono-num text-muted-foreground">
+                {p.currentPage}/{p.totalPages}
+              </span>
+              <TBtn side={tipSide} testId="floating-app-page-next" label={t('الصفحة التالية', 'Next page')}
+                shortcut={p.keys.nextPage} onClick={p.onNextPage} disabled={p.currentPage >= p.totalPages}>
+                <ChevronLeft className="size-[18px] toolbar-scalable-icon" />
+              </TBtn>
+            </div>
+          );
+          if (action.id === 'zoom-controls') return (
+            <div key={action.id} data-testid="floating-bar-app-zoom-controls" role="group" aria-label={label}
+              className="flex shrink-0 items-center gap-0.5" style={order}>
+              <TBtn side={tipSide} testId="floating-app-zoom-out" label={t('تصغير', 'Zoom out')} onClick={p.onZoomOut}>
+                <ZoomOut className="size-[18px] toolbar-scalable-icon" />
+              </TBtn>
+              <span data-testid="floating-app-zoom-level" className="shrink-0 px-0.5 text-[10px] font-mono-num text-muted-foreground">{p.zoomLabel}</span>
+              <TBtn side={tipSide} testId="floating-app-zoom-in" label={t('تكبير', 'Zoom in')} onClick={p.onZoomIn}>
+                <ZoomIn className="size-[18px] toolbar-scalable-icon" />
+              </TBtn>
+              <Sep />
+              <TBtn side={tipSide} testId="floating-app-fit-width" label={t('ملاءمة العرض', 'Fit width')}
+                active={p.fitMode === 'width'} onClick={p.onFitWidth}>
+                <StretchHorizontal className="size-[18px] toolbar-scalable-icon" />
+              </TBtn>
+              <TBtn side={tipSide} testId="floating-app-fit-page" label={t('ملاءمة الصفحة', 'Fit page')}
+                active={p.fitMode === 'page'} onClick={p.onFitPage}>
+                <Maximize className="size-[18px] toolbar-scalable-icon" />
+              </TBtn>
+            </div>
+          );
+          if (action.id === 'quick-controls') return p.quickControlCenterProps ? (
+            <div key={action.id} data-testid="floating-bar-app-quick-controls" className="relative shrink-0" style={order}>
+              <QuickControlCenter {...p.quickControlCenterProps} triggerTestId="floating-bar-quick-control-center" />
+            </div>
+          ) : null;
+          const active = action.id === 'whiteboard' ? p.whiteboardOpen
+            : action.id === 'calculator' ? p.calculatorOpen
+              : action.id === 'presenter' ? p.presenterOn
+                : action.id === 'files' ? p.filesOpen
+                  : action.id === 'fullscreen' ? p.fullscreen : false;
+          return (
+            <div key={action.id} className="relative shrink-0" style={order}>
+              <TBtn side={tipSide} testId={`floating-bar-app-${action.id}`} label={label} active={active}
+                onClick={() => { setFly(null); p.onMainToolbarAction(action.id); }}>
+                {action.id === 'whiteboard'
+                  ? floatingBarIcon('whiteboard', <Icon className="size-[18px] toolbar-scalable-icon" />)
+                  : <Icon className="size-[18px] toolbar-scalable-icon" />}
+              </TBtn>
+            </div>
+          );
+        })}
         {FLOATING_BAR_SEPARATORS.map((separator) => barOrder.includes(separator) && (
           <div key={separator} data-testid={`floating-bar-${separator}`} className="flex shrink-0 items-center justify-center"
             style={{ order: barOrder.indexOf(separator) + 1 }}>

@@ -4,6 +4,7 @@ import { type ScrollPreset } from '@/lib/scroll-settings';
 import { cn } from '@/lib/utils';
 
 export interface QuickControlCenterProps {
+  triggerTestId?: string;
   inputMode: 'scroll' | 'write';
   onInputMode: (mode: 'scroll' | 'write') => void;
   scrollPreset: ScrollPreset;
@@ -22,6 +23,7 @@ export interface QuickControlCenterProps {
 const buttonClass = 'min-h-9 rounded-lg border px-2.5 text-xs font-medium transition-colors';
 
 export function QuickControlCenter({
+  triggerTestId = 'button-quick-control-center',
   inputMode, onInputMode, scrollPreset, onScrollPreset, penSize, onPenSize,
   toolbarOpacity, onToolbarOpacity, calculatorVisible, onToggleCalculator,
   laserVisible, onToggleLaser, onOpenSettings,
@@ -29,7 +31,7 @@ export function QuickControlCenter({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" data-testid="button-quick-control-center" aria-label="مركز التحكم السريع" title="مركز التحكم السريع"
+        <button type="button" data-testid={triggerTestId} aria-label="مركز التحكم السريع" title="مركز التحكم السريع"
           className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background/70 text-muted-foreground backdrop-blur-md hover:bg-secondary hover:text-foreground">
           <SlidersHorizontal className="size-4" />
         </button>

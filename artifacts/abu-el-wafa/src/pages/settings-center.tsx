@@ -7,6 +7,7 @@ import {
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
 import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearchResult } from '@/components/settings-center-shell';
+import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
@@ -1419,6 +1420,7 @@ export default function SettingsCenterPage() {
         const isRadialOrderSeparator = (item: ToolbarItem | FloatingBarItem | RadialOrderItem): item is RadialSeparator =>
           RADIAL_SEPARATORS.includes(item as RadialSeparator);
         const toolbarOrderLabels: Record<string, string> = {
+          ...Object.fromEntries(MAIN_TOOLBAR_CATALOG.map((item) => [item.id, item.labelAr])),
           palette: 'الألوان السريعة',
           strokeWidth: 'سماكة القلم',
           select: 'تحديد',
