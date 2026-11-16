@@ -137,6 +137,18 @@ export function applyWorkspaceFileDrop(
   }
   if (target === 'primary') {
     if (layout.primaryId === droppedId) return layout;
+    if (layout.mode === 'single' && layout.primaryId) {
+      return {
+        ...layout,
+        openIds,
+        secondaryId: droppedId,
+        activePane: 'secondary',
+        mode: 'split',
+        orientation: 'vertical',
+        ratio: 0.5,
+        maximizedPane: null,
+      };
+    }
     if (layout.mode === 'floating' && layout.secondaryId === droppedId) {
       return { ...layout, openIds, primaryId: layout.secondaryId, secondaryId: layout.primaryId, activePane: 'primary', maximizedPane: null };
     }
@@ -181,6 +193,24 @@ export function applyWorkspaceFileDrop(
     mode: 'split',
     orientation,
     ratio: 0.5,
+    maximizedPane: null,
+  };
+}
+
+export function swapWorkspacePanes(layout: WorkspaceFileDropLayout): WorkspaceFileDropLayout {
+  if (!layout.secondaryId) return layout;
+  return {
+    ...layout,
+    primaryId: layout.secondaryId,
+    secondaryId: layout.primaryId,
+    maximizedPane: null,
+  };
+}
+
+export function toggleWorkspaceSplitOrientation(layout: WorkspaceFileDropLayout): WorkspaceFileDropLayout {
+  return {
+    ...layout,
+    orientation: layout.orientation === 'vertical' ? 'horizontal' : 'vertical',
     maximizedPane: null,
   };
 }

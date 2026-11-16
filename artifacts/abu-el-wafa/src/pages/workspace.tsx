@@ -71,6 +71,7 @@ import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/flo
 import {
   applyWorkspaceFileDrop, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   isInwardEdgeSwipe, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
+  swapWorkspacePanes, toggleWorkspaceSplitOrientation,
   type WorkspaceFileDrawerAction, type WorkspaceFileDrawerEdge, type WorkspaceFileDrawerSettings,
   type WorkspaceFileDropTarget,
 } from '@/lib/workspace-file-drawer';
@@ -322,6 +323,13 @@ export default function WorkspaceRoute() {
 
   const docsById = useMemo(() => new Map(libraryDocs.map((doc) => [doc.id, doc])), [libraryDocs]);
   const patchLayout = (patch: Partial<WorkspaceLayoutState>) => setLayout((current) => ({ ...current, ...patch }));
+  const swapSplitPanes = () => {
+    if (!layout.secondaryId) return;
+    const next = swapWorkspacePanes(layout);
+    setLayout(next);
+    navigate(`/document/${encodeURIComponent(next.primaryId)}`);
+  };
+  const toggleSplitOrientation = () => setLayout((current) => toggleWorkspaceSplitOrientation(current));
   const setMode = (mode: WorkspaceMode) => setLayout((current) => {
     if (mode === 'single' && current.activePane === 'secondary' && current.secondaryId) {
       return { ...current, mode, primaryId: current.secondaryId, secondaryId: null, activePane: 'primary', maximizedPane: null };
@@ -725,10 +733,8 @@ export default function WorkspaceRoute() {
           <button type="button" data-testid="split-ratio-50" onClick={() => patchLayout({ ratio: 0.5 })} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">50/50</button>
         </div>
         <input aria-label={t('نسبة تقسيم مخصصة', 'Custom split ratio')} data-testid="input-split-ratio" type="range" min="20" max="80" value={Math.round(layout.ratio * 100)} onChange={(event) => patchLayout({ ratio: Number(event.target.value) / 100 })} className="hidden w-16 accent-[hsl(var(--gold))] xl:block" />
-        {layout.secondaryId && <button type="button" data-testid="button-swap-panes" aria-label={t('تبديل الملفين', 'Swap documents')} onClick={() => {
-          patchLayout({ primaryId: layout.secondaryId!, secondaryId: layout.primaryId, ratio: 1 - layout.ratio });
-          navigate(`/document/${encodeURIComponent(layout.secondaryId!)}`);
-        }} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><RotateCcw className="size-4" /></button>}
+         {layout.secondaryId && <button type="button" data-testid="button-swap-panes" aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')} onClick={swapSplitPanes}
+           className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><ArrowLeftRight className="size-4" /></button>}
         <label className="hidden items-center gap-1 text-[10px] text-muted-foreground xl:flex"><input type="checkbox" checked={layout.syncScroll} onChange={(event) => patchLayout({ syncScroll: event.target.checked })} data-testid="checkbox-sync-scroll" className="accent-[hsl(var(--gold))]" />{t('مزامنة', 'Sync')}</label>
         {layout.secondaryId && <button type="button" data-testid="button-sync-zoom" aria-pressed={layout.syncZoom}
           aria-label={layout.syncZoom ? t('إيقاف قفل التكبير بين اللوحتين', 'Turn off zoom lock between panes') : t('قفل التكبير بين اللوحتين', 'Lock zoom between panes')}
@@ -819,11 +825,30 @@ export default function WorkspaceRoute() {
             {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="theme-chrome absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
             <div style={{ flex: `0 0 ${layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
-            <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
-              aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')} data-testid="workspace-split-divider"
-              onPointerDown={startDividerDrag} onPointerMove={moveDivider} onPointerUp={endDividerDrag} onPointerCancel={endDividerDrag}
-              className={cn('z-20 grid shrink-0 place-items-center touch-none bg-border/70 hover:bg-[hsl(var(--petrol))]', layout.orientation === 'vertical' ? 'w-1.5 cursor-col-resize' : 'h-1.5 cursor-row-resize', draggingDivider && 'bg-[hsl(var(--petrol))]')}>
-              <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
+            <div className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
+              <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
+                aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')} data-testid="workspace-split-divider"
+                onPointerDown={startDividerDrag} onPointerMove={moveDivider} onPointerUp={endDividerDrag} onPointerCancel={endDividerDrag}
+                className={cn('absolute inset-0 grid place-items-center touch-none bg-border/70 hover:bg-[hsl(var(--petrol))]', layout.orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize', draggingDivider && 'bg-[hsl(var(--petrol))]')}>
+                <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
+              </div>
+              <div className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-xl border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur-sm',
+                layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
+                <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
+                  aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
+                  title={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
+                  onClick={swapSplitPanes}
+                  className="grid size-8 shrink-0 place-items-center rounded-lg text-foreground hover:bg-secondary disabled:opacity-40">
+                  <ArrowLeftRight className="size-4" />
+                </button>
+                <button type="button" data-testid="button-toggle-split-orientation-divider"
+                  aria-label={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
+                  title={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
+                  onClick={toggleSplitOrientation}
+                  className="grid size-8 shrink-0 place-items-center rounded-lg text-foreground hover:bg-secondary">
+                  {layout.orientation === 'vertical' ? <PanelTop className="size-4" /> : <PanelLeft className="size-4" />}
+                </button>
+              </div>
             </div>
             <div style={{ flex: `1 1 ${100 - layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.secondaryId, 'secondary')}</div>
           </div>
@@ -4284,8 +4309,8 @@ function Workspace({
                       scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
                       scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
                     )} title={scrollAxis === 'vertical'
-                      ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
-                      : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
+                      ? t('المحور الرأسي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Vertical axis for remote and wheel; dragging the page pans both ways')
+                      : t('المحور الأفقي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Horizontal axis for remote and wheel; dragging the page pans both ways')}
                       onClick={(event) => {
                         if (inputMode !== 'scroll') changeMode('scroll');
                         setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
@@ -4653,13 +4678,13 @@ function Workspace({
             aria-label={androidAutoInputRouting
               ? androidFingerModeAction
               : inputMode === 'write'
-                ? t('التبديل إلى تمرير الصفحة بالقلم', 'Switch to scroll the page with the pen')
+                ? t('التبديل إلى تحريك الصفحة في الاتجاهين', 'Switch to moving the page in both directions')
                 : t('التبديل إلى الكتابة بالقلم', 'Switch to writing with the pen')}
             title={androidAutoInputRouting
               ? androidFingerModeAction
               : inputMode === 'write'
-                ? t('وضع الكتابة بالقلم نشط — اضغط لتحريك الصفحة بالقلم', 'Pen writing is active — tap to scroll with the pen')
-                : t('وضع التمرير نشط — اضغط للكتابة بالقلم', 'Pen scrolling is active — tap to write with the pen')}
+                ? t('وضع الكتابة بالقلم نشط — اضغط ثم اسحب الصفحة أفقيًا ورأسيًا', 'Pen writing is active — tap, then drag the page horizontally or vertically')
+                : t('وضع تحريك الصفحة نشط — اسحب لتحريكها في الاتجاهين', 'Page-move mode is active — drag in either direction')}
             onPointerDown={onModeButtonPointerDown}
             onPointerMove={onModeButtonPointerMove}
             onPointerUp={finishModeButtonPointer}
@@ -5037,8 +5062,8 @@ function Workspace({
                 scrollAxis === 'vertical' ? 'التمرير رأسي، اضغط للتبديل إلى أفقي' : 'التمرير أفقي، اضغط للتبديل إلى رأسي',
                 scrollAxis === 'vertical' ? 'Vertical scrolling; click to switch to horizontal' : 'Horizontal scrolling; click to switch to vertical',
               )} title={scrollAxis === 'vertical'
-                ? t('المحور الرأسي للقلم والريموت والعجلة', 'Vertical axis for pen, remote and wheel')
-                : t('المحور الأفقي للقلم والريموت والعجلة', 'Horizontal axis for pen, remote and wheel')}
+                ? t('المحور الرأسي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Vertical axis for remote and wheel; dragging the page pans both ways')
+                : t('المحور الأفقي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Horizontal axis for remote and wheel; dragging the page pans both ways')}
                 onClick={(event) => {
                   if (inputMode !== 'scroll') changeMode('scroll');
                   setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');

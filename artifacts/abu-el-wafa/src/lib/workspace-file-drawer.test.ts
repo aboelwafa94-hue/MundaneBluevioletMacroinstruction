@@ -7,6 +7,8 @@ import {
   isInwardEdgeSwipe,
   normalizeWorkspaceFileDrawerSettings,
   resolveWorkspaceFileDropTarget,
+  swapWorkspacePanes,
+  toggleWorkspaceSplitOrientation,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS,
   workspaceFileDrawerActionForEdge,
 } from './workspace-file-drawer';
@@ -96,6 +98,35 @@ test('split drops place the new document in the requested physical region', () =
   assert.equal(bottom.secondaryId, 'new-bottom');
 });
 
+test('dropping a second file in a single workspace opens a side-by-side split', () => {
+  const singleLayout = { ...baseLayout, mode: 'single' as const, secondaryId: null };
+  const next = applyWorkspaceFileDrop(singleLayout, 'primary', 'new-doc', true);
+  assert.equal(next.mode, 'split');
+  assert.equal(next.orientation, 'vertical');
+  assert.equal(next.primaryId, 'old-primary');
+  assert.equal(next.secondaryId, 'new-doc');
+  assert.equal(next.activePane, 'secondary');
+  assert.deepEqual(next.openIds, ['old-primary', 'old-floating', 'new-doc']);
+});
+
+test('pane swap exchanges documents while preserving pane sizes and orientation', () => {
+  const layout = { ...baseLayout, mode: 'split' as const, ratio: 0.65 };
+  const next = swapWorkspacePanes(layout);
+  assert.equal(next.primaryId, 'old-floating');
+  assert.equal(next.secondaryId, 'old-primary');
+  assert.equal(next.ratio, 0.65);
+  assert.equal(next.orientation, 'vertical');
+  assert.deepEqual(next.openIds, layout.openIds);
+});
+
+test('split orientation toggles between side-by-side and top-and-bottom without changing ratio', () => {
+  const layout = { ...baseLayout, mode: 'split' as const, ratio: 0.65 };
+  const horizontal = toggleWorkspaceSplitOrientation(layout);
+  assert.equal(horizontal.orientation, 'horizontal');
+  assert.equal(horizontal.ratio, 0.65);
+  assert.equal(toggleWorkspaceSplitOrientation(horizontal).orientation, 'vertical');
+});
+
 test('settings keep the library icon and expose both edge choices and drag/drop targets', async () => {
   const [workspace, settings] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
@@ -103,6 +134,8 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   ]);
   assert.match(workspace, /data-testid="button-fullscreen-files"/);
   assert.match(workspace, /data-testid="button-sync-zoom"/);
+  assert.match(workspace, /data-testid="button-swap-panes-divider"/);
+  assert.match(workspace, /data-testid="button-toggle-split-orientation-divider"/);
   assert.match(workspace, /data-testid="workspace-document-loading"/);
   assert.match(workspace, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
   assert.match(workspace, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);

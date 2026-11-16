@@ -7,11 +7,15 @@ Use separate React refs for the persistent workspace body and conditionally moun
 
 PDF fullscreen keeps every page in a continuous vertical flow and tracks the active page while scrolling. Fill uses a proportional cover scale with two-axis panning; Fit Page and Fit Width preserve page ratios, while Stretch is explicit and separate. Restore the normal workspace view on exit and retain the fullscreen zoom/pan choice when returning in the same session.
 
+In Scroll mode, pointer dragging pans both horizontal and vertical overflow together, including when zoomed; Write mode stays dedicated to ink. Keep the free-drag page setting respected, and leave wheel/remote axis selection independent from two-axis pointer panning.
+
 Keep the existing whiteboard entry action and page geometry/size stable when adding board presentation controls; change those only when explicitly requested.
 
 Keep PDF and whiteboard page, zoom, fit, scroll axis, and normalized scroll anchor in separate per-document layer states. Whiteboard orientation and Stretch affect presentation geometry only; keep annotations stored in their existing document/layer/page coordinate space and map them at render/export time rather than rewriting strokes.
 
 Keep split-pane zoom linking explicitly optional and separate from scroll synchronization. When zoom linking is off, each document retains its own zoom and reading anchor; when on, the active pane controls the other pane without replacing either document's saved view.
+
+Dropping a second library document into a single-reader workspace should open a side-by-side split. In split/compare mode, the center divider should offer document swapping and orientation switching; swapping exchanges which document occupies each pane size, while orientation changes preserve the current ratio.
 
 **Why:** Unmounting a conditional child clears a shared ref and disabled floating-window dragging; persisting too early stored a zero scroll position. Absolute offsets can also drift when page sizes are discovered lazily and reconstructed on reopen.
 
@@ -21,6 +25,10 @@ Keep split-pane zoom linking explicitly optional and separate from scroll synchr
 
 **Why:** The user explicitly required aspect-ratio-safe PDF fullscreen, movable crop, and a separate opt-in Stretch mode without losing the saved reading view.
 
+**Why:** The user wants the existing hand/Scroll mode to reposition a zoomed page in any direction, while Write mode continues to draw and never pans.
+
 **Why:** The user chose optional zoom locking because paired documents may need independent magnification; preserving each file's saved view remains the default.
+
+**Why:** The user asked to open both documents on file drop, swap which document occupies the larger/smaller pane, and switch between side-by-side and top/bottom layouts from the divider.
 
 **How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact. For PDF fullscreen, scroll through multiple portrait, landscape, long, and rotated pages; verify the active page indicator, Fill/Fit Page/Fit Width, explicit Stretch, pan, cursor-anchored zoom, recenter, annotations, and page navigation. Keep zoom linking separate from scroll synchronization: when linked, test that the active pane controls the other; when unlinked, confirm each document keeps its own zoom and anchor. With scroll sync enabled, compare normalized progress rather than pixel offsets across PDFs with different zoom or geometry. New page overlays should initialize inside the visible intersection of the page and workspace viewport, not at document center, which can be off-screen at high zoom. For whiteboard settings work, verify the existing entry action and page dimensions are unchanged, and check that changing orientation or display mode does not rewrite stored annotation coordinates.

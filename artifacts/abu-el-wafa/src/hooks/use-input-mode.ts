@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
+import { applyPointerPan } from '@/lib/pointer-pan';
 import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
 } from '@/lib/input-adapters';
@@ -163,8 +164,6 @@ export function useInputMode(
   dragResistanceRef.current = Math.max(0, Math.min(80, dragResistance));
   const freeMovingRef = useRef(freeMoving);
   freeMovingRef.current = freeMoving;
-  const scrollAxisRef = useRef(scrollAxis);
-  scrollAxisRef.current = scrollAxis;
   const pen = useRef<number | null>(null);
   const touches = useRef(new Map<number, TouchPoint>());
   const blockedTouches = useRef(new Set<number>());
@@ -334,7 +333,7 @@ export function useInputMode(
   useEffect(() => {
     if (windowsDesktopInput) releasePanCapture();
     else pan.current = null;
-  }, [releasePanCapture, scrollAxis, windowsDesktopInput]);
+  }, [releasePanCapture, windowsDesktopInput]);
   const changeMode = useCallback((next: InputMode) => {
     clearGestureState();
     if (windowsDesktopInput) releasePanCapture();
@@ -721,11 +720,8 @@ export function useInputMode(
               const elapsed = now - previousCenter.at;
               const settings = scrollSettingsRef.current;
               const gain = scrollGain(settings) * (1 - dragResistanceRef.current / 100);
-              if (scrollAxisRef.current === 'horizontal') {
-                e.currentTarget.scrollLeft += dx * gain * gestureBoost(dx, elapsed, settings.acceleration);
-              } else {
-                e.currentTarget.scrollTop += dy * gain * gestureBoost(dy, elapsed, settings.acceleration);
-              }
+              const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration);
+              applyPointerPan(e.currentTarget, dx, dy, gain * boost);
             }
             pinchCenter.current = { ...center, at: now };
           }
@@ -760,11 +756,8 @@ export function useInputMode(
     const gain = scrollGain(settings);
     drag.burst = gestureBurst(drag.burst, Math.hypot(dx, dy), elapsed);
     const resistanceGain = 1 - dragResistanceRef.current / 100;
-    if (scrollAxisRef.current === 'horizontal') {
-      e.currentTarget.scrollLeft += dx * gain * resistanceGain * gestureBoost(dx, elapsed, settings.acceleration, drag.burst);
-    } else {
-      e.currentTarget.scrollTop += dy * gain * resistanceGain * gestureBoost(dy, elapsed, settings.acceleration, drag.burst);
-    }
+    const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, drag.burst);
+    applyPointerPan(e.currentTarget, dx, dy, gain * resistanceGain * boost);
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     drag.lastAt = now;

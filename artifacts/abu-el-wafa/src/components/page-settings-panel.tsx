@@ -109,7 +109,7 @@ export function PageSettingsPanel({
                 <div className="space-y-3">
                   <h3 className="font-display text-base font-semibold">{t('السحب والتفاعل', 'Dragging and interaction')}</h3>
                   {toggle(t('السماح بتحريك الصفحة بالسحب', 'Allow free page dragging'),
-                    t('يعمل في وضع التمرير فقط. وضع الكتابة يظل مخصصًا للتعليق بالقلم.', 'Applies only in Scroll mode. Write mode remains dedicated to pen annotations.'),
+                    t('يعمل في وضع التمرير أفقيًا ورأسيًا، بما في ذلك عند التكبير. وضع الكتابة يظل مخصصًا للتعليق بالقلم.', 'In Scroll mode, drag the page horizontally and vertically, including while zoomed. Write mode remains dedicated to pen annotations.'),
                     settings.freeMoving, (value) => patch('freeMoving', value), 'toggle-free-moving-page')}
                   <label className="block rounded-xl border border-slate-200 bg-white p-4">
                     <span className="flex items-center justify-between gap-3 text-sm font-medium"><span>{t('مقاومة السحب', 'Drag resistance')}</span><span data-testid="text-drag-resistance" className="font-mono-num text-[hsl(var(--petrol))]">{settings.dragResistance}%</span></span>
