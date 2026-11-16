@@ -13,6 +13,12 @@ declare module 'pptx-browser' {
     aspectRatio: number;
   }
 
+  export interface PptxSlideTransition {
+    type: string;
+    duration: number;
+    dir: string;
+  }
+
   export type PptxLoadProgress = (progress: number, message: string) => void;
 
   export class PptxWriter {
@@ -30,6 +36,7 @@ declare module 'pptx-browser' {
     slideSize: PptxSlideSize;
     load(source: File | Blob | ArrayBuffer | Uint8Array, onProgress?: PptxLoadProgress): Promise<void>;
     renderSlide(slideIndex: number, canvas: HTMLCanvasElement | OffscreenCanvas, width?: number): Promise<void>;
+    getTransition(slideIndex: number): PptxSlideTransition | null;
     getInfo(): PptxInfo;
     edit(): PptxWriter;
     toPdf(options?: {
@@ -52,4 +59,15 @@ declare module 'pptx-browser' {
       onProgress?: (done: number, total: number) => void;
     },
   ): Promise<Uint8Array>;
+}
+
+declare module 'pptx-browser/animation' {
+  import type { PptxSlideTransition } from 'pptx-browser';
+  export function renderTransitionFrame(
+    outCtx: CanvasRenderingContext2D,
+    fromCanvas: HTMLCanvasElement,
+    toCanvas: HTMLCanvasElement,
+    transition: PptxSlideTransition,
+    progress: number,
+  ): void;
 }

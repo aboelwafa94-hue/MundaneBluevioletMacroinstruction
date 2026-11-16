@@ -43,7 +43,9 @@ test('drawing tool settings use a compact responsive layout without removing con
   assert.match(panel, /profile\.opacity/);
   assert.match(css, /\.drawing-options-panel\s*\{[^}]*scrollbar-width:\s*thin/s);
   assert.match(css, /\.drawing-options-stack\s*\{[^}]*flex-direction:\s*column[^}]*gap:\s*8px/s);
-  assert.doesNotMatch(css, /drawing-options-stack[\s\S]*?grid-template-columns:\s*repeat\(2/);
+  const drawingStackRule = css.match(/\.drawing-options-stack\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.ok(drawingStackRule, 'drawing options should keep a dedicated responsive stack');
+  assert.doesNotMatch(drawingStackRule, /grid-template-columns:\s*repeat\(2/);
   assert.match(css, /@media \(max-width:\s*520px\)[\s\S]*?\.drawing-options-panel\s*\{[^}]*width:\s*100%[^}]*max-height:\s*none/s);
 });
 
@@ -65,9 +67,11 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /data-testid="eraser-size-section"/);
   assert.match(eraserPanel, /data-testid="eraser-scope-section"/);
   assert.match(eraserPanel, /data-testid="eraser-document-section"/);
-  assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearPdfPage\(\); onClose\(\); \}\}/);
-  assert.match(eraserPanel, /مسح كل تعليقات الصفحة الحالية/);
-  assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearAllPdfAnnotations\(\); onClose\(\); \}\}/);
+  assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearCurrentPageAnnotations\(\); onClose\(\); \}\}/);
+  assert.match(eraserPanel, /مسح الكتابة على الصفحة الحالية/);
+  assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onClearAllDocumentAnnotations\(\); onClose\(\); \}\}/);
+  assert.match(eraserPanel, /data-testid="eraser-clear-all-document-pages"/);
+  assert.match(eraserPanel, /p\.hasDocumentAnnotationRecovery/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
   assert.match(source, /max-h-\[min\(68dvh,440px\)\][^"]*overflow-x-hidden overflow-y-auto overscroll-contain/);
   assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);

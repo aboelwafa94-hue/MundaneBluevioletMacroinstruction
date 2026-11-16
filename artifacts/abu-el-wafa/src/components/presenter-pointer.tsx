@@ -1,5 +1,8 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PresenterCfg } from '@/lib/remote';
+import { appendLaserTrailPoint, laserTrailPath, PRESENTER_LASER_TRAIL_DURATION_MS } from '@/lib/presenter-laser-trail.mjs';
+
+interface LaserTrail { id: number; d: string; color: string; width: number }
 
 /**
  * Presenter pointer overlay. Position is driven entirely by refs + requestAnimationFrame
@@ -9,7 +12,37 @@ import type { PresenterCfg } from '@/lib/remote';
  */
 export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefObject<HTMLElement | null>; cfg: PresenterCfg; active: boolean }) {
   const elRef = useRef<HTMLDivElement>(null);
+  const activePathRef = useRef<SVGPathElement>(null);
+  const cfgRef = useRef(cfg);
+  const activePointerIdRef = useRef<number | null>(null);
+  const pointsRef = useRef<Array<[number, number]>>([]);
+  const nextTrailIdRef = useRef(1);
+  const trailTimersRef = useRef(new Map<number, number>());
+  const [trails, setTrails] = useState<LaserTrail[]>([]);
   const show = active && cfg.visible;
+  cfgRef.current = cfg;
+
+  const removeTrail = (id: number) => {
+    const timer = trailTimersRef.current.get(id);
+    if (timer !== undefined) window.clearTimeout(timer);
+    trailTimersRef.current.delete(id);
+    setTrails((current) => current.filter((trail) => trail.id !== id));
+  };
+
+  useEffect(() => {
+    if (show && cfg.style === 'laser-line') return;
+    activePointerIdRef.current = null;
+    pointsRef.current = [];
+    if (activePathRef.current) activePathRef.current.setAttribute('d', '');
+    for (const timer of trailTimersRef.current.values()) window.clearTimeout(timer);
+    trailTimersRef.current.clear();
+    setTrails([]);
+  }, [show, cfg.style]);
+
+  useEffect(() => () => {
+    for (const timer of trailTimersRef.current.values()) window.clearTimeout(timer);
+    trailTimersRef.current.clear();
+  }, []);
 
   useEffect(() => {
     const el = elRef.current;
@@ -28,24 +61,75 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
       el.style.opacity = v ? '1' : '0';
       if (!v) first = true;
     };
-    const onMove = (e: PointerEvent) => {
-      const s = surfaceRef.current;
-      const t = e.target as Node | null;
-      const over = !!s && !!t && s.contains(t);
-      setInside(over);
-      if (!over) return;
-      tx = e.clientX; ty = e.clientY;
+    const isOverSurface = (target: EventTarget | null) => {
+      const surface = surfaceRef.current;
+      return !!surface && target instanceof Node && surface.contains(target);
+    };
+    const updatePosition = (e: PointerEvent, overSurface: boolean) => {
+      const isActiveStroke = activePointerIdRef.current === e.pointerId;
+      setInside(overSurface || isActiveStroke);
+      if (!overSurface && !isActiveStroke) return;
+      tx = e.clientX;
+      ty = e.clientY;
+
+      if (isActiveStroke && cfgRef.current.style === 'laser-line') {
+        const nextPoints = appendLaserTrailPoint(pointsRef.current, e.clientX, e.clientY);
+        if (nextPoints !== pointsRef.current) {
+          pointsRef.current = nextPoints;
+          activePathRef.current?.setAttribute('d', laserTrailPath(nextPoints));
+        }
+      }
       if (!raf) raf = requestAnimationFrame(tick);
     };
-    const onLeave = () => setInside(false);
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onMove, { passive: true });
+    const finishStroke = (pointerId?: number) => {
+      if (activePointerIdRef.current === null
+        || (pointerId !== undefined && activePointerIdRef.current !== pointerId)) return;
+      const finishedPointerId = activePointerIdRef.current;
+      activePointerIdRef.current = null;
+      const currentCfg = cfgRef.current;
+      const points = pointsRef.current;
+      if (currentCfg.style === 'laser-line' && points.length > 1) {
+        const id = nextTrailIdRef.current++;
+        const trail: LaserTrail = {
+          id,
+          d: laserTrailPath(points),
+          color: currentCfg.color,
+          width: Math.max(2, currentCfg.size / 6),
+        };
+        setTrails((current) => [...current.slice(-39), trail]);
+        trailTimersRef.current.set(id, window.setTimeout(() => removeTrail(id), PRESENTER_LASER_TRAIL_DURATION_MS));
+      }
+      pointsRef.current = [];
+      if (activePathRef.current) activePathRef.current.setAttribute('d', '');
+      if (finishedPointerId !== null) setInside(isOverSurface(document.elementFromPoint(tx, ty)));
+    };
+    const onDown = (e: PointerEvent) => {
+      const overSurface = isOverSurface(e.target);
+      if (!overSurface) return;
+      if (cfgRef.current.style === 'laser-line' && e.button === 0 && e.isPrimary && activePointerIdRef.current === null) {
+        activePointerIdRef.current = e.pointerId;
+        pointsRef.current = appendLaserTrailPoint([], e.clientX, e.clientY);
+        activePathRef.current?.setAttribute('d', laserTrailPath(pointsRef.current));
+      }
+      updatePosition(e, true);
+    };
+    const onMove = (e: PointerEvent) => {
+      updatePosition(e, isOverSurface(e.target));
+    };
+    const onUp = (e: PointerEvent) => finishStroke(e.pointerId);
+    const onLeave = () => { finishStroke(); setInside(false); };
+    window.addEventListener('pointermove', onMove, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onDown, { passive: true, capture: true });
+    window.addEventListener('pointerup', onUp, { passive: true, capture: true });
+    window.addEventListener('pointercancel', onUp, { passive: true, capture: true });
     document.documentElement.addEventListener('pointerleave', onLeave);
     window.addEventListener('blur', onLeave);
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerdown', onMove);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
       document.documentElement.removeEventListener('pointerleave', onLeave);
       window.removeEventListener('blur', onLeave);
       el.style.opacity = '0';
@@ -57,6 +141,8 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
   let dot: React.ReactNode;
   if (cfg.style === 'laser') {
     dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: 'radial-gradient(circle, #fff6f2 0 18%, #ff2a2a 34%, rgba(255,30,30,.55) 58%, rgba(255,30,30,0) 72%)' }} />;
+  } else if (cfg.style === 'laser-line') {
+    dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: `radial-gradient(circle, #fff6f2 0 18%, ${cfg.color} 34%, color-mix(in srgb, ${cfg.color} 55%, transparent) 58%, transparent 72%)` }} />;
   } else if (cfg.style === 'dot') {
     dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: cfg.color, boxShadow: '0 0 0 2px rgba(10,16,30,.55)' }} />;
   } else if (cfg.style === 'ring') {
@@ -68,6 +154,18 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
   }
   return (
     <div aria-hidden data-testid="presenter-pointer" data-style={cfg.style} className="fixed inset-0 z-[25] pointer-events-none overflow-hidden">
+      {cfg.style === 'laser-line' && (
+        <svg aria-hidden className="absolute inset-0 size-full overflow-hidden">
+          {trails.map((trail) => (
+            <path key={trail.id} data-testid="presenter-laser-trail" d={trail.d} fill="none" stroke={trail.color} strokeWidth={trail.width}
+              strokeLinecap="round" strokeLinejoin="round" className="presenter-laser-trail"
+              style={{ animationDuration: `${PRESENTER_LASER_TRAIL_DURATION_MS}ms`, filter: `drop-shadow(0 0 4px ${trail.color})` }}
+              onAnimationEnd={() => removeTrail(trail.id)} />
+          ))}
+          <path ref={activePathRef} d="" fill="none" stroke={cfg.color} strokeWidth={Math.max(2, cfg.size / 6)}
+            strokeLinecap="round" strokeLinejoin="round" className="presenter-laser-trail-active" style={{ filter: `drop-shadow(0 0 4px ${cfg.color})` }} />
+        </svg>
+      )}
       <div ref={elRef} className="absolute top-0 left-0 will-change-transform" style={{ opacity: 0, transform: 'translate3d(-999px,-999px,0)' }}>{dot}</div>
     </div>
   );

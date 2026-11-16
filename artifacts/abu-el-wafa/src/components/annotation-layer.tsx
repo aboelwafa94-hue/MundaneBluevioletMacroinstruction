@@ -14,6 +14,7 @@ import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/te
 import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
 import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
+import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
@@ -1036,9 +1037,9 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       >
         {renderObjects.map((o) =>
           drag && selSet.has(o.id) ? (
-            <g key={o.id} transform={`translate(${drag.dx} ${drag.dy})`}><AnnShape o={o} onExamChoice={onExamChoice} showTeacherControls /></g>
+            <g key={o.id} transform={`translate(${drag.dx} ${drag.dy})`}><AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls /></g>
           ) : (
-            <AnnShape key={o.id} o={o} onExamChoice={onExamChoice} showTeacherControls />
+            <AnnShape key={o.id} o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
           ),
         )}
         {angleConstruction && (

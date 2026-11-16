@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   createAnnotatedPptxRenderer,
+  normalizePptxSlideTransition,
+  resolvePptxScrollAxis,
   renderStaticPptxSlide,
   visitPptxSlideAnnotations,
 } from './pptx-rendering';
@@ -22,6 +25,41 @@ test('static PPTX rendering maps 1-based viewer pages to the renderer slide inde
   assert.deepEqual(rendered, [[1, fakeCanvas, 1200]]);
   await assert.rejects(renderStaticPptxSlide(renderer, 0, fakeCanvas), RangeError);
   await assert.rejects(renderStaticPptxSlide(renderer, 4, fakeCanvas), RangeError);
+});
+
+test('slide transitions normalize supported effects and skip cuts safely', () => {
+  assert.deepEqual(normalizePptxSlideTransition({ type: 'fade', duration: 700, dir: 'l' }), {
+    type: 'fade', duration: 700, dir: 'l',
+  });
+  assert.deepEqual(normalizePptxSlideTransition({ type: 'push', duration: 12000, dir: 'u' }), {
+    type: 'push', duration: 5000, dir: 'u',
+  });
+  assert.equal(normalizePptxSlideTransition({ type: 'cut', duration: 0, dir: 'r' }), null);
+  assert.equal(normalizePptxSlideTransition(null), null);
+});
+
+test('PPTX automatic scrolling stays vertical unless horizontal is explicitly selected', () => {
+  assert.equal(resolvePptxScrollAxis('auto'), 'vertical');
+  assert.equal(resolvePptxScrollAxis('vertical'), 'vertical');
+  assert.equal(resolvePptxScrollAxis('horizontal'), 'horizontal');
+});
+
+test('PPTX fullscreen fits each complete slide and keeps scroll layout consistent with its axis', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /else if \(meta\?\.kind === 'pptx'\) \{\s*applyFitMode\('page'\);/);
+  assert.match(workspace, /setScrollAxis\(resolvePptxScrollAxis\(pageSettings\.scrollDirection\)\)/);
+  assert.match(workspace, /pageSettings\.scrollDirection === 'auto' && meta\?\.kind !== 'pptx' && pages\[0\]\.w > pages\[0\]\.h/);
+});
+
+test('PPTX slide changes play imported transitions and keep renders isolated from stale requests', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const canvas = await readFile(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /requestPptxTransition\(page, next\)/);
+  assert.match(workspace, /transitionFromPage=\{p\.pptxTransitionFromPage\}/);
+  assert.match(canvas, /const target = document\.createElement\('canvas'\)/);
+  assert.match(canvas, /await import\('pptx-browser\/animation'\)/);
+  assert.match(canvas, /renderTransitionFrame\(context, previous, target, transition!, progress\)/);
+  assert.match(canvas, /إعادة عرض الشريحة/);
 });
 
 test('PPTX PDF export renders the right slide first, then overlays annotations from that same page', async () => {

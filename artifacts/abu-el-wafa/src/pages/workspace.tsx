@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, ClipboardCheck, Eye, EyeOff, FilePlus2,
-  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical,
+  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -31,6 +31,7 @@ import {
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
+import { resolvePptxScrollAxis } from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
 import { parsePageSelection } from '@/lib/whiteboard-state';
@@ -92,6 +93,7 @@ import {
   scrollPageAnchorToViewportPoint, scrollToPageAnchor,
   type PdfDisplayFit, type PdfPageAnchor,
 } from '@/lib/pdf-display-geometry';
+import { applyPdfZoomPick, consumePdfZoomPickPointer, togglePdfZoomPickMode, type PdfZoomPickMode } from '@/lib/pdf-zoom-pick';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import {
   mergeDevicePressureInputReport, mergePressureInputReport, normalizeDevicePressureInputReports,
@@ -1376,16 +1378,28 @@ function Workspace({
   const pptxAnnotationsKey = `aew:pptx-annotations-visible:${docId}`;
   const [pptxAnnotationsVisible, setPptxAnnotationsVisible] = useState(() =>
     readJSON<unknown>(pptxAnnotationsKey, true) !== false);
-  const [hasPptxRecovery, setHasPptxRecovery] = useState(false);
+  const [hasDocumentRecovery, setHasDocumentRecovery] = useState(false);
   const [hasPdfRecovery, setHasPdfRecovery] = useState(false);
   const [pptxActionsOpen, setPptxActionsOpen] = useState(false);
+  const [pptxTransitionRequest, setPptxTransitionRequest] = useState<{
+    fromPage: number; toPage: number; id: number;
+  } | null>(null);
+  const pptxTransitionId = useRef(0);
+  const requestPptxTransition = useCallback((fromPage: number, toPage: number) => {
+    if (meta?.kind !== 'pptx' || fromPage === toPage) return;
+    setPptxTransitionRequest({ fromPage, toPage, id: ++pptxTransitionId.current });
+  }, [meta?.kind]);
+  const completePptxTransition = useCallback((id: number) => {
+    setPptxTransitionRequest((current) => current?.id === id ? null : current);
+  }, []);
+  useEffect(() => setPptxTransitionRequest(null), [docId]);
   const [pptxExportBusy, setPptxExportBusy] = useState<null | 'pdf' | 'pptx'>(null);
   const [whiteboardExportOpen, setWhiteboardExportOpen] = useState(false);
   const [whiteboardExportBusy, setWhiteboardExportBusy] = useState(false);
   const [pdfAnnotationExportOpen, setPdfAnnotationExportOpen] = useState(false);
   const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
   const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
-  const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | null>(null);
+  const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
   const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
@@ -1406,9 +1420,13 @@ function Workspace({
   isPdfFullscreenRef.current = isPdfFullscreen;
   const initialZoom = initialLayerView.zoom;
   const [zoom, setZoom] = useState(initialZoom);
+  const [zoomPickMode, setZoomPickMode] = useState<PdfZoomPickMode>(null);
   const lastAppliedZoomSyncRevision = useRef(0);
   const [fit, setFit] = useState<LayerFitMode>(hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
   const [fitRequest, setFitRequest] = useState(0);
+  useEffect(() => {
+    if (!isPdfFullscreen) setZoomPickMode(null);
+  }, [docId, isPdfFullscreen]);
   const appliedFloatingFitRevision = useRef(fitOnResizeRevision);
   useEffect(() => {
     if (appliedFloatingFitRevision.current === fitOnResizeRevision) return;
@@ -1652,6 +1670,8 @@ function Workspace({
         }
         fullscreenEntryAnchor.current = null;
         fitApplied.current = false;
+      } else if (meta?.kind === 'pptx') {
+        applyFitMode('page');
       } else {
         applyFitMode('width');
       }
@@ -1719,12 +1739,12 @@ function Workspace({
   useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);
   useEffect(() => {
     let active = true;
-    setHasPptxRecovery(false);
-    if (meta?.kind !== 'pptx') return () => { active = false; };
+    setHasDocumentRecovery(false);
+    if (!meta || meta.kind === 'pdf') return () => { active = false; };
     void hasPresentationAnnotationRecovery(docId).then((available) => {
-      if (active) setHasPptxRecovery(available);
+      if (active) setHasDocumentRecovery(available);
     }).catch(() => {
-      if (active) setHasPptxRecovery(false);
+      if (active) setHasDocumentRecovery(false);
     });
     return () => { active = false; };
   }, [docId, meta?.kind]);
@@ -1994,7 +2014,7 @@ function Workspace({
       ? whiteboardDisplay.scrollAxis === 'horizontal'
       : !spread && (
         pageSettings.scrollDirection === 'horizontal' ||
-        (pageSettings.scrollDirection === 'auto' && pages[0].w > pages[0].h)
+        (pageSettings.scrollDirection === 'auto' && meta?.kind !== 'pptx' && pages[0].w > pages[0].h)
       );
     let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
     if (isPdfFullscreen && pages.length) {
@@ -2060,7 +2080,7 @@ function Workspace({
       totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [sizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, box.w, box.h]);
+  }, [sizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, box.w, box.h]);
   layoutRef.current = layout;
   const pageCount = sizes?.length ?? meta?.pageCount ?? 1;
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
@@ -2079,6 +2099,10 @@ function Workspace({
       setScrollAxis('vertical');
       return;
     }
+    if (meta?.kind === 'pptx') {
+      setScrollAxis(resolvePptxScrollAxis(pageSettings.scrollDirection));
+      return;
+    }
     if (pageSettings.scrollDirection !== 'auto') {
       setScrollAxis(pageSettings.scrollDirection);
       return;
@@ -2089,7 +2113,7 @@ function Workspace({
     const width = rotated ? size.h : size.w;
     const height = rotated ? size.w : size.h;
     setScrollAxis(width > height ? 'horizontal' : 'vertical');
-  }, [layer, isPdfFullscreen, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis]);
+  }, [layer, isPdfFullscreen, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis, meta?.kind]);
 
   /* ---------- container size + fit ---------- */
   useEffect(() => {
@@ -2214,6 +2238,17 @@ function Workspace({
     el.scrollTop = scroll.top;
     fullscreenAnchor.current = { x: 0.5, y: 0.5 };
   }, [isPdfFullscreen, page]);
+  const fitCurrentPdfWidth = useCallback(() => {
+    if (!isPdfFullscreen) return;
+    setZoomPickMode(null);
+    applyFitMode('width');
+  }, [applyFitMode, isPdfFullscreen]);
+  const zoomAtPickedPoint = useCallback((point: { clientX: number; clientY: number }) => {
+    if (!isPdfFullscreen || !zoomPickMode) return;
+    queueZoomAnchor(point);
+    setFit(null);
+    setZoom((current) => applyPdfZoomPick(current, zoomPickMode, 0.25, 12).zoom);
+  }, [isPdfFullscreen, queueZoomAnchor, zoomPickMode]);
   pinchZoomRef.current = zoomBy;
 
   /* ---------- scroll tracking: visible range + active page ---------- */
@@ -2282,8 +2317,14 @@ function Workspace({
     }
     anchor.current = { i: vf, off: (position - starts[vf]) / Math.max(1, extents[vf]) };
     setRange((r) => (r.vf === vf && r.vl === vl ? r : { vf, vl }));
-    if (performance.now() > navLock.current) { navTarget.current = null; setPage(cur + 1); }
-  }, [activeTurnMode, isPdfFullscreen, page]);
+    if (performance.now() > navLock.current) {
+      navTarget.current = null;
+      if (meta?.kind === 'pptx' && activeTurnMode !== 'continuous' && cur + 1 !== page) {
+        requestPptxTransition(page, cur + 1);
+      }
+      setPage(cur + 1);
+    }
+  }, [activeTurnMode, isPdfFullscreen, page, meta?.kind, requestPptxTransition]);
   const onScroll = useCallback(() => {
     if (containerRef.current) {
       viewDataRef.current.scrollTop = containerRef.current.scrollTop;
@@ -2477,6 +2518,7 @@ function Workspace({
     const next = Math.min(Math.max(1, Math.floor(n)), Lo.tops.length);
     smoothPageNavigation.current = false;
     smoothFullscreenPageTarget.current = null;
+    if (meta?.kind === 'pptx' && next !== page) requestPptxTransition(page, next);
     if (meta?.kind === 'pdf') beginPdfTiming('pageJump', docId, next);
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
@@ -2538,7 +2580,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [cancelWheelMotion, docId, isPdfFullscreen, meta?.kind, page, rememberLayerView]);
+  }, [cancelWheelMotion, docId, isPdfFullscreen, meta?.kind, page, rememberLayerView, requestPptxTransition]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     const element = containerRef.current;
@@ -2910,60 +2952,51 @@ function Workspace({
     toast({ title: t('تم مسح تعليقات الشريحة الحالية', 'Current slide annotations cleared') });
   }, [commit, docId, flush, loadAnnotationRecord, meta?.kind, page, t, toast]);
 
-  const clearAllPptxAnnotations = useCallback(async () => {
-    if (meta?.kind !== 'pptx') return;
+  const clearAllDocumentAnnotations = useCallback(async () => {
+    if (!meta || meta.kind === 'pdf') return;
     await flush();
     try {
       const result = await clearPresentationAnnotations(docId);
-      const keySet = new Set(result.clearedKeys);
-      for (const key of result.clearedKeys) {
+      const changes = result.entries.map(([key, before]) => ({ key, before, after: [] as AnnObj[] }));
+      for (const [key] of result.entries) {
         cache.current.set(key, []);
         pending.current.delete(key);
         loading.current.delete(key);
       }
-      undoStack.current = undoStack.current.filter((entry) => !keySet.has(entry.key));
-      redoStack.current = redoStack.current.filter((entry) => !keySet.has(entry.key));
-      setHasPptxRecovery(result.recoveryCount > 0);
-      setSaveState('saved');
+      commitGroup(changes);
+      setHasDocumentRecovery(result.recoveryCount > 0);
       setSaveError(null);
       setAnnTick((n) => n + 1);
       setHistTick((n) => n + 1);
       toast({
-        title: t('تم مسح تعليقات العرض', 'Presentation annotations cleared'),
+        title: meta.kind === 'pptx' ? t('تم مسح تعليقات العرض', 'Presentation annotations cleared') : t('تم مسح كتابات الملف', 'Document writing cleared'),
         description: result.clearedCount
-          ? t('يمكن استعادتها من لوحة العرض.', 'You can restore them from presentation actions.')
-          : t('لم تكن هناك تعليقات محفوظة.', 'There were no saved annotations.'),
+          ? t('يمكن استعادتها من خيارات الممحاة أو استخدام تراجع.', 'Restore from eraser settings or use Undo.')
+          : t('لم تكن هناك كتابات محفوظة في هذا الملف.', 'There was no saved writing in this document.'),
       });
     } catch (error) {
       toast({ title: t('تعذر مسح التعليقات', 'Could not clear annotations'), description: (error as Error)?.message, variant: 'destructive' });
     }
-  }, [docId, flush, meta?.kind, t, toast]);
+  }, [commitGroup, docId, flush, meta, t, toast]);
 
-  const restorePptxAnnotations = useCallback(async () => {
-    if (meta?.kind !== 'pptx') return;
+  const restoreDocumentAnnotations = useCallback(async () => {
+    if (!meta || meta.kind === 'pdf') return;
     await flush();
     try {
       const result = await restorePresentationAnnotations(docId);
-      for (const [key, objects] of result.entries) {
-        const before = cache.current.get(key) ?? [];
-        if (before !== objects) {
-          undoStack.current.push({ key, before, after: objects });
-          if (undoStack.current.length > 200) undoStack.current.shift();
-          cache.current.set(key, objects);
-        }
-      }
-      redoStack.current = [];
-      setHasPptxRecovery(result.recoveryCount > 0);
+      const changes = result.entries.map(([key, after]) => ({ key, before: cache.current.get(key) ?? [], after }));
+      commitGroup(changes);
+      setHasDocumentRecovery(result.recoveryCount > 0);
       setAnnTick((n) => n + 1);
       setHistTick((n) => n + 1);
       toast({
-        title: t('تمت استعادة التعليقات', 'Annotations restored'),
-        description: t(`استُعيدت بيانات ${result.restoredCount} شريحة.`, `Restored annotation data for ${result.restoredCount} slide(s).`),
+        title: t('تمت استعادة الكتابة', 'Writing restored'),
+        description: t(`استُعيدت بيانات ${result.restoredCount} صفحة.`, `Restored annotations for ${result.restoredCount} page(s).`),
       });
     } catch (error) {
       toast({ title: t('تعذرت استعادة التعليقات', 'Could not restore annotations'), description: (error as Error)?.message, variant: 'destructive' });
     }
-  }, [docId, flush, meta?.kind, t, toast]);
+  }, [commitGroup, docId, flush, meta, t, toast]);
 
   const clearPdfCurrentPage = useCallback(async () => {
     if (meta?.kind !== 'pdf' || layer !== 'page') return;
@@ -2978,6 +3011,29 @@ function Workspace({
       toast({ title: t('تعذر مسح تعليقات الصفحة', 'Could not clear page annotations'), description: (error as Error)?.message, variant: 'destructive' });
     }
   }, [commit, docId, flush, layer, loadAnnotationRecord, meta?.kind, page, t, toast]);
+
+  const clearCurrentDocumentPageAnnotations = useCallback(async () => {
+    if (!meta) return;
+    if (meta.kind === 'pdf' && layer === 'page') {
+      await clearPdfCurrentPage();
+      return;
+    }
+    try {
+      await flush();
+      const key = annKey(docId, layer, page);
+      const before = await loadAnnotationRecord(key);
+      if (before.length) commit(key, []);
+      setSel({ key: '', ids: [] });
+      const title = layer === 'board'
+        ? t('تم مسح كتابة صفحة السبورة الحالية', 'Current whiteboard page cleared')
+        : meta.kind === 'pptx'
+          ? t('تم مسح كتابة الشريحة الحالية', 'Current slide writing cleared')
+          : t('تم مسح الكتابة على الصفحة الحالية', 'Current page writing cleared');
+      toast({ title });
+    } catch (error) {
+      toast({ title: t('تعذر مسح الصفحة', 'Could not clear page'), description: (error as Error)?.message, variant: 'destructive' });
+    }
+  }, [clearPdfCurrentPage, commit, docId, flush, layer, loadAnnotationRecord, meta, page, t, toast]);
 
   const clearAllPdfAnnotations = useCallback(async () => {
     if (meta?.kind !== 'pdf') return;
@@ -3248,10 +3304,12 @@ function Workspace({
   const updateActiveDrawingProfile = (patch: Partial<DrawingToolProfile>) => updateDrawingProfile(drawingProfileId, patch);
 
   const setTool = useCallback((tool: Tool) => {
+    setZoomPickMode(null);
+    if (tool !== 'select' && inputMode !== 'write') changeMode('write');
     if (prefs.tool !== tool) previousToolRef.current = prefs.tool;
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
     if (tool !== 'select') setSel({ key: '', ids: [] });
-  }, [prefs.tool]);
+  }, [changeMode, inputMode, prefs.tool]);
   tactGestureActionRef.current = (action) => {
     if (!shortcutOwner) return;
     switch (action) {
@@ -3544,7 +3602,8 @@ function Workspace({
         defaultPrevented: e.defaultPrevented,
         isComposing: e.isComposing,
         editableTarget: isTypingTarget(e.target),
-        interactiveTarget: !!target?.closest?.('button,a,input,textarea,select,[contenteditable="true"],[role="button"],[role="menuitem"],[role="slider"],[tabindex]:not([tabindex="-1"])'),
+        interactiveTarget: !(zoomPickMode && e.key === 'Escape')
+          && !!target?.closest?.('button,a,input,textarea,select,[contenteditable="true"],[role="button"],[role="menuitem"],[role="slider"],[tabindex]:not([tabindex="-1"])'),
         calculatorTarget: !!target?.closest?.('[data-testid="calculator"]'),
         dialogOpen: !!document.querySelector('[role="dialog"][data-state="open"]'),
         capturingShortcut: remote.capturingRef.current,
@@ -3559,14 +3618,18 @@ function Workspace({
       if (mod && code === 'KeyS') { e.preventDefault(); flushRef.current(); return; }
       if (mod || e.altKey) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel.ids.length) { e.preventDefault(); deleteSelected(); return; }
-      if (e.key === 'Escape') { setSel({ key: '', ids: [] }); return; }
+      if (e.key === 'Escape') {
+        if (zoomPickMode) setZoomPickMode(null);
+        else setSel({ key: '', ids: [] });
+        return;
+      }
       if (e.repeat || e.shiftKey) return;
       const tl = SHAPE_CODES[code];
       if (tl) setTool(tl);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [redo, zoomBy, sel, deleteSelected, goPage, page, pageCount, setTool, remote, shortcutOwner, applyFitMode]);
+  }, [redo, zoomBy, sel, deleteSelected, goPage, page, pageCount, setTool, remote, shortcutOwner, applyFitMode, zoomPickMode]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -4104,7 +4167,41 @@ function Workspace({
           </div>
         )}
         {isFs && shortcutOwner && meta?.kind === 'pdf' && (
-          <div data-testid="fullscreen-page-counter" className="pointer-events-auto absolute bottom-3 right-3 z-[45]">
+          <div data-testid="fullscreen-page-counter" dir="ltr" className="pointer-events-auto absolute bottom-3 right-3 z-[45] flex items-center gap-1.5">
+            {isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && (
+              <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-1">
+                <button type="button" data-testid="button-fullscreen-zoom-in"
+                  aria-label={zoomPickMode === 'in' ? t('إلغاء وضع التكبير عند نقطة', 'Cancel zoom-in point mode') : t('اختر نقطة لتكبيرها', 'Choose a point to zoom in')}
+                  aria-description={zoomPickMode === 'in' ? t('المس نقطة في الصفحة للتكبير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
+                  aria-pressed={zoomPickMode === 'in'}
+                  title={zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose')}
+                  onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in'))}
+                  className={cn('grid size-12 shrink-0 touch-manipulation place-items-center rounded-full text-white transition-transform active:scale-90',
+                    zoomPickMode === 'in' ? 'text-[hsl(var(--gold))]' : 'hover:text-[hsl(var(--gold))]')}
+                  style={{ filter: 'drop-shadow(0 1px 3px rgba(0,0,0,.95))' }}>
+                  <ZoomIn className="size-5" />
+                </button>
+                <button type="button" data-testid="button-fullscreen-zoom-out"
+                  aria-label={zoomPickMode === 'out' ? t('إلغاء وضع التصغير عند نقطة', 'Cancel zoom-out point mode') : t('اختر نقطة لتصغيرها', 'Choose a point to zoom out')}
+                  aria-description={zoomPickMode === 'out' ? t('المس نقطة في الصفحة للتصغير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
+                  aria-pressed={zoomPickMode === 'out'}
+                  title={zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose')}
+                  onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out'))}
+                  className={cn('grid size-12 shrink-0 touch-manipulation place-items-center rounded-full text-white transition-transform active:scale-90',
+                    zoomPickMode === 'out' ? 'text-[hsl(var(--gold))]' : 'hover:text-[hsl(var(--gold))]')}
+                  style={{ filter: 'drop-shadow(0 1px 3px rgba(0,0,0,.95))' }}>
+                  <ZoomOut className="size-5" />
+                </button>
+                <button type="button" data-testid="button-fullscreen-fit-page"
+                  aria-label={t('ملاءمة العرض', 'Fit width')}
+                  title={t('ملاءمة عرض الصفحة الحالية في وضع ملء الشاشة', 'Fit the current page to fullscreen width')}
+                  onClick={fitCurrentPdfWidth}
+                  className="grid size-12 shrink-0 touch-manipulation place-items-center rounded-full text-white transition-transform hover:text-[hsl(var(--gold))] active:scale-90"
+                  style={{ filter: 'drop-shadow(0 1px 3px rgba(0,0,0,.95))' }}>
+                  <StretchHorizontal className="size-5" />
+                </button>
+              </div>
+            )}
             {fullscreenCounterEditing ? (
               <form dir="ltr" onSubmit={(event) => {
                 event.preventDefault();
@@ -4221,13 +4318,13 @@ function Workspace({
                 slideCount={pageCount}
                 annotationsVisible={pptxAnnotationsVisible}
                 onToggleAnnotations={() => setPptxAnnotationsVisible((visible) => !visible)}
-                hasRecoverySnapshot={hasPptxRecovery}
-                onRestoreAnnotations={() => { void restorePptxAnnotations(); }}
+                hasRecoverySnapshot={hasDocumentRecovery}
+                onRestoreAnnotations={() => { void restoreDocumentAnnotations(); }}
                 exportBusy={pptxExportBusy}
                 onExportPdf={() => { void exportPptxDocument('pdf'); }}
                 onExportPptx={() => { void exportPptxDocument('pptx'); }}
                 onClearSlide={() => { void clearPptxSlideAnnotations(); }}
-                onClearAll={() => { void clearAllPptxAnnotations(); }}
+                onClearAll={() => { void clearAllDocumentAnnotations(); }}
               />
             </DialogContent>
           </Dialog>
@@ -4248,13 +4345,21 @@ function Workspace({
           />
         )}
         <div ref={containerRef} dir="ltr" onPointerDownCapture={(event) => {
+          if (consumePdfZoomPickPointer({
+            isFullscreenPdf: isPdfFullscreen,
+            mode: zoomPickMode,
+            event,
+            zoomAtPoint: zoomAtPickedPoint,
+          })) return;
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
           handleSurfacePointerDownCapture?.(event);
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: isPdfFullscreen || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
-          data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode} data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
+          data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
+          data-zoom-pick-mode={isPdfFullscreen ? zoomPickMode ?? undefined : undefined}
+          data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout ? (
             <div className="p-7 flex flex-col items-center gap-7">
               {[0, 1].map((i) => <div key={i} className="w-[min(640px,90%)] aspect-[1/1.414] rounded-sm shimmer bg-[hsl(218_30%_14%)]" />)}
@@ -4269,7 +4374,7 @@ function Workspace({
                 const sz = sizes![i];
                 return (
                   <PageSlot
-                    key={`${layer}-${n}`}
+                    key={`${docId}-${layer}-${n}`}
                     docId={docId}
                     renderPriority={n === page ? 0 : live ? 1 : 2}
                     onPageRendered={onPageRendered}
@@ -4309,6 +4414,9 @@ function Workspace({
                     boardLineScale={layout.hs[i] / Math.max(1, whiteboardPageSize(whiteboardDisplay.orientation, { width: sz.w, height: sz.h }).height)}
                     pdf={pdf}
                     pptxRenderer={pptxRenderer}
+                    pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
+                    pptxTransitionId={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.id : null}
+                    onPptxTransitionComplete={completePptxTransition}
                     pptxAnnotationsVisible={pptxAnnotationsVisible}
                     live={live}
                     current={n === page}
@@ -4512,7 +4620,10 @@ function Workspace({
             onOpenCustomizeToolbar={() => goSettings('toolbar-customize')}
             canUseTeacherTools={meta.kind === 'pdf'}
             teacherToolsActive={teacherMenuOpen || !!teacherSelectionMode}
-            onTeacherTools={() => setTeacherMenuOpen((open) => !open)}
+            onTeacherTools={() => {
+              if (presenterOn) { setPresenterOn(false); remote.setPresenter({ visible: false }); }
+              setTeacherMenuOpen((open) => !open);
+            }}
             penPresets={penPresets}
             activePenPreset={activePenPreset}
             penColor={drawingToolSettings.profiles[prefs.brush].color}
@@ -4528,15 +4639,31 @@ function Workspace({
             onEraserPressureEnabled={(enabled) => setPrefs((current) => ({
               ...current, eraserPressureEnabled: pressureCapability === 'available' && enabled,
             }))}
-            canManagePdfAnnotations={meta.kind === 'pdf' && layer === 'page'}
-            hasPdfAnnotationRecovery={hasPdfRecovery}
-            onClearPdfPage={() => setAnnotationClearPrompt('page')}
-            onClearAllPdfAnnotations={() => setAnnotationClearPrompt('pdf')}
-            onRestorePdfAnnotations={() => { void restoreClearedPdfAnnotations(); }}
+            canManageDocumentAnnotations={!!meta}
+            hasDocumentAnnotationRecovery={meta?.kind === 'pdf' ? hasPdfRecovery : hasDocumentRecovery}
+            canExportAnnotatedPdf={meta?.kind === 'pdf' && layer === 'page'}
+            onClearCurrentPageAnnotations={() => setAnnotationClearPrompt('page')}
+            onClearAllDocumentAnnotations={() => setAnnotationClearPrompt(meta?.kind === 'pdf' ? 'pdf' : 'document')}
+            onRestoreDocumentAnnotations={() => {
+              if (meta?.kind === 'pdf') void restoreClearedPdfAnnotations();
+              else void restoreDocumentAnnotations();
+            }}
             onExportAnnotatedPdf={() => setPdfAnnotationExportOpen(true)}
-            onTool={setTool}
+            onTool={(tool) => {
+              if (presenterOn) {
+                setPresenterOn(false);
+                remote.setPresenter({ visible: false });
+              }
+              setTool(tool);
+            }}
             onBrush={pickBrush}
-            onShape={(s) => setTool(s)}
+            onShape={(shape) => {
+              if (presenterOn) {
+                setPresenterOn(false);
+                remote.setPresenter({ visible: false });
+              }
+              setTool(shape);
+            }}
             onColor={pickColor}
             onPenColor={pickPenColor}
             onLevel={pickLevel}
@@ -4547,8 +4674,21 @@ function Workspace({
             keys={keys}
             presenterOn={presenterOn}
             dotVisible={dotVisible}
-            onTogglePresenter={() => setPresenterOn((v) => { if (!v) remote.setPresenter({ visible: true }); return !v; })}
+            presenterStyle={remote.presenter.style}
+            presenterSize={remote.presenter.size}
+            presenterColor={remote.presenter.color}
+            onPresenterStyle={(style) => remote.setPresenter({ style })}
+            onPresenterSize={(size) => remote.setPresenter({ size })}
+            onPresenterColor={(color) => remote.setPresenter({ color })}
+            onTogglePresenter={() => {
+              const next = !presenterOn;
+              setPresenterOn(next);
+              remote.setPresenter({ visible: next });
+            }}
             onToggleDot={() => remote.setPresenter({ visible: !dotVisible })}
+            canUseGeometryTools={meta?.kind === 'pdf' && layer === 'page'}
+            geometryToolsActive={geometryPanelOpen || !!geometryTools?.tool}
+            onToggleGeometryTools={() => setGeometryPanelOpen((open) => !open)}
             fullscreen={isFs}
             onFullscreen={toggleFullscreen}
             onOpenSettings={() => goSettings('shortcuts')}
@@ -4645,10 +4785,16 @@ function Workspace({
         <ConfirmDialog
           open={annotationClearPrompt === 'page'}
           onOpenChange={(open) => { if (!open) setAnnotationClearPrompt(null); }}
-          title={t('مسح تعليقات صفحة PDF الحالية؟', 'Clear annotations on this PDF page?')}
-          description={t('سيتم حذف التعليقات المضافة لهذه الصفحة فقط، ولن يتغير محتوى PDF أو تعليقات الصفحات الأخرى. يمكنك استخدام «تراجع» لاستعادتها.', 'Only annotations on this page will be cleared. The PDF content and annotations on other pages stay unchanged. Use Undo to restore them.')}
-          confirmLabel={t('مسح تعليقات الصفحة', 'Clear page annotations')}
-          onConfirm={() => { setAnnotationClearPrompt(null); void clearPdfCurrentPage(); }}
+          title={meta?.kind === 'pdf' && layer === 'page'
+            ? t('مسح تعليقات صفحة PDF الحالية؟', 'Clear annotations on this PDF page?')
+            : layer === 'board'
+              ? t('مسح كتابة صفحة السبورة الحالية؟', 'Clear writing on this whiteboard page?')
+              : t('مسح الكتابة على الصفحة الحالية؟', 'Clear writing on this page?')}
+          description={meta?.kind === 'pdf' && layer === 'page'
+            ? t('سيتم حذف التعليقات المضافة لهذه الصفحة فقط، ولن يتغير محتوى PDF أو تعليقات الصفحات الأخرى. يمكنك استخدام «تراجع» لاستعادتها.', 'Only annotations on this page will be cleared. The PDF content and annotations on other pages stay unchanged. Use Undo to restore them.')
+            : t('سيتم مسح الكتابة المضافة للطبقة الحالية في هذه الصفحة فقط. لن يتغير محتوى الملف أو بقية الصفحات، ويمكنك استخدام «تراجع» للاستعادة.', 'Only writing on the current layer and page will be cleared. The original file and other pages stay unchanged; use Undo to restore it.')}
+          confirmLabel={t('مسح الصفحة الحالية', 'Clear current page')}
+          onConfirm={() => { setAnnotationClearPrompt(null); void clearCurrentDocumentPageAnnotations(); }}
         />
         <ConfirmDialog
           open={annotationClearPrompt === 'pdf'}
@@ -4657,6 +4803,14 @@ function Workspace({
           description={t('سيشمل المسح التعليقات المضافة على جميع صفحات ملف PDF الحالي فقط. لن يُحذف الملف أو محتواه أو السبورة. سيُحفظ سجل استعادة محلي، ويمكن التراجع عن العملية.', 'This clears user annotations on every page of this PDF only. It does not delete the PDF, its page content, or the whiteboard. A local recovery snapshot is saved, and the action can be undone.')}
           confirmLabel={t('مسح تعليقات جميع الصفحات', 'Clear all page annotations')}
           onConfirm={() => { setAnnotationClearPrompt(null); void clearAllPdfAnnotations(); }}
+        />
+        <ConfirmDialog
+          open={annotationClearPrompt === 'document'}
+          onOpenChange={(open) => { if (!open) setAnnotationClearPrompt(null); }}
+          title={meta?.kind === 'pptx' ? t('مسح الكتابة على العرض بالكامل؟', 'Clear writing on the entire presentation?') : t('مسح الكتابة على الملف بالكامل؟', 'Clear writing on the entire document?')}
+          description={t('سيتم مسح التعليقات والكتابة المضافة على كل صفحات هذا الملف وطبقات السبورة. لن يتغير الملف الأصلي، وستُحفظ نسخة استعادة محلية ويمكن استخدام «تراجع».', 'This clears added annotations on every page and whiteboard layer in this document. The original file stays unchanged; a local recovery snapshot is saved and Undo is available.')}
+          confirmLabel={t('مسح كل صفحات الملف', 'Clear all document pages')}
+          onConfirm={() => { setAnnotationClearPrompt(null); void clearAllDocumentAnnotations(); }}
         />
         {layout && !isFs && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
@@ -4764,6 +4918,7 @@ interface SlotProps {
   pressureCapability: PressureCapability;
   boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
+  pptxTransitionFromPage: number | null; pptxTransitionId: number | null; onPptxTransitionComplete: (id: number) => void;
   penSettings: PenSettings; drawingProfile: DrawingToolProfile; highlightBehindInk: boolean;
   onPressureCapability: (capability: PressureCapability) => void;
   onPressureReport: (report: PressureInputReport) => void;
@@ -4796,7 +4951,18 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     : p.live && p.pdf
       ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
       : p.live && p.pptxRenderer
-        ? <PptxSlideCanvas renderer={p.pptxRenderer} pageNumber={p.n} pageWidth={p.pageW} zoom={p.zoom} maxDpr={p.renderMaxDpr} onError={p.onError} onRendered={p.onPageRendered} />
+        ? <PptxSlideCanvas
+          renderer={p.pptxRenderer}
+          pageNumber={p.n}
+          pageWidth={p.pageW}
+          zoom={p.zoom}
+          maxDpr={p.renderMaxDpr}
+          onError={p.onError}
+          onRendered={p.onPageRendered}
+          transitionFromPage={p.pptxTransitionFromPage}
+          transitionId={p.pptxTransitionId}
+          onTransitionComplete={p.onPptxTransitionComplete}
+        />
       : <div className="absolute inset-0 bg-[hsl(40_20%_93%)]" />;
   const showPptxAnnotations = p.kind !== 'pptx' || p.pptxAnnotationsVisible;
   const boardColor = p.boardBackground === 'dark' ? '#0b111b'

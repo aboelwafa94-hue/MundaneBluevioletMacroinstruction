@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { describe, it } from 'node:test';
+import { applyPdfZoomPick, consumePdfZoomPickPointer, togglePdfZoomPickMode } from './pdf-zoom-pick';
+
+describe('fullscreen PDF point-pick zoom', () => {
+  it('keeps the selected direction armed across repeated point taps', () => {
+    const first = applyPdfZoomPick(1, 'in');
+    const second = applyPdfZoomPick(first.zoom, first.mode);
+    assert.deepEqual(first, { zoom: 1.15, mode: 'in' });
+    assert.deepEqual(second, { zoom: 1.32, mode: 'in' });
+  });
+
+  it('supports repeated zoom-out taps and respects fullscreen limits', () => {
+    assert.deepEqual(applyPdfZoomPick(1.15, 'out'), { zoom: 1, mode: 'out' });
+    assert.deepEqual(applyPdfZoomPick(12, 'in'), { zoom: 12, mode: 'in' });
+    assert.deepEqual(applyPdfZoomPick(0.25, 'out'), { zoom: 0.25, mode: 'out' });
+  });
+
+  it('toggles the active picker off and switches directly between directions', () => {
+    assert.equal(togglePdfZoomPickMode(null, 'in'), 'in');
+    assert.equal(togglePdfZoomPickMode('in', 'in'), null);
+    assert.equal(togglePdfZoomPickMode('in', 'out'), 'out');
+  });
+
+  it('consumes mouse, touch, and stylus taps before they can start an annotation', () => {
+    for (const pointerType of ['mouse', 'touch', 'pen']) {
+      let prevented = false;
+      let stopped = false;
+      let annotationStarted = false;
+      const zoomPoints: Array<{ clientX: number; clientY: number }> = [];
+      const event = {
+        isPrimary: true,
+        button: 0,
+        pointerType,
+        clientX: 245,
+        clientY: 380,
+        preventDefault: () => { prevented = true; },
+        stopPropagation: () => { stopped = true; },
+      };
+
+      const consumed = consumePdfZoomPickPointer({
+        isFullscreenPdf: true,
+        mode: 'in',
+        event,
+        zoomAtPoint: (point) => zoomPoints.push(point),
+      });
+      if (!stopped) annotationStarted = true;
+
+      assert.equal(consumed, true, `${pointerType} pointer should be captured`);
+      assert.equal(prevented, true, `${pointerType} pointer should not perform its default action`);
+      assert.equal(stopped, true, `${pointerType} pointer should not reach the annotation layer`);
+      assert.equal(annotationStarted, false, `${pointerType} pointer must not start a mark`);
+      assert.deepEqual(zoomPoints, [{ clientX: 245, clientY: 380 }]);
+    }
+  });
+
+  it('blocks a secondary press without applying a zoom step', () => {
+    let stopped = false;
+    let zoomed = false;
+    const consumed = consumePdfZoomPickPointer({
+      isFullscreenPdf: true,
+      mode: 'out',
+      event: {
+        isPrimary: false,
+        button: 2,
+        clientX: 80,
+        clientY: 90,
+        preventDefault: () => undefined,
+        stopPropagation: () => { stopped = true; },
+      },
+      zoomAtPoint: () => { zoomed = true; },
+    });
+    assert.equal(consumed, true);
+    assert.equal(stopped, true);
+    assert.equal(zoomed, false);
+  });
+
+  it('wires the fullscreen surface to consume pointer input before annotation handlers', async () => {
+    const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+    assert.match(workspace, /if \(consumePdfZoomPickPointer\(\{[\s\S]*?isFullscreenPdf: isPdfFullscreen,[\s\S]*?mode: zoomPickMode,[\s\S]*?zoomAtPoint: zoomAtPickedPoint,[\s\S]*?\}\)\) return;/);
+  });
+
+  it('keeps the fit button in fullscreen while applying fit-to-width mode', async () => {
+    const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+    assert.match(workspace, /const fitCurrentPdfWidth = useCallback\(\(\) => \{\s*if \(!isPdfFullscreen\) return;[\s\S]*?applyFitMode\('width'\);/);
+    assert.match(workspace, /data-testid="button-fullscreen-fit-page"[\s\S]*?onClick=\{fitCurrentPdfWidth\}/);
+    assert.doesNotMatch(workspace.match(/const fitCurrentPdfWidth = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[[^\n]+/)?.[0] ?? '', /toggleFullscreen/);
+  });
+
+  it('clears point-picking and enables writing when a drawing tool is selected', async () => {
+    const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+    assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{\s*setZoomPickMode\(null\);\s*if \(tool !== 'select' && inputMode !== 'write'\) changeMode\('write'\);/);
+    assert.match(workspace, /interactive=\{p\.inputMode === 'write' && !p\.presenter/);
+  });
+
+  it('renders written ink in page coordinates so zoom does not thicken it visually', async () => {
+    const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
+    assert.match(annotationLayer, /scaleInkStrokeForZoom\(o, scale\)/);
+    assert.match(annotationLayer, /viewBox=\{`0 0 \$\{pageW\} \$\{pageH\}`\}/);
+  });
+});

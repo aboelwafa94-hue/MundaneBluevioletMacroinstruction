@@ -19,6 +19,8 @@ const floatingBar3DAssets: Record<string, string> = {
   select: lassoUrl,
   shapes: shapePenUrl,
   pointer: laserPenUrl,
+  laser: laserPenUrl,
+  'laser-pen': laserPenUrl,
   'input-mode-write': fountainUrl,
 };
 

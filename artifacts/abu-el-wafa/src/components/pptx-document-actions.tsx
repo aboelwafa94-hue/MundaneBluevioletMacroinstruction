@@ -216,8 +216,8 @@ export function PptxDocumentActions({
         </p>
         <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           {t(
-            'لا يدعم العرض تشغيل الحركات أو الانتقالات. قد تظهر بعض عناصر PPTX المتقدمة كعناصر نائبة ثابتة.',
-            'Animation and transition playback is not supported. Some advanced PPTX elements may appear as static placeholders.',
+            'تعمل انتقالات الشرائح عند التنقل بينها. حركات العناصر داخل الشريحة وبعض عناصر PPTX المتقدمة قد لا تظهر.',
+            'Slide transitions play when navigating. In-slide object animations and some advanced PPTX elements may not render.',
           )}
         </p>
       </aside>

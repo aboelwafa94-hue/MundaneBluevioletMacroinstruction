@@ -59,7 +59,8 @@ import { resetInputModeButtonPosition, TACT_GESTURE_ACTIONS } from '@/lib/tact-i
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
-  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, normalizeToolbarPresentation,
+  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, normalizeToolbarPresentation,
+  type FloatingBarItem, type FloatingBarSeparator, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
 } from '@/components/floating-toolbar';
 import {
@@ -1394,8 +1395,41 @@ export default function SettingsCenterPage() {
         </div>
       );
       case 'radial': {
-        const activeToolbarOrder = toolbar.style === 'compact'
-          ? toolbarPresentation.floatingBarOrder : toolbarPresentation.order;
+        const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
+        const activeToolbarOrder: Array<ToolbarItem | FloatingBarItem | RadialOrderItem> = toolbar.style === 'compact'
+          ? toolbarPresentation.floatingBarOrder
+          : isRadialToolbar ? toolbarPresentation.radialOrder : toolbarPresentation.order;
+        const isFloatingBarSeparator = (item: ToolbarItem | FloatingBarItem | RadialOrderItem): item is FloatingBarSeparator =>
+          FLOATING_BAR_SEPARATORS.includes(item as FloatingBarSeparator);
+        const isRadialOrderSeparator = (item: ToolbarItem | FloatingBarItem | RadialOrderItem): item is RadialSeparator =>
+          RADIAL_SEPARATORS.includes(item as RadialSeparator);
+        const toolbarOrderLabels: Record<string, string> = {
+          palette: 'الألوان السريعة',
+          strokeWidth: 'سماكة القلم',
+          select: 'تحديد',
+          pen: 'القلم',
+          highlight: 'قلم التظليل',
+          eraser: 'الممحاة',
+          shapes: 'الأشكال',
+          text: 'النص',
+          teacherTools: 'أدوات المعلم',
+          undo: 'تراجع',
+          redo: 'إعادة',
+          ruler: 'المسطرة والمنقلة والفرجار',
+          delete: 'حذف المحدد',
+          separator1: 'فاصل ١',
+          separator2: 'فاصل ٢',
+          separator3: 'فاصل ٣',
+          radialSeparator1: 'فاصل راديال ١',
+          radialSeparator2: 'فاصل راديال ٢',
+          radialSeparator3: 'فاصل راديال ٣',
+          laser: 'قلم الليزر',
+        };
+        const saveToolbarOrder = (order: Array<ToolbarItem | FloatingBarItem | RadialOrderItem>) => {
+          if (toolbar.style === 'compact') updateToolbarPresentation({ floatingBarOrder: order as FloatingBarItem[] });
+          else if (isRadialToolbar) updateToolbarPresentation({ radialOrder: order as RadialOrderItem[] });
+          else updateToolbarPresentation({ order: order as ToolbarItem[] });
+        };
         return (
         <div className="space-y-3">
           <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="Smart Dock والراديال والشريط الأفقي تخطيطات منفصلة، ولكل منها موضعها وإعداداتها.">
@@ -1419,7 +1453,7 @@ export default function SettingsCenterPage() {
                 value={toolbarPresentation.iconSizes.dock} min={12} max={32} suffix=" px"
                 onChange={(dock) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, dock } })} />
               <RangeField testId="range-floating-bar-visible-count" label="الأدوات الظاهرة قبل السحب"
-                value={toolbarPresentation.barVisibleCount} min={3} max={10} suffix=" أدوات"
+                value={toolbarPresentation.barVisibleCount} min={3} max={12} suffix=" أدوات"
                 onChange={(barVisibleCount) => updateToolbarPresentation({ barVisibleCount })} />
             </div>
           </SettingCard>}
@@ -1493,30 +1527,80 @@ export default function SettingsCenterPage() {
               onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}
             />
           </SettingCard>}
-          <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها">
+          {toolbar.style !== 'smart-dock' && <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها"
+            description={toolbar.style === 'compact'
+              ? 'رتّب أدوات Floating Bar وأضف فواصل مستقلة؛ لن يتغير ترتيب الراديال.'
+              : isRadialToolbar ? 'رتّب أدوات الراديال وأضف فواصل مستقلة؛ لن يتغير ترتيب Floating Bar.' : undefined}>
             <div className="space-y-2">
-              {toolbar.style === 'compact' && <button type="button" data-testid="button-floating-bar-restore-tools"
-                onClick={() => updateToolbarPresentation({ barTools: [...DEFAULT_TOOLBAR_PRESENTATION.barTools] })}
-                className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/70">
-                استعادة أدوات Floating Bar المخفية
-              </button>}
+              {(toolbar.style === 'compact' || isRadialToolbar) && <>
+                <div className="flex flex-wrap gap-2">
+                  {toolbar.style === 'compact' ? <>
+                    <button type="button" data-testid="button-floating-bar-restore-tools"
+                      onClick={() => updateToolbarPresentation({ barTools: [...DEFAULT_TOOLBAR_PRESENTATION.barTools] })}
+                      className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/70">
+                      استعادة أدوات Floating Bar المخفية
+                    </button>
+                    <button type="button" data-testid="button-add-floating-bar-separator"
+                      disabled={!FLOATING_BAR_SEPARATORS.some((item) => !toolbarPresentation.floatingBarOrder.includes(item))}
+                      onClick={() => {
+                        const nextSeparator = FLOATING_BAR_SEPARATORS.find((item) => !toolbarPresentation.floatingBarOrder.includes(item));
+                        if (nextSeparator) updateToolbarPresentation({ floatingBarOrder: [...toolbarPresentation.floatingBarOrder, nextSeparator] });
+                      }}
+                      className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/70 disabled:opacity-40">
+                      + إضافة فاصل
+                    </button>
+                  </> : <button type="button" data-testid="button-add-radial-separator"
+                    disabled={!RADIAL_SEPARATORS.some((item) => !toolbarPresentation.radialOrder.includes(item))}
+                    onClick={() => {
+                      const nextSeparator = RADIAL_SEPARATORS.find((item) => !toolbarPresentation.radialOrder.includes(item));
+                      if (nextSeparator) updateToolbarPresentation({ radialOrder: [...toolbarPresentation.radialOrder, nextSeparator] });
+                    }}
+                    className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/70 disabled:opacity-40">
+                    + إضافة فاصل للراديال
+                  </button>}
+                </div>
+              </>}
               {activeToolbarOrder.map((tool, index) => (
                 <div key={tool} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
-                  <span className="min-w-0 flex-1 text-sm">{({ select: 'تحديد', pen: 'قلم', highlight: 'تظليل', eraser: 'ممحاة', shapes: 'أشكال', text: 'نص', teacherTools: 'أدوات المعلم' } as Record<ToolbarItem, string>)[tool]}</span>
+                  <span className="min-w-0 flex-1 text-sm">{toolbarOrderLabels[tool]}</span>
                   <button type="button" data-testid={`toolbar-order-up-${tool}`} disabled={index === 0} onClick={() => {
                     const order = [...activeToolbarOrder]; [order[index - 1], order[index]] = [order[index]!, order[index - 1]!];
-                    updateToolbarPresentation(toolbar.style === 'compact' ? { floatingBarOrder: order } : { order });
+                    saveToolbarOrder(order);
                   }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأعلى">↑</button>
                   <button type="button" data-testid={`toolbar-order-down-${tool}`} disabled={index === activeToolbarOrder.length - 1} onClick={() => {
                     const order = [...activeToolbarOrder]; [order[index + 1], order[index]] = [order[index + 1]!, order[index]!];
-                    updateToolbarPresentation(toolbar.style === 'compact' ? { floatingBarOrder: order } : { order });
+                    saveToolbarOrder(order);
                   }} className="size-8 rounded border border-border text-xs disabled:opacity-30" aria-label="تحريك لأسفل">↓</button>
-                  {toolbar.style !== 'compact' && <ToggleField testId={`toggle-radial-tool-${tool}`} label={tool === 'teacherTools' ? 'إظهار في الراديال' : 'الدائري'} checked={toolbarPresentation.radialTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ radialTools: v ? [...toolbarPresentation.radialTools, tool] : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />}
-                  <ToggleField testId={`toggle-bar-tool-${tool}`} label={toolbar.style === 'compact' || tool === 'teacherTools' ? 'إظهار في Floating Bar' : 'الأفقي'} checked={toolbarPresentation.barTools.includes(tool)} onChange={(v) => updateToolbarPresentation({ barTools: v ? [...toolbarPresentation.barTools, tool] : toolbarPresentation.barTools.filter((item) => item !== tool) })} />
+                  {tool === 'palette' || tool === 'strokeWidth' ? (
+                    <span className="text-xs text-muted-foreground">ثابت</span>
+                  ) : isFloatingBarSeparator(tool) ? (
+                    <button type="button" data-testid={`button-remove-floating-bar-${tool}`}
+                      onClick={() => updateToolbarPresentation({ floatingBarOrder: toolbarPresentation.floatingBarOrder.filter((item) => item !== tool) })}
+                      className="rounded border border-border px-2 py-1 text-xs hover:bg-secondary/70">
+                      حذف الفاصل
+                    </button>
+                  ) : isRadialOrderSeparator(tool) ? (
+                    <button type="button" data-testid={`button-remove-${tool}`}
+                      onClick={() => updateToolbarPresentation({ radialOrder: toolbarPresentation.radialOrder.filter((item) => item !== tool) })}
+                      className="rounded border border-border px-2 py-1 text-xs hover:bg-secondary/70">
+                      حذف الفاصل
+                    </button>
+                  ) : <>
+                    {isRadialToolbar && <ToggleField testId={`toggle-radial-tool-${tool}`} label="إظهار في الراديال"
+                      checked={toolbarPresentation.radialTools.includes(tool as RadialToolItem)}
+                      onChange={(v) => updateToolbarPresentation({ radialTools: v
+                        ? [...toolbarPresentation.radialTools, tool as RadialToolItem]
+                        : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />}
+                    {toolbar.style === 'compact' && <ToggleField testId={`toggle-bar-tool-${tool}`} label="إظهار في Floating Bar"
+                      checked={toolbarPresentation.barTools.includes(tool as ToolbarItem)}
+                      onChange={(v) => updateToolbarPresentation({ barTools: v
+                        ? [...toolbarPresentation.barTools, tool as ToolbarItem]
+                        : toolbarPresentation.barTools.filter((item) => item !== tool) })} />}
+                  </>}
                 </div>
               ))}
             </div>
-          </SettingCard>
+          </SettingCard>}
           <SettingCard id="radial-layout-note" title="إدارة Smart Dock">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="max-w-xl text-sm text-muted-foreground">تخصيص Dock لا يغيّر تخطيطي Huawei MatePad أو الراديال المقسّم أو Floating Bar.</p>

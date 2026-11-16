@@ -1,0 +1,144 @@
+:root {
+  --button-outline: hsl(40 30% 92% / 0.08);
+  --badge-outline: hsl(40 30% 92% / 0.06);
+  --opaque-button-border-intensity: 8;
+  --elevate-1: hsl(40 30% 92% / 0.04);
+  --elevate-2: hsl(40 30% 92% / 0.08);
+  --background: 220 42% 9%;
+  --foreground: 40 28% 91%;
+  --border: 218 30% 19%;
+  --card: 219 38% 12%;
+  --card-foreground: 40 28% 91%;
+  --card-border: 218 30% 19%;
+  --sidebar: 221 46% 7%;
+  --sidebar-foreground: 40 22% 86%;
+  --sidebar-border: 218 32% 15%;
+  --sidebar-primary: 184 64% 33%;
+  --sidebar-primary-foreground: 40 40% 96%;
+  --sidebar-accent: 218 34% 14%;
+  --sidebar-accent-foreground: 40 28% 91%;
+  --sidebar-ring: 184 60% 40%;
+  --popover: 219 40% 13%;
+  --popover-foreground: 40 28% 91%;
+  --popover-border: 218 30% 22%;
+  --primary: 184 64% 33%;
+  --primary-foreground: 40 40% 97%;
+  --secondary: 218 32% 17%;
+  --secondary-foreground: 40 28% 91%;
+  --muted: 218 32% 15%;
+  --muted-foreground: 216 16% 63%;
+  --accent: 41 55% 57%;
+  --accent-foreground: 220 45% 10%;
+  --destructive: 5 64% 52%;
+  --destructive-foreground: 40 40% 97%;
+  --input: 218 28% 24%;
+  --ring: 184 60% 42%;
+  --chart-1: 184 64% 40%;
+  --chart-2: 41 55% 57%;
+  --chart-3: 210 50% 55%;
+  --chart-4: 160 40% 45%;
+  --chart-5: 5 60% 55%;
+  --gold: 41 55% 57%;
+  --petrol: 184 64% 33%;
+  --paper: 42 33% 97%;
+  --ink: 220 40% 14%;
+  --app-font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  --app-font-serif: "Noto Naskh Arabic", "Traditional Arabic", serif;
+  --app-font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius: 0.6rem;
+  --shadow-2xs: 0 1px 0 0 hsl(222 60% 3% / 0.3);
+  --shadow-xs: 0 1px 2px 0 hsl(222 60% 3% / 0.35);
+  --shadow-sm: 0 1px 2px 0 hsl(222 60% 3% / 0.35), 0 1px 3px -1px hsl(222 60% 3% / 0.3);
+  --shadow: 0 2px 6px -1px hsl(222 60% 3% / 0.4);
+  --shadow-md: 0 6px 14px -4px hsl(222 60% 3% / 0.5);
+  --shadow-lg: 0 14px 30px -10px hsl(222 60% 3% / 0.6);
+  --shadow-xl: 0 24px 50px -16px hsl(222 60% 3% / 0.65);
+  --shadow-2xl: 0 30px 70px -20px hsl(222 60% 3% / 0.65);
+  --tracking-normal: 0em;
+  --spacing: 0.25rem;
+  --sidebar-primary-border: hsl(var(--sidebar-primary));
+  --sidebar-accent-border: hsl(var(--sidebar-accent));
+  --primary-border: hsl(184 64% 38%);
+  --secondary-border: hsl(218 30% 22%);
+  --muted-border: hsl(218 30% 20%);
+  --accent-border: hsl(41 50% 50%);
+  --destructive-border: hsl(5 60% 46%);
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/__mockup/fonts/settings-navigation/ibm-plex-sans-arabic-arabic-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/__mockup/fonts/settings-navigation/ibm-plex-sans-arabic-arabic-500-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/__mockup/fonts/settings-navigation/ibm-plex-sans-arabic-arabic-600-normal.woff2") format("woff2");
+}
+
+.settings-preview {
+  --background: 42 33% 97%;
+  --foreground: 220 40% 14%;
+  --border: 218 22% 83%;
+  --sidebar: 38 30% 94%;
+  --sidebar-foreground: 220 35% 18%;
+  --sidebar-border: 218 22% 82%;
+  --sidebar-accent: 38 25% 89%;
+  --secondary: 38 22% 91%;
+  --secondary-foreground: 220 40% 16%;
+  --muted: 38 22% 92%;
+  --muted-foreground: 218 15% 42%;
+  --ring: 184 60% 36%;
+  --gold: 41 62% 39%;
+  --petrol: 184 64% 30%;
+  color-scheme: light;
+  font-family: var(--app-font-sans);
+}
+
+.settings-preview-desktop .settings-preview-nav {
+  display: block;
+  overflow: visible;
+  padding: 1rem;
+}
+
+.settings-preview-desktop .settings-preview-group {
+  flex-shrink: 1;
+}
+
+.settings-preview-desktop .settings-preview-heading {
+  display: flex;
+}
+
+.settings-preview-desktop .settings-preview-items {
+  display: block;
+}
+
+.settings-preview-desktop .settings-preview-description {
+  display: block;
+}
+
+.settings-preview-desktop .settings-preview-chevron {
+  display: block;
+}
+
+.settings-preview-desktop aside {
+  border-bottom: 0;
+  border-inline-end: 1px solid hsl(var(--border));
+}
