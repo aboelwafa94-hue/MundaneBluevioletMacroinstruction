@@ -56,6 +56,37 @@ export function resolvePptxWheelDirection(
   return primary > 0 ? 1 : -1;
 }
 
+export function resolvePptxWheelPageSteps(
+  delta: number,
+  accumulated: number,
+  threshold = 40,
+  typicalWheelStep = 100,
+): { steps: number; remainder: number } {
+  if (
+    !Number.isFinite(delta) ||
+    !Number.isFinite(accumulated) ||
+    !Number.isFinite(threshold) ||
+    !Number.isFinite(typicalWheelStep) ||
+    threshold <= 0 ||
+    typicalWheelStep <= 0
+  ) return { steps: 0, remainder: 0 };
+
+  const magnitude = Math.abs(delta);
+  if (magnitude >= threshold) {
+    return {
+      steps: Math.max(1, Math.min(10, Math.round(magnitude / typicalWheelStep))),
+      remainder: 0,
+    };
+  }
+
+  const total = accumulated + delta;
+  const steps = Math.min(10, Math.floor(Math.abs(total) / threshold));
+  return {
+    steps,
+    remainder: total - Math.sign(total) * steps * threshold,
+  };
+}
+
 export function resolvePptxSwipeDirection(
   deltaX: number,
   deltaY: number,
