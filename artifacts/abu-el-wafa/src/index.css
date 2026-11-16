@@ -1512,7 +1512,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   gap: 2px;
 }
 .toolbar-surface.floating-bar-capsule .toolbar-vertical-scroll .floating-bar-palette {
-  grid-template-columns: repeat(2, 18px);
+  grid-template-columns: repeat(1, 18px);
   gap: 2px;
   padding-inline: 0;
 }
