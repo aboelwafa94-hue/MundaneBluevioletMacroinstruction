@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { PptxRenderer, PptxSlideTransition } from 'pptx-browser';
-import { normalizePptxSlideTransition, renderStaticPptxSlide } from '@/lib/pptx-rendering';
+import { renderStaticPptxSlide, resolvePptxNavigationTransition } from '@/lib/pptx-rendering';
 
 interface Props {
   renderer: PptxRenderer;
@@ -57,7 +57,7 @@ export const PptxSlideCanvas = memo(function PptxSlideCanvas({
         let transition: PptxSlideTransition | null = null;
         try {
           if (transitionFromPage && transitionFromPage !== pageNumber) {
-            transition = normalizePptxSlideTransition(renderer.getTransition(pageNumber - 1));
+            transition = resolvePptxNavigationTransition(renderer, transitionFromPage, pageNumber);
           }
         } catch {
           transition = null;

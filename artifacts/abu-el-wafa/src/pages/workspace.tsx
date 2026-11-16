@@ -2672,10 +2672,12 @@ function Workspace({
     goPage(page + direction * activeNavigationStep);
   }, [activeNavigationStep, activeTurnMode, goPage, page, pageCount]);
 
-  const pptxTouchSwipeStart = useRef<{ pointerId: number; x: number; y: number; page: number } | null>(null);
+  const pptxTouchSwipeStart = useRef<{ pointerId: number; x: number; y: number; page: number; startedAt: number } | null>(null);
   const beginPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (isFullscreenPptx && inputMode === 'scroll' && !presenterOn && event.pointerType === 'touch' && event.isPrimary) {
-      pptxTouchSwipeStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, page };
+      pptxTouchSwipeStart.current = {
+        pointerId: event.pointerId, x: event.clientX, y: event.clientY, page, startedAt: performance.now(),
+      };
     } else {
       pptxTouchSwipeStart.current = null;
     }
@@ -2685,7 +2687,13 @@ function Workspace({
     pptxTouchSwipeStart.current = null;
     if (!swipe || swipe.pointerId !== event.pointerId || !isFullscreenPptx) return;
     const axis = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
-    const direction = resolvePptxSwipeDirection(event.clientX - swipe.x, event.clientY - swipe.y, axis);
+    const direction = resolvePptxSwipeDirection(
+      event.clientX - swipe.x,
+      event.clientY - swipe.y,
+      axis,
+      64,
+      performance.now() - swipe.startedAt,
+    );
     if (direction == null) return;
     event.preventDefault();
     if (page === swipe.page) {
