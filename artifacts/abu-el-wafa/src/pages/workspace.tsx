@@ -31,7 +31,7 @@ import {
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
-import { resolvePptxScrollAxis, resolvePptxSwipeDirection } from '@/lib/pptx-rendering';
+import { resolvePptxScrollAxis, resolvePptxSwipeDirection, resolvePptxWheelDirection } from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
 import { parsePageSelection } from '@/lib/whiteboard-state';
@@ -1557,6 +1557,7 @@ function Workspace({
   const wheelRafRef = useRef(0);
   const lastWheelAtRef = useRef(0);
   const wheelBurstRef = useRef(0);
+  const pptxWheelGestureRef = useRef({ accumulated: 0, lastAt: 0, fired: false });
   const cancelWheelMotion = useCallback(() => {
     if (wheelRafRef.current) cancelAnimationFrame(wheelRafRef.current);
     wheelRafRef.current = 0;
@@ -2532,8 +2533,13 @@ function Workspace({
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
-    if (!Lo) return;
-    const next = Math.min(Math.max(1, Math.floor(n)), Lo.tops.length);
+    const next = Math.min(Math.max(1, Math.floor(n)), Lo?.tops.length ?? pageCount);
+    if (!Lo) {
+      pendingLayoutPage.current = next - 1;
+      setPage(next);
+      setPageInput(String(next));
+      return;
+    }
     smoothPageNavigation.current = false;
     smoothFullscreenPageTarget.current = null;
     if (meta?.kind === 'pptx' && next !== page) requestPptxTransition(page, next);
@@ -2583,7 +2589,7 @@ function Workspace({
     cancelWheelMotion();
     const currentPosition = horizontal ? el?.scrollLeft ?? 0 : el?.scrollTop ?? 0;
     const far = el ? Math.abs(currentPosition - target) > viewport * 3 : true;
-    const smooth = shouldUseSmoothPageJump(
+    const smooth = !isFullscreenPptx && shouldUseSmoothPageJump(
       activeScrollSettingsRef.current.smooth,
       far ? Number.POSITIVE_INFINITY : Math.abs(currentPosition - target),
       viewport,
@@ -2598,7 +2604,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [cancelWheelMotion, docId, isPdfFullscreen, meta?.kind, page, rememberLayerView, requestPptxTransition]);
+  }, [cancelWheelMotion, docId, isFullscreenPptx, isPdfFullscreen, meta?.kind, page, pageCount, rememberLayerView, requestPptxTransition]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     const element = containerRef.current;
@@ -2674,7 +2680,9 @@ function Workspace({
 
   const pptxTouchSwipeStart = useRef<{ pointerId: number; x: number; y: number; page: number; startedAt: number } | null>(null);
   const beginPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (isFullscreenPptx && inputMode === 'scroll' && !presenterOn && event.pointerType === 'touch' && event.isPrimary) {
+    const canSwipeWithPointer = event.pointerType === 'touch'
+      || (event.pointerType === 'mouse' && event.button === 0);
+    if (isFullscreenPptx && inputMode === 'scroll' && !presenterOn && canSwipeWithPointer && event.isPrimary) {
       pptxTouchSwipeStart.current = {
         pointerId: event.pointerId, x: event.clientX, y: event.clientY, page, startedAt: performance.now(),
       };
@@ -2687,13 +2695,14 @@ function Workspace({
     pptxTouchSwipeStart.current = null;
     if (!swipe || swipe.pointerId !== event.pointerId || !isFullscreenPptx) return;
     const axis = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
-    const direction = resolvePptxSwipeDirection(
-      event.clientX - swipe.x,
-      event.clientY - swipe.y,
-      axis,
-      64,
-      performance.now() - swipe.startedAt,
+    const deltaX = event.clientX - swipe.x;
+    const deltaY = event.clientY - swipe.y;
+    const quickDirection = resolvePptxSwipeDirection(
+      deltaX, deltaY, axis, 64, performance.now() - swipe.startedAt,
     );
+    const direction = quickDirection ?? (activeTurnMode !== 'continuous'
+      ? resolvePptxSwipeDirection(deltaX, deltaY, axis, 64)
+      : null);
     if (direction == null) return;
     event.preventDefault();
     if (page === swipe.page) {
@@ -3595,11 +3604,19 @@ function Workspace({
     const flow = layoutRef.current?.horizontal ? 'horizontal' : 'vertical';
     const action = resolveArrowNavigation(event.key, remote.arrowNavigationMode, flow);
     if (!action) {
+      if (isFullscreenPptx && activeTurnMode !== 'continuous') {
+        stepPage(fallbackDirection);
+        return;
+      }
       scrollByRemote(fallbackAxis, fallbackDirection, event);
       return;
     }
     if (action === 'previousPage') { stepPage(-1); return; }
     if (action === 'nextPage') { stepPage(1); return; }
+    if (isFullscreenPptx && activeTurnMode !== 'continuous' && action.startsWith('scroll')) {
+      stepPage(action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1);
+      return;
+    }
     const axis = action === 'scrollUp' || action === 'scrollDown' ? 'vertical' : 'horizontal';
     const direction = action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1;
     scrollByRemote(axis, direction, event, false);
@@ -3712,6 +3729,27 @@ function Workspace({
       if (event.shiftKey && dx === 0) { dx = dy; dy = 0; }
       else if (!isPdfFullscreen && scrollAxis === 'horizontal' && dy !== 0) { dx += dy; dy = 0; }
       if (!dx && !dy) return;
+
+      if (isFullscreenPptx && activeTurnMode !== 'continuous') {
+        const wheelAxis = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
+        const direction = resolvePptxWheelDirection(dx, dy, wheelAxis, 0.5);
+        if (direction == null) return;
+        event.preventDefault();
+        const now = performance.now();
+        const gesture = pptxWheelGestureRef.current;
+        if (now - gesture.lastAt > 260 || (gesture.accumulated !== 0 && Math.sign(gesture.accumulated) !== direction)) {
+          gesture.accumulated = 0;
+          gesture.fired = false;
+        }
+        gesture.accumulated += direction * Math.abs(scrollAxis === 'horizontal' ? dx : dy);
+        gesture.lastAt = now;
+        if (!gesture.fired && Math.abs(gesture.accumulated) >= 12) {
+          gesture.fired = true;
+          stepPage(direction);
+        }
+        return;
+      }
+
       event.preventDefault();
 
       const now = performance.now();
@@ -3743,7 +3781,7 @@ function Workspace({
       el.removeEventListener('wheel', onWheel);
       cancelWheelMotion();
     };
-  }, [animateScrollTarget, cancelWheelMotion, inputMode, isPdfFullscreen, meta, resetWindowsInput, scrollAxis, windowsDesktopInput, zoomBy]);
+  }, [activeTurnMode, animateScrollTarget, cancelWheelMotion, inputMode, isFullscreenPptx, isPdfFullscreen, meta, resetWindowsInput, scrollAxis, stepPage, windowsDesktopInput, zoomBy]);
 
   useEffect(() => {
     if (activeScrollSettings.smooth || !wheelTargetRef.current) return;
