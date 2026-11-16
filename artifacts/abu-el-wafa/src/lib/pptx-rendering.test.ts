@@ -5,6 +5,7 @@ import {
   createAnnotatedPptxRenderer,
   normalizePptxSlideTransition,
   resolvePptxScrollAxis,
+  resolvePptxSwipeDirection,
   renderStaticPptxSlide,
   visitPptxSlideAnnotations,
 } from './pptx-rendering';
@@ -44,9 +45,22 @@ test('PPTX automatic scrolling stays vertical unless horizontal is explicitly se
   assert.equal(resolvePptxScrollAxis('horizontal'), 'horizontal');
 });
 
+test('fullscreen PPTX swipe direction follows the selected axis and ignores short or diagonal gestures', () => {
+  assert.equal(resolvePptxSwipeDirection(4, -120, 'vertical'), 1);
+  assert.equal(resolvePptxSwipeDirection(0, 120, 'vertical'), -1);
+  assert.equal(resolvePptxSwipeDirection(-140, 12, 'horizontal'), 1);
+  assert.equal(resolvePptxSwipeDirection(140, 12, 'horizontal'), -1);
+  assert.equal(resolvePptxSwipeDirection(8, -40, 'vertical'), null);
+  assert.equal(resolvePptxSwipeDirection(90, -80, 'vertical'), null);
+});
+
 test('PPTX fullscreen fits each complete slide and keeps scroll layout consistent with its axis', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /else if \(meta\?\.kind === 'pptx'\) \{\s*applyFitMode\('page'\);/);
+  assert.match(workspace, /const isFullscreenPptx = isFs && layer === 'page' && meta\?\.kind === 'pptx'/);
+  assert.match(workspace, /const pagePad = isFullscreenPptx \? 0 : 12/);
+  assert.match(workspace, /const bottomPad = isFullscreenPptx \? 0 : 24/);
+  assert.match(workspace, /const horizontalFitInset = isFullscreenPptx \? 0 : 24/);
   assert.match(workspace, /setScrollAxis\(resolvePptxScrollAxis\(pageSettings\.scrollDirection\)\)/);
   assert.match(workspace, /pageSettings\.scrollDirection === 'auto' && meta\?\.kind !== 'pptx' && pages\[0\]\.w > pages\[0\]\.h/);
 });
@@ -55,6 +69,10 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const canvas = await readFile(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /requestPptxTransition\(page, next\)/);
+  assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
+  assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
+  assert.match(workspace, /const axis = scrollAxis === 'horizontal' \? 'horizontal' : 'vertical';\s*const direction = resolvePptxSwipeDirection\(event\.clientX - swipe\.x, event\.clientY - swipe\.y, axis\)/);
+  assert.match(workspace, /goPage\(swipe\.page \+ direction\)/);
   assert.match(workspace, /transitionFromPage=\{p\.pptxTransitionFromPage\}/);
   assert.match(canvas, /const target = document\.createElement\('canvas'\)/);
   assert.match(canvas, /await import\('pptx-browser\/animation'\)/);

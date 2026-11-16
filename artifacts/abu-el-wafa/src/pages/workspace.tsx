@@ -31,7 +31,7 @@ import {
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
-import { resolvePptxScrollAxis } from '@/lib/pptx-rendering';
+import { resolvePptxScrollAxis, resolvePptxSwipeDirection } from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
 import { parsePageSelection } from '@/lib/whiteboard-state';
@@ -1432,6 +1432,7 @@ function Workspace({
   }, [docId]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const isPdfFullscreen = isFs && layer === 'page' && meta?.kind === 'pdf';
+  const isFullscreenPptx = isFs && layer === 'page' && meta?.kind === 'pptx';
   const isPdfFullscreenRef = useRef(isPdfFullscreen);
   isPdfFullscreenRef.current = isPdfFullscreen;
   const initialZoom = initialLayerView.zoom;
@@ -1545,8 +1546,8 @@ function Workspace({
     return normalizeDrawingToolSettings(readJSON(DRAWING_TOOL_SETTINGS_KEY, null), fallback);
   });
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
-  const pagePad = 12;
-  const bottomPad = 24;
+  const pagePad = isFullscreenPptx ? 0 : 12;
+  const bottomPad = isFullscreenPptx ? 0 : 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -2164,11 +2165,12 @@ function Workspace({
       const s = layer === 'board'
         ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
         : sizes[pageRef.current - 1] ?? sizes[0];
-      setZoom(Math.max(0.2, Math.min(4, Math.min((box.w - 24) / s.w, (box.h - pagePad - bottomPad) / s.h))));
+      const horizontalFitInset = isFullscreenPptx ? 0 : 24;
+      setZoom(Math.max(0.2, Math.min(4, Math.min((box.w - horizontalFitInset) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, page, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, page, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
@@ -2669,6 +2671,29 @@ function Workspace({
     }
     goPage(page + direction * activeNavigationStep);
   }, [activeNavigationStep, activeTurnMode, goPage, page, pageCount]);
+
+  const pptxTouchSwipeStart = useRef<{ pointerId: number; x: number; y: number; page: number } | null>(null);
+  const beginPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (isFullscreenPptx && inputMode === 'scroll' && !presenterOn && event.pointerType === 'touch' && event.isPrimary) {
+      pptxTouchSwipeStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, page };
+    } else {
+      pptxTouchSwipeStart.current = null;
+    }
+  }, [inputMode, isFullscreenPptx, page, presenterOn]);
+  const finishPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const swipe = pptxTouchSwipeStart.current;
+    pptxTouchSwipeStart.current = null;
+    if (!swipe || swipe.pointerId !== event.pointerId || !isFullscreenPptx) return;
+    const axis = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
+    const direction = resolvePptxSwipeDirection(event.clientX - swipe.x, event.clientY - swipe.y, axis);
+    if (direction == null) return;
+    event.preventDefault();
+    if (page === swipe.page) {
+      goPage(swipe.page + direction);
+    } else if (activeTurnMode === 'continuous' && Math.sign(page - swipe.page) === direction) {
+      requestPptxTransition(swipe.page, page);
+    }
+  }, [activeTurnMode, goPage, isFullscreenPptx, page, requestPptxTransition, scrollAxis]);
 
   useEffect(() => {
     setPageInput(String(page));
@@ -4376,10 +4401,24 @@ function Workspace({
             event,
             zoomAtPoint: zoomAtPickedPoint,
           })) return;
+          beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
           handleSurfacePointerDownCapture?.(event);
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
+          onPointerUpCapture={(event) => {
+            finishPptxTouchSwipe(event);
+            if (presenterOn) stopPress(event);
+            else if (!yieldToTeacherSelection) pointerHandlers.onPointerUpCapture(event);
+          }}
+          onPointerCancelCapture={(event) => {
+            if (!presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
+            pptxTouchSwipeStart.current = null;
+          }}
+          onLostPointerCapture={(event) => {
+            if (!presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
+            pptxTouchSwipeStart.current = null;
+          }}
           style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: isPdfFullscreen || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
