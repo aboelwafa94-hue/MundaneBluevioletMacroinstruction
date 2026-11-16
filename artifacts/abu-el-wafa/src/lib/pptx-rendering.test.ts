@@ -136,6 +136,11 @@ test('PPTX fullscreen fits each complete slide and keeps scroll layout consisten
   assert.match(workspace, /pageSettings\.scrollDirection === 'auto' && meta\?\.kind !== 'pptx' && pages\[0\]\.w > pages\[0\]\.h/);
 });
 
+test('PPTX pages do not snap-stop between distant navigation targets', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /scrollSnapType: isPdfFullscreen \|\| meta\?\.kind === 'pptx' \|\| activeTurnMode === 'continuous' \? 'none'/);
+});
+
 test('PPTX slide changes play imported transitions and keep renders isolated from stale requests', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const canvas = await readFile(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
