@@ -1031,7 +1031,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
   if (p.state.hidden && p.state.style !== 'smart-dock') {
     return (
-      <div ref={rootRef} className="absolute z-30" style={pos}>
+      <div ref={rootRef} className="pointer-events-auto absolute z-30" style={pos}>
         <TBtn side={tipSide} testId="button-show-toolbar" label={t('إظهار شريط الأدوات', 'Show toolbar')} shortcut={p.keys.toolbar} onClick={() => p.onState({ ...p.state, hidden: false })}
           className="size-10 rounded-full bg-[hsl(221_46%_9%/0.94)] border border-[hsl(var(--gold)/0.45)] text-[hsl(var(--gold))] shadow-[var(--shadow-lg)]">
           <Eye className="size-[18px]" />
@@ -1165,7 +1165,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-floating-bar-icon-style={p.presentation.floatingBarIconStyle}
         data-toolbar-dock={dock}
         data-toolbar-selected-tool={selectedToolId}
-        className={cn('floating-toolbar-root floating-bar-collapsed-root absolute z-30 select-none', toolbarTheme === 'dark' && 'dark-fixed-surface', !drag && 'transition-[top,left,right,bottom] duration-200')}
+        className={cn('floating-toolbar-root floating-bar-collapsed-root pointer-events-auto absolute z-30 select-none', toolbarTheme === 'dark' && 'dark-fixed-surface', !drag && 'transition-[top,left,right,bottom] duration-200')}
         style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px`, '--toolbar-surface-opacity': toolbarOpacity / 100 } as CSSProperties}
       >
         <button
@@ -1211,7 +1211,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       role="toolbar"
       aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
-      className={cn(toolbarTheme === 'dark' && 'dark-fixed-surface', 'floating-toolbar-root absolute z-30 select-none', !drag && 'transition-[top,left,right,bottom] duration-200')}
+      className={cn(toolbarTheme === 'dark' && 'dark-fixed-surface', 'floating-toolbar-root pointer-events-auto absolute z-30 select-none', !drag && 'transition-[top,left,right,bottom] duration-200')}
       style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px`, '--toolbar-surface-opacity': toolbarOpacity / 100 } as CSSProperties}
     >
       <div
@@ -2710,7 +2710,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   ];
 
   return <>
-    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
+    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'pointer-events-auto absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
     data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{

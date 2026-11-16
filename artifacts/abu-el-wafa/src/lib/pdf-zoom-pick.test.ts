@@ -84,7 +84,7 @@ describe('fullscreen PDF point-pick zoom', () => {
   it('keeps the fit button in fullscreen while applying fit-to-width mode', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
     assert.match(workspace, /const fitCurrentPdfWidth = useCallback\(\(\) => \{\s*if \(!isPdfFullscreen\) return;[\s\S]*?applyFitMode\('width'\);/);
-    assert.match(workspace, /data-testid="button-fullscreen-fit-page"[\s\S]*?onClick=\{fitCurrentPdfWidth\}[\s\S]*?<ArrowLeftRight className="size-\[22px\]"/);
+    assert.match(workspace, /data-testid="button-fullscreen-fit-page"[\s\S]*?onClick=\{fitCurrentPdfWidth\}[\s\S]*?<ArrowLeftRight className="size-\[22px\](?: [^"]*)?"/);
     assert.doesNotMatch(workspace.match(/const fitCurrentPdfWidth = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[[^\n]+/)?.[0] ?? '', /toggleFullscreen/);
   });
 

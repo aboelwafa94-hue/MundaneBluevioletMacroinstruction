@@ -17,6 +17,12 @@ Keep split-pane zoom linking explicitly optional and separate from scroll synchr
 
 Dropping a second library document into a single-reader workspace should open a side-by-side split. In split/compare mode, the center divider should offer document swapping and orientation switching; swapping exchanges which document occupies each pane size, while orientation changes preserve the current ratio.
 
+Show one shared annotation toolbar across multiple open panes. Pointer activation of a pane switches the toolbar to that document's independently saved tool, brush, color, width, eraser, preset, and quick-color state; keep toolbar placement and appearance shared.
+
+For split-divider controls, keep the visible glyph small and high-contrast while retaining a transparent 48px touch target; use theme-aware foreground color and opposing shadow for varied document backgrounds.
+
+In a split workspace, fullscreen is shared by both panes and the bottom reader controls follow the active pane. The shared whiteboard is a separate workspace layer scoped to the current document pair, independent of either PDF's page count; each document's page view and drawing preferences remain independent.
+
 **Why:** Unmounting a conditional child clears a shared ref and disabled floating-window dragging; persisting too early stored a zero scroll position. Absolute offsets can also drift when page sizes are discovered lazily and reconstructed on reopen.
 
 **Why:** The user asked to preserve how the whiteboard opens and its current size while extending its controls.
@@ -31,4 +37,12 @@ Dropping a second library document into a single-reader workspace should open a 
 
 **Why:** The user asked to open both documents on file drop, swap which document occupies the larger/smaller pane, and switch between side-by-side and top/bottom layouts from the divider.
 
+**Why:** The user wants a single toolbar to follow the pane touched by pen, finger, or mouse, while each document keeps its own annotation choices.
+
+**Why:** The user asked for compact divider icons with a larger invisible touch area, and raised dark-mode contrast concerns.
+
+**Why:** The user approved one fullscreen workspace, one active-pane reader bar, and one whiteboard that can cover both documents without replacing or mixing their PDF pages.
+
 **How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact. For PDF fullscreen, scroll through multiple portrait, landscape, long, and rotated pages; verify the active page indicator, Fill/Fit Page/Fit Width, explicit Stretch, pan, cursor-anchored zoom, recenter, annotations, and page navigation. Keep zoom linking separate from scroll synchronization: when linked, test that the active pane controls the other; when unlinked, confirm each document keeps its own zoom and anchor. With scroll sync enabled, compare normalized progress rather than pixel offsets across PDFs with different zoom or geometry. New page overlays should initialize inside the visible intersection of the page and workspace viewport, not at document center, which can be off-screen at high zoom. For whiteboard settings work, verify the existing entry action and page dimensions are unchanged, and check that changing orientation or display mode does not rewrite stored annotation coordinates.
+
+**How to apply:** In split mode, verify fullscreen covers both panes and the reader controls track pointer activation without overwriting each file's saved page, zoom, or tools. Open and close the shared whiteboard from either pane; confirm the same board remains visible across the pair, its marks stay outside the PDFs, and each document returns to its own reading position.
