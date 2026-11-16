@@ -20,6 +20,26 @@ export function normalizePptxSlideTransition(value: PptxSlideTransition | null |
   };
 }
 
+export function resolvePptxNavigationTransition(
+  renderer: Pick<StaticPptxRenderer, 'slideCount' | 'getTransition'>,
+  fromPage: number,
+  toPage: number,
+) {
+  if (
+    !renderer.getTransition ||
+    !Number.isInteger(fromPage) ||
+    !Number.isInteger(toPage) ||
+    fromPage < 1 ||
+    toPage < 1 ||
+    fromPage > renderer.slideCount ||
+    toPage > renderer.slideCount ||
+    fromPage === toPage
+  ) return null;
+
+  // PowerPoint stores the transition on the slide being left.
+  return normalizePptxSlideTransition(renderer.getTransition(fromPage - 1));
+}
+
 export function resolvePptxScrollAxis(direction: 'vertical' | 'horizontal' | 'auto') {
   return direction === 'horizontal' ? 'horizontal' : 'vertical';
 }
@@ -29,8 +49,9 @@ export function resolvePptxSwipeDirection(
   deltaY: number,
   axis: 'horizontal' | 'vertical',
   minDistance = 64,
+  durationMs = 0,
 ): -1 | 1 | null {
-  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return null;
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY) || !Number.isFinite(durationMs) || durationMs > 500) return null;
   const primary = axis === 'horizontal' ? deltaX : deltaY;
   const crossAxis = axis === 'horizontal' ? deltaY : deltaX;
   if (Math.abs(primary) < minDistance || Math.abs(primary) < Math.abs(crossAxis) * 1.2) return null;

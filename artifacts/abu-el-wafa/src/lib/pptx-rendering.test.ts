@@ -6,6 +6,7 @@ import {
   createAnnotatedPptxRenderer,
   normalizePptxSlideTransition,
   resolvePptxScrollAxis,
+  resolvePptxNavigationTransition,
   resolvePptxSwipeDirection,
   renderStaticPptxSlide,
   visitPptxSlideAnnotations,
@@ -51,6 +52,25 @@ test('slide transitions normalize supported effects and skip cuts safely', () =>
   assert.equal(normalizePptxSlideTransition(null), null);
 });
 
+test('PPTX navigation reads the outgoing slide transition', () => {
+  const renderer = {
+    slideCount: 3,
+    getTransition(index: number) {
+      return index === 0
+        ? { type: 'fade', duration: 450, dir: 'l' }
+        : index === 1
+          ? { type: 'wipe', duration: 900, dir: 'r' }
+          : { type: 'cut', duration: 0, dir: 'l' };
+    },
+  };
+
+  assert.deepEqual(resolvePptxNavigationTransition(renderer, 2, 3), {
+    type: 'wipe', duration: 900, dir: 'r',
+  });
+  assert.equal(resolvePptxNavigationTransition(renderer, 3, 2), null);
+  assert.equal(resolvePptxNavigationTransition(renderer, 2, 2), null);
+});
+
 test('PPTX automatic scrolling stays vertical unless horizontal is explicitly selected', () => {
   assert.equal(resolvePptxScrollAxis('auto'), 'vertical');
   assert.equal(resolvePptxScrollAxis('vertical'), 'vertical');
@@ -64,6 +84,8 @@ test('fullscreen PPTX swipe direction follows the selected axis and ignores shor
   assert.equal(resolvePptxSwipeDirection(140, 12, 'horizontal'), -1);
   assert.equal(resolvePptxSwipeDirection(8, -40, 'vertical'), null);
   assert.equal(resolvePptxSwipeDirection(90, -80, 'vertical'), null);
+  assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 800), null);
+  assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 240), 1);
 });
 
 test('PPTX fullscreen fits each complete slide and keeps scroll layout consistent with its axis', async () => {
@@ -83,10 +105,11 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   assert.match(workspace, /requestPptxTransition\(page, next\)/);
   assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
   assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
-  assert.match(workspace, /const axis = scrollAxis === 'horizontal' \? 'horizontal' : 'vertical';\s*const direction = resolvePptxSwipeDirection\(event\.clientX - swipe\.x, event\.clientY - swipe\.y, axis\)/);
+  assert.match(workspace, /const axis = scrollAxis === 'horizontal' \? 'horizontal' : 'vertical';\s*const direction = resolvePptxSwipeDirection\(\s*event\.clientX - swipe\.x,\s*event\.clientY - swipe\.y,\s*axis,\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
   assert.match(workspace, /goPage\(swipe\.page \+ direction\)/);
   assert.match(workspace, /transitionFromPage=\{p\.pptxTransitionFromPage\}/);
   assert.match(canvas, /const target = document\.createElement\('canvas'\)/);
+  assert.match(canvas, /resolvePptxNavigationTransition\(renderer, transitionFromPage, pageNumber\)/);
   assert.match(canvas, /await import\('pptx-browser\/animation'\)/);
   assert.match(canvas, /renderTransitionFrame\(context, previous, target, transition!, progress\)/);
   assert.match(canvas, /إعادة عرض الشريحة/);
