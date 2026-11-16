@@ -327,6 +327,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const [editing, setEditing] = useState<Editing | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
+  const pendingShapeTimers = useRef(new Map<string, number>());
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
     pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
   );
@@ -362,6 +363,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     if (restoreTimer.current !== null) window.clearTimeout(restoreTimer.current);
     restoreTimer.current = null;
   };
+  const clearPendingShapeTimers = () => {
+    for (const timer of pendingShapeTimers.current.values()) window.clearTimeout(timer);
+    pendingShapeTimers.current.clear();
+  };
   const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape): AnnObj => {
     if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
       return {
@@ -376,6 +381,23 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: stroke.width,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
     };
+  };
+  const applyRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape) => {
+    const current = objectsRef.current;
+    const index = current.findIndex((object) => object.id === stroke.id && object.type === 'pen');
+    if (index < 0) return;
+    const converted = makeRecognizedAnnotation(stroke, shape);
+    const next = [...current];
+    next[index] = converted;
+    commitObjects(next);
+    onSelect([converted.id]);
+    onToolChange('select');
+    clearRestoreTimer();
+    setRestoreStroke({ ids: [converted.id], stroke });
+    restoreTimer.current = window.setTimeout(() => {
+      restoreTimer.current = null;
+      setRestoreStroke(null);
+    }, 8000);
   };
   const selSet = useMemo(() => new Set(selected), [selected]);
   const selBox = useMemo(() => unionBox(objects.filter((o) => selSet.has(o.id))), [objects, selSet]);
@@ -405,6 +427,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   // Tool switch closes any transient gesture state.
   useEffect(() => {
+    for (const timer of pendingShapeTimers.current.values()) window.clearTimeout(timer);
+    pendingShapeTimers.current.clear();
     setLasso(null);
     setDraft(null);
     setAngleConstruction(null);
@@ -455,6 +479,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
     if (!canUseAnnotationPointer(e.pointerType) || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
     if (e.target instanceof Element && e.target.closest('[data-exam-choice]')) return;
+    clearPendingShapeTimers();
     const previous = activePointer.current;
     if (previous) {
       // A real pen may replace a fallback contact, but a second touch/mouse
@@ -783,16 +808,17 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           ? recognizeSmartShape(completed.points)
           : null;
         if (shape && shape.confidence >= 0.92) {
-          const converted = makeRecognizedAnnotation(completed, shape);
-          commitObjects([...objectsRef.current, converted]);
-          onSelect([converted.id]);
-          onToolChange('select');
-          clearRestoreTimer();
-          setRestoreStroke({ ids: [converted.id], stroke: completed });
-          restoreTimer.current = window.setTimeout(() => {
-            restoreTimer.current = null;
-            setRestoreStroke(null);
-          }, 8000);
+          commitObjects([...objectsRef.current, completed]);
+          const delay = smartShapeSettings.holdDelayMs;
+          if (delay <= 0) {
+            applyRecognizedShape(completed, shape);
+          } else {
+            const timer = window.setTimeout(() => {
+              pendingShapeTimers.current.delete(completed.id);
+              applyRecognizedShape(completed, shape);
+            }, delay);
+            pendingShapeTimers.current.set(completed.id, timer);
+          }
         } else {
           commitObjects([...objectsRef.current, completed]);
         }
@@ -948,6 +974,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   latest.current = { objects, onCommit, scale, commitText, penSettings, drawingProfile, onPressureCapability, onPressureReport };
   useEffect(() => () => {
     clearRestoreTimer();
+    clearPendingShapeTimers();
     const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, drawingProfile: profile, onPressureCapability: reportPressure, onPressureReport: reportInput } = latest.current;
     const d = draftRef.current;
     if (d && gesture.current) {

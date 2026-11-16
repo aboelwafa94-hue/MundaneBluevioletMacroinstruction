@@ -1313,6 +1313,21 @@ export default function SettingsCenterPage() {
                 checked={smartShapeSettings.enabled}
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
+              {smartShapeSettings.enabled && (
+                <RangeField
+                  testId="slider-smart-shape-hold-delay"
+                  label="الانتظار قبل تحويل الرسم"
+                  value={smartShapeSettings.holdDelayMs}
+                  min={0}
+                  max={2000}
+                  step={100}
+                  suffix=" ms"
+                  onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
+                />
+              )}
+              {smartShapeSettings.enabled && (
+                <p className="text-xs text-muted-foreground">تبدأ المهلة بعد رفع القلم. أي تفاعل جديد على الصفحة أو تغيير الأداة قبل انتهائها يلغي التحويل ويُبقي الخط حرًا. اختاري 0 للتحويل فورًا.</p>
+              )}
               <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. للسهم ارسم الذيل إلى الرأس ثم شرطة قصيرة مائلة عند الرأس قبل رفع القلم. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>
           </SettingCard>
