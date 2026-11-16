@@ -1407,22 +1407,36 @@ function Workspace({
   } | null>(null);
   const pptxTransitionId = useRef(0);
   const lastPptxTransitionRequest = useRef<{ fromPage: number; toPage: number; at: number } | null>(null);
+  const activePptxTransitionId = useRef<number | null>(null);
   const requestPptxTransition = useCallback((fromPage: number, toPage: number) => {
     if (meta?.kind !== 'pptx' || fromPage === toPage) return;
     const now = performance.now();
     const previous = lastPptxTransitionRequest.current;
     if (previous?.fromPage === fromPage && previous.toPage === toPage) return;
     lastPptxTransitionRequest.current = { fromPage, toPage, at: now };
-    if (Math.abs(toPage - fromPage) !== 1 || (previous && now - previous.at < 1200)) {
+    // Never make rapid navigation wait for another full-slide transition render.
+    if (
+      Math.abs(toPage - fromPage) !== 1
+      || activePptxTransitionId.current !== null
+      || (previous && now - previous.at < 1200)
+    ) {
+      activePptxTransitionId.current = null;
       setPptxTransitionRequest(null);
       return;
     }
-    setPptxTransitionRequest({ fromPage, toPage, id: ++pptxTransitionId.current });
+    const id = ++pptxTransitionId.current;
+    activePptxTransitionId.current = id;
+    setPptxTransitionRequest({ fromPage, toPage, id });
   }, [meta?.kind]);
   const completePptxTransition = useCallback((id: number) => {
+    if (activePptxTransitionId.current === id) activePptxTransitionId.current = null;
     setPptxTransitionRequest((current) => current?.id === id ? null : current);
   }, []);
-  useEffect(() => setPptxTransitionRequest(null), [docId]);
+  useEffect(() => {
+    activePptxTransitionId.current = null;
+    lastPptxTransitionRequest.current = null;
+    setPptxTransitionRequest(null);
+  }, [docId]);
   const [pptxExportBusy, setPptxExportBusy] = useState<null | 'pdf' | 'pptx'>(null);
   const [whiteboardExportOpen, setWhiteboardExportOpen] = useState(false);
   const [whiteboardExportBusy, setWhiteboardExportBusy] = useState(false);
@@ -1572,7 +1586,7 @@ function Workspace({
   const wheelRafRef = useRef(0);
   const lastWheelAtRef = useRef(0);
   const wheelBurstRef = useRef(0);
-  const pptxWheelGestureRef = useRef({ accumulated: 0, lastAt: 0, fired: false });
+  const pptxWheelGestureRef = useRef({ accumulated: 0, lastAt: 0 });
   const cancelWheelMotion = useCallback(() => {
     if (wheelRafRef.current) cancelAnimationFrame(wheelRafRef.current);
     wheelRafRef.current = 0;
@@ -2322,6 +2336,7 @@ function Workspace({
         if (smoothFullscreenPageTarget.current !== null) return;
         fullscreenScrollDrivenPage.current = activePage;
         navTarget.current = null;
+        navigationPageRef.current = activePage;
         setPage(activePage);
       }
       return;
@@ -2356,6 +2371,7 @@ function Workspace({
       if (meta?.kind === 'pptx' && activeTurnMode !== 'continuous' && cur + 1 !== page) {
         requestPptxTransition(page, cur + 1);
       }
+      navigationPageRef.current = cur + 1;
       setPage(cur + 1);
     }
   }, [activeTurnMode, isPdfFullscreen, page, meta?.kind, requestPptxTransition]);
@@ -2549,6 +2565,8 @@ function Workspace({
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo?.tops.length ?? pageCount);
+    const previousTarget = navigationPageRef.current;
+    navigationPageRef.current = next;
     if (!Lo) {
       pendingLayoutPage.current = next - 1;
       setPage(next);
@@ -2557,7 +2575,7 @@ function Workspace({
     }
     smoothPageNavigation.current = false;
     smoothFullscreenPageTarget.current = null;
-    if (meta?.kind === 'pptx' && next !== page) requestPptxTransition(page, next);
+    if (meta?.kind === 'pptx' && next !== previousTarget) requestPptxTransition(previousTarget, next);
     if (meta?.kind === 'pdf') beginPdfTiming('pageJump', docId, next);
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
@@ -2683,15 +2701,16 @@ function Workspace({
   }, [applyFitMode, isFs, layer, toggleFullscreen, updateWhiteboardDisplay]);
 
   const stepPage = useCallback((direction: -1 | 1) => {
+    const currentPage = navigationPageRef.current;
     if (activeTurnMode === 'spread') {
-      const groupStart = Math.floor((page - 1) / 2) * 2 + 1;
+      const groupStart = Math.floor((currentPage - 1) / 2) * 2 + 1;
       const target = groupStart + direction * 2;
       if (target < 1 || target > pageCount) return;
       goPage(target);
       return;
     }
-    goPage(page + direction * activeNavigationStep);
-  }, [activeNavigationStep, activeTurnMode, goPage, page, pageCount]);
+    goPage(currentPage + direction * activeNavigationStep);
+  }, [activeNavigationStep, activeTurnMode, goPage, pageCount]);
 
   const pptxTouchSwipeStart = useRef<{ pointerId: number; x: number; y: number; page: number; startedAt: number } | null>(null);
   const beginPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -2699,12 +2718,13 @@ function Workspace({
       || (event.pointerType === 'mouse' && event.button === 0);
     if (isFullscreenPptx && inputMode === 'scroll' && !presenterOn && canSwipeWithPointer && event.isPrimary) {
       pptxTouchSwipeStart.current = {
-        pointerId: event.pointerId, x: event.clientX, y: event.clientY, page, startedAt: performance.now(),
+        pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+        page: navigationPageRef.current, startedAt: performance.now(),
       };
     } else {
       pptxTouchSwipeStart.current = null;
     }
-  }, [inputMode, isFullscreenPptx, page, presenterOn]);
+  }, [inputMode, isFullscreenPptx, presenterOn]);
   const finishPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const swipe = pptxTouchSwipeStart.current;
     pptxTouchSwipeStart.current = null;
@@ -2720,14 +2740,16 @@ function Workspace({
       : null);
     if (direction == null) return;
     event.preventDefault();
-    if (page === swipe.page) {
+    const currentPage = navigationPageRef.current;
+    if (currentPage === swipe.page) {
       goPage(swipe.page + direction);
-    } else if (activeTurnMode === 'continuous' && Math.sign(page - swipe.page) === direction) {
-      requestPptxTransition(swipe.page, page);
+    } else if (activeTurnMode === 'continuous' && Math.sign(currentPage - swipe.page) === direction) {
+      requestPptxTransition(swipe.page, currentPage);
     }
-  }, [activeTurnMode, goPage, isFullscreenPptx, page, requestPptxTransition, scrollAxis]);
+  }, [activeTurnMode, goPage, isFullscreenPptx, requestPptxTransition, scrollAxis]);
 
   useEffect(() => {
+    navigationPageRef.current = page;
     setPageInput(String(page));
     setFullscreenCounterValue(String(page));
   }, [page]);
@@ -3752,15 +3774,23 @@ function Workspace({
         event.preventDefault();
         const now = performance.now();
         const gesture = pptxWheelGestureRef.current;
-        if (now - gesture.lastAt > 260 || (gesture.accumulated !== 0 && Math.sign(gesture.accumulated) !== direction)) {
+        const wheelDelta = scrollAxis === 'horizontal' ? dx : dy;
+        if (now - gesture.lastAt > 220 || (gesture.accumulated !== 0 && Math.sign(gesture.accumulated) !== direction)) {
           gesture.accumulated = 0;
-          gesture.fired = false;
         }
-        gesture.accumulated += direction * Math.abs(scrollAxis === 'horizontal' ? dx : dy);
+        const signedWheelDelta = event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? direction * 100
+          : direction * Math.abs(wheelDelta);
+        const { steps, remainder } = resolvePptxWheelPageSteps(signedWheelDelta, gesture.accumulated);
+        gesture.accumulated = remainder;
         gesture.lastAt = now;
-        if (!gesture.fired && Math.abs(gesture.accumulated) >= 12) {
-          gesture.fired = true;
-          stepPage(direction);
+        if (steps > 0) {
+          const currentPage = navigationPageRef.current;
+          const pageStep = activeTurnMode === 'spread' ? 2 : activeNavigationStep;
+          const basePage = activeTurnMode === 'spread'
+            ? Math.floor((currentPage - 1) / 2) * 2 + 1
+            : currentPage;
+          goPage(basePage + direction * steps * pageStep);
         }
         return;
       }
@@ -3796,7 +3826,7 @@ function Workspace({
       el.removeEventListener('wheel', onWheel);
       cancelWheelMotion();
     };
-  }, [activeTurnMode, animateScrollTarget, cancelWheelMotion, inputMode, isFullscreenPptx, isPdfFullscreen, meta, resetWindowsInput, scrollAxis, stepPage, windowsDesktopInput, zoomBy]);
+  }, [activeNavigationStep, activeTurnMode, animateScrollTarget, cancelWheelMotion, goPage, inputMode, isFullscreenPptx, isPdfFullscreen, meta, resetWindowsInput, scrollAxis, windowsDesktopInput, zoomBy]);
 
   useEffect(() => {
     if (activeScrollSettings.smooth || !wheelTargetRef.current) return;
