@@ -4520,7 +4520,7 @@ function Workspace({
             if (!presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
-          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: isPdfFullscreen || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
+          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
           data-zoom-pick-mode={isPdfFullscreen ? zoomPickMode ?? undefined : undefined}
