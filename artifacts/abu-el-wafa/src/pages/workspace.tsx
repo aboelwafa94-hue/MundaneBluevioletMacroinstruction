@@ -1029,7 +1029,7 @@ export default function WorkspaceRoute() {
       })()}
       <div ref={setFloatingToolbarHost} data-testid="workspace-floating-toolbar-host"
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[60]"
-        style={{ top: isFullscreen ? 0 : 48 }} />
+        style={{ top: 0 }} />
     </div>
   </div>;
 }
@@ -4573,14 +4573,18 @@ function Workspace({
         )}
         </WorkspaceToolbarPortal>
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
-        {isFs && shortcutOwner && !hidePinnedFullscreenExit && (
+        {shortcutOwner && !hidePinnedFullscreenExit && (
           <button type="button" data-testid="button-fullscreen-toggle-pinned"
-            aria-label={toolbarPortalEnabled ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('الخروج من ملء الشاشة', 'Exit fullscreen')}
-            title={toolbarPortalEnabled ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('الخروج من ملء الشاشة', 'Exit fullscreen')}
+            aria-label={toolbarPortalEnabled
+              ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
+              : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
+            title={toolbarPortalEnabled
+              ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
+              : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
             onClick={toggleFullscreen}
             className="theme-chrome pointer-events-auto absolute right-3 top-3 z-[55] grid size-10 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
             <span aria-hidden="true" data-testid="fullscreen-exit-expanded-hit-area" className="absolute -inset-2 rounded-xl" />
-            <Minimize2 className="relative z-10 size-4" />
+            {isFs ? <Minimize2 className="relative z-10 size-4" /> : <Maximize2 className="relative z-10 size-4" />}
           </button>
         )}
         </WorkspaceToolbarPortal>

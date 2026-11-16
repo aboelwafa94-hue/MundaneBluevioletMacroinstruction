@@ -23,6 +23,8 @@ For split-divider controls, keep the visible glyph small and high-contrast while
 
 In a split workspace, fullscreen is shared by both panes and the bottom reader controls follow the active pane. The shared whiteboard is a separate workspace layer scoped to the current document pair, independent of either PDF's page count; each document's page view and drawing preferences remain independent.
 
+Keep a fullscreen toggle visible at the upper-right in normal and fullscreen views, using the same compact icon treatment with an expanded touch target. In normal view, dock the floating toolbar just below the workspace header rather than leaving a large top gap.
+
 **Why:** Unmounting a conditional child clears a shared ref and disabled floating-window dragging; persisting too early stored a zero scroll position. Absolute offsets can also drift when page sizes are discovered lazily and reconstructed on reopen.
 
 **Why:** The user asked to preserve how the whiteboard opens and its current size while extending its controls.
@@ -42,6 +44,8 @@ In a split workspace, fullscreen is shared by both panes and the bottom reader c
 **Why:** The user asked for compact divider icons with a larger invisible touch area, and raised dark-mode contrast concerns.
 
 **Why:** The user approved one fullscreen workspace, one active-pane reader bar, and one whiteboard that can cover both documents without replacing or mixing their PDF pages.
+
+**Why:** The user asked to enter and leave fullscreen from a persistent upper-right control and to keep the floating toolbar flush near the top.
 
 **How to apply:** When changing split/floating layout or per-document view persistence, test mode changes and reload after scrolling; confirm the same page and within-page position return, and floating-window drag behavior remains intact. For PDF fullscreen, scroll through multiple portrait, landscape, long, and rotated pages; verify the active page indicator, Fill/Fit Page/Fit Width, explicit Stretch, pan, cursor-anchored zoom, recenter, annotations, and page navigation. Keep zoom linking separate from scroll synchronization: when linked, test that the active pane controls the other; when unlinked, confirm each document keeps its own zoom and anchor. With scroll sync enabled, compare normalized progress rather than pixel offsets across PDFs with different zoom or geometry. New page overlays should initialize inside the visible intersection of the page and workspace viewport, not at document center, which can be off-screen at high zoom. For whiteboard settings work, verify the existing entry action and page dimensions are unchanged, and check that changing orientation or display mode does not rewrite stored annotation coordinates.
 
