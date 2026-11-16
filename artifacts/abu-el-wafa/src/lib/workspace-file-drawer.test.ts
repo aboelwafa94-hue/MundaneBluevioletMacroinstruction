@@ -168,3 +168,9 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(settings, /testPrefix="workspace-file-drawer-mode"/);
   assert.match(settings, /setWorkspaceFileDrawer\(\{ \.\.\.DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS \}\)/);
 });
+
+test('whiteboard view does not wait for a document canvas and stable viewport sizes do not churn layout', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const documentSurfaceReady = !!meta && viewReady\s*&& \(layer === 'board' \|\| meta\.kind === 'note' \|\| renderedPageDocId === docId\)/);
+  assert.match(workspace, /const updateBox = \(\) => \{\s*const w = el\.clientWidth;\s*const h = el\.clientHeight;\s*setBox\(\(current\) => current\.w === w && current\.h === h \? current : \{ w, h \}\);\s*\};\s*const ro = new ResizeObserver\(updateBox\)/);
+});
