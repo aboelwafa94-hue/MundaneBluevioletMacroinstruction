@@ -188,6 +188,8 @@ test('Floating Bar quick widths select first and open editing from the selected 
 
 test('Floating Bar palette applies colors, opens the custom picker directly, and supports drag reorder', () => {
   assert.match(component, /const openPaletteColorPicker = \(color: string, index: number\) => \{\s*lastPaletteTapRef\.current = null;\s*p\.onColor\(color\);\s*paletteColorInputRefs\.current\[index\]\?\.click\(\);/);
+  assert.match(component, /p\.palette\.map\(\(color, index\) => \(\s*<span key=\{`floating-bar-color-slot-\$\{index\}`\}/);
+  assert.doesNotMatch(component, /<span key=\{`\$\{color\}-\$\{index\}`\}/);
   assert.match(component, /onDoubleClick=\{\(event\) => \{\s*if \(palettePointerTypeRef\.current === 'mouse'\)/);
   assert.match(component, /palettePointerTypeRef\.current !== 'mouse'/);
   assert.match(component, /selectPaletteColor\(color, index\)/);
