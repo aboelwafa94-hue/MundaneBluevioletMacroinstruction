@@ -4061,8 +4061,10 @@ function Workspace({
   const canRedo = redoStack.current.length > 0;
   const currentObjs = cache.current.get(currentKey) ?? [];
   void annTick;
+  const floatingViewControlsEnabled = tb.style === 'compact' && toolbarPresentation.barTools.includes('viewControls');
   const toolbarActionIds = mainToolbarItems.filter((item) =>
-    item !== 'library' && item !== 'page-nav' && item !== 'zoom-controls' && item !== 'quick-controls',
+    item !== 'library' && item !== 'page-nav' && item !== 'zoom-controls' && item !== 'quick-controls'
+      && !(floatingViewControlsEnabled && item === 'fullscreen'),
   );
   const directActionLimit = toolbarViewportWidth < 760 ? 0 : toolbarViewportWidth < 940 ? 1 : toolbarViewportWidth < 1160 ? 2 : toolbarViewportWidth < 1380 ? 3 : 5;
   const directActionItems = toolbarActionIds
@@ -4148,7 +4150,7 @@ function Workspace({
           </div>
         </div>
 
-        {mainToolbarItems.includes('page-nav') && <div style={{ order: mainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
+        {mainToolbarItems.includes('page-nav') && !floatingViewControlsEnabled && <div style={{ order: mainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
           <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
           <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-0.5 text-xs font-mono-num">
             <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="h-7 w-9 rounded-md border border-input bg-background text-center outline-none focus:border-ring sm:w-10" />
@@ -4181,7 +4183,7 @@ function Workspace({
             onClick={() => setTeacherMenuOpen((open) => !open)}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
 
-        {mainToolbarItems.includes('zoom-controls') && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
+        {mainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
           <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{zoomLabel}</span>
           <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
@@ -4239,7 +4241,7 @@ function Workspace({
               {meta?.kind === 'pdf' && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 <ClipboardCheck className="size-4" /><span>{t('أدوات المعلم', 'Teaching tools')}</span>
               </DropdownMenuItem>}
-              {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && <>
+              {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="button-fit-width" onSelect={() => applyFitMode('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
                 <DropdownMenuItem data-testid="button-fit-page" onSelect={() => applyFitMode('page')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Maximize className="size-4" /><span>{t('ملاءمة الصفحة', 'Fit page')}</span>{fit === 'page' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
@@ -4996,6 +4998,12 @@ function Workspace({
             onToggleGeometryTools={() => setGeometryPanelOpen((open) => !open)}
             fullscreen={isFs}
             onFullscreen={toggleFullscreen}
+            zoomLabel={zoomLabel}
+            fitMode={fit === 'width' || fit === 'page' ? fit : null}
+            onZoomIn={() => zoomBy(1.15)}
+            onZoomOut={() => zoomBy(1 / 1.15)}
+            onFitWidth={() => applyFitMode('width')}
+            onFitPage={() => applyFitMode('page')}
             onOpenSettings={() => goSettings('shortcuts')}
             onOpenPenSettings={() => goSettings('tact')}
             onOpenToolbarSettings={() => goSettings('radial')}
