@@ -832,21 +832,24 @@ export default function WorkspaceRoute() {
                 className={cn('absolute inset-0 grid place-items-center touch-none bg-border/70 hover:bg-[hsl(var(--petrol))]', layout.orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize', draggingDivider && 'bg-[hsl(var(--petrol))]')}>
                 <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
               </div>
-              <div className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-xl border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur-sm',
+              <div className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-0',
                 layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
                 <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
                   aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
                   title={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
                   onClick={swapSplitPanes}
-                  className="grid size-8 shrink-0 place-items-center rounded-lg text-foreground hover:bg-secondary disabled:opacity-40">
-                  <ArrowLeftRight className="size-4" />
+                  className="grid size-12 shrink-0 touch-manipulation place-items-center rounded-full bg-transparent text-[hsl(var(--petrol))] transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] disabled:opacity-40">
+                  <ArrowLeftRight className="size-5" strokeWidth={2.7}
+                    style={{ filter: 'drop-shadow(0 1px 1px rgba(255,255,255,.95)) drop-shadow(0 1px 2px rgba(0,0,0,.75))' }} />
                 </button>
                 <button type="button" data-testid="button-toggle-split-orientation-divider"
                   aria-label={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
                   title={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
                   onClick={toggleSplitOrientation}
-                  className="grid size-8 shrink-0 place-items-center rounded-lg text-foreground hover:bg-secondary">
-                  {layout.orientation === 'vertical' ? <PanelTop className="size-4" /> : <PanelLeft className="size-4" />}
+                  className="grid size-12 shrink-0 touch-manipulation place-items-center rounded-full bg-transparent text-[hsl(var(--petrol))] transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
+                  {layout.orientation === 'vertical'
+                    ? <PanelTop className="size-5" strokeWidth={2.7} style={{ filter: 'drop-shadow(0 1px 1px rgba(255,255,255,.95)) drop-shadow(0 1px 2px rgba(0,0,0,.75))' }} />
+                    : <PanelLeft className="size-5" strokeWidth={2.7} style={{ filter: 'drop-shadow(0 1px 1px rgba(255,255,255,.95)) drop-shadow(0 1px 2px rgba(0,0,0,.75))' }} />}
                 </button>
               </div>
             </div>
