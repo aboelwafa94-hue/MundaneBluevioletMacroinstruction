@@ -7,7 +7,9 @@ const source = await readFile(resolve(import.meta.dirname, '../components/annota
 
 test('recognition runs after a completed pen stroke and keeps a reversible original', () => {
   assert.match(source, /const completed = finalizeDrawingStroke\(d, g, scale, penSettings, drawingProfile\);[\s\S]*?recognizeSmartShape\(completed\.points\)/);
-  assert.match(source, /setRestoreStroke\(\{ ids: \[converted\.id\], stroke: completed \}\)/);
+  assert.match(source, /commitObjects\(\[\.\.\.objectsRef\.current, completed\]\);[\s\S]*?setTimeout\(\(\) => \{[\s\S]*?applyRecognizedShape\(completed, shape\)/);
+  assert.match(source, /clearPendingShapeTimers\(\);\s*const \{ objects: objs/);
+  assert.match(source, /setRestoreStroke\(\{ ids: \[converted\.id\], stroke \}\)/);
   assert.match(source, /onSelect\(\[converted\.id\]\);\s*onToolChange\('select'\)/);
 });
 
