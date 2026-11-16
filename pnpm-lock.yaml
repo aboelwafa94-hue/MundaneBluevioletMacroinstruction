@@ -156,7 +156,7 @@ overrides:
 
 patchedDependencies:
   pptx-browser@4.1.5:
-    hash: aa86496fadda459287693fb99c30edc5df6db94d1866fa2e7cb09621b20344e4
+    hash: 38b3983b250ee856c8cd76b9184825e2ff8c35b4adc1569801874cbf36d88ade
     path: patches/pptx-browser@4.1.5.patch
 
 importers:
@@ -190,7 +190,7 @@ importers:
         version: 1.17.1
       pptx-browser:
         specifier: ^4.1.5
-        version: 4.1.5(patch_hash=aa86496fadda459287693fb99c30edc5df6db94d1866fa2e7cb09621b20344e4)
+        version: 4.1.5(patch_hash=38b3983b250ee856c8cd76b9184825e2ff8c35b4adc1569801874cbf36d88ade)
       tesseract.js:
         specifier: 7.0.0
         version: 7.0.0
@@ -5572,7 +5572,7 @@ snapshots:
     dependencies:
       xtend: 4.0.2
 
-  pptx-browser@4.1.5(patch_hash=aa86496fadda459287693fb99c30edc5df6db94d1866fa2e7cb09621b20344e4): {}
+  pptx-browser@4.1.5(patch_hash=38b3983b250ee856c8cd76b9184825e2ff8c35b4adc1569801874cbf36d88ade): {}
 
   prettier@3.9.10: {}
 
