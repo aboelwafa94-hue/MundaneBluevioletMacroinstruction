@@ -119,6 +119,7 @@ test('fullscreen single-page PPTX wheel direction follows the selected axis', ()
 test('rapid PPTX wheel input accumulates trackpad deltas and counts repeated wheel notches', () => {
   assert.deepEqual(resolvePptxWheelPageSteps(100, 0), { steps: 1, remainder: 0 });
   assert.deepEqual(resolvePptxWheelPageSteps(240, 0), { steps: 2, remainder: 0 });
+  assert.deepEqual(resolvePptxWheelPageSteps(-190, 0), { steps: 2, remainder: 0 });
   assert.deepEqual(resolvePptxWheelPageSteps(20, 20), { steps: 1, remainder: 0 });
   assert.deepEqual(resolvePptxWheelPageSteps(-20, 20), { steps: 0, remainder: 0 });
   assert.deepEqual(resolvePptxWheelPageSteps(Number.NaN, 0), { steps: 0, remainder: 0 });
@@ -138,15 +139,19 @@ test('PPTX fullscreen fits each complete slide and keeps scroll layout consisten
 test('PPTX slide changes play imported transitions and keep renders isolated from stale requests', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const canvas = await readFile(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /requestPptxTransition\(page, next\)/);
+  assert.match(workspace, /requestPptxTransition\(previousTarget, next\)/);
   assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
   assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
   assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*axis,\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
   assert.match(workspace, /const direction = quickDirection \?\? \(activeTurnMode !== 'continuous'/);
   assert.match(workspace, /resolvePptxWheelDirection\(dx, dy, wheelAxis, 0\.5\)/);
-  assert.match(workspace, /resolvePptxWheelPageSteps\(wheelDelta, gesture\.accumulated\)/);
+  assert.match(workspace, /resolvePptxWheelPageSteps\(signedWheelDelta, gesture\.accumulated\)/);
+  assert.match(workspace, /Math\.abs\(toPage - fromPage\) !== 1/);
+  assert.match(workspace, /activePptxTransitionId\.current !== null/);
   assert.match(workspace, /if \(isFullscreenPptx && activeTurnMode !== 'continuous'\)/);
   assert.match(workspace, /navigationPageRef\.current/);
+  assert.match(workspace, /const currentPage = navigationPageRef\.current;\s*if \(activeTurnMode === 'spread'\)/);
+  assert.match(workspace, /goPage\(currentPage \+ direction \* activeNavigationStep\)/);
   assert.match(workspace, /goPage\(swipe\.page \+ direction\)/);
   assert.match(workspace, /transitionFromPage=\{p\.pptxTransitionFromPage\}/);
   assert.match(canvas, /const target = document\.createElement\('canvas'\)/);
