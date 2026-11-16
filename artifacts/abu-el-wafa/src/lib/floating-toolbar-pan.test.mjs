@@ -186,10 +186,19 @@ test('Floating Bar quick widths select first and open editing from the selected 
   assert.match(component, /testId="compact-precise-tool-width"/);
 });
 
-test('Floating Bar palette selects colors and opens a picker from the active swatch', () => {
-  assert.match(component, /const selectPaletteColor = \(color: string\) => \{\s*if \(p\.color\.toLowerCase\(\) === color\.toLowerCase\(\)\) \{\s*toggle\('color'\);\s*return;\s*\}\s*setFly\(null\);\s*p\.onColor\(color\);\s*\}/);
-  assert.match(component, /onClick=\{\(\) => selectPaletteColor\(color\)\}/);
-  assert.match(component, /CustomColorPicker value=\{p\.color\} onChange=\{\(color\) => \{ p\.onColor\(color\); setFly\(null\); \}\}[^]*?testId="custom-floating-bar-color"/);
+test('Floating Bar palette applies colors, opens the custom picker directly, and supports drag reorder', () => {
+  assert.match(component, /const openPaletteColorPicker = \(color: string, index: number\) => \{\s*lastPaletteTapRef\.current = null;\s*p\.onColor\(color\);\s*paletteColorInputRefs\.current\[index\]\?\.click\(\);/);
+  assert.match(component, /onDoubleClick=\{\(event\) => \{\s*if \(palettePointerTypeRef\.current === 'mouse'\)/);
+  assert.match(component, /palettePointerTypeRef\.current !== 'mouse'/);
+  assert.match(component, /selectPaletteColor\(color, index\)/);
+  assert.match(component, /onPaletteChange: \(colors: string\[\]\) => void/);
+  assert.match(component, /replacePaletteColorSlot\(p\.palette, index, color\)/);
+  assert.match(component, /onChange=\{\(event\) => updatePaletteColor\(index, event\.currentTarget\.value\)\}/);
+  assert.match(component, /draggable data-floating-bar-color-index=\{index\}/);
+  assert.match(component, /reorderPaletteColors\(from, index\)/);
+  assert.match(component, /if \(element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
+  assert.match(component, /data-testid=\{`custom-floating-bar-color-\$\{index\}`\}/);
+  assert.match(component, /double-click to edit; drag to reorder/);
   assert.doesNotMatch(component, /data-testid="button-floating-bar-quick-colors"/);
 });
 

@@ -22,7 +22,9 @@ import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIcon
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
 import { radialToolDragDelta, radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
-import { isRepeatedQuickColorTap, replaceQuickColorSlot } from '@/lib/radial-color-actions.mjs';
+import {
+  isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
+} from '@/lib/radial-color-actions.mjs';
 import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
@@ -250,7 +252,7 @@ const SAMPLE_W = [0.6, 0.8, 1.1, 1.25, 1, 0.75, 0.6];
 
 export interface FloatingToolbarProps {
   inputMode: InputMode; onInputMode: (mode: InputMode) => void;
-  tool: Tool; brush: Brush; shape: ShapeTool; color: string; penColor: string; palette: string[]; level: number; widths: number[];
+  tool: Tool; brush: Brush; shape: ShapeTool; color: string; penColor: string; palette: string[]; onPaletteChange: (colors: string[]) => void; level: number; widths: number[];
   highlightOpacity: number; onHighlightOpacity: (opacity: number) => void;
   preciseWidth: number; widthMin: number; widthMax: number; onPreciseWidth: (width: number) => void;
    quickColors: [string, string, string]; onQuickColors: (colors: [string, string, string]) => void;
@@ -583,6 +585,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const toolbarStateRef = useRef(p.state);
   toolbarStateRef.current = p.state;
   const [fly, setFly] = useState<Fly>(null);
+  const lastPaletteTapRef = useRef<{ index: number; at: number } | null>(null);
+  const palettePointerTypeRef = useRef<string | null>(null);
+  const paletteColorInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const suppressPaletteClickRef = useRef(false);
+  const [draggedPaletteIndex, setDraggedPaletteIndex] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const [toolbarPanning, setToolbarPanning] = useState(false);
   const toolbarPanRef = useRef<{
@@ -687,6 +694,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const target = event.target;
     const element = target instanceof Element ? target : null;
     const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
+    if (element?.closest('[data-floating-bar-color-index]')) return;
     if (element?.closest('.toolbar-horizontal-fixed-grip, .toolbar-horizontal-fixed-mode')) return;
     const isInteractiveTarget = !isScrollHandle && Boolean(element
       ?.closest('button, input, select, textarea, a, [role="button"], [contenteditable="true"]'));
@@ -1089,13 +1097,33 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     setFly(null);
     p.onLevel(level);
   };
-  const selectPaletteColor = (color: string) => {
-    if (p.color.toLowerCase() === color.toLowerCase()) {
-      toggle('color');
+  const openPaletteColorPicker = (color: string, index: number) => {
+    lastPaletteTapRef.current = null;
+    p.onColor(color);
+    paletteColorInputRefs.current[index]?.click();
+  };
+  const selectPaletteColor = (color: string, index: number) => {
+    const now = Date.now();
+    const previousTap = lastPaletteTapRef.current;
+    if (palettePointerTypeRef.current !== 'mouse'
+      && previousTap?.index === index && now - previousTap.at <= 800) {
+      openPaletteColorPicker(color, index);
       return;
     }
+    lastPaletteTapRef.current = { index, at: now };
     setFly(null);
     p.onColor(color);
+  };
+  const updatePaletteColor = (index: number, color: string) => {
+    const next = replacePaletteColorSlot(p.palette, index, color);
+    if (!next) return;
+    p.onPaletteChange(next);
+    p.onColor(color);
+    lastPaletteTapRef.current = null;
+  };
+  const reorderPaletteColors = (from: number, to: number) => {
+    const next = movePaletteColorSlot(p.palette, from, to);
+    if (next) p.onPaletteChange(next);
   };
 
   if (p.state.collapsed) {
@@ -1454,20 +1482,56 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <div className="floating-bar-palette" role="group" aria-label={t('لوحة الألوان', 'Color palette')}
           style={compactScroll ? { order: barOrder.indexOf('palette') + 1 } : undefined}>
           {p.palette.map((color, index) => (
-            <button key={`${color}-${index}`} type="button" data-testid={`floating-bar-color-${index}`}
-              aria-label={t(`لون ${index + 1}`, `Color ${index + 1}`)}
-              aria-description={p.color.toLowerCase() === color.toLowerCase()
-                ? t('المس مرة أخرى لفتح منتقي الألوان', 'Tap again to open the color picker')
-                : t('اختر اللون، ثم المسه مرة أخرى لتغييره', 'Select the color, then tap again to change it')}
-              aria-pressed={p.color.toLowerCase() === color.toLowerCase()}
-              title={color} onClick={() => selectPaletteColor(color)}
-              className="floating-bar-color-swatch"
-              style={{ backgroundColor: color }} />
+            <span key={`${color}-${index}`} className="floating-bar-color-slot">
+              <button type="button" draggable data-floating-bar-color-index={index} data-testid={`floating-bar-color-${index}`}
+                aria-label={t(`لون ${index + 1}`, `Color ${index + 1}`)}
+                aria-description={t('انقر لاختيار اللون، وانقر عليه ثانية لفتحه مباشرة في منتقي الألوان، أو اسحبه لتغيير ترتيبه', 'Tap to apply; tap again to open the color picker, or drag to reorder')}
+                aria-pressed={p.color.toLowerCase() === color.toLowerCase()}
+                title={t(`${color} — انقر مرتين لتغيير الدرجة، واسحب لإعادة الترتيب`, `${color} — double-click to edit; drag to reorder`)}
+                onPointerDown={(event) => { palettePointerTypeRef.current = event.pointerType; }}
+                onClick={() => {
+                  if (suppressPaletteClickRef.current) {
+                    suppressPaletteClickRef.current = false;
+                    return;
+                  }
+                  selectPaletteColor(color, index);
+                }}
+                onDoubleClick={(event) => {
+                  if (palettePointerTypeRef.current === 'mouse') {
+                    event.preventDefault();
+                    openPaletteColorPicker(color, index);
+                  }
+                }}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', String(index));
+                  suppressPaletteClickRef.current = true;
+                  setDraggedPaletteIndex(index);
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const from = Number(event.dataTransfer.getData('text/plain'));
+                  if (Number.isInteger(from)) reorderPaletteColors(from, index);
+                  setDraggedPaletteIndex(null);
+                  window.setTimeout(() => { suppressPaletteClickRef.current = false; }, 0);
+                }}
+                onDragEnd={() => {
+                  setDraggedPaletteIndex(null);
+                  window.setTimeout(() => { suppressPaletteClickRef.current = false; }, 0);
+                }}
+                className={cn('floating-bar-color-swatch', draggedPaletteIndex === index && 'is-dragging')}
+                style={{ backgroundColor: color }} />
+              <input ref={(node) => { paletteColorInputRefs.current[index] = node; }} type="color" value={color}
+                aria-label={t(`تغيير لون الخانة ${index + 1}`, `Change color in slot ${index + 1}`)}
+                data-testid={`custom-floating-bar-color-${index}`}
+                onChange={(event) => updatePaletteColor(index, event.currentTarget.value)}
+                className="floating-bar-color-picker-input" tabIndex={-1} />
+            </span>
           ))}
-          {fly === 'color' && <Flyout theme={toolbarTheme} style={flyPos} label={t('اختيار لون مخصص', 'Choose a custom color')} anchorToTrigger={compactScroll}>
-            <CustomColorPicker value={p.color} onChange={(color) => { p.onColor(color); setFly(null); }}
-              testId="custom-floating-bar-color" label={t('اختيار لون مخصص', 'Choose a custom color')} />
-          </Flyout>}
         </div>
         <div className="toolbar-compact-width hidden items-center gap-0.5 px-1" role="group" aria-label={t('سماكة سريعة', 'Quick stroke widths')}
           style={compactScroll ? { order: barOrder.indexOf('strokeWidth') + 1 } : undefined}>

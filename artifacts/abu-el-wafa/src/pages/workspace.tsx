@@ -3316,7 +3316,16 @@ function Workspace({
           : prefs.brush === 'marker' ? [1, 48] : [0.3, 24];
   const strokeWidth = preciseWidth;
   const textSize = prefs.toolSizes.text;
-  const palette = prefs.tool === 'highlight' ? HIGHLIGHT_COLORS : INK_COLORS;
+  const palette = prefs.tool === 'highlight'
+    ? drawingToolSettings.palettes.highlight
+    : drawingToolSettings.palettes.ink;
+  const updateActiveColorPalette = (colors: string[]) => setDrawingToolSettings((current) => ({
+    ...current,
+    palettes: {
+      ...current.palettes,
+      [prefs.tool === 'highlight' ? 'highlight' : 'ink']: colors,
+    },
+  }));
   const stabilizerRank = { low: 0, medium: 1, high: 2 } as const;
   const profileStabilizer = drawingProfile.stabilization >= 60 ? 'high' : drawingProfile.stabilization >= 25 ? 'medium' : 'low';
   const effectivePenSettings: PenSettings = {
@@ -4651,6 +4660,7 @@ function Workspace({
             shape={prefs.shape}
             color={activeColor}
             palette={palette}
+            onPaletteChange={updateActiveColorPalette}
             level={prefs.tool === 'pen' || prefs.tool === 'highlight' ? drawingProfile.activeQuickWidth : prefs.level}
             widths={widths}
             preciseWidth={preciseWidth}

@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   closestQuickWidth, defaultDrawingToolSettings, normalizeDrawingToolSettings, pressureWidthFactor, replaceQuickWidthSlot,
 } from './drawing-tool-settings';
-import { orderAnnotationsByInkLayer, type AnnObj } from './annotations';
+import { HIGHLIGHT_COLORS, orderAnnotationsByInkLayer, type AnnObj } from './annotations';
 import { DEFAULT_QUICK_COLORS, normalizeQuickColors } from './quick-colors';
 
 test('legacy tool settings migrate into independent brush and highlighter profiles', () => {
@@ -72,6 +72,8 @@ test('profile settings clamp malformed dimensions and preserve real colors only'
   assert.equal(normalized.profiles.marker.roundness, 0);
   assert.equal(normalized.profiles.marker.pressureSensitivity, 200);
   assert.deepEqual(normalized.profiles.marker.quickWidths, [1, 48, 6]);
+  assert.equal(normalizeDrawingToolSettings({ palettes: { ink: ['#abcdef', 'not-a-color'] } }).palettes.ink[0], '#abcdef');
+  assert.equal(normalizeDrawingToolSettings({ palettes: { ink: ['#abcdef', 'not-a-color'] } }).palettes.ink[1], defaultDrawingToolSettings().palettes.ink[1]);
 });
 
 test('pressure sensitivity uses actual input, supports zero-width variation, and stays bounded', () => {
@@ -91,10 +93,13 @@ test('serialized profiles restore the independent settings and all quick sizes',
   settings.profiles.fountain.opacity = 73;
   settings.profiles.fountain.quickWidths = [1.1, 4.2, 8.3];
   settings.profiles.fountain.activeQuickWidth = 1;
+  settings.palettes.ink[0] = '#abcdef';
   const restored = normalizeDrawingToolSettings(JSON.parse(JSON.stringify(settings)));
   assert.deepEqual(restored.profiles.fountain.quickWidths, [1.1, 4.2, 8.3]);
   assert.equal(restored.profiles.fountain.activeQuickWidth, 1);
   assert.equal(restored.profiles.fountain.opacity, 73);
+  assert.equal(restored.palettes.ink[0], '#abcdef');
+  assert.equal(restored.palettes.highlight.length, HIGHLIGHT_COLORS.length);
 });
 
 test('highlighter ordering is stable and only changes when requested', () => {
