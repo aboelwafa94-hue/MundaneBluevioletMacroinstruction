@@ -1482,7 +1482,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <div className="floating-bar-palette" role="group" aria-label={t('لوحة الألوان', 'Color palette')}
           style={compactScroll ? { order: barOrder.indexOf('palette') + 1 } : undefined}>
           {p.palette.map((color, index) => (
-            <span key={`${color}-${index}`} className="floating-bar-color-slot">
+            <span key={`floating-bar-color-slot-${index}`} className="floating-bar-color-slot">
               <button type="button" draggable data-floating-bar-color-index={index} data-testid={`floating-bar-color-${index}`}
                 aria-label={t(`لون ${index + 1}`, `Color ${index + 1}`)}
                 aria-description={t('انقر لاختيار اللون، وانقر عليه ثانية لفتحه مباشرة في منتقي الألوان، أو اسحبه لتغيير ترتيبه', 'Tap to apply; tap again to open the color picker, or drag to reorder')}
