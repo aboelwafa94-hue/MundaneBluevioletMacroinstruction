@@ -142,6 +142,7 @@ const READER_CONTROLS_KEY = 'aew:reader-controls';
 const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
 const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
+const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control';
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' };
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspacePane = 'primary' | 'secondary';
@@ -1125,6 +1126,21 @@ function Workspace({
   const [modeButtonPosition, setModeButtonPosition] = useState(() => readInputModeButtonPosition(
     typeof window === 'undefined' ? null : window.localStorage,
   ));
+  const [floatingInputControlVisible, setFloatingInputControlVisible] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem(FLOATING_MODE_CONTROL_VISIBLE_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FLOATING_MODE_CONTROL_VISIBLE_KEY, String(floatingInputControlVisible));
+    } catch {
+      // Keep the control usable when browser storage is unavailable.
+    }
+  }, [floatingInputControlVisible]);
   const clampModeButtonPosition = useCallback((position: InputModeButtonPosition) => {
     const button = modeButtonRef.current;
     return clampInputModeButtonPosition(
@@ -3873,7 +3889,7 @@ function Workspace({
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-2 sm:px-3">
+      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
         {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
           <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg',
@@ -3996,7 +4012,15 @@ function Workspace({
           />
         </div>
       </header>}
-      <MainToolbarCustomizer open={mainToolbarCustomizeOpen} onOpenChange={setMainToolbarCustomizeOpen} items={mainToolbarItems} onItemsChange={onMainToolbarItemsChange} t={t} />
+      <MainToolbarCustomizer
+        open={mainToolbarCustomizeOpen}
+        onOpenChange={setMainToolbarCustomizeOpen}
+        items={mainToolbarItems}
+        onItemsChange={onMainToolbarItemsChange}
+        floatingInputControlVisible={floatingInputControlVisible}
+        onFloatingInputControlVisibleChange={setFloatingInputControlVisible}
+        t={t}
+      />
       <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} onClose={() => setTeacherMenuOpen(false)} onSelect={startTeacherAction} />
       <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
 
@@ -4167,19 +4191,20 @@ function Workspace({
           </div>
         )}
         {isFs && shortcutOwner && meta?.kind === 'pdf' && (
-          <div data-testid="fullscreen-page-counter" dir="ltr" className="pointer-events-auto absolute bottom-3 right-3 z-[45] flex items-center gap-1.5">
+          <div data-testid="fullscreen-page-counter" dir="ltr"
+            className="pointer-events-auto absolute bottom-3 right-3 z-[45] flex items-center gap-1 rounded-2xl border border-border/70 bg-[hsl(221_46%_7%/0.78)] p-1.5 text-white shadow-lg backdrop-blur-md"
+            style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', right: 'max(0.75rem, env(safe-area-inset-right))' }}>
             {isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && (
-              <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-1">
+              <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-0.5">
                 <button type="button" data-testid="button-fullscreen-zoom-in"
                   aria-label={zoomPickMode === 'in' ? t('إلغاء وضع التكبير عند نقطة', 'Cancel zoom-in point mode') : t('اختر نقطة لتكبيرها', 'Choose a point to zoom in')}
                   aria-description={zoomPickMode === 'in' ? t('المس نقطة في الصفحة للتكبير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
                   aria-pressed={zoomPickMode === 'in'}
                   title={zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose')}
                   onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in'))}
-                  className={cn('grid size-12 shrink-0 touch-manipulation place-items-center rounded-full text-white transition-transform active:scale-90',
-                    zoomPickMode === 'in' ? 'text-[hsl(var(--gold))]' : 'hover:text-[hsl(var(--gold))]')}
-                  style={{ filter: 'drop-shadow(0 1px 3px rgba(0,0,0,.95))' }}>
-                  <ZoomIn className="size-5" />
+                  className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors active:scale-95',
+                    zoomPickMode === 'in' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-white/10 hover:text-[hsl(var(--gold))]')}>
+                  <ZoomIn className="size-[22px]" />
                 </button>
                 <button type="button" data-testid="button-fullscreen-zoom-out"
                   aria-label={zoomPickMode === 'out' ? t('إلغاء وضع التصغير عند نقطة', 'Cancel zoom-out point mode') : t('اختر نقطة لتصغيرها', 'Choose a point to zoom out')}
@@ -4187,21 +4212,21 @@ function Workspace({
                   aria-pressed={zoomPickMode === 'out'}
                   title={zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose')}
                   onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out'))}
-                  className={cn('grid size-12 shrink-0 touch-manipulation place-items-center rounded-full text-white transition-transform active:scale-90',
-                    zoomPickMode === 'out' ? 'text-[hsl(var(--gold))]' : 'hover:text-[hsl(var(--gold))]')}
-                  style={{ filter: 'drop-shadow(0 1px 3px rgba(0,0,0,.95))' }}>
-                  <ZoomOut className="size-5" />
+                  className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors active:scale-95',
+                    zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-white/10 hover:text-[hsl(var(--gold))]')}>
+                  <ZoomOut className="size-[22px]" />
                 </button>
+                <span aria-hidden="true" className="mx-0.5 h-8 w-px bg-white/20" />
                 <button type="button" data-testid="button-fullscreen-fit-page"
                   aria-label={t('ملاءمة العرض', 'Fit width')}
                   title={t('ملاءمة عرض الصفحة الحالية في وضع ملء الشاشة', 'Fit the current page to fullscreen width')}
                   onClick={fitCurrentPdfWidth}
-                  className="grid size-12 shrink-0 touch-manipulation place-items-center rounded-full text-white transition-transform hover:text-[hsl(var(--gold))] active:scale-90"
-                  style={{ filter: 'drop-shadow(0 1px 3px rgba(0,0,0,.95))' }}>
-                  <StretchHorizontal className="size-5" />
+                  className="grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors hover:bg-white/10 hover:text-[hsl(var(--gold))] active:scale-95">
+                  <StretchHorizontal className="size-[22px]" />
                 </button>
               </div>
             )}
+            {isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && <span aria-hidden="true" className="mx-0.5 h-8 w-px bg-white/20" />}
             {fullscreenCounterEditing ? (
               <form dir="ltr" onSubmit={(event) => {
                 event.preventDefault();
@@ -4209,7 +4234,7 @@ function Workspace({
                 if (Number.isFinite(requestedPage)) goPage(requestedPage);
                 else setFullscreenCounterValue(String(page));
                 setFullscreenCounterEditing(false);
-              }} className="theme-chrome flex h-9 items-center gap-1 rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.86)] px-2 shadow-md backdrop-blur-md">
+              }} className="flex h-11 items-center gap-1 rounded-xl px-2">
                 <span aria-hidden="true" className="text-muted-foreground">(</span>
                 <input autoFocus data-testid="input-fullscreen-page-counter" aria-label={t('رقم الصفحة للانتقال إليها', 'Page number to jump to')}
                   inputMode="numeric" value={fullscreenCounterValue}
@@ -4239,7 +4264,7 @@ function Workspace({
                 aria-label={t(`الصفحة ${page} من ${pageCount}، اضغط للانتقال إلى صفحة`, `Page ${page} of ${pageCount}; activate to jump to a page`)}
                 title={t('اضغط للانتقال إلى صفحة محددة', 'Click to jump to a specific page')}
                 onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(true); }}
-                className="theme-chrome flex h-9 items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] px-3 text-xs font-mono-num text-foreground shadow-md backdrop-blur-md hover:border-[hsl(var(--gold)/0.55)]">
+                className="flex h-11 items-center rounded-xl px-3 text-sm font-mono-num text-foreground transition-colors hover:bg-white/10">
                 ({page} / {pageCount})
               </button>
             )}
@@ -4247,9 +4272,9 @@ function Workspace({
         )}
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-top-utility-controls" dir="ltr"
-            className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-6">
+             className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-2">
             <div role="group" aria-label={t('التنقل بين الملفات', 'File navigation')}
-              className="flex shrink-0 items-center gap-4">
+              className="flex shrink-0 items-center gap-1.5">
               <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
                 aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
                 className="theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80"
@@ -4266,7 +4291,7 @@ function Workspace({
             {meta?.kind === 'pdf' && <>
               <span aria-hidden="true" className="h-9 w-px shrink-0 bg-border/60" />
               <div role="group" aria-label={t('أدوات الدرس والرسم', 'Teaching and drawing tools')}
-                className="flex shrink-0 items-center gap-4">
+                className="flex shrink-0 items-center gap-1.5">
                 <button type="button" data-testid="button-open-teacher-tools-fullscreen" aria-label={t('أدوات المعلم', 'Teaching tools')}
                   aria-pressed={teacherMenuOpen || !!teacherSelectionMode} aria-expanded={teacherMenuOpen}
                   onClick={() => setTeacherMenuOpen((open) => !open)}
@@ -4478,7 +4503,7 @@ function Workspace({
           </div>
         )}
 
-        {shortcutOwner && meta && (
+        {floatingInputControlVisible && shortcutOwner && meta && (
           <button
             ref={modeButtonRef}
             type="button"
