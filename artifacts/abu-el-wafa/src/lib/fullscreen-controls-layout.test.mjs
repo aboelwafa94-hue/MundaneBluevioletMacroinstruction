@@ -47,8 +47,10 @@ test('fullscreen exit stays visible unless a persistent floating-mode toggle alr
 
   assert.ok(control, 'expected a persistent fullscreen exit button');
   assert.match(control, /absolute right-3 top-3/);
+  assert.match(control, /size-10 touch-manipulation/);
+  assert.match(control, /data-testid="fullscreen-exit-expanded-hit-area" className="absolute -inset-2/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);
-  assert.match(control, /<Minimize2/);
+  assert.match(control, /<Minimize2 className="relative z-10 size-4"/);
   assert.match(workspaceSource, /\{isFs && shortcutOwner && !hidePinnedFullscreenExit && \(\s*<button type="button" data-testid="button-fullscreen-toggle-pinned"/);
 });
 

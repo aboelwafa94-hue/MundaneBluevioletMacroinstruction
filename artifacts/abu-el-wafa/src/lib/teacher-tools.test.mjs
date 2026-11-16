@@ -85,8 +85,8 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(teachingMenu, /id: 'cover'/);
   assert.match(teachingMenu, /id: 'exam'/);
   assert.match(workspace, /cropCanvasToPng/);
-  assert.match(workspace, /annKey\(docId, 'board', boardPage\)/);
-  assert.match(workspace, /annKey\(docId, 'page', pageNumber\)/);
+  assert.match(workspace, /annotationKeyFor\('board', boardPage\)/);
+  assert.match(workspace, /annotationKeyFor\('page', pageNumber\)/);
   assert.match(selection, /canStartTeacherSelectionPointer\(event\.pointerType, event\.button, event\.isPrimary, true\)/);
   assert.match(selection, /if \(allowTouch\) onCancel\(\)/);
   assert.match(workspace, /shouldYieldWorkspacePointerToTeacherSelection/);
