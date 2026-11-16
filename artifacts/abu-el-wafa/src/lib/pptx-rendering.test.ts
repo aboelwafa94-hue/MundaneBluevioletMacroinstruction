@@ -14,6 +14,24 @@ import {
 
 const fakeCanvas = {} as HTMLCanvasElement;
 
+test('PPTX paragraph defaults are initialized before bullet parsing', async () => {
+  const rendererSource = await readFile(
+    new URL('../../node_modules/pptx-browser/src/render.js', import.meta.url),
+    'utf8',
+  );
+  const paragraphStart = rendererSource.indexOf('for (const para of paragraphs)');
+  const defaultRunStyle = rendererSource.indexOf("const defRPr = g1(pPr, 'defRPr');", paragraphStart);
+  const bulletParser = rendererSource.indexOf(
+    'const bullet = pPr ? parseBullet(pPr, defRPr, themeColors, themeData) : null;',
+    paragraphStart,
+  );
+
+  assert.notEqual(paragraphStart, -1);
+  assert.notEqual(defaultRunStyle, -1);
+  assert.notEqual(bulletParser, -1);
+  assert.ok(defaultRunStyle < bulletParser);
+});
+
 test('PPTX renderer modules are optimized before first use and fetch errors show a safe recovery message', async () => {
   const viteConfig = await readFile(new URL('../../vite.config.ts', import.meta.url), 'utf8');
   assert.match(viteConfig, /optimizeDeps:\s*\{\s*include:\s*\[[^\]]*'pptx-browser'[^\]]*'pptx-browser\/animation'/s);
