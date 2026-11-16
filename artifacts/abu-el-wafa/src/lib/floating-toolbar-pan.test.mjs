@@ -89,8 +89,9 @@ test('Floating Bar auto-collapses only when it is free-floating', () => {
 
 test('fullscreen top docking merges the bar without moving existing controls', () => {
   assert.match(component, /data-fullscreen-top-merged=\{fullscreenTopDocked \? 'true' : undefined\}/);
-  assert.match(component, /fullscreenTopDocked = compactScroll && p\.fullscreen && dock === 'top'/);
-  assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top'\s*&& p\.state\.positioned && !p\.state\.collapsed && !drag/);
+  assert.match(component, /fullscreenTopDocked = compactScroll && p\.fullscreen && dock === 'top'\s*&& !p\.state\.collapsed && !drag/);
+  assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top'\s*&& \(p\.state\.positioned \|\| p\.fullscreen\) && !p\.state\.collapsed && !drag/);
+  assert.match(component, /const compactDockedHorizontal = compactScroll && \(p\.state\.positioned \|\| \(p\.fullscreen && dock === 'top'\)\)/);
   assert.match(component, /data-toolbar-top-safe-insets=\{topDockedExpanded \? 'true' : undefined\}/);
   assert.match(component, /fullscreen-top-utility-controls/);
   assert.match(component, /button-fullscreen-toggle-pinned/);
@@ -100,6 +101,9 @@ test('fullscreen top docking merges the bar without moving existing controls', (
   assert.match(component, /fullscreen-toolbar-right-reserve/);
   assert.match(styles, /data-toolbar-top-safe-insets="true"\]\s*\{\s*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 0px\);\s*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 144px\)/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-tools-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-fullscreen-top-merged="true"\]\s*\{[^}]*justify-content:\s*center;/s);
+  assert.match(styles, /\.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*justify-content:\s*safe center;/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule:not\(\.toolbar-vertical-shell\) \.toolbar-tools-viewport\s*\{[^}]*flex:\s*0 1 auto;/s);
 });
 
 test('docked Floating Bar fills top and bottom edges; floating mode stays compact', () => {
@@ -108,7 +112,8 @@ test('docked Floating Bar fills top and bottom edges; floating mode stays compac
   assert.match(component, /width: compactDockedExpanded \? '100%'/);
   assert.match(component, /compactCollapsedEdge \? \{ left: '50%', right: 'auto', transform: 'translateX\(-50%\)' \}/);
   assert.match(component, /data-toolbar-flow-mode=\{dock === 'float' \|\| \(drag && compactDockedHorizontal\) \? 'floating' : 'docked'\}/);
-  assert.match(styles, /data-toolbar-edge-fill\]\s*\{\s*width:\s*100%;\s*max-width:\s*100%;\s*justify-content:\s*space-between/s);
+  assert.match(styles, /data-toolbar-edge-fill\]\s*\{\s*width:\s*100%;\s*max-width:\s*100%;\s*justify-content:\s*center/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule:not\(\.toolbar-vertical-shell\)\s*\{\s*justify-content:\s*center;/s);
   assert.match(styles, /data-toolbar-flow-mode="floating"\]\s*\{\s*gap:\s*0;\s*padding:\s*2px 4px;/);
   assert.match(component, /const floatingWidth = edgeFilled/);
   assert.match(component, /w: floatingWidth/);

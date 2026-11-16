@@ -25,7 +25,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /toolHalf\.addEventListener\('wheel', onMateRingWheel, \{ passive: false \}\)/);
   assert.match(component, /radialToolDragDelta\(\{\s*delta: coordinate - previousCoordinate,\s*axis: start\.axis,\s*itemExtent: 36,\s*\}\)/);
   assert.match(component, /radialToolScrollDelta\(\{ deltaX: -rawDelta \* unitScale, itemExtent: 80 \}\)/);
-  assert.match(component, /const mateEntries = \[\s*\.\.\.mainEntries,\s*\.\.\.shapeEntries,\s*\.\.\.utilityEntries,/);
+  assert.match(component, /const mateEntries = \[\s*\.\.\.mainEntriesWithSeparators,\s*\.\.\.shapeEntries,\s*\.\.\.utilityEntries,/);
   assert.match(component, /mateEntries\.slice\(mateFirstIndex, mateLastIndex\)/);
   assert.match(component, /setMateScrollOffset\(\(current\) => Math\.max\(0, Math\.min\(mateMaxScrollStart, current \+ scrollDelta\)\)\)/);
   assert.match(component, /data-testid="radial-mate-tool-half"/);
@@ -47,6 +47,9 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /data-testid=\{`radial-closed-width-\$\{widthIndex \+ 1\}`\}/);
   assert.match(component, /data-testid="radial-closed-width-settings"/);
   assert.match(component, /setLevelClose\(widthIndex\)/);
+  assert.match(component, /id: 'utility-menu', angle: 90/);
+  assert.match(component, /data-testid=\{`radial-\$\{control\.id\}`\}/);
+  assert.match(component, /aria-expanded=\{control\.id === 'utility-menu' \? fly === 'utility' : undefined\}/);
   const closedMateStart = component.indexOf('{!open && isMate && <>');
   const closedOtherStylesStart = component.indexOf('{!open && !isMate && <>', closedMateStart);
   assert.notEqual(closedMateStart, -1);
@@ -54,10 +57,12 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   const closedMate = component.slice(closedMateStart, closedOtherStylesStart);
   assert.doesNotMatch(closedMate, /button-radial-grip-closed|QuickColorRack/);
   assert.match(closedMate, /data-testid="button-radial-open"/);
-  assert.match(component, /data-testid="radial-scroll-position"/);
-  assert.match(component, /\{\(isMate \|\| page === 2\) && <>/);
+  assert.doesNotMatch(component, /data-testid="radial-scroll-position"/);
+  assert.match(component, /\{open && !isMate && <div className="radial-utility-rail/);
+  assert.match(component, /id: 'utility-menu', angle: 90,[\s\S]*?toggleFly\('utility', event\)/);
+  assert.match(component, /\{page === 2 && <>/);
   assert.match(component, /\{!isMate && <>\s*<button type="button" data-testid="radial-page-prev"/);
-  assert.match(component, /: <span data-testid="radial-page-indicator" dir="ltr"/);
+  assert.match(component, /<span data-testid="radial-page-indicator" dir="ltr"/);
   assert.match(component, /isMate \? p\.presentation\.matepadRadialSize/);
   assert.match(component, /matepadIconSpacing: number/);
   assert.match(component, /matepadIconSpacing: Number\.isFinite\(value\?\.matepadIconSpacing\)/);
@@ -76,14 +81,14 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /applyMateQuickColor\(color, p\.quickColorOpacities\[colorIndex\] \?\? undefined, event, colorIndex\)/);
   assert.match(component, /لوحة ألوان كاملة/);
   const utilityRailStart = component.indexOf('className="radial-utility-rail');
-  const utilityMenuStart = component.indexOf('data-testid="radial-utility-menu"', utilityRailStart);
   assert.notEqual(utilityRailStart, -1);
-  assert.notEqual(utilityMenuStart, -1);
-  const utilityRail = component.slice(utilityRailStart, utilityMenuStart);
-  assert.doesNotMatch(utilityRail, /data-testid="radial-page-(?:prev|next)"/);
+  const utilityRail = component.slice(utilityRailStart, component.indexOf('</div>}', utilityRailStart));
+  assert.doesNotMatch(utilityRail, /data-testid="radial-scroll-position"/);
+  assert.match(utilityRail, /data-testid="radial-utility-menu"/);
+  assert.match(css, /\.radial-fixed-control/);
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
   assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)[^}]*touch-action:\s*none/s);
-  assert.match(css, /\.radial-scroll-track\s*\{/);
+  assert.doesNotMatch(css, /\.radial-scroll-track\s*\{/);
 });
 
 test('classic radial does not receive Huawei swipe or wheel handlers', async () => {

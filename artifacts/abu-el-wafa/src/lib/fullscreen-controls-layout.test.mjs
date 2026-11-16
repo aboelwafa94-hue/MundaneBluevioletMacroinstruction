@@ -25,8 +25,8 @@ test('fullscreen file, back, teacher, and geometry controls share one responsive
     assert.ok(controlGroup.includes(`data-testid="${testId}"`), `${testId} must be in the shared group`);
   }
   assert.match(controlGroup, /absolute left-3 top-3[\s\S]*flex-wrap/);
-  assert.match(controlGroup, /max-w-\[calc\(100vw-8rem\)\][\s\S]*gap-6/);
-  assert.match(controlGroup, /File navigation[\s\S]*items-center gap-4/);
+  assert.match(controlGroup, /max-w-\[calc\(100vw-8rem\)\][\s\S]*gap-2/);
+  assert.match(controlGroup, /File navigation[\s\S]*items-center gap-1\.5/);
   assert.match(workspaceSource, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[70\][\s\S]*isFullscreen \? 'top-3' : 'top-14'/);
   assert.equal(
     (workspaceSource.match(/data-testid="button-open-teacher-tools-fullscreen"/g) ?? []).length,
