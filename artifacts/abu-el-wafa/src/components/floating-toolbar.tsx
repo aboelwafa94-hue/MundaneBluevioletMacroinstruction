@@ -1257,7 +1257,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           testId={p.state.collapsed ? 'input-mode-toggle-full' : 'input-mode-toggle'}
           label={`${p.inputMode === 'write'
             ? t('وضع الكتابة نشط — اضغط للتحويل إلى السحب', 'Write mode — click for scroll')
-            : t('وضع السحب نشط — اضغط للتحويل إلى الكتابة', 'Scroll mode — click for write')}${p.inputMode === 'write' ? ` · ${t('عجلة الماوس تمرر الصفحة', 'mouse wheel scrolls')}` : ` · ${t('لا يُرسم أثناء السحب', 'no ink while dragging')}`}${p.presenterOn ? ` · ${t('معلّق أثناء مؤشر العرض', 'paused while pointer is on')}` : ''}`}
+            : t('وضع السحب نشط — اسحب في الاتجاهين لتحريك الصفحة', 'Scroll mode — drag in either direction to move the page')}${p.inputMode === 'write' ? ` · ${t('عجلة الماوس تمرر الصفحة', 'mouse wheel scrolls')}` : ` · ${t('لا يُرسم أثناء السحب', 'no ink while dragging')}`}${p.presenterOn ? ` · ${t('معلّق أثناء مؤشر العرض', 'paused while pointer is on')}` : ''}`}
           shortcut={p.keys.toggleMode}
           active={p.inputMode === 'write'}
           onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}

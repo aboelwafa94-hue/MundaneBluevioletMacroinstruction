@@ -4,6 +4,7 @@ import {
   canUseAnnotationPointer, detectRuntimeInputEnvironment, getPlatformInputAdapter, inputDeviceProfilesForRuntime, normalizeInputDeviceProfile,
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
+import { applyPointerPan } from './pointer-pan';
 import {
   ANDROID_PEN_MOVE_BUFFER_LIMIT,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
@@ -71,6 +72,12 @@ test('Android pen-only and pen-plus-touch modes are independent from mouse and W
   assert.equal(resolvePointerInteractionMode('scroll', 'touch', false, false), 'scroll');
   assert.equal(resolvePointerInteractionMode('scroll', 'pen', true, true), 'write');
   assert.equal(resolvePointerInteractionMode('scroll', 'mouse', true, true), 'scroll');
+});
+
+test('scroll-mode pointer dragging moves the page horizontally and vertically together', () => {
+  const surface = { scrollLeft: 100, scrollTop: 250 };
+  applyPointerPan(surface, -24, 36, 1.5);
+  assert.deepEqual(surface, { scrollLeft: 64, scrollTop: 304 });
 });
 
 test('Android input preferences persist safely and clamp the pen shortcut settings', () => {
