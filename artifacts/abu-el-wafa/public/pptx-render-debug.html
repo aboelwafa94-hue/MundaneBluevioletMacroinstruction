@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Temporary PowerPoint render check</title>
+  <style>
+    body { margin: 0; padding: 20px; background: #f3f4f6; color: #111827; font: 14px sans-serif; }
+    #status { position: sticky; top: 0; padding: 12px; background: #fff; border: 1px solid #d1d5db; z-index: 2; }
+    #slides { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 16px; }
+    article { min-width: 0; padding: 12px; background: #fff; border: 1px solid #d1d5db; }
+    canvas { display: block; max-width: 100%; height: auto; border: 1px solid #cbd5e1; background: white; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <div id="status">Loading presentation…</div>
+  <main id="slides"></main>
+  <script type="module">
+    import { PptxRenderer } from '/node_modules/.vite/deps/pptx-browser.js';
+
+    const status = document.querySelector('#status');
+    const host = document.querySelector('#slides');
+    const filePath = '/@fs' + encodeURI('/home/runner/workspace/attached_assets/0_التكاثر_الدرس_التاني_التفوق_Autosaved_1794827256381.pptx');
+
+    try {
+      const response = await fetch(filePath);
+      if (!response.ok) throw new Error(`PPTX fetch failed: ${response.status}`);
+      const renderer = new PptxRenderer();
+      await renderer.load(await response.blob());
+      const info = renderer.getInfo();
+      status.textContent = `Loaded ${info.slideCount} slides (${info.width} × ${info.height}). Rendering selected pages…`;
+
+      for (const page of [2, 3, 4, 10, 50, 99, 100]) {
+        const card = document.createElement('article');
+        const title = document.createElement('h2');
+        title.textContent = `Slide ${page}`;
+        const canvas = document.createElement('canvas');
+        card.append(title, canvas);
+        host.append(card);
+        await renderer.renderSlide(page - 1, canvas, 420);
+      }
+      status.textContent = `Rendered slides 2, 3, 4, 10, 50, 99 and 100 from a ${info.slideCount}-slide deck.`;
+    } catch (error) {
+      status.textContent = `ERROR: ${error instanceof Error ? error.stack || error.message : String(error)}`;
+    }
+  </script>
+</body>
+</html>
