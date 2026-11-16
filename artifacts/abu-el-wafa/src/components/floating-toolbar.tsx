@@ -603,9 +603,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const horizontalScroll = compactScroll && !vertical;
   const verticalScroll = compactScroll && vertical;
   const fullscreenTopDocked = compactScroll && p.fullscreen && dock === 'top'
-    && p.state.positioned && !p.state.collapsed && !drag;
+    && !p.state.collapsed && !drag;
   const topDockedExpanded = compactScroll && dock === 'top'
-    && p.state.positioned && !p.state.collapsed && !drag;
+    && (p.state.positioned || p.fullscreen) && !p.state.collapsed && !drag;
   const verticalRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 56 : 68;
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
@@ -996,7 +996,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   /* ---------- placement ---------- */
   const defaultCompactTopLeft = p.state.style === 'compact' && dock === 'top'
     && !p.state.positioned && !drag;
-  const compactDockedHorizontal = compactScroll && p.state.positioned
+  const compactDockedHorizontal = compactScroll && (p.state.positioned || (p.fullscreen && dock === 'top'))
     && (dock === 'top' || dock === 'bottom');
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
@@ -2616,7 +2616,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       active: fly === 'quickColors',
     },
     {
-      id: 'input-mode', angle: 40,
+      id: 'input-mode', angle: 38,
       label: t(p.inputMode === 'write' ? 'وضع الكتابة، اضغط للتبديل إلى السحب' : 'وضع السحب، اضغط للتبديل إلى الكتابة',
         p.inputMode === 'write' ? 'WRITE mode, click to switch to SCROLL' : 'SCROLL mode, click to switch to WRITE'),
       icon: radialIconVisual(p.inputMode === 'write' ? 'input-mode-write' : 'input-mode-scroll',
@@ -2627,7 +2627,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       active: false,
     },
     {
-      id: 'tool-arc-toggle', angle: 68,
+      id: 'tool-arc-toggle', angle: 64,
       label: t(mateToolArcVisible ? 'إخفاء قوس الأدوات' : 'إظهار قوس الأدوات',
         mateToolArcVisible ? 'Hide tool arc' : 'Show tool arc'),
       icon: radialIconVisual(mateToolArcVisible ? 'tool-arc-hidden' : 'tool-arc-visible',
@@ -2636,6 +2636,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           : <Eye className="size-3.5" style={{ color: radialIconTint('teacher-tools', p.presentation.theme, true), strokeWidth: 2.6 }} />, 14),
       action: () => setMateToolArcVisible((visible) => !visible),
       active: false,
+    },
+    {
+      id: 'utility-menu', angle: 90, label: t('أدوات إضافية', 'More toolbar actions'),
+      icon: radialIconVisual('more', <MoreHorizontal className="size-5" style={{ strokeWidth: 2.7 }} />, 20),
+      action: (event: React.MouseEvent<HTMLButtonElement>) => toggleFly('utility', event),
+      active: fly === 'utility',
     },
   ];
 
@@ -2695,6 +2701,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                data-testid={`radial-${control.id}`} aria-label={control.label} title={control.label}
                aria-pressed={control.id === 'tool-arc-toggle' ? mateToolArcVisible
                  : control.id === 'input-mode' ? p.inputMode === 'write' : control.active}
+                aria-expanded={control.id === 'utility-menu' ? fly === 'utility' : undefined}
                onClick={control.action}
                className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
                  control.id === 'input-mode' && cn('size-8', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll'),
@@ -2896,23 +2903,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         </div>
       </>}
     </div>
-    {open && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(240px,calc(100vw-16px))] -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border shadow-md"
+    {open && !isMate && <div className="radial-utility-rail absolute left-1/2 flex max-w-[min(240px,calc(100vw-16px))] -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border shadow-md"
       style={{ top: openSize + 6 }}>
-       {isMate
-         ? mateMaxScrollStart > 0 && <span data-testid="radial-scroll-position" role="progressbar"
-             aria-label={t('موضع الأدوات الظاهر', 'Visible tools position')}
-              aria-valuemin={0} aria-valuemax={mateMaxScrollStart} aria-valuenow={normalizedMateScrollOffset}
-              title={t('اسحب قوس الأدوات يمينًا أو يسارًا لعرض بقية الأيقونات', 'Drag the tool arc left or right to reveal more icons')}
-             className="radial-scroll-track">
-             <i style={{
-               width: `${Math.max(22, (mateVisibleCount / mateEntries.length) * 100)}%`,
-                marginInlineStart: `${(normalizedMateScrollOffset / mateMaxScrollStart) * (100 - Math.max(22, (mateVisibleCount / mateEntries.length) * 100))}%`,
-             }} />
-           </span>
-         : <span data-testid="radial-page-indicator" dir="ltr"
-             className="whitespace-nowrap text-[9px] font-mono-num font-semibold text-foreground">{page + 1} / 3</span>}
-      {!isMate && <span className="whitespace-nowrap text-[9px] text-muted-foreground">{pageLabels[page]}</span>}
-      {(isMate || page === 2) && <>
+       <span data-testid="radial-page-indicator" dir="ltr"
+         className="whitespace-nowrap text-[9px] font-mono-num font-semibold text-foreground">{page + 1} / 3</span>
+      <span className="whitespace-nowrap text-[9px] text-muted-foreground">{pageLabels[page]}</span>
+      {page === 2 && <>
         <span aria-hidden className="h-4 w-px bg-border/80" />
         <button type="button" data-testid="radial-utility-menu" aria-label={t('أدوات إضافية', 'More toolbar actions')}
           aria-expanded={fly === 'utility'} onClick={(event) => toggleFly('utility', event)}

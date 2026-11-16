@@ -1021,22 +1021,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(221 38% 15%);
 }
 .radial-utility-rail button:hover { border-color: hsl(41 68% 50%); background: white; }
-.radial-scroll-track {
-  position: relative;
-  display: block;
-  width: 48px;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: hsl(0 0% 100% / .5);
-}
-.radial-scroll-track i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: hsl(41 82% 58%);
-  transition: margin 120ms ease, width 120ms ease;
-}
 .radial-mode-switch {
   border: 1px solid hsl(0 0% 100% / .12);
 }
@@ -1190,9 +1174,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 [data-toolbar-theme="light"] .radial-center-surface {
   background-color: hsl(0 0% 98% / var(--toolbar-surface-opacity, .98));
-}
-[data-toolbar-theme="light"] .radial-scroll-track {
-  background: hsl(220 20% 35% / .48);
 }
 [data-toolbar-theme="light"] .radial-c-center-button { color: hsl(221 38% 15%); }
 [data-toolbar-theme="light"] .radial-c-center-ring { border-color: hsl(221 38% 15% / .76); }
@@ -1496,7 +1477,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill] {
   width: 100%;
   max-width: 100%;
-  justify-content: space-between;
+  justify-content: center;
   border-radius: 0 !important;
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill="top"] {
@@ -1634,6 +1615,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   min-width: 0;
   min-height: 0;
 }
+.toolbar-surface.floating-bar-capsule .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
+  justify-content: safe center;
+}
 .toolbar-surface.floating-bar-capsule .toolbar-tools-content {
   display: flex;
   width: max-content;
@@ -1641,6 +1625,28 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   align-items: center;
   gap: 4px;
   margin-inline: auto;
+}
+.toolbar-surface.floating-bar-capsule[data-fullscreen-top-merged="true"] {
+  justify-content: center;
+}
+.toolbar-surface.floating-bar-capsule:not(.toolbar-vertical-shell) {
+  justify-content: center;
+}
+.toolbar-surface.floating-bar-capsule:not(.toolbar-vertical-shell) .toolbar-tools-viewport {
+  width: max-content;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+.fullscreen-page-counter-icon {
+  color: hsl(222 45% 10%);
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.95)) drop-shadow(0 1px 2px rgb(0 0 0 / 0.85));
+}
+.fullscreen-page-counter-number {
+  color: #0b1020;
+  font-size: 15px;
+  font-weight: 800;
+  -webkit-text-stroke: 0.35px rgb(255 255 255 / 0.98);
+  text-shadow: 0 0 1px rgb(255 255 255 / 0.98), 0 1px 2px rgb(0 0 0 / 0.98);
 }
 .toolbar-surface.floating-bar-capsule .toolbar-tools-content > * {
   flex-shrink: 0;
