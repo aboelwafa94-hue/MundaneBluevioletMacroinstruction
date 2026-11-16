@@ -8,6 +8,7 @@ import {
   resolvePptxScrollAxis,
   resolvePptxNavigationTransition,
   resolvePptxSwipeDirection,
+  resolvePptxWheelDirection,
   renderStaticPptxSlide,
   visitPptxSlideAnnotations,
 } from './pptx-rendering';
@@ -106,6 +107,14 @@ test('fullscreen PPTX swipe direction follows the selected axis and ignores shor
   assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 240), 1);
 });
 
+test('fullscreen single-page PPTX wheel direction follows the selected axis', () => {
+  assert.equal(resolvePptxWheelDirection(0, 80, 'vertical'), 1);
+  assert.equal(resolvePptxWheelDirection(0, -80, 'vertical'), -1);
+  assert.equal(resolvePptxWheelDirection(-50, 0, 'horizontal'), -1);
+  assert.equal(resolvePptxWheelDirection(50, 0, 'horizontal'), 1);
+  assert.equal(resolvePptxWheelDirection(0, 1, 'vertical'), null);
+});
+
 test('PPTX fullscreen fits each complete slide and keeps scroll layout consistent with its axis', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /else if \(meta\?\.kind === 'pptx'\) \{\s*applyFitMode\('page'\);/);
@@ -123,7 +132,10 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   assert.match(workspace, /requestPptxTransition\(page, next\)/);
   assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
   assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
-  assert.match(workspace, /const axis = scrollAxis === 'horizontal' \? 'horizontal' : 'vertical';\s*const direction = resolvePptxSwipeDirection\(\s*event\.clientX - swipe\.x,\s*event\.clientY - swipe\.y,\s*axis,\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
+  assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*axis,\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
+  assert.match(workspace, /const direction = quickDirection \?\? \(activeTurnMode !== 'continuous'/);
+  assert.match(workspace, /resolvePptxWheelDirection\(dx, dy, wheelAxis, 0\.5\)/);
+  assert.match(workspace, /if \(isFullscreenPptx && activeTurnMode !== 'continuous'\)/);
   assert.match(workspace, /goPage\(swipe\.page \+ direction\)/);
   assert.match(workspace, /transitionFromPage=\{p\.pptxTransitionFromPage\}/);
   assert.match(canvas, /const target = document\.createElement\('canvas'\)/);

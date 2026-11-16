@@ -44,6 +44,18 @@ export function resolvePptxScrollAxis(direction: 'vertical' | 'horizontal' | 'au
   return direction === 'horizontal' ? 'horizontal' : 'vertical';
 }
 
+export function resolvePptxWheelDirection(
+  deltaX: number,
+  deltaY: number,
+  axis: 'horizontal' | 'vertical',
+  minDelta = 2,
+): -1 | 1 | null {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY) || !Number.isFinite(minDelta) || minDelta < 0) return null;
+  const primary = axis === 'horizontal' ? deltaX : deltaY;
+  if (Math.abs(primary) < minDelta) return null;
+  return primary > 0 ? 1 : -1;
+}
+
 export function resolvePptxSwipeDirection(
   deltaX: number,
   deltaY: number,
