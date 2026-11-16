@@ -1642,11 +1642,27 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.95)) drop-shadow(0 1px 2px rgb(0 0 0 / 0.85));
 }
 .fullscreen-page-counter-number {
-  color: #0b1020;
-  font-size: 15px;
+  color: #fff;
+  font-size: 16px;
   font-weight: 800;
-  -webkit-text-stroke: 0.35px rgb(255 255 255 / 0.98);
-  text-shadow: 0 0 1px rgb(255 255 255 / 0.98), 0 1px 2px rgb(0 0 0 / 0.98);
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 0.25px rgb(7 12 20 / 0.98);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 1), 0 0 6px rgb(0 0 0 / 0.95);
+}
+.fullscreen-page-counter-separator {
+  color: rgb(255 255 255 / 0.9);
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-text-stroke: 0;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 1);
+}
+.fullscreen-page-counter-total {
+  color: rgb(255 255 255 / 0.96);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 0.15px rgb(7 12 20 / 0.98);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 1), 0 0 5px rgb(0 0 0 / 0.9);
 }
 .toolbar-surface.floating-bar-capsule .toolbar-tools-content > * {
   flex-shrink: 0;

@@ -151,12 +151,15 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
      assert.match(workspace, /<ZoomOut className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
     assert.match(workspace, /grid h-\[52px\] w-\[52px\] shrink-0 touch-manipulation/);
      assert.match(workspace, /<ArrowLeftRight className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
-  assert.match(workspace, /className="fullscreen-page-counter-number flex h-11 items-center rounded-xl px-3 text-sm font-mono-num transition-colors hover:bg-white\/10"/);
-  assert.match(workspace, /fullscreen-page-counter-number whitespace-nowrap text-xs font-mono-num/);
+   assert.match(workspace, /className="fullscreen-page-counter-number flex h-11 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white\/10"/);
+   assert.match(workspace, /fullscreen-page-counter-separator whitespace-nowrap text-xs font-mono-num/);
+   assert.match(workspace, /<span>\{page\}<\/span>[\s\S]*?fullscreen-page-counter-separator[\s\S]*?fullscreen-page-counter-total/);
+   assert.doesNotMatch(workspace, /\(\{page\} \/ \{pageCount\}\)/);
   assert.match(workspace, /bg-background text-center text-xs font-mono-num text-foreground outline-none/);
   assert.doesNotMatch(workspace, /fullscreen-page-counter" dir="ltr"\s+className="[^"]*(?:bg-\[hsl\(221_46%_7%\/0\.78\)\]|backdrop-blur-md|shadow-lg)/);
   assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-icon\s*\{[^}]*color:\s*hsl\(222 45% 10%\);[^}]*filter:\s*drop-shadow/s);
-  assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*#0b1020;[^}]*font-size:\s*15px;[^}]*font-weight:\s*800;[^}]*-webkit-text-stroke:\s*0\.35px/s);
+   assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*#fff;[^}]*font-size:\s*16px;[^}]*font-weight:\s*800;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*-webkit-text-stroke:\s*0\.25px/s);
+   assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-total\s*\{[^}]*font-size:\s*13px;[^}]*font-variant-numeric:\s*tabular-nums/s);
   assert.match(workspace, /input-fullscreen-page-counter/);
   assert.match(workspace, /button-fullscreen-page-counter-submit/);
   assert.match(workspace, /const requestedPage = Number\.parseInt\(fullscreenCounterValue, 10\)/);
