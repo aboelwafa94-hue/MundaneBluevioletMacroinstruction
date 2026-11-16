@@ -28,7 +28,7 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.match(component, /toolbar-fixed-controls[\s\S]*?button-presenter-pointer/);
   assert.match(component, /data-testid="toolbar-scroll-viewport"[\s\S]*?onPointerDown=\{onToolbarScrollPointerDown\}/);
   assert.ok(component.indexOf('data-testid="toolbar-fixed-controls"') < component.indexOf('data-testid="toolbar-scroll-viewport'));
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.floating-bar-palette\s*\{[^}]*grid-template-columns:\s*repeat\(2, 18px\)/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.floating-bar-palette\s*\{[^}]*grid-template-columns:\s*repeat\(1, 18px\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-scroll \.floating-bar-palette\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*nowrap;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.toolbar-compact-width\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-shell \.toolbar-fixed-controls \.relative\.flex\.items-center[\s\S]*?flex-direction:\s*column/s);
