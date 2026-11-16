@@ -24,6 +24,19 @@ export function resolvePptxScrollAxis(direction: 'vertical' | 'horizontal' | 'au
   return direction === 'horizontal' ? 'horizontal' : 'vertical';
 }
 
+export function resolvePptxSwipeDirection(
+  deltaX: number,
+  deltaY: number,
+  axis: 'horizontal' | 'vertical',
+  minDistance = 64,
+): -1 | 1 | null {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return null;
+  const primary = axis === 'horizontal' ? deltaX : deltaY;
+  const crossAxis = axis === 'horizontal' ? deltaY : deltaX;
+  if (Math.abs(primary) < minDistance || Math.abs(primary) < Math.abs(crossAxis) * 1.2) return null;
+  return primary < 0 ? 1 : -1;
+}
+
 export type SlideAnnotationReader = (pageNumber: number) => Promise<unknown[]>;
 
 export async function renderStaticPptxSlide(
