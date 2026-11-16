@@ -72,7 +72,7 @@ test('Floating Bar collapses to one draggable selected-tool icon and expands on 
   assert.match(component, /data-toolbar-selected-tool=\{selectedToolId\}/);
   assert.match(component, /data-testid="floating-bar-current-tool"/);
   assert.match(component, /collapsedFloatingBar:\s*p\.state\.style === 'compact' && p\.state\.collapsed/);
-  assert.match(component, /defaultCompactTopLeft/);
+  assert.match(component, /const compactDockedHorizontal = compactScroll && \(dock === 'top' \|\| dock === 'bottom'\)/);
   assert.doesNotMatch(component, /toolbar-collapsed-controls/);
 });
 
@@ -90,15 +90,24 @@ test('Floating Bar auto-collapses only when it is free-floating', () => {
 test('fullscreen top docking merges the bar without moving existing controls', () => {
   assert.match(component, /data-fullscreen-top-merged=\{fullscreenTopDocked \? 'true' : undefined\}/);
   assert.match(component, /fullscreenTopDocked = compactScroll && p\.fullscreen && dock === 'top'\s*&& !p\.state\.collapsed && !drag/);
-  assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top'\s*&& \(p\.state\.positioned \|\| p\.fullscreen\) && !p\.state\.collapsed && !drag/);
-  assert.match(component, /const compactDockedHorizontal = compactScroll && \(p\.state\.positioned \|\| \(p\.fullscreen && dock === 'top'\)\)/);
+  assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top' && !p\.state\.collapsed && !drag/);
+  assert.match(component, /const compactDockedHorizontal = compactScroll && \(dock === 'top' \|\| dock === 'bottom'\)/);
   assert.match(component, /data-toolbar-top-safe-insets=\{topDockedExpanded \? 'true' : undefined\}/);
   assert.match(component, /fullscreen-top-utility-controls/);
   assert.match(component, /button-fullscreen-toggle-pinned/);
   assert.match(component, /button-header-fullscreen/);
-  assert.match(component, /Math\.max\(reserve, 144, bounds\.right - rect\.left \+ 16\)/);
+  assert.match(component, /const requestedRightReserve = rightRects\.reduce/);
+  assert.match(component, /const mainToolbar = !p\.fullscreen/);
+  assert.match(component, /mainToolbarControls\(\)\.map\(\(element\) => element\.getBoundingClientRect\(\)\)/);
+  assert.match(component, /mainToolbar\?\.querySelector<HTMLElement>\('\.main-toolbar-end'\)/);
+  assert.match(component, /mainToolbar\?\.querySelector<HTMLElement>\('\[data-testid="button-open-teacher-tools"\]'\)/);
+  assert.match(component, /document\.querySelector<HTMLElement>\('\[data-testid="button-header-fullscreen"\]'\)/);
+  assert.doesNotMatch(component, /overlapsToolbarBand/);
   assert.match(component, /fullscreen-toolbar-left-reserve/);
   assert.match(component, /fullscreen-toolbar-right-reserve/);
+  assert.match(component, /const leftReserve = Math\.ceil\(Math\.min\(bounds\.width, requestedLeftReserve\)\)/);
+  assert.match(component, /const rightReserve = Math\.ceil\(Math\.min\(bounds\.width, requestedRightReserve\)\)/);
+  assert.doesNotMatch(component, /insetScale|maxReserve = Math\.max/);
   assert.match(styles, /data-toolbar-top-safe-insets="true"\]\s*\{\s*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 0px\);\s*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 144px\)/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-tools-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-fullscreen-top-merged="true"\]\s*\{[^}]*justify-content:\s*center;/s);

@@ -7,9 +7,10 @@ const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)
 const floatingToolbar = read('../components/floating-toolbar.tsx');
 const workspace = read('../pages/workspace.tsx');
 const settings = read('../pages/settings-center.tsx');
+const styles = read('../index.css');
 
 test('view and navigation controls live inside the Floating Bar scroll area as an optional item', () => {
-  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls'/);
+  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| MainToolbarItem/);
   assert.match(floatingToolbar, /className="toolbar-tools-content[^"]*"[\s\S]*?data-testid="floating-bar-view-controls"/);
   assert.match(floatingToolbar, /!barToolVisible\('viewControls'\) && 'hidden'/);
   assert.match(floatingToolbar, /barOrder\.indexOf\('viewControls'\)/);
@@ -41,4 +42,11 @@ test('settings expose the view-control group for adding and reordering', () => {
   assert.match(settings, /toolbarPresentation\.barTools\.includes\(tool as FloatingBarTool\)/);
   assert.match(settings, /toggle-bar-tool-\$\{tool\}/);
   assert.match(settings, /floatingBarOrder: order as FloatingBarItem\[\]/);
+});
+
+test('Floating Bar transparency preserves view-icon color and contrast', () => {
+  assert.match(floatingToolbar, /'--toolbar-surface-opacity': toolbarOpacity \/ 100/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \[data-testid="floating-bar-view-controls"\] \.toolbar-scalable-icon\s*\{[^}]*opacity:\s*1 !important;[^}]*filter:\s*drop-shadow/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-theme="dark"\] \[data-testid="floating-bar-view-controls"\] \.toolbar-scalable-icon\s*\{[^}]*filter:\s*drop-shadow/s);
+  assert.match(styles, /\.toolbar-surface\[data-toolbar-theme="light"\]\s*\{[^}]*background:\s*hsl\(42 33% 98% \/ var\(--toolbar-surface-opacity/s);
 });

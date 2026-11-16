@@ -703,6 +703,7 @@ export default function WorkspaceRoute() {
       className={cn('h-full min-h-0 min-w-0 overflow-hidden', isSharedWhiteboardPane ? 'fixed inset-0 z-[50] bg-background' : 'relative')}
       onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+        isFullscreen={isFullscreen}
         toolbarPortalHost={floatingToolbarHost} toolbarPortalEnabled={layout.mode !== 'single'}
         onWorkspaceWhiteboardChange={handleSharedWhiteboardChange}
         sharedWhiteboardId={layout.mode === 'single' ? undefined : sharedWhiteboardId}
@@ -1035,7 +1036,7 @@ export default function WorkspaceRoute() {
 }
 
 function Workspace({
-  docId, embedded = false, shortcutOwner = true, pane = 'primary', onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
+  docId, embedded = false, shortcutOwner = true, pane = 'primary', isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
   hidePinnedFullscreenExit = false,
   fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
@@ -1043,6 +1044,7 @@ function Workspace({
   toolbarPortalHost, toolbarPortalEnabled, onWorkspaceWhiteboardChange, sharedWhiteboardId,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; preserveZoomOnResize?: boolean;
+  isFullscreen: boolean;
   hidePinnedFullscreenExit?: boolean;
   fitOnResizeRevision?: number;
   zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null; onZoomChange: (pane: WorkspacePane, zoom: number) => void;
@@ -1411,7 +1413,8 @@ function Workspace({
   }, [readerControls, shortcutOwner]);
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [fileQuery, setFileQuery] = useState('');
-  const [isFs, setIsFs] = useState(() => !!document.fullscreenElement);
+  // The route owns the single fullscreen state shared by every open pane.
+  const isFs = isFullscreen;
   const previousFullscreen = useRef(isFs);
   const containerRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<Layout | null>(null);
@@ -1430,11 +1433,6 @@ function Workspace({
   const fullscreenSessionView = useRef<{
     docId: string; page: number; zoom: number; fit: LayerFitMode; anchor: PdfPageAnchor;
   } | null>(null);
-  useEffect(() => {
-    const on = () => setIsFs(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', on);
-    return () => document.removeEventListener('fullscreenchange', on);
-  }, []);
   useEffect(() => {
     let alive = true;
     const refresh = () => {
@@ -1806,7 +1804,13 @@ function Workspace({
         scrollLeft: el?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0,
       };
       if (layer === 'board') {
-        applyFitMode('page');
+        if (whiteboardDisplay.displayMode === 'stretch') {
+          setFit(null);
+          setZoom(1);
+          fitApplied.current = false;
+        } else {
+          applyFitMode('page');
+        }
       } else if (meta?.kind === 'pdf') {
         fullscreenScrollDrivenPage.current = null;
         pendingFullscreenPageJump.current = null;
@@ -2806,8 +2810,8 @@ function Workspace({
     setFit(target.fit);
     setFitRequest((request) => request + 1);
     fitApplied.current = false;
-    if (nextLayer === 'board' && !document.fullscreenElement) toggleFullscreen();
-  }, [cancelWheelMotion, fit, layer, meta?.pageCount, onWorkspaceWhiteboardChange, pane, page, pageCount, pageSettings.fitMode, sharedWhiteboardId, sizes, toggleFullscreen, whiteboardDisplay.displayMode, zoom]);
+    if (nextLayer === 'board' && !isFs) toggleFullscreen();
+  }, [cancelWheelMotion, fit, isFs, layer, meta?.pageCount, onWorkspaceWhiteboardChange, pane, page, pageCount, pageSettings.fitMode, sharedWhiteboardId, sizes, toggleFullscreen, whiteboardDisplay.displayMode, zoom]);
 
   const changeWhiteboardOrientation = useCallback((orientation: WhiteboardOrientation) => {
     updateWhiteboardDisplay({ orientation });
@@ -2815,12 +2819,14 @@ function Workspace({
   const changeWhiteboardDisplayMode = useCallback((displayMode: WhiteboardDisplayMode) => {
     updateWhiteboardDisplay({ displayMode });
     if (displayMode === 'full-screen') {
-      applyFitMode('page');
       if (!isFs) toggleFullscreen();
+      else applyFitMode('page');
     } else {
       if (layer !== 'board' && isFs) toggleFullscreen();
       if (layer === 'board' && !isFs) toggleFullscreen();
-      if (displayMode === 'fit-page') applyFitMode('page');
+      if (displayMode === 'fit-page') {
+        if (layer !== 'board' || isFs) applyFitMode('page');
+      }
       else { setFit(null); setZoom(1); fitApplied.current = false; }
     }
   }, [applyFitMode, isFs, layer, toggleFullscreen, updateWhiteboardDisplay]);
@@ -5018,6 +5024,23 @@ function Workspace({
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
             onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
+            whiteboardOpen={layer === 'board'}
+            onMainToolbarAction={invokeMainToolbarAction}
+            quickControlCenterProps={{
+              inputMode,
+              onInputMode: changeMode,
+              scrollPreset: scrollSettings.preset,
+              onScrollPreset: (preset) => setScrollSettings({ ...scrollSettings, preset }),
+              penSize: prefs.level,
+              onPenSize: (level) => setPrefs((current) => ({ ...current, level })),
+              toolbarOpacity: toolbarPresentation.opacity,
+              onToolbarOpacity: (opacity) => setToolbarPresentation((current) => ({ ...current, opacity })),
+              calculatorVisible: calc.open,
+              onToggleCalculator: calc.toggle,
+              laserVisible: presenterOn,
+              onToggleLaser: togglePresenter,
+              onOpenSettings: goSettings,
+            }}
             androidRuntime={androidAutoInputRouting}
             onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
@@ -5263,11 +5286,13 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const { annK, onCommit, onSelect } = p;
   const commitHere = useCallback((next: AnnObj[]) => onCommit(annK, next), [annK, onCommit]);
   const selectHere = useCallback((ids: string[]) => onSelect(annK, ids), [annK, onSelect]);
+  const noteRuleSpacing = Math.max(1, Math.round((p.paper === 'lined' ? 26 : 18) * p.zoom));
+  const boardRuleSpacing = Math.max(8, Math.round(p.boardLineSpacing * p.boardLineScale));
 
   const background = p.kind === 'note'
     ? p.imageNoteUrl
       ? <img src={p.imageNoteUrl} alt="" draggable={false} className="absolute inset-0 size-full object-fill" />
-      : <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${(p.paper === 'lined' ? 26 : 18) * p.zoom}px` }} />
+      : <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${noteRuleSpacing}px` }} />
     : p.live && p.pdf
       ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
       : p.live && p.pptxRenderer
@@ -5300,7 +5325,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
         p.current && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
-      style={{ top: p.top, left: p.left, width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined, scrollSnapStop: p.snap && p.kind !== 'note' ? 'always' : undefined }}
+      style={{ top: Math.round(p.top), left: Math.round(p.left), width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined, scrollSnapStop: p.snap && p.kind !== 'note' ? 'always' : undefined }}
     >
       <div
         className={cn('absolute overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
@@ -5318,7 +5343,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
               style={{
                 backgroundColor: boardColor,
                 ['--whiteboard-line-color' as string]: p.boardLineColor,
-                ['--whiteboard-line-spacing' as string]: `${Math.max(8, p.boardLineSpacing * p.boardLineScale)}px`,
+                ['--whiteboard-line-spacing' as string]: `${boardRuleSpacing}px`,
               }} />
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
