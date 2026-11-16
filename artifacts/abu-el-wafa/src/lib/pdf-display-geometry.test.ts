@@ -96,6 +96,58 @@ describe('PDF display geometry', () => {
     assert.ok(Math.abs(preserved.y - anchor.y) < 1e-8);
   });
 
+  it('fits rotated current pages to fullscreen width and preserves their viewport anchor', () => {
+    const sourcePages = [
+      { w: 595, h: 842, rotation: 0 },
+      { w: 1100, h: 700, rotation: 90 },
+      { w: 400, h: 1600, rotation: 270 },
+      { w: 1000, h: 1300, rotation: 0 },
+    ];
+    const pages = sourcePages.map(({ w, h, rotation }) => rotation === 90 || rotation === 270
+      ? { w: h, h: w }
+      : { w, h });
+    const viewportWidth = 960;
+    const viewportHeight = 640;
+
+    for (const referencePage of [1, 2]) {
+      const page = pages[referencePage];
+      const fit = computePdfDisplayGeometry(page.w, page.h, viewportWidth, viewportHeight, 'width');
+      const layout = computePdfContinuousPageLayout({
+        pages, referencePage, viewportWidth, viewportHeight, mode: 'width', gap: 2,
+      });
+      const anchor = { x: 0.37, y: 0.62 };
+      const viewportPoint = { x: viewportWidth / 2, y: viewportHeight / 2 };
+      const scroll = scrollPageAnchorToViewportPoint({
+        pageLeft: layout.lefts[referencePage],
+        pageTop: layout.tops[referencePage],
+        pageWidth: layout.ws[referencePage],
+        pageHeight: layout.hs[referencePage],
+        anchor,
+        viewportX: viewportPoint.x,
+        viewportY: viewportPoint.y,
+        viewportWidth,
+        viewportHeight,
+        contentWidth: layout.totalWidth,
+        contentHeight: layout.total,
+      });
+      const preservedPagePoint = pageAnchorAtViewportPoint({
+        pageLeft: layout.lefts[referencePage],
+        pageTop: layout.tops[referencePage],
+        pageWidth: layout.ws[referencePage],
+        pageHeight: layout.hs[referencePage],
+        scrollLeft: scroll.left,
+        scrollTop: scroll.top,
+        viewportX: viewportPoint.x,
+        viewportY: viewportPoint.y,
+      });
+
+      assert.ok(Math.abs(fit.width - viewportWidth) < 1e-8);
+      assert.ok(Math.abs(fit.width / fit.height - page.w / page.h) < 1e-8);
+      assert.equal(layout.ws[referencePage], viewportWidth);
+      assert.ok(Math.abs(preservedPagePoint.y - anchor.y) < 1e-8);
+    }
+  });
+
   it('normalizes the proportional Fill and explicit Stretch modes as distinct saved view choices', () => {
     assert.equal(normalizeLayerView({ fit: 'fill' }).fit, 'fill');
     assert.equal(normalizeLayerView({ fit: 'stretch' }).fit, 'stretch');

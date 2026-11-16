@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  appendLaserTrailPoint,
+  laserTrailPath,
+  PRESENTER_LASER_TRAIL_DURATION_MS,
+} from './presenter-laser-trail.mjs';
+
+const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const readSource = (path) => readFile(resolve(sourceRoot, path), 'utf8');
+
+test('laser line remains for ten seconds after the pointer stroke ends', () => {
+  assert.equal(PRESENTER_LASER_TRAIL_DURATION_MS, 10_000);
+});
+
+test('laser trail path keeps meaningful pointer movement and formats SVG points', () => {
+  const points = [[10.04, 20.05]];
+  const samePoints = appendLaserTrailPoint(points, 10.5, 20.5);
+  assert.equal(samePoints, points);
+
+  const next = appendLaserTrailPoint(points, 15.26, 25.24);
+  assert.deepEqual(next, [[10.04, 20.05], [15.26, 25.24]]);
+  assert.equal(laserTrailPath(next), 'M 10 20.1 L 15.3 25.2');
+});
+
+test('laser trail path rejects invalid coordinates and bounds very long strokes', () => {
+  const points = [[0, 0]];
+  assert.equal(appendLaserTrailPoint(points, Number.NaN, 2), points);
+
+  let bounded = points;
+  for (let x = 1; x <= 705; x += 1) bounded = appendLaserTrailPoint(bounded, x * 2, 0);
+  assert.equal(bounded.length, 700);
+  assert.equal(bounded[0][0], 0);
+  assert.equal(bounded.at(-1)[0], 1410);
+});
+
+test('laser-line style is selectable from the toolbar and saved pointer settings', async () => {
+  const [remote, toolbar, settings, workspace, pointer] = await Promise.all([
+    readSource('lib/remote.tsx'),
+    readSource('components/floating-toolbar.tsx'),
+    readSource('components/shortcut-settings.tsx'),
+    readSource('pages/workspace.tsx'),
+    readSource('components/presenter-pointer.tsx'),
+  ]);
+  assert.match(remote, /'laser-line'/);
+  assert.match(remote, /!\['laser', 'laser-line', 'dot', 'ring', 'spotlight'\]\.includes\(p\.style\)/);
+  assert.match(toolbar, /if \(presenterTapTimerRef\.current !== null\)[\s\S]*setFly\('pointer'\)/);
+  assert.match(toolbar, /value: 'laser-line', ar: 'خط ليزر'/);
+  assert.match(toolbar, /input-toolbar-pointer-size/);
+  assert.match(settings, /\['laser-line', 'خط ليزر', 'Laser line'\]/);
+  assert.match(workspace, /presenterStyle=\{remote\.presenter\.style\}/);
+  assert.match(pointer, /window\.addEventListener\('pointerdown', onDown, \{ passive: true, capture: true \}\)/);
+  assert.match(pointer, /window\.addEventListener\('pointerup', onUp, \{ passive: true, capture: true \}\)/);
+  assert.match(pointer, /presenter-laser-trail/);
+  assert.match(pointer, /PRESENTER_LASER_TRAIL_DURATION_MS/);
+});

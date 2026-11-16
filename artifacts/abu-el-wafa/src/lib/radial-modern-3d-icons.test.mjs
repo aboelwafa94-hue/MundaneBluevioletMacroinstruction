@@ -68,3 +68,21 @@ test('3D images replace only Huawei radial icons and keep their layout handlers 
   assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button:not\(\[data-active="true"\]\)\s*\{[^}]*box-shadow: none !important;/s);
   assert.match(css, /mix-blend-mode:\s*normal/);
 });
+
+test('Huawei Modern 3D radial reuses Floating Bar artwork and safely covers shape aliases', async () => {
+  const [toolbar, radialAssets, floatingAssets, settings] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/lib/radial-modern-3d-assets.ts'), 'utf8'),
+    readFile(resolve(appRoot, 'src/lib/floating-bar-3d-assets.ts'), 'utf8'),
+    readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
+  ]);
+
+  assert.match(toolbar, /src=\{floatingBar3DIconUrl\(id\)\}/);
+  assert.match(floatingAssets, /laser: laserPenUrl/);
+  assert.match(radialAssets, /'shape-triangle': 'shapes'/);
+  assert.match(radialAssets, /'shape-polygon': 'shapes'/);
+  assert.match(radialAssets, /assetNameByIconId\[id as RadialModern3DIconId\] \?\? 'shapes'/);
+  assert.match(toolbar, /if \(id === 'shape-triangle' \|\| id === 'shape-polygon'\) return fallback/);
+  assert.match(settings, /toolbarPresentation\.radialOrder/);
+  assert.match(settings, /button-add-radial-separator/);
+});

@@ -157,7 +157,7 @@ export function comboLabel(k: Combo | null | undefined) {
 }
 
 /* ---------- presenter pointer ---------- */
-export type PointerStyle = 'laser' | 'dot' | 'ring' | 'spotlight';
+export type PointerStyle = 'laser' | 'laser-line' | 'dot' | 'ring' | 'spotlight';
 export interface PresenterCfg { style: PointerStyle; size: number; color: string; visible: boolean; presentationMode: boolean }
 export const DEFAULT_PRESENTER: PresenterCfg = { style: 'laser', size: 18, color: '#e8b04a', visible: true, presentationMode: false };
 export const POINTER_COLORS = ['#ff2a2a', '#e8b04a', '#2fc6c0', '#7cf06a', '#ff5fb0', '#f4f1e8'];
@@ -190,7 +190,7 @@ function load(): { bindings: Record<ActionId, Combo | null>; presenter: Presente
     if (v !== undefined) bindings[a.id] = v;
   }
   const p = { ...DEFAULT_PRESENTER, ...(raw.presenter ?? {}) };
-  if (!['laser', 'dot', 'ring', 'spotlight'].includes(p.style)) p.style = DEFAULT_PRESENTER.style;
+  if (!['laser', 'laser-line', 'dot', 'ring', 'spotlight'].includes(p.style)) p.style = DEFAULT_PRESENTER.style;
   p.size = Math.min(48, Math.max(8, Number(p.size) || DEFAULT_PRESENTER.size));
   if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) p.color = DEFAULT_PRESENTER.color;
   p.visible = p.visible !== false;

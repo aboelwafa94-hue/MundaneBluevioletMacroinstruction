@@ -77,6 +77,10 @@ const assetNameByIconId = {
   'shape-ellipse': 'ellipse',
   circle: 'circle',
   'shape-circle': 'circle',
+  triangle: 'shapes',
+  'shape-triangle': 'shapes',
+  polygon: 'shapes',
+  'shape-polygon': 'shapes',
   angle: 'angle',
   'shape-angle': 'angle',
   pointer: 'pointer',
@@ -102,9 +106,7 @@ export const RADIAL_MODERN_3D_ASSET_NAMES = assetNameByIconId;
 const mirroredIconIds = new Set(['previous-page', 'redo']);
 
 export function radialModern3DIconUrl(id: string): string {
-  const assetName = assetNameByIconId[id as RadialModern3DIconId];
-  if (!assetName) throw new Error(`No Modern 3D radial icon mapping for "${id}".`);
-
+  const assetName = assetNameByIconId[id as RadialModern3DIconId] ?? 'shapes';
   return radial3dUrlByName[assetName];
 }
 

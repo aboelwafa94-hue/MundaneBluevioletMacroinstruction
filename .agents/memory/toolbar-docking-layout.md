@@ -7,7 +7,7 @@ The annotation toolbar must remain a floating overlay in every position; docking
 
 **Why:** The user asked the Floating Bar to match the reference behavior, then clarified that auto-collapse is only for free-floating mode; edge-docked mode must stay open after tool selection.
 
-**How to apply:** Keep the reader viewport at the available content bounds and place all toolbar positions over it. Do not add a gutter or content padding when the toolbar is docked. For compact Floating Bar, auto-collapse after a tool change only when `dock === 'float'`; at top, bottom, left, or right edge docks, remain expanded. Keep only the active-tool icon visible when floating and expand on tap. A drag drop at an edge can initially expand the toolbar. Lay out left/right docks vertically and top/bottom docks horizontally. Keep input-mode switching available in the expanded bar, but let it scroll with the horizontal tools so icons never pass underneath it. Use a compact pill-shaped drag mark aligned with the bar's long axis instead of a large circular grip. Do not copy this compact behavior into other layouts without a request. Expose a page number in one fullscreen control only. For Smart Dock, keep the frame and its menus in the document-level layer: workspace stacking contexts can otherwise leave a bottom dock beneath the calculator even when its own z-index is higher.
+**How to apply:** Keep the reader viewport at the available content bounds and place all toolbar positions over it. Do not add a gutter or content padding when the toolbar is docked. For compact Floating Bar, auto-collapse after a tool change only when `dock === 'float'`; at top, bottom, left, or right edge docks, remain expanded. Keep only the active-tool icon visible when floating and expand on tap. A drag drop at an edge can initially expand the toolbar. Lay out left/right docks vertically and top/bottom docks horizontally. Keep the input-mode and presenter-pointer controls fixed outside the tool scroller so tools never pass beneath them. Hide the scrollbar while preserving touch, wheel, and keyboard scrolling. Center the horizontal tool content within its available scroll area while it fits; when it overflows, start-align it so scrolling can reach every item. In horizontal Floating Bar, show the same quick colors in one row; retain the two-column palette on vertical docks. Keep exactly three quick width choices in the compact Floating Bar: selecting another width changes it, and tapping the selected width opens its precise adjustment panel for that slot. In the compact palette, a tap selects a color and tapping that active color again opens the custom picker for the current drawing color; do not show a duplicate quick-color rack control there. Let users reorder palette, stroke width, and tools in Floating Bar settings; default to colors and width before pen/highlighter/eraser and other tools, and preserve old saved tool orders by inserting missing controls before tools. Mark only the active quick-width dot with a tight ring, not the whole hit target. For horizontal bars, center a longer, touch-friendly drag handle against the long edge, with its entire touch area extending outward; for vertical bars, center it on the inner long side and align the visible grip line flush against the bar edge. Neither handle may cover tools or increase bar dimensions, and floating placement must keep it within screen bounds. On a top dock, measure any overlapping fullscreen actions, reserve left and right safe areas for those buttons, and let the remaining horizontal viewport scroll when its tools overflow. In fullscreen top docking, merge the bar's surface into the existing top row without moving its controls. Keep Modern 3D tool artwork larger than the Classic artwork and allow the inner tool viewport to scroll when its content exceeds the available space. Do not copy this compact behavior into other layouts without a request. Expose a page number in one fullscreen control only. For Smart Dock, keep the frame and its menus in the document-level layer: workspace stacking contexts can otherwise leave a bottom dock beneath the calculator even when its own z-index is higher.
 
 ## Huawei-style radial appearance
 
@@ -17,6 +17,14 @@ For the preferred radial layout, closely follow the user's reference: a compact 
 
 **How to apply:** Preserve this geometry and visual hierarchy when refining the radial layout; keep its tools, submenus, navigation, and customization functional.
 
+## Shared toolbar artwork, separate behavior
+
+Reuse Modern 3D artwork between Huawei Radial and Floating Bar to unify the app's visual style, but keep each layout's ordering, visibility, movement, expansion, and tool interaction state independent.
+
+**Why:** The user asked to unify the toolbar style while keeping each bar's own system and behavior.
+
+**How to apply:** Share icon assets and compatible tool-option semantics only; do not share drag, dock, collapse, or per-layout customization state.
+
 ## Segmented radial appearance
 
 The alternate segmented radial should follow the user's second reference: an eight-sector dark outer ring, a bright circular inner canvas, labeled tools arranged around a small branded center, and left/right page arrows. Keep radial tool order and visibility editable, and provide a compact, continuous custom size control because the preset sizes felt too large.
@@ -24,3 +32,19 @@ The alternate segmented radial should follow the user's second reference: an eig
 **Why:** The user asked for this radial option to match the screenshot closely while remaining customizable, then said its preset sizes were still too large.
 
 **How to apply:** Keep the segmented design distinct from the Huawei C-ring and Smart Dock, while reusing the supported tools, submenus, and saved radial preferences.
+
+## Presenter laser modes
+
+Keep the laser dot and laser-line as selectable presenter-pointer styles. The first Floating Bar tap activates presenter mode; while active, the next tap opens pointer choices, including style, size, color, and visibility. Selecting the pen or another drawing tool exits presenter mode and returns to writing. The laser line is a non-annotation overlay: it follows a pressed pen or pointer, stays visible for the active stroke, then fades away 10 seconds after release.
+
+**Why:** The user asked to remove the laser's separate side arrow and make the laser behave like a tool: activate, reopen its settings by tapping again, and return to ink by choosing a drawing tool.
+
+**How to apply:** Preserve the existing dot, ring, and spotlight modes. Keep laser trails outside saved annotations, clear them when the pointer is hidden or switched off, and restore write mode when a drawing tool replaces laser mode.
+
+## Optional Floating Bar actions
+
+Floating Bar settings should let users add, hide, and reorder utility actions alongside drawing tools. Undo, redo, ruler/geometry tools, and delete-selection are available choices; users can also add, reorder, or remove up to three visual separators.
+
+**Why:** The user asked to customize the Floating Bar from settings, including adding or removing tools such as ruler, undo, and redo.
+
+**How to apply:** Keep utility actions and separators independent from radial tool choices. The ruler opens the PDF geometry panel, undo/redo respect their available states, delete-selection remains disabled without a selection, and separators stay in the user's saved Floating Bar order.

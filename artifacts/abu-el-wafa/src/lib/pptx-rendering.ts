@@ -2,6 +2,26 @@ export interface StaticPptxRenderer {
   slideCount: number;
   slideSize: { cx: number; cy: number };
   renderSlide: (slideIndex: number, canvas: HTMLCanvasElement | OffscreenCanvas, width?: number) => Promise<unknown>;
+  getTransition?: (slideIndex: number) => PptxSlideTransition | null;
+}
+
+export interface PptxSlideTransition {
+  type: string;
+  duration: number;
+  dir: string;
+}
+
+export function normalizePptxSlideTransition(value: PptxSlideTransition | null | undefined): PptxSlideTransition | null {
+  if (!value || typeof value.type !== 'string' || value.type.toLowerCase() === 'cut') return null;
+  return {
+    type: value.type.toLowerCase(),
+    duration: Number.isFinite(value.duration) ? Math.max(120, Math.min(5000, value.duration)) : 700,
+    dir: value.dir === 'r' || value.dir === 'u' || value.dir === 'd' ? value.dir : 'l',
+  };
+}
+
+export function resolvePptxScrollAxis(direction: 'vertical' | 'horizontal' | 'auto') {
+  return direction === 'horizontal' ? 'horizontal' : 'vertical';
 }
 
 export type SlideAnnotationReader = (pageNumber: number) => Promise<unknown[]>;

@@ -301,10 +301,15 @@ export async function hasPresentationAnnotationRecovery(docId: string): Promise<
 }
 
 /**
- * Move all slide and whiteboard annotation pages into a bounded local recycle
- * record before clearing them. The original presentation blob is never changed.
+ * Move all document page and whiteboard annotation layers into a bounded local
+ * recovery record before clearing them. The original document blob is untouched.
  */
-export async function clearPresentationAnnotations(docId: string): Promise<{ clearedCount: number; recoveryCount: number; clearedKeys: string[] }> {
+export async function clearPresentationAnnotations(docId: string): Promise<{
+  clearedCount: number;
+  recoveryCount: number;
+  clearedKeys: string[];
+  entries: Array<[string, AnnObj[]]>;
+}> {
   const result = await run(['annotations', 'docs'], 'readwrite', async (tx) => {
     const store = tx.objectStore('annotations');
     const range = IDBKeyRange.bound(`${docId}::`, `${docId}::\uffff`);
@@ -319,7 +324,7 @@ export async function clearPresentationAnnotations(docId: string): Promise<{ cle
     });
     if (!entries.length) {
       const current = await req(store.get(pptxRecoveryKey(docId)) as IDBRequest<PptxAnnotationRecovery | undefined>);
-      return { clearedCount: 0, recoveryCount: current?.snapshots?.length ?? 0, clearedKeys: [] };
+      return { clearedCount: 0, recoveryCount: current?.snapshots?.length ?? 0, clearedKeys: [], entries: [] };
     }
 
     const current = await req(store.get(pptxRecoveryKey(docId)) as IDBRequest<PptxAnnotationRecovery | undefined>);
@@ -333,7 +338,12 @@ export async function clearPresentationAnnotations(docId: string): Promise<{ cle
     const docs = tx.objectStore('docs');
     const meta = await req(docs.get(docId) as IDBRequest<DocMeta | undefined>);
     if (meta) await req(docs.put({ ...meta, updatedAt: Date.now() }));
-    return { clearedCount: entries.length, recoveryCount: snapshots.length, clearedKeys: entries.map(([key]) => key) };
+    return {
+      clearedCount: entries.length,
+      recoveryCount: snapshots.length,
+      clearedKeys: entries.map(([key]) => key),
+      entries: entries.map(([key, value]): [string, AnnObj[]] => [key, value.objects]),
+    };
   });
   return result;
 }

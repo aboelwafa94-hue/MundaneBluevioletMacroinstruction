@@ -145,10 +145,13 @@ export function SettingsCenterShell({
           <nav aria-label={t('أقسام الإعدادات', 'Settings sections')} className="flex gap-2 overflow-x-auto p-3 md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5">
             {navigationSections.map((section) => (
               <section key={section.id} className="shrink-0 md:shrink">
-                <h2 className="mb-2 hidden px-2 text-[11px] font-semibold tracking-wide text-muted-foreground md:block">
-                  {section.title}
+                <h2 className="mb-3 hidden items-center justify-between px-2 text-xs font-semibold tracking-wide text-muted-foreground md:flex">
+                  <span>{section.title}</span>
+                  <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium">
+                    {section.items.length}
+                  </span>
                 </h2>
-                <div className="flex gap-1.5 md:block md:space-y-1">
+                <div className="flex gap-2 md:block md:space-y-1.5">
                   {section.items.map((item) => {
                     const Icon = item.icon;
                     const active = item.id === activeSectionId;
@@ -162,20 +165,38 @@ export function SettingsCenterShell({
                         title={item.description}
                         className={cn(
                           buttonBase,
-                          'group flex min-h-10 items-center gap-2.5 whitespace-nowrap rounded-lg border px-3 text-start text-sm md:w-full md:whitespace-normal md:border-transparent md:px-3',
+                          'group relative flex min-h-10 items-center gap-3 whitespace-nowrap rounded-xl border border-transparent px-2.5 py-2 text-start text-sm transition-colors md:min-h-[4.25rem] md:w-full md:whitespace-normal md:px-3',
                           active
-                            ? 'border-[hsl(var(--petrol)/.42)] bg-[hsl(var(--petrol)/.12)] text-foreground md:border-s-[3px] md:border-s-[hsl(var(--gold))] md:bg-[hsl(var(--petrol)/.10)]'
-                            : 'border-border/70 text-muted-foreground hover:border-[hsl(var(--petrol)/.35)] hover:bg-secondary/70 hover:text-foreground md:hover:border-transparent',
+                            ? 'border-[hsl(var(--petrol)/.24)] bg-[hsl(var(--petrol)/.08)] text-foreground before:absolute before:inset-y-3 before:right-0 before:w-1 before:rounded-full before:bg-[hsl(var(--petrol))]'
+                            : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
                         )}
                       >
                         {Icon ? (
-                          <Icon aria-hidden="true" className={cn('size-4 shrink-0', active ? 'text-[hsl(var(--gold))]' : 'opacity-75')} />
+                          <span className={cn(
+                            'grid size-8 shrink-0 place-items-center rounded-xl transition-colors md:size-10',
+                            active
+                              ? 'bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]'
+                              : 'bg-secondary/80 text-muted-foreground group-hover:bg-secondary group-hover:text-foreground',
+                          )}>
+                            <Icon aria-hidden="true" className="size-4 md:size-[18px]" />
+                          </span>
                         ) : (
-                          <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', active ? 'bg-[hsl(var(--gold))]' : 'bg-muted-foreground/50')} />
+                          <span className={cn(
+                            'grid size-8 shrink-0 place-items-center rounded-xl transition-colors md:size-10',
+                            active ? 'bg-[hsl(var(--petrol)/.12)]' : 'bg-secondary/80',
+                          )}>
+                            <span aria-hidden="true" className={cn('size-1.5 rounded-full', active ? 'bg-[hsl(var(--petrol))]' : 'bg-muted-foreground/50')} />
+                          </span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate">{item.label}</span>
-                          {item.description && <span className="hidden truncate text-[11px] text-muted-foreground md:block">{item.description}</span>}
+                          <span className={cn('block text-[13px] leading-5 md:text-sm', active ? 'font-semibold' : 'font-medium')}>
+                            {item.label}
+                          </span>
+                          {item.description && (
+                            <span className="hidden text-[11px] leading-4 text-muted-foreground md:line-clamp-2 md:whitespace-normal">
+                              {item.description}
+                            </span>
+                          )}
                         </span>
                         {active && <ChevronLeft aria-hidden="true" className="hidden size-3.5 shrink-0 opacity-70 md:block" />}
                       </button>

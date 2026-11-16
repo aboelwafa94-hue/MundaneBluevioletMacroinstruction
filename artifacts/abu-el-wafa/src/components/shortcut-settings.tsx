@@ -76,9 +76,9 @@ export function ShortcutSettingsPanel() {
     <div className="space-y-4" data-testid="panel-shortcut-settings">
       <section className="rounded-xl border border-border p-4 space-y-3">
           <h3 className="font-semibold flex items-center gap-2"><Crosshair className="size-4 text-[hsl(var(--gold))]" />{t('مؤشر العرض', 'Presenter pointer')}</h3>
-        <p className="text-xs text-muted-foreground leading-relaxed">{t('عند التشغيل يحل محل مؤشر الماوس فوق الصفحة والسبورة، ولا يكتب أي علامة حتى في وضع الكتابة. «إخفاء النقطة» يخفيها فوراً حتى تضغط زر المؤشر مرة أخرى.', 'Replaces the mouse cursor over page and board and never writes, even in Write mode. Dismiss hides the dot until you press the pointer key again.')}</p>
+        <p className="text-xs text-muted-foreground leading-relaxed">{t('يحل محل مؤشر الماوس فوق الصفحة والسبورة ولا يضيف حبرًا. «خط الليزر» يرسم أثناء ضغط القلم أو المؤشر، ويبقى 10 ثوانٍ بعد رفعه.', 'Replaces the mouse cursor over page and board without adding ink. Laser line draws while the pen or pointer is held and remains for 10 seconds after release.')}</p>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('شكل المؤشر', 'Pointer style')}>
-          {([['laser', 'ليزر أحمر', 'Red laser'], ['dot', 'نقطة ملونة', 'Colored dot'], ['ring', 'حلقة', 'Ring'], ['spotlight', 'بقعة ضوء', 'Spotlight']] as Array<[PointerStyle, string, string]>).map(([s, ar, en]) => (
+          {([['laser', 'نقطة ليزر', 'Laser dot'], ['laser-line', 'خط ليزر', 'Laser line'], ['dot', 'نقطة ملونة', 'Colored dot'], ['ring', 'حلقة', 'Ring'], ['spotlight', 'بقعة ضوء', 'Spotlight']] as Array<[PointerStyle, string, string]>).map(([s, ar, en]) => (
             <button key={s} type="button" role="radio" aria-checked={p.style === s} data-testid={`pointer-style-${s}`} onClick={() => r.setPresenter({ style: s })}
               className={cn('h-9 px-3 rounded-lg text-sm border transition-colors', p.style === s ? 'bg-primary text-primary-foreground border-transparent ring-1 ring-[hsl(var(--gold))]' : 'border-border hover:bg-secondary')}>{t(ar, en)}</button>
           ))}
@@ -97,7 +97,7 @@ export function ShortcutSettingsPanel() {
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" data-testid="checkbox-pointer-visible" checked={p.visible} onChange={(e) => r.setPresenter({ visible: e.target.checked })} className="accent-[hsl(var(--gold))]" />
-            {t('إظهار النقطة', 'Show dot')}
+            {t('إظهار المؤشر', 'Show pointer')}
           </label>
         </div>
       </section>

@@ -12,7 +12,7 @@ class MemoryStorage {
   removeItem(key: string) { this.values.delete(key); }
 }
 
-const meta = (id: string, kind: 'pdf' | 'pptx', title: string, lastPage: number, folderId: string | null = null) => ({
+const meta = (id: string, kind: 'pdf' | 'pptx' | 'note', title: string, lastPage: number, folderId: string | null = null) => ({
   id,
   kind,
   title,
@@ -21,7 +21,7 @@ const meta = (id: string, kind: 'pdf' | 'pptx', title: string, lastPage: number,
   openedAt: 150,
   favorite: true,
   folderId,
-  pageCount: kind === 'pdf' ? 12 : 5,
+  pageCount: kind === 'pdf' ? 12 : kind === 'pptx' ? 5 : 3,
   size: 4,
   thumbnail: null,
   lastPage,
@@ -64,6 +64,7 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     const pptxBytes = new Uint8Array([80, 75, 3, 4, 0, 1, 2, 3, 4]);
     await db.createDoc(meta('pdf-one', 'pdf', 'Arabic exam', 7, 'biology'), new Blob([pdfBytes], { type: 'application/pdf' }));
     await db.createDoc(meta('presentation-one', 'pptx', 'Biology lesson', 4, 'biology'), new Blob([pptxBytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
+    await db.createDoc(meta('note-one', 'note', 'Study note', 1, 'biology'));
 
     const slide1 = db.annKey('presentation-one', 'page', 1);
     const slide4 = db.annKey('presentation-one', 'page', 4);
@@ -77,10 +78,25 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     await db.saveAnnotationBatch('presentation-one', [[slide1, annotation('slide-1-mark')], [slide4, annotation('slide-4-mark')]]);
     const cleared = await db.clearPresentationAnnotations('presentation-one');
     assert.equal(cleared.clearedCount, 2);
+    assert.deepEqual(cleared.entries.map(([key, objects]) => [key, objects.map((item) => item.id)]), [
+      [slide1, ['slide-1-mark']],
+      [slide4, ['slide-4-mark']],
+    ]);
     assert.equal(await db.hasPresentationAnnotationRecovery('presentation-one'), true);
     const recovered = await db.restorePresentationAnnotations('presentation-one');
     assert.equal(recovered.restoredCount, 2);
     assert.deepEqual((await db.getAnnotations(slide4)).map((item) => item.id), ['slide-4-mark']);
+
+    const notePage = db.annKey('note-one', 'page', 1);
+    const noteBoard = db.annKey('note-one', 'board', 2);
+    await db.saveAnnotationBatch('note-one', [[notePage, annotation('note-page-mark')], [noteBoard, annotation('note-board-mark')]]);
+    const clearedNote = await db.clearPresentationAnnotations('note-one');
+    assert.equal(clearedNote.clearedCount, 2);
+    assert.deepEqual((await db.getAnnotations(notePage)).map((item) => item.id), []);
+    assert.deepEqual((await db.getAnnotations(noteBoard)).map((item) => item.id), []);
+    const restoredNote = await db.restorePresentationAnnotations('note-one');
+    assert.equal(restoredNote.restoredCount, 2);
+    assert.deepEqual((await db.getAnnotations(noteBoard)).map((item) => item.id), ['note-board-mark']);
 
     const backup = await db.exportLocalBackup();
     const backupObject = JSON.parse(await backup.text()) as {
@@ -118,6 +134,9 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     ]);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('pdf-one'))!.arrayBuffer()), pdfBytes);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('presentation-one'))!.arrayBuffer()), pptxBytes);
+    assert.equal((await db.getDoc('note-one'))?.kind, 'note');
+    assert.deepEqual((await db.getAnnotations(notePage)).map((item) => item.id), ['note-page-mark']);
+    assert.deepEqual((await db.getAnnotations(noteBoard)).map((item) => item.id), ['note-board-mark']);
     assert.deepEqual((await db.getAnnotations(slide1)).map((item) => item.id), ['slide-1-mark']);
     assert.deepEqual((await db.getAnnotations(slide4)).map((item) => item.id), ['slide-4-mark']);
     assert.deepEqual(await db.getAnnotations(teachingToolsPage), teachingToolsAnnotations,
