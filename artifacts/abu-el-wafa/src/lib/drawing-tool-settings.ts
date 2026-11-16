@@ -22,6 +22,10 @@ export interface DrawingToolProfile {
 
 export interface DrawingToolSettings {
   profiles: Record<DrawingProfileId, DrawingToolProfile>;
+  palettes: {
+    ink: string[];
+    highlight: string[];
+  };
 }
 
 export interface LegacyDrawingFallback {
@@ -70,14 +74,23 @@ function profileDefaults(id: DrawingProfileId, fallback: LegacyDrawingFallback):
 export function defaultDrawingToolSettings(fallback: LegacyDrawingFallback = {}): DrawingToolSettings {
   return {
     profiles: Object.fromEntries(DRAWING_PROFILE_IDS.map((id) => [id, profileDefaults(id, fallback)])) as DrawingToolSettings['profiles'],
+    palettes: { ink: [...INK_COLORS], highlight: [...HIGHLIGHT_COLORS] },
   };
 }
 
 export function normalizeDrawingToolSettings(value: unknown, fallback: DrawingToolSettings = defaultDrawingToolSettings()): DrawingToolSettings {
   const candidate = value && typeof value === 'object' && !Array.isArray(value)
-    ? value as { profiles?: Partial<Record<DrawingProfileId, Partial<DrawingToolProfile>>> }
+    ? value as {
+      profiles?: Partial<Record<DrawingProfileId, Partial<DrawingToolProfile>>>;
+      palettes?: Partial<Record<'ink' | 'highlight', unknown>>;
+    }
     : {};
   const rawProfiles = candidate.profiles && typeof candidate.profiles === 'object' ? candidate.profiles : {};
+  const rawPalettes = candidate.palettes && typeof candidate.palettes === 'object' ? candidate.palettes : {};
+  const normalizePalette = (raw: unknown, base: string[]) => {
+    const colors = Array.isArray(raw) ? raw : [];
+    return base.map((color, index) => normalizeStoredColor(colors[index], color));
+  };
   const profiles = {} as DrawingToolSettings['profiles'];
   for (const id of DRAWING_PROFILE_IDS) {
     const raw = rawProfiles[id] && typeof rawProfiles[id] === 'object' ? rawProfiles[id]! : {};
@@ -104,7 +117,13 @@ export function normalizeDrawingToolSettings(value: unknown, fallback: DrawingTo
       straightHighlight: typeof raw.straightHighlight === 'boolean' ? raw.straightHighlight : base.straightHighlight,
     };
   }
-  return { profiles };
+  return {
+    profiles,
+    palettes: {
+      ink: normalizePalette(rawPalettes.ink, fallback.palettes.ink),
+      highlight: normalizePalette(rawPalettes.highlight, fallback.palettes.highlight),
+    },
+  };
 }
 
 export function pressureWidthFactor(pressure: number, sensitivity: number) {
