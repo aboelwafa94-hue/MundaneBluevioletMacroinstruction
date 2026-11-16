@@ -40,7 +40,7 @@ test('fullscreen file, back, teacher, and geometry controls share one responsive
   );
 });
 
-test('fullscreen exit stays visible unless a persistent floating-mode toggle already occupies that corner', () => {
+test('fullscreen toggle stays at the upper-right to enter and exit', () => {
   const control = workspaceSource.match(
     /<button type="button" data-testid="button-fullscreen-toggle-pinned"[\s\S]*?<\/button>/,
   )?.[0];
@@ -50,8 +50,9 @@ test('fullscreen exit stays visible unless a persistent floating-mode toggle alr
   assert.match(control, /size-10 touch-manipulation/);
   assert.match(control, /data-testid="fullscreen-exit-expanded-hit-area" className="absolute -inset-2/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);
-  assert.match(control, /<Minimize2 className="relative z-10 size-4"/);
-  assert.match(workspaceSource, /\{isFs && shortcutOwner && !hidePinnedFullscreenExit && \(\s*<button type="button" data-testid="button-fullscreen-toggle-pinned"/);
+  assert.match(control, /isFs \? <Minimize2 className="relative z-10 size-4" \/> : <Maximize2 className="relative z-10 size-4" \/>/);
+  assert.match(workspaceSource, /\{shortcutOwner && !hidePinnedFullscreenExit && \(\s*<button type="button" data-testid="button-fullscreen-toggle-pinned"/);
+  assert.match(workspaceSource, /data-testid="workspace-floating-toolbar-host"[\s\S]*?style=\{\{ top: 0 \}\}/);
 });
 
 test('floating hidden mode keeps one fullscreen toggle available in normal and fullscreen states', () => {
