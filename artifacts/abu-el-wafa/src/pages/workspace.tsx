@@ -4260,7 +4260,6 @@ function Workspace({
                 else setFullscreenCounterValue(String(page));
                 setFullscreenCounterEditing(false);
               }} className="flex h-11 items-center gap-1 rounded-xl px-2">
-                <span aria-hidden="true" className="fullscreen-page-counter-number">(</span>
                 <input autoFocus data-testid="input-fullscreen-page-counter" aria-label={t('رقم الصفحة للانتقال إليها', 'Page number to jump to')}
                   inputMode="numeric" value={fullscreenCounterValue}
                   onChange={(event) => setFullscreenCounterValue(event.target.value.replace(/[^0-9]/g, ''))}
@@ -4273,7 +4272,7 @@ function Workspace({
                     }
                   }}
                   className="h-7 w-10 rounded-md border border-input bg-background text-center text-xs font-mono-num text-foreground outline-none focus:border-ring" />
-                <span className="fullscreen-page-counter-number whitespace-nowrap text-xs font-mono-num">/ {pageCount})</span>
+                <span className="fullscreen-page-counter-separator whitespace-nowrap text-xs font-mono-num">/ {pageCount}</span>
                 <button type="submit" data-testid="button-fullscreen-page-counter-submit" aria-label={t('انتقال إلى الصفحة', 'Go to page')}
                   className="grid size-7 place-items-center rounded-md text-[hsl(var(--gold))] hover:bg-secondary">
                   <Check className="size-4" />
@@ -4289,8 +4288,10 @@ function Workspace({
                 aria-label={t(`الصفحة ${page} من ${pageCount}، اضغط للانتقال إلى صفحة`, `Page ${page} of ${pageCount}; activate to jump to a page`)}
                 title={t('اضغط للانتقال إلى صفحة محددة', 'Click to jump to a specific page')}
                 onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(true); }}
-                className="fullscreen-page-counter-number flex h-11 items-center rounded-xl px-3 text-sm font-mono-num transition-colors hover:bg-white/10">
-                ({page} / {pageCount})
+                className="fullscreen-page-counter-number flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white/10">
+                <span>{page}</span>
+                <span aria-hidden="true" className="fullscreen-page-counter-separator">/</span>
+                <span className="fullscreen-page-counter-total">{pageCount}</span>
               </button>
             )}
           </div>
