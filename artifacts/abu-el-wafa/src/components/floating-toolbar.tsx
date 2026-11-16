@@ -1223,7 +1223,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             ? `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))` : undefined,
         } as CSSProperties}
       >
-        <div className={cn('toolbar-fixed-controls flex shrink-0 items-center gap-1', verticalScroll && 'flex-col')} data-testid="toolbar-fixed-controls">
+        <div className={cn('toolbar-fixed-controls flex shrink-0 items-center gap-0.5', verticalScroll && 'flex-col')} data-testid="toolbar-fixed-controls">
         <TBtn
           side={tipSide}
           testId={p.state.collapsed ? 'input-mode-toggle-full' : 'input-mode-toggle'}
@@ -1315,7 +1315,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             toolbarPanning && 'toolbar-horizontal-scroll--dragging',
           )}
         >
-        <div className="toolbar-tools-content flex items-center gap-1">
+        <div className="toolbar-tools-content flex items-center gap-0.5">
 
         <div className={cn('relative', !barToolVisible('select') && 'hidden')} style={{ order: barOrder.indexOf('select') + 1 }}>
           <TBtn side={tipSide} testId="tool-select" label={t('تحديد (لاسو)', 'Select / lasso')} shortcut={p.keys.toolSelect} active={p.tool === 'select'} onClick={() => { setFly(null); p.onTool('select'); }}>

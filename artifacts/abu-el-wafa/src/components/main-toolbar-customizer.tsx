@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 
 export type MainToolbarItem =
   | 'library'
@@ -225,6 +226,8 @@ export type MainToolbarCustomizerProps = {
   onOpenChange(open: boolean): void;
   items: MainToolbarItem[];
   onItemsChange(items: MainToolbarItem[]): void;
+  floatingInputControlVisible: boolean;
+  onFloatingInputControlVisibleChange(visible: boolean): void;
   t(ar: string, en: string): string;
 };
 
@@ -245,6 +248,8 @@ export function MainToolbarCustomizer({
   onOpenChange,
   items,
   onItemsChange,
+  floatingInputControlVisible,
+  onFloatingInputControlVisibleChange,
   t,
 }: MainToolbarCustomizerProps) {
   const isArabic = t('تخصيص شريط التحكم', 'Customize toolbar') === 'تخصيص شريط التحكم';
@@ -392,6 +397,25 @@ export function MainToolbarCustomizer({
           tabIndex={0}
           aria-label={t('قائمة أدوات الشريط، قابلة للتمرير', 'Toolbar controls list, scrollable')}
         >
+          <section aria-labelledby="floating-mode-control-heading" className="mb-5 rounded-xl border border-border/80 bg-background/55 p-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h3 id="floating-mode-control-heading" className="text-sm font-semibold">
+                  {t('زر وضع القلم العائم', 'Floating pen-mode button')}
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {t('أظهِر أو أخفِ زر التبديل بين الكتابة والتمرير على جانب الصفحة.', 'Show or hide the writing/scrolling toggle beside the page.')}
+                </p>
+              </div>
+              <Switch
+                data-testid="switch-floating-mode-control"
+                checked={floatingInputControlVisible}
+                onCheckedChange={onFloatingInputControlVisibleChange}
+                aria-label={t('إظهار زر وضع القلم العائم', 'Show floating pen-mode button')}
+              />
+            </div>
+          </section>
+
           <section aria-labelledby="current-toolbar-heading">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
