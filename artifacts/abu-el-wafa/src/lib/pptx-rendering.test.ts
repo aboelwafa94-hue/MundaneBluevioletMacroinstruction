@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { friendlyPptxError } from './pptx';
 import {
   createAnnotatedPptxRenderer,
   normalizePptxSlideTransition,
@@ -11,6 +12,17 @@ import {
 } from './pptx-rendering';
 
 const fakeCanvas = {} as HTMLCanvasElement;
+
+test('PPTX renderer modules are optimized before first use and fetch errors show a safe recovery message', async () => {
+  const viteConfig = await readFile(new URL('../../vite.config.ts', import.meta.url), 'utf8');
+  assert.match(viteConfig, /optimizeDeps:\s*\{\s*include:\s*\[[^\]]*'pptx-browser'[^\]]*'pptx-browser\/animation'/s);
+
+  const friendlyMessage = friendlyPptxError(new Error(
+    'Failed to fetch dynamically imported module: https://preview.test/node_modules/.vite/deps/pptx-browser.js?v=stale',
+  ));
+  assert.equal(friendlyMessage, 'تعذر تحميل محرّك PowerPoint مؤقتًا. حدّثي الصفحة ثم أعيدي استيراد الملف.');
+  assert.doesNotMatch(friendlyMessage, /https?:\/\//);
+});
 
 test('static PPTX rendering maps 1-based viewer pages to the renderer slide index and rejects invalid pages', async () => {
   const rendered: Array<[number, unknown, number | undefined]> = [];
