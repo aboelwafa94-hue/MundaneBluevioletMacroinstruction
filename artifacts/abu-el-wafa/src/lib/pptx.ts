@@ -84,6 +84,9 @@ export async function openPptxRenderer(blob: Blob, onProgress?: (progress: numbe
 
 export function friendlyPptxError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
+  if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message)) {
+    return 'تعذر تحميل محرّك PowerPoint مؤقتًا. حدّثي الصفحة ثم أعيدي استيراد الملف.';
+  }
   if (message.includes('PPTX_TOO_LARGE') || message.includes('100 ميجابايت')) return 'حجم العرض أكبر من الحد الآمن للاستيراد (100 ميجابايت)';
   if (/Deflate|DecompressionStream|ZIP|PPTX|presentation\.xml/i.test(message)) {
     return `تعذر قراءة العرض. تأكد من أنه ملف PPTX غير تالف. (${message || 'بنية غير مدعومة'})`;
