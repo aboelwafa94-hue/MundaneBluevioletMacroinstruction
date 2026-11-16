@@ -60,7 +60,7 @@ import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, normalizeToolbarPresentation,
-  type FloatingBarItem, type FloatingBarSeparator, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
+  type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
 } from '@/components/floating-toolbar';
 import {
@@ -1432,6 +1432,7 @@ export default function SettingsCenterPage() {
           redo: 'إعادة',
           ruler: 'المسطرة والمنقلة والفرجار',
           delete: 'حذف المحدد',
+          viewControls: 'أدوات العرض والتنقل',
           separator1: 'فاصل ١',
           separator2: 'فاصل ٢',
           separator3: 'فاصل ٣',
@@ -1607,9 +1608,9 @@ export default function SettingsCenterPage() {
                         ? [...toolbarPresentation.radialTools, tool as RadialToolItem]
                         : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />}
                     {toolbar.style === 'compact' && <ToggleField testId={`toggle-bar-tool-${tool}`} label="إظهار في Floating Bar"
-                      checked={toolbarPresentation.barTools.includes(tool as ToolbarItem)}
+                      checked={toolbarPresentation.barTools.includes(tool as FloatingBarTool)}
                       onChange={(v) => updateToolbarPresentation({ barTools: v
-                        ? [...toolbarPresentation.barTools, tool as ToolbarItem]
+                        ? [...toolbarPresentation.barTools, tool as FloatingBarTool]
                         : toolbarPresentation.barTools.filter((item) => item !== tool) })} />}
                   </>}
                 </div>

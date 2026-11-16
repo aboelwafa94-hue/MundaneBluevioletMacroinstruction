@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Compone
 import { createPortal } from 'react-dom';
 import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
-  PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
-  Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon,
+  PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
+  Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut,
   Ruler,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
@@ -38,7 +38,7 @@ export type ToolbarTheme = 'dark' | 'light';
 export type RadialIconStyle = 'classic' | 'modern3d';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
-export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete';
+export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls';
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
 export type FloatingBarItem = FloatingBarTool | FloatingBarSeparator | 'palette' | 'strokeWidth';
 export type RadialToolItem = ToolbarItem | 'laser';
@@ -61,7 +61,7 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialOrder: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'teacherTools'],
-  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete'],
+  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'viewControls'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barVisibleCount: 8,
@@ -70,7 +70,7 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   iconSizes: DEFAULT_TOOLBAR_ICON_SIZES,
 };
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
-export const FLOATING_BAR_TOOLS: FloatingBarTool[] = [...TOOLBAR_ITEMS, 'undo', 'redo', 'ruler', 'delete'];
+export const FLOATING_BAR_TOOLS: FloatingBarTool[] = [...TOOLBAR_ITEMS, 'undo', 'redo', 'ruler', 'delete', 'viewControls'];
 export const FLOATING_BAR_SEPARATORS: FloatingBarSeparator[] = ['separator1', 'separator2', 'separator3'];
 export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation> | null | undefined): ToolbarPresentation {
   const rawOrder = Array.isArray(value?.order) ? value.order as unknown as string[] : [];
@@ -284,6 +284,8 @@ export interface FloatingToolbarProps {
   onTogglePresenter: () => void; onToggleDot: () => void;
   canUseGeometryTools: boolean; geometryToolsActive: boolean; onToggleGeometryTools: () => void;
   fullscreen: boolean; onFullscreen: () => void; onOpenSettings: () => void; onOpenPenSettings: () => void;
+  zoomLabel: string; fitMode: 'width' | 'page' | null;
+  onZoomIn: () => void; onZoomOut: () => void; onFitWidth: () => void; onFitPage: () => void;
   onOpenToolbarSettings: () => void;
   canUseTeacherTools: boolean; teacherToolsActive: boolean; onTeacherTools: () => void;
   filesOpen: boolean; onToggleFiles: () => void;
@@ -1477,6 +1479,46 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </div>
         ))}
 
+        <div data-testid="floating-bar-view-controls" role="group" aria-label={t('أدوات العرض والتنقل', 'View and navigation controls')}
+          className={cn('flex shrink-0 items-center gap-0.5', !barToolVisible('viewControls') && 'hidden')}
+          style={{ order: barOrder.indexOf('viewControls') + 1 }}>
+          <TBtn side={tipSide} testId="floating-view-prev-page" label={t('الصفحة السابقة', 'Previous page')}
+            shortcut={p.keys.prevPage} onClick={p.onPrevPage} disabled={p.currentPage <= 1}>
+            <ChevronRight className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          <span data-testid="floating-view-page-count" className="shrink-0 px-0.5 text-[10px] font-mono-num text-muted-foreground">
+            {p.currentPage}/{p.totalPages}
+          </span>
+          <TBtn side={tipSide} testId="floating-view-next-page" label={t('الصفحة التالية', 'Next page')}
+            shortcut={p.keys.nextPage} onClick={p.onNextPage} disabled={p.currentPage >= p.totalPages}>
+            <ChevronLeft className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          <Sep />
+          <TBtn side={tipSide} testId="floating-view-zoom-out" label={t('تصغير', 'Zoom out')} onClick={p.onZoomOut}>
+            <ZoomOut className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          <span data-testid="floating-view-zoom-level" className="shrink-0 px-0.5 text-[10px] font-mono-num text-muted-foreground">
+            {p.zoomLabel}
+          </span>
+          <TBtn side={tipSide} testId="floating-view-zoom-in" label={t('تكبير', 'Zoom in')} onClick={p.onZoomIn}>
+            <ZoomIn className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          <Sep />
+          <TBtn side={tipSide} testId="floating-view-fit-width" label={t('ملاءمة العرض', 'Fit width')}
+            active={p.fitMode === 'width'} onClick={p.onFitWidth}>
+            <StretchHorizontal className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          <TBtn side={tipSide} testId="floating-view-fit-page" label={t('ملاءمة الصفحة', 'Fit page')}
+            active={p.fitMode === 'page'} onClick={p.onFitPage}>
+            <Maximize className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          <Sep />
+          <TBtn side={tipSide} testId="floating-view-fullscreen"
+            label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')}
+            shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen}>
+            {p.fullscreen ? <Minimize2 className="size-[18px] toolbar-scalable-icon" /> : <Maximize2 className="size-[18px] toolbar-scalable-icon" />}
+          </TBtn>
+        </div>
         {!compactScroll && <Sep />}
 
         <div className="floating-bar-palette" role="group" aria-label={t('لوحة الألوان', 'Color palette')}
