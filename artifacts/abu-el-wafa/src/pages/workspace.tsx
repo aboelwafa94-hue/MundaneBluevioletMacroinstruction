@@ -2279,8 +2279,14 @@ function Workspace({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    const updateBox = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setBox((current) => current.w === w && current.h === h ? current : { w, h });
+    };
+    const ro = new ResizeObserver(updateBox);
     ro.observe(el);
+    updateBox();
     return () => ro.disconnect();
   }, [meta]);
   const pageRef = useRef(page);
@@ -4045,7 +4051,7 @@ function Workspace({
 
   const innerW = Math.max(box.w, layout?.totalWidth ?? 0);
   const documentSurfaceReady = !!meta && viewReady
-    && (meta.kind === 'note' || renderedPageDocId === docId);
+    && (layer === 'board' || meta.kind === 'note' || renderedPageDocId === docId);
   const visibleScale = isPdfFullscreen && layout
     ? Math.sqrt((layout.scaleXs[page - 1] ?? zoom) * (layout.scaleYs[page - 1] ?? zoom))
     : zoom;
