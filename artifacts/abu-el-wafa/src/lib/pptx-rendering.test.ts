@@ -63,10 +63,13 @@ test('static PPTX rendering maps 1-based viewer pages to the renderer slide inde
 
 test('slide transitions normalize supported effects and skip cuts safely', () => {
   assert.deepEqual(normalizePptxSlideTransition({ type: 'fade', duration: 700, dir: 'l' }), {
-    type: 'fade', duration: 700, dir: 'l',
+    type: 'fade', duration: 600, dir: 'l',
   });
   assert.deepEqual(normalizePptxSlideTransition({ type: 'push', duration: 12000, dir: 'u' }), {
-    type: 'push', duration: 5000, dir: 'u',
+    type: 'push', duration: 600, dir: 'u',
+  });
+  assert.deepEqual(normalizePptxSlideTransition({ type: 'fade', duration: Number.NaN, dir: 'l' }), {
+    type: 'fade', duration: 450, dir: 'l',
   });
   assert.equal(normalizePptxSlideTransition({ type: 'cut', duration: 0, dir: 'r' }), null);
   assert.equal(normalizePptxSlideTransition(null), null);
@@ -85,7 +88,7 @@ test('PPTX navigation reads the outgoing slide transition', () => {
   };
 
   assert.deepEqual(resolvePptxNavigationTransition(renderer, 2, 3), {
-    type: 'wipe', duration: 900, dir: 'r',
+    type: 'wipe', duration: 600, dir: 'r',
   });
   assert.equal(resolvePptxNavigationTransition(renderer, 3, 2), null);
   assert.equal(resolvePptxNavigationTransition(renderer, 2, 2), null);
@@ -153,6 +156,7 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   assert.match(workspace, /resolvePptxWheelPageSteps\(signedWheelDelta, gesture\.accumulated\)/);
   assert.match(workspace, /Math\.abs\(toPage - fromPage\) !== 1/);
   assert.match(workspace, /activePptxTransitionId\.current !== null/);
+  assert.doesNotMatch(workspace, /previous\.at < 1200/);
   assert.match(workspace, /if \(isFullscreenPptx && activeTurnMode !== 'continuous'\)/);
   assert.match(workspace, /navigationPageRef\.current/);
   assert.match(workspace, /const currentPage = navigationPageRef\.current;\s*if \(activeTurnMode === 'spread'\)/);
