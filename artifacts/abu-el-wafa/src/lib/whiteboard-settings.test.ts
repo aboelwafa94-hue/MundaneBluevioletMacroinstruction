@@ -114,7 +114,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /onResetFileSettings=\{resetWhiteboardSettingsForDocument\}/);
   assert.match(workspace, /if \(layer === 'board' && !isFs\) toggleFullscreen\(\)/);
   assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : 'page'/);
-  assert.match(workspace, /if \(layer === 'board'\) \{\s*if \(whiteboardDisplay\.displayMode === 'stretch'\) \{\s*setFit\(null\);\s*setZoom\(1\)/);
+  assert.match(workspace, /const changeWhiteboardDisplayMode = useCallback\(\(displayMode: WhiteboardDisplayMode\) => \{[\s\S]*if \(displayMode === 'fit-page'\) \{\s*if \(layer !== 'board' \|\| isFs\) applyFitMode\('page'\);\s*\}\s*else \{ setFit\(null\); setZoom\(1\); fitApplied\.current = false; \}/);
   assert.match(workspace, /onSourcePageChange=\{\(sourcePage\) => updateBoardSourceReference\(page, sourcePage\)\}/);
   assert.match(workspace, /<WhiteboardExportDialog/);
   assert.match(workspace, /layerViews: nextViews/);

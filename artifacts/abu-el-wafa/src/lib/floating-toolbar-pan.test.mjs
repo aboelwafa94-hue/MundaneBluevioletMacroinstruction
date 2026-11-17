@@ -85,6 +85,8 @@ test('Floating Bar auto-collapses only when it is free-floating', () => {
   assert.match(component, /if \(p\.state\.style !== 'compact' \|\| p\.state\.collapsed\s*\|\|\s*p\.state\.dock !== 'float' \|\| !p\.presentation\.floatingBarAutoCollapse\)/);
   assert.match(component, /latest\.style === 'compact' && latest\.dock === 'float' && !latest\.hidden && !latest\.collapsed/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0;/s);
+  assert.match(styles, /\[dir="rtl"\] \.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*left:\s*0;[^}]*right:\s*auto;[^}]*box-shadow:\s*8px 0/s);
+  assert.match(styles, /\[dir="rtl"\] \.toolbar-surface\.floating-bar-capsule\[data-toolbar-theme="dark"\] \.toolbar-horizontal-fixed-collapse\s*\{[^}]*box-shadow:\s*8px 0/s);
 });
 
 test('top docking shares a centered scroll lane in fullscreen and normal mode', () => {

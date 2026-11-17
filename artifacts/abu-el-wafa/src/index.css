@@ -1612,6 +1612,14 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background: hsl(220 39% 10% / var(--toolbar-surface-opacity, .92));
   box-shadow: -8px 0 10px hsl(222 60% 2% / .24);
 }
+[dir="rtl"] .toolbar-surface.floating-bar-capsule .toolbar-horizontal-fixed-collapse {
+  left: 0;
+  right: auto;
+  box-shadow: 8px 0 10px hsl(220 35% 12% / .08);
+}
+[dir="rtl"] .toolbar-surface.floating-bar-capsule[data-toolbar-theme="dark"] .toolbar-horizontal-fixed-collapse {
+  box-shadow: 8px 0 10px hsl(222 60% 2% / .24);
+}
 .toolbar-surface-frame { overflow: visible; }
 .toolbar-surface.floating-bar-capsule .toolbar-fixed-controls {
   position: relative;
