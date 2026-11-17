@@ -24,7 +24,7 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(component, /const onWheel = \(event: WheelEvent\) => \{/);
   assert.match(component, /getComputedStyle\(viewport\)\.direction === 'rtl'/);
   assert.match(component, /const maxScroll = Math\.max\(0, viewport\.scrollWidth - viewport\.clientWidth\);\s*const endPosition = isRtl \? -maxScroll : maxScroll/);
-  assert.match(component, /const mainToolbar = !p\.fullscreen[\s\S]*data-testid="main-document-toolbar"/);
+  assert.match(component, /const mainToolbars = !p\.fullscreen[\s\S]*data-testid="main-document-toolbar"/);
   assert.match(component, /mainToolbarControls\(\)\.map\(\(element\) => element\.getBoundingClientRect\(\)\)/);
   assert.match(component, /requestedLeftReserve/);
   assert.match(component, /requestedRightReserve/);

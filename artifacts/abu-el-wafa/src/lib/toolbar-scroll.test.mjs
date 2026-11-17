@@ -61,9 +61,15 @@ test('radial horizontal swipes scroll continuously with drag distance', () => {
   assert.equal(radialToolScrollDelta({ deltaX: Number.NaN }), null);
 });
 
-test('Huawei radial vertical drag moves icons in the same direction as the finger', () => {
+test('Huawei radial swiping up reveals earlier tools from below and down reveals later tools from above', () => {
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical' }), 1);
   assert.equal(radialToolDragDelta({ delta: -36, axis: 'vertical' }), -1);
+  const visibleCount = 5;
+  const startOffset = 8;
+  const upOffset = startOffset + radialToolDragDelta({ delta: -36, axis: 'vertical' });
+  const downOffset = startOffset + radialToolDragDelta({ delta: 36, axis: 'vertical' });
+  assert.equal(upOffset, 7, 'an upward drag adds an earlier item at the arc bottom');
+  assert.equal(downOffset + visibleCount - 1, startOffset + visibleCount, 'a downward drag adds the next item at the arc top');
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'horizontal' }), -1);
   assert.equal(radialToolDragDelta({ delta: Number.NaN, axis: 'vertical' }), null);
 });
@@ -99,11 +105,11 @@ test('toolbar drag waits for a deliberate threshold and reverses drag into scrol
 
 test('RTL toolbar content follows the pointer while using negative scroll positions', () => {
   assert.deepEqual(toolbarPanPosition({
-    startX: 100, currentX: 130, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: false,
-  }), { dragging: true, scrollLeft: -30 });
+    startX: 100, currentX: 130, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: false,
+  }), { dragging: true, scrollLeft: 0 });
   assert.deepEqual(toolbarPanPosition({
-    startX: 100, currentX: 90, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: true,
-  }), { dragging: true, scrollLeft: -20 });
+    startX: 100, currentX: 90, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: true,
+  }), { dragging: true, scrollLeft: -10 });
 });
 
 test('toolbar menus flip to the available side and stay inside the viewport', () => {

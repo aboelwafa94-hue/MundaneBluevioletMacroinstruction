@@ -1390,17 +1390,9 @@ function Workspace({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const [mainToolbarCustomizeOpen, setMainToolbarCustomizeOpen] = useState(false);
+  const [mainToolbarExpanded, setMainToolbarExpanded] = useState(false);
   const [toolbarViewportWidth, setToolbarViewportWidth] = useState(1440);
   const mainToolbarRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const element = mainToolbarRef.current;
-    if (!element) return;
-    const update = () => setToolbarViewportWidth(Math.round(element.getBoundingClientRect().width));
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [isFullscreen, sharedPaneLayout]);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
     const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
     return {
@@ -1636,6 +1628,20 @@ function Workspace({
     const saved = readJSON<Partial<ToolbarState>>(TB_KEY, {});
     return { ...DEFAULT_TOOLBAR, ...saved, ...normalizeToolbarPosition(saved) };
   });
+  const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && tb.style === 'compact' && !tb.hidden;
+  const mainToolbarVisible = !mainToolbarToggleAvailable || mainToolbarExpanded;
+  useEffect(() => {
+    const element = mainToolbarRef.current;
+    if (!element) return;
+    const update = () => {
+      const width = element.getBoundingClientRect().width;
+      setToolbarViewportWidth(Math.round(width || window.innerWidth));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isFs, sharedPaneLayout, mainToolbarVisible]);
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() =>
     normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
   const [smartDock, setSmartDockState] = useState<SmartDockConfig>(() =>
@@ -4207,7 +4213,8 @@ function Workspace({
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
+      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'} hidden={!mainToolbarVisible} className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
+        <div id="main-toolbar-controls" className="contents">
         {visibleMainToolbarItems.includes('library') && <div style={{ order: visibleMainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
           <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg',
@@ -4338,6 +4345,7 @@ function Workspace({
             onAppSettings={() => goSettings('general')}
             onToolbarSettings={() => setMainToolbarCustomizeOpen(true)}
           />
+        </div>
         </div>
       </header>}
       <MainToolbarCustomizer
@@ -4971,6 +4979,9 @@ function Workspace({
           <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
           <FloatingToolbar
             sharedPaneLayout={sharedPaneLayout}
+            showMainToolbarToggle={mainToolbarToggleAvailable}
+            mainToolbarExpanded={mainToolbarExpanded}
+            onToggleMainToolbar={() => setMainToolbarExpanded((expanded) => !expanded)}
             inputMode={inputMode}
             onInputMode={changeMode}
             tool={prefs.tool}

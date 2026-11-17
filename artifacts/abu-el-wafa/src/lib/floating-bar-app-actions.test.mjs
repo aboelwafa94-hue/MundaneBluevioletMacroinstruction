@@ -51,3 +51,15 @@ test('PowerPoint actions sit beside the fullscreen button without overlapping it
   assert.match(pptxButton[1], /\bright-16\b/);
   assert.match(fullscreenButton[1], /\bright-3\b/);
 });
+
+test('single-file main toolbar collapses to a reveal arrow while split mode stays unchanged', () => {
+  assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(false\)/);
+  assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && tb\.style === 'compact' && !tb\.hidden/);
+  assert.match(workspace, /const mainToolbarVisible = !mainToolbarToggleAvailable \|\| mainToolbarExpanded/);
+  assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*hidden=\{!mainToolbarVisible\}/);
+  assert.match(workspace, /showMainToolbarToggle=\{mainToolbarToggleAvailable\}/);
+  assert.equal((floatingToolbar.match(/data-testid="button-toggle-main-toolbar"/g) ?? []).length, 2,
+    'the same overlay toggle should be available on expanded and collapsed Floating Bar states');
+  assert.match(floatingToolbar, /aria-controls="main-toolbar-controls"[\s\S]*aria-expanded=\{p\.mainToolbarExpanded === true\}/);
+  assert.match(workspace, /id="main-toolbar-controls" className="contents"/);
+});
