@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
   applyWorkspaceFileDrop,
+  closeDuplicatePdfPane,
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS,
   isInwardEdgeSwipe,
   normalizeWorkspaceFileDrawerSettings,
@@ -10,6 +11,7 @@ import {
   swapWorkspacePanes,
   toggleWorkspaceSplitOrientation,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS,
+  workspaceViewStorageKey,
   workspaceFileDrawerActionForEdge,
 } from './workspace-file-drawer';
 
@@ -107,6 +109,57 @@ test('dropping a second file in a single workspace opens a side-by-side split', 
   assert.equal(next.secondaryId, 'new-doc');
   assert.equal(next.activePane, 'secondary');
   assert.deepEqual(next.openIds, ['old-primary', 'old-floating', 'new-doc']);
+});
+
+test('a PDF can be dragged into a second pane without adding another library entry', () => {
+  const singleLayout = {
+    ...baseLayout,
+    openIds: ['old-primary'],
+    primaryId: 'old-primary',
+    secondaryId: null,
+    mode: 'single' as const,
+  };
+  const next = applyWorkspaceFileDrop(singleLayout, 'split-right', 'old-primary', true, true);
+  assert.equal(next.mode, 'split');
+  assert.equal(next.primaryId, 'old-primary');
+  assert.equal(next.secondaryId, 'old-primary');
+  assert.deepEqual(next.openIds, ['old-primary']);
+  assert.equal(next.activePane, 'primary');
+});
+
+test('dropping the already-open PDF onto the other pane duplicates its view there', () => {
+  const splitLayout = { ...baseLayout, mode: 'split' as const };
+  const next = applyWorkspaceFileDrop(splitLayout, 'pane-secondary', 'old-primary', true, true);
+  assert.equal(next.primaryId, 'old-primary');
+  assert.equal(next.secondaryId, 'old-primary');
+  assert.equal(next.activePane, 'secondary');
+  assert.deepEqual(next.openIds, splitLayout.openIds);
+});
+
+test('the same document keeps independent saved reading positions per pane', () => {
+  const baseKey = 'aew:view:document-1';
+  assert.equal(workspaceViewStorageKey(baseKey), baseKey);
+  assert.equal(workspaceViewStorageKey(baseKey, 'primary'), `${baseKey}:pane:primary`);
+  assert.equal(workspaceViewStorageKey(baseKey, 'secondary'), `${baseKey}:pane:secondary`);
+});
+
+test('closing either duplicate pane keeps the other view and its saved position', () => {
+  const duplicateLayout = {
+    ...baseLayout,
+    openIds: ['old-primary'],
+    primaryId: 'old-primary',
+    secondaryId: 'old-primary',
+    mode: 'split' as const,
+  };
+  const keepSecondary = closeDuplicatePdfPane(duplicateLayout, 'primary');
+  assert.equal(keepSecondary.mode, 'single');
+  assert.equal(keepSecondary.primaryId, 'old-primary');
+  assert.equal(keepSecondary.secondaryId, null);
+  assert.equal(keepSecondary.primaryViewSource, 'secondary');
+  assert.deepEqual(keepSecondary.openIds, ['old-primary']);
+
+  const keepPrimary = closeDuplicatePdfPane(duplicateLayout, 'secondary');
+  assert.equal(keepPrimary.primaryViewSource, 'primary');
 });
 
 test('pane swap exchanges documents while preserving pane sizes and orientation', () => {

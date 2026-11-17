@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronLeft, ChevronRight, ClipboardCheck, Eye, EyeOff, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -70,11 +70,11 @@ import {
 } from '@/lib/whiteboard-state';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
-  applyWorkspaceFileDrop, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
+  applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   isInwardEdgeSwipe, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
-  swapWorkspacePanes, toggleWorkspaceSplitOrientation,
+  swapWorkspacePanes, toggleWorkspaceSplitOrientation, workspaceViewStorageKey,
   type WorkspaceFileDrawerAction, type WorkspaceFileDrawerEdge, type WorkspaceFileDrawerSettings,
-  type WorkspaceFileDropTarget,
+  type WorkspaceFileDropTarget, type WorkspacePaneViewScope,
 } from '@/lib/workspace-file-drawer';
 import {
   hasReachedPageScrollTarget,
@@ -127,6 +127,11 @@ import {
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
+import {
+  computeToolbarReaderInsets,
+  NO_TOOLBAR_READER_INSETS,
+  type ToolbarReaderInsets,
+} from '@/lib/toolbar-reader-occlusion';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -167,11 +172,12 @@ type WorkspaceLayoutState = {
   syncScroll: boolean;
   syncZoom: boolean;
   maximizedPane: WorkspacePane | null;
+  primaryViewSource?: WorkspacePaneViewScope | null;
   floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
 };
 const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
   openIds: id ? [id] : [], primaryId: id, secondaryId: null, activePane: 'primary',
-  mode: 'single', orientation: 'vertical', ratio: 0.5, syncScroll: false, syncZoom: false, maximizedPane: null,
+  mode: 'single', orientation: 'vertical', ratio: 0.5, syncScroll: false, syncZoom: false, maximizedPane: null, primaryViewSource: null,
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
 });
 const DEFAULT_PREFS: ToolPrefs = {
@@ -185,6 +191,74 @@ const DEFAULT_PEN_PRESETS: PenPreset[] = [
   { brush: 'pencil', color: INK_COLORS[1], level: 0, width: BRUSH_WIDTHS.pencil[0] },
   { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
 ];
+function readDocumentPenPresets(docId: string): PenPreset[] {
+  const stored = readJSON<Partial<PenPreset>[]>(
+    documentSettingKey(PEN_PRESETS_KEY, docId),
+    readJSON<Partial<PenPreset>[]>(PEN_PRESETS_KEY, []),
+  );
+  return DEFAULT_PEN_PRESETS.map((fallback, index) => {
+    const candidate = stored[index];
+    const brush = BRUSHES.includes(candidate?.brush as Brush) ? candidate!.brush as Brush : fallback.brush;
+    const color = normalizeStoredColor(candidate?.color, fallback.color);
+    const level = Number.isInteger(candidate?.level) && candidate!.level! >= 0 && candidate!.level! < 4
+      ? candidate!.level!
+      : fallback.level;
+    const legacyWidth = BRUSH_WIDTHS[brush][level];
+    const width = typeof candidate?.width === 'number' && Number.isFinite(candidate.width)
+      ? Math.max(0.3, Math.min(48, candidate.width))
+      : legacyWidth;
+    return { brush, color, level, width };
+  });
+}
+function readDocumentDrawingToolSettings(
+  docId: string,
+  prefs: ToolPrefs,
+  penPresets: PenPreset[],
+  activePenPreset: number,
+): DrawingToolSettings {
+  const brushColors: Partial<Record<Brush, string>> = {};
+  const brushWidths: Partial<Record<Brush, number>> = {};
+  const brushLevels: Partial<Record<Brush, number>> = {};
+  for (const preset of penPresets) {
+    if (brushColors[preset.brush] == null) {
+      brushColors[preset.brush] = preset.color;
+      brushWidths[preset.brush] = preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!;
+      brushLevels[preset.brush] = preset.level;
+    }
+  }
+  const activePreset = penPresets[activePenPreset];
+  brushColors[prefs.brush] = prefs.ink;
+  brushWidths[prefs.brush] = activePreset?.brush === prefs.brush
+    ? activePreset.width ?? BRUSH_WIDTHS[prefs.brush][prefs.level]!
+    : BRUSH_WIDTHS[prefs.brush][prefs.level]!;
+  brushLevels[prefs.brush] = prefs.level;
+  const fallback = defaultDrawingToolSettings({
+    brushColors,
+    brushWidths,
+    brushLevels,
+    highlightColor: prefs.toolColors.highlight || prefs.hl,
+    highlightWidth: prefs.toolSizes.highlight,
+    highlightOpacity: prefs.highlightOpacity,
+  });
+  const documentSettings = readJSON<DrawingToolSettings | null>(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), null);
+  const existingSettings = normalizeDrawingToolSettings(
+    documentSettings ?? readJSON(DRAWING_TOOL_SETTINGS_KEY, null),
+    fallback,
+  );
+  if (documentSettings) return existingSettings;
+  return normalizeDrawingToolSettings({
+    ...existingSettings,
+    profiles: {
+      ...existingSettings.profiles,
+      [prefs.brush]: { ...existingSettings.profiles[prefs.brush], color: prefs.ink },
+      highlight: {
+        ...existingSettings.profiles.highlight,
+        color: prefs.toolColors.highlight || prefs.hl,
+        opacity: prefs.highlightOpacity,
+      },
+    },
+  }, fallback);
+}
 const sizeKey = (docId: string) => `aew:psz:${docId}`;
 const viewKey = (docId: string) => `aew:view:${docId}`;
 const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'];
@@ -258,6 +332,9 @@ export default function WorkspaceRoute() {
       orientation: saved.orientation === 'horizontal' ? 'horizontal' : 'vertical',
       ratio: typeof saved.ratio === 'number' ? Math.max(0.2, Math.min(0.8, saved.ratio)) : 0.5,
       syncZoom: saved.syncZoom === true,
+      primaryViewSource: saved.primaryViewSource === 'primary' || saved.primaryViewSource === 'secondary'
+        ? saved.primaryViewSource
+        : null,
       floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
     };
   });
@@ -333,6 +410,7 @@ export default function WorkspaceRoute() {
       ...current,
       openIds: current.openIds.includes(id) ? current.openIds : [...current.openIds, id],
       primaryId: id, activePane: 'primary', maximizedPane: null,
+      primaryViewSource: id === current.primaryId ? current.primaryViewSource : null,
     }));
   }, [id, layout.primaryId]);
 
@@ -341,6 +419,9 @@ export default function WorkspaceRoute() {
     ? `workspace-whiteboard:${[layout.primaryId, layout.secondaryId].sort().map(encodeURIComponent).join(':')}`
     : undefined;
   const patchLayout = (patch: Partial<WorkspaceLayoutState>) => setLayout((current) => ({ ...current, ...patch }));
+  const persistPaneView = (docId: string, pane: WorkspacePane) => {
+    window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', { detail: { docId, pane } }));
+  };
   const swapSplitPanes = () => {
     if (!layout.secondaryId) return;
     const next = swapWorkspacePanes(layout);
@@ -348,12 +429,27 @@ export default function WorkspaceRoute() {
     navigate(`/document/${encodeURIComponent(next.primaryId)}`);
   };
   const toggleSplitOrientation = () => setLayout((current) => toggleWorkspaceSplitOrientation(current));
-  const setMode = (mode: WorkspaceMode) => setLayout((current) => {
-    if (mode === 'single' && current.activePane === 'secondary' && current.secondaryId) {
-      return { ...current, mode, primaryId: current.secondaryId, secondaryId: null, activePane: 'primary', maximizedPane: null };
+  const setMode = (mode: WorkspaceMode) => {
+    if (mode === 'single' && layout.secondaryId && layout.primaryId === layout.secondaryId) {
+      persistPaneView(layout.primaryId, layout.activePane);
     }
-    return { ...current, mode, maximizedPane: null, activePane: mode === 'single' ? 'primary' : current.activePane };
-  });
+    setLayout((current) => {
+    if (mode === 'single' && current.secondaryId && current.primaryId === current.secondaryId) {
+      return {
+        ...current, mode, secondaryId: null, activePane: 'primary', maximizedPane: null,
+        primaryViewSource: current.activePane,
+      };
+    }
+    if (mode === 'single' && current.activePane === 'secondary' && current.secondaryId) {
+      return { ...current, mode, primaryId: current.secondaryId, secondaryId: null, activePane: 'primary', maximizedPane: null, primaryViewSource: null };
+    }
+    return {
+      ...current, mode, maximizedPane: null,
+      activePane: mode === 'single' ? 'primary' : current.activePane,
+      primaryViewSource: null,
+    };
+    });
+  };
   const chooseMode = (mode: WorkspaceMode) => {
     const nextPrimary = mode === 'single' && layout.activePane === 'secondary' && layout.secondaryId ? layout.secondaryId : layout.primaryId;
     setMode(mode);
@@ -369,7 +465,10 @@ export default function WorkspaceRoute() {
       beginPdfTiming('documentSwitch', docId);
     }
     setLayout((current) => {
-      if (current.mode === 'single') return { ...current, primaryId: docId, activePane: 'primary' };
+      if (current.mode === 'single') return {
+        ...current, primaryId: docId, activePane: 'primary',
+        primaryViewSource: docId === current.primaryId ? current.primaryViewSource : null,
+      };
       if (docId === current.primaryId) return { ...current, activePane: 'primary' };
       if (docId === current.secondaryId) return { ...current, activePane: 'secondary' };
       if (current.activePane === 'secondary' && current.secondaryId) return { ...current, secondaryId: docId, activePane: 'secondary' };
@@ -385,7 +484,10 @@ export default function WorkspaceRoute() {
     }
     setLayout((current) => {
       const openIds = current.openIds.includes(docId) ? current.openIds : [...current.openIds, docId];
-      if (current.mode === 'single') return { ...current, openIds, primaryId: docId, activePane: 'primary' };
+      if (current.mode === 'single') return {
+        ...current, openIds, primaryId: docId, activePane: 'primary',
+        primaryViewSource: docId === current.primaryId ? current.primaryViewSource : null,
+      };
       if (!current.secondaryId || current.activePane === 'secondary') return { ...current, openIds, secondaryId: docId, activePane: 'secondary' };
       return { ...current, openIds, primaryId: docId, activePane: 'primary' };
     });
@@ -394,7 +496,7 @@ export default function WorkspaceRoute() {
   const closeDocument = (docId: string) => {
     const remaining = layout.openIds.filter((value) => value !== docId);
     if (!remaining.length) { setLayout(DEFAULT_WORKSPACE_LAYOUT('')); navigate('/'); return; }
-    let next = { ...layout, openIds: remaining };
+    let next = { ...layout, openIds: remaining, primaryViewSource: null };
     if (docId === layout.secondaryId) next = { ...next, secondaryId: null, activePane: 'primary', maximizedPane: null };
     if (docId === layout.primaryId) {
       if (layout.secondaryId && layout.secondaryId !== docId) {
@@ -406,6 +508,16 @@ export default function WorkspaceRoute() {
     }
     setLayout(next);
     if (next.primaryId !== layout.primaryId) navigate(`/document/${encodeURIComponent(next.primaryId)}`);
+  };
+  const closePane = (pane: WorkspacePane) => {
+    const next = closeDuplicatePdfPane(layout, pane);
+    if (next !== layout) {
+      if (next.primaryViewSource) persistPaneView(layout.primaryId, next.primaryViewSource);
+      setLayout(next);
+      return;
+    }
+    const docId = pane === 'primary' ? layout.primaryId : layout.secondaryId;
+    if (docId) closeDocument(docId);
   };
   const paneFocus = (pane: WorkspacePane) => { if (layout.activePane !== pane) patchLayout({ activePane: pane }); };
   const handleSharedWhiteboardChange = useCallback((pane: WorkspacePane, open: boolean) => {
@@ -498,11 +610,28 @@ export default function WorkspaceRoute() {
       setLibraryFileDrag({ id: docId, x, y, target });
       return;
     }
-    const next = applyWorkspaceFileDrop(
-      layout, target, docId, getComputedStyle(document.documentElement).direction === 'rtl',
+    const samePdfAlreadyOpen = libraryDocs.some((doc) => doc.id === docId && doc.kind === 'pdf')
+      && (layout.primaryId === docId || layout.secondaryId === docId);
+    if (samePdfAlreadyOpen && layout.mode === 'single') persistPaneView(docId, 'primary');
+    let next = applyWorkspaceFileDrop(
+      layout, target, docId, getComputedStyle(document.documentElement).direction === 'rtl', samePdfAlreadyOpen,
     );
     setLibraryFileDrag(null);
     if (next === layout) return;
+    if (next.primaryId === docId && next.secondaryId === docId) {
+      const baseKey = viewKey(docId);
+      const sourceKey = layout.primaryViewSource
+        ? workspaceViewStorageKey(baseKey, layout.primaryViewSource)
+        : baseKey;
+      const primaryKey = workspaceViewStorageKey(baseKey, 'primary');
+      if (sourceKey !== primaryKey) {
+        const savedView = localStorage.getItem(sourceKey);
+        if (savedView !== null) localStorage.setItem(primaryKey, savedView);
+      }
+      next = { ...next, primaryViewSource: null };
+    } else {
+      next = { ...next, primaryViewSource: null };
+    }
     setLayout(next);
     setOpenDocumentsDrawer(false);
     window.dispatchEvent(new Event('aew:close-library-files'));
@@ -699,11 +828,22 @@ export default function WorkspaceRoute() {
       </select>
     </div>;
     const isSharedWhiteboardPane = sharedWhiteboardPane === pane;
-    return <div key={`${pane}-${docId}`} data-testid={`workspace-pane-${pane}`}
+    const isDuplicatedSplitView = (layout.mode === 'split' || layout.mode === 'compare')
+      && !!layout.secondaryId && layout.primaryId === layout.secondaryId;
+    const viewStateScope: WorkspacePaneViewScope | null = isDuplicatedSplitView
+      ? pane
+      : layout.mode === 'single' && pane === 'primary'
+        ? layout.primaryViewSource ?? null
+        : null;
+    const reloadFromSecondary = layout.mode === 'single' && pane === 'primary'
+      && layout.primaryViewSource === 'secondary';
+    const paneKey = `${pane}-${docId}${reloadFromSecondary ? '-from-secondary' : ''}`;
+    return <div key={paneKey} data-testid={`workspace-pane-${pane}`}
       data-workspace-board-overlay={isSharedWhiteboardPane ? 'true' : undefined}
       className={cn('h-full min-h-0 min-w-0 overflow-hidden', isSharedWhiteboardPane ? 'fixed inset-0 z-[50] bg-background' : 'relative')}
       onPointerDownCapture={() => paneFocus(pane)}>
-      <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+      <Workspace key={paneKey} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+        viewStateScope={viewStateScope}
         isFullscreen={isFullscreen}
         toolbarPortalHost={floatingToolbarHost} toolbarPortalEnabled={layout.mode !== 'single'}
         sharedPaneLayout={layout.mode === 'split' || layout.mode === 'compare'}
@@ -725,12 +865,12 @@ export default function WorkspaceRoute() {
           <button type="button" data-testid={`button-maximize-${pane}`} aria-label={layout.maximizedPane === pane ? t('استعادة التقسيم', 'Restore split') : t('تكبير اللوحة مؤقتًا', 'Maximize pane temporarily')} onClick={() => patchLayout({ maximizedPane: layout.maximizedPane === pane ? null : pane })} className="grid size-7 place-items-center rounded-md hover:bg-secondary">
             {layout.maximizedPane === pane ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
           </button>
-          <button type="button" data-testid={`button-close-pane-${pane}`} aria-label={t('إغلاق هذه اللوحة', 'Close this pane')} onClick={() => closeDocument(docId)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button>
+          <button type="button" data-testid={`button-close-pane-${pane}`} aria-label={t('إغلاق هذه اللوحة', 'Close this pane')} onClick={() => closePane(pane)} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button>
         </div>
       )}
     </div>;
   };
-  const closeSecondary = () => { if (layout.secondaryId) closeDocument(layout.secondaryId); };
+  const closeSecondary = () => { if (layout.secondaryId) closePane('secondary'); };
   const mainTabId = layout.mode === 'single' || layout.activePane === 'primary' ? layout.primaryId : (layout.secondaryId ?? layout.primaryId);
   const workspaceTabsRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1048,14 +1188,14 @@ export default function WorkspaceRoute() {
 }
 
 function Workspace({
-  docId, embedded = false, shortcutOwner = true, pane = 'primary', isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
+  docId, embedded = false, shortcutOwner = true, pane = 'primary', viewStateScope = null, isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
   hidePinnedFullscreenExit = false,
   fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
   toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, onWorkspaceWhiteboardChange, sharedWhiteboardId,
 }: {
-  docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; preserveZoomOnResize?: boolean;
+  docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
   isFullscreen: boolean;
   hidePinnedFullscreenExit?: boolean;
   fitOnResizeRevision?: number;
@@ -1103,7 +1243,12 @@ function Workspace({
     navigate(`/settings?section=${encodeURIComponent(section)}&from=${encodeURIComponent(from)}&doc=${encodeURIComponent(docId)}`);
   }, [docId, navigate]);
   useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
-  const initialView = useMemo(() => readJSON<Partial<DocumentViewState>>(viewKey(docId), {}), [docId]);
+  const baseViewStorageKey = viewKey(docId);
+  const viewStorageKey = workspaceViewStorageKey(baseViewStorageKey, viewStateScope);
+  const zoomLockStorageKey = workspaceViewStorageKey(documentSettingKey(ZOOM_LOCK_KEY, docId), viewStateScope);
+  const [initialView] = useState<Partial<DocumentViewState>>(() =>
+    readJSON<Partial<DocumentViewState>>(viewStorageKey, readJSON<Partial<DocumentViewState>>(baseViewStorageKey, {})),
+  );
   const whiteboardScopeId = sharedWhiteboardId ?? docId;
   const sharedWhiteboardIdRef = useRef(sharedWhiteboardId);
   sharedWhiteboardIdRef.current = sharedWhiteboardId;
@@ -1185,6 +1330,11 @@ function Workspace({
     }
   }, [meta?.pageCount, sourceReferencesState, whiteboardScopeId]);
   const [pageSettingsState, setPageSettingsState] = useState(() => ({ docId, value: readDocumentPageSettings(docId) }));
+  useLayoutEffect(() => {
+    if (shortcutOwner && viewStateScope) {
+      setPageSettingsState({ docId, value: readDocumentPageSettings(docId) });
+    }
+  }, [docId, shortcutOwner, viewStateScope]);
   const pageSettings = useMemo(
     () => pageSettingsState.docId === docId ? pageSettingsState.value : readDocumentPageSettings(docId),
     [pageSettingsState, docId],
@@ -1421,6 +1571,69 @@ function Workspace({
   const isFs = isFullscreen;
   const previousFullscreen = useRef(isFs);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [toolbarReaderInsets, setToolbarReaderInsets] = useState<ToolbarReaderInsets>(NO_TOOLBAR_READER_INSETS);
+  useLayoutEffect(() => {
+    const reader = containerRef.current;
+    if (!reader) return;
+    let frame = 0;
+    let observedToolbar: HTMLElement | null = null;
+    const resizeObserver = new ResizeObserver(scheduleMeasure);
+    const toolbarAttributesObserver = new MutationObserver(scheduleMeasure);
+    const findToolbar = () => document.querySelector<HTMLElement>(
+      '[data-testid="floating-toolbar"][data-toolbar-style="compact"]',
+    );
+    const measure = () => {
+      const toolbar = findToolbar();
+      if (toolbar !== observedToolbar) {
+        if (observedToolbar) {
+          resizeObserver.unobserve(observedToolbar);
+          toolbarAttributesObserver.disconnect();
+        }
+        observedToolbar = toolbar;
+        if (toolbar) {
+          resizeObserver.observe(toolbar);
+          toolbarAttributesObserver.observe(toolbar, {
+            attributes: true,
+            attributeFilter: ['data-toolbar-dock', 'data-toolbar-dragging', 'data-toolbar-collapsed', 'data-toolbar-hidden', 'style'],
+          });
+        }
+      }
+      const readerRect = reader.getBoundingClientRect();
+      const toolbarRect = toolbar?.getBoundingClientRect();
+      const insets = meta?.kind === 'pdf' && layer === 'page' && toolbar && toolbarRect
+        && toolbar.dataset.toolbarHidden !== 'true'
+        ? computeToolbarReaderInsets({
+          dock: toolbar.dataset.toolbarDock,
+          dragging: toolbar.dataset.toolbarDragging === 'true',
+          toolbar: toolbarRect,
+          reader: readerRect,
+        })
+        : NO_TOOLBAR_READER_INSETS;
+      setToolbarReaderInsets((current) =>
+        Math.abs(current.top - insets.top) < 1
+          && Math.abs(current.right - insets.right) < 1
+          && Math.abs(current.bottom - insets.bottom) < 1
+          && Math.abs(current.left - insets.left) < 1
+          ? current : insets);
+    };
+    function scheduleMeasure() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    }
+    resizeObserver.observe(reader);
+    window.addEventListener('resize', scheduleMeasure);
+    document.addEventListener('fullscreenchange', scheduleMeasure);
+    window.addEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
+    measure();
+    return () => {
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      toolbarAttributesObserver.disconnect();
+      window.removeEventListener('resize', scheduleMeasure);
+      document.removeEventListener('fullscreenchange', scheduleMeasure);
+      window.removeEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
+    };
+  }, [isFs, layer, meta?.kind]);
   const layoutRef = useRef<Layout | null>(null);
   const fullscreenEntryAnchor = useRef<PdfPageAnchor | null>(null);
   const fullscreenAnchor = useRef<PdfPageAnchor>({ x: 0.5, y: 0.5 });
@@ -1550,7 +1763,10 @@ function Workspace({
   isPdfFullscreenRef.current = isPdfFullscreen;
   const initialZoom = initialLayerView.zoom;
   const [zoomLocks, setZoomLocks] = useState<Record<string, boolean>>(() => {
-    const saved = readJSON<unknown>(documentSettingKey(ZOOM_LOCK_KEY, docId), {});
+    const saved = readJSON<unknown>(
+      zoomLockStorageKey,
+      readJSON<unknown>(documentSettingKey(ZOOM_LOCK_KEY, docId), {}),
+    );
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
     return Object.fromEntries(Object.entries(saved).filter(([, locked]) => typeof locked === 'boolean')) as Record<string, boolean>;
   });
@@ -1654,69 +1870,37 @@ function Workspace({
     setToolbarPresentation(normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
     setSmartDockState(normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   }, [shortcutOwner]);
-  const [penPresets, setPenPresets] = useState<PenPreset[]>(() => {
-    const stored = readJSON<Partial<PenPreset>[]>(documentSettingKey(PEN_PRESETS_KEY, docId), readJSON<Partial<PenPreset>[]>(PEN_PRESETS_KEY, []));
-    return DEFAULT_PEN_PRESETS.map((fallback, index) => {
-      const candidate = stored[index];
-      const brush = BRUSHES.includes(candidate?.brush as Brush) ? candidate!.brush as Brush : fallback.brush;
-      const color = normalizeStoredColor(candidate?.color, fallback.color);
-      const level = Number.isInteger(candidate?.level) && candidate!.level! >= 0 && candidate!.level! < 4 ? candidate!.level! : fallback.level;
-      const legacyWidth = BRUSH_WIDTHS[brush][level];
-      const width = typeof candidate?.width === 'number' && Number.isFinite(candidate.width)
-        ? Math.max(0.3, Math.min(48, candidate.width))
-        : legacyWidth;
-      return { brush, color, level, width };
-    });
-  });
+  const [penPresets, setPenPresets] = useState<PenPreset[]>(() => readDocumentPenPresets(docId));
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0)));
   const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
     normalizeQuickColors(readJSON(documentSettingKey(QUICK_COLORS_KEY, docId), readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS))));
   const [quickColorOpacities, setQuickColorOpacities] = useState<QuickColorOpacities>(() =>
     normalizeQuickColorOpacities(readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES))));
-  const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() => {
-    const brushColors: Partial<Record<Brush, string>> = {};
-    const brushWidths: Partial<Record<Brush, number>> = {};
-    const brushLevels: Partial<Record<Brush, number>> = {};
-    for (const preset of penPresets) {
-      if (brushColors[preset.brush] == null) {
-        brushColors[preset.brush] = preset.color;
-        brushWidths[preset.brush] = preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!;
-        brushLevels[preset.brush] = preset.level;
-      }
-    }
-    const activePreset = penPresets[activePenPreset];
-    brushColors[prefs.brush] = prefs.ink;
-    brushWidths[prefs.brush] = activePreset?.brush === prefs.brush
-      ? activePreset.width ?? BRUSH_WIDTHS[prefs.brush][prefs.level]!
-      : BRUSH_WIDTHS[prefs.brush][prefs.level]!;
-    brushLevels[prefs.brush] = prefs.level;
-    const fallback = defaultDrawingToolSettings({
-      brushColors,
-      brushWidths,
-      brushLevels,
-      highlightColor: prefs.toolColors.highlight || prefs.hl,
-      highlightWidth: prefs.toolSizes.highlight,
-      highlightOpacity: prefs.highlightOpacity,
-    });
-    const documentSettings = readJSON<DrawingToolSettings | null>(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), null);
-    const existingSettings = normalizeDrawingToolSettings(
-      documentSettings ?? readJSON(DRAWING_TOOL_SETTINGS_KEY, null),
-      fallback,
+  const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() =>
+    readDocumentDrawingToolSettings(docId, prefs, penPresets, activePenPreset));
+  useLayoutEffect(() => {
+    if (!shortcutOwner || !viewStateScope) return;
+    const nextPrefs = normalizeToolPreferences(
+      readJSON<Partial<ToolPrefs>>(
+        documentSettingKey(PREFS_KEY, docId),
+        initialView.prefs ?? readJSON<Partial<ToolPrefs>>(PREFS_KEY, {}),
+      ),
+      DEFAULT_PREFS,
     );
-    if (documentSettings) return existingSettings;
-    return normalizeDrawingToolSettings({
-      ...existingSettings,
-      profiles: {
-        ...existingSettings.profiles,
-        [prefs.brush]: { ...existingSettings.profiles[prefs.brush], color: prefs.ink },
-        highlight: {
-          ...existingSettings.profiles.highlight,
-          color: prefs.toolColors.highlight || prefs.hl,
-          opacity: prefs.highlightOpacity,
-        },
-      },
-    }, fallback);
-  });
+    const nextPresets = readDocumentPenPresets(docId);
+    const nextActivePreset = Math.max(0, Math.min(2,
+      readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0));
+    setPrefs(nextPrefs);
+    setPenPresets(nextPresets);
+    setActivePenPreset(nextActivePreset);
+    setQuickColors(normalizeQuickColors(
+      readJSON(documentSettingKey(QUICK_COLORS_KEY, docId), readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS)),
+    ));
+    setQuickColorOpacities(normalizeQuickColorOpacities(
+      readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)),
+    ));
+    setDrawingToolSettings(readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset));
+  }, [docId, initialView.prefs, shortcutOwner, viewStateScope]);
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
   const pagePad = isFullscreenPptx ? 0 : 12;
   const bottomPad = isFullscreenPptx ? 0 : 24;
@@ -1786,30 +1970,42 @@ function Workspace({
   const sizesRef = useRef(sizes);
   sizesRef.current = sizes;
   onScrollContainerRef.current = onScrollContainer;
+  const persistViewNow = useCallback((force = false) => {
+    if (!viewReadyRef.current || (isPdfFullscreenRef.current && !force)) return;
+    const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
+    const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
+    const current = normalizeLayerView({
+      ...viewDataRef.current, scrollTop, scrollLeft,
+      ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}),
+    }, DEFAULT_LAYER_VIEW);
+    const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
+    const saved = { ...viewDataRef.current, ...current, layerViews: nextViews };
+    layerViewsRef.current = nextViews;
+    viewDataRef.current = saved;
+    writeJSON(viewStorageKey, saved);
+  }, [viewStorageKey]);
+  useEffect(() => {
+    const onPersistRequested = (event: Event) => {
+      const detail = (event as CustomEvent<{ docId?: string; pane?: WorkspacePane }>).detail;
+      if (detail?.docId === docId && detail.pane === pane) persistViewNow(true);
+    };
+    window.addEventListener('aew:workspace-persist-view', onPersistRequested);
+    return () => window.removeEventListener('aew:workspace-persist-view', onPersistRequested);
+  }, [docId, pane, persistViewNow]);
   const scheduleViewSave = useCallback(() => {
     if (!viewReadyRef.current || isPdfFullscreen) return;
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
     viewSaveTimer.current = window.setTimeout(() => {
       viewSaveTimer.current = null;
-      const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
-      const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
-      const current = normalizeLayerView({
-        ...viewDataRef.current, scrollTop, scrollLeft,
-        ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}),
-      }, DEFAULT_LAYER_VIEW);
-      const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
-      const saved = { ...viewDataRef.current, ...current, layerViews: nextViews };
-      layerViewsRef.current = nextViews;
-      viewDataRef.current = saved;
-      writeJSON(viewKey(docId), saved);
+      persistViewNow();
     }, 280);
-  }, [docId, isPdfFullscreen]);
+  }, [isPdfFullscreen, persistViewNow]);
 
   useEffect(() => {
     const issues = [
       ...inspectAndPreserveInvalidColors({ storageKey: PREFS_KEY, source: 'global-tool-prefs', fields: ['ink', 'hl'] }),
       ...inspectAndPreserveInvalidColors({ storageKey: documentSettingKey(PREFS_KEY, docId), source: 'document-tool-prefs', fields: ['ink', 'hl'] }),
-      ...inspectAndPreserveInvalidColors({ storageKey: viewKey(docId), source: 'document-view-state', fields: ['prefs.ink', 'prefs.hl'] }),
+      ...inspectAndPreserveInvalidColors({ storageKey: viewStorageKey, source: 'document-view-state', fields: ['prefs.ink', 'prefs.hl'] }),
       ...inspectAndPreserveInvalidColors({ storageKey: PEN_PRESETS_KEY, source: 'pen-presets', fields: ['0.color', '1.color', '2.color'] }),
       ...inspectAndPreserveInvalidColors({ storageKey: documentSettingKey(PEN_PRESETS_KEY, docId), source: 'document-pen-presets', fields: ['0.color', '1.color', '2.color'] }),
     ];
@@ -1822,14 +2018,17 @@ function Workspace({
         runtime: getPdfRuntimeInfo(),
       });
     }
-  }, [docId]);
+  }, [docId, viewStorageKey]);
   useEffect(() => {
     writeJSON(documentSettingKey(PREFS_KEY, docId), prefs);
   }, [prefs, docId]);
   useEffect(() => {
-    writeJSON(documentSettingKey(ZOOM_LOCK_KEY, docId), zoomLocks);
-  }, [docId, zoomLocks]);
+    writeJSON(zoomLockStorageKey, zoomLocks);
+  }, [zoomLockStorageKey, zoomLocks]);
   useEffect(() => { if (shortcutOwner) writeJSON(TB_KEY, tb); }, [shortcutOwner, tb]);
+  useEffect(() => {
+    if (shortcutOwner) window.dispatchEvent(new Event('aew:floating-toolbar-state-change'));
+  }, [shortcutOwner, tb]);
   useEffect(() => { if (shortcutOwner) writeJSON(TB_PRESENTATION_KEY, toolbarPresentation); }, [shortcutOwner, toolbarPresentation]);
   useEffect(() => { if (shortcutOwner) writeJSON(SMART_DOCK_KEY, smartDock); }, [shortcutOwner, smartDock]);
   useEffect(() => {
@@ -1975,17 +2174,8 @@ function Workspace({
   }, [docId, pane]);
   useEffect(() => () => {
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
-    if (!viewReadyRef.current || isPdfFullscreenRef.current) return;
-    const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
-    const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
-    const current = normalizeLayerView({
-      ...viewDataRef.current, scrollTop, scrollLeft,
-      ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}),
-    }, DEFAULT_LAYER_VIEW);
-    const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
-    layerViewsRef.current = nextViews;
-    writeJSON(viewKey(docId), { ...viewDataRef.current, ...current, layerViews: nextViews });
-  }, [docId]);
+    persistViewNow();
+  }, [persistViewNow]);
 
   const startPage = useRef(initialPage);
   const initialScrollTop = useRef(initialLayerView.scrollTop);
@@ -2937,10 +3127,10 @@ function Workspace({
     setFullscreenCounterValue(String(page));
   }, [page]);
   useEffect(() => {
-    if (!meta || layer !== 'page') return;
+    if (!meta || layer !== 'page' || (viewStateScope && !shortcutOwner)) return;
     const tm = window.setTimeout(() => updateDoc(docId, { lastPage: page }, true).catch(() => undefined), 600);
     return () => window.clearTimeout(tm);
-  }, [page, docId, layer, meta]);
+  }, [page, docId, layer, meta, shortcutOwner, viewStateScope]);
 
   /* ---------- annotations: per-page records, history, durable autosave ---------- */
   const cache = useRef(new Map<string, AnnObj[]>());
@@ -2951,6 +3141,19 @@ function Workspace({
   const pendingTeacherSelection = useRef<{ layer: Layer; key: string; id: string } | null>(null);
   const saveTimer = useRef<number | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    const onAnnotationsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ docId?: string; key?: string; objects?: AnnObj[] }>).detail;
+      if (
+        detail?.docId !== docId || typeof detail.key !== 'string' || !Array.isArray(detail.objects)
+        || !cache.current.has(detail.key) || pending.current.has(detail.key)
+      ) return;
+      cache.current.set(detail.key, detail.objects);
+      setAnnTick((tick) => tick + 1);
+    };
+    window.addEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
+    return () => window.removeEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
+  }, [docId]);
 
   const flush = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
@@ -3043,9 +3246,12 @@ function Workspace({
   const apply = useCallback((k: string, next: AnnObj[]) => {
     cache.current.set(k, next);
     scheduleSave(k, next);
+    window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
+      detail: { docId, key: k, objects: next },
+    }));
     setAnnTick((n) => n + 1);
     setHistTick((n) => n + 1);
-  }, [scheduleSave]);
+  }, [docId, scheduleSave]);
 
   // Every commit is bound to the record key of the page it happened on.
   const commit = useCallback((k: string, next: AnnObj[]) => {
@@ -4213,7 +4419,7 @@ function Workspace({
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'} hidden={!mainToolbarVisible} className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
+      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'} hidden={!mainToolbarVisible} style={mainToolbarToggleAvailable ? { paddingLeft: 48 } : undefined} className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
         <div id="main-toolbar-controls" className="contents">
         {visibleMainToolbarItems.includes('library') && <div style={{ order: visibleMainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
@@ -4348,6 +4554,15 @@ function Workspace({
         </div>
         </div>
       </header>}
+      {mainToolbarToggleAvailable && <button type="button" data-testid="button-toggle-main-toolbar"
+        aria-controls="main-toolbar-controls" aria-expanded={mainToolbarExpanded}
+        aria-label={mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
+        title={mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
+        onClick={() => setMainToolbarExpanded((expanded) => !expanded)}
+        style={{ top: 'calc(2.75rem + env(safe-area-inset-top, 0px))' }}
+        className="fixed left-2 z-[70] grid size-8 place-items-center rounded-full border border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {mainToolbarExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+      </button>}
       <MainToolbarCustomizer
         open={mainToolbarCustomizeOpen}
         onOpenChange={setMainToolbarCustomizeOpen}
@@ -4370,7 +4585,7 @@ function Workspace({
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
-        {isFs && shortcutOwner && (
+        {shortcutOwner && (
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'}
@@ -4393,10 +4608,6 @@ function Workspace({
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
                     <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{zoomLabel}</span>
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)} disabled={zoomLocked}><Plus className="size-4" /></IconBtn>
-                    <IconBtn testId="button-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                      active={zoomLocked} onClick={toggleZoomLock}>
-                      {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-                    </IconBtn>
                     <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')} disabled={zoomLocked}><StretchHorizontal className="size-4" /></IconBtn>
                     <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')} disabled={zoomLocked}><Maximize className="size-4" /></IconBtn>
                     {meta?.kind === 'pdf' && <>
@@ -4410,17 +4621,10 @@ function Workspace({
                 {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}
                 <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                 <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                <WorkspaceSettingsMenu
-                  triggerTestId="button-open-workspace-settings-fullscreen"
-                  pageSettingsTestId="button-open-page-settings-fullscreen"
-                  triggerLabel={t('إعدادات المستند والتطبيق والشريط', 'Document, app and toolbar settings')}
-                  pageSettingsLabel={t('إعدادات الصفحة الحالية', 'Current page settings')}
-                  appSettingsLabel={t('إعدادات التطبيق', 'App settings')}
-                  toolbarSettingsLabel={t('ترتيب أزرار شريط التحكم', 'Arrange toolbar buttons')}
-                  onPageSettings={() => setPageSettingsOpen(true)}
-                  onAppSettings={() => goSettings('general')}
-                  onToolbarSettings={() => setMainToolbarCustomizeOpen(true)}
-                />
+                <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                  active={zoomLocked} onClick={toggleZoomLock}>
+                  {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+                </IconBtn>
                 {!readerControls.collapsed && <>
                   {layer === 'board' && <>
                     <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>
@@ -4453,6 +4657,17 @@ function Workspace({
                       onOpenAppSettings={() => goSettings('whiteboard')}
                     />
                   </>}
+                  <WorkspaceSettingsMenu
+                    triggerTestId="button-open-workspace-settings-fullscreen"
+                    pageSettingsTestId="button-open-page-settings-fullscreen"
+                    triggerLabel={t('إعدادات المستند والتطبيق والشريط', 'Document, app and toolbar settings')}
+                    pageSettingsLabel={t('إعدادات الصفحة الحالية', 'Current page settings')}
+                    appSettingsLabel={t('إعدادات التطبيق', 'App settings')}
+                    toolbarSettingsLabel={t('ترتيب أزرار شريط التحكم', 'Arrange toolbar buttons')}
+                    onPageSettings={() => setPageSettingsOpen(true)}
+                    onAppSettings={() => goSettings('general')}
+                    onToolbarSettings={() => setMainToolbarCustomizeOpen(true)}
+                  />
                   <QuickControlCenter
                     inputMode={inputMode}
                     onInputMode={changeMode}
@@ -4467,10 +4682,16 @@ function Workspace({
                     laserVisible={presenterOn}
                     onToggleLaser={togglePresenter}
                     onOpenSettings={goSettings}
+                    showInputMode={false}
+                    showCalculator={false}
                   />
                   <IconBtn testId="button-header-fullscreen"
-                    label={toolbarPortalEnabled ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('الخروج من ملء الشاشة', 'Exit fullscreen')}
-                    active onClick={toggleFullscreen}><Minimize2 className="size-4" /></IconBtn>
+                    label={isFs
+                      ? toolbarPortalEnabled ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('الخروج من ملء الشاشة', 'Exit fullscreen')
+                      : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}
+                    active={isFs} onClick={toggleFullscreen}>
+                    {isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                  </IconBtn>
                 </>}
               </div>
               {!readerControls.collapsed && <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
@@ -4753,9 +4974,21 @@ function Workspace({
             if (!presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
-          style={{ top: 0, bottom: 0, left: 0, right: 0, touchAction: 'none', cursor: surfaceCursor, scrollSnapType: isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory` }}
+          style={{
+            top: toolbarReaderInsets.top,
+            right: toolbarReaderInsets.right,
+            bottom: toolbarReaderInsets.bottom,
+            left: toolbarReaderInsets.left,
+            touchAction: 'none',
+            cursor: surfaceCursor,
+            scrollSnapType: isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
+          }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
+          data-toolbar-inset-top={toolbarReaderInsets.top || undefined}
+          data-toolbar-inset-right={toolbarReaderInsets.right || undefined}
+          data-toolbar-inset-bottom={toolbarReaderInsets.bottom || undefined}
+          data-toolbar-inset-left={toolbarReaderInsets.left || undefined}
           data-zoom-pick-mode={isPdfFullscreen ? zoomPickMode ?? undefined : undefined}
           data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout ? (
@@ -4979,9 +5212,6 @@ function Workspace({
           <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
           <FloatingToolbar
             sharedPaneLayout={sharedPaneLayout}
-            showMainToolbarToggle={mainToolbarToggleAvailable}
-            mainToolbarExpanded={mainToolbarExpanded}
-            onToggleMainToolbar={() => setMainToolbarExpanded((expanded) => !expanded)}
             inputMode={inputMode}
             onInputMode={changeMode}
             tool={prefs.tool}
@@ -5242,7 +5472,7 @@ function Workspace({
           confirmLabel={t('مسح كل صفحات الملف', 'Clear all document pages')}
           onConfirm={() => { setAnnotationClearPrompt(null); void clearAllDocumentAnnotations(); }}
         />
-        {layout && !isFs && (
+        {layout && !isFs && !shortcutOwner && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}

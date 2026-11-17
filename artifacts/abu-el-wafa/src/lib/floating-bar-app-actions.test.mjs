@@ -52,14 +52,17 @@ test('PowerPoint actions sit beside the fullscreen button without overlapping it
   assert.match(fullscreenButton[1], /\bright-3\b/);
 });
 
-test('single-file main toolbar collapses to a reveal arrow while split mode stays unchanged', () => {
+test('single-file toolbar toggle stays fixed at the screen upper-left, independent of the Floating Bar', () => {
   assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(false\)/);
   assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && tb\.style === 'compact' && !tb\.hidden/);
   assert.match(workspace, /const mainToolbarVisible = !mainToolbarToggleAvailable \|\| mainToolbarExpanded/);
   assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*hidden=\{!mainToolbarVisible\}/);
-  assert.match(workspace, /showMainToolbarToggle=\{mainToolbarToggleAvailable\}/);
-  assert.equal((floatingToolbar.match(/data-testid="button-toggle-main-toolbar"/g) ?? []).length, 2,
-    'the same overlay toggle should be available on expanded and collapsed Floating Bar states');
-  assert.match(floatingToolbar, /aria-controls="main-toolbar-controls"[\s\S]*aria-expanded=\{p\.mainToolbarExpanded === true\}/);
+  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*className="fixed left-2 z-\[70\]/);
+  assert.match(workspace, /top: 'calc\(2\.75rem \+ env\(safe-area-inset-top, 0px\)\)'/);
+  assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 48 \} : undefined\}/);
+  assert.equal((floatingToolbar.match(/data-testid="button-toggle-main-toolbar"/g) ?? []).length, 0,
+    'the toggle must not move with the Floating Bar');
+  assert.doesNotMatch(floatingToolbar, /mainToolbarToggleStyle/);
+  assert.match(workspace, /aria-controls="main-toolbar-controls" aria-expanded=\{mainToolbarExpanded\}/);
   assert.match(workspace, /id="main-toolbar-controls" className="contents"/);
 });

@@ -118,7 +118,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /onSourcePageChange=\{\(sourcePage\) => updateBoardSourceReference\(page, sourcePage\)\}/);
   assert.match(workspace, /<WhiteboardExportDialog/);
   assert.match(workspace, /layerViews: nextViews/);
-  assert.match(workspace, /if \(!meta \|\| layer !== 'page'\) return/);
+  assert.match(workspace, /if \(!meta \|\| layer !== 'page' \|\| \(viewStateScope && !shortcutOwner\)\) return/);
   assert.match(menu, /data-testid=\{`whiteboard-orientation-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid=\{`whiteboard-display-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid="button-whiteboard-app-settings"/);
@@ -175,4 +175,27 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /!readerControls\.collapsed && \(\s*<>/);
   assert.match(workspace, /!isFs && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
   assert.doesNotMatch(workspace, /bottomStatusCollapsed/);
+});
+
+test('shared bottom dock keeps its collapse layout and removes only its duplicated quick actions', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const quickControls = await readFile(new URL('../components/quick-control-center.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /\{shortcutOwner && \(\s*<div data-testid="fullscreen-reader-controls"/);
+  assert.match(workspace, /\{layout && !isFs && !shortcutOwner && \(/);
+  assert.match(workspace, /testId="button-reader-controls-toggle"/);
+  assert.match(workspace, /testId="button-toggle-whiteboard"/);
+  assert.match(workspace, /testId="button-open-calculator"/);
+  assert.match(workspace, /testId="button-reader-controls-zoom-lock"/);
+  assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
+  assert.match(workspace, /label=\{isFs[\s\S]*?Maximize2 className="size-4"/);
+  const dockStart = workspace.indexOf('data-testid="fullscreen-reader-controls"');
+  const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
+  const dock = workspace.slice(dockStart, dockEnd);
+  assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
+  assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"/);
+  assert.match(dock, /\{!readerControls\.collapsed && <>[\s\S]*?<WorkspaceSettingsMenu/);
+  assert.match(quickControls, /showInputMode && \(/);
+  assert.match(quickControls, /showCalculator && \(/);
+  assert.match(quickControls, /showInputMode = true/);
+  assert.match(quickControls, /showCalculator = true/);
 });

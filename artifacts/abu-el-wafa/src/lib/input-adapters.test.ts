@@ -8,7 +8,9 @@ import { applyPointerPan } from './pointer-pan';
 import {
   ANDROID_PEN_MOVE_BUFFER_LIMIT,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
+  DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, WINDOWS_SCREEN_TOUCH_GESTURES_KEY,
   advanceAndroidMultiTouchTapSequence, getAndroidMultiTouchGestureAction, normalizeAndroidInputPreferences, readAndroidInputPreferences,
+  normalizeWindowsScreenTouchGestures, readWindowsScreenTouchGestures, writeWindowsScreenTouchGestures,
   replayBufferedAndroidPenMoves, shouldAllowAndroidSingleFingerShortcut, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
   shouldJoinAndroidMultiTouchTapSequence, shouldJoinAndroidTwoFingerTapSequence, shouldRecognizeAndroidMultiTouchTap,
   settleAndroidMultiTouchTapSequence,
@@ -156,6 +158,33 @@ test('Android multi-finger shortcuts default to undo, redo, and fit page and per
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 3, 3), 'redo');
 });
 
+test('Windows touchscreen shortcuts have separate storage and are disabled by default', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  const defaults = readWindowsScreenTouchGestures(storage);
+  for (const id of [
+    'oneFingerDoubleTap', 'oneFingerTripleTap', 'twoFingerDoubleTap',
+    'twoFingerTripleTap', 'threeFingerTap', 'threeFingerDoubleTap', 'threeFingerTripleTap',
+  ] as const) {
+    assert.equal(defaults[id].enabled, false);
+  }
+
+  const selected = normalizeWindowsScreenTouchGestures({
+    oneFingerDoubleTap: { enabled: true, action: 'fitPage' },
+    twoFingerTripleTap: { enabled: true, action: 'redo' },
+    tapIntervalMs: 700,
+  });
+  assert.equal(selected.tapIntervalMs, 500);
+  writeWindowsScreenTouchGestures(storage, selected);
+  assert.equal(values.has(WINDOWS_SCREEN_TOUCH_GESTURES_KEY), true);
+  assert.equal(values.has(ANDROID_INPUT_PREFERENCES_KEY), false);
+  assert.deepEqual(readWindowsScreenTouchGestures(storage), selected);
+  assert.deepEqual(DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, defaults);
+});
+
 test('Android screen tap recognition accepts one to three stationary fingers and rejects movement', () => {
   const firstTap = {
     fingerCount: 2, x: 120, y: 150, startedAt: 1000, endedAt: 1100, moved: false,
@@ -192,11 +221,9 @@ test('Android screen tap recognition accepts one to three stationary fingers and
   ), false);
 });
 
-test('one-finger shortcuts do not intercept finger writing in WRITE mode', () => {
-  assert.equal(shouldAllowAndroidSingleFingerShortcut('scroll', false), true);
-  assert.equal(shouldAllowAndroidSingleFingerShortcut('scroll', true), true);
-  assert.equal(shouldAllowAndroidSingleFingerShortcut('write', false), true);
-  assert.equal(shouldAllowAndroidSingleFingerShortcut('write', true), false);
+test('one-finger shortcuts are suppressed whenever Android finger writing is enabled', () => {
+  assert.equal(shouldAllowAndroidSingleFingerShortcut(false), true);
+  assert.equal(shouldAllowAndroidSingleFingerShortcut(true), false);
 });
 
 test('Android multi-tap sequences arbitrate double, triple, and three-finger single actions', () => {
