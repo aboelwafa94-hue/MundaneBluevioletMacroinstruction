@@ -71,10 +71,10 @@ import {
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
-  isInwardEdgeSwipe, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
+  isInwardEdgeSwipe, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
   swapWorkspacePanes, toggleWorkspaceSplitOrientation, workspaceViewStorageKey,
   type WorkspaceFileDrawerAction, type WorkspaceFileDrawerEdge, type WorkspaceFileDrawerSettings,
-  type WorkspaceFileDropTarget, type WorkspacePaneViewScope,
+  type WorkspaceFileDropTarget, type WorkspaceFileRect, type WorkspacePaneViewScope,
 } from '@/lib/workspace-file-drawer';
 import {
   hasReachedPageScrollTarget,
@@ -603,6 +603,7 @@ export default function WorkspaceRoute() {
     return () => cancelAnimationFrame(frame);
   }, [layout.activePane, layout.mode, layout.primaryId, layout.secondaryId, layout.syncZoom, requestPaneZoomSync]);
   const targetForFileDrop = (x: number, y: number) => {
+    if (isPointerOverFileDrawer(x, y)) return null;
     const canvas = bodyRef.current?.getBoundingClientRect();
     if (!canvas) return null;
     const rectFor = (selector: string) => bodyRef.current?.querySelector<HTMLElement>(selector)?.getBoundingClientRect() ?? null;
@@ -615,6 +616,16 @@ export default function WorkspaceRoute() {
       floatingVisible: layout.mode === 'floating' && !!layout.secondaryId && !layout.floating.hidden,
     });
   };
+  const isPointerOverFileDrawer = (x: number, y: number) => {
+    const drawers = Array.from(document.querySelectorAll<HTMLElement>(
+      '[data-testid="workspace-open-documents-drawer"], [data-testid="files-sidebar"]',
+    )).filter((drawer) => drawer.getAttribute('aria-hidden') !== 'true');
+    const rects: WorkspaceFileRect[] = drawers.map((drawer) => {
+      const rect = drawer.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+    });
+    return isWorkspaceFileDrawerDrop(x, y, rects);
+  };
   const handleLibraryFileDrag = (docId: string, x: number, y: number, phase: 'move' | 'drop' | 'cancel') => {
     if (phase === 'cancel') {
       setLibraryFileDrag(null);
@@ -622,8 +633,10 @@ export default function WorkspaceRoute() {
     }
     const target = targetForFileDrop(x, y);
     if (!target) {
+      if (phase === 'move') setLibraryFileDrag(null);
       if (phase === 'drop') {
         setLibraryFileDrag(null);
+        if (isPointerOverFileDrawer(x, y)) return;
         setOpenDocumentsDrawer(false);
         window.dispatchEvent(new Event('aew:close-library-files'));
       }
@@ -666,6 +679,7 @@ export default function WorkspaceRoute() {
   };
   const beginOpenDocumentDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
+    suppressOpenDocumentClick.current = false;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     openDocumentPointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -687,7 +701,6 @@ export default function WorkspaceRoute() {
       event.preventDefault();
       handleLibraryFileDrag(drag.docId, event.clientX, event.clientY, cancelled ? 'cancel' : 'drop');
       suppressOpenDocumentClick.current = true;
-      window.setTimeout(() => { suppressOpenDocumentClick.current = false; }, 0);
     }
     openDocumentPointerDrag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
@@ -1562,6 +1575,7 @@ function Workspace({
   }, [filesOpen]);
   const beginLibraryFilePointerDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
+    suppressFileOpenClick.current = false;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     libraryFilePointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -1583,7 +1597,6 @@ function Workspace({
       event.preventDefault();
       onLibraryFileDrag?.(drag.docId, event.clientX, event.clientY, cancelled ? 'cancel' : 'drop');
       suppressFileOpenClick.current = true;
-      window.setTimeout(() => { suppressFileOpenClick.current = false; }, 0);
     }
     libraryFilePointerDrag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
