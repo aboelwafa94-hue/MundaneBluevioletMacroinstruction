@@ -47,6 +47,11 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) >= 7/);
   assert.match(component, /radialCenterSuppressClickRef\.current = true/);
   assert.match(component, /data-testid="radial-closed-half-arc"/);
+  assert.match(component, /const closedMateCenterX = mateFixedArcOnRight \? 22 : closedMateBaseWidth - 22/);
+  assert.match(component, /left: closedMateCenterX \+ Math\.cos\(angle\) \* closedMateOrbitRadius \* mateFixedArcXDirection/);
+  assert.match(component, /const closedMateArcX = mateFixedArcOnRight\s*\? closedMateOrbitRadius \+ 3\s*:\s*closedMateBaseWidth - closedMateOrbitRadius - 3/);
+  assert.match(component, /const closedMateArcSweep = mateFixedArcOnRight \? 1 : 0/);
+  assert.match(component, /M\$\{closedMateArcX\} 10 A\$\{closedMateOrbitRadius\} \$\{closedMateOrbitRadius\} 0 0 \$\{closedMateArcSweep\}/);
   assert.match(component, /data-testid=\{`radial-closed-color-\$\{colorIndex \+ 1\}`\}/);
   assert.match(component, /p\.presentation\.closedRadialItems\.map/);
   assert.match(component, /data-testid=\{`radial-closed-tool-\$\{item\}`\}/);

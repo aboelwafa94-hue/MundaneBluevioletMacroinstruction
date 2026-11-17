@@ -2370,15 +2370,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const userClosedMateScale = p.presentation.matepadRadialClosedSize / 82;
   const closedMateFitScale = Math.min((viewport.width - 24) / closedMateBaseWidth, (viewport.height - 24) / closedMateBaseHeight);
   const closedMateScale = Math.max(0.5, Math.min(userClosedMateScale, closedMateFitScale));
-  const closedMateCenterX = 22;
-  const closedMateCenterY = closedMateOrbitRadius + 10;
-  const closedRadialPosition = (index: number, count: number) => {
-    const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
-    return {
-      left: closedMateCenterX + Math.cos(angle) * closedMateOrbitRadius,
-      top: closedMateCenterY + Math.sin(angle) * closedMateOrbitRadius,
-    };
-  };
   const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
   const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
   const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
@@ -2398,6 +2389,19 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             : viewport.width / 2;
   const mateFixedArcOnRight = radialCenterX <= viewport.width / 2;
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
+  const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
+  const closedMateCenterY = closedMateOrbitRadius + 10;
+  const closedMateArcX = mateFixedArcOnRight
+    ? closedMateOrbitRadius + 3
+    : closedMateBaseWidth - closedMateOrbitRadius - 3;
+  const closedMateArcSweep = mateFixedArcOnRight ? 1 : 0;
+  const closedRadialPosition = (index: number, count: number) => {
+    const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
+    return {
+      left: closedMateCenterX + Math.cos(angle) * closedMateOrbitRadius * mateFixedArcXDirection,
+      top: closedMateCenterY + Math.sin(angle) * closedMateOrbitRadius,
+    };
+  };
   const activeRadialColor = p.tool === 'pen' ? p.penColor : p.color;
   const isShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
   const CenterToolIcon = isShape
@@ -3180,7 +3184,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       {!open && isMate && <>
         {p.presentation.closedRadialItems.length > 0 && <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0"
           viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
-          <path d={`M${closedMateOrbitRadius + 3} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 1 ${closedMateOrbitRadius + 3} ${closedMateOrbitRadius * 2 + 10}`} />
+           <path d={`M${closedMateArcX} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 ${closedMateArcSweep} ${closedMateArcX} ${closedMateOrbitRadius * 2 + 10}`} />
         </svg>}
         {p.presentation.closedRadialItems.map((item, index) => {
           const position = closedRadialPosition(index, p.presentation.closedRadialItems.length);
