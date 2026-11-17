@@ -6,6 +6,7 @@ const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const calculator = readFileSync(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
 const toolbar = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+const smartDock = readFileSync(new URL('../components/smart-dock-frame.tsx', import.meta.url), 'utf8');
 
 test('motion uses shared timing and honors reduced-motion preferences', () => {
   assert.match(css, /--studio-motion-fast:\s*180ms/);
@@ -64,4 +65,26 @@ test('floating toolbar motion follows its speed setting and keeps reduced-motion
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.tool-settings-side-panel[\s\S]*?animation:\s*none/s);
   assert.match(css, /\.toolbar-action\[aria-pressed="true"\] > :is\(svg, \.floating-bar-3d-icon\)/);
   assert.match(toolbar, /animationMs = p\.presentation\.animationSpeed === 'fast' \? 180 : p\.presentation\.animationSpeed === 'slow' \? 460 : 300/);
+});
+
+test('toolbar hover, selection, and touch feedback stay separate across all three bars', () => {
+  assert.match(css, /@media \(hover: hover\) and \(pointer: fine\)/);
+  assert.match(css, /\.toolbar-surface \.toolbar-action:is\(\[aria-pressed="true"\], \[aria-expanded="true"\]\)/);
+  assert.match(css, /\.smart-dock-frame \.toolbar-action:is\(\[aria-pressed="true"\], \[aria-expanded="true"\]\)/);
+  assert.match(css, /--radial-hover-x/);
+  assert.match(css, /\.radial-tool-button\[data-pen-hovered="true"\]/);
+  assert.match(css, /\.radial-closed-tool\[data-pen-hovered="true"\]/);
+  assert.match(css, /\.toolbar-quick-color-slot\[aria-pressed="true"\]/);
+  assert.match(css, /\.floating-bar-width-choice\[aria-pressed="true"\]/);
+  assert.match(css, /button:active:not\(:disabled\)/);
+  assert.match(toolbar, /event\.pointerType === 'pen' && event\.buttons === 0/);
+  assert.match(toolbar, /data-pen-hovered=\{penHoveredRadialItem ===/);
+  assert.match(smartDock, /markPenHover\('grip', event\)/);
+  assert.match(smartDock, /data-pen-hovered/);
+  const reducedMotionStart = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  const reducedMotionEnd = css.indexOf('@media (max-width: 520px)', reducedMotionStart);
+  const reducedMotionRules = css.slice(reducedMotionStart, reducedMotionEnd);
+  assert.match(reducedMotionRules, /radial-tool-motion-icon/);
+  assert.match(reducedMotionRules, /transform: none !important/);
+  assert.match(toolbar, /onClick=\{\(\) => onApply\(color, opacities\[index\] \?\? undefined\)\}/);
 });
