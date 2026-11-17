@@ -625,6 +625,7 @@ export default function WorkspaceRoute() {
       if (phase === 'drop') {
         setLibraryFileDrag(null);
         setOpenDocumentsDrawer(false);
+        window.dispatchEvent(new Event('aew:close-library-files'));
       }
       return;
     }
@@ -641,6 +642,7 @@ export default function WorkspaceRoute() {
     setLibraryFileDrag(null);
     if (next === layout) {
       setOpenDocumentsDrawer(false);
+      window.dispatchEvent(new Event('aew:close-library-files'));
       return;
     }
     if (next.primaryId === docId && next.secondaryId === docId) {
@@ -1153,24 +1155,19 @@ export default function WorkspaceRoute() {
               const doc = docsById.get(docId);
               if (!doc) return null;
               return <button key={docId} type="button" data-testid={`workspace-open-doc-${docId}`}
+                onPointerDown={(event) => beginOpenDocumentDrag(docId, event)}
+                onPointerMove={moveOpenDocumentDrag}
+                onPointerUp={(event) => finishOpenDocumentDrag(event)}
+                onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
                 onClick={(event) => {
                   if (suppressOpenDocumentClick.current) { event.preventDefault(); event.stopPropagation(); suppressOpenDocumentClick.current = false; return; }
                   activateTab(docId); setOpenDocumentsDrawer(false);
                 }}
-                className={cn('mb-1 flex min-h-12 w-full items-center gap-2 rounded-lg p-2 text-start transition-colors hover:bg-secondary',
+                className={cn('mb-1 flex min-h-12 w-full select-none items-center gap-2 rounded-lg p-2 text-start transition-colors hover:bg-secondary',
                   docId === layout.primaryId && 'bg-[hsl(var(--petrol)/.15)]')}>
                 <span className="grid size-8 shrink-0 place-items-center rounded-md document-kind-pdf"><FileText className="size-4" /></span>
                 <span className="min-w-0 flex-1">
-                   <span
-                     data-testid={`workspace-open-doc-title-drag-${docId}`}
-                     onPointerDown={(event) => beginOpenDocumentDrag(docId, event)}
-                     onPointerMove={moveOpenDocumentDrag}
-                     onPointerUp={(event) => finishOpenDocumentDrag(event)}
-                     onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
-                     className="block select-none truncate text-sm"
-                     title={t('اسحب من اسم الملف لنقله إلى مساحة العمل', 'Drag the file name into the workspace')}>
-                     {doc.title}
-                   </span>
+                   <span className="block truncate text-sm">{doc.title}</span>
                   <span className="block text-[11px] text-muted-foreground">{doc.pageCount} {t('صفحات', 'pages')}</span>
                 </span>
                   <span aria-hidden="true" data-testid={`workspace-open-doc-drag-${docId}`} title={t('اسحب الملف إلى الصفحة أو طرف الشاشة للتقسيم', 'Drag the file to a pane or screen edge to split')}
@@ -1550,9 +1547,21 @@ function Workspace({
       window.removeEventListener('aew:close-library-files', onCloseLibraryFiles);
     };
   }, [filesPanelSide, shortcutOwner]);
+  useEffect(() => {
+    if (!filesOpen) return;
+    const closeLibraryFilesFromDocumentSurface = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest('[data-testid="files-sidebar"]')) return;
+      if (target.closest('[data-testid="workspace-scroll"], [data-testid^="page-slot-"]')) {
+        setFilesOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeLibraryFilesFromDocumentSurface);
+    return () => document.removeEventListener('pointerdown', closeLibraryFilesFromDocumentSurface);
+  }, [filesOpen]);
   const beginLibraryFilePointerDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
-    event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     libraryFilePointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -1569,9 +1578,9 @@ function Workspace({
   const finishLibraryFilePointerDrag = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
     const drag = libraryFilePointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
     event.stopPropagation();
     if (drag.moved) {
+      event.preventDefault();
       onLibraryFileDrag?.(drag.docId, event.clientX, event.clientY, cancelled ? 'cancel' : 'drop');
       suppressFileOpenClick.current = true;
       window.setTimeout(() => { suppressFileOpenClick.current = false; }, 0);
@@ -5237,11 +5246,16 @@ function Workspace({
             </label>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).map((d) => (
-                <button key={d.id} type="button" data-testid={`sidebar-file-${d.id}`} onClick={(event) => {
+                <button key={d.id} type="button" data-testid={`sidebar-file-${d.id}`}
+                  onPointerDown={(event) => beginLibraryFilePointerDrag(d.id, event)}
+                  onPointerMove={moveLibraryFilePointerDrag}
+                  onPointerUp={(event) => finishLibraryFilePointerDrag(event)}
+                  onPointerCancel={(event) => finishLibraryFilePointerDrag(event, true)}
+                  onClick={(event) => {
                   if (suppressFileOpenClick.current) { event.preventDefault(); event.stopPropagation(); suppressFileOpenClick.current = false; return; }
                   navigate(`/document/${encodeURIComponent(d.id)}`);
                 }}
-                  className={cn('w-full min-h-12 flex items-center gap-2 rounded-lg p-2 text-start hover:bg-secondary transition-colors', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
+                  className={cn('w-full min-h-12 select-none flex items-center gap-2 rounded-lg p-2 text-start hover:bg-secondary transition-colors', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
                   <span className={cn('size-8 shrink-0 grid place-items-center rounded-md',
                     d.kind === 'pdf' ? 'document-kind-pdf' : d.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.16)] text-[hsl(var(--petrol))]' : 'document-kind-note')}>
                     {d.kind === 'pdf' ? <FileText className="size-4" /> : d.kind === 'pptx' ? <Presentation className="size-4" /> : <PenLine className="size-4" />}
@@ -5255,6 +5269,7 @@ function Workspace({
                     onPointerMove={moveLibraryFilePointerDrag}
                     onPointerUp={(event) => finishLibraryFilePointerDrag(event)}
                     onPointerCancel={(event) => finishLibraryFilePointerDrag(event, true)}
+                    onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
                     className="grid size-7 shrink-0 touch-none place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-[hsl(var(--gold))]">
                     <GripVertical className="size-4" />
                   </span>
