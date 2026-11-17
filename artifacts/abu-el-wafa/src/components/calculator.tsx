@@ -160,7 +160,7 @@ const INSERT: Record<string, string> = {
   log: 'log(', ln: 'ln(', '10x': '10^', ex: 'e^', pow: '^', root: 'root(', sqrt: 'sqrt(', cbrt: 'cbrt(',
   sq: '^2', cube: '^3', fact: '!', abs: 'abs(', npr: 'nPr(', ncr: 'nCr(', gcd: 'gcd(', lcm: 'lcm(', pi: 'pi', e: 'e', inv: '^(-1)',
   '(': '(', ')': ')', ',': ',', '.': '.', exp: '*10^', ans: 'Ans', mr: 'M',
-  '/': '/', '*': '*', '-': '-', '+': '+', negate: '-',
+  '/': '÷', '*': '*', '-': '-', '+': '+', negate: '-',
 };
 const MODE_KEYS: Record<string, Array<{ id: string; label: string; expr: string }>> = {
   matrix: [
@@ -456,7 +456,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     const el = inputRef.current;
     let base = expr;
     if (justEval.current) {
-      base = /^[+\-*/^!]/.test(s) ? 'Ans' : '';
+      base = /^[+\-*/÷^!]/.test(s) ? 'Ans' : '';
       justEval.current = false;
     }
     const start = justEval.current || !el || base !== expr ? base.length : el.selectionStart ?? base.length;
@@ -739,6 +739,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); return; }
     if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
+    if (e.key === '/') { e.preventDefault(); insert('÷'); return; }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const crossed = moveCaret(e.key === 'ArrowLeft' ? -1 : 1, true);
       if (crossed) e.preventDefault();
@@ -825,14 +826,16 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     <>
       <div
         ref={boxRef}
-        hidden={!visible}
         dir="ltr"
         role="dialog"
         aria-label={t('الآلة الحاسبة العلمية', 'Scientific calculator')}
+        aria-hidden={!visible}
+        inert={!visible}
         data-testid="calculator"
+        data-visible={visible ? 'true' : 'false'}
         data-keypad-mode={st.keypadMode}
         data-android-tauri={isAndroidTauri ? 'true' : undefined}
-        className="calculator-shell fixed z-[60] rounded-xl"
+        className="aew-motion-calculator calculator-shell fixed z-[60] rounded-xl"
         style={{ left: pos.x, top: pos.y, width: visibleSize.w, height: visibleSize.h }}
       >
       <div className="calculator-content" style={{

@@ -185,9 +185,8 @@ function renderExpression(source: string, depth: number, offset: number, options
   if (depth >= MAX_DISPLAY_DEPTH || source.length > MAX_DISPLAY_LENGTH) return source;
 
   const groupEnd = outerGroupEnd(source);
-  // While users are entering a grouped fraction, the outer parenthesis may be
-  // temporarily unclosed. Keep that character editable, but still render the
-  // complete division inside it as a stacked numerator and denominator.
+  // While users are entering a fraction template, its outer group may be
+  // temporarily unclosed. Keep the input editable and preserve its operators.
   if (hasOnlyUnclosedLeadingGroup(source) && /[\/÷]/.test(source.slice(1))) {
     return (
       <span className="calc-expression-group">
@@ -214,7 +213,7 @@ function renderExpression(source: string, depth: number, offset: number, options
   const multiplyIndex = lastTopLevelOperator(source, '*/÷');
   if (multiplyIndex > 0) {
     const operator = source[multiplyIndex];
-    if (operator === '/' || operator === '÷') {
+    if (operator === '/') {
       const slashIndex = offset + multiplyIndex;
       const numeratorRaw = source.slice(0, multiplyIndex);
       const denominatorRaw = source.slice(multiplyIndex + 1);
@@ -260,7 +259,7 @@ function renderExpression(source: string, depth: number, offset: number, options
     return (
       <span className="calc-expression-term">
         {renderExpression(source.slice(0, multiplyIndex), depth + 1, offset, options)}
-        {renderPlainText(source[multiplyIndex], offset + multiplyIndex, options, '×', 'calc-expression-operator')}
+        {renderPlainText(source[multiplyIndex], offset + multiplyIndex, options, operator === '*' ? '×' : '÷', 'calc-expression-operator')}
         {renderExpression(source.slice(multiplyIndex + 1), depth + 1, offset + multiplyIndex + 1, options)}
       </span>
     );

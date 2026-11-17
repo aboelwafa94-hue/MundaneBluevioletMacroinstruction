@@ -18,13 +18,34 @@ import { evaluate } from './calc';
 const markup = (expression: string, options: Parameters<typeof renderMathExpression>[1] = {}) =>
   renderToStaticMarkup(createElement('div', null, renderMathExpression(expression, options)));
 
-test('division renders numerator and denominator as a stacked fraction', () => {
+test('the fraction representation renders numerator and denominator as a stack', () => {
   const html = markup('3/4');
   assert.match(html, /calc-expression-fraction/);
   assert.match(html, /calc-fraction-numerator[^>]*><span[^>]*data-calc-expression-index="0"[^>]*>3<\/span><\/span>/);
   assert.match(html, /calc-fraction-rule/);
   assert.match(html, /calc-fraction-denominator[^>]*><span[^>]*data-calc-expression-index="2"[^>]*>4<\/span><\/span>/);
   assert.doesNotMatch(html, /3\/4/);
+});
+
+test('the division symbol stays inline, including inside a fraction denominator', () => {
+  const inlineDivision = markup('1÷2');
+  assert.doesNotMatch(inlineDivision, /calc-expression-fraction/);
+  assert.match(inlineDivision, />÷</);
+
+  const fractionWithDivisionInDenominator = markup('(3)/(1÷2)');
+  assert.equal((fractionWithDivisionInDenominator.match(/calc-expression-fraction/g) ?? []).length, 1);
+  assert.match(fractionWithDivisionInDenominator, />÷</);
+
+  const vars = { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 };
+  assert.equal(evaluateCalculatorExpression('3÷4', 'deg', vars), 0.75);
+  assert.equal(evaluateCalculatorExpression('(3)/(1÷2)', 'deg', vars), 6);
+});
+
+test('the fraction key stays separate from the division key and typed slash', async () => {
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /case 'fraction': insert\('\(\)\/\(\)', 1\); return;/);
+  assert.match(source, /'\/': '÷'/);
+  assert.match(source, /if \(e\.key === '\/'\) \{ e\.preventDefault\(\); insert\('÷'\); return; \}/);
 });
 
 test('incomplete and nested division expressions remain renderable', () => {

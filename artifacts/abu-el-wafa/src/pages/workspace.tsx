@@ -934,7 +934,7 @@ export default function WorkspaceRoute() {
           const doc = docsById.get(docId);
           const selected = docId === mainTabId;
           const title = doc?.title ?? docId;
-          return <div key={docId} className={cn('group flex h-7 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
+          return <div key={docId} className={cn('aew-motion-document-tab group flex h-7 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
             <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} onClick={() => activateTab(docId)} className={cn('max-w-[clamp(5.5rem,18vw,14rem)] truncate px-2.5 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{title}</button>
             {layout.openIds.length > 1 && <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${title}`} title={`${t('إغلاق', 'Close')} ${title}`} onClick={() => closeDocument(docId)} className="me-0.5 grid size-5 place-items-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="size-3" /></button>}
           </div>;
@@ -1154,7 +1154,7 @@ export default function WorkspaceRoute() {
       </>}
       <aside data-testid="workspace-open-documents-drawer" aria-label={t('الملفات المفتوحة', 'Open documents')}
         aria-hidden={!openDocumentsDrawer} inert={!openDocumentsDrawer}
-        className={cn('theme-chrome absolute inset-y-0 z-[65] flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+        className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[65] flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
           openDocumentsDrawerEdge === 'left' ? 'left-0 border-e' : 'right-0 border-s',
           openDocumentsDrawer ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0', openDocumentsDrawerEdge === 'left' ? '-translate-x-full' : 'translate-x-full'))}>
           <div className="flex items-center gap-2 border-b border-border p-3">
@@ -1602,7 +1602,9 @@ function Workspace({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const [mainToolbarCustomizeOpen, setMainToolbarCustomizeOpen] = useState(false);
-  const [mainToolbarExpanded, setMainToolbarExpanded] = useState(false);
+  const [mainToolbarExpanded, setMainToolbarExpanded] = useState(() =>
+    readJSON<Partial<ToolbarState>>(TB_KEY, {}).style !== 'compact',
+  );
   const [toolbarViewportWidth, setToolbarViewportWidth] = useState(1440);
   const mainToolbarRef = useRef<HTMLElement>(null);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
@@ -1824,6 +1826,9 @@ function Workspace({
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
   const navigationPageRef = useRef(initialPage);
+  const previousPageForMotion = useRef(initialPage);
+  const pageMotionDirection = page < previousPageForMotion.current ? 'previous' : 'next';
+  useEffect(() => { previousPageForMotion.current = page; }, [page]);
   const [geometryTools, setGeometryTools] = useState<GeometryToolState | null>(null);
   const [geometryPanelOpen, setGeometryPanelOpen] = useState(false);
   const [pageInput, setPageInput] = useState(String(initialPage));
@@ -1924,7 +1929,7 @@ function Workspace({
     const saved = readJSON<Partial<ToolbarState>>(TB_KEY, {});
     return { ...DEFAULT_TOOLBAR, ...saved, ...normalizeToolbarPosition(saved) };
   });
-  const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && tb.style === 'compact' && !tb.hidden;
+  const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb.hidden;
   const mainToolbarVisible = !mainToolbarToggleAvailable || mainToolbarExpanded;
   useEffect(() => {
     const element = mainToolbarRef.current;
@@ -4648,7 +4653,7 @@ function Workspace({
         title={mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
         onClick={() => setMainToolbarExpanded((expanded) => !expanded)}
         style={{ top: 'calc(2.75rem + env(safe-area-inset-top, 0px))' }}
-        className="fixed left-2 z-[70] grid size-8 place-items-center rounded-full border border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        className="fixed left-2 z-[80] grid size-8 place-items-center rounded-full border border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {mainToolbarExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
       </button>}
       <MainToolbarCustomizer
@@ -4909,11 +4914,11 @@ function Workspace({
                 </button>
               </form>
             ) : (
-              <button type="button" dir="ltr" aria-live="polite"
+              <button type="button" key={page} dir="ltr" aria-live="polite" data-motion-direction={pageMotionDirection}
                 aria-label={t(`الصفحة ${page} من ${pageCount}، اضغط للانتقال إلى صفحة`, `Page ${page} of ${pageCount}; activate to jump to a page`)}
                 title={t('اضغط للانتقال إلى صفحة محددة', 'Click to jump to a specific page')}
                 onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(true); }}
-                className="fullscreen-page-counter-number flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white/10">
+                className="aew-motion-page-counter fullscreen-page-counter-number flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white/10">
                 <span>{page}</span>
                 <span aria-hidden="true" className="fullscreen-page-counter-separator">/</span>
                 <span className="fullscreen-page-counter-total">{pageCount}</span>
@@ -5241,7 +5246,7 @@ function Workspace({
 
         <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')}
           aria-hidden={!filesOpen} inert={!filesOpen}
-          className={cn('theme-chrome absolute inset-y-0 z-[35] flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+          className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[35] flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
             filesPanelSide === 'end' ? 'end-0 border-s' : filesPanelSide === 'left' ? 'left-0 border-e' : 'right-0 border-s',
             filesOpen ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0',
               filesPanelSide === 'left' ? '-translate-x-full'
