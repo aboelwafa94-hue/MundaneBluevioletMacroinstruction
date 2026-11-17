@@ -1738,9 +1738,15 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-surface.floating-bar-capsule.toolbar-vertical-shell[data-toolbar-dock="right"] .toolbar-grip-line-vertical {
   justify-self: right;
 }
-.toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"] {
+.toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"]:not([data-fullscreen-top-merged="true"]) {
   padding-left: var(--fullscreen-toolbar-left-reserve, 0px);
   padding-right: var(--fullscreen-toolbar-right-reserve, 144px);
+}
+.toolbar-surface.floating-bar-capsule[data-fullscreen-top-merged="true"] {
+  margin-left: var(--fullscreen-toolbar-left-reserve, 208px);
+  margin-right: var(--fullscreen-toolbar-right-reserve, 144px);
+  padding-left: 8px;
+  padding-right: 8px;
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"] .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
   width: 0;
