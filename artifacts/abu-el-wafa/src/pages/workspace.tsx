@@ -4680,7 +4680,7 @@ function Workspace({
             <DialogTrigger asChild>
               <button type="button" data-testid="button-pptx-actions" aria-label={t('إجراءات العرض التقديمي', 'Presentation actions')}
                 title={t('إجراءات العرض والتعليقات', 'Presentation and annotation actions')}
-                className="theme-chrome absolute right-3 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
+                className="theme-chrome absolute right-16 top-3 z-[45] grid size-9 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
                 <Presentation className="size-4" />
               </button>
             </DialogTrigger>

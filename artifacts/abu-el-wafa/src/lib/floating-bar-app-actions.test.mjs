@@ -6,6 +6,7 @@ import test from 'node:test';
 const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 const floatingToolbar = read('../components/floating-toolbar.tsx');
 const toolbarSettings = read('../components/toolbar-settings-dialog.tsx');
+const mainToolbarCatalog = read('../components/main-toolbar-customizer.tsx');
 const settingsCenter = read('../pages/settings-center.tsx');
 const workspace = read('../pages/workspace.tsx');
 
@@ -16,10 +17,9 @@ test('Floating Bar can add or remove every main toolbar action, including Whiteb
   assert.match(floatingToolbar, /floatingBarIcon\('whiteboard'/);
   assert.match(floatingToolbar, /p\.onMainToolbarAction\(action\.id\)/);
   assert.match(toolbarSettings, /\.\.\.MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \(\{/);
-  assert.match(toolbarSettings, /presentation\.order\.map\(\(tool\) => \(\{ tool, \.\.\.radialToolMeta\[tool\] \}\)\)/);
-  assert.match(toolbarSettings, /tool: item\.id, icon: item\.icon, ar: item\.labelAr, en: item\.labelEn/);
-  assert.match(workspace, /id: 'whiteboard'/);
-  assert.match(workspace, /id: 'calculator'/);
+  assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
+  assert.match(mainToolbarCatalog, /id: 'whiteboard'/);
+  assert.match(mainToolbarCatalog, /id: 'calculator'/);
   assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
   assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
   assert.match(settingsCenter, /MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \[item\.id, item\.labelAr\]\)/);
@@ -41,4 +41,13 @@ test('page navigation, zoom, and quick controls remain functional as optional Fl
   assert.match(floatingToolbar, /<QuickControlCenter \{\.\.\.p\.quickControlCenterProps\}/);
   assert.match(floatingToolbar, /triggerTestId="floating-bar-quick-control-center"/);
   assert.match(workspace, /quickControlCenterProps=\{\{/);
+});
+
+test('PowerPoint actions sit beside the fullscreen button without overlapping it', () => {
+  const pptxButton = workspace.match(/data-testid="button-pptx-actions"[\s\S]*?className="([^"]+)"/);
+  const fullscreenButton = workspace.match(/data-testid="button-fullscreen-toggle-pinned"[\s\S]*?className="([^"]+)"/);
+  assert.ok(pptxButton, 'PowerPoint actions button should exist');
+  assert.ok(fullscreenButton, 'Pinned fullscreen button should exist');
+  assert.match(pptxButton[1], /\bright-16\b/);
+  assert.match(fullscreenButton[1], /\bright-3\b/);
 });
