@@ -210,6 +210,7 @@ export function StaticAnnotations({ objects, w, h, highlightBehindInk = false }:
 }
 
 interface Props {
+  annotationKey: string;
   objects: AnnObj[];
   pageW: number;
   pageH: number;
@@ -229,6 +230,7 @@ interface Props {
   brush?: Brush;
   selected: string[];
   interactive: boolean;
+  moveSelectedObjectInScroll: boolean;
   androidAutoInputRouting: boolean;
   androidFingerWritingEnabled: boolean;
   windowsDesktopInput: boolean;
@@ -287,6 +289,11 @@ function hasVariablePressure(g: Gesture) {
   return g.pointerType === 'pen' && (g.pressureMax ?? 0) - (g.pressureMin ?? 0) >= 0.035;
 }
 
+function annotationObjectIdAtTarget(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  return target.closest('[data-annotation-object-id]')?.getAttribute('data-annotation-object-id') ?? null;
+}
+
 function finalizeStroke(d: StrokeObj, g: Gesture, scale: number, settings: PenSettings): StrokeObj {
   const withPressure = settings.pressureMode === 'auto' && hasVariablePressure(g);
   const source: StrokeObj = { ...d };
@@ -308,7 +315,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -327,6 +334,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const [editing, setEditing] = useState<Editing | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
+  const scrollSelectionPointers = useRef(new Set<number>());
   const pendingShapeTimers = useRef(new Map<string, number>());
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
     pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
@@ -477,7 +485,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
-    if (!canUseAnnotationPointer(e.pointerType) || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    const selectedTargetId = !penEraser ? annotationObjectIdAtTarget(e.target) : null;
+    const movingSelectedObjectInScroll = moveSelectedObjectInScroll
+      && selectedTargetId != null
+      && selected.includes(selectedTargetId);
+    if ((!canUseAnnotationPointer(e.pointerType) && !movingSelectedObjectInScroll) || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
     if (e.target instanceof Element && e.target.closest('[data-exam-choice]')) return;
     clearPendingShapeTimers();
     const previous = activePointer.current;
@@ -489,10 +501,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       gesture.current = null; draftRef.current = null; erasingRef.current = new Set();
       setDraft(null); setErasing(new Set()); setLasso(null); setDrag(null);
     }
-    if (editing) { commitText(); if (tool === 'text') return; }
+    if (editing) { commitText(); if (tool === 'text' && !movingSelectedObjectInScroll) return; }
     e.preventDefault();
     activePointer.current = { id: e.pointerId, type: e.pointerType };
-    const pointerTool = penEraser ? 'eraser' : tool;
+    if (movingSelectedObjectInScroll) scrollSelectionPointers.current.add(e.pointerId);
+    const pointerTool = penEraser ? 'eraser' : movingSelectedObjectInScroll ? 'select' : tool;
     const p = toPage(e);
     try { svgRef.current!.setPointerCapture(e.pointerId); } catch { /* Some browser or synthetic pointer events cannot be captured. */ }
     const inputSample = inputAdapter.read(e.nativeEvent);
@@ -650,7 +663,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const inputSample = inputAdapter.read(e.nativeEvent);
-    const pointerInteractive = canUseAnnotationPointer(e.pointerType);
+    const pointerInteractive = canUseAnnotationPointer(e.pointerType) || scrollSelectionPointers.current.has(e.pointerId);
     if (pointerInteractive && inputSample.hovering && !penHoverReported.current) {
       penHoverReported.current = true;
       onPressureReport(pressureReportForInput('pen', [], Date.now(), { hoverObserved: true }));
@@ -781,7 +794,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   };
 
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (activePointer.current?.id !== e.pointerId) return;
+    if (activePointer.current?.id !== e.pointerId) {
+      scrollSelectionPointers.current.delete(e.pointerId);
+      return;
+    }
+    scrollSelectionPointers.current.delete(e.pointerId);
     activePointer.current = null;
     const g = gesture.current;
     gesture.current = null;
@@ -911,6 +928,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   };
 
   const cancelPointer = (e: React.PointerEvent<SVGSVGElement>) => {
+    scrollSelectionPointers.current.delete(e.pointerId);
     if (activePointer.current?.id !== e.pointerId) return;
     activePointer.current = null;
     if (gesture.current?.kind === 'angle-second') setAngleConstruction(null);
@@ -1042,6 +1060,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     <div className="absolute inset-0">
       <svg
         ref={svgRef}
+        data-annotation-key={annotationKey}
         data-testid="annotation-surface"
         data-interactive={interactive || androidAutoInputRouting ? 'true' : 'false'}
         data-tool={tool}
@@ -1062,13 +1081,15 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           if (tool === 'polygon' && event.key === 'Escape') { event.preventDefault(); polygonPoints.current = []; draftRef.current = null; setDraft(null); }
         }}
       >
-        {renderObjects.map((o) =>
-          drag && selSet.has(o.id) ? (
-            <g key={o.id} transform={`translate(${drag.dx} ${drag.dy})`}><AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls /></g>
-          ) : (
-            <AnnShape key={o.id} o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
-          ),
-        )}
+        {renderObjects.map((o) => (
+          <g
+            key={o.id}
+            data-annotation-object-id={o.id}
+            transform={drag && selSet.has(o.id) ? `translate(${drag.dx} ${drag.dy})` : undefined}
+          >
+            <AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
+          </g>
+        ))}
         {angleConstruction && (
           <line data-testid="angle-first-ray-preview" x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
             x2={angleConstruction.firstEnd.x} y2={angleConstruction.firstEnd.y}

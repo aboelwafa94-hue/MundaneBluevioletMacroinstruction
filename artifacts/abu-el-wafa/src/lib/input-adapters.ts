@@ -32,6 +32,16 @@ export function shouldYieldWorkspacePointerToTeacherSelection(selectionActive: b
 
 export type PointerInteractionMode = 'scroll' | 'write';
 
+export function shouldMoveSelectedAnnotationInScrollMode(
+  mode: PointerInteractionMode,
+  pointerType: string,
+  hitSelectedAnnotation: boolean,
+): boolean {
+  return mode === 'scroll'
+    && hitSelectedAnnotation
+    && (pointerType === 'touch' || pointerType === 'pen' || pointerType === 'mouse');
+}
+
 export function resolvePointerInteractionMode(
   selectedMode: PointerInteractionMode,
   pointerType: string,

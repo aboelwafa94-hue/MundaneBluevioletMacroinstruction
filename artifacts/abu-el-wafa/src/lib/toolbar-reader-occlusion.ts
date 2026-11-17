@@ -19,6 +19,41 @@ export const NO_TOOLBAR_READER_INSETS: ToolbarReaderInsets = {
   left: 0,
 };
 
+export function shouldReserveToolbarReaderSpace(layer: string, documentKind?: string): boolean {
+  return layer === 'board' || (layer === 'page' && documentKind === 'pdf');
+}
+
+const POSITION_TRANSITION_PROPERTIES = new Set(['top', 'right', 'bottom', 'left']);
+
+export function observeToolbarPositionTransitions(
+  toolbar: EventTarget,
+  measure: () => void,
+): () => void {
+  const onTransitionSettled = (event: Event) => {
+    if (event.target !== toolbar) return;
+    const propertyName = (event as TransitionEvent).propertyName;
+    if (POSITION_TRANSITION_PROPERTIES.has(propertyName)) measure();
+  };
+  toolbar.addEventListener('transitionend', onTransitionSettled);
+  toolbar.addEventListener('transitioncancel', onTransitionSettled);
+  return () => {
+    toolbar.removeEventListener('transitionend', onTransitionSettled);
+    toolbar.removeEventListener('transitioncancel', onTransitionSettled);
+  };
+}
+
+export function restoreUninsetReaderRect(
+  reader: ToolbarReaderRect,
+  insets: ToolbarReaderInsets,
+): ToolbarReaderRect {
+  return {
+    left: reader.left - insets.left,
+    top: reader.top - insets.top,
+    right: reader.right + insets.right,
+    bottom: reader.bottom + insets.bottom,
+  };
+}
+
 function overlapLength(startA: number, endA: number, startB: number, endB: number) {
   return Math.max(0, Math.min(endA, endB) - Math.max(startA, startB));
 }

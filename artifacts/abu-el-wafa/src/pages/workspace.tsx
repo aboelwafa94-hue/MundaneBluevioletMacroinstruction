@@ -130,6 +130,9 @@ import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import {
   computeToolbarReaderInsets,
   NO_TOOLBAR_READER_INSETS,
+  observeToolbarPositionTransitions,
+  restoreUninsetReaderRect,
+  shouldReserveToolbarReaderSpace,
   type ToolbarReaderInsets,
 } from '@/lib/toolbar-reader-occlusion';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
@@ -1396,6 +1399,11 @@ function Workspace({
   const modeButtonDragRef = useRef<{ pointerId: number; startX: number; startY: number; origin: InputModeButtonPosition; moved: boolean } | null>(null);
   const suppressModeButtonClickRef = useRef(false);
   const clearModeButtonClickTimerRef = useRef<number | null>(null);
+  const selectedAnnotationTargetRef = useRef<(target: EventTarget | null) => boolean>(() => false);
+  const isSelectedAnnotationTarget = useCallback(
+    (target: EventTarget | null) => selectedAnnotationTargetRef.current(target),
+    [],
+  );
   useEffect(() => {
     const onResize = () => setModeButtonPosition((position) => clampModeButtonPosition(position));
     const onPositionChange = () => setModeButtonPosition(readInputModeButtonPosition(window.localStorage));
@@ -1428,6 +1436,7 @@ function Workspace({
     updateWhiteboardAxis,
     androidAutoInputRouting,
     windowsDesktopInput,
+    isSelectedAnnotationTarget,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
   const modeToggleShowsHand = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode !== 'write';
@@ -1572,11 +1581,15 @@ function Workspace({
   const previousFullscreen = useRef(isFs);
   const containerRef = useRef<HTMLDivElement>(null);
   const [toolbarReaderInsets, setToolbarReaderInsets] = useState<ToolbarReaderInsets>(NO_TOOLBAR_READER_INSETS);
+  const toolbarReaderInsetsRef = useRef(toolbarReaderInsets);
+  toolbarReaderInsetsRef.current = toolbarReaderInsets;
+  const toolbarInsetReflowPending = useRef(false);
   useLayoutEffect(() => {
     const reader = containerRef.current;
     if (!reader) return;
     let frame = 0;
     let observedToolbar: HTMLElement | null = null;
+    let stopObservingToolbarTransitions: (() => void) | null = null;
     const resizeObserver = new ResizeObserver(scheduleMeasure);
     const toolbarAttributesObserver = new MutationObserver(scheduleMeasure);
     const findToolbar = () => document.querySelector<HTMLElement>(
@@ -1588,19 +1601,25 @@ function Workspace({
         if (observedToolbar) {
           resizeObserver.unobserve(observedToolbar);
           toolbarAttributesObserver.disconnect();
+          stopObservingToolbarTransitions?.();
+          stopObservingToolbarTransitions = null;
         }
         observedToolbar = toolbar;
         if (toolbar) {
           resizeObserver.observe(toolbar);
+          // Position changes are animated; ResizeObserver does not report them.
+          // Re-measure at the final dock position so the PDF inset matches the bar.
+          stopObservingToolbarTransitions = observeToolbarPositionTransitions(toolbar, scheduleMeasure);
           toolbarAttributesObserver.observe(toolbar, {
             attributes: true,
             attributeFilter: ['data-toolbar-dock', 'data-toolbar-dragging', 'data-toolbar-collapsed', 'data-toolbar-hidden', 'style'],
           });
         }
       }
-      const readerRect = reader.getBoundingClientRect();
+      const currentInsets = toolbarReaderInsetsRef.current;
+      const readerRect = restoreUninsetReaderRect(reader.getBoundingClientRect(), currentInsets);
       const toolbarRect = toolbar?.getBoundingClientRect();
-      const insets = meta?.kind === 'pdf' && layer === 'page' && toolbar && toolbarRect
+      const insets = shouldReserveToolbarReaderSpace(layer, meta?.kind) && toolbar && toolbarRect
         && toolbar.dataset.toolbarHidden !== 'true'
         ? computeToolbarReaderInsets({
           dock: toolbar.dataset.toolbarDock,
@@ -1609,12 +1628,19 @@ function Workspace({
           reader: readerRect,
         })
         : NO_TOOLBAR_READER_INSETS;
-      setToolbarReaderInsets((current) =>
-        Math.abs(current.top - insets.top) < 1
-          && Math.abs(current.right - insets.right) < 1
-          && Math.abs(current.bottom - insets.bottom) < 1
-          && Math.abs(current.left - insets.left) < 1
-          ? current : insets);
+      const insetsChanged = Math.abs(currentInsets.top - insets.top) >= 1
+        || Math.abs(currentInsets.right - insets.right) >= 1
+        || Math.abs(currentInsets.bottom - insets.bottom) >= 1
+        || Math.abs(currentInsets.left - insets.left) >= 1;
+      if (insetsChanged) {
+        const width = Math.max(0, reader.clientWidth + currentInsets.left + currentInsets.right - insets.left - insets.right);
+        const height = Math.max(0, reader.clientHeight + currentInsets.top + currentInsets.bottom - insets.top - insets.bottom);
+        if (Math.abs(width - reader.clientWidth) >= 1 || Math.abs(height - reader.clientHeight) >= 1) {
+          toolbarInsetReflowPending.current = true;
+          setBox((current) => current.w === width && current.h === height ? current : { w: width, h: height });
+        }
+        setToolbarReaderInsets(insets);
+      }
     };
     function scheduleMeasure() {
       cancelAnimationFrame(frame);
@@ -1629,6 +1655,7 @@ function Workspace({
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
       toolbarAttributesObserver.disconnect();
+      stopObservingToolbarTransitions?.();
       window.removeEventListener('resize', scheduleMeasure);
       document.removeEventListener('fullscreenchange', scheduleMeasure);
       window.removeEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
@@ -2540,7 +2567,8 @@ function Workspace({
     if (!fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
-    if (layer === 'page' && !isFs && preserveZoomOnResize && pageSettings.preserveViewOnResize && fitApplied.current && !explicitlyRequested) return;
+    if (layer === 'page' && !isFs && preserveZoomOnResize && pageSettings.preserveViewOnResize
+      && fitApplied.current && !explicitlyRequested && !toolbarInsetReflowPending.current) return;
     if (isPdfFullscreen && fit === 'stretch') {
       setZoom(1);
     } else if (isPdfFullscreen) {
@@ -2563,7 +2591,8 @@ function Workspace({
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, page, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+    toolbarInsetReflowPending.current = false;
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, page, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, toolbarReaderInsets, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
@@ -3698,6 +3727,12 @@ function Workspace({
   }, []);
 
   const currentKey = annotationKeyFor(layer, page);
+  selectedAnnotationTargetRef.current = (target) => {
+    if (!(target instanceof Element)) return false;
+    const objectId = target.closest('[data-annotation-object-id]')?.getAttribute('data-annotation-object-id');
+    const annotationKey = target.closest('[data-annotation-key]')?.getAttribute('data-annotation-key');
+    return !!objectId && annotationKey === sel.key && sel.ids.includes(objectId);
+  };
 
   /* ---------- note pages ---------- */
   const addNotePage = async () => {
@@ -4596,6 +4631,12 @@ function Workspace({
                   className="size-12 min-h-12 min-w-12 touch-manipulation rounded-lg bg-[hsl(var(--gold)/0.12)] text-[hsl(var(--gold))] shadow-[inset_0_0_0_1px_hsl(var(--gold)/0.38)] hover:bg-[hsl(var(--gold)/0.22)] focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] focus-visible:ring-offset-1">
                   {readerControls.collapsed ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
                 </IconBtn>
+                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+                <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                  active={zoomLocked} onClick={toggleZoomLock}>
+                  {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+                </IconBtn>
                 {!readerControls.collapsed && (
                   <>
                     <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
@@ -4619,12 +4660,6 @@ function Workspace({
                   </>
                 )}
                 {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}
-                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
-                <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                  active={zoomLocked} onClick={toggleZoomLock}>
-                  {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-                </IconBtn>
                 {!readerControls.collapsed && <>
                   {layer === 'board' && <>
                     <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>
@@ -4685,13 +4720,6 @@ function Workspace({
                     showInputMode={false}
                     showCalculator={false}
                   />
-                  <IconBtn testId="button-header-fullscreen"
-                    label={isFs
-                      ? toolbarPortalEnabled ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('الخروج من ملء الشاشة', 'Exit fullscreen')
-                      : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}
-                    active={isFs} onClick={toggleFullscreen}>
-                    {isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-                  </IconBtn>
                 </>}
               </div>
               {!readerControls.collapsed && <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
@@ -5673,6 +5701,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       {showPptxAnnotations && p.live && p.objects ? (
           <AnnotationLayer
             key={`${annK}-${p.inputMode}-${p.presenter ? 'ptr' : 'ink'}`}
+            annotationKey={p.annK}
             objects={p.objects}
             pageW={p.pageW}
             pageH={p.pageH}
@@ -5694,6 +5723,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             textSize={p.textSize}
             selected={p.selected}
             interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+            moveSelectedObjectInScroll={p.inputMode === 'scroll' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
             androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
             androidFingerWritingEnabled={p.androidFingerWritingEnabled}
             windowsDesktopInput={p.windowsDesktopInput}

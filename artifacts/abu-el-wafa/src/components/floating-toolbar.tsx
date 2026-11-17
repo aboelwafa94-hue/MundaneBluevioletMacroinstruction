@@ -31,7 +31,7 @@ import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation
 import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
 import { MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import type { QuickColorOpacities } from '@/lib/quick-colors';
-import { radialModern3DIconIsMirrored } from '@/lib/radial-modern-3d-assets';
+import { RADIAL_MODERN_3D_ASSET_NAMES, radialModern3DIconIsMirrored } from '@/lib/radial-modern-3d-assets';
 import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 
 export type Dock = ToolbarDock;
@@ -43,10 +43,29 @@ export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' |
 export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls' | MainToolbarItem;
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
 export type FloatingBarItem = FloatingBarTool | FloatingBarSeparator | 'palette' | 'strokeWidth';
-export type RadialToolItem = ToolbarItem | 'laser';
 export type RadialSeparator = 'radialSeparator1' | 'radialSeparator2' | 'radialSeparator3';
+export type RadialMainAction = Exclude<MainToolbarItem, 'page-nav' | 'zoom-controls' | 'quick-controls' | 'presenter'>;
+export type RadialUtilityAction =
+  | 'previous-page' | 'next-page' | 'undo' | 'redo' | 'zoom-in' | 'zoom-out'
+  | 'fit-width' | 'fit-page' | 'zoom-lock' | 'geometry-tools' | 'clear-page'
+  | 'delete-selection' | 'clear-laser-dot' | 'toggle-toolbar';
+export type RadialToolItem = ToolbarItem | 'laser' | RadialMainAction | RadialUtilityAction;
 export type RadialOrderItem = RadialToolItem | RadialSeparator;
 export const RADIAL_SEPARATORS: RadialSeparator[] = ['radialSeparator1', 'radialSeparator2', 'radialSeparator3'];
+const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
+export const RADIAL_MAIN_ACTION_IDS: RadialMainAction[] = [
+  'library', 'whiteboard', 'calculator', 'files', 'fullscreen',
+  'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings',
+];
+export const RADIAL_UTILITY_ACTION_IDS: RadialUtilityAction[] = [
+  'previous-page', 'next-page', 'undo', 'redo', 'zoom-in', 'zoom-out',
+  'fit-width', 'fit-page', 'zoom-lock', 'geometry-tools', 'clear-page',
+  'delete-selection', 'clear-laser-dot', 'toggle-toolbar',
+];
+export const RADIAL_TOOL_IDS: RadialToolItem[] = [
+  'select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'teacherTools',
+  ...RADIAL_MAIN_ACTION_IDS, ...RADIAL_UTILITY_ACTION_IDS,
+];
 export interface PenPreset { brush: Brush; color: string; level: number; width?: number }
 export interface ToolbarState { dock: Dock; x: number; y: number; positioned: boolean; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
@@ -55,23 +74,23 @@ export interface ToolbarPresentation {
   theme: ToolbarTheme; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
   floatingBarAutoCollapse: boolean; floatingBarAutoCollapseDelay: number;
   animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialOrder: RadialOrderItem[]; floatingBarOrder: FloatingBarItem[]; radialTools: RadialToolItem[]; barTools: FloatingBarTool[]; barVisibleCount: number;
-  iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[]; barVisibleCountRevision?: number;
+  iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[]; closedRadialItemsRevision?: number; barVisibleCountRevision?: number;
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'dark', radialIconStyle: 'classic', animationSpeed: 'normal',
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
-  radialOrder: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'teacherTools'],
+  radialOrder: [...RADIAL_TOOL_IDS],
   floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'viewControls'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
   barVisibleCount: 8,
   barVisibleCountRevision: 0,
-  closedRadialItems: ['quickColor1', 'quickColor2', 'quickColor3', 'inputMode'],
+  closedRadialItems: ['quickColor1', 'quickColor2', 'quickColor3', 'inputMode', 'laser'],
+  closedRadialItemsRevision: 1,
   iconSizes: DEFAULT_TOOLBAR_ICON_SIZES,
 };
-const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
 export const FLOATING_BAR_TOOLS: FloatingBarTool[] = [
   ...TOOLBAR_ITEMS, 'undo', 'redo', 'ruler', 'delete', 'viewControls',
   ...MAIN_TOOLBAR_CATALOG.map(({ id }) => id),
@@ -107,17 +126,15 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
   }
   for (const item of rawRadialTools) {
     const normalized: RadialToolItem | null =
-      item === 'laser' ? 'laser'
-        : item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
-          : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
+      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
+        : RADIAL_TOOL_IDS.includes(item as RadialToolItem) ? item as RadialToolItem : null;
     if (normalized && !radialTools.includes(normalized)) radialTools.push(normalized);
   }
   for (const item of rawRadialOrder) {
     const normalized: RadialOrderItem | null =
       RADIAL_SEPARATORS.includes(item as RadialSeparator) ? item as RadialSeparator
-        : item === 'laser' ? 'laser'
-          : item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
-            : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
+        : item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
+          : RADIAL_TOOL_IDS.includes(item as RadialToolItem) ? item as RadialToolItem : null;
     if (normalized && !radialOrder.includes(normalized)) radialOrder.push(normalized);
   }
   for (const item of rawBarTools) {
@@ -144,6 +161,10 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     ...radialOrderBase,
     ...DEFAULT_TOOLBAR_PRESENTATION.radialOrder.filter((item) => !radialOrderBase.includes(item)),
   ];
+  const closedRadialItems = normalizeClosedRadialItems(value?.closedRadialItems);
+  if (Array.isArray(value?.closedRadialItems) && value?.closedRadialItemsRevision !== 1 && !closedRadialItems.includes('laser')) {
+    closedRadialItems.push('laser');
+  }
   const storedBarVisibleCount = Number.isFinite(value?.barVisibleCount)
     ? Math.round(Number(value!.barVisibleCount))
     : DEFAULT_TOOLBAR_PRESENTATION.barVisibleCount;
@@ -191,7 +212,8 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     barTools: hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools],
     barVisibleCount: Math.max(3, Math.min(12, updatedBarVisibleCount)),
     barVisibleCountRevision: 2,
-    closedRadialItems: normalizeClosedRadialItems(value?.closedRadialItems),
+    closedRadialItems,
+    closedRadialItemsRevision: 1,
     iconSizes: normalizeToolbarIconSizes(value?.iconSizes),
   };
 }
@@ -2092,6 +2114,32 @@ const TOOL_META: Record<ToolbarItem, { icon: ToolbarIconComponent; ar: string; e
   shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes', key: '' },
   teacherTools: { icon: ClipboardCheck, ar: 'أدوات المعلم', en: 'Teacher tools', key: '' },
 };
+const RADIAL_UTILITY_META: Record<RadialUtilityAction, { labelAr: string; labelEn: string; icon: ToolbarIconComponent }> = {
+  'previous-page': { labelAr: 'الصفحة السابقة', labelEn: 'Previous page', icon: ChevronLeft },
+  'next-page': { labelAr: 'الصفحة التالية', labelEn: 'Next page', icon: ChevronRight },
+  undo: { labelAr: 'تراجع', labelEn: 'Undo', icon: Undo2 },
+  redo: { labelAr: 'إعادة', labelEn: 'Redo', icon: Redo2 },
+  'zoom-in': { labelAr: 'تكبير', labelEn: 'Zoom in', icon: ZoomIn },
+  'zoom-out': { labelAr: 'تصغير', labelEn: 'Zoom out', icon: ZoomOut },
+  'fit-width': { labelAr: 'ملاءمة العرض', labelEn: 'Fit width', icon: StretchHorizontal },
+  'fit-page': { labelAr: 'ملاءمة الصفحة', labelEn: 'Fit page', icon: Maximize },
+  'zoom-lock': { labelAr: 'قفل التكبير', labelEn: 'Zoom lock', icon: Lock },
+  'geometry-tools': { labelAr: 'المسطرة وأدوات الهندسة', labelEn: 'Ruler and geometry tools', icon: Ruler },
+  'clear-page': { labelAr: 'مسح تعليقات الصفحة', labelEn: 'Clear page annotations', icon: ClearIcon },
+  'delete-selection': { labelAr: 'حذف المحدد', labelEn: 'Delete selection', icon: Trash2 },
+  'clear-laser-dot': { labelAr: 'إخفاء نقطة مؤشر العرض', labelEn: 'Hide presenter dot', icon: CircleOff },
+  'toggle-toolbar': { labelAr: 'إخفاء الشريط', labelEn: 'Hide toolbar', icon: EyeOff },
+};
+export const RADIAL_TOOL_CATALOG = RADIAL_TOOL_IDS.map((id) => {
+  if (id === 'laser') return { id, labelAr: 'مؤشر الليزر', labelEn: 'Laser pointer', icon: Crosshair };
+  if (TOOLBAR_ITEMS.includes(id as ToolbarItem)) {
+    const item = TOOL_META[id as ToolbarItem];
+    return { id, labelAr: item.ar, labelEn: item.en, icon: item.icon };
+  }
+  const mainAction = MAIN_TOOLBAR_CATALOG.find((item) => item.id === id);
+  if (mainAction) return { id, labelAr: mainAction.labelAr, labelEn: mainAction.labelEn, icon: mainAction.icon };
+  return { id, ...RADIAL_UTILITY_META[id as RadialUtilityAction] };
+});
 
 function SmartDockToolbar({ p, fly, setFly }: {
   p: FloatingToolbarProps; fly: Fly; setFly: (f: Fly) => void;
@@ -2297,6 +2345,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialIconVisual = (id: string, fallback: ReactNode, size: number, enabled = isMate): ReactNode => {
     if (!enabled || p.presentation.radialIconStyle !== 'modern3d') return fallback;
     if (id === 'shape-triangle' || id === 'shape-polygon') return fallback;
+    if (!(id in RADIAL_MODERN_3D_ASSET_NAMES)
+      && !['ballpoint', 'laser', 'laser-pen', 'marker', 'input-mode-write'].includes(id)) return fallback;
     return <img
       src={floatingBar3DIconUrl(id)}
       alt=""
@@ -2332,6 +2382,22 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
   const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
   const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
+  const radialParent = rootRef.current?.offsetParent as HTMLElement | null;
+  const radialParentRect = radialParent?.getBoundingClientRect();
+  const radialRect = rootRef.current?.getBoundingClientRect();
+  const radialCenterX = drag
+    ? (radialParentRect?.left ?? 0) + drag.x + radialWidth / 2
+    : radialRect
+      ? radialRect.left + radialRect.width / 2
+      : p.state.dock === 'left'
+        ? (radialParentRect?.left ?? 0) + radialWidth / 2
+        : p.state.dock === 'right'
+          ? (radialParentRect?.left ?? 0) + (radialParent?.clientWidth ?? viewport.width) - radialWidth / 2
+          : p.state.positioned || p.state.dock === 'float'
+            ? (radialParentRect?.left ?? 0) + p.state.x + radialWidth / 2
+            : viewport.width / 2;
+  const mateFixedArcOnRight = radialCenterX <= viewport.width / 2;
+  const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const activeRadialColor = p.tool === 'pen' ? p.penColor : p.color;
   const isShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
   const CenterToolIcon = isShape
@@ -2465,10 +2531,92 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     id: string; label: string; icon: ToolbarIconComponent; active?: boolean;
     option?: Fly; testId: string; disabled?: boolean; onClick: () => void; separator?: boolean;
   };
+  const radialAppActionEntry = (tool: RadialToolItem): RadialEntry => {
+    const meta = RADIAL_TOOL_CATALOG.find((item) => item.id === tool)!;
+    const entry: RadialEntry = {
+      id: tool, label: t(meta.labelAr, meta.labelEn), icon: meta.icon,
+      testId: tool === 'previous-page' ? 'radial-previous-pdf-page'
+        : tool === 'next-page' ? 'radial-next-pdf-page' : `radial-tool-${tool}`,
+      onClick: () => {},
+    };
+    if (RADIAL_MAIN_ACTION_IDS.includes(tool as RadialMainAction)) {
+      const action = tool as RadialMainAction;
+      entry.onClick = () => p.onMainToolbarAction(action);
+      entry.active = tool === 'whiteboard' ? p.whiteboardOpen
+        : tool === 'calculator' ? p.calculatorOpen
+          : tool === 'files' ? p.filesOpen
+            : tool === 'fullscreen' ? p.fullscreen : false;
+      return entry;
+    }
+    switch (tool as RadialUtilityAction) {
+      case 'previous-page':
+        entry.disabled = p.currentPage <= 1;
+        entry.onClick = p.onPrevPage;
+        break;
+      case 'next-page':
+        entry.disabled = p.currentPage >= p.totalPages;
+        entry.onClick = p.onNextPage;
+        break;
+      case 'undo':
+        entry.disabled = !p.canUndo;
+        entry.onClick = p.onUndo;
+        break;
+      case 'redo':
+        entry.disabled = !p.canRedo;
+        entry.onClick = p.onRedo;
+        break;
+      case 'zoom-in':
+        entry.disabled = p.zoomLocked;
+        entry.onClick = p.onZoomIn;
+        break;
+      case 'zoom-out':
+        entry.disabled = p.zoomLocked;
+        entry.onClick = p.onZoomOut;
+        break;
+      case 'fit-width':
+        entry.disabled = p.zoomLocked;
+        entry.active = p.fitMode === 'width';
+        entry.onClick = p.onFitWidth;
+        break;
+      case 'fit-page':
+        entry.disabled = p.zoomLocked;
+        entry.active = p.fitMode === 'page';
+        entry.onClick = p.onFitPage;
+        break;
+      case 'zoom-lock':
+        entry.icon = p.zoomLocked ? Unlock : Lock;
+        entry.active = p.zoomLocked;
+        entry.onClick = p.onToggleZoomLock;
+        break;
+      case 'geometry-tools':
+        entry.active = p.geometryToolsActive;
+        entry.disabled = !p.canUseGeometryTools;
+        entry.onClick = p.onToggleGeometryTools;
+        break;
+      case 'clear-page':
+        entry.disabled = !p.canClear;
+        entry.onClick = p.onClear;
+        break;
+      case 'delete-selection':
+        entry.disabled = !p.selCount;
+        entry.onClick = p.onDelete;
+        break;
+      case 'clear-laser-dot':
+        entry.label = t(p.dotVisible ? 'إخفاء نقطة مؤشر العرض' : 'إظهار نقطة مؤشر العرض',
+          p.dotVisible ? 'Hide presenter dot' : 'Show presenter dot');
+        entry.active = p.dotVisible;
+        entry.onClick = p.onToggleDot;
+        break;
+      case 'toggle-toolbar':
+        entry.onClick = p.onHideToolbar;
+        break;
+    }
+    return entry;
+  };
   const toolEntry = (tool: RadialToolItem): RadialEntry => {
     if (tool === 'laser') {
       return {
-        id: 'laser', label: t('قلم الليزر', 'Laser pen'), icon: Crosshair,
+        id: 'laser', label: t('مؤشر الليزر', 'Laser pointer'), icon: Crosshair,
         active: p.presenterOn, option: 'pointer', testId: 'radial-tool-laser', onClick: p.onTogglePresenter,
       };
     }
@@ -2486,12 +2634,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         onClick: () => choose('shapes'),
       };
     }
-    const item = TOOL_META[tool];
-    const option: Fly = tool === 'pen' ? 'pen' : tool === 'highlight' ? 'highlight'
-      : tool === 'eraser' ? 'eraser' : tool === 'text' ? 'width' : null;
+    if (!TOOLBAR_ITEMS.includes(tool as ToolbarItem)) return radialAppActionEntry(tool);
+    const toolItem = tool as ToolbarItem;
+    const item = TOOL_META[toolItem];
+    const option: Fly = toolItem === 'pen' ? 'pen' : toolItem === 'highlight' ? 'highlight'
+      : toolItem === 'eraser' ? 'eraser' : toolItem === 'text' ? 'width' : null;
     return {
-      id: tool, label: t(item.ar, item.en), icon: item.icon, active: p.tool === tool,
-      option, testId: `radial-tool-${tool}`, onClick: () => choose(tool),
+      id: toolItem, label: t(item.ar, item.en), icon: item.icon, active: p.tool === toolItem,
+      option, testId: `radial-tool-${toolItem}`, onClick: () => choose(toolItem),
     };
   };
   const radialSeparatorEntry = (id: RadialSeparator): RadialEntry => ({
@@ -2503,9 +2653,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       || (!p.canUseTeacherTools && item === 'teacherTools')) return [];
     return [toolEntry(item as RadialToolItem)];
   });
-  const hiddenToolEntries: RadialEntry[] = p.presentation.radialOrder
+  const hiddenRadialTools = p.presentation.radialOrder
     .filter((item): item is RadialToolItem => !RADIAL_SEPARATORS.includes(item as RadialSeparator))
-    .filter((tool) => !p.presentation.radialTools.includes(tool) && tool !== 'shapes' && tool !== 'teacherTools')
+    .filter((tool) => !p.presentation.radialTools.includes(tool) && tool !== 'shapes'
+      && (tool !== 'teacherTools' || p.canUseTeacherTools));
+  const hiddenToolEntries: RadialEntry[] = hiddenRadialTools
+    .filter((tool) => ['select', 'pen', 'highlight', 'eraser', 'text'].includes(tool))
+    .map(toolEntry);
+  const hiddenAppEntries: RadialEntry[] = hiddenRadialTools
+    .filter((tool) => !['select', 'pen', 'highlight', 'eraser', 'text'].includes(tool))
     .map(toolEntry);
   const shapeEntries: RadialEntry[] = [
     ...hiddenToolEntries,
@@ -2517,43 +2673,16 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     })),
   ];
   const utilityEntries: RadialEntry[] = [
-    {
-      id: 'previous-page', label: t('الصفحة السابقة', 'Previous PDF page'), icon: ChevronLeft,
-      testId: 'radial-previous-pdf-page', disabled: p.currentPage <= 1, onClick: p.onPrevPage,
-    },
-    {
-      id: 'next-page', label: t('الصفحة التالية', 'Next PDF page'), icon: ChevronRight,
-      testId: 'radial-next-pdf-page', disabled: p.currentPage >= p.totalPages, onClick: p.onNextPage,
-    },
-    {
-      id: 'calculator', label: t('الآلة الحاسبة', 'Calculator'), icon: CalcIcon,
-      active: p.calculatorOpen, testId: 'radial-tool-calculator', onClick: p.onToggleCalculator,
-    },
-    {
-      id: 'whiteboard', label: t('السبورة البيضاء', 'Whiteboard'), icon: Presentation,
-      testId: 'radial-tool-whiteboard', onClick: p.onToggleBoard,
-    },
-    {
-      id: 'files', label: t('ملفات المكتبة', 'Library files'), icon: PanelRight,
-      active: p.filesOpen, testId: 'radial-tool-files', onClick: p.onToggleFiles,
-    },
-    {
-      id: 'undo', label: t('تراجع', 'Undo'), icon: Undo2, disabled: !p.canUndo,
-      testId: 'radial-tool-undo', onClick: p.onUndo,
-    },
-    {
-      id: 'redo', label: t('إعادة', 'Redo'), icon: Redo2, disabled: !p.canRedo,
-      testId: 'radial-tool-redo', onClick: p.onRedo,
-    },
+    ...hiddenAppEntries,
   ];
   const mateEntries = [
     ...mainEntriesWithSeparators,
     ...shapeEntries,
     ...utilityEntries,
-  ].filter((entry) => !(p.fullscreen && (entry.id === 'calculator' || entry.id === 'files')));
-  const mateToolArcStart = 100;
-  const mateToolArcEnd = 260;
-  const mateArcLength = orbitRadius * ((mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
+  ];
+  const mateToolArcStart = mateFixedArcOnRight ? 100 : 80;
+  const mateToolArcEnd = mateFixedArcOnRight ? 260 : -80;
+  const mateArcLength = orbitRadius * (Math.abs(mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
   const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / (36 * mateSpacingFactor)) + 1));
   const mateMaxScrollStart = Math.max(0, mateEntries.length - mateVisibleCount);
   const normalizedMateScrollOffset = Math.max(0, Math.min(mateScrollOffset, mateMaxScrollStart));
@@ -2564,14 +2693,19 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const pageEntries = page === 0
     ? mainEntriesWithSeparators
     : page === 1 ? shapeEntries : utilityEntries;
-  const visiblePageEntries = p.fullscreen ? pageEntries.filter((entry) => entry.id !== 'calculator' && entry.id !== 'files') : pageEntries;
+  const visiblePageEntries = pageEntries;
   const pageLabels = [t('تعليق', 'Annotate'), t('أشكال', 'Shapes'), t('عرض', 'Present')];
   const changePage = useCallback((next: number) => { setPage((next + 3) % 3); setFly(null); }, [setFly]);
+  const isMateToolSide = (clientX: number, ringBounds: DOMRect | null) => {
+    if (!ringBounds) return false;
+    const onLeft = clientX < ringBounds.left + ringBounds.width / 2;
+    return mateFixedArcOnRight ? onLeft : !onLeft;
+  };
   const onMateRingPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     const isIgnoredTarget = Boolean(target?.closest('[data-radial-ignore-swipe], [data-radial-fixed-control], [data-testid="radial-tool-options"]'));
     const ringBounds = radialRingRef.current?.getBoundingClientRect();
-    const isToolHalf = Boolean(ringBounds && event.clientX < ringBounds.left + ringBounds.width / 2);
+    const isToolHalf = isMateToolSide(event.clientX, ringBounds ?? null);
     if (!mateToolArcVisible || !isToolHalf) return;
     if (!shouldStartRadialSwipe({
       pointerType: event.pointerType,
@@ -2667,7 +2801,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const onMateRingWheel = useCallback((event: globalThis.WheelEvent) => {
     const target = event.target instanceof Element ? event.target : null;
     const ringBounds = radialRingRef.current?.getBoundingClientRect();
-    const isToolHalf = Boolean(ringBounds && event.clientX < ringBounds.left + ringBounds.width / 2);
+    const isToolHalf = isMateToolSide(event.clientX, ringBounds ?? null);
     if (!mateToolArcVisible || !isToolHalf || target?.closest('[data-radial-ignore-swipe], [data-radial-fixed-control], [data-testid="radial-tool-options"]')) return;
     const rawDelta = toolbarWheelDelta({
       deltaX: event.deltaX,
@@ -2683,7 +2817,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (scrollDelta !== null) {
       setMateScrollOffset((current) => Math.max(0, Math.min(mateMaxScrollStart, current + scrollDelta)));
     }
-  }, [mateToolArcVisible, mateMaxScrollStart, viewport.height]);
+  }, [mateToolArcVisible, mateMaxScrollStart, viewport.height, mateFixedArcOnRight]);
   useEffect(() => {
     const toolHalf = radialToolHalfRef.current;
     if (!isMate || !open || !toolHalf) return;
@@ -2903,7 +3037,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
 
   return <>
     <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'pointer-events-auto absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
-    data-testid="floating-toolbar" data-toolbar-style={p.state.style} role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
+     data-testid="floating-toolbar" data-toolbar-style={p.state.style}
+       data-radial-fixed-side={isMate ? (mateFixedArcOnRight ? 'right' : 'left') : undefined}
+       role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{
       width: open ? radialWidth : isMate ? closedMateBaseWidth : radialWidth,
@@ -2920,21 +3056,26 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       >
          {open && isMate && <svg aria-hidden="true" className="radial-matepad-c-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
            {mateToolArcVisible && <>
-             <path className="radial-matepad-c-track" d="M37 86 A38 38 0 0 1 37 14" />
-             <path className="radial-matepad-c-face" d="M37 86 A38 38 0 0 1 37 14" />
+            <path className="radial-matepad-c-track"
+              d={mateFixedArcOnRight ? 'M37 86 A38 38 0 0 1 37 14' : 'M63 86 A38 38 0 0 0 63 14'} />
+              <path className="radial-matepad-c-face"
+                d={mateFixedArcOnRight ? 'M37 86 A38 38 0 0 1 37 14' : 'M63 86 A38 38 0 0 0 63 14'} />
            </>}
-           <path className="radial-matepad-fixed-track" d="M63 14 A38 38 0 0 1 63 86" />
-           <path className="radial-matepad-fixed-face" d="M63 14 A38 38 0 0 1 63 86" />
+            <path className="radial-matepad-fixed-track"
+              d={mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'} />
+            <path className="radial-matepad-fixed-face"
+              d={mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'} />
          </svg>}
           {open && isMate && mateToolArcVisible && <div ref={radialToolHalfRef} data-testid="radial-mate-tool-half"
             onPointerDown={onMateRingPointerDown} onClickCapture={onMateRingClickCapture}
-            className="radial-mate-tool-half absolute inset-0 z-[2]">
+             data-radial-tool-side={mateFixedArcOnRight ? 'left' : 'right'}
+             className="radial-mate-tool-half absolute inset-0 z-[2]">
            {visibleMateEntries.map(({ entry, index }) => renderRadialEntry(entry, index, index))}
          </div>}
          {open && isMate && <>
            {p.quickColors.map((color, index) => {
              const angle = (-68 + index * 27) * Math.PI / 180;
-             const x = Math.cos(angle) * orbitRadius, y = Math.sin(angle) * orbitRadius;
+              const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection, y = Math.sin(angle) * orbitRadius;
              return <button key={`mate-fixed-color-${index}`} type="button" data-radial-ignore-swipe data-radial-fixed-control
                data-testid={`radial-fixed-color-${index + 1}`}
                aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
@@ -2951,7 +3092,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
            })}
            {mateFixedControls.map((control) => {
              const angle = control.angle * Math.PI / 180;
-             const x = Math.cos(angle) * orbitRadius, y = Math.sin(angle) * orbitRadius;
+              const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection, y = Math.sin(angle) * orbitRadius;
              return <button key={control.id} type="button" data-radial-ignore-swipe data-radial-fixed-control
                data-radial-modern-3d={isModern3D ? 'true' : undefined}
                data-testid={`radial-${control.id}`} aria-label={control.label} title={control.label}
@@ -3101,17 +3242,19 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </button>;
           }
 
-          const tool = item as Exclude<ToolbarItem, 'teacherTools'>;
-          const entry = toolEntry(tool);
+          const radialTool = item as RadialToolItem;
+          const entry = toolEntry(radialTool);
           const Icon = entry.icon;
-          const active = tool === 'shapes' ? isShape : p.tool === tool;
+          const active = entry.active ?? (radialTool === 'shapes' ? isShape
+            : TOOLBAR_ITEMS.includes(radialTool as ToolbarItem) && p.tool === radialTool);
           const showColorIndicator = Boolean(active && radialEntryShowsColor(entry.id));
           return <button key={item} type="button" data-radial-fixed-control
             data-radial-modern-3d={isModern3D ? 'true' : undefined}
-            data-testid={`radial-closed-tool-${tool}`} aria-label={entry.label} title={entry.label}
+            data-testid={`radial-closed-tool-${item}`} aria-label={entry.label} title={entry.label}
             aria-pressed={active}
+            disabled={entry.disabled}
             data-color-indicator={showColorIndicator ? 'true' : undefined}
-            onClick={() => p.onTool(tool === 'shapes' ? p.shape : tool)}
+            onClick={() => { entry.onClick(); closeAfterSelection(); }}
             className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
               active && 'radial-fixed-control-active')}
             style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor } as CSSProperties}>

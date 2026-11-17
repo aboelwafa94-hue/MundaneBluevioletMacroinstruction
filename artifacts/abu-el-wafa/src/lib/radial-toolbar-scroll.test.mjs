@@ -29,6 +29,15 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /mateEntries\.slice\(mateFirstIndex, mateLastIndex\)/);
   assert.match(component, /setMateScrollOffset\(\(current\) => Math\.max\(0, Math\.min\(mateMaxScrollStart, current \+ scrollDelta\)\)\)/);
   assert.match(component, /data-testid="radial-mate-tool-half"/);
+  assert.match(component, /data-radial-fixed-side=\{isMate \? \(mateFixedArcOnRight \? 'right' : 'left'\) : undefined\}/);
+  assert.match(component, /const mateFixedArcOnRight = radialCenterX <= viewport\.width \/ 2/);
+  assert.match(component, /const mateToolArcStart = mateFixedArcOnRight \? 100 : 80/);
+  assert.match(component, /const mateToolArcEnd = mateFixedArcOnRight \? 260 : -80/);
+  assert.match(component, /Math\.abs\(mateToolArcEnd - mateToolArcStart\)/);
+  assert.match(component, /return mateFixedArcOnRight \? onLeft : !onLeft/);
+  assert.match(component, /data-radial-tool-side=\{mateFixedArcOnRight \? 'left' : 'right'\}/);
+  assert.match(component, /Math\.cos\(angle\) \* orbitRadius \* mateFixedArcXDirection/);
+  assert.match(component, /d=\{mateFixedArcOnRight \? 'M37 86 A38 38 0 0 1 37 14' : 'M63 86 A38 38 0 0 0 63 14'\}/);
   assert.match(component, /data-testid=\{`radial-fixed-color-\$\{index \+ 1\}`\}/);
   assert.match(component, /data-testid=\{`radial-\$\{control\.id\}`\}/);
   assert.match(component, /data-radial-fixed-control/);
@@ -40,8 +49,9 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /data-testid="radial-closed-half-arc"/);
   assert.match(component, /data-testid=\{`radial-closed-color-\$\{colorIndex \+ 1\}`\}/);
   assert.match(component, /p\.presentation\.closedRadialItems\.map/);
-  assert.match(component, /data-testid=\{`radial-closed-tool-\$\{tool\}`\}/);
-  assert.match(component, /closedRadialItems: normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
+  assert.match(component, /data-testid=\{`radial-closed-tool-\$\{item\}`\}/);
+  assert.match(component, /const closedRadialItems = normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
+  assert.match(component, /closedRadialItemsRevision: 1/);
   assert.match(component, /data-testid="radial-closed-input-mode"/);
   assert.match(component, /aria-pressed=\{p\.inputMode === 'write'\}/);
   assert.match(component, /data-testid=\{`radial-closed-width-\$\{widthIndex \+ 1\}`\}/);
@@ -88,6 +98,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(css, /\.radial-fixed-control/);
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
   assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)[^}]*touch-action:\s*none/s);
+  assert.match(css, /\.radial-mate-tool-half\[data-radial-tool-side="right"\]\s*\{[^}]*clip-path:\s*inset\(0 0 0 50%\)/s);
   assert.doesNotMatch(css, /\.radial-scroll-track\s*\{/);
 });
 
