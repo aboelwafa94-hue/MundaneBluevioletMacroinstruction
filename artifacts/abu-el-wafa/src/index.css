@@ -1794,6 +1794,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   --fullscreen-toolbar-left-reserve: 208px;
   --fullscreen-toolbar-right-reserve: 144px;
 }
+.toolbar-surface.floating-bar-capsule[data-shared-pane-top-merged="true"] {
+  --fullscreen-toolbar-left-reserve: 208px;
+  --fullscreen-toolbar-right-reserve: 144px;
+}
 .toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"] .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
   width: 0;
   min-width: 0;

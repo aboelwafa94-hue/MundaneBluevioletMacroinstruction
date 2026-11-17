@@ -4,7 +4,7 @@ import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut,
-  Ruler,
+  Ruler, Lock, Unlock,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
@@ -289,7 +289,7 @@ export interface FloatingToolbarProps {
   onTogglePresenter: () => void; onToggleDot: () => void;
   canUseGeometryTools: boolean; geometryToolsActive: boolean; onToggleGeometryTools: () => void;
   fullscreen: boolean; sharedPaneLayout: boolean; onFullscreen: () => void; onOpenSettings: () => void; onOpenPenSettings: () => void;
-  zoomLabel: string; fitMode: 'width' | 'page' | null;
+  zoomLabel: string; fitMode: 'width' | 'page' | null; zoomLocked: boolean; onToggleZoomLock: () => void;
   onZoomIn: () => void; onZoomOut: () => void; onFitWidth: () => void; onFitPage: () => void;
   onOpenToolbarSettings: () => void;
   canUseTeacherTools: boolean; teacherToolsActive: boolean; onTeacherTools: () => void;
@@ -865,7 +865,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!topDockedExpanded || !surface) return;
-    if (sharedPaneNormalTopDocked) return;
     const portalHost = rootRef.current?.parentElement ?? surface.parentElement ?? document.body;
     const observedElements = new Set<HTMLElement>();
     let resizeObserver: ResizeObserver | null = null;
@@ -878,17 +877,17 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const fullscreenLeftControls = p.fullscreen
         ? document.querySelector<HTMLElement>('[data-testid="fullscreen-top-utility-controls"]')
         : null;
-      const mainToolbar = !p.fullscreen
-        ? document.querySelector<HTMLElement>('[data-testid="main-document-toolbar"]')
-        : null;
-      const mainToolbarControls = () => Array.from(
-        mainToolbar?.querySelectorAll<HTMLElement>('button, input, [role="button"]') ?? [],
+      const mainToolbars = !p.fullscreen
+        ? Array.from(document.querySelectorAll<HTMLElement>('[data-testid="main-document-toolbar"]'))
+        : [];
+      const mainToolbarControls = () => mainToolbars.flatMap((toolbar) =>
+        Array.from(toolbar.querySelectorAll<HTMLElement>('button, input, [role="button"]')),
       );
-      const mainToolbarLeftGroups = () => [
-        mainToolbar?.querySelector<HTMLElement>('.main-toolbar-end'),
-        mainToolbar?.querySelector<HTMLElement>('[data-testid="button-open-teacher-tools"]'),
-        mainToolbar?.querySelector<HTMLElement>('[data-testid="button-main-toolbar-overflow"]'),
-      ].filter((element): element is HTMLElement => Boolean(element));
+      const mainToolbarFixedGroups = () => mainToolbars.flatMap((toolbar) => [
+        toolbar.querySelector<HTMLElement>('.main-toolbar-end'),
+        toolbar.querySelector<HTMLElement>('[data-testid="button-open-teacher-tools"]'),
+        toolbar.querySelector<HTMLElement>('[data-testid="button-main-toolbar-overflow"]'),
+      ].filter((element): element is HTMLElement => Boolean(element)));
       const rightControls = [
         document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]'),
         document.querySelector<HTMLElement>('[data-testid="fullscreen-floating-actions"]'),
@@ -900,8 +899,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       observeSize(surface);
       observeSize(rootRef.current);
       observeSize(fullscreenLeftControls);
-      observeSize(mainToolbar);
-      mainToolbarLeftGroups().forEach(observeSize);
+      mainToolbars.forEach(observeSize);
+      mainToolbarFixedGroups().forEach(observeSize);
       mainToolbarControls().forEach(observeSize);
       rightControls.forEach(observeSize);
       const bounds = (p.fullscreen ? surface : rootRef.current)?.getBoundingClientRect()
@@ -909,9 +908,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
       const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect());
+      const mainToolbarGroupRects = mainToolbarFixedGroups().map((element) => element.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
       const leftRects = [
         ...(fixedLeftRect ? [{ rect: fixedLeftRect, minimum: 208 }] : []),
-        ...mainToolbarLeftGroups().map((element) => ({ rect: element.getBoundingClientRect(), minimum: 0 })),
+        ...mainToolbarGroupRects
+          .filter((rect) => rect.left + rect.width / 2 < centerX)
+          .map((rect) => ({ rect, minimum: 0 })),
         ...mainToolbarButtonRects
           .filter((rect) => rect.width > 0 && rect.height > 0 && rect.left + rect.width / 2 < centerX)
           .map((rect) => ({ rect, minimum: 0 })),
@@ -919,15 +922,16 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const requestedLeftReserve = leftRects.reduce((reserve, { rect, minimum }) => {
         if (rect.width <= 0 || rect.height <= 0) return reserve;
         return Math.max(reserve, minimum, rect.right - bounds.left + 16);
-      }, p.fullscreen ? 208 : 0);
+      }, p.fullscreen || sharedPaneNormalTopDocked ? 208 : 0);
       const rightRects = [
         ...rightControls.map((element) => element.getBoundingClientRect()),
+        ...mainToolbarGroupRects.filter((rect) => rect.left + rect.width / 2 >= centerX),
         ...mainToolbarButtonRects.filter((rect) => rect.width > 0 && rect.height > 0 && rect.right > centerX),
       ];
       const requestedRightReserve = rightRects.reduce((reserve, rect) =>
         rect.width > 0 && rect.height > 0 && rect.right > centerX
           ? Math.max(reserve, bounds.right - rect.left + 16)
-          : reserve, p.fullscreen ? 144 : 0);
+          : reserve, p.fullscreen || sharedPaneNormalTopDocked ? 144 : 0);
       const leftReserve = Math.ceil(Math.min(bounds.width, requestedLeftReserve));
       const rightReserve = Math.ceil(Math.min(bounds.width, requestedRightReserve));
       const leftValue = `${leftReserve}px`;
@@ -1069,7 +1073,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
-    ? { top: sharedPaneNormalTopDocked ? 48 : 0, bottom: 'auto' }
+    ? { top: 0, bottom: 'auto' }
     : dock === 'bottom' ? { bottom: 0, top: 'auto' }
       : dock === 'left' ? { left: 0, right: 'auto' }
         : dock === 'right' ? { right: 0, left: 'auto' } : {};
@@ -1293,6 +1297,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-top-safe-insets={topDockedExpanded ? 'true' : undefined}
         data-top-docked-merged={topDockedMerged ? 'true' : undefined}
         data-fullscreen-top-merged={fullscreenTopDocked ? 'true' : undefined}
+        data-shared-pane-top-merged={sharedPaneNormalTopDocked ? 'true' : undefined}
         data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
         data-toolbar-scrollable={compactScroll}
         data-toolbar-panning={toolbarPanning}
@@ -1560,20 +1565,25 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           if (action.id === 'zoom-controls') return (
             <div key={action.id} data-testid="floating-bar-app-zoom-controls" role="group" aria-label={label}
               className="flex shrink-0 items-center gap-0.5" style={order}>
-              <TBtn side={tipSide} testId="floating-app-zoom-out" label={t('تصغير', 'Zoom out')} onClick={p.onZoomOut}>
+              <TBtn side={tipSide} testId="floating-app-zoom-out" label={t('تصغير', 'Zoom out')} onClick={p.onZoomOut} disabled={p.zoomLocked}>
                 <ZoomOut className="size-[18px] toolbar-scalable-icon" />
               </TBtn>
               <span data-testid="floating-app-zoom-level" className="shrink-0 px-0.5 text-[10px] font-mono-num text-muted-foreground">{p.zoomLabel}</span>
-              <TBtn side={tipSide} testId="floating-app-zoom-in" label={t('تكبير', 'Zoom in')} onClick={p.onZoomIn}>
+              <TBtn side={tipSide} testId="floating-app-zoom-in" label={t('تكبير', 'Zoom in')} onClick={p.onZoomIn} disabled={p.zoomLocked}>
                 <ZoomIn className="size-[18px] toolbar-scalable-icon" />
               </TBtn>
+              {!barToolVisible('viewControls') && <TBtn side={tipSide} testId="floating-app-zoom-lock"
+                label={p.zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                active={p.zoomLocked} onClick={p.onToggleZoomLock}>
+                {p.zoomLocked ? <Lock className="size-[18px] toolbar-scalable-icon" /> : <Unlock className="size-[18px] toolbar-scalable-icon" />}
+              </TBtn>}
               <Sep />
               <TBtn side={tipSide} testId="floating-app-fit-width" label={t('ملاءمة العرض', 'Fit width')}
-                active={p.fitMode === 'width'} onClick={p.onFitWidth}>
+                active={p.fitMode === 'width'} onClick={p.onFitWidth} disabled={p.zoomLocked}>
                 <StretchHorizontal className="size-[18px] toolbar-scalable-icon" />
               </TBtn>
               <TBtn side={tipSide} testId="floating-app-fit-page" label={t('ملاءمة الصفحة', 'Fit page')}
-                active={p.fitMode === 'page'} onClick={p.onFitPage}>
+                active={p.fitMode === 'page'} onClick={p.onFitPage} disabled={p.zoomLocked}>
                 <Maximize className="size-[18px] toolbar-scalable-icon" />
               </TBtn>
             </div>
@@ -1621,22 +1631,27 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             <ChevronLeft className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
           <Sep />
-          <TBtn side={tipSide} testId="floating-view-zoom-out" label={t('تصغير', 'Zoom out')} onClick={p.onZoomOut}>
+          <TBtn side={tipSide} testId="floating-view-zoom-out" label={t('تصغير', 'Zoom out')} onClick={p.onZoomOut} disabled={p.zoomLocked}>
             <ZoomOut className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
           <span data-testid="floating-view-zoom-level" className="shrink-0 px-0.5 text-[10px] font-mono-num text-muted-foreground">
             {p.zoomLabel}
           </span>
-          <TBtn side={tipSide} testId="floating-view-zoom-in" label={t('تكبير', 'Zoom in')} onClick={p.onZoomIn}>
+          <TBtn side={tipSide} testId="floating-view-zoom-in" label={t('تكبير', 'Zoom in')} onClick={p.onZoomIn} disabled={p.zoomLocked}>
             <ZoomIn className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          <TBtn side={tipSide} testId="floating-view-zoom-lock"
+            label={p.zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+            active={p.zoomLocked} onClick={p.onToggleZoomLock}>
+            {p.zoomLocked ? <Lock className="size-[18px] toolbar-scalable-icon" /> : <Unlock className="size-[18px] toolbar-scalable-icon" />}
           </TBtn>
           <Sep />
           <TBtn side={tipSide} testId="floating-view-fit-width" label={t('ملاءمة العرض', 'Fit width')}
-            active={p.fitMode === 'width'} onClick={p.onFitWidth}>
+            active={p.fitMode === 'width'} onClick={p.onFitWidth} disabled={p.zoomLocked}>
             <StretchHorizontal className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
           <TBtn side={tipSide} testId="floating-view-fit-page" label={t('ملاءمة الصفحة', 'Fit page')}
-            active={p.fitMode === 'page'} onClick={p.onFitPage}>
+            active={p.fitMode === 'page'} onClick={p.onFitPage} disabled={p.zoomLocked}>
             <Maximize className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
           <Sep />
