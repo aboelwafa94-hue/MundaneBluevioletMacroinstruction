@@ -5,7 +5,7 @@ import {
   canStartTeacherSelectionPointer, cropCanvasToPng, normalizeSelection, resizeBoxFromHandle, scalePointsToBox, selectionBounds, validateExamQuestion,
 } from './teacher-tools.mjs';
 
-test('teacher selection accepts a TACT touch pointer only in the Windows selection flow', () => {
+test('teacher selection accepts touch only when the active selection allows it', () => {
   assert.equal(canStartTeacherSelectionPointer('pen', 0, true), true);
   assert.equal(canStartTeacherSelectionPointer('mouse', 0, true), true);
   assert.equal(canStartTeacherSelectionPointer('touch', 0, true), false);
@@ -117,11 +117,11 @@ test('Teacher Tools can be added or removed independently from Smart Dock, Radia
   assert.match(toolbar, /teacherTools: \{ icon: ClipboardCheck, ar: 'أدوات المعلم'/);
   assert.match(toolbar, /testId: 'radial-tool-teacher-tools'/);
   assert.match(toolbar, /testId="tool-teacher-tools"/);
-  assert.match(toolbar, /hasRadialTools \? radialTools/);
-  assert.match(toolbar, /hasBarTools \? barTools/);
+  assert.match(toolbar, /radialTools: hasRadialTools/);
+  assert.match(toolbar, /barTools: hasBarTools/);
   assert.match(settingsCenter, /toggle-radial-tool-\$\{tool\}/);
   assert.match(settingsCenter, /toggle-bar-tool-\$\{tool\}/);
   assert.match(toolbarSettings, /toolbar-radial-tool-\$\{tool\}/);
-  assert.match(toolbarSettings, /toolbar-bar-tool-\$\{tool\}/);
+  assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
   assert.match(workspace, /canUseTeacherTools=\{meta\.kind === 'pdf'\}/);
 });
