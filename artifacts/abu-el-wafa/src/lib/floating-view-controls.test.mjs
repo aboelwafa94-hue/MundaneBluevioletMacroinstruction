@@ -29,12 +29,24 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
 });
 
 test('moving view controls hides their top-left copies and keeps the pinned fullscreen button', () => {
-  assert.match(workspace, /const floatingViewControlsEnabled = tb\.style === 'compact' && toolbarPresentation\.barTools\.includes\('viewControls'\)/);
-  assert.match(workspace, /mainToolbarItems\.includes\('page-nav'\) && !floatingViewControlsEnabled/);
-  assert.match(workspace, /mainToolbarItems\.includes\('zoom-controls'\) && !floatingViewControlsEnabled/);
+  assert.match(workspace, /const floatingViewControlsEnabled = tb\.style === 'compact' && !tb\.hidden && !tb\.collapsed/);
+  assert.match(workspace, /visibleMainToolbarItems\.includes\('page-nav'\) && !floatingViewControlsEnabled/);
+  assert.match(workspace, /visibleMainToolbarItems\.includes\('zoom-controls'\) && !floatingViewControlsEnabled/);
   assert.match(workspace, /floatingViewControlsEnabled && item === 'fullscreen'/);
   assert.match(workspace, /data-testid="button-fullscreen-toggle-pinned"/);
   assert.match(workspace, /zoomLabel=\{zoomLabel\}[\s\S]*?onFitWidth=\{\(\) => applyFitMode\('width'\)\}/);
+});
+
+test('expanded Floating Bar actions replace duplicate normal toolbar controls', () => {
+  assert.match(workspace, /floatingBarExpandedForToolbar = !isFs && tb\.style === 'compact' && !tb\.hidden && !tb\.collapsed/);
+  assert.match(workspace, /visibleMainToolbarItems = mainToolbarItems\.filter/);
+  assert.match(workspace, /!floatingBarContainsMainAction\(item\)/);
+  assert.match(workspace, /!floatingBarContainsTeacherTools/);
+  assert.match(workspace, /!floatingBarContainsRuler/);
+  assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*data-testid="main-document-toolbar"/);
+  assert.match(workspace, /ref=\{workspaceTabsRef\}[\s\S]*overflow-x-auto[\s\S]*touch-pan-x/);
+  assert.match(workspace, /selectedTab\?\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest', behavior: 'smooth' \}\)/);
+  assert.match(workspace, /event\.currentTarget\.scrollBy\(\{ left: event\.deltaY \* direction, behavior: 'auto' \}\)/);
 });
 
 test('settings expose the view-control group for adding and reordering', () => {

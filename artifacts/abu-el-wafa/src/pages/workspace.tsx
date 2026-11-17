@@ -146,6 +146,7 @@ const TB_PRESENTATION_KEY = 'aew:toolbar-presentation';
 const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
+const ZOOM_LOCK_KEY = 'aew:zoom-lock';
 const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
 const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
@@ -731,6 +732,11 @@ export default function WorkspaceRoute() {
   };
   const closeSecondary = () => { if (layout.secondaryId) closeDocument(layout.secondaryId); };
   const mainTabId = layout.mode === 'single' || layout.activePane === 'primary' ? layout.primaryId : (layout.secondaryId ?? layout.primaryId);
+  const workspaceTabsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const selectedTab = workspaceTabsRef.current?.querySelector<HTMLElement>(`[data-testid="workspace-tab-${mainTabId}"]`);
+    selectedTab?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }, [mainTabId]);
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
     {!isFullscreen && <header className="theme-chrome z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
@@ -739,7 +745,12 @@ export default function WorkspaceRoute() {
         className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ArrowLeft className="size-4 rtl:rotate-180" />
       </button>
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs">
+      <div ref={workspaceTabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain touch-pan-x scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs"
+        onWheel={(event) => {
+          if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+          const direction = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
+          event.currentTarget.scrollBy({ left: event.deltaY * direction, behavior: 'auto' });
+        }}>
         {layout.openIds.map((docId) => {
           const doc = docsById.get(docId);
           const selected = docId === mainTabId;
@@ -1389,7 +1400,7 @@ function Workspace({
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [isFullscreen, sharedPaneLayout]);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
     const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
     return {
@@ -1546,8 +1557,26 @@ function Workspace({
   const isPdfFullscreenRef = useRef(isPdfFullscreen);
   isPdfFullscreenRef.current = isPdfFullscreen;
   const initialZoom = initialLayerView.zoom;
-  const [zoom, setZoom] = useState(initialZoom);
+  const [zoomLocks, setZoomLocks] = useState<Record<string, boolean>>(() => {
+    const saved = readJSON<unknown>(documentSettingKey(ZOOM_LOCK_KEY, docId), {});
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    return Object.fromEntries(Object.entries(saved).filter(([, locked]) => typeof locked === 'boolean')) as Record<string, boolean>;
+  });
+  const zoomLocked = zoomLocks[layer] === true;
+  const zoomLockedRef = useRef(zoomLocked);
+  zoomLockedRef.current = zoomLocked;
+  const toggleZoomLock = useCallback(() => {
+    setZoomLocks((current) => ({ ...current, [layer]: current[layer] !== true }));
+  }, [layer]);
+  const [zoom, setZoomState] = useState(initialZoom);
+  const setZoom = useCallback((nextZoom: number | ((current: number) => number)) => {
+    if (zoomLockedRef.current) return;
+    setZoomState(nextZoom);
+  }, []);
   const [zoomPickMode, setZoomPickMode] = useState<PdfZoomPickMode>(null);
+  useEffect(() => {
+    if (zoomLocked) setZoomPickMode(null);
+  }, [zoomLocked]);
   const lastAppliedZoomSyncRevision = useRef(0);
   const [fit, setFit] = useState<LayerFitMode>(hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
   const [fitRequest, setFitRequest] = useState(0);
@@ -1582,6 +1611,7 @@ function Workspace({
     });
   }, [page]);
   const applyFitMode = useCallback((nextFit: Exclude<LayerFitMode, null>) => {
+    if (zoomLockedRef.current) return;
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
       fullscreenFitReferencePage.current = page;
@@ -1790,6 +1820,9 @@ function Workspace({
   useEffect(() => {
     writeJSON(documentSettingKey(PREFS_KEY, docId), prefs);
   }, [prefs, docId]);
+  useEffect(() => {
+    writeJSON(documentSettingKey(ZOOM_LOCK_KEY, docId), zoomLocks);
+  }, [docId, zoomLocks]);
   useEffect(() => { if (shortcutOwner) writeJSON(TB_KEY, tb); }, [shortcutOwner, tb]);
   useEffect(() => { if (shortcutOwner) writeJSON(TB_PRESENTATION_KEY, toolbarPresentation); }, [shortcutOwner, toolbarPresentation]);
   useEffect(() => { if (shortcutOwner) writeJSON(SMART_DOCK_KEY, smartDock); }, [shortcutOwner, smartDock]);
@@ -1805,7 +1838,9 @@ function Workspace({
         scrollLeft: el?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0,
       };
       if (layer === 'board') {
-        if (whiteboardDisplay.displayMode === 'stretch') {
+        if (zoomLockedRef.current) {
+          fitApplied.current = false;
+        } else if (whiteboardDisplay.displayMode === 'stretch') {
           setFit(null);
           setZoom(1);
           fitApplied.current = false;
@@ -1817,7 +1852,12 @@ function Workspace({
         pendingFullscreenPageJump.current = null;
         lastFullscreenLayout.current = null;
         const saved = fullscreenSessionView.current;
-        if (saved?.docId === docId && saved.page === page) {
+        if (zoomLockedRef.current) {
+          fullscreenFitReferencePage.current = page;
+          pendingFullscreenAnchor.current = saved?.docId === docId && saved.page === page
+            ? saved.anchor
+            : fullscreenEntryAnchor.current ?? { x: 0.5, y: 0.5 };
+        } else if (saved?.docId === docId && saved.page === page) {
           fullscreenFitReferencePage.current = saved.page;
           setFit(saved.fit);
           setZoom(saved.zoom);
@@ -1853,19 +1893,22 @@ function Workspace({
       const restoredFit = previousView.layer === 'board'
         ? whiteboardDisplay.displayMode === 'stretch' ? null : 'page'
         : previousView.fit;
+      const preserveLockedZoom = layer === previousView.layer && zoomLockedRef.current;
+      const restoredZoom = preserveLockedZoom ? zoom : previousView.zoom;
+      const effectiveRestoredFit = preserveLockedZoom ? fit : restoredFit;
       const restored = {
         ...layerViewsRef.current[previousView.layer],
         page,
-        zoom: previousView.zoom,
-        fit: restoredFit,
+        zoom: restoredZoom,
+        fit: effectiveRestoredFit,
         ...(page === previousView.page ? { scrollTop: previousView.scrollTop, scrollLeft: previousView.scrollLeft } : {}),
       };
       const nextViews = { ...layerViewsRef.current, [previousView.layer]: restored };
       layerViewsRef.current = nextViews;
       viewDataRef.current = { ...viewDataRef.current, ...restored, layerViews: nextViews };
-      if (layer === previousView.layer) {
-        setFit(restoredFit);
-        setZoom(previousView.zoom);
+      if (layer === previousView.layer && !preserveLockedZoom) {
+        setFit(effectiveRestoredFit);
+        setZoom(restoredZoom);
       }
       fitApplied.current = false;
       if (el && page === previousView.page) {
@@ -2367,6 +2410,7 @@ function Workspace({
     }
   }, [isPdfFullscreen, page]);
   const zoomBy = useCallback((f: number, point?: { clientX: number; clientY: number }) => {
+    if (zoomLockedRef.current) return;
     queueZoomAnchor(point);
     setFit(null);
     setZoom((z) => Math.max(0.25, Math.min(isPdfFullscreen ? 12 : 4, Math.round(z * f * 100) / 100)));
@@ -2378,6 +2422,7 @@ function Workspace({
     if (!zoomSyncEnabled || !zoomSyncRequest || zoomSyncRequest.targetPane !== pane || zoomSyncRequest.targetDocId !== docId
       || zoomSyncRequest.revision === lastAppliedZoomSyncRevision.current) return;
     lastAppliedZoomSyncRevision.current = zoomSyncRequest.revision;
+    if (zoomLockedRef.current) return;
     const target = Math.max(0.25, Math.min(isPdfFullscreen ? 12 : 4, zoomSyncRequest.zoom));
     if (Math.abs(target - zoom) < 0.005) {
       onZoomChange(pane, zoom);
@@ -2416,7 +2461,7 @@ function Workspace({
     applyFitMode('width');
   }, [applyFitMode, isPdfFullscreen]);
   const zoomAtPickedPoint = useCallback((point: { clientX: number; clientY: number }) => {
-    if (!isPdfFullscreen || !zoomPickMode) return;
+    if (!isPdfFullscreen || !zoomPickMode || zoomLockedRef.current) return;
     queueZoomAnchor(point);
     setFit(null);
     setZoom((current) => applyPdfZoomPick(current, zoomPickMode, 0.25, 12).zoom);
@@ -4074,8 +4119,19 @@ function Workspace({
   const canRedo = redoStack.current.length > 0;
   const currentObjs = cache.current.get(currentKey) ?? [];
   void annTick;
-  const floatingViewControlsEnabled = tb.style === 'compact' && toolbarPresentation.barTools.includes('viewControls');
-  const toolbarActionIds = mainToolbarItems.filter((item) =>
+  const floatingBarExpandedForToolbar = !isFs && tb.style === 'compact' && !tb.hidden && !tb.collapsed;
+  const floatingBarContainsMainAction = (item: MainToolbarItem) =>
+    floatingBarExpandedForToolbar && toolbarPresentation.barTools.includes(item);
+  const floatingViewControlsEnabled = tb.style === 'compact' && !tb.hidden && !tb.collapsed
+    && toolbarPresentation.barTools.includes('viewControls');
+  const visibleMainToolbarItems = mainToolbarItems.filter((item) =>
+    !floatingBarContainsMainAction(item)
+      && !(floatingViewControlsEnabled && ['page-nav', 'zoom-controls', 'fullscreen'].includes(item)),
+  );
+  const floatingBarContainsTeacherTools = floatingBarExpandedForToolbar
+    && toolbarPresentation.barTools.includes('teacherTools');
+  const floatingBarContainsRuler = floatingBarExpandedForToolbar && toolbarPresentation.barTools.includes('ruler');
+  const toolbarActionIds = visibleMainToolbarItems.filter((item) =>
     item !== 'library' && item !== 'page-nav' && item !== 'zoom-controls' && item !== 'quick-controls'
       && !(floatingViewControlsEnabled && item === 'fullscreen'),
   );
@@ -4150,8 +4206,8 @@ function Workspace({
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       {/* Header */}
-      {!isFs && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
-        {mainToolbarItems.includes('library') && <div style={{ order: mainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
+      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
+        {visibleMainToolbarItems.includes('library') && <div style={{ order: visibleMainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
           <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg',
             meta?.kind === 'pdf' ? 'document-kind-pdf' : meta?.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.16)] text-[hsl(var(--petrol))]' : 'document-kind-note')}>
@@ -4163,7 +4219,7 @@ function Workspace({
           </div>
         </div>
 
-        {mainToolbarItems.includes('page-nav') && !floatingViewControlsEnabled && <div style={{ order: mainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
+        {visibleMainToolbarItems.includes('page-nav') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
           <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
           <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-0.5 text-xs font-mono-num">
             <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="h-7 w-9 rounded-md border border-input bg-background text-center outline-none focus:border-ring sm:w-10" />
@@ -4172,7 +4228,7 @@ function Workspace({
           <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page') + hint('nextPage')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
           {meta?.kind === 'note' && <IconBtn testId="button-add-page" label={t('إضافة صفحة', 'Add page')} onClick={addNotePage}><FilePlus2 className="size-4" /></IconBtn>}
         </div>}
-        {meta?.kind === 'pdf' && <div className="hidden shrink-0 xl:block">
+        {meta?.kind === 'pdf' && !floatingBarContainsRuler && <div className="hidden shrink-0 xl:block">
           <IconBtn testId="button-geometry-tools" label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
             active={geometryPanelOpen || !!geometryTools?.tool} onClick={() => setGeometryPanelOpen((open) => !open)}>
             <Ruler className="size-4" />
@@ -4190,26 +4246,30 @@ function Workspace({
           testId="button-geometry-lock-draw"
           t={t}
         />}
-        {meta?.kind === 'pdf' && <div className="shrink-0">
+        {meta?.kind === 'pdf' && !floatingBarContainsTeacherTools && <div className="shrink-0">
           <IconBtn testId="button-open-teacher-tools" label={t('أدوات المعلم: قص السؤال وإخفاء الحل والامتحان', 'Teaching tools: crop, solution cover, exam')}
             active={teacherMenuOpen || !!teacherSelectionMode} expanded={teacherMenuOpen}
             onClick={() => setTeacherMenuOpen((open) => !open)}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
 
-        {mainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: mainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
-          <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
+        {visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
+          <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
           <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{zoomLabel}</span>
-          <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
+          <IconBtn testId="button-zoom-in" label={t('تكبير (Ctrl +)', 'Zoom in')} onClick={() => zoomBy(1.15)} disabled={zoomLocked}><Plus className="size-4" /></IconBtn>
+          <IconBtn testId="button-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+            active={zoomLocked} onClick={toggleZoomLock}>
+            {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+          </IconBtn>
           <div className="hidden items-center gap-0.5 sm:flex">
-            <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
-            <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
+            <IconBtn testId="button-fit-width" label={t('ملاءمة العرض (Ctrl 0)', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')} disabled={zoomLocked}><StretchHorizontal className="size-4" /></IconBtn>
+            <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')} disabled={zoomLocked}><Maximize className="size-4" /></IconBtn>
           </div>
         </div>}
 
         {directActionItems.map((item, index) => {
             const previousItem = directActionItems[index - 1];
             const crossesGroup = previousItem !== undefined && mainToolbarGroupById.get(previousItem) !== mainToolbarGroupById.get(item);
-            const ordered = (content: React.ReactNode) => <div key={item} style={{ order: mainToolbarItems.indexOf(item) + 1 }} className="main-toolbar-direct-action flex shrink-0 items-center">
+            const ordered = (content: React.ReactNode) => <div key={item} style={{ order: visibleMainToolbarItems.indexOf(item) + 1 }} className="main-toolbar-direct-action flex shrink-0 items-center">
               {crossesGroup && <span aria-hidden="true" className="main-toolbar-group-separator" />}
               {content}
             </div>;
@@ -4222,7 +4282,7 @@ function Workspace({
               onClick={() => invokeMainToolbarAction(item)}><Maximize2 className="size-4" /></IconBtn>);
             return null;
           })}
-        {mainToolbarItems.includes('quick-controls') && shortcutOwner && <div style={{ order: mainToolbarItems.indexOf('quick-controls') + 1 }} className="shrink-0"><QuickControlCenter
+        {visibleMainToolbarItems.includes('quick-controls') && shortcutOwner && <div style={{ order: visibleMainToolbarItems.indexOf('quick-controls') + 1 }} className="shrink-0"><QuickControlCenter
             inputMode={inputMode}
             onInputMode={changeMode}
             scrollPreset={scrollSettings.preset}
@@ -4251,13 +4311,17 @@ function Workspace({
                 {item === 'files' && filesOpen && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
                 {item === 'calculator' && calc.open && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
               </DropdownMenuItem>)}
-              {meta?.kind === 'pdf' && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+              {meta?.kind === 'pdf' && !floatingBarContainsTeacherTools && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 <ClipboardCheck className="size-4" /><span>{t('أدوات المعلم', 'Teaching tools')}</span>
               </DropdownMenuItem>}
-              {toolbarViewportWidth < 640 && mainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <>
+              {toolbarViewportWidth < 640 && visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem data-testid="button-fit-width" onSelect={() => applyFitMode('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
-                <DropdownMenuItem data-testid="button-fit-page" onSelect={() => applyFitMode('page')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Maximize className="size-4" /><span>{t('ملاءمة الصفحة', 'Fit page')}</span>{fit === 'page' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-zoom-lock-menu" onSelect={toggleZoomLock} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+                  {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+                  <span>{zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-fit-width" disabled={zoomLocked} onSelect={() => applyFitMode('width')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>{fit === 'width' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-fit-page" disabled={zoomLocked} onSelect={() => applyFitMode('page')} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Maximize className="size-4" /><span>{t('ملاءمة الصفحة', 'Fit page')}</span>{fit === 'page' && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem>
               </>}
               {layer === 'board' && <><DropdownMenuSeparator /><DropdownMenuItem data-testid="menu-toggle-board-overlay" onSelect={() => setOverlay((value) => !value)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground"><Layers className="size-4" /><span>{t('إظهار الصفحة خلف السبورة', 'Toggle page overlay')}</span>{overlay && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}</DropdownMenuItem></>}
             </DropdownMenuContent>
@@ -4317,14 +4381,18 @@ function Workspace({
                     </form>
                     <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
                     <span className="mx-0.5 h-6 w-px bg-border" />
-                    <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)}><Minus className="size-4" /></IconBtn>
+                    <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
                     <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{zoomLabel}</span>
-                    <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)}><Plus className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')}><StretchHorizontal className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')}><Maximize className="size-4" /></IconBtn>
+                    <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)} disabled={zoomLocked}><Plus className="size-4" /></IconBtn>
+                    <IconBtn testId="button-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                      active={zoomLocked} onClick={toggleZoomLock}>
+                      {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+                    </IconBtn>
+                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')} disabled={zoomLocked}><StretchHorizontal className="size-4" /></IconBtn>
+                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')} disabled={zoomLocked}><Maximize className="size-4" /></IconBtn>
                     {meta?.kind === 'pdf' && <>
-                      <IconBtn testId="button-fit-fill" label={t('ملء مساحة العرض مع الحفاظ على النسبة وقص قابل للتحريك', 'Fill viewport proportionally; pan to see cropped edges')} active={fit === 'fill'} onClick={() => applyFitMode('fill')}><Maximize2 className="size-4" /></IconBtn>
-                      <IconBtn testId="button-fit-stretch" label={t('تمديد الصفحة صراحةً مع تغيير النسبة', 'Stretch page explicitly and change its aspect ratio')} active={fit === 'stretch'} onClick={() => applyFitMode('stretch')}><StretchHorizontal className="size-4" /></IconBtn>
+                      <IconBtn testId="button-fit-fill" label={t('ملء مساحة العرض مع الحفاظ على النسبة وقص قابل للتحريك', 'Fill viewport proportionally; pan to see cropped edges')} active={fit === 'fill'} onClick={() => applyFitMode('fill')} disabled={zoomLocked}><Maximize2 className="size-4" /></IconBtn>
+                      <IconBtn testId="button-fit-stretch" label={t('تمديد الصفحة صراحةً مع تغيير النسبة', 'Stretch page explicitly and change its aspect ratio')} active={fit === 'stretch'} onClick={() => applyFitMode('stretch')} disabled={zoomLocked}><StretchHorizontal className="size-4" /></IconBtn>
                       <span className="mx-0.5 h-6 w-px bg-border" />
                       <IconBtn testId="button-fullscreen-recenter" label={t('إعادة توسيط الصفحة دون تغيير التكبير', 'Recenter page without changing zoom')} onClick={recenterPdfPage}><Crosshair className="size-4" /></IconBtn>
                     </>}
@@ -4470,6 +4538,7 @@ function Workspace({
                   aria-pressed={zoomPickMode === 'in'}
                   title={zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose')}
                   onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in'))}
+                  disabled={zoomLocked}
                   className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors active:scale-95',
                     zoomPickMode === 'in' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-white/10 hover:text-[hsl(var(--gold))]')}>
                   <ZoomIn className="size-[22px] fullscreen-page-counter-icon" />
@@ -4480,6 +4549,7 @@ function Workspace({
                   aria-pressed={zoomPickMode === 'out'}
                   title={zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose')}
                   onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out'))}
+                  disabled={zoomLocked}
                   className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors active:scale-95',
                     zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-white/10 hover:text-[hsl(var(--gold))]')}>
                   <ZoomOut className="size-[22px] fullscreen-page-counter-icon" />
@@ -4489,6 +4559,7 @@ function Workspace({
                   aria-label={t('ملاءمة العرض', 'Fit width')}
                   title={t('ملاءمة عرض الصفحة الحالية في وضع ملء الشاشة', 'Fit the current page to fullscreen width')}
                   onClick={fitCurrentPdfWidth}
+                  disabled={zoomLocked}
                   className="grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors hover:bg-white/10 hover:text-[hsl(var(--gold))] active:scale-95">
                   <ArrowLeftRight className="size-[22px] fullscreen-page-counter-icon" />
                 </button>
@@ -5014,6 +5085,8 @@ function Workspace({
             onFullscreen={toggleFullscreen}
             zoomLabel={zoomLabel}
             fitMode={fit === 'width' || fit === 'page' ? fit : null}
+            zoomLocked={zoomLocked}
+            onToggleZoomLock={toggleZoomLock}
             onZoomIn={() => zoomBy(1.15)}
             onZoomOut={() => zoomBy(1 / 1.15)}
             onFitWidth={() => applyFitMode('width')}
