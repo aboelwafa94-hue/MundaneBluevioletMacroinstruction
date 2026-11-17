@@ -896,12 +896,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         document.querySelector<HTMLElement>('[data-testid="button-header-fullscreen"]'),
       ].filter((element): element is HTMLElement => Boolean(element));
       observeSize(surface);
+      observeSize(rootRef.current);
       observeSize(fullscreenLeftControls);
       observeSize(mainToolbar);
       mainToolbarLeftGroups().forEach(observeSize);
       mainToolbarControls().forEach(observeSize);
       rightControls.forEach(observeSize);
-      const bounds = surface.getBoundingClientRect();
+      const bounds = (p.fullscreen ? surface : rootRef.current)?.getBoundingClientRect()
+        ?? surface.getBoundingClientRect();
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
       const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect());
@@ -1300,7 +1302,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 46 : 50}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
             : verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
           width: topDockedMerged
-            ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 208px) - var(--fullscreen-toolbar-right-reserve, 144px))'
+            ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 0px) - var(--fullscreen-toolbar-right-reserve, 0px))'
             : compactDockedExpanded ? '100%' : verticalScroll
             ? `min(${verticalRailWidth}px, calc(100vw - 16px))`
             : horizontalScroll ? 'max-content' : undefined,
