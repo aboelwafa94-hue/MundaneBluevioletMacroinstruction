@@ -864,29 +864,44 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!topDockedExpanded || !surface) return;
-    const fullscreenLeftControls = p.fullscreen
-      ? document.querySelector<HTMLElement>('[data-testid="fullscreen-top-utility-controls"]')
-      : null;
-    const mainToolbar = !p.fullscreen
-      ? document.querySelector<HTMLElement>('[data-testid="main-document-toolbar"]')
-      : null;
-    const mainToolbarControls = () => Array.from(
-      mainToolbar?.querySelectorAll<HTMLElement>('button, input, [role="button"]') ?? [],
-    );
-    const mainToolbarLeftGroups = () => [
-      mainToolbar?.querySelector<HTMLElement>('.main-toolbar-end'),
-      mainToolbar?.querySelector<HTMLElement>('[data-testid="button-open-teacher-tools"]'),
-      mainToolbar?.querySelector<HTMLElement>('[data-testid="button-main-toolbar-overflow"]'),
-    ].filter((element): element is HTMLElement => Boolean(element));
-    const rightControls = [
-      document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]'),
-      document.querySelector<HTMLElement>('[data-testid="fullscreen-floating-actions"]'),
-      document.querySelector<HTMLElement>('[data-testid="button-pptx-actions"]'),
-      document.querySelector<HTMLElement>('[data-testid="button-primary-pdf-fullscreen"]'),
-      document.querySelector<HTMLElement>('[data-testid="button-fullscreen-floating-toggle"]'),
-      document.querySelector<HTMLElement>('[data-testid="button-header-fullscreen"]'),
-    ].filter((element): element is HTMLElement => Boolean(element));
+    const portalHost = rootRef.current?.parentElement ?? surface.parentElement ?? document.body;
+    const observedElements = new Set<HTMLElement>();
+    let resizeObserver: ResizeObserver | null = null;
+    const observeSize = (element: HTMLElement | null | undefined) => {
+      if (!element || observedElements.has(element)) return;
+      observedElements.add(element);
+      resizeObserver?.observe(element);
+    };
     const updateInsets = () => {
+      const fullscreenLeftControls = p.fullscreen
+        ? document.querySelector<HTMLElement>('[data-testid="fullscreen-top-utility-controls"]')
+        : null;
+      const mainToolbar = !p.fullscreen
+        ? document.querySelector<HTMLElement>('[data-testid="main-document-toolbar"]')
+        : null;
+      const mainToolbarControls = () => Array.from(
+        mainToolbar?.querySelectorAll<HTMLElement>('button, input, [role="button"]') ?? [],
+      );
+      const mainToolbarLeftGroups = () => [
+        mainToolbar?.querySelector<HTMLElement>('.main-toolbar-end'),
+        mainToolbar?.querySelector<HTMLElement>('[data-testid="button-open-teacher-tools"]'),
+        mainToolbar?.querySelector<HTMLElement>('[data-testid="button-main-toolbar-overflow"]'),
+      ].filter((element): element is HTMLElement => Boolean(element));
+      const rightControls = [
+        document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]'),
+        document.querySelector<HTMLElement>('[data-testid="fullscreen-floating-actions"]'),
+        document.querySelector<HTMLElement>('[data-testid="button-pptx-actions"]'),
+        document.querySelector<HTMLElement>('[data-testid="button-primary-pdf-fullscreen"]'),
+        document.querySelector<HTMLElement>('[data-testid="button-fullscreen-floating-toggle"]'),
+        document.querySelector<HTMLElement>('[data-testid="button-header-fullscreen"]'),
+      ].filter((element): element is HTMLElement => Boolean(element));
+      observeSize(surface);
+      observeSize(portalHost);
+      observeSize(fullscreenLeftControls);
+      observeSize(mainToolbar);
+      mainToolbarLeftGroups().forEach(observeSize);
+      mainToolbarControls().forEach(observeSize);
+      rightControls.forEach(observeSize);
       const bounds = surface.getBoundingClientRect();
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
@@ -921,19 +936,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         surface.style.setProperty('--fullscreen-toolbar-right-reserve', rightValue);
       }
     };
+    resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
     updateInsets();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
-    observer?.observe(surface);
-    if (fullscreenLeftControls) observer?.observe(fullscreenLeftControls);
-    if (mainToolbar) observer?.observe(mainToolbar);
-    mainToolbarLeftGroups().forEach((element) => observer?.observe(element));
-    mainToolbarControls().forEach((element) => observer?.observe(element));
-    rightControls.forEach((element) => observer?.observe(element));
-    const mutations = mainToolbar && typeof MutationObserver !== 'undefined' ? new MutationObserver(updateInsets) : null;
-    mutations?.observe(mainToolbar!, { childList: true, subtree: true });
+    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateInsets);
+    mutations?.observe(portalHost, { childList: true });
     window.addEventListener('resize', updateInsets);
     return () => {
-      observer?.disconnect();
+      resizeObserver?.disconnect();
       mutations?.disconnect();
       window.removeEventListener('resize', updateInsets);
       surface.style.removeProperty('--fullscreen-toolbar-left-reserve');

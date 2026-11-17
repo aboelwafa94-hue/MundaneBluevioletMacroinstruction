@@ -1742,6 +1742,12 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   padding-left: var(--fullscreen-toolbar-left-reserve, 0px);
   padding-right: var(--fullscreen-toolbar-right-reserve, 144px);
 }
+.toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"] .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
+  width: 0;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 0px;
+}
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-top-utility-controls"] button,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-fullscreen-toggle-pinned"],
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-pptx-actions"] {
