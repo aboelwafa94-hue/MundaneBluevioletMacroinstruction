@@ -4,6 +4,7 @@ import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type S
 import { applyPointerPan } from '@/lib/pointer-pan';
 import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
+  shouldMoveSelectedAnnotationInScrollMode,
 } from '@/lib/input-adapters';
 import {
   ANDROID_INPUT_PREFERENCES_EVENT, DEFAULT_ANDROID_INPUT_PREFERENCES,
@@ -151,6 +152,7 @@ export function useInputMode(
   onScrollAxisOverrideChange?: (axis: ScrollAxis) => void,
   androidAutoRouting = false,
   windowsDesktopInput = false,
+  isSelectedAnnotationTarget?: (target: EventTarget | null) => boolean,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const [androidInputPreferences, setAndroidInputPreferences] = useState<AndroidInputPreferences>(() => {
@@ -194,6 +196,9 @@ export function useInputMode(
   const pinchDistance = useRef(0);
   const pinchCenter = useRef<{ x: number; y: number; at: number } | null>(null);
   const preserveCancel = useRef<number | null>(null);
+  const selectedAnnotationPointers = useRef(new Set<number>());
+  const selectedAnnotationTargetRef = useRef(isSelectedAnnotationTarget);
+  selectedAnnotationTargetRef.current = isSelectedAnnotationTarget;
   const zoomCallback = useRef(onPinchZoom);
   zoomCallback.current = onPinchZoom;
   const pendingZoom = useRef(1);
@@ -584,6 +589,12 @@ export function useInputMode(
     const pointerMode = resolvePointerInteractionMode(
       modeRef.current, e.pointerType, androidAutoRouting, androidInputPreferencesRef.current.fingerWritingEnabled,
     );
+    const selectedAnnotationPointer = shouldMoveSelectedAnnotationInScrollMode(
+      pointerMode,
+      e.pointerType,
+      selectedAnnotationTargetRef.current?.(e.target) === true,
+    ) && !(e.pointerType === 'touch' && blockedTouches.current.size > 0);
+    if (selectedAnnotationPointer) selectedAnnotationPointers.current.add(e.pointerId);
     if (e.pointerType === 'touch') {
       if (androidAutoRouting) flushPendingAndroidPenTap();
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY, target: e.target });
@@ -596,10 +607,13 @@ export function useInputMode(
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
         return;
       }
-      beginScreenTouchContact(e.pointerId, e.clientX, e.clientY, touches.current.size);
+      if (!selectedAnnotationPointer) {
+        beginScreenTouchContact(e.pointerId, e.clientX, e.clientY, touches.current.size);
+      }
       if (blockedTouches.current.size) {
         // Track later contacts so a three-finger tap can complete after the
         // existing pinch path captures the first two.
+        selectedAnnotationPointers.current.delete(e.pointerId);
         blockedTouches.current.add(e.pointerId);
         e.preventDefault();
         e.stopPropagation();
@@ -618,20 +632,31 @@ export function useInputMode(
         pan.current = null;
         e.preventDefault();
         e.stopPropagation();
-        if (pointerMode === 'write' && first.target instanceof Element) {
-          preserveCancel.current = firstId;
-          try {
-            first.target.dispatchEvent(new PointerEvent('pointercancel', {
-              bubbles: true, pointerId: firstId, pointerType: 'touch', isPrimary: true,
-            }));
-          } finally {
-            preserveCancel.current = null;
+        const pointersToCancel = new Set<number>();
+        if (pointerMode === 'write') pointersToCancel.add(firstId);
+        for (const id of [firstId, secondId]) {
+          if (selectedAnnotationPointers.current.has(id)) pointersToCancel.add(id);
+        }
+        for (const id of pointersToCancel) {
+          const contact = touches.current.get(id);
+          if (contact?.target instanceof Element) {
+            preserveCancel.current = id;
+            try {
+              contact.target.dispatchEvent(new PointerEvent('pointercancel', {
+                bubbles: true, pointerId: id, pointerType: 'touch', isPrimary: id === firstId,
+              }));
+            } finally {
+              preserveCancel.current = null;
+            }
           }
         }
+        selectedAnnotationPointers.current.delete(firstId);
+        selectedAnnotationPointers.current.delete(secondId);
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
         return;
       }
     }
+    if (selectedAnnotationPointer) return;
     if (beginAndroidPenTap(e)) return;
     if (pointerMode === 'write') {
       clearGestureState();
@@ -742,6 +767,16 @@ export function useInputMode(
       }
       if (wasForwarding) {
         dispatchAndroidPenReplay(androidPenTap.target, 'pointermove', pointerSnapshot(e.nativeEvent));
+      }
+      return;
+    }
+    if (selectedAnnotationPointers.current.has(e.pointerId) && !pinchIds.current?.includes(e.pointerId)) {
+      if (e.pointerType === 'touch') {
+        const point = touches.current.get(e.pointerId);
+        if (point) {
+          point.x = e.clientX;
+          point.y = e.clientY;
+        }
       }
       return;
     }
@@ -871,6 +906,15 @@ export function useInputMode(
         }
       }
       androidPenTapCandidate.current = null;
+      if (pen.current === e.pointerId) pen.current = null;
+      return;
+    }
+    const isSyntheticSelectedObjectCancel = e.type === 'pointercancel' && preserveCancel.current === e.pointerId;
+    if (selectedAnnotationPointers.current.delete(e.pointerId)) {
+      if (e.pointerType === 'touch' && !isSyntheticSelectedObjectCancel) {
+        touches.current.delete(e.pointerId);
+        blockedTouches.current.delete(e.pointerId);
+      }
       if (pen.current === e.pointerId) pen.current = null;
       return;
     }

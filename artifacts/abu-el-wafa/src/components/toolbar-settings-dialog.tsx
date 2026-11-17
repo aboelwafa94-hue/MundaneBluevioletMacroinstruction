@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, Redo2, Ruler, RotateCcw, Shapes, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
-import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, type FloatingBarTool, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
+import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, RADIAL_TOOL_CATALOG, type FloatingBarTool, type RadialToolItem, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
@@ -39,6 +39,7 @@ const floatingBarUtilityOptions: Array<{ tool: FloatingBarTool; icon: LucideIcon
   { tool: 'delete', icon: Trash2, ar: 'حذف المحدد', en: 'Delete selection' },
   { tool: 'viewControls', icon: PanelBottom, ar: 'أدوات العرض والتنقل', en: 'View and navigation controls' },
 ];
+const CORE_RADIAL_DRAWING_TOOLS = new Set<RadialToolItem>(['select', 'pen', 'highlight', 'eraser', 'shapes', 'text']);
 
 export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, presentation, onPresentation, onOpenPenSettings }: Props) {
   const { t } = useSettings();
@@ -219,25 +220,25 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
               <p className="text-[11px] leading-relaxed text-muted-foreground">{t('اختر أدوات الحلقة الأولى. الأدوات المخفية تبقى في صفحة المزيد، بينما تختفي أدوات المعلم بالكامل عند إلغاء تحديدها.', 'Choose the first-ring tools. Hidden tools remain on More; unchecking Teacher Tools removes it from the radial toolbar.')}</p>
             </div>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="group" aria-label={t('الأدوات الظاهرة في الحلقة الرئيسية', 'Tools on the main radial ring')}>
-              {(presentation.order).map((tool) => {
-                const item = radialToolMeta[tool];
+              {RADIAL_TOOL_CATALOG.map((item) => {
                 const Icon = item.icon;
-                const checked = presentation.radialTools.includes(tool);
-                const lockedAtMinimum = checked && presentation.radialTools.length <= 3 && tool !== 'teacherTools';
+                const checked = presentation.radialTools.includes(item.id);
+                const selectedCoreCount = presentation.radialTools.filter((candidate) => CORE_RADIAL_DRAWING_TOOLS.has(candidate)).length;
+                const lockedAtMinimum = checked && CORE_RADIAL_DRAWING_TOOLS.has(item.id) && selectedCoreCount <= 3;
                 const toggle = () => {
                   if (checked && lockedAtMinimum) return;
                   const radialTools = checked
-                    ? presentation.radialTools.filter((candidate) => candidate !== tool)
-                    : [...presentation.radialTools, tool];
+                    ? presentation.radialTools.filter((candidate) => candidate !== item.id)
+                    : [...presentation.radialTools, item.id];
                   patchPresentation({ radialTools });
                 };
-                return <button key={tool} type="button" role="checkbox" aria-checked={checked}
-                  aria-label={t(item.ar, item.en)} disabled={lockedAtMinimum}
-                  data-testid={`toolbar-radial-tool-${tool}`} onClick={toggle}
+                return <button key={item.id} type="button" role="checkbox" aria-checked={checked}
+                  aria-label={t(item.labelAr, item.labelEn)} disabled={lockedAtMinimum}
+                  data-testid={`toolbar-radial-tool-${item.id}`} onClick={toggle}
                   className={cn('flex min-h-10 items-center gap-2 rounded-lg border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-55',
                     checked ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] text-foreground' : 'border-border bg-background/40 text-muted-foreground hover:bg-secondary')}>
                   <Icon className="size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate text-start">{t(item.ar, item.en)}</span>
+                  <span className="min-w-0 flex-1 truncate text-start">{t(item.labelAr, item.labelEn)}</span>
                   <span aria-hidden className={cn('grid size-4 shrink-0 place-items-center rounded-full border text-[9px]',
                     checked ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol))] text-white' : 'border-muted-foreground/50')}>
                     {checked ? '✓' : ''}

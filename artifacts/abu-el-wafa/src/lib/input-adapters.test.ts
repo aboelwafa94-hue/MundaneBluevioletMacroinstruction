@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canUseAnnotationPointer, detectRuntimeInputEnvironment, getPlatformInputAdapter, inputDeviceProfilesForRuntime, normalizeInputDeviceProfile,
-  resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact, shouldYieldWorkspacePointerToTeacherSelection,
+  resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
+  shouldMoveSelectedAnnotationInScrollMode, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
 import { applyPointerPan } from './pointer-pan';
 import {
@@ -325,4 +326,13 @@ test('Android finger writing is enabled only by its toggle and pen-only mode sti
 test('teacher selection owns the workspace pointer stream on every device', () => {
   assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true), true);
   assert.equal(shouldYieldWorkspacePointerToTeacherSelection(false), false);
+});
+
+test('only a selected annotation receives scroll-mode drags instead of page panning', () => {
+  for (const pointerType of ['touch', 'pen', 'mouse']) {
+    assert.equal(shouldMoveSelectedAnnotationInScrollMode('scroll', pointerType, true), true);
+    assert.equal(shouldMoveSelectedAnnotationInScrollMode('scroll', pointerType, false), false);
+    assert.equal(shouldMoveSelectedAnnotationInScrollMode('write', pointerType, true), false);
+  }
+  assert.equal(shouldMoveSelectedAnnotationInScrollMode('scroll', 'unknown', true), false);
 });

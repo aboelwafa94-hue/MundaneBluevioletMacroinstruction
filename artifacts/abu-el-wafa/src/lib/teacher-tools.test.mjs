@@ -121,7 +121,8 @@ test('Teacher Tools can be added or removed independently from Smart Dock, Radia
   assert.match(toolbar, /barTools: hasBarTools/);
   assert.match(settingsCenter, /toggle-radial-tool-\$\{tool\}/);
   assert.match(settingsCenter, /toggle-bar-tool-\$\{tool\}/);
-  assert.match(toolbarSettings, /toolbar-radial-tool-\$\{tool\}/);
+  assert.match(toolbarSettings, /RADIAL_TOOL_CATALOG\.map\(\(item\) =>/);
+  assert.match(toolbarSettings, /toolbar-radial-tool-\$\{item\.id\}/);
   assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
   assert.match(workspace, /canUseTeacherTools=\{meta\.kind === 'pdf'\}/);
 });

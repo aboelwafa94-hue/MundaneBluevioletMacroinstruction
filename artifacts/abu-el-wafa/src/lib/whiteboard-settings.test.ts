@@ -187,12 +187,16 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
   assert.match(workspace, /testId="button-open-calculator"/);
   assert.match(workspace, /testId="button-reader-controls-zoom-lock"/);
   assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
-  assert.match(workspace, /label=\{isFs[\s\S]*?Maximize2 className="size-4"/);
+  assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
   const dockStart = workspace.indexOf('data-testid="fullscreen-reader-controls"');
   const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
   assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
   assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"/);
+  assert.match(dock, /testId="button-reader-controls-toggle"[\s\S]*?testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"[\s\S]*?testId="button-prev-page"/);
+  assert.doesNotMatch(dock, /testId="button-header-fullscreen"/);
+  assert.match(workspace, /data-testid="button-quick-presentation-mode"/);
+  assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
   assert.match(dock, /\{!readerControls\.collapsed && <>[\s\S]*?<WorkspaceSettingsMenu/);
   assert.match(quickControls, /showInputMode && \(/);
   assert.match(quickControls, /showCalculator && \(/);

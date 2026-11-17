@@ -64,7 +64,7 @@ import { resetInputModeButtonPosition, TACT_GESTURE_ACTIONS } from '@/lib/tact-i
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
-  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, normalizeToolbarPresentation,
+  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
   type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
 } from '@/components/floating-toolbar';
@@ -356,12 +356,12 @@ function SelectField({ label, value, onChange, options, testId }: {
   );
 }
 
-function ToggleField({ label, description, checked, onChange, testId }: {
-  label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; testId: string;
+function ToggleField({ label, description, checked, onChange, testId, disabled }: {
+  label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; testId: string; disabled?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-background/40 p-3">
-      <input data-testid={testId} type="checkbox" role="switch" checked={checked} onChange={(event) => onChange(event.target.checked)}
+    <label className={cn('flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-background/40 p-3', disabled && 'cursor-not-allowed opacity-50')}>
+      <input data-testid={testId} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)}
         className="mt-0.5 size-4 shrink-0 accent-[hsl(var(--petrol))]" />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">{label}</span>
@@ -1407,6 +1407,8 @@ export default function SettingsCenterPage() {
       );
       case 'radial': {
         const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
+        const coreRadialTools = new Set<RadialToolItem>(['select', 'pen', 'highlight', 'eraser', 'shapes', 'text']);
+        const selectedCoreRadialCount = toolbarPresentation.radialTools.filter((item) => coreRadialTools.has(item)).length;
         const activeToolbarOrder: Array<ToolbarItem | FloatingBarItem | RadialOrderItem> = toolbar.style === 'compact'
           ? toolbarPresentation.floatingBarOrder
           : isRadialToolbar ? toolbarPresentation.radialOrder : toolbarPresentation.order;
@@ -1416,6 +1418,7 @@ export default function SettingsCenterPage() {
           RADIAL_SEPARATORS.includes(item as RadialSeparator);
         const toolbarOrderLabels: Record<string, string> = {
           ...Object.fromEntries(MAIN_TOOLBAR_CATALOG.map((item) => [item.id, item.labelAr])),
+          ...Object.fromEntries(RADIAL_TOOL_CATALOG.map((item) => [item.id, item.labelAr])),
           palette: 'الألوان السريعة',
           strokeWidth: 'سماكة القلم',
           select: 'تحديد',
@@ -1601,6 +1604,9 @@ export default function SettingsCenterPage() {
                   ) : <>
                     {isRadialToolbar && <ToggleField testId={`toggle-radial-tool-${tool}`} label="إظهار في الراديال"
                       checked={toolbarPresentation.radialTools.includes(tool as RadialToolItem)}
+                      disabled={coreRadialTools.has(tool as RadialToolItem)
+                        && toolbarPresentation.radialTools.includes(tool as RadialToolItem)
+                        && selectedCoreRadialCount <= 3}
                       onChange={(v) => updateToolbarPresentation({ radialTools: v
                         ? [...toolbarPresentation.radialTools, tool as RadialToolItem]
                         : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />}
