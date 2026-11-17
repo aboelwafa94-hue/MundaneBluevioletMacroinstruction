@@ -360,8 +360,8 @@ export default function WorkspaceRoute() {
         setOpenDocumentsDrawer(false);
       }
     };
-    document.addEventListener('pointerdown', closeDrawerFromDocumentSurface);
-    return () => document.removeEventListener('pointerdown', closeDrawerFromDocumentSurface);
+    document.addEventListener('pointerdown', closeDrawerFromDocumentSurface, true);
+    return () => document.removeEventListener('pointerdown', closeDrawerFromDocumentSurface, true);
   }, [openDocumentsDrawer]);
   useEffect(() => {
     setFloatingPdfFullscreen(false);
@@ -1570,8 +1570,8 @@ function Workspace({
         setFilesOpen(false);
       }
     };
-    document.addEventListener('pointerdown', closeLibraryFilesFromDocumentSurface);
-    return () => document.removeEventListener('pointerdown', closeLibraryFilesFromDocumentSurface);
+    document.addEventListener('pointerdown', closeLibraryFilesFromDocumentSurface, true);
+    return () => document.removeEventListener('pointerdown', closeLibraryFilesFromDocumentSurface, true);
   }, [filesOpen]);
   const beginLibraryFilePointerDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;

@@ -232,8 +232,8 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.doesNotMatch(workspace, /setTimeout\(\(\) => \{ suppress(?:OpenDocument|FileOpen)Click\.current = false; \}, 0\)/);
   assert.match(workspace, /finishOpenDocumentDrag\(event, true\)/);
   assert.match(workspace, /finishLibraryFilePointerDrag\(event, true\)/);
-  assert.match(workspace, /document\.addEventListener\('pointerdown', closeDrawerFromDocumentSurface\)/);
-  assert.match(workspace, /document\.addEventListener\('pointerdown', closeLibraryFilesFromDocumentSurface\)/);
+  assert.match(workspace, /document\.addEventListener\('pointerdown', closeDrawerFromDocumentSurface, true\)/);
+  assert.match(workspace, /document\.addEventListener\('pointerdown', closeLibraryFilesFromDocumentSurface, true\)/);
   assert.match(workspace, /target\.closest\('\[data-testid="workspace-scroll"\], \[data-testid\^="page-slot-"\]'\)/);
   assert.match(workspace, /if \(next === layout\) \{\s*setOpenDocumentsDrawer\(false\);/);
   assert.match(workspace, /data-testid=\{`file-drop-preview-\$\{libraryFileDrag\.target\}`\}/);
