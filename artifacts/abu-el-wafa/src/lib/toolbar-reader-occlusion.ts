@@ -1,0 +1,60 @@
+export interface ToolbarReaderInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface ToolbarReaderRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export const NO_TOOLBAR_READER_INSETS: ToolbarReaderInsets = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+};
+
+function overlapLength(startA: number, endA: number, startB: number, endB: number) {
+  return Math.max(0, Math.min(endA, endB) - Math.max(startA, startB));
+}
+
+function boundedInset(value: number, size: number) {
+  return Math.ceil(Math.max(0, Math.min(value, size)));
+}
+
+/**
+ * Reserves only the part of a docked Floating Bar that actually covers the
+ * reader's corresponding edge. Floating or actively dragged bars stay overlays.
+ */
+export function computeToolbarReaderInsets(input: {
+  dock: string | undefined;
+  toolbar: ToolbarReaderRect | null;
+  reader: ToolbarReaderRect;
+  dragging?: boolean;
+}): ToolbarReaderInsets {
+  const { dock, toolbar, reader, dragging = false } = input;
+  if (!toolbar || dragging || !['top', 'right', 'bottom', 'left'].includes(dock ?? '')) {
+    return NO_TOOLBAR_READER_INSETS;
+  }
+
+  const width = Math.max(0, reader.right - reader.left);
+  const height = Math.max(0, reader.bottom - reader.top);
+  if (dock === 'top' && overlapLength(toolbar.left, toolbar.right, reader.left, reader.right) > 0) {
+    return { ...NO_TOOLBAR_READER_INSETS, top: boundedInset(toolbar.bottom - reader.top, height) };
+  }
+  if (dock === 'right' && overlapLength(toolbar.top, toolbar.bottom, reader.top, reader.bottom) > 0) {
+    return { ...NO_TOOLBAR_READER_INSETS, right: boundedInset(reader.right - toolbar.left, width) };
+  }
+  if (dock === 'bottom' && overlapLength(toolbar.left, toolbar.right, reader.left, reader.right) > 0) {
+    return { ...NO_TOOLBAR_READER_INSETS, bottom: boundedInset(reader.bottom - toolbar.top, height) };
+  }
+  if (dock === 'left' && overlapLength(toolbar.top, toolbar.bottom, reader.top, reader.bottom) > 0) {
+    return { ...NO_TOOLBAR_READER_INSETS, left: boundedInset(toolbar.right - reader.left, width) };
+  }
+  return NO_TOOLBAR_READER_INSETS;
+}

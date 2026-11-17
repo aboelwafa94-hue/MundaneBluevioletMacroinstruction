@@ -50,7 +50,11 @@ import {
   DEFAULT_ANDROID_INPUT_PREFERENCES, normalizeAndroidInputPreferences,
   readAndroidInputPreferences, writeAndroidInputPreferences,
   ANDROID_INPUT_PREFERENCES_EVENT,
+  DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, mergeScreenTouchGestureSettings,
+  normalizeWindowsScreenTouchGestures, readWindowsScreenTouchGestures,
+  writeWindowsScreenTouchGestures, WINDOWS_SCREEN_TOUCH_GESTURES_EVENT,
   type AndroidInputPreferences,
+  type ScreenTouchGesturePatch, type ScreenTouchGestureSettings,
 } from '@/lib/android-input-preferences';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
@@ -426,6 +430,7 @@ export default function SettingsCenterPage() {
     [],
   );
   const isAndroidTauri = detectedInputRuntime.platform === 'android' && detectedInputRuntime.runtime === 'tauri';
+  const isWindowsTauri = detectedInputRuntime.platform === 'windows' && detectedInputRuntime.runtime === 'tauri';
   const platformNavGroups = useMemo(() => {
     if (!isAndroidTauri) return navGroups;
     return navGroups
@@ -505,6 +510,11 @@ export default function SettingsCenterPage() {
     normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
   const [androidInputPreferences, setAndroidInputPreferences] = useState(() =>
     readAndroidInputPreferences(typeof window === 'undefined' ? null : window.localStorage));
+  const [windowsTouchGestures, setWindowsTouchGestures] = useState<ScreenTouchGestureSettings>(() =>
+    readWindowsScreenTouchGestures(typeof window === 'undefined' ? null : window.localStorage));
+  const screenTouchGestureSettings = isWindowsTauri
+    ? windowsTouchGestures
+    : androidInputPreferences.multiTouchGestures;
   const availableInputProfiles = inputDeviceProfilesForRuntime(detectedInputRuntime);
   const effectiveInputDeviceProfile = availableInputProfiles.some((profile) => profile.value === inputDeviceProfile)
     ? inputDeviceProfile
@@ -642,55 +652,37 @@ export default function SettingsCenterPage() {
   const updateAndroidInputPreferences = (patch: {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
-    multiTouchGestures?: Partial<Pick<
-      AndroidInputPreferences['multiTouchGestures'],
-      | 'oneFingerDoubleTap' | 'oneFingerTripleTap'
-      | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
-      | 'threeFingerTap' | 'threeFingerDoubleTap' | 'threeFingerTripleTap'
-      | 'tapIntervalMs'
-    >>;
+    multiTouchGestures?: ScreenTouchGesturePatch;
   }) => {
     const next = normalizeAndroidInputPreferences({
       ...androidInputPreferences,
       ...patch,
       penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
-      multiTouchGestures: {
-        ...androidInputPreferences.multiTouchGestures,
-        ...patch.multiTouchGestures,
-        oneFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.oneFingerDoubleTap,
-          ...patch.multiTouchGestures?.oneFingerDoubleTap,
-        },
-        oneFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.oneFingerTripleTap,
-          ...patch.multiTouchGestures?.oneFingerTripleTap,
-        },
-        twoFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.twoFingerDoubleTap,
-          ...patch.multiTouchGestures?.twoFingerDoubleTap,
-        },
-        twoFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.twoFingerTripleTap,
-          ...patch.multiTouchGestures?.twoFingerTripleTap,
-        },
-        threeFingerTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerTap,
-          ...patch.multiTouchGestures?.threeFingerTap,
-        },
-        threeFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerDoubleTap,
-          ...patch.multiTouchGestures?.threeFingerDoubleTap,
-        },
-        threeFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerTripleTap,
-          ...patch.multiTouchGestures?.threeFingerTripleTap,
-        },
-      },
+      multiTouchGestures: mergeScreenTouchGestureSettings(
+        androidInputPreferences.multiTouchGestures,
+        patch.multiTouchGestures ?? {},
+        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures,
+      ),
     });
     setAndroidInputPreferences(next);
     writeAndroidInputPreferences(window.localStorage, next);
     window.dispatchEvent(new Event(ANDROID_INPUT_PREFERENCES_EVENT));
     markSaved();
+  };
+  const updateWindowsScreenTouchGestures = (patch: ScreenTouchGesturePatch) => {
+    const next = mergeScreenTouchGestureSettings(
+      windowsTouchGestures,
+      patch,
+      DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES,
+    );
+    setWindowsTouchGestures(next);
+    writeWindowsScreenTouchGestures(window.localStorage, next);
+    window.dispatchEvent(new Event(WINDOWS_SCREEN_TOUCH_GESTURES_EVENT));
+    markSaved();
+  };
+  const updateScreenTouchGestures = (patch: ScreenTouchGesturePatch) => {
+    if (isAndroidTauri) updateAndroidInputPreferences({ multiTouchGestures: patch });
+    else if (isWindowsTauri) updateWindowsScreenTouchGestures(patch);
   };
   const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setValue(key, value);
@@ -947,7 +939,10 @@ export default function SettingsCenterPage() {
       case 'tact':
         setPenSettings({ ...DEFAULT_PEN_SETTINGS });
         if (isAndroidTauri) updateAndroidInputPreferences(DEFAULT_ANDROID_INPUT_PREFERENCES);
-        else resetTactInputShortcuts();
+        else {
+          resetTactInputShortcuts();
+          if (isWindowsTauri) updateWindowsScreenTouchGestures(DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES);
+        }
         resetInputModeButtonPosition(window.localStorage);
         window.dispatchEvent(new Event('aew:input-mode-button-position-change'));
         break;
@@ -1805,35 +1800,43 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          {isAndroidTauri && (
+          {(isAndroidTauri || isWindowsTauri) && (
             <>
-              <SettingCard id="android-finger-writing" title={t('القلم فقط أو القلم واللمس', 'Pen only or pen and touch')} description={t('يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.', 'The Android floating control enables finger writing; the general scroll/write mode does not change pen or finger routing.')}>
-                <ToggleField
-                  testId="toggle-android-finger-writing"
-                  label={androidInputPreferences.fingerWritingEnabled ? t('القلم واللمس يكتبان', 'Pen and touch write') : t('القلم فقط، والإصبع للتصفح', 'Pen writes, finger navigates')}
-                  description={androidInputPreferences.fingerWritingEnabled
-                    ? t('يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.', 'Allows one-finger writing while keeping pen input. Two-finger gestures still scroll and zoom; finger contact is suppressed while the pen is touching the screen.')
-                    : t('القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.', 'The pen always writes. One finger scrolls, and two fingers zoom or pan. Enable this option to write with a finger.')}
-                  checked={androidInputPreferences.fingerWritingEnabled}
-                  onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
-                />
-              </SettingCard>
+              {isAndroidTauri && (
+                <SettingCard id="android-finger-writing" title={t('القلم فقط أو القلم واللمس', 'Pen only or pen and touch')} description={t('يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.', 'The Android floating control enables finger writing; the general scroll/write mode does not change pen or finger routing.')}>
+                  <ToggleField
+                    testId="toggle-android-finger-writing"
+                    label={androidInputPreferences.fingerWritingEnabled ? t('القلم واللمس يكتبان', 'Pen and touch write') : t('القلم فقط، والإصبع للتصفح', 'Pen writes, finger navigates')}
+                    description={androidInputPreferences.fingerWritingEnabled
+                      ? t('يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.', 'Allows one-finger writing while keeping pen input. Two-finger gestures still scroll and zoom; finger contact is suppressed while the pen is touching the screen.')
+                      : t('القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.', 'The pen always writes. One finger scrolls, and two fingers zoom or pan. Enable this option to write with a finger.')}
+                    checked={androidInputPreferences.fingerWritingEnabled}
+                    onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
+                  />
+                </SettingCard>
+              )}
               <SettingCard
-                id="android-multitouch-gestures"
+                id="screen-touch-gestures"
                 title={t('اختصارات نقرات الشاشة', 'Screen tap shortcuts')}
-                description={t('تعمل على Android فقط. اختر إجراءات نقر ثابت بإصبع أو إصبعين أو ثلاثة؛ السحب والتكبير بإصبعين يظلان كما هما.', 'Android only. Assign stationary taps with one, two, or three fingers; scrolling and two-finger pinch zoom remain unchanged.')}
+                description={isAndroidTauri
+                  ? t('على Android، اختر إجراءات نقر ثابت بإصبع أو إصبعين أو ثلاثة؛ السحب والتكبير بإصبعين يظلان كما هما.', 'On Android, assign stationary taps with one, two, or three fingers; scrolling and two-finger pinch zoom remain unchanged.')
+                  : t('على شاشة لمس Windows فقط؛ كل الإيماءات متوقفة افتراضيًا، والماوس والقلم لا يتأثران.', 'For Windows touchscreens only; all gestures start disabled, and mouse and pen are unaffected.')}
               >
                 <div className="space-y-3">
                   {([
                     {
                       id: 'oneFingerDoubleTap',
                       label: t('نقرتان بإصبع واحد', 'One-finger double tap'),
-                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                      hint: isAndroidTauri
+                        ? t('مطفأ افتراضيًا؛ لا يعمل أثناء تفعيل كتابة الإصبع.', 'Off by default; suppressed whenever finger writing is enabled.')
+                        : t('في Windows يعمل في وضع SCROLL فقط حتى لا يترك نقاط كتابة.', 'On Windows, works only in SCROLL mode to avoid leaving ink dots.'),
                     },
                     {
                       id: 'oneFingerTripleTap',
                       label: t('ثلاث نقرات بإصبع واحد', 'One-finger triple tap'),
-                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                      hint: isAndroidTauri
+                        ? t('مطفأ افتراضيًا؛ لا يعمل أثناء تفعيل كتابة الإصبع.', 'Off by default; suppressed whenever finger writing is enabled.')
+                        : t('في Windows يعمل في وضع SCROLL فقط حتى لا يترك نقاط كتابة.', 'On Windows, works only in SCROLL mode to avoid leaving ink dots.'),
                     },
                     {
                       id: 'twoFingerDoubleTap',
@@ -1861,28 +1864,26 @@ export default function SettingsCenterPage() {
                       hint: t('مطفأ افتراضيًا؛ قد يلتقط Android إيماءات الأصابع الثلاثة.', 'Off by default; Android may intercept three-finger gestures.'),
                     },
                   ] as const).map((gesture) => {
-                    const binding = androidInputPreferences.multiTouchGestures[gesture.id];
+                    const binding = screenTouchGestureSettings[gesture.id];
                     return (
                       <div key={gesture.id} className="space-y-2 rounded-lg border border-border bg-background/50 p-3">
                         <ToggleField
-                          testId={`toggle-android-${gesture.id}`}
+                          testId={`toggle-screen-touch-${gesture.id}`}
                           label={gesture.label}
                           description={gesture.hint}
                           checked={binding.enabled}
-                          onChange={(enabled) => updateAndroidInputPreferences({
-                            multiTouchGestures: { [gesture.id]: { enabled } },
+                          onChange={(enabled) => updateScreenTouchGestures({
+                            [gesture.id]: { enabled },
                           })}
                         />
                         <label className="grid gap-1.5 text-sm">
                           <span>{t('الإجراء', 'Action')}</span>
                           <select
-                            data-testid={`select-android-${gesture.id}-action`}
+                            data-testid={`select-screen-touch-${gesture.id}-action`}
                             value={binding.action}
                             disabled={!binding.enabled}
-                            onChange={(event) => updateAndroidInputPreferences({
-                              multiTouchGestures: {
-                                [gesture.id]: { action: event.target.value as AndroidInputPreferences['multiTouchGestures'][typeof gesture.id]['action'] },
-                              },
+                            onChange={(event) => updateScreenTouchGestures({
+                              [gesture.id]: { action: event.target.value as AndroidInputPreferences['multiTouchGestures'][typeof gesture.id]['action'] },
                             })}
                             className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
                           >
@@ -1897,24 +1898,27 @@ export default function SettingsCenterPage() {
                   <label className="grid gap-2 text-xs">
                     <span className="flex justify-between">
                       <span>{t('الفاصل الأقصى بين مجموعات النقر', 'Maximum interval between tap groups')}</span>
-                      <span className="font-mono-num">{androidInputPreferences.multiTouchGestures.tapIntervalMs} ms</span>
+                      <span className="font-mono-num">{screenTouchGestureSettings.tapIntervalMs} ms</span>
                     </span>
                     <input
                       data-testid="slider-android-multitouch-tap-interval"
                       type="range" min={220} max={500} step={20}
-                      value={androidInputPreferences.multiTouchGestures.tapIntervalMs}
-                      onChange={(event) => updateAndroidInputPreferences({
-                        multiTouchGestures: { tapIntervalMs: Number(event.target.value) },
+                      value={screenTouchGestureSettings.tapIntervalMs}
+                      onChange={(event) => updateScreenTouchGestures({
+                        tapIntervalMs: Number(event.target.value),
                       })}
                       className="w-full accent-[hsl(var(--petrol))]"
                     />
                   </label>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
-                    {t('تُحفظ اختصارات اللمس على هذا الجهاز فقط. عند تفعيل النقر المزدوج والثلاثي معًا، ينتظر التطبيق لحظة قصيرة للتمييز بينهما. قد يؤخر ذلك إجراء النقرة المفردة بثلاثة أصابع.', 'Touch shortcuts are saved on this device. When double and triple taps are both enabled, the app waits briefly to distinguish them; this may delay the single three-finger action.')}
+                    {isAndroidTauri
+                      ? t('تُحفظ اختصارات اللمس على Android فقط. عند تفعيل النقر المزدوج والثلاثي معًا، ينتظر التطبيق قليلًا للتمييز بينهما.', 'Touch shortcuts are saved on this Android device. When double and triple taps are enabled together, the app waits briefly to distinguish them.')
+                      : t('تُحفظ إعدادات Windows منفصلة. قد يعترض Windows إيماءات ثلاثة أصابع؛ يعتمد تشغيلها على وصول اللمسات إلى التطبيق.', 'Windows settings are stored separately. Windows may intercept three-finger gestures before they reach the app.')}
                   </p>
                 </div>
               </SettingCard>
-              <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
+              {isAndroidTauri && (
+                <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
                 <div className="space-y-3">
                   <ToggleField
                     testId="toggle-android-pen-double-tap"
@@ -1955,7 +1959,8 @@ export default function SettingsCenterPage() {
                     {t('لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.', 'This shortcut does not detect pen proximity or provide palm rejection. Choose an action before enabling it; writing is unchanged when disabled.')}
                   </p>
                 </div>
-              </SettingCard>
+                </SettingCard>
+              )}
             </>
           )}
           <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">

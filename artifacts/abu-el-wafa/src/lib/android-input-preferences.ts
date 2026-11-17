@@ -5,6 +5,8 @@ import {
 
 export const ANDROID_INPUT_PREFERENCES_KEY = 'aew:android-input-preferences:v1';
 export const ANDROID_INPUT_PREFERENCES_EVENT = 'aew:android-input-preferences-change';
+export const WINDOWS_SCREEN_TOUCH_GESTURES_KEY = 'aew:windows-screen-touch-gestures:v1';
+export const WINDOWS_SCREEN_TOUCH_GESTURES_EVENT = 'aew:windows-screen-touch-gestures-change';
 
 export interface AndroidInputPreferences {
   fingerWritingEnabled: boolean;
@@ -16,26 +18,33 @@ export interface AndroidInputPreferences {
   multiTouchGestures: AndroidMultiTouchGestureSettings;
 }
 
-export type AndroidMultiTouchGestureId =
+export type ScreenTouchGestureId =
   | 'oneFingerDoubleTap' | 'oneFingerTripleTap'
   | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
   | 'threeFingerTap' | 'threeFingerDoubleTap' | 'threeFingerTripleTap';
 
-export interface AndroidMultiTouchGestureBinding {
+export interface ScreenTouchGestureBinding {
   enabled: boolean;
   action: TactGestureAction;
 }
 
-export interface AndroidMultiTouchGestureSettings {
-  oneFingerDoubleTap: AndroidMultiTouchGestureBinding;
-  oneFingerTripleTap: AndroidMultiTouchGestureBinding;
-  twoFingerDoubleTap: AndroidMultiTouchGestureBinding;
-  twoFingerTripleTap: AndroidMultiTouchGestureBinding;
-  threeFingerTap: AndroidMultiTouchGestureBinding;
-  threeFingerDoubleTap: AndroidMultiTouchGestureBinding;
-  threeFingerTripleTap: AndroidMultiTouchGestureBinding;
+export interface ScreenTouchGestureSettings {
+  oneFingerDoubleTap: ScreenTouchGestureBinding;
+  oneFingerTripleTap: ScreenTouchGestureBinding;
+  twoFingerDoubleTap: ScreenTouchGestureBinding;
+  twoFingerTripleTap: ScreenTouchGestureBinding;
+  threeFingerTap: ScreenTouchGestureBinding;
+  threeFingerDoubleTap: ScreenTouchGestureBinding;
+  threeFingerTripleTap: ScreenTouchGestureBinding;
   tapIntervalMs: number;
 }
+
+export type AndroidMultiTouchGestureId = ScreenTouchGestureId;
+export type AndroidMultiTouchGestureBinding = ScreenTouchGestureBinding;
+export type AndroidMultiTouchGestureSettings = ScreenTouchGestureSettings;
+export type ScreenTouchGesturePatch = Partial<{
+  [K in ScreenTouchGestureId]: Partial<ScreenTouchGestureBinding>;
+}> & { tapIntervalMs?: number };
 
 export interface AndroidPenTapSample {
   x: number;
@@ -108,7 +117,97 @@ export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
   },
 };
 
+// Windows touch shortcuts use an independent preference key and start disabled.
+export const DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES: ScreenTouchGestureSettings = {
+  oneFingerDoubleTap: { enabled: false, action: 'undo' },
+  oneFingerTripleTap: { enabled: false, action: 'redo' },
+  twoFingerDoubleTap: { enabled: false, action: 'undo' },
+  twoFingerTripleTap: { enabled: false, action: 'redo' },
+  threeFingerTap: { enabled: false, action: 'fitPage' },
+  threeFingerDoubleTap: { enabled: false, action: 'undo' },
+  threeFingerTripleTap: { enabled: false, action: 'redo' },
+  tapIntervalMs: ANDROID_MULTI_TOUCH_TAP_INTERVAL_MS,
+};
+
 const validActions = new Set<TactGestureAction>(TACT_GESTURE_ACTIONS.map(({ id }) => id));
+
+export function normalizeScreenTouchGestureSettings(
+  value: unknown,
+  fallback: ScreenTouchGestureSettings,
+): ScreenTouchGestureSettings {
+  const source = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const normalizeGesture = (
+    bindingValue: unknown,
+    defaultBinding: ScreenTouchGestureBinding,
+  ): ScreenTouchGestureBinding => {
+    const binding = bindingValue && typeof bindingValue === 'object'
+      ? bindingValue as Record<string, unknown>
+      : {};
+    return {
+      enabled: typeof binding.enabled === 'boolean' ? binding.enabled : defaultBinding.enabled,
+      action: typeof binding.action === 'string' && validActions.has(binding.action as TactGestureAction)
+        ? binding.action as TactGestureAction
+        : defaultBinding.action,
+    };
+  };
+  const tapIntervalMs = Number(source.tapIntervalMs);
+  return {
+    oneFingerDoubleTap: normalizeGesture(source.oneFingerDoubleTap, fallback.oneFingerDoubleTap),
+    oneFingerTripleTap: normalizeGesture(source.oneFingerTripleTap, fallback.oneFingerTripleTap),
+    twoFingerDoubleTap: normalizeGesture(source.twoFingerDoubleTap, fallback.twoFingerDoubleTap),
+    twoFingerTripleTap: normalizeGesture(source.twoFingerTripleTap, fallback.twoFingerTripleTap),
+    threeFingerTap: normalizeGesture(source.threeFingerTap, fallback.threeFingerTap),
+    threeFingerDoubleTap: normalizeGesture(source.threeFingerDoubleTap, fallback.threeFingerDoubleTap),
+    threeFingerTripleTap: normalizeGesture(source.threeFingerTripleTap, fallback.threeFingerTripleTap),
+    tapIntervalMs: Number.isFinite(tapIntervalMs)
+      ? Math.max(220, Math.min(500, Math.round(tapIntervalMs)))
+      : fallback.tapIntervalMs,
+  };
+}
+
+export function mergeScreenTouchGestureSettings(
+  current: ScreenTouchGestureSettings,
+  patch: ScreenTouchGesturePatch,
+  fallback: ScreenTouchGestureSettings,
+): ScreenTouchGestureSettings {
+  return normalizeScreenTouchGestureSettings({
+    ...current,
+    ...patch,
+    oneFingerDoubleTap: { ...current.oneFingerDoubleTap, ...patch.oneFingerDoubleTap },
+    oneFingerTripleTap: { ...current.oneFingerTripleTap, ...patch.oneFingerTripleTap },
+    twoFingerDoubleTap: { ...current.twoFingerDoubleTap, ...patch.twoFingerDoubleTap },
+    twoFingerTripleTap: { ...current.twoFingerTripleTap, ...patch.twoFingerTripleTap },
+    threeFingerTap: { ...current.threeFingerTap, ...patch.threeFingerTap },
+    threeFingerDoubleTap: { ...current.threeFingerDoubleTap, ...patch.threeFingerDoubleTap },
+    threeFingerTripleTap: { ...current.threeFingerTripleTap, ...patch.threeFingerTripleTap },
+  }, fallback);
+}
+
+export function normalizeWindowsScreenTouchGestures(value: unknown): ScreenTouchGestureSettings {
+  return normalizeScreenTouchGestureSettings(value, DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES);
+}
+
+export function readWindowsScreenTouchGestures(
+  storage: Pick<Storage, 'getItem'> | null | undefined,
+): ScreenTouchGestureSettings {
+  try {
+    const raw = storage?.getItem(WINDOWS_SCREEN_TOUCH_GESTURES_KEY);
+    return normalizeWindowsScreenTouchGestures(raw ? JSON.parse(raw) : DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES);
+  } catch {
+    return normalizeWindowsScreenTouchGestures(DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES);
+  }
+}
+
+export function writeWindowsScreenTouchGestures(
+  storage: Pick<Storage, 'setItem'> | null | undefined,
+  value: ScreenTouchGestureSettings,
+): void {
+  try {
+    storage?.setItem(WINDOWS_SCREEN_TOUCH_GESTURES_KEY, JSON.stringify(normalizeWindowsScreenTouchGestures(value)));
+  } catch {
+    // Keep touch shortcuts optional if local storage is unavailable.
+  }
+}
 
 export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPreferences {
   const source = value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -118,19 +217,6 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
   const rawGestures = source.multiTouchGestures && typeof source.multiTouchGestures === 'object'
     ? source.multiTouchGestures as Record<string, unknown>
     : {};
-  const normalizeGesture = (
-    value: unknown,
-    fallback: AndroidMultiTouchGestureBinding,
-  ): AndroidMultiTouchGestureBinding => {
-    const binding = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-    return {
-      enabled: typeof binding.enabled === 'boolean' ? binding.enabled : fallback.enabled,
-      action: typeof binding.action === 'string' && validActions.has(binding.action as TactGestureAction)
-        ? binding.action as TactGestureAction
-        : fallback.action,
-    };
-  };
-  const tapIntervalMs = Number(rawGestures.tapIntervalMs);
   const windowMs = Number(rawTap.windowMs);
   return {
     fingerWritingEnabled: source.fingerWritingEnabled === true,
@@ -143,39 +229,10 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
         ? Math.max(180, Math.min(500, Math.round(windowMs)))
         : DEFAULT_ANDROID_INPUT_PREFERENCES.penDoubleTap.windowMs,
     },
-    multiTouchGestures: {
-      oneFingerDoubleTap: normalizeGesture(
-        rawGestures.oneFingerDoubleTap,
-        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerDoubleTap,
-      ),
-      oneFingerTripleTap: normalizeGesture(
-        rawGestures.oneFingerTripleTap,
-        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerTripleTap,
-      ),
-      twoFingerDoubleTap: normalizeGesture(
-        rawGestures.twoFingerDoubleTap,
-        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerDoubleTap,
-      ),
-      twoFingerTripleTap: normalizeGesture(
-        rawGestures.twoFingerTripleTap,
-        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerTripleTap,
-      ),
-      threeFingerTap: normalizeGesture(
-        rawGestures.threeFingerTap,
-        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTap,
-      ),
-      threeFingerDoubleTap: normalizeGesture(
-        rawGestures.threeFingerDoubleTap,
-        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerDoubleTap,
-      ),
-      threeFingerTripleTap: normalizeGesture(
-        rawGestures.threeFingerTripleTap,
-        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTripleTap,
-      ),
-      tapIntervalMs: Number.isFinite(tapIntervalMs)
-        ? Math.max(220, Math.min(500, Math.round(tapIntervalMs)))
-        : DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.tapIntervalMs,
-    },
+    multiTouchGestures: normalizeScreenTouchGestureSettings(
+      rawGestures,
+      DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures,
+    ),
   };
 }
 
@@ -189,10 +246,9 @@ export function shouldRecognizeAndroidMultiTouchTap(sample: AndroidMultiTouchTap
 }
 
 export function shouldAllowAndroidSingleFingerShortcut(
-  mode: 'scroll' | 'write',
   fingerWritingEnabled: boolean,
 ): boolean {
-  return mode !== 'write' || !fingerWritingEnabled;
+  return !fingerWritingEnabled;
 }
 
 export function shouldJoinAndroidTwoFingerTapSequence(

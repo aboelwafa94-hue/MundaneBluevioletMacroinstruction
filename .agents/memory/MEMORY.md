@@ -1,4 +1,4 @@
-- [Toolbar docking layout](toolbar-docking-layout.md) — positions stay overlay-only; collapsed Floating Bar shows the selected tool icon and snaps to edges when dragged.
+- [Toolbar docking layout](toolbar-docking-layout.md) — edge-docked Floating Bar reserves overlapping reader space; floating remains overlay, with its existing collapse and scroll behavior.
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
 - [Android palm rejection](android-palm-rejection.md) — use native cancellation signals and real MatePad validation; never change Windows WRITE/SCROLL.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
@@ -20,3 +20,4 @@
 - [Tauri Android builds on Replit](tauri-android-replit.md) — pass build variables, verify APKs, and use unique date-plus-R sequence names.
 - [Quick radial color opacity](quick-radial-color-opacity.md) — keep color/opacity per slot; edits replace only the chosen slot, and unset opacity inherits the active tool.
 - [Radial tool settings access](radial-tool-settings-access.md) — tapping an already-selected radial tool opens its settings; keep the visible arrow as a direct option.
+- [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.

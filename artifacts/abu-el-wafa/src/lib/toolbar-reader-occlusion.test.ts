@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  computeToolbarReaderInsets,
+  NO_TOOLBAR_READER_INSETS,
+} from './toolbar-reader-occlusion';
+
+const reader = { left: 0, top: 0, right: 1000, bottom: 700 };
+
+describe('docked Floating Bar reader insets', () => {
+  it('reserves only the covered edge for each dock direction', () => {
+    assert.deepEqual(computeToolbarReaderInsets({
+      dock: 'top', reader, toolbar: { left: 0, top: 10, right: 1000, bottom: 72 },
+    }), { top: 72, right: 0, bottom: 0, left: 0 });
+    assert.deepEqual(computeToolbarReaderInsets({
+      dock: 'right', reader, toolbar: { left: 940, top: 100, right: 1000, bottom: 500 },
+    }), { top: 0, right: 60, bottom: 0, left: 0 });
+    assert.deepEqual(computeToolbarReaderInsets({
+      dock: 'bottom', reader, toolbar: { left: 0, top: 650, right: 1000, bottom: 700 },
+    }), { top: 0, right: 0, bottom: 50, left: 0 });
+    assert.deepEqual(computeToolbarReaderInsets({
+      dock: 'left', reader, toolbar: { left: 8, top: 100, right: 64, bottom: 500 },
+    }), { top: 0, right: 0, bottom: 0, left: 64 });
+  });
+
+  it('does not reserve space for a floating, dragged, or non-overlapping bar', () => {
+    const toolbar = { left: 20, top: 20, right: 300, bottom: 70 };
+    assert.deepEqual(computeToolbarReaderInsets({ dock: 'float', reader, toolbar }), NO_TOOLBAR_READER_INSETS);
+    assert.deepEqual(computeToolbarReaderInsets({ dock: 'top', reader, toolbar, dragging: true }), NO_TOOLBAR_READER_INSETS);
+    assert.deepEqual(computeToolbarReaderInsets({
+      dock: 'left', reader, toolbar: { left: 0, top: 720, right: 60, bottom: 780 },
+    }), NO_TOOLBAR_READER_INSETS);
+  });
+
+  it('limits the inset to the reader dimensions', () => {
+    assert.deepEqual(computeToolbarReaderInsets({
+      dock: 'top', reader, toolbar: { left: 0, top: -20, right: 1000, bottom: 900 },
+    }), { top: 700, right: 0, bottom: 0, left: 0 });
+  });
+});

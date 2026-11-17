@@ -23,6 +23,12 @@ For split-divider controls, keep the visible glyph small and high-contrast while
 
 In a split workspace, fullscreen is shared by both panes and the bottom reader controls follow the active pane. The shared whiteboard is a separate workspace layer scoped to the current document pair, independent of either PDF's page count; each document's page view and drawing preferences remain independent.
 
+The same PDF may occupy both split panes using one document/library ID. Keep page, zoom, fit, scroll anchor, and zoom lock isolated by pane; keep annotations and document-level drawing preferences shared by document ID. Closing one pane keeps the other view and the single library entry.
+
+**Why:** The user compares different pages from one PDF at once and explicitly does not want a second imported copy or duplicate tab.
+
+**How to apply:** Drag the open PDF to a split edge, navigate and zoom each pane independently, switch the active pane and confirm its toolbar state, then close either pane and reopen the layout to verify the surviving view is restored.
+
 Keep a fullscreen toggle visible at the upper-right in normal and fullscreen views, using the same compact icon treatment with an expanded touch target. In normal view, dock the floating toolbar just below the workspace header rather than leaving a large top gap.
 
 When the optional Floating Bar view/navigation group is enabled, keep page navigation, zoom, fit, and its fullscreen shortcut inside the horizontally scrollable bar; hide matching top-left toolbar items but retain the persistent upper-right fullscreen toggle.

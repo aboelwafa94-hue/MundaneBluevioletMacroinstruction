@@ -303,9 +303,6 @@ export interface FloatingToolbarProps {
   onOpenScrollSettings: () => void;
   currentPage: number; totalPages: number; onNextPage: () => void; onPrevPage: () => void;
   onHideToolbar: () => void;
-  showMainToolbarToggle?: boolean;
-  mainToolbarExpanded?: boolean;
-  onToggleMainToolbar?: () => void;
 }
 type Fly = 'pen' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | 'utility' | 'quickColors' | null;
 const PRESENTER_STYLE_OPTIONS: Array<{ value: PointerStyle; ar: string; en: string }> = [
@@ -1086,7 +1083,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     ...(compactDockedExpanded ? { left: 0, right: 0, transform: 'none' } : {}),
     ...(compactCollapsedEdge ? { left: '50%', right: 'auto', transform: 'translateX(-50%)' } : {}),
   } as CSSProperties;
-
   const below = dock !== 'bottom' && !(dock === 'float' && p.state.y > 320);
   const flyPos: CSSProperties = dock === 'left' ? { left: 'calc(100% + 10px)', top: '50%', transform: 'translateY(-50%)' }
     : dock === 'right' ? { right: 'calc(100% + 10px)', top: '50%', transform: 'translateY(-50%)' }
@@ -1095,7 +1091,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
   if (p.state.hidden && p.state.style !== 'smart-dock') {
     return (
-      <div ref={rootRef} className="pointer-events-auto absolute z-30" style={pos}>
+      <div ref={rootRef}
+        data-testid="floating-toolbar"
+        data-toolbar-style={p.state.style}
+        data-toolbar-hidden="true"
+        data-toolbar-dragging="false"
+        data-toolbar-dock={dock}
+        className="pointer-events-auto absolute z-30"
+        style={pos}>
         <TBtn side={tipSide} testId="button-show-toolbar" label={t('إظهار شريط الأدوات', 'Show toolbar')} shortcut={p.keys.toolbar} onClick={() => p.onState({ ...p.state, hidden: false })}
           className="size-10 rounded-full bg-[hsl(221_46%_9%/0.94)] border border-[hsl(var(--gold)/0.45)] text-[hsl(var(--gold))] shadow-[var(--shadow-lg)]">
           <Eye className="size-[18px]" />
@@ -1225,6 +1228,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-testid="floating-toolbar"
         data-toolbar-collapsed="true"
         data-toolbar-style="compact"
+        data-toolbar-dragging={drag ? 'true' : 'false'}
         data-toolbar-theme={toolbarTheme}
         data-floating-bar-icon-style={p.presentation.floatingBarIconStyle}
         data-toolbar-dock={dock}
@@ -1232,16 +1236,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         className={cn('floating-toolbar-root floating-bar-collapsed-root pointer-events-auto absolute z-30 select-none', toolbarTheme === 'dark' && 'dark-fixed-surface', !drag && 'transition-[top,left,right,bottom] duration-200')}
         style={{ ...pos, '--toolbar-icon-size': `${p.presentation.iconSizes.dock}px`, '--toolbar-surface-opacity': toolbarOpacity / 100 } as CSSProperties}
       >
-        {p.showMainToolbarToggle && (
-          <button type="button" data-testid="button-toggle-main-toolbar" aria-controls="main-toolbar-controls"
-            aria-expanded={p.mainToolbarExpanded === true}
-            aria-label={p.mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
-            title={p.mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
-            onClick={p.onToggleMainToolbar}
-            className="absolute -top-3 end-2 z-20 grid size-8 place-items-center rounded-full border border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {p.mainToolbarExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-          </button>
-        )}
         <button
           type="button"
           data-testid="button-toolbar-expand"
@@ -1278,6 +1272,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       data-testid="floating-toolbar"
       data-toolbar-collapsed={p.state.collapsed}
       data-toolbar-style={p.state.style}
+      data-toolbar-dragging={drag ? 'true' : 'false'}
       data-toolbar-theme={toolbarTheme}
       data-top-docked-merged={topDockedMerged ? 'true' : undefined}
       data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
@@ -1846,16 +1841,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
         {verticalScroll && gripControl('toolbar-vertical-fixed-grip')}
         {horizontalScroll && gripControl('toolbar-horizontal-fixed-grip')}
-        {p.showMainToolbarToggle && (
-          <button type="button" data-testid="button-toggle-main-toolbar" aria-controls="main-toolbar-controls"
-            aria-expanded={p.mainToolbarExpanded === true}
-            aria-label={p.mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
-            title={p.mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
-            onClick={p.onToggleMainToolbar}
-            className="absolute -top-3 end-2 z-20 grid size-8 place-items-center rounded-full border border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {p.mainToolbarExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-          </button>
-        )}
       </div>
     </div>
   );
