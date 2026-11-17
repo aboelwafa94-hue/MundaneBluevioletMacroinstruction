@@ -115,6 +115,16 @@ test('fullscreen top docking merges the bar without moving existing controls', (
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule:not\(\.toolbar-vertical-shell\) \.toolbar-tools-viewport\s*\{[^}]*flex:\s*0 1 auto;/s);
 });
 
+test('fullscreen top docking remeasures late-mounted edge controls and clips scrolling between them', () => {
+  assert.match(component, /const portalHost = rootRef\.current\?\.parentElement \?\? surface\.parentElement \?\? document\.body/);
+  assert.match(component, /const fullscreenLeftControls = p\.fullscreen\s*\?\s*document\.querySelector/);
+  assert.match(component, /const rightControls = \[/);
+  assert.match(component, /const observeSize = \(element: HTMLElement \| null \| undefined\)/);
+  assert.match(component, /new MutationObserver\(updateInsets\)/);
+  assert.match(component, /mutations\?\.observe\(portalHost, \{ childList: true \}\)/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-top-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*width:\s*0;[^}]*flex:\s*1 1 0px;/s);
+});
+
 test('docked Floating Bar fills top and bottom edges; floating mode stays compact', () => {
   assert.match(component, /compactDockedExpanded = compactDockedHorizontal && !p\.state\.collapsed && !drag/);
   assert.match(component, /data-toolbar-edge-fill=\{compactDockedExpanded \? dock : undefined\}/);
