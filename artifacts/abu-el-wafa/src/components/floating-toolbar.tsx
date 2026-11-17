@@ -620,9 +620,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const horizontalScroll = compactScroll && !vertical;
   const verticalScroll = compactScroll && vertical;
   const floatingBarScrollStartKey = `${p.presentation.floatingBarOrder.join(',')}|${p.presentation.barTools.join(',')}`;
-  const fullscreenTopDocked = compactScroll && p.fullscreen && dock === 'top'
-    && !p.state.collapsed && !drag;
   const topDockedExpanded = compactScroll && dock === 'top' && !p.state.collapsed && !drag;
+  const topDockedMerged = topDockedExpanded;
+  const fullscreenTopDocked = topDockedMerged && p.fullscreen;
   const verticalRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 56 : 68;
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
@@ -1258,6 +1258,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       data-toolbar-collapsed={p.state.collapsed}
       data-toolbar-style={p.state.style}
       data-toolbar-theme={toolbarTheme}
+      data-top-docked-merged={topDockedMerged ? 'true' : undefined}
       data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
       data-toolbar-dock={dock}
       data-toolbar-scrollable={compactScroll}
@@ -1286,6 +1287,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-edge-fill={compactDockedExpanded ? dock : undefined}
         data-toolbar-dock={dock}
         data-toolbar-top-safe-insets={topDockedExpanded ? 'true' : undefined}
+        data-top-docked-merged={topDockedMerged ? 'true' : undefined}
         data-fullscreen-top-merged={fullscreenTopDocked ? 'true' : undefined}
         data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
         data-toolbar-scrollable={compactScroll}
@@ -1297,7 +1299,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           maxWidth: compactDockedExpanded ? '100%' : horizontalScroll
             ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 46 : 50}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
             : verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
-          width: fullscreenTopDocked
+          width: topDockedMerged
             ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 208px) - var(--fullscreen-toolbar-right-reserve, 144px))'
             : compactDockedExpanded ? '100%' : verticalScroll
             ? `min(${verticalRailWidth}px, calc(100vw - 16px))`
