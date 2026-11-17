@@ -92,6 +92,9 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(component, /data-top-docked-merged=\{topDockedMerged \? 'true' : undefined\}/);
   assert.match(component, /data-fullscreen-top-merged=\{fullscreenTopDocked \? 'true' : undefined\}/);
   assert.match(component, /fullscreenTopDocked = topDockedMerged && p\.fullscreen/);
+  assert.match(component, /sharedPaneNormalTopDocked = p\.sharedPaneLayout && !p\.fullscreen/);
+  assert.match(component, /if \(sharedPaneNormalTopDocked\) return/);
+  assert.match(component, /top: sharedPaneNormalTopDocked \? 48 : 0/);
   assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top' && !p\.state\.collapsed && !drag/);
   assert.match(component, /observeSize\(rootRef\.current\)/);
   assert.match(component, /const bounds = \(p\.fullscreen \? surface : rootRef\.current\)\?\.getBoundingClientRect\(\)\s*\?\?\s*surface\.getBoundingClientRect\(\)/);

@@ -288,7 +288,7 @@ export interface FloatingToolbarProps {
   onPresenterStyle: (style: PointerStyle) => void; onPresenterSize: (size: number) => void; onPresenterColor: (color: string) => void;
   onTogglePresenter: () => void; onToggleDot: () => void;
   canUseGeometryTools: boolean; geometryToolsActive: boolean; onToggleGeometryTools: () => void;
-  fullscreen: boolean; onFullscreen: () => void; onOpenSettings: () => void; onOpenPenSettings: () => void;
+  fullscreen: boolean; sharedPaneLayout: boolean; onFullscreen: () => void; onOpenSettings: () => void; onOpenPenSettings: () => void;
   zoomLabel: string; fitMode: 'width' | 'page' | null;
   onZoomIn: () => void; onZoomOut: () => void; onFitWidth: () => void; onFitPage: () => void;
   onOpenToolbarSettings: () => void;
@@ -623,6 +623,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const topDockedExpanded = compactScroll && dock === 'top' && !p.state.collapsed && !drag;
   const topDockedMerged = topDockedExpanded;
   const fullscreenTopDocked = topDockedMerged && p.fullscreen;
+  const sharedPaneNormalTopDocked = p.sharedPaneLayout && !p.fullscreen;
   const verticalRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 56 : 68;
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
@@ -864,6 +865,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!topDockedExpanded || !surface) return;
+    if (sharedPaneNormalTopDocked) return;
     const portalHost = rootRef.current?.parentElement ?? surface.parentElement ?? document.body;
     const observedElements = new Set<HTMLElement>();
     let resizeObserver: ResizeObserver | null = null;
@@ -949,7 +951,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       surface.style.removeProperty('--fullscreen-toolbar-left-reserve');
       surface.style.removeProperty('--fullscreen-toolbar-right-reserve');
     };
-  }, [p.fullscreen, topDockedExpanded]);
+  }, [p.fullscreen, sharedPaneNormalTopDocked, topDockedExpanded]);
 
   /* ---------- drag & snap ---------- */
   const onGripDown = (e: React.PointerEvent<HTMLElement>) => {
@@ -1067,7 +1069,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
-    ? { top: 0, bottom: 'auto' }
+    ? { top: sharedPaneNormalTopDocked ? 48 : 0, bottom: 'auto' }
     : dock === 'bottom' ? { bottom: 0, top: 'auto' }
       : dock === 'left' ? { left: 0, right: 'auto' }
         : dock === 'right' ? { right: 0, left: 'auto' } : {};

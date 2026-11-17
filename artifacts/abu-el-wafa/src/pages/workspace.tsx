@@ -705,6 +705,7 @@ export default function WorkspaceRoute() {
       <Workspace key={`${pane}-${docId}`} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
         isFullscreen={isFullscreen}
         toolbarPortalHost={floatingToolbarHost} toolbarPortalEnabled={layout.mode !== 'single'}
+        sharedPaneLayout={layout.mode === 'split' || layout.mode === 'compare'}
         onWorkspaceWhiteboardChange={handleSharedWhiteboardChange}
         sharedWhiteboardId={layout.mode === 'single' ? undefined : sharedWhiteboardId}
         hidePinnedFullscreenExit={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
@@ -1041,7 +1042,7 @@ function Workspace({
   fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
-  toolbarPortalHost, toolbarPortalEnabled, onWorkspaceWhiteboardChange, sharedWhiteboardId,
+  toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, onWorkspaceWhiteboardChange, sharedWhiteboardId,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; preserveZoomOnResize?: boolean;
   isFullscreen: boolean;
@@ -1057,7 +1058,7 @@ function Workspace({
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
-  toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean;
+  toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
   const [, navigate] = useLocation();
   const runtimeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
@@ -4897,6 +4898,7 @@ function Workspace({
         {meta && shortcutOwner && (
           <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
           <FloatingToolbar
+            sharedPaneLayout={sharedPaneLayout}
             inputMode={inputMode}
             onInputMode={changeMode}
             tool={prefs.tool}
