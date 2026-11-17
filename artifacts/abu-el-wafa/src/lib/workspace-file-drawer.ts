@@ -91,6 +91,14 @@ function contains(rect: WorkspaceFileRect | null | undefined, x: number, y: numb
   return !!rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
+export function isWorkspaceFileDrawerDrop(
+  x: number,
+  y: number,
+  drawerRects: Array<WorkspaceFileRect | null | undefined>,
+) {
+  return drawerRects.some((rect) => contains(rect, x, y));
+}
+
 export function resolveWorkspaceFileDropTarget(options: {
   mode: 'single' | 'split' | 'floating' | 'compare';
   x: number;

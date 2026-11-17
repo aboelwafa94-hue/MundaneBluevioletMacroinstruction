@@ -6,6 +6,7 @@ import {
   closeDuplicatePdfPane,
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS,
   isInwardEdgeSwipe,
+  isWorkspaceFileDrawerDrop,
   normalizeWorkspaceFileDrawerSettings,
   resolveWorkspaceFileDropTarget,
   swapWorkspacePanes,
@@ -68,6 +69,14 @@ test('file drop targets distinguish center replacement, split edges, and the flo
     mode: 'floating', x: 200, y: 150, canvas, floatingVisible: true,
     floating: { left: 90, top: 54, right: 560, bottom: 564 },
   }), 'floating');
+});
+
+test('dropping a dragged file back over either file drawer is a no-op, not an open action', () => {
+  const librarySidebar = { left: 760, top: 0, right: 1000, bottom: 800 };
+  const openDocumentsDrawer = { left: 0, top: 0, right: 240, bottom: 800 };
+  assert.equal(isWorkspaceFileDrawerDrop(820, 320, [librarySidebar, openDocumentsDrawer]), true);
+  assert.equal(isWorkspaceFileDrawerDrop(120, 320, [librarySidebar, openDocumentsDrawer]), true);
+  assert.equal(isWorkspaceFileDrawerDrop(500, 320, [librarySidebar, openDocumentsDrawer]), false);
 });
 
 test('dropping into the floating PDF replaces its document without deleting either library file', () => {
@@ -215,6 +224,12 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /onPointerDown=\{\(event\) => beginOpenDocumentDrag\(docId, event\)\}/);
   assert.match(workspace, /beginOpenDocumentDrag\(docId, event\)/);
   assert.match(workspace, /beginLibraryFilePointerDrag\(d\.id, event\)/);
+  assert.match(workspace, /data-testid=\{`sidebar-file-drag-\$\{d\.id\}`\}[\s\S]*?onPointerDown=\{\(event\) => beginLibraryFilePointerDrag\(d\.id, event\)\}[\s\S]*?onPointerMove=\{moveLibraryFilePointerDrag\}[\s\S]*?onPointerUp=\{\(event\) => finishLibraryFilePointerDrag\(event\)\}/);
+  assert.match(workspace, /const targetForFileDrop = \(x: number, y: number\) => \{\s*if \(isPointerOverFileDrawer\(x, y\)\) return null;/);
+  assert.match(workspace, /if \(phase === 'drop'\) \{\s*setLibraryFileDrag\(null\);\s*if \(isPointerOverFileDrawer\(x, y\)\) return;/);
+  assert.match(workspace, /const beginOpenDocumentDrag = \(docId: string, event: ReactPointerEvent<HTMLElement>\) => \{\s*if \(event\.button !== 0\) return;\s*suppressOpenDocumentClick\.current = false;/);
+  assert.match(workspace, /const beginLibraryFilePointerDrag = \(docId: string, event: ReactPointerEvent<HTMLElement>\) => \{\s*if \(event\.button !== 0\) return;\s*suppressFileOpenClick\.current = false;/);
+  assert.doesNotMatch(workspace, /setTimeout\(\(\) => \{ suppress(?:OpenDocument|FileOpen)Click\.current = false; \}, 0\)/);
   assert.match(workspace, /finishOpenDocumentDrag\(event, true\)/);
   assert.match(workspace, /finishLibraryFilePointerDrag\(event, true\)/);
   assert.match(workspace, /document\.addEventListener\('pointerdown', closeDrawerFromDocumentSurface\)/);
