@@ -212,8 +212,13 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
   assert.match(workspace, /data-testid=\{`sidebar-file-drag-\$\{d\.id\}`\}/);
   assert.match(workspace, /data-testid=\{`workspace-open-doc-drag-\$\{docId\}`\}/);
+  assert.match(workspace, /data-testid=\{`workspace-open-doc-title-drag-\$\{docId\}`\}/);
+  assert.match(workspace, /onPointerDown=\{\(event\) => beginOpenDocumentDrag\(docId, event\)\}/);
   assert.match(workspace, /beginOpenDocumentDrag\(docId, event\)/);
   assert.match(workspace, /finishOpenDocumentDrag\(event, true\)/);
+  assert.match(workspace, /document\.addEventListener\('pointerdown', closeDrawerFromDocumentSurface\)/);
+  assert.match(workspace, /target\.closest\('\[data-testid="workspace-scroll"\], \[data-testid\^="page-slot-"\]'\)/);
+  assert.match(workspace, /if \(next === layout\) \{\s*setOpenDocumentsDrawer\(false\);/);
   assert.match(workspace, /data-testid=\{`file-drop-preview-\$\{libraryFileDrag\.target\}`\}/);
   assert.match(workspace, /aew:close-library-files/);
   assert.match(settings, /select-file-drawer-left-action/);
