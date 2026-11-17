@@ -32,7 +32,12 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    runtimeErrorOverlay(),
+    runtimeErrorOverlay({
+      // This overlay turns browser events without an Error payload (for
+      // example, failed image/resource events) into a synthetic fatal modal.
+      // Keep real JavaScript Error objects visible, but ignore that placeholder.
+      filter: (error) => error.message !== '(unknown runtime error)',
+    }),
     ...(process.env.NODE_ENV !== 'production' &&
     process.env.REPL_ID !== undefined
       ? [
