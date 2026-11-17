@@ -1738,11 +1738,51 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-surface.floating-bar-capsule.toolbar-vertical-shell[data-toolbar-dock="right"] .toolbar-grip-line-vertical {
   justify-self: right;
 }
-.toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"]:not([data-fullscreen-top-merged="true"]) {
+.toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"]:not([data-top-docked-merged="true"]) {
   padding-left: var(--fullscreen-toolbar-left-reserve, 0px);
   padding-right: var(--fullscreen-toolbar-right-reserve, 144px);
 }
-.toolbar-surface.floating-bar-capsule[data-fullscreen-top-merged="true"] {
+.floating-toolbar-root[data-top-docked-merged="true"] {
+  isolation: isolate;
+  pointer-events: none;
+}
+.floating-toolbar-root[data-top-docked-merged="true"]::before {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-bottom: 1px solid hsl(190 26% 35% / .48);
+  border-radius: 0 0 16px 16px;
+  background: hsl(220 39% 10% / var(--toolbar-surface-opacity, .88));
+  box-shadow: 0 8px 22px hsl(222 60% 2% / .22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  content: "";
+  pointer-events: none;
+}
+.floating-toolbar-root[data-top-docked-merged="true"][data-toolbar-theme="light"]::before {
+  border-bottom-color: hsl(218 20% 72% / .72);
+  background: hsl(42 33% 98% / var(--toolbar-surface-opacity, .96));
+  box-shadow: 0 7px 20px hsl(220 40% 14% / .12);
+}
+.floating-toolbar-root[data-toolbar-theme="dark"][data-top-docked-merged="true"]::before {
+  border-bottom-color: hsl(190 26% 35% / .48);
+}
+.floating-toolbar-root[data-top-docked-merged="true"] .toolbar-surface {
+  position: relative;
+  z-index: 1;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  pointer-events: auto;
+}
+.floating-toolbar-root[data-top-docked-merged="true"] .toolbar-floating-grip {
+  z-index: 2;
+  pointer-events: auto;
+}
+.toolbar-surface.floating-bar-capsule[data-top-docked-merged="true"] {
   margin-left: var(--fullscreen-toolbar-left-reserve, 208px);
   margin-right: var(--fullscreen-toolbar-right-reserve, 144px);
   padding-left: 8px;
