@@ -896,7 +896,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         document.querySelector<HTMLElement>('[data-testid="button-header-fullscreen"]'),
       ].filter((element): element is HTMLElement => Boolean(element));
       observeSize(surface);
-      observeSize(portalHost);
       observeSize(fullscreenLeftControls);
       observeSize(mainToolbar);
       mainToolbarLeftGroups().forEach(observeSize);
@@ -1298,7 +1297,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           maxWidth: compactDockedExpanded ? '100%' : horizontalScroll
             ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 46 : 50}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
             : verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
-          width: compactDockedExpanded ? '100%' : verticalScroll
+          width: fullscreenTopDocked
+            ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 208px) - var(--fullscreen-toolbar-right-reserve, 144px))'
+            : compactDockedExpanded ? '100%' : verticalScroll
             ? `min(${verticalRailWidth}px, calc(100vw - 16px))`
             : horizontalScroll ? 'max-content' : undefined,
           maxHeight: verticalScroll
