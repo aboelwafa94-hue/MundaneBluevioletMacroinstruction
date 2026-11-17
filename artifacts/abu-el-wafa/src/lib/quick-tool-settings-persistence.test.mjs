@@ -11,7 +11,7 @@ test('quick colors and drawing profiles load from and save to local storage', as
   assert.match(workspace, /useEffect\(\(\) => writeJSON\(documentSettingKey\(QUICK_COLORS_KEY,\s*docId\),\s*quickColors\),\s*\[docId,\s*quickColors\]\)/);
   assert.match(workspace, /normalizeQuickColorOpacities\(readJSON\(documentSettingKey\(QUICK_COLOR_OPACITIES_KEY,\s*docId\),\s*readJSON\(QUICK_COLOR_OPACITIES_KEY,\s*DEFAULT_QUICK_COLOR_OPACITIES\)\)\)/);
   assert.match(workspace, /useEffect\(\(\) => writeJSON\(documentSettingKey\(QUICK_COLOR_OPACITIES_KEY,\s*docId\),\s*quickColorOpacities\),\s*\[docId,\s*quickColorOpacities\]\)/);
-  assert.match(workspace, /normalizeDrawingToolSettings\(readJSON\(documentSettingKey\(DRAWING_TOOL_SETTINGS_KEY,\s*docId\)/);
+  assert.match(workspace, /const documentSettings = readJSON<DrawingToolSettings \| null>\(documentSettingKey\(DRAWING_TOOL_SETTINGS_KEY,\s*docId\), null\);[\s\S]*const existingSettings = normalizeDrawingToolSettings\(\s*documentSettings \?\? readJSON\(DRAWING_TOOL_SETTINGS_KEY,\s*null\),/);
   assert.match(workspace, /useEffect\(\(\) => writeJSON\(documentSettingKey\(DRAWING_TOOL_SETTINGS_KEY,\s*docId\),\s*drawingToolSettings\),\s*\[docId,\s*drawingToolSettings\]\)/);
 });
 

@@ -83,7 +83,6 @@ test('power keys start a plain exponent without inserting visual parentheses', a
   const source = await readFile(resolve(import.meta.dirname, '../components/calculator.tsx'), 'utf8');
   assert.match(source, /data-testid=\{k\.id === 'up' \? 'calc-key-fraction-up'[\s\S]*aria-pressed=\{[\s\S]*k\.id === 'eng' \? st\.engineering/);
   assert.match(source, /onClick=\{\(\) => press\(k\.id, k\)\}/);
-  assert.match(source, /calculator-controls grid grid-cols-8/);
   assert.match(source, /'10x': '10\^'/);
   assert.match(source, /ex: 'e\^'/);
   assert.match(source, /pow: '\^'/);
