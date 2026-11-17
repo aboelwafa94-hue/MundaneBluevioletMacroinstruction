@@ -916,7 +916,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const requestedLeftReserve = leftRects.reduce((reserve, { rect, minimum }) => {
         if (rect.width <= 0 || rect.height <= 0) return reserve;
         return Math.max(reserve, minimum, rect.right - bounds.left + 16);
-      }, 0);
+      }, p.fullscreen ? 208 : 0);
       const rightRects = [
         ...rightControls.map((element) => element.getBoundingClientRect()),
         ...mainToolbarButtonRects.filter((rect) => rect.width > 0 && rect.height > 0 && rect.right > centerX),
@@ -924,7 +924,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const requestedRightReserve = rightRects.reduce((reserve, rect) =>
         rect.width > 0 && rect.height > 0 && rect.right > centerX
           ? Math.max(reserve, bounds.right - rect.left + 16)
-          : reserve, 0);
+          : reserve, p.fullscreen ? 144 : 0);
       const leftReserve = Math.ceil(Math.min(bounds.width, requestedLeftReserve));
       const rightReserve = Math.ceil(Math.min(bounds.width, requestedRightReserve));
       const leftValue = `${leftReserve}px`;
