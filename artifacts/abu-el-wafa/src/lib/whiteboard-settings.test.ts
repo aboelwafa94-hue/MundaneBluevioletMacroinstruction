@@ -156,7 +156,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
      assert.match(workspace, /<ZoomOut className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
     assert.match(workspace, /grid h-\[52px\] w-\[52px\] shrink-0 touch-manipulation/);
      assert.match(workspace, /<ArrowLeftRight className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
-   assert.match(workspace, /className="fullscreen-page-counter-number flex h-11 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white\/10"/);
+   assert.match(workspace, /className="(?:aew-motion-page-counter )?fullscreen-page-counter-number flex h-11 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white\/10"/);
    assert.match(workspace, /fullscreen-page-counter-separator whitespace-nowrap text-xs font-mono-num/);
    assert.match(workspace, /<span>\{page\}<\/span>[\s\S]*?fullscreen-page-counter-separator[\s\S]*?fullscreen-page-counter-total/);
    assert.doesNotMatch(workspace, /\(\{page\} \/ \{pageCount\}\)/);

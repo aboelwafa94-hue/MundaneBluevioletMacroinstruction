@@ -9,6 +9,7 @@ const toolbarSettings = read('../components/toolbar-settings-dialog.tsx');
 const mainToolbarCatalog = read('../components/main-toolbar-customizer.tsx');
 const settingsCenter = read('../pages/settings-center.tsx');
 const workspace = read('../pages/workspace.tsx');
+const styles = read('../index.css');
 
 test('Floating Bar can add or remove every main toolbar action, including Whiteboard and Calculator', () => {
   assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| MainToolbarItem/);
@@ -52,14 +53,15 @@ test('PowerPoint actions sit beside the fullscreen button without overlapping it
   assert.match(fullscreenButton[1], /\bright-3\b/);
 });
 
-test('single-file toolbar toggle stays fixed at the screen upper-left, independent of the Floating Bar', () => {
-  assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(false\)/);
-  assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && tb\.style === 'compact' && !tb\.hidden/);
+test('file-tools toggle stays available in radial mode and clear of the top-docked Floating Bar', () => {
+  assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(\(\) =>\s*readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact'/);
+  assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb\.hidden/);
   assert.match(workspace, /const mainToolbarVisible = !mainToolbarToggleAvailable \|\| mainToolbarExpanded/);
   assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*hidden=\{!mainToolbarVisible\}/);
-  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*className="fixed left-2 z-\[70\]/);
+  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*className="fixed left-2 z-\[80\]/);
   assert.match(workspace, /top: 'calc\(2\.75rem \+ env\(safe-area-inset-top, 0px\)\)'/);
   assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 48 \} : undefined\}/);
+  assert.match(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\)[\s\S]*data-top-docked-merged="true"[\s\S]*--fullscreen-toolbar-left-reserve: 48px/);
   assert.equal((floatingToolbar.match(/data-testid="button-toggle-main-toolbar"/g) ?? []).length, 0,
     'the toggle must not move with the Floating Bar');
   assert.doesNotMatch(floatingToolbar, /mainToolbarToggleStyle/);

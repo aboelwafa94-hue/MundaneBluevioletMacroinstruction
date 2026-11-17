@@ -91,5 +91,25 @@ test('tool popovers have a visible heading without changing their dialog label',
   const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(source, /role="dialog"\s+aria-label=\{label\}/);
   assert.match(source, /data-testid="toolbar-popover-heading"[^>]*>/);
-  assert.match(source, /<h3 className="text-xs font-semibold">\{label\}<\/h3>/);
+  assert.match(source, /<h3 className="min-w-0 flex-1 text-xs font-semibold">\{label\}<\/h3>/);
+});
+
+test('drawing tool settings use a safe-area side panel with a fixed header and scrolling content', async () => {
+  const [source, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  assert.equal((source.match(/toolSettings(?:\s|=)/g) ?? []).length >= 4, true,
+    'main toolbar and smart dock should opt into the shared settings surface');
+  assert.match(source, /radialToolSettings = \['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
+  assert.match(source, /className=\{cn\([\s\S]*?radialToolSettings && 'tool-settings-side-panel'/);
+  assert.match(source, /className="tool-settings-scroll"/);
+  assert.match(source, /data-testid="button-close-tool-settings"/);
+  assert.match(css, /\.tool-settings-side-panel\s*\{[^}]*inset-block:\s*max\(8px,\s*env\(safe-area-inset-top,\s*0px\)\)\s*max\(8px,\s*env\(safe-area-inset-bottom,\s*0px\)\)[^}]*inset-inline-start:\s*max\(8px,\s*env\(safe-area-inset-left,\s*0px\)\)[^}]*width:\s*min\(380px,\s*calc\(100vw\s*-\s*16px\)\)/s);
+  assert.match(css, /\.tool-settings-side-panel\[dir="rtl"\]\s*\{[^}]*inset-inline-start:\s*max\(8px,\s*env\(safe-area-inset-right,\s*0px\)\)/s);
+  assert.match(css, /\.tool-settings-heading\s*\{[^}]*flex:\s*0\s+0\s+auto/s);
+  assert.match(css, /\.tool-settings-scroll\s*\{[^}]*flex:\s*1\s+1\s+auto[^}]*overflow-y:\s*auto/s);
+  assert.match(css, /\.drawing-options-color-grid\s*\{[^}]*grid-template-columns:\s*repeat\(8,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(source, /\(isHighlight \? HIGHLIGHT_COLORS : INK_COLORS\)\.map/);
+  assert.match(source, /<CustomColorPicker value=\{profile\.color\}/);
 });
