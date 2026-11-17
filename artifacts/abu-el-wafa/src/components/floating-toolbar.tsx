@@ -270,6 +270,14 @@ function radialIconTint(id: string, theme: ToolbarTheme, lightSurface = false) {
   const palette = lightSurface ? 'light' : theme;
   return RADIAL_ICON_TINTS[normalizedId]?.[palette] ?? (palette === 'light' ? '#176f7a' : '#70d8ce');
 }
+function radialHoverOffset(x: number, y: number): CSSProperties {
+  const distance = Math.hypot(x, y) || 1;
+  const outward = 2.5;
+  return {
+    '--radial-hover-x': `${(x / distance * outward).toFixed(2)}px`,
+    '--radial-hover-y': `${(y / distance * outward).toFixed(2)}px`,
+  } as CSSProperties;
+}
 function radialEntryShowsColor(id: string) {
   return id === 'pen' || id === 'highlight' || id === 'text' || id === 'shapes'
     || id.startsWith('shape-');
@@ -1765,7 +1773,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           style={compactScroll ? { order: barOrder.indexOf('strokeWidth') + 1 } : undefined}>
           {quickSizeIndexes.map((lv) => (
             <button key={lv} type="button" data-testid={`quick-width-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} aria-description={p.level === lv ? t('المس مرة أخرى لفتح إعدادات هذه الدرجة', 'Tap again to open settings for this size') : t('اختر الدرجة، ثم المسها مرة أخرى لتعديلها', 'Select this size, then tap again to adjust it')} aria-pressed={p.level === lv} onClick={() => selectQuickWidth(lv)}
-              className="floating-bar-width-choice grid min-w-9 place-items-center gap-0.5 rounded-full px-1.5 py-1 hover:bg-secondary">
+              className="floating-bar-width-choice grid min-w-9 place-items-center gap-0.5 rounded-full px-1.5 py-1">
               <span className="floating-bar-width-dot rounded-full" style={{ width: Math.min(18, 3 + p.widths[lv] * 1.2), height: Math.min(18, 3 + p.widths[lv] * 1.2), background: p.color }} />
               <span className="floating-bar-width-label">{widthLabel(p.widths[lv])}</span>
             </button>
@@ -2009,6 +2017,21 @@ function QuickColorRack({
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
   const [editingSlot, setEditingSlot] = useState<number | null>(null);
+  const [penHoveredColorIndex, setPenHoveredColorIndex] = useState<number | null>(null);
+  const quickColorPenHoverProps = (index: number) => ({
+    'data-pen-hovered': penHoveredColorIndex === index ? 'true' : undefined,
+    onPointerEnter: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType === 'pen' && event.buttons === 0) setPenHoveredColorIndex(index);
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType === 'pen' && event.buttons === 0) setPenHoveredColorIndex(index);
+      else if (event.pointerType === 'pen') setPenHoveredColorIndex(null);
+    },
+    onPointerLeave: () => setPenHoveredColorIndex((current) => current === index ? null : current),
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType === 'pen') setPenHoveredColorIndex(null);
+    },
+  });
   useEffect(() => {
     if (editingSlot === null) return;
     const onPointer = (event: PointerEvent) => {
@@ -2058,12 +2081,13 @@ function QuickColorRack({
       {colors.map((color, index) => (
         <div className="relative flex items-center gap-px" key={`quick-${index}`}>
           <button type="button" data-testid={`${testPrefix}-quick-color-slot-${index + 1}`}
+            {...quickColorPenHoverProps(index)}
             aria-label={t(`تطبيق اللون السريع ${index + 1}`, `Apply quick color ${index + 1}`)}
             aria-pressed={activeColor.toLowerCase() === color.toLowerCase()}
             onClick={() => onApply(color, opacities[index] ?? undefined)}
             className={cn(
               touchTargets ? 'size-8' : 'size-6',
-              'rounded-full border shadow-sm transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
+              'toolbar-quick-color-slot rounded-full border shadow-sm transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]',
               theme === 'light' ? 'border-black/20' : 'border-white/40',
               activeColor.toLowerCase() === color.toLowerCase()
                 && (theme === 'light' ? 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-white' : 'ring-2 ring-[hsl(var(--gold))] ring-offset-1 ring-offset-[hsl(221_46%_8%)]'),
@@ -2341,6 +2365,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [page, setPage] = useState(0);
   const [mateScrollOffset, setMateScrollOffset] = useState(0);
   const [mateToolArcVisible, setMateToolArcVisible] = useState(true);
+  const [penHoveredRadialItem, setPenHoveredRadialItem] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
   const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' } | null>(null);
@@ -2358,6 +2383,20 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialCenterSuppressClickRef = useRef(false);
   const lastMateQuickColorTapRef = useRef<string | null>(null);
   const mateQuickColorEditSlotRef = useRef<number | null>(null);
+  const radialPenHoverProps = (id: string) => ({
+    'data-pen-hovered': penHoveredRadialItem === id ? 'true' : undefined,
+    onPointerEnter: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType === 'pen' && event.buttons === 0) setPenHoveredRadialItem(id);
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType === 'pen' && event.buttons === 0) setPenHoveredRadialItem(id);
+      else if (event.pointerType === 'pen') setPenHoveredRadialItem(null);
+    },
+    onPointerLeave: () => setPenHoveredRadialItem((current) => current === id ? null : current),
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType === 'pen') setPenHoveredRadialItem(null);
+    },
+  });
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
   const isModern3D = isMate && p.presentation.radialIconStyle === 'modern3d';
@@ -2971,6 +3010,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     return <div key={entry.id} className="absolute"
       data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
       <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
+        {...radialPenHoverProps(`open-${entry.id}`)}
         data-radial-modern-3d={isModern3D ? 'true' : undefined}
         data-color-indicator={showColorIndicator ? 'true' : undefined}
         aria-expanded={isPalette ? fly === 'color' : undefined}
@@ -2987,6 +3027,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           entry.active && 'radial-tool-active')}
         style={{ width: isClassic ? Math.max(42, openSize * 0.20) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
           height: isClassic ? Math.max(40, openSize * 0.16) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
+          ...radialHoverOffset(x, y),
           '--radial-active-color': activeRadialColor,
           ...(isClassic ? {
             '--classic-tool-icon-size': `${classicIconSize}px`,
@@ -2996,18 +3037,18 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             '--classic-tool-label-size': `${classicLabelSize}px`,
           } as CSSProperties : {}) } as CSSProperties}>
         {isClassic
-          ? <><Icon className="radial-classic-tool-icon" style={{ color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }} strokeWidth={entry.active ? 2.9 : 2.65} />
+          ? <><Icon className="radial-classic-tool-icon radial-tool-motion-icon" style={{ color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }} strokeWidth={entry.active ? 2.9 : 2.65} />
               <span className="radial-classic-tool-label">{classicLabel}</span>
               {entry.id === 'pen' && <span className="radial-classic-tool-detail">
                 <i style={{ background: p.color }} />{p.widths[p.level]}
               </span>}
             </>
           : isPalette
-            ? <span className="radial-c-color-swatch" style={{ background: p.color }} />
-              : radialIconVisual(entry.id,
+            ? <span className="radial-tool-motion-icon"><span className="radial-c-color-swatch" style={{ background: p.color }} /></span>
+              : <span className="radial-tool-motion-icon">{radialIconVisual(entry.id,
                 <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }}
                   strokeWidth={entry.active ? 2.9 : 2.65} />,
-                p.presentation.iconSizes.matepad)}
+                p.presentation.iconSizes.matepad)}</span>}
       </button>
       {entry.option && <button type="button" data-radial-ignore-swipe data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
         aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
@@ -3103,6 +3144,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection, y = Math.sin(angle) * orbitRadius;
              return <button key={`mate-fixed-color-${index}`} type="button" data-radial-ignore-swipe data-radial-fixed-control
                data-testid={`radial-fixed-color-${index + 1}`}
+                {...radialPenHoverProps(`fixed-color-${index}`)}
                aria-label={t(`اللون السريع ${index + 1}`, `Quick color ${index + 1}`)}
                 title={t('اضغط لاستخدام اللون؛ اضغط اللون نفسه مرة أخرى لتحرير خانته', 'Tap to use; tap the same color again to edit its slot')}
                 aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
@@ -3110,7 +3152,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 onClick={(event) => applyMateQuickColor(color, p.quickColorOpacities[index] ?? undefined, event, index)}
                className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
                   activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
-               style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
+                style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', ...radialHoverOffset(x, y) }}>
                <span aria-hidden="true" className="radial-quick-color-fill"
                  style={{ backgroundColor: color, opacity: p.quickColorOpacities[index] === null ? 1 : p.quickColorOpacities[index]! / 100 }} />
              </button>;
@@ -3120,6 +3162,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection, y = Math.sin(angle) * orbitRadius;
              return <button key={control.id} type="button" data-radial-ignore-swipe data-radial-fixed-control
                data-radial-modern-3d={isModern3D ? 'true' : undefined}
+                {...radialPenHoverProps(`fixed-${control.id}`)}
                data-testid={`radial-${control.id}`} aria-label={control.label} title={control.label}
                aria-pressed={control.id === 'tool-arc-toggle' ? mateToolArcVisible
                  : control.id === 'input-mode' ? p.inputMode === 'write' : control.active}
@@ -3128,8 +3171,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
                  control.id === 'input-mode' && cn('size-8', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll'),
                  control.active && 'radial-fixed-control-active')}
-               style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
-               {control.icon}
+                style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', ...radialHoverOffset(x, y) }}>
+                <span className="radial-tool-motion-icon">{control.icon}</span>
              </button>;
            })}
          </>}
@@ -3214,6 +3257,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           if (colorIndex !== undefined) {
             const color = p.quickColors[colorIndex]!;
             return <button key={item} type="button" data-radial-fixed-control
+              {...radialPenHoverProps(`closed-${item}`)}
               data-testid={`radial-closed-color-${colorIndex + 1}`} aria-label={t(`اللون السريع ${colorIndex + 1}`, `Quick color ${colorIndex + 1}`)}
               aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
               aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
@@ -3221,7 +3265,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               onClick={(event) => applyMateQuickColor(color, p.quickColorOpacities[colorIndex] ?? undefined, event, colorIndex)}
               className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
                 activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
-              style={{ left: position.left - 11, top: position.top - 11 }}>
+              style={{ left: position.left - 11, top: position.top - 11, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
               <span aria-hidden="true" className="radial-quick-color-fill"
                 style={{ backgroundColor: color, opacity: p.quickColorOpacities[colorIndex] === null ? 1 : p.quickColorOpacities[colorIndex]! / 100 }} />
             </button>;
@@ -3229,29 +3273,32 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           if (widthIndex !== undefined) {
             const width = p.widths[widthIndex]!;
             return <button key={item} type="button" data-radial-fixed-control
+              {...radialPenHoverProps(`closed-${item}`)}
               data-testid={`radial-closed-width-${widthIndex + 1}`}
               aria-label={`${t('سُمك الخط السريع', 'Quick line thickness')} ${widthIndex + 1}: ${width}`}
               title={`${t('سُمك الخط', 'Line thickness')}: ${width}`}
               aria-pressed={p.level === widthIndex} onClick={() => setLevelClose(widthIndex)}
               className="radial-closed-width absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
-              style={{ left: position.left - 14, top: position.top - 14 }}>
+              style={{ left: position.left - 14, top: position.top - 14, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
               <span aria-hidden style={{ width: 16, height: Math.max(2, Math.min(8, width)), backgroundColor: activeRadialColor }} />
             </button>;
           }
           if (item === 'widthSettings') {
             return <button key={item} type="button" data-radial-fixed-control
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
+              {...radialPenHoverProps(`closed-${item}`)}
               data-testid="radial-closed-width-settings" aria-label={t('ضبط سُمك الخط', 'Adjust line thickness')}
               title={t('ضبط سُمك الخط', 'Adjust line thickness')} aria-expanded={open && fly === 'width'}
               onClick={(event) => { if (!open) setOpen(true); toggleFly('width', event); }}
               className="radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
-              style={{ left: position.left - 14, top: position.top - 14 }}>
-              {radialIconVisual('width-settings',
-                <SlidersHorizontal className="size-4" style={{ color: radialIconTint('width-settings', p.presentation.theme, true) }} />, 16)}
+              style={{ left: position.left - 14, top: position.top - 14, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
+              <span className="radial-tool-motion-icon">{radialIconVisual('width-settings',
+                <SlidersHorizontal className="size-4" style={{ color: radialIconTint('width-settings', p.presentation.theme, true) }} />, 16)}</span>
             </button>;
           }
           if (item === 'inputMode') {
             return <button key={item} type="button" data-radial-fixed-control data-testid="radial-closed-input-mode"
+              {...radialPenHoverProps(`closed-${item}`)}
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
               aria-label={t(p.inputMode === 'write' ? 'وضع الكتابة؛ اضغط للتبديل إلى السحب' : 'وضع السحب؛ اضغط للتبديل إلى الكتابة',
                 p.inputMode === 'write' ? 'WRITE mode; click to switch to SCROLL' : 'SCROLL mode; click to switch to WRITE')}
@@ -3259,11 +3306,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               onClick={() => p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write')}
               className={cn('radial-closed-mode absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
                 p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll')}
-              style={{ left: position.left - 14, top: position.top - 14 }}>
-              {radialIconVisual(p.inputMode === 'write' ? 'input-mode-write' : 'input-mode-scroll',
+              style={{ left: position.left - 14, top: position.top - 14, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
+              <span className="radial-tool-motion-icon">{radialIconVisual(p.inputMode === 'write' ? 'input-mode-write' : 'input-mode-scroll',
                 p.inputMode === 'write'
                   ? <AnnotationPenIcon className="size-4" style={{ color: '#ffffff', strokeWidth: 2.8, opacity: 1 }} />
                   : <Hand className="size-4" style={{ color: '#174e63', strokeWidth: 2.8, opacity: 1 }} />, 16)}
+              </span>
             </button>;
           }
 
@@ -3275,6 +3323,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           const showColorIndicator = Boolean(active && radialEntryShowsColor(entry.id));
           return <button key={item} type="button" data-radial-fixed-control
             data-radial-modern-3d={isModern3D ? 'true' : undefined}
+            {...radialPenHoverProps(`closed-${item}`)}
             data-testid={`radial-closed-tool-${item}`} aria-label={entry.label} title={entry.label}
             aria-pressed={active}
             disabled={entry.disabled}
@@ -3282,9 +3331,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             onClick={() => { entry.onClick(); closeAfterSelection(); }}
             className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
               active && 'radial-fixed-control-active')}
-            style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor } as CSSProperties}>
-            {radialIconVisual(entry.id,
-              <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.9, opacity: 1 }} strokeWidth={2.9} />, 16)}
+            style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) } as CSSProperties}>
+            <span className="radial-tool-motion-icon">{radialIconVisual(entry.id,
+              <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.9, opacity: 1 }} strokeWidth={2.9} />, 16)}</span>
           </button>;
         })}
         <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
@@ -3405,6 +3454,10 @@ function TBtn({ children, label, shortcut, onClick, active, disabled, testId, si
   children: ReactNode; label: string; shortcut?: string; onClick: () => void; active?: boolean; disabled?: boolean;
   testId: string; side: 'top' | 'bottom' | 'left' | 'right'; more?: boolean; expanded?: boolean; className?: string;
 }) {
+  const [penHovered, setPenHovered] = useState(false);
+  const updatePenHover = (event: React.PointerEvent<HTMLButtonElement>) => {
+    setPenHovered(event.pointerType === 'pen' && event.buttons === 0);
+  };
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -3414,12 +3467,17 @@ function TBtn({ children, label, shortcut, onClick, active, disabled, testId, si
           aria-label={shortcut ? `${label} (${shortcut})` : label}
           aria-pressed={active}
           aria-expanded={expanded}
+          data-pen-hovered={penHovered ? 'true' : undefined}
+          onPointerEnter={updatePenHover}
+          onPointerMove={updatePenHover}
+          onPointerLeave={() => setPenHovered(false)}
+          onPointerDown={() => setPenHovered(false)}
           onClick={onClick}
           disabled={disabled}
           className={cn(
             'toolbar-action relative shrink-0 size-8 grid place-items-center rounded-lg transition-[background-color,color,box-shadow,filter] duration-150 active:brightness-110',
             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-30 disabled:pointer-events-none',
-            active ? 'bg-primary text-primary-foreground shadow-[inset_0_-2px_0_hsl(var(--gold))]' : 'text-[hsl(216_16%_68%)] hover:text-foreground hover:bg-secondary',
+            active ? 'bg-primary text-primary-foreground shadow-[inset_0_-2px_0_hsl(var(--gold))]' : 'text-[hsl(216_16%_68%)]',
             className,
           )}
         >
