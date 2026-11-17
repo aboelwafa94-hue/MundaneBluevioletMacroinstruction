@@ -120,6 +120,8 @@ test('fullscreen top docking remeasures late-mounted edge controls and clips scr
   assert.match(component, /const fullscreenLeftControls = p\.fullscreen\s*\?\s*document\.querySelector/);
   assert.match(component, /const rightControls = \[/);
   assert.match(component, /const observeSize = \(element: HTMLElement \| null \| undefined\)/);
+  assert.match(component, /\}, p\.fullscreen \? 208 : 0\)/);
+  assert.match(component, /: reserve, p\.fullscreen \? 144 : 0\)/);
   assert.match(component, /new MutationObserver\(updateInsets\)/);
   assert.match(component, /mutations\?\.observe\(portalHost, \{ childList: true \}\)/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-top-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*width:\s*0;[^}]*flex:\s*1 1 0px;/s);
