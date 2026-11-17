@@ -249,7 +249,14 @@
   border-color: hsl(var(--border));
 }
 :root[data-aew-theme="light"] .theme-chrome .text-muted-foreground { color: hsl(var(--muted-foreground)); }
-:root[data-aew-theme="light"] .theme-chrome button:hover { background-color: hsl(var(--secondary)); }
+@media (hover: hover) and (pointer: fine) {
+  :root[data-aew-theme="light"] .theme-chrome button:hover { background-color: hsl(var(--secondary)); }
+}
+.fullscreen-reader-controls-surface {
+  background-color: hsl(221 46% 7% / .38) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
 .dock-preview[data-toolbar-theme="dark"] {
   border-color: hsl(218 28% 28%);
   background: hsl(220 42% 9%);
