@@ -351,6 +351,19 @@ export default function WorkspaceRoute() {
   const openDocumentPointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressOpenDocumentClick = useRef(false);
   useEffect(() => {
+    if (!openDocumentsDrawer) return;
+    const closeDrawerFromDocumentSurface = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest('[data-testid="workspace-open-documents-drawer"]')) return;
+      if (target.closest('[data-testid="workspace-scroll"], [data-testid^="page-slot-"]')) {
+        setOpenDocumentsDrawer(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeDrawerFromDocumentSurface);
+    return () => document.removeEventListener('pointerdown', closeDrawerFromDocumentSurface);
+  }, [openDocumentsDrawer]);
+  useEffect(() => {
     setFloatingPdfFullscreen(false);
     setSharedWhiteboardPane(null);
   }, [layout.mode, layout.secondaryId]);
@@ -608,7 +621,13 @@ export default function WorkspaceRoute() {
       return;
     }
     const target = targetForFileDrop(x, y);
-    if (!target) return;
+    if (!target) {
+      if (phase === 'drop') {
+        setLibraryFileDrag(null);
+        setOpenDocumentsDrawer(false);
+      }
+      return;
+    }
     if (phase === 'move') {
       setLibraryFileDrag({ id: docId, x, y, target });
       return;
@@ -620,7 +639,10 @@ export default function WorkspaceRoute() {
       layout, target, docId, getComputedStyle(document.documentElement).direction === 'rtl', samePdfAlreadyOpen,
     );
     setLibraryFileDrag(null);
-    if (next === layout) return;
+    if (next === layout) {
+      setOpenDocumentsDrawer(false);
+      return;
+    }
     if (next.primaryId === docId && next.secondaryId === docId) {
       const baseKey = viewKey(docId);
       const sourceKey = layout.primaryViewSource
@@ -642,7 +664,6 @@ export default function WorkspaceRoute() {
   };
   const beginOpenDocumentDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
-    event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     openDocumentPointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -659,9 +680,9 @@ export default function WorkspaceRoute() {
   const finishOpenDocumentDrag = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
     const drag = openDocumentPointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
     event.stopPropagation();
     if (drag.moved) {
+      event.preventDefault();
       handleLibraryFileDrag(drag.docId, event.clientX, event.clientY, cancelled ? 'cancel' : 'drop');
       suppressOpenDocumentClick.current = true;
       window.setTimeout(() => { suppressOpenDocumentClick.current = false; }, 0);
@@ -1140,7 +1161,16 @@ export default function WorkspaceRoute() {
                   docId === layout.primaryId && 'bg-[hsl(var(--petrol)/.15)]')}>
                 <span className="grid size-8 shrink-0 place-items-center rounded-md document-kind-pdf"><FileText className="size-4" /></span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{doc.title}</span>
+                   <span
+                     data-testid={`workspace-open-doc-title-drag-${docId}`}
+                     onPointerDown={(event) => beginOpenDocumentDrag(docId, event)}
+                     onPointerMove={moveOpenDocumentDrag}
+                     onPointerUp={(event) => finishOpenDocumentDrag(event)}
+                     onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
+                     className="block select-none truncate text-sm"
+                     title={t('اسحب من اسم الملف لنقله إلى مساحة العمل', 'Drag the file name into the workspace')}>
+                     {doc.title}
+                   </span>
                   <span className="block text-[11px] text-muted-foreground">{doc.pageCount} {t('صفحات', 'pages')}</span>
                 </span>
                   <span aria-hidden="true" data-testid={`workspace-open-doc-drag-${docId}`} title={t('اسحب الملف إلى الصفحة أو طرف الشاشة للتقسيم', 'Drag the file to a pane or screen edge to split')}
@@ -1148,6 +1178,7 @@ export default function WorkspaceRoute() {
                     onPointerMove={moveOpenDocumentDrag}
                     onPointerUp={(event) => finishOpenDocumentDrag(event)}
                     onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
+                    onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
                     className="grid size-8 shrink-0 touch-none place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-[hsl(var(--gold))]">
                     <GripVertical className="size-4" />
                   </span>
