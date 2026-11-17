@@ -127,6 +127,7 @@ import {
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
+import { nextReaderControlsVisibility, normalizeReaderControlsVisibility, type ReaderControlsVisibility } from '@/lib/reader-controls-visibility';
 import {
   computeToolbarReaderInsets,
   NO_TOOLBAR_READER_INSETS,
@@ -160,7 +161,7 @@ const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
 const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control';
 const documentSettingKey = (key: string, docId: string) => `${key}:${docId}`;
-type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' };
+type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' } & ReaderControlsVisibility;
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspacePane = 'primary' | 'secondary';
 type PaneZoomSyncRequest = { targetPane: WorkspacePane; targetDocId: string; zoom: number; revision: number };
@@ -1609,19 +1610,25 @@ function Workspace({
   const mainToolbarRef = useRef<HTMLElement>(null);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
     const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
+    const legacyCollapsed = saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false);
+    const visibility = normalizeReaderControlsVisibility(saved, legacyCollapsed);
     return {
       position: 'top-right', direction: 'left',
       ...saved,
-      collapsed: saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false),
+      ...visibility,
+      collapsed: visibility.collapseLevel < 2,
     };
   });
   useLayoutEffect(() => {
     if (!shortcutOwner) return;
     const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
+    const legacyCollapsed = saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false);
+    const visibility = normalizeReaderControlsVisibility(saved, legacyCollapsed);
     setReaderControls((current) => ({
       ...current,
       ...saved,
-      collapsed: saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false),
+      ...visibility,
+      collapsed: visibility.collapseLevel < 2,
     }));
   }, [shortcutOwner]);
   useEffect(() => {
@@ -4681,21 +4688,26 @@ function Workspace({
         {shortcutOwner && (
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
-            <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'}
-              dir="ltr" className="theme-chrome flex max-w-full flex-wrap items-center justify-start gap-1 rounded-xl border border-border/65 bg-[hsl(221_46%_7%/0.82)] p-1 shadow-[var(--shadow-md)] backdrop-blur-md">
+            <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
+              dir="ltr" className="theme-chrome fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-1 rounded-xl border border-border/50 p-1 shadow-[var(--shadow-md)]">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
-                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapsed ? t('إظهار شريط التحكم السفلي', 'Expand bottom control bar') : t('طي شريط التحكم السفلي', 'Collapse bottom control bar')} active={!readerControls.collapsed} expanded={!readerControls.collapsed}
-                  onClick={() => setReaderControls((state) => ({ ...state, collapsed: !state.collapsed }))}
+                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 2 ? t('طي الشريط إلى ثلاثة اختصارات', 'Collapse to three shortcuts') : readerControls.collapseDirection === 'expand' ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('إظهار السهم فقط', 'Show arrow only')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
+                  onClick={() => setReaderControls((state) => {
+                    const next = nextReaderControlsVisibility(state);
+                    return { ...state, ...next, collapsed: next.collapseLevel < 2 };
+                  })}
                   className="size-12 min-h-12 min-w-12 touch-manipulation rounded-lg bg-[hsl(var(--gold)/0.12)] text-[hsl(var(--gold))] shadow-[inset_0_0_0_1px_hsl(var(--gold)/0.38)] hover:bg-[hsl(var(--gold)/0.22)] focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] focus-visible:ring-offset-1">
-                  {readerControls.collapsed ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
+                  {readerControls.collapseLevel < 2 ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
                 </IconBtn>
-                <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
-                <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                  active={zoomLocked} onClick={toggleZoomLock}>
-                  {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-                </IconBtn>
-                {!readerControls.collapsed && (
+                {readerControls.collapseLevel >= 1 && <>
+                  <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                  <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+                  <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                    active={zoomLocked} onClick={toggleZoomLock}>
+                    {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+                  </IconBtn>
+                </>}
+                {readerControls.collapseLevel === 2 && (
                   <>
                     <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
                     <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">

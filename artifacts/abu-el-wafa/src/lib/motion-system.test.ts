@@ -78,7 +78,7 @@ test('toolbar hover, selection, and touch feedback stay separate across all thre
   assert.match(css, /\.floating-bar-width-choice\[aria-pressed="true"\]/);
   assert.match(css, /button:active:not\(:disabled\)/);
   assert.match(toolbar, /event\.pointerType === 'pen' && event\.buttons === 0/);
-  assert.match(toolbar, /data-pen-hovered=\{penHoveredRadialItem ===/);
+  assert.match(toolbar, /'data-pen-hovered': penHoveredRadialItem === id/);
   assert.match(smartDock, /markPenHover\('grip', event\)/);
   assert.match(smartDock, /data-pen-hovered/);
   const reducedMotionStart = css.indexOf('@media (prefers-reduced-motion: reduce)');

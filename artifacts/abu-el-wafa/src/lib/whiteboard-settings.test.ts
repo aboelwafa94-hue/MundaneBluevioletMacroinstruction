@@ -10,6 +10,7 @@ import {
   resolveWhiteboardDisplaySettings,
   whiteboardDisplaySettingsKey,
 } from './whiteboard-state';
+import { nextReaderControlsVisibility, normalizeReaderControlsVisibility } from './reader-controls-visibility';
 import {
   DEFAULT_SCROLL_SETTINGS,
   DEFAULT_WHITEBOARD_SCROLL_SETTINGS,
@@ -172,7 +173,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /testId="button-open-calculator"/);
    assert.match(workspace, /pageSettingsTestId="button-open-page-settings-fullscreen"/);
   assert.doesNotMatch(workspace, /fullscreen-collapsed-page/);
-  assert.match(workspace, /!readerControls\.collapsed && \(\s*<>/);
+  assert.match(workspace, /readerControls\.collapseLevel === 2 && \(\s*<>/);
   assert.match(workspace, /!isFs && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
   assert.doesNotMatch(workspace, /bottomStatusCollapsed/);
 });
@@ -202,4 +203,32 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
   assert.match(quickControls, /showCalculator && \(/);
   assert.match(quickControls, /showInputMode = true/);
   assert.match(quickControls, /showCalculator = true/);
+});
+
+test('fullscreen bottom dock cycles arrow, quick actions, and full controls with a translucent background', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const dockStart = workspace.indexOf('data-testid="fullscreen-reader-controls"');
+  const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
+  const dock = workspace.slice(dockStart, dockEnd);
+
+  assert.match(workspace, /type ReaderControlsState = \{ collapsed: boolean; position: 'top-right' \| 'bottom-right'; direction: 'left' \| 'down' \} & ReaderControlsVisibility/);
+  assert.match(dock, /data-collapse-level=\{readerControls\.collapseLevel\}/);
+  assert.match(dock, /const next = nextReaderControlsVisibility\(state\)/);
+  assert.match(workspace, /normalizeReaderControlsVisibility\(saved, legacyCollapsed\)/);
+  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?button-reader-controls-zoom-lock[\s\S]*?<\/>\}/);
+  assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
+  assert.match(dock, /fullscreen-reader-controls-surface/);
+  assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.38\) !important/s);
+  assert.doesNotMatch(dock, /opacity-\d/);
+
+  let visibility = normalizeReaderControlsVisibility({}, true);
+  assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'expand' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 2, collapseDirection: 'collapse' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'collapse' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 0, collapseDirection: 'expand' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'expand' });
 });
