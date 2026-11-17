@@ -90,7 +90,8 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(selection, /canStartTeacherSelectionPointer\(event\.pointerType, event\.button, event\.isPrimary, true\)/);
   assert.match(selection, /if \(allowTouch\) onCancel\(\)/);
   assert.match(workspace, /shouldYieldWorkspacePointerToTeacherSelection/);
-  assert.match(workspace, /allowTouch=\{p\.windowsDesktopInput && p\.teacherSelectionMode === 'crop'\}/);
+  assert.match(workspace, /allowTouch=\{p\.teacherSelectionMode === 'crop'\}/);
+  assert.match(workspace, /containerRef\.current\?\.querySelector<HTMLCanvasElement>/);
   assert.match(workspace, /\.\.\.\(!yieldToTeacherSelection \? pointerHandlers : \{\}\)/);
   assert.match(workspace, /windowsDesktopInput && inputMode === 'scroll'\) resetWindowsInput\(\)/);
   assert.match(inputMode, /if \(!windowsDesktopInput\) return;/);

@@ -3131,11 +3131,14 @@ function Workspace({
     }
 
     try {
-      let source = document.querySelector<HTMLCanvasElement>(`[data-testid="canvas-pdf-page-${pageNumber}"]`);
+      const findSourceCanvas = () => containerRef.current?.querySelector<HTMLCanvasElement>(
+        `[data-testid="canvas-pdf-page-${pageNumber}"]`,
+      ) ?? null;
+      let source = findSourceCanvas();
       const waitUntilRendered = performance.now() + 3000;
       while ((!source || !source.width || !source.height) && performance.now() < waitUntilRendered) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        source = document.querySelector<HTMLCanvasElement>(`[data-testid="canvas-pdf-page-${pageNumber}"]`);
+        source = findSourceCanvas();
       }
       let src: string | null = null;
       if (pdf && pageWidth > 0 && pageHeight > 0) {
@@ -4068,9 +4071,7 @@ function Workspace({
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     } catch { /* The browser may already have released this pointer. */ }
   };
-  const yieldToTeacherSelection = shouldYieldWorkspacePointerToTeacherSelection(
-    !!teacherSelectionMode, runtimeInputEnvironment,
-  );
+  const yieldToTeacherSelection = shouldYieldWorkspacePointerToTeacherSelection(!!teacherSelectionMode);
   const surfaceHandlers = presenterOn ? {
     onPointerDownCapture: stopPress, onPointerUpCapture: stopPress, onClickCapture: stopPress,
     onDoubleClickCapture: stopPress, onContextMenuCapture: stopPress, onMouseDownCapture: stopPress,
@@ -5490,7 +5491,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pageWidth={p.pageW}
             pageHeight={p.pageH}
             rotation={p.rotation}
-            allowTouch={p.windowsDesktopInput && p.teacherSelectionMode === 'crop'}
+            allowTouch={p.teacherSelectionMode === 'crop'}
             onComplete={(points) => p.onTeacherSelectionComplete(p.teacherSelectionMode!, points, p.n, p.pageW, p.pageH, p.rotation)}
             onCancel={p.onTeacherSelectionCancel}
           />

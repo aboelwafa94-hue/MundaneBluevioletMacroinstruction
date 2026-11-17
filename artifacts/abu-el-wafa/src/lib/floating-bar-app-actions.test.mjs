@@ -9,13 +9,17 @@ const toolbarSettings = read('../components/toolbar-settings-dialog.tsx');
 const settingsCenter = read('../pages/settings-center.tsx');
 const workspace = read('../pages/workspace.tsx');
 
-test('Floating Bar can add or remove every main toolbar action, including Whiteboard', () => {
+test('Floating Bar can add or remove every main toolbar action, including Whiteboard and Calculator', () => {
   assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| MainToolbarItem/);
   assert.match(floatingToolbar, /\.\.\.MAIN_TOOLBAR_CATALOG\.map\(\(\{ id \}\) => id\)/);
   assert.match(floatingToolbar, /MAIN_TOOLBAR_CATALOG\.map\(\(action\) =>/);
   assert.match(floatingToolbar, /floatingBarIcon\('whiteboard'/);
   assert.match(floatingToolbar, /p\.onMainToolbarAction\(action\.id\)/);
   assert.match(toolbarSettings, /\.\.\.MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \(\{/);
+  assert.match(toolbarSettings, /presentation\.order\.map\(\(tool\) => \(\{ tool, \.\.\.radialToolMeta\[tool\] \}\)\)/);
+  assert.match(toolbarSettings, /tool: item\.id, icon: item\.icon, ar: item\.labelAr, en: item\.labelEn/);
+  assert.match(workspace, /id: 'whiteboard'/);
+  assert.match(workspace, /id: 'calculator'/);
   assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
   assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
   assert.match(settingsCenter, /MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \[item\.id, item\.labelAr\]\)/);

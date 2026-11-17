@@ -295,9 +295,7 @@ test('Android finger writing is enabled only by its toggle and pen-only mode sti
   assert.equal(shouldAllowPointerPanning('touch', false, false, false), false);
 });
 
-test('teacher selection receives workspace pointer events only on the Windows desktop app', () => {
-  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true, { platform: 'windows', runtime: 'tauri' }), true);
-  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(false, { platform: 'windows', runtime: 'tauri' }), false);
-  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true, { platform: 'android', runtime: 'tauri' }), false);
-  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true, { platform: 'windows', runtime: 'web' }), false);
+test('teacher selection owns the workspace pointer stream on every device', () => {
+  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true), true);
+  assert.equal(shouldYieldWorkspacePointerToTeacherSelection(false), false);
 });
