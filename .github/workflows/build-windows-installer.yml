@@ -2,9 +2,18 @@ name: Build Windows installer
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag, for example v2026.11.18
+        required: true
+        type: string
+      release_name:
+        description: Name shown on the GitHub release
+        required: true
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -37,10 +46,16 @@ jobs:
         shell: pwsh
         run: .\artifacts\abu-el-wafa\scripts\build-windows.ps1
 
-      - name: Upload Setup.exe
-        uses: actions/upload-artifact@v7
-        with:
-          name: Abu-El-Wafa-Studio-Windows-Setup
-          path: ${{ steps.build.outputs.installer_path }}
-          if-no-files-found: error
-          retention-days: 14
+      - name: Publish installer as a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+          INSTALLER_PATH: ${{ steps.build.outputs.installer_path }}
+        shell: pwsh
+        run: |
+          gh release create $env:RELEASE_TAG $env:INSTALLER_PATH `
+            --repo $env:GITHUB_REPOSITORY `
+            --target $env:GITHUB_SHA `
+            --title $env:RELEASE_NAME `
+            --notes "Windows NSIS installer built from the current Abu El Wafa Studio project source."
