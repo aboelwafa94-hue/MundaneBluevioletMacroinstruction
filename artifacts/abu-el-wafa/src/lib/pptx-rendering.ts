@@ -90,13 +90,14 @@ export function resolvePptxWheelPageSteps(
 export function resolvePptxSwipeDirection(
   deltaX: number,
   deltaY: number,
-  axis: 'horizontal' | 'vertical',
+  axis: 'horizontal' | 'vertical' | 'both',
   minDistance = 64,
   durationMs = 0,
 ): -1 | 1 | null {
   if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY) || !Number.isFinite(durationMs) || durationMs > 500) return null;
-  const primary = axis === 'horizontal' ? deltaX : deltaY;
-  const crossAxis = axis === 'horizontal' ? deltaY : deltaX;
+  const horizontal = axis === 'horizontal' || (axis === 'both' && Math.abs(deltaX) >= Math.abs(deltaY));
+  const primary = horizontal ? deltaX : deltaY;
+  const crossAxis = horizontal ? deltaY : deltaX;
   if (Math.abs(primary) < minDistance || Math.abs(primary) < Math.abs(crossAxis) * 1.2) return null;
   return primary < 0 ? 1 : -1;
 }
