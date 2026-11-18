@@ -78,6 +78,7 @@ test('Huawei Modern 3D radial reuses Floating Bar artwork and safely covers shap
   ]);
 
   assert.match(toolbar, /src=\{floatingBar3DIconUrl\(id\)\}/);
+  assert.match(floatingAssets, /shapes:\s*shapeLibraryUrl/);
   assert.match(floatingAssets, /laser: laserPenUrl/);
   assert.match(radialAssets, /'shape-triangle': 'shapes'/);
   assert.match(radialAssets, /'shape-polygon': 'shapes'/);

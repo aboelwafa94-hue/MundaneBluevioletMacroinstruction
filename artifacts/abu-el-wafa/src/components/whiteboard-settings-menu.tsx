@@ -22,6 +22,7 @@ const ORIENTATIONS: Array<{ value: WhiteboardOrientation; ar: string; en: string
   { value: 'landscape', ar: 'عرضي', en: 'Landscape' },
 ];
 const DISPLAY_MODES: Array<{ value: WhiteboardDisplayMode; ar: string; en: string }> = [
+  { value: 'fit-width', ar: 'ملاءمة العرض', en: 'Fit Width' },
   { value: 'fit-page', ar: 'ملاءمة الصفحة', en: 'Fit Page' },
   { value: 'full-screen', ar: 'ملء الشاشة', en: 'Full Screen' },
   { value: 'stretch', ar: 'تمديد', en: 'Stretch' },
@@ -185,27 +186,29 @@ export function WhiteboardSettingsMenu({
           )}
         </section>
 
-        <section className="space-y-2 border-b border-border/70 py-3">
-          <h3 className="text-xs font-semibold text-muted-foreground">{t('مرجع صفحة PDF لهذه الصفحة', 'PDF source for this board page')}</h3>
-          <div className="flex items-center gap-2">
-            <label htmlFor="whiteboard-pdf-source-page" className="flex-1 text-xs text-muted-foreground">
-              {t(`صفحة الشرح ${currentPage} مرتبطة بـ`, `Board page ${currentPage} is linked to`)}
-            </label>
-            <input id="whiteboard-pdf-source-page" data-testid="whiteboard-source-page" type="number"
-              min={1} max={pageCount} inputMode="numeric" value={sourcePage ?? ''}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                onSourcePageChange(value === '' ? null : Math.max(1, Math.min(pageCount, Math.floor(Number(value)))));
-              }}
-              className="h-8 w-16 rounded-md border border-input bg-background px-2 text-center font-mono-num text-xs outline-none focus:border-ring" />
-            <span className="text-xs text-muted-foreground">{t('PDF', 'PDF')}</span>
-          </div>
-          <button type="button" data-testid="button-whiteboard-unlink-source" aria-pressed={sourcePage === null}
-            onClick={() => onSourcePageChange(null)}
-            className="min-h-8 rounded-md border border-border/70 px-2 text-[11px] text-muted-foreground hover:bg-secondary">
-            {sourcePage === null ? t('غير مرتبطة بصفحة PDF', 'Unlinked from PDF') : t('إلغاء الربط', 'Unlink')}
-          </button>
-        </section>
+        {pageCount > 0 && (
+          <section className="space-y-2 border-b border-border/70 py-3">
+            <h3 className="text-xs font-semibold text-muted-foreground">{t('مرجع صفحة PDF لهذه الصفحة', 'PDF source for this board page')}</h3>
+            <div className="flex items-center gap-2">
+              <label htmlFor="whiteboard-pdf-source-page" className="flex-1 text-xs text-muted-foreground">
+                {t(`صفحة الشرح ${currentPage} مرتبطة بـ`, `Board page ${currentPage} is linked to`)}
+              </label>
+              <input id="whiteboard-pdf-source-page" data-testid="whiteboard-source-page" type="number"
+                min={1} max={pageCount} inputMode="numeric" value={sourcePage ?? ''}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  onSourcePageChange(value === '' ? null : Math.max(1, Math.min(pageCount, Math.floor(Number(value)))));
+                }}
+                className="h-8 w-16 rounded-md border border-input bg-background px-2 text-center font-mono-num text-xs outline-none focus:border-ring" />
+              <span className="text-xs text-muted-foreground">{t('PDF', 'PDF')}</span>
+            </div>
+            <button type="button" data-testid="button-whiteboard-unlink-source" aria-pressed={sourcePage === null}
+              onClick={() => onSourcePageChange(null)}
+              className="min-h-8 rounded-md border border-border/70 px-2 text-[11px] text-muted-foreground hover:bg-secondary">
+              {sourcePage === null ? t('غير مرتبطة بصفحة PDF', 'Unlinked from PDF') : t('إلغاء الربط', 'Unlink')}
+            </button>
+          </section>
+        )}
 
         <section className="space-y-2 border-b border-border/70 py-3">
           <h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">

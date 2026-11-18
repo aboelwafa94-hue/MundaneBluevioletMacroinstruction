@@ -155,7 +155,8 @@ export function resizeGeometryFromHandle<T extends EditableGeometry>(
     const points = [...start.points];
     points[index * 2] = point.x;
     points[index * 2 + 1] = point.y;
-    return { ...start, points } as T;
+    const { crystal: _crystal, ...editablePolygon } = start;
+    return { ...editablePolygon, points } as T;
   }
   if (!('x1' in start)) return start;
   const center = { x: (start.x1 + start.x2) / 2, y: (start.y1 + start.y2) / 2 };

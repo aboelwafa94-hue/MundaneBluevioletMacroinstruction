@@ -46,6 +46,12 @@ export const DEFAULT_WALLPAPER_ADJUSTMENTS: Record<AppTheme, ThemeWallpaperAdjus
   },
 };
 
+export const DEFAULT_STARTUP_PORTRAIT_ADJUSTMENTS: ThemeWallpaperAdjustments = {
+  ...DEFAULT_WALLPAPER_ADJUSTMENTS.dark,
+  fit: 'contain',
+};
+export const DEFAULT_STARTUP_PORTRAIT_OVERLAY = 0;
+
 export function normalizeHexColor(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
   const normalized = value.trim();

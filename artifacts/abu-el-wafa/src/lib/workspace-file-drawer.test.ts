@@ -204,10 +204,10 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /workspace-whiteboard:/);
   assert.match(workspace, /data-workspace-board-overlay=/);
   assert.match(workspace, /annotationLayer === 'board' \? sharedWhiteboardIdRef\.current/);
-  assert.match(workspace, /const sharedWhiteboardMode = !!sharedWhiteboardId && layer === 'board';/);
-  assert.match(workspace, /sharedWhiteboardMode \? \[NOTE_SIZE\] : sizes/);
-  assert.match(workspace, /const pageCount = sharedWhiteboardMode \? 1 : sizes\?\.length/);
-  assert.match(workspace, /const targetPageCount = sharedWhiteboardId && nextLayer === 'board'/);
+  assert.match(workspace, /const whiteboardScopeId = sharedWhiteboardId \?\? docId/);
+  assert.match(workspace, /pageCount = layer === 'board' \? whiteboardPages\.length/);
+  assert.match(workspace, /const targetPageCount = nextLayer === 'board'\s*\? whiteboardPages\.length/);
+  assert.match(workspace, /for \(const \[ownerId, group\] of grouped\) await saveAnnotationBatch\(ownerId, group\)/);
   assert.match(workspace, /<WorkspaceToolbarPortal host=\{toolbarPortalHost\} enabled=\{toolbarPortalEnabled\}>[\s\S]*data-testid="fullscreen-reader-controls"/);
   assert.match(workspace, /data-testid="fullscreen-page-counter"/);
   assert.match(workspace, /shortcutOwner=\{layout\.activePane === pane\}/);

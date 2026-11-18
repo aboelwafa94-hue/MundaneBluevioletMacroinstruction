@@ -43,10 +43,10 @@ test('legacy view state still opens on its saved layer and initializes the other
 
 test('board source-page references are independent, optional, and stable while navigating', () => {
   const initial = normalizeBoardPageReferences({}, 12);
-  assert.equal(sourcePageForBoardPage(initial, 2, 12), 2);
+  assert.equal(sourcePageForBoardPage(initial, 2, 12), null);
   const edited = setBoardPageReference(initial, 2, 7, 12);
   assert.equal(sourcePageForBoardPage(edited, 2, 12), 7);
-  assert.equal(sourcePageForBoardPage(edited, 3, 12), 3);
+  assert.equal(sourcePageForBoardPage(edited, 3, 12), null);
   const unlinked = setBoardPageReference(edited, 2, null, 12);
   assert.equal(sourcePageForBoardPage(unlinked, 2, 12), null);
   assert.equal(sourcePageForBoardPage(edited, 2, 12), 7);
@@ -58,6 +58,7 @@ test('whiteboard view settings normalize safe defaults and page selections', () 
     orientation: 'landscape', displayMode: 'stretch', scrollAxis: 'horizontal', paperSize: 'original', template: 'blank',
   });
   assert.deepEqual(normalizeWhiteboardDisplaySettings({}), DEFAULT_WHITEBOARD_DISPLAY);
+  assert.equal(DEFAULT_WHITEBOARD_DISPLAY.displayMode, 'fit-width');
   assert.equal(normalizeWhiteboardDisplaySettings({ paperSize: 'a3' }).orientation, 'portrait');
   assert.deepEqual(WHITEBOARD_PAPER_SIZE_OPTIONS.map(({ value }) => value), ['original', 'a4', 'a3']);
   assert.deepEqual(WHITEBOARD_TEMPLATE_OPTIONS.map(({ value }) => value), [

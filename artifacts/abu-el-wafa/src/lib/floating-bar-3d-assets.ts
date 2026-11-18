@@ -6,7 +6,7 @@ import lassoUrl from '../assets/floating-bar-uploaded-tools/lasso.png?url';
 import ballpointUrl from '../assets/floating-bar-uploaded-tools/ballpoint.png?url';
 import markerUrl from '../assets/floating-bar-3d/marker.png?url';
 import pencilUrl from '../assets/floating-bar-uploaded-tools/pencil.png?url';
-import shapePenUrl from '../assets/floating-bar-uploaded-tools/shape-pen.png?url';
+import shapeLibraryUrl from '../assets/floating-bar-uploaded-tools/shapes-library.png?url';
 import { radialModern3DIconUrl } from './radial-modern-3d-assets';
 
 const floatingBar3DAssets: Record<string, string> = {
@@ -17,7 +17,7 @@ const floatingBar3DAssets: Record<string, string> = {
   highlight: highlighterUrl,
   eraser: eraserUrl,
   select: lassoUrl,
-  shapes: shapePenUrl,
+  shapes: shapeLibraryUrl,
   pointer: laserPenUrl,
   laser: laserPenUrl,
   'laser-pen': laserPenUrl,

@@ -1,13 +1,19 @@
-import type { ShapeTool } from './annotations';
+import type { CrystalCellModel, PolygonObj, ShapeTool } from './annotations';
 
 export const PARAMETRIC_SHAPES = [
   'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
   'cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone',
+  'tetragonal-cell', 'monoclinic-cell', 'triclinic-cell',
 ] as const satisfies readonly ShapeTool[];
 
 export type ParametricShape = (typeof PARAMETRIC_SHAPES)[number];
 export type ShapePoint = { x: number; y: number };
-export type ParametricGeometry = { points: number[]; closed: boolean; breaks?: number[] };
+export type ParametricGeometry = {
+  points: number[];
+  closed: boolean;
+  breaks?: number[];
+  crystal?: PolygonObj['crystal'];
+};
 
 export function isParametricShape(tool: string): tool is ParametricShape {
   return (PARAMETRIC_SHAPES as readonly string[]).includes(tool);
@@ -52,6 +58,92 @@ function edgesOf(points: ShapePoint[]): ShapePoint[][] {
   return points.map((point, index) => [point, points[(index + 1) % points.length]!]);
 }
 
+const CRYSTAL_EDGES: [number, number][] = [
+  [0, 1], [1, 2], [2, 3], [3, 0],
+  [4, 5], [5, 6], [6, 7], [7, 4],
+  [0, 4], [1, 5], [2, 6], [3, 7],
+];
+
+function crystalVertices(model: CrystalCellModel): [number, number, number][] {
+  const a: [number, number, number] = [1, 0, 0];
+  const b: [number, number, number] = model === 'triclinic-cell' ? [0.2, 1, 0] : [0, 1, 0];
+  const c: [number, number, number] = model === 'tetragonal-cell'
+    ? [0, 0, 1.28]
+    : model === 'monoclinic-cell'
+      ? [0.34, 0, 1.12]
+      : [0.28, 0.24, 1.06];
+  const add = (...vectors: [number, number, number][]): [number, number, number] => vectors.reduce(
+    (point, vector) => [point[0] + vector[0], point[1] + vector[1], point[2] + vector[2]],
+    [0, 0, 0],
+  );
+  return [
+    add(), add(a), add(a, b), add(b),
+    add(c), add(a, c), add(a, b, c), add(b, c),
+  ];
+}
+
+function projectCrystalCell(crystal: NonNullable<PolygonObj['crystal']>): ParametricGeometry {
+  const { vertices, edges, frame, rotationX, rotationY } = crystal;
+  const center3d = vertices.reduce(
+    (center, point) => [center[0] + point[0] / vertices.length, center[1] + point[1] / vertices.length, center[2] + point[2] / vertices.length],
+    [0, 0, 0] as [number, number, number],
+  );
+  const rx = (-24 + rotationX) * Math.PI / 180;
+  const ry = (32 + rotationY) * Math.PI / 180;
+  const projected = vertices.map(([x, y, z]) => {
+    const px = x - center3d[0], py = y - center3d[1], pz = z - center3d[2];
+    const x1 = px;
+    const y1 = py * Math.cos(rx) - pz * Math.sin(rx);
+    const z1 = py * Math.sin(rx) + pz * Math.cos(rx);
+    return {
+      x: x1 * Math.cos(ry) + z1 * Math.sin(ry),
+      y: y1,
+    };
+  });
+  const minX = Math.min(...projected.map((point) => point.x));
+  const maxX = Math.max(...projected.map((point) => point.x));
+  const minY = Math.min(...projected.map((point) => point.y));
+  const maxY = Math.max(...projected.map((point) => point.y));
+  const width = Math.max(maxX - minX, 0.001);
+  const height = Math.max(maxY - minY, 0.001);
+  const scale = Math.max(0, Math.min(frame.width / width, frame.height / height) * 0.86);
+  const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+  const screenPoints = projected.map((point) => ({
+    x: center.x + point.x * scale,
+    y: center.y - point.y * scale,
+  }));
+  return {
+    points: edges.flatMap(([from, to]) => [
+      screenPoints[from]!.x, screenPoints[from]!.y,
+      screenPoints[to]!.x, screenPoints[to]!.y,
+    ]),
+    breaks: edges.slice(1).map((_, index) => (index + 1) * 2),
+    closed: false,
+    crystal,
+  };
+}
+
+function createCrystalCell(model: CrystalCellModel, start: ShapePoint, end: ShapePoint): ParametricGeometry {
+  const frame = {
+    x: Math.min(start.x, end.x),
+    y: Math.min(start.y, end.y),
+    width: Math.abs(end.x - start.x),
+    height: Math.abs(end.y - start.y),
+  };
+  return projectCrystalCell({
+    model, vertices: crystalVertices(model), edges: CRYSTAL_EDGES,
+    frame, rotationX: 0, rotationY: 0,
+  });
+}
+
+export function rotateCrystalCell(object: PolygonObj, deltaX: number, deltaY: number): PolygonObj {
+  if (object.type !== 'polyline' || !object.crystal) return object;
+  const rotationX = Math.max(-85, Math.min(85, object.crystal.rotationX + deltaY));
+  const rotationY = ((object.crystal.rotationY + deltaX + 180) % 360 + 360) % 360 - 180;
+  const crystal = { ...object.crystal, rotationX, rotationY };
+  return { ...object, ...projectCrystalCell(crystal), crystal };
+}
+
 export function createParametricGeometry(
   shape: ParametricShape,
   start: ShapePoint,
@@ -86,6 +178,10 @@ export function createParametricGeometry(
     { x: left + width * 0.24, y: top }, { x: right, y: top },
     { x: right - width * 0.24, y: bottom }, { x: left, y: bottom },
   ]);
+
+  if (shape === 'tetragonal-cell' || shape === 'monoclinic-cell' || shape === 'triclinic-cell') {
+    return createCrystalCell(shape, start, end);
+  }
 
   if (shape === 'cube' || shape === 'cuboid') {
     const depthX = width * 0.24, depthY = height * 0.24;

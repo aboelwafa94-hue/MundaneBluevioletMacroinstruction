@@ -177,6 +177,12 @@ export async function deleteDoc(id: string) {
 export async function getBlob(id: string): Promise<Blob | undefined> {
   return run(['blobs'], 'readonly', (tx) => req(tx.objectStore('blobs').get(id) as IDBRequest<Blob | undefined>));
 }
+export async function putBlob(id: string, blob: Blob): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').put(blob, id)));
+}
+export async function deleteBlob(id: string): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(id)));
+}
 export async function getThemeWallpaper(theme: ThemeWallpaper): Promise<Blob | undefined> {
   return getBlob(`${THEME_WALLPAPER_KEY}${theme}`);
 }
@@ -274,6 +280,17 @@ export async function getAnnotations(key: string): Promise<AnnObj[]> {
   const v = await run(['annotations'], 'readonly', (tx) =>
     req(tx.objectStore('annotations').get(key) as IDBRequest<{ objects: AnnObj[] } | undefined>));
   return v?.objects ?? [];
+}
+
+/** Returns only stored annotation page numbers, without loading annotation payloads. */
+export async function listAnnotationPageNumbers(docId: string, layer: Layer): Promise<number[]> {
+  const prefix = `${docId}::${layer}::`;
+  const keys = await run(['annotations'], 'readonly', (tx) =>
+    req(tx.objectStore('annotations').getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`))));
+  return keys.flatMap((key) => {
+    const suffix = String(key).slice(prefix.length);
+    return /^\d+$/.test(suffix) && Number(suffix) > 0 ? [Number(suffix)] : [];
+  }).sort((a, b) => a - b);
 }
 
 /** Writes several page layers + touches doc.updatedAt atomically. */
@@ -651,8 +668,20 @@ function validateLocalBackup(value: unknown): asserts value is LocalBackup {
     }
     if (annotationKeys.has(key)) throw new Error('تحتوي النسخة الاحتياطية على تعليق مكرر');
     annotationKeys.add(key);
-    const ownerId = [...documentIds].find((id) => key.startsWith(`${id}::`));
-    if (!ownerId) throw new Error('تعليق مرتبط بمستند غير موجود في النسخة الاحتياطية');
+    const separator = key.indexOf('::');
+    const ownerId = key.slice(0, separator);
+    if (documentIds.has(ownerId)) continue;
+    const sharedBoardPrefix = 'workspace-whiteboard:';
+    const linkedDocuments = ownerId.startsWith(sharedBoardPrefix)
+      ? ownerId.slice(sharedBoardPrefix.length).split(':').map((part) => {
+        try { return decodeURIComponent(part); } catch { return ''; }
+      })
+      : [];
+    const isValidSharedBoard = linkedDocuments.length === 2
+      && linkedDocuments[0] !== linkedDocuments[1]
+      && linkedDocuments.every((id) => documentIds.has(id))
+      && /^::board::[1-9]\d*$/.test(key.slice(ownerId.length));
+    if (!isValidSharedBoard) throw new Error('تعليق مرتبط بمستند غير موجود في النسخة الاحتياطية');
   }
 }
 

@@ -19,6 +19,7 @@ import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
 import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
+import { WhiteboardPageManager } from '@/components/whiteboard-page-manager';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
 import { GeometryToolDrawToggle, GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
@@ -28,7 +29,7 @@ import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remo
 import { useCalculator } from '@/components/calculator';
 import { useFloatingBubble } from '@/components/floating-bubble-stack';
 import {
-  annKey, clearPdfAnnotations, clearPresentationAnnotations, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, restorePdfAnnotations, uid,
+  annKey, clearPdfAnnotations, clearPresentationAnnotations, deleteBlob, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, listAnnotationPageNumbers, putBlob, restorePdfAnnotations, uid,
   listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
@@ -64,11 +65,13 @@ import { recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime
 import { cn } from '@/lib/utils';
 import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, layerViewFor, normalizeBoardPageReferences,
-  normalizeLayerView, normalizeWhiteboardFileSettingsOverrides, patchWhiteboardFileSettingsOverrides, resolveWhiteboardDisplaySettings,
-  setBoardPageReference, sourcePageForBoardPage,
+  normalizeLayerView, normalizeWhiteboardFileSettingsOverrides, normalizeWhiteboardPageAppearance,
+  normalizeWhiteboardPageState, patchWhiteboardFileSettingsOverrides, resolveWhiteboardDisplaySettings,
+  resolveWhiteboardPageAppearance, setBoardPageReference, sourcePageForBoardPage, whiteboardPageStateKey,
   whiteboardDisplaySettingsKey, whiteboardPageSize,
   type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode,
-  type WhiteboardFileSettingsOverrides, type WhiteboardOrientation, type WhiteboardTemplate,
+  type WhiteboardFileSettingsOverrides, type WhiteboardOrientation, type WhiteboardPageAppearance,
+  type WhiteboardPageInfo, type WhiteboardPageState, type WhiteboardTemplate, type WhiteboardPhotoAsset,
 } from '@/lib/whiteboard-state';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
@@ -86,6 +89,7 @@ import {
 } from '@/lib/pdf-page-navigation';
 import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
 import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
+import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { isTauri } from '@tauri-apps/api/core';
@@ -152,6 +156,24 @@ const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
 const WHITEBOARD_PAGE_GAP = 4;
 const PDF_CONTINUOUS_PAGE_GAP = 2;
+async function imageFileDimensions(file: Blob) {
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(file);
+    try { return { width: bitmap.width, height: bitmap.height }; }
+    finally { bitmap.close(); }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise<{ width: number; height: number }>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+      image.onerror = () => reject(new Error('تعذر قراءة أبعاد الصورة'));
+      image.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 const mainToolbarGroupById = new Map(MAIN_TOOLBAR_CATALOG.map((entry) => [entry.id, entry.group] as const));
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
@@ -1384,6 +1406,7 @@ function Workspace({
     readJSON<Partial<DocumentViewState>>(viewStorageKey, readJSON<Partial<DocumentViewState>>(baseViewStorageKey, {})),
   );
   const whiteboardScopeId = sharedWhiteboardId ?? docId;
+  const sourceReferenceScopeId = sharedWhiteboardId ? `${sharedWhiteboardId}:${docId}` : whiteboardScopeId;
   const sharedWhiteboardIdRef = useRef(sharedWhiteboardId);
   sharedWhiteboardIdRef.current = sharedWhiteboardId;
   const annotationKeyFor = useCallback((annotationLayer: Layer, annotationPage: number) =>
@@ -1441,27 +1464,60 @@ function Workspace({
     }
   }, [whiteboardScopeId, whiteboardSettingsState]);
   const [sourceReferencesState, setSourceReferencesState] = useState(() => ({
-    docId: whiteboardScopeId, value: readJSON<unknown>(boardPageReferencesKey(whiteboardScopeId), {}),
+    docId: sourceReferenceScopeId, value: readJSON<unknown>(boardPageReferencesKey(sourceReferenceScopeId), {}),
   }));
   const sourceReferences = normalizeBoardPageReferences(
-    sourceReferencesState.docId === whiteboardScopeId ? sourceReferencesState.value : readJSON<unknown>(boardPageReferencesKey(whiteboardScopeId), {}),
+    sourceReferencesState.docId === sourceReferenceScopeId ? sourceReferencesState.value : readJSON<unknown>(boardPageReferencesKey(sourceReferenceScopeId), {}),
     meta?.pageCount ?? 0,
   );
   const updateBoardSourceReference = useCallback((boardPage: number, sourcePage: number | null) => {
     setSourceReferencesState((current) => {
-      const source = current.docId === whiteboardScopeId ? current.value : readJSON<unknown>(boardPageReferencesKey(whiteboardScopeId), {});
+      const source = current.docId === sourceReferenceScopeId
+        ? current.value
+        : readJSON<unknown>(boardPageReferencesKey(sourceReferenceScopeId), {});
       const references = normalizeBoardPageReferences(source, meta?.pageCount ?? 0);
       return {
-        docId: whiteboardScopeId,
+        docId: sourceReferenceScopeId,
         value: setBoardPageReference(references, boardPage, sourcePage, meta?.pageCount ?? 0),
       };
     });
-  }, [meta?.pageCount, whiteboardScopeId]);
+  }, [meta?.pageCount, sourceReferenceScopeId]);
+  const [whiteboardPageState, setWhiteboardPageState] = useState(() => ({
+    scopeId: whiteboardScopeId,
+    value: normalizeWhiteboardPageState(readJSON<unknown>(whiteboardPageStateKey(whiteboardScopeId), null)),
+  }));
+  const lastWhiteboardPageSignature = useRef(JSON.stringify(whiteboardPageState.value));
+  const [hydratedWhiteboardScope, setHydratedWhiteboardScope] = useState('');
+  const whiteboardPages = whiteboardPageState.scopeId === whiteboardScopeId
+    ? whiteboardPageState.value.pages
+    : normalizeWhiteboardPageState(null).pages;
   useEffect(() => {
-    if (sourceReferencesState.docId === whiteboardScopeId) {
-      writeJSON(boardPageReferencesKey(whiteboardScopeId), normalizeBoardPageReferences(sourceReferencesState.value, meta?.pageCount ?? 0));
+    if (whiteboardPageState.scopeId !== hydratedWhiteboardScope || hydratedWhiteboardScope !== whiteboardScopeId) return;
+    writeJSON(whiteboardPageStateKey(whiteboardScopeId), whiteboardPageState.value);
+    const signature = JSON.stringify(whiteboardPageState.value);
+    if (signature === lastWhiteboardPageSignature.current) return;
+    lastWhiteboardPageSignature.current = signature;
+    window.dispatchEvent(new CustomEvent('aew:whiteboard-pages-updated', {
+      detail: { scopeId: whiteboardScopeId, value: whiteboardPageState.value },
+    }));
+  }, [hydratedWhiteboardScope, whiteboardPageState, whiteboardScopeId]);
+  useEffect(() => {
+    const onPagesUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ scopeId?: string; value?: unknown }>).detail;
+      if (detail?.scopeId !== whiteboardScopeId || !detail.value) return;
+      const value = normalizeWhiteboardPageState(detail.value);
+      lastWhiteboardPageSignature.current = JSON.stringify(value);
+      setWhiteboardPageState({ scopeId: whiteboardScopeId, value });
+      setHydratedWhiteboardScope(whiteboardScopeId);
+    };
+    window.addEventListener('aew:whiteboard-pages-updated', onPagesUpdated);
+    return () => window.removeEventListener('aew:whiteboard-pages-updated', onPagesUpdated);
+  }, [whiteboardScopeId]);
+  useEffect(() => {
+    if (sourceReferencesState.docId === sourceReferenceScopeId) {
+      writeJSON(boardPageReferencesKey(sourceReferenceScopeId), normalizeBoardPageReferences(sourceReferencesState.value, meta?.pageCount ?? 0));
     }
-  }, [meta?.pageCount, sourceReferencesState, whiteboardScopeId]);
+  }, [meta?.pageCount, sourceReferenceScopeId, sourceReferencesState]);
   const [pageSettingsState, setPageSettingsState] = useState(() => ({ docId, value: readDocumentPageSettings(docId) }));
   useLayoutEffect(() => {
     if (shortcutOwner && viewStateScope) {
@@ -1923,6 +1979,8 @@ function Workspace({
   const [pptxExportBusy, setPptxExportBusy] = useState<null | 'pdf' | 'pptx'>(null);
   const [whiteboardExportOpen, setWhiteboardExportOpen] = useState(false);
   const [whiteboardExportBusy, setWhiteboardExportBusy] = useState(false);
+  const [whiteboardPageManagerOpen, setWhiteboardPageManagerOpen] = useState(false);
+  const [whiteboardPdfImportProgress, setWhiteboardPdfImportProgress] = useState<{ done: number; total: number } | null>(null);
   const [pdfAnnotationExportOpen, setPdfAnnotationExportOpen] = useState(false);
   const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
   const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
@@ -1930,6 +1988,7 @@ function Workspace({
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
   const navigationPageRef = useRef(initialPage);
+  const pendingBoardNavigation = useRef<number | null>(null);
   const previousPageForMotion = useRef(initialPage);
   const pageMotionDirection = page < previousPageForMotion.current ? 'previous' : 'next';
   useEffect(() => { previousPageForMotion.current = page; }, [page]);
@@ -2241,7 +2300,7 @@ function Workspace({
           setZoom(1);
           fitApplied.current = false;
         } else {
-          applyFitMode('page');
+          applyFitMode(whiteboardDisplay.displayMode === 'fit-width' ? 'width' : 'page');
         }
       } else if (meta?.kind === 'pdf') {
         fullscreenScrollDrivenPage.current = null;
@@ -2287,7 +2346,7 @@ function Workspace({
         };
       }
       const restoredFit = previousView.layer === 'board'
-        ? whiteboardDisplay.displayMode === 'stretch' ? null : 'page'
+        ? whiteboardDisplay.displayMode === 'stretch' ? null : whiteboardDisplay.displayMode === 'fit-width' ? 'width' : 'page'
         : previousView.fit;
       const preserveLockedZoom = layer === previousView.layer && zoomLockedRef.current;
       const restoredZoom = preserveLockedZoom ? zoom : previousView.zoom;
@@ -2396,7 +2455,11 @@ function Workspace({
         setLoadError(null);
         const savedPage = initialView.layerViews?.[initialLayer]?.page
           ?? (Number.isFinite(initialView.page) ? initialView.page! : (m.lastPage || 1));
-        const sp = Math.min(Math.max(1, savedPage), m.pageCount);
+        const storedBoardPages = initialLayer === 'board'
+          ? readJSON<Partial<WhiteboardPageState> | null>(whiteboardPageStateKey(whiteboardScopeId), null)?.pages?.length
+          : undefined;
+        const initialLayerPageCount = initialLayer === 'board' ? Math.max(1, storedBoardPages ?? 1) : m.pageCount;
+        const sp = Math.min(Math.max(1, savedPage), initialLayerPageCount);
         startPage.current = sp;
         initialScrollTop.current = initialLayerView.scrollTop;
         setPage(sp);
@@ -2516,7 +2579,75 @@ function Workspace({
       cancelPdfTiming('open', docId);
       cancelPdfTiming('firstPage', docId);
     };
-  }, [docId, initialView]);
+  }, [docId, initialView, whiteboardScopeId]);
+
+  /* ---------- independent whiteboard pages and safe legacy migration ---------- */
+  useEffect(() => {
+    if (!meta || meta.id !== docId || (meta.kind === 'pdf' && !pdf)) return;
+    let alive = true;
+    const scopeId = whiteboardScopeId;
+    setHydratedWhiteboardScope('');
+    void (async () => {
+      const key = whiteboardPageStateKey(scopeId);
+      const saved = readJSON<unknown>(key, null);
+      const savedState = saved && typeof saved === 'object' ? saved as Partial<WhiteboardPageState> : null;
+      const storedPages = Array.isArray(savedState?.pages) ? savedState!.pages! : [];
+      const annotatedPages = await listAnnotationPageNumbers(scopeId, 'board');
+      const savedReferences = normalizeBoardPageReferences(
+        readJSON<unknown>(boardPageReferencesKey(sourceReferenceScopeId), {}),
+        meta.pageCount,
+      );
+      const referencedPages = Object.keys(savedReferences).map(Number)
+        .filter((number) => Number.isInteger(number) && number > 0);
+      const legacyPageNumbers = [...annotatedPages, ...referencedPages];
+      const count = Math.max(1, storedPages.length, ...legacyPageNumbers);
+      const fallbackSizes: Array<{ width: number; height: number } | null> = Array.from({ length: count }, (_, index) => {
+        const item = storedPages[index] as Partial<WhiteboardPageInfo> | undefined;
+        if (item && Number.isFinite(item.width) && Number.isFinite(item.height)) {
+          return { width: item.width!, height: item.height! };
+        }
+        const cached = readJSON<Array<[number, number] | null> | null>(sizeKey(docId), null);
+        const entry = cached?.[index];
+        if (Array.isArray(entry) && Number.isFinite(entry[0]) && Number.isFinite(entry[1]) && entry[0] > 0 && entry[1] > 0) {
+          return { width: entry[0], height: entry[1] };
+        }
+        return null;
+      });
+      if (pdf) {
+        for (const boardPage of annotatedPages) {
+          if (boardPage > pdf.numPages || fallbackSizes[boardPage - 1]) continue;
+          let sourcePage: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+          try {
+            sourcePage = await pdf.getPage(boardPage);
+            const viewport = sourcePage.getViewport({ scale: 1 });
+            fallbackSizes[boardPage - 1] = { width: viewport.width, height: viewport.height };
+          } finally {
+            sourcePage?.cleanup();
+          }
+        }
+      }
+      const next = normalizeWhiteboardPageState(saved, count, legacyPageNumbers, fallbackSizes);
+      if (!alive) return;
+      setWhiteboardPageState({ scopeId, value: next });
+      setHydratedWhiteboardScope(scopeId);
+      if (layer === 'board') {
+        setPage((current) => {
+          const requested = initialView.layerViews?.board?.page
+            ?? (initialView.layer === 'board' ? initialView.page : current);
+          const pageToKeep = savedState?.pages?.length ? current : requested;
+          const restored = Math.max(1, Math.min(next.pages.length, pageToKeep ?? 1));
+          setPageInput(String(restored));
+          return restored;
+        });
+      }
+    })().catch((error) => {
+      if (alive) {
+        setHydratedWhiteboardScope('');
+        toast({ title: t('تعذر استعادة صفحات السبورة المحفوظة', 'Could not restore saved whiteboard pages'), description: (error as Error).message, variant: 'destructive' });
+      }
+    });
+    return () => { alive = false; };
+  }, [docId, initialView, layer, meta, pdf, sourceReferenceScopeId, t, toast, whiteboardScopeId]);
 
   /* ---------- page sizes: lazy, sequential, batched ---------- */
   const pendingSizes = useRef(new Map<number, Size>());
@@ -2576,21 +2707,39 @@ function Workspace({
   /* ---------- layout ---------- */
   const activeTurnMode = layer === 'board' || isPdfFullscreen ? 'continuous' : pageSettings.turnMode;
   const activeNavigationStep = layer === 'board' || isPdfFullscreen ? 1 : pageSettings.navigationStep;
-  const sharedWhiteboardMode = !!sharedWhiteboardId && layer === 'board';
   const layoutSizes = useMemo(
-    () => !sizes ? null : sharedWhiteboardMode ? [NOTE_SIZE] : sizes,
-    [sharedWhiteboardMode, sizes],
+    () => layer === 'board'
+      ? whiteboardPages.map(({ width, height }) => ({ w: width, h: height }))
+      : sizes,
+    [layer, sizes, whiteboardPages],
   );
-  const currentSourceSize = sharedWhiteboardMode ? NOTE_SIZE : sizes?.[page - 1] ?? NOTE_SIZE;
-  const boardPageDimensions = whiteboardPageSize(whiteboardDisplay.orientation, {
+  const currentBoardInfo = whiteboardPages[page - 1] ?? whiteboardPages[0];
+  const currentSourceSize = layer === 'board'
+    ? { w: currentBoardInfo?.width ?? NOTE_SIZE.w, h: currentBoardInfo?.height ?? NOTE_SIZE.h }
+    : sizes?.[page - 1] ?? NOTE_SIZE;
+  const defaultBoardAppearance = useMemo<WhiteboardPageAppearance>(() => ({
+    orientation: whiteboardDisplay.orientation,
+    paperSize: whiteboardDisplay.paperSize,
+    template: whiteboardDisplay.template,
+    background: whiteboardBackground,
+    customColor: whiteboardCustomColor,
+    lineSpacing: whiteboardLineSpacing,
+    lineColor: whiteboardLineColor,
+  }), [
+    whiteboardBackground, whiteboardCustomColor, whiteboardDisplay.orientation,
+    whiteboardDisplay.paperSize, whiteboardDisplay.template, whiteboardLineColor, whiteboardLineSpacing,
+  ]);
+  const currentBoardAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, currentBoardInfo);
+  const boardPageDimensions = whiteboardPageSize(currentBoardAppearance.orientation, {
     width: currentSourceSize.w, height: currentSourceSize.h,
-  }, whiteboardDisplay.paperSize);
+  }, currentBoardAppearance.paperSize);
   const layout = useMemo<Layout | null>(() => {
     if (!layoutSizes) return null;
     const rotated = layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270);
     const pages = layer === 'board'
-      ? layoutSizes.map((size) => {
-        const boardSize = whiteboardPageSize(whiteboardDisplay.orientation, { width: size.w, height: size.h }, whiteboardDisplay.paperSize);
+      ? layoutSizes.map((size, index) => {
+        const pageAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, whiteboardPages[index]);
+        const boardSize = whiteboardPageSize(pageAppearance.orientation, { width: size.w, height: size.h }, pageAppearance.paperSize);
         return { w: boardSize.width, h: boardSize.height };
       })
       : layoutSizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
@@ -2676,9 +2825,14 @@ function Workspace({
       totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, box.w, box.h]);
+  }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.template, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardPages, box.w, box.h]);
   layoutRef.current = layout;
-  const pageCount = sharedWhiteboardMode ? 1 : sizes?.length ?? meta?.pageCount ?? 1;
+  const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
+  const sourcePdfPageCount = meta?.kind === 'pdf' ? pdf?.numPages ?? meta.pageCount : 0;
+  const currentPdfSourcePage = Math.max(1, Math.min(
+    sourcePdfPageCount || 1,
+    layerViewsRef.current.page?.page ?? initialView.layerViews?.page?.page ?? meta?.lastPage ?? 1,
+  ));
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
   const canGoPrevious = activeTurnMode === 'spread' ? spreadStartPage > 1 : page > 1;
   const canGoNext = activeTurnMode === 'spread' ? spreadStartPage + 2 <= pageCount : page < pageCount;
@@ -3215,14 +3369,12 @@ function Workspace({
       ...current,
       zoom: nextLayer === 'board' && whiteboardDisplay.displayMode === 'stretch' ? 1 : current.zoom,
       fit: nextLayer === 'board'
-        ? whiteboardDisplay.displayMode === 'stretch' ? null : 'page'
+        ? whiteboardDisplay.displayMode === 'stretch' ? null : whiteboardDisplay.displayMode === 'fit-width' ? 'width' : 'page'
         : current.fit ?? pageSettings.fitMode,
     };
-    const targetPageCount = sharedWhiteboardId && nextLayer === 'board'
-      ? 1
-      : sharedWhiteboardId && nextLayer === 'page' && layer === 'board'
-        ? sizes?.length ?? meta?.pageCount ?? 1
-        : pageCount;
+    const targetPageCount = nextLayer === 'board'
+      ? whiteboardPages.length
+      : sizes?.length ?? meta?.pageCount ?? 1;
     const target = normalizeLayerView({
       ...targetBase,
       page: Math.max(1, Math.min(targetPageCount, targetBase.page)),
@@ -3246,8 +3398,8 @@ function Workspace({
     setFit(target.fit);
     setFitRequest((request) => request + 1);
     fitApplied.current = false;
-    if (nextLayer === 'board' && !isFs) toggleFullscreen();
-  }, [cancelWheelMotion, fit, isFs, layer, meta?.pageCount, onWorkspaceWhiteboardChange, pane, page, pageCount, pageSettings.fitMode, sharedWhiteboardId, sizes, toggleFullscreen, whiteboardDisplay.displayMode, zoom]);
+    if (nextLayer === 'board' && whiteboardDisplay.displayMode === 'full-screen' && !isFs) toggleFullscreen();
+  }, [cancelWheelMotion, fit, isFs, layer, meta?.pageCount, onWorkspaceWhiteboardChange, pane, page, pageCount, pageSettings.fitMode, sizes, toggleFullscreen, whiteboardDisplay.displayMode, whiteboardPages.length, zoom]);
 
   const changeWhiteboardOrientation = useCallback((orientation: WhiteboardOrientation) => {
     updateWhiteboardDisplay({ orientation });
@@ -3258,11 +3410,9 @@ function Workspace({
       if (!isFs) toggleFullscreen();
       else applyFitMode('page');
     } else {
-      if (layer !== 'board' && isFs) toggleFullscreen();
-      if (layer === 'board' && !isFs) toggleFullscreen();
-      if (displayMode === 'fit-page') {
-        if (layer !== 'board' || isFs) applyFitMode('page');
-      }
+      if (layer === 'board' && isFs) toggleFullscreen();
+      if (displayMode === 'fit-width') applyFitMode('width');
+      else if (displayMode === 'fit-page') applyFitMode('page');
       else { setFit(null); setZoom(1); fitApplied.current = false; }
     }
   }, [applyFitMode, isFs, layer, toggleFullscreen, updateWhiteboardDisplay]);
@@ -3337,7 +3487,9 @@ function Workspace({
     const onAnnotationsUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ docId?: string; key?: string; objects?: AnnObj[] }>).detail;
       if (
-        detail?.docId !== docId || typeof detail.key !== 'string' || !Array.isArray(detail.objects)
+        (detail?.docId !== docId && !(sharedWhiteboardIdRef.current && typeof detail?.key === 'string'
+          && detail.key.startsWith(`${sharedWhiteboardIdRef.current}::board::`)))
+        || typeof detail.key !== 'string' || !Array.isArray(detail.objects)
         || !cache.current.has(detail.key) || pending.current.has(detail.key)
       ) return;
       cache.current.set(detail.key, detail.objects);
@@ -3354,7 +3506,18 @@ function Workspace({
     pending.current.clear();
     setSaveState('saving');
     chain.current = chain.current
-      .then(() => saveAnnotationBatch(docId, entries))
+      .then(async () => {
+        const grouped = new Map<string, Array<[string, AnnObj[]]>>();
+        for (const entry of entries) {
+          const separator = entry[0].indexOf('::');
+          if (separator < 1) throw new Error('مفتاح تعليقات غير صالح');
+          const ownerId = entry[0].slice(0, separator);
+          const group = grouped.get(ownerId) ?? [];
+          group.push(entry);
+          grouped.set(ownerId, group);
+        }
+        for (const [ownerId, group] of grouped) await saveAnnotationBatch(ownerId, group);
+      })
       .then(() => {
         if (!pending.current.size) setSaveState('saved');
         setSaveError(null);
@@ -3430,10 +3593,13 @@ function Workspace({
     const keys: string[] = [];
     for (let i = rf; i <= rl; i++) {
       keys.push(annotationKeyFor(layer, i + 1));
-      if (layer === 'board' && overlay) keys.push(annotationKeyFor('page', i + 1));
+      if (layer === 'board' && overlay) {
+        const sourcePage = sourcePageForBoardPage(sourceReferences, i + 1, sourcePdfPageCount);
+        if (sourcePage) keys.push(annotationKeyFor('page', sourcePage));
+      }
     }
     ensureLoaded(keys);
-  }, [meta, rf, rl, layer, overlay, docId, ensureLoaded]);
+  }, [meta, rf, rl, layer, overlay, docId, ensureLoaded, sourceReferencesState, sourcePdfPageCount]);
 
   const apply = useCallback((k: string, next: AnnObj[]) => {
     cache.current.set(k, next);
@@ -3834,7 +4000,7 @@ function Workspace({
   }, [docId, flush, highlightBehindInk, meta, pageCount, pdf, t, toast]);
 
   const exportWhiteboard = useCallback(async (format: WhiteboardExportFormat, selectedPages: number[]) => {
-    if (!meta || layer !== 'board' || !sizes) return;
+    if (!meta || layer !== 'board') return;
     const pagesToExport = [...new Set(selectedPages)]
       .filter((number) => Number.isInteger(number) && number >= 1 && number <= pageCount)
       .sort((a, b) => a - b);
@@ -3844,12 +4010,19 @@ function Workspace({
       await flush();
       const pages: WhiteboardExportPage[] = [];
       for (const boardPage of pagesToExport) {
-        const sourceSize = sizes[boardPage - 1];
+        const pageInfo = whiteboardPages[boardPage - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
+        const pageAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, pageInfo);
         pages.push({
           boardPage,
-          sourceWidth: sourceSize?.w ?? boardPageDimensions.width,
-          sourceHeight: sourceSize?.h ?? boardPageDimensions.height,
+          sourceWidth: pageInfo.width,
+          sourceHeight: pageInfo.height,
           objects: await getAnnotations(annotationKeyFor('board', boardPage)),
+          appearance: {
+            ...pageAppearance,
+            background: pageAppearance.background === 'dark'
+              ? '#0b111b'
+              : pageAppearance.background === 'custom' ? pageAppearance.customColor : '#ffffff',
+          },
         });
       }
       const result = await createWhiteboardExport(pages, {
@@ -3875,8 +4048,9 @@ function Workspace({
       setWhiteboardExportBusy(false);
     }
   }, [
-    whiteboardBackground, whiteboardCustomColor, whiteboardLineColor, whiteboardLineSpacing, boardPageDimensions.height, boardPageDimensions.width,
-    docId, flush, getAnnotations, highlightBehindInk, layer, meta, pageCount, sizes, t, toast, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.template,
+    defaultBoardAppearance, docId, flush, getAnnotations, highlightBehindInk, layer, meta, pageCount, t, toast,
+    whiteboardPages, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.template,
+    whiteboardBackground, whiteboardCustomColor, whiteboardLineColor, whiteboardLineSpacing,
   ]);
 
   const deleteSelected = useCallback(() => {
@@ -3889,6 +4063,13 @@ function Workspace({
   const onSelect = useCallback((k: string, ids: string[]) => {
     setSel((cur) => (ids.length ? { key: k, ids } : cur.key === k || !cur.ids.length ? { key: '', ids: [] } : cur));
   }, []);
+  const updateSelectedWhiteboardImage = useCallback((patch: Partial<Pick<ImageObj, 'opacity' | 'placement'>>) => {
+    if (layer !== 'board' || sel.ids.length !== 1 || sel.key !== annotationKeyFor('board', page)) return;
+    const objects = cache.current.get(sel.key) ?? [];
+    commit(sel.key, objects.map((object) =>
+      object.type === 'image' && sel.ids.includes(object.id) ? { ...object, ...patch } : object,
+    ));
+  }, [annotationKeyFor, commit, layer, page, sel]);
 
   const currentKey = annotationKeyFor(layer, page);
   selectedAnnotationTargetRef.current = (target) => {
@@ -3938,6 +4119,149 @@ function Workspace({
       setSaveError((e as Error).message);
     }
   };
+
+  const appendWhiteboardPages = useCallback((newPages: WhiteboardPageInfo[]) => {
+    if (!newPages.length || hydratedWhiteboardScope !== whiteboardScopeId) return 0;
+    const scopeId = whiteboardScopeId;
+    const savedCount = whiteboardPages.length;
+    const firstNewPage = savedCount + 1;
+    setWhiteboardPageState((current) => {
+      const base = current.scopeId === scopeId
+        ? current.value
+        : normalizeWhiteboardPageState(readJSON<unknown>(whiteboardPageStateKey(scopeId), null));
+      return {
+        scopeId,
+        value: { version: 1, pages: [...base.pages, ...newPages] },
+      };
+    });
+    pendingBoardNavigation.current = firstNewPage;
+    setPage(firstNewPage);
+    setPageInput(String(firstNewPage));
+    navigationPageRef.current = firstNewPage;
+    return firstNewPage;
+  }, [hydratedWhiteboardScope, navigationPageRef, whiteboardPages.length, whiteboardScopeId]);
+
+  const addWhiteboardPages = useCallback((
+    count: number,
+    appearance: WhiteboardPageAppearance,
+    saveAppearanceOverride: boolean,
+  ) => {
+    if (hydratedWhiteboardScope !== whiteboardScopeId) {
+      toast({ title: t('السبورة ما زالت تُحمّل', 'The board is still loading'), variant: 'destructive' });
+      return;
+    }
+    const safeCount = Math.max(1, Math.min(200, Math.floor(count)));
+    const pageAppearance = normalizeWhiteboardPageAppearance(appearance);
+    appendWhiteboardPages(Array.from({ length: safeCount }, () => ({
+      width: NOTE_SIZE.w,
+      height: NOTE_SIZE.h,
+      ...(saveAppearanceOverride ? { appearance: pageAppearance } : {}),
+    })));
+  }, [appendWhiteboardPages, hydratedWhiteboardScope, t, toast, whiteboardScopeId]);
+
+  const saveWhiteboardPhoto = useCallback(async (file: File): Promise<WhiteboardPhotoAsset> => {
+    const dimensions = await imageFileDimensions(file);
+    const id = uid();
+    const blobKey = `aew:whiteboard-photo:${id}`;
+    await putBlob(blobKey, file);
+    return {
+      id,
+      name: file.name || t('صورة', 'Photo'),
+      blobKey,
+      width: dimensions.width,
+      height: dimensions.height,
+      createdAt: Date.now(),
+    };
+  }, [t]);
+
+  const applyWhiteboardPhoto = useCallback(async (
+    asset: WhiteboardPhotoAsset,
+    options: { pages: number[]; opacity: number; placement: 'behind' | 'front' },
+  ) => {
+    const blob = await getBlob(asset.blobKey);
+    if (!blob) throw new Error(t('الصورة غير موجودة في المكتبة المحلية.', 'The photo is missing from the local library.'));
+    const targetPages = [...new Set(options.pages)]
+      .filter((target) => Number.isInteger(target) && target >= 1 && target <= whiteboardPages.length);
+    if (!targetPages.length) throw new Error(t('لم يتم اختيار صفحات صالحة.', 'No valid board pages were selected.'));
+    let selectedImage: { key: string; id: string } | null = null;
+    for (const targetPage of targetPages) {
+      const sourceSize = whiteboardPages[targetPage - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
+      const scale = Math.min(
+        (sourceSize.width * 0.82) / Math.max(1, asset.width),
+        (sourceSize.height * 0.82) / Math.max(1, asset.height),
+      );
+      const width = Math.max(1, asset.width * scale);
+      const height = Math.max(1, asset.height * scale);
+      const image: ImageObj = {
+        id: uid(), type: 'image', color: '#13213a', src: '', assetId: asset.blobKey,
+        x: (sourceSize.width - width) / 2, y: (sourceSize.height - height) / 2,
+        width, height, opacity: Math.max(0.05, Math.min(1, options.opacity)),
+        placement: options.placement, lockAspectRatio: true,
+      };
+      const key = annotationKeyFor('board', targetPage);
+      const current = await loadAnnotationRecord(key);
+      commit(key, [...current, image]);
+      if (!selectedImage || targetPage === page) selectedImage = { key, id: image.id };
+    }
+    if (selectedImage) {
+      setPrefs((current) => ({ ...current, tool: 'select' }));
+      setSel({ key: selectedImage.key, ids: [selectedImage.id] });
+    }
+    await flush();
+  }, [annotationKeyFor, commit, flush, loadAnnotationRecord, page, t, whiteboardPages]);
+
+  const importPdfPagesToWhiteboard = useCallback(async (requestedPages: number[]) => {
+    if (!pdf || meta?.kind !== 'pdf' || hydratedWhiteboardScope !== whiteboardScopeId) {
+      throw new Error(t('افتح ملف PDF وانتظر اكتمال تحميله أولًا.', 'Open a PDF and wait for it to finish loading first.'));
+    }
+    const pdfPages = [...new Set(requestedPages)]
+      .filter((sourcePage) => Number.isInteger(sourcePage) && sourcePage >= 1 && sourcePage <= pdf.numPages)
+      .sort((a, b) => a - b);
+    if (!pdfPages.length) throw new Error(t('لم يتم اختيار صفحات PDF صالحة.', 'No valid PDF pages were selected.'));
+
+    const created: Array<{ blobKey: string; sourcePage: number; width: number; height: number }> = [];
+    setWhiteboardPdfImportProgress({ done: 0, total: pdfPages.length });
+    try {
+      for (let index = 0; index < pdfPages.length; index++) {
+        const sourcePage = pdfPages[index];
+        const raster = await rasterizePdfPage(pdf, sourcePage);
+        const blobKey = `aew:whiteboard-pdf:${uid()}`;
+        await putBlob(blobKey, raster.blob);
+        created.push({ blobKey, sourcePage, width: raster.width, height: raster.height });
+        setWhiteboardPdfImportProgress({ done: index + 1, total: pdfPages.length });
+      }
+      const firstPage = appendWhiteboardPages(created.map((item) => ({ width: item.width, height: item.height })));
+      if (!firstPage) throw new Error(t('تعذر إضافة صفحات جديدة إلى السبورة.', 'Could not add pages to the board.'));
+      for (let index = 0; index < created.length; index++) {
+        const item = created[index];
+        const boardPage = firstPage + index;
+        const image: ImageObj = {
+          id: uid(), type: 'image', color: '#13213a', src: '', assetId: item.blobKey,
+          x: 0, y: 0, width: item.width, height: item.height, opacity: 1, placement: 'behind',
+          lockAspectRatio: true,
+        };
+        commit(annotationKeyFor('board', boardPage), [image]);
+        updateBoardSourceReference(boardPage, item.sourcePage);
+      }
+      await flush();
+      toast({
+        title: t('تمت إضافة صفحات PDF إلى السبورة', 'PDF pages added to the board'),
+        description: t(`أُضيفت ${created.length} صفحة كصور محلية مستقلة دون تعديل الملف الأصلي.`, `${created.length} pages were copied locally; the original file was not changed.`),
+      });
+    } catch (error) {
+      await Promise.all(created.map((item) => deleteBlob(item.blobKey).catch(() => undefined)));
+      throw error;
+    } finally {
+      setWhiteboardPdfImportProgress(null);
+    }
+  }, [appendWhiteboardPages, annotationKeyFor, commit, flush, hydratedWhiteboardScope, meta?.kind, pdf, t, toast, updateBoardSourceReference, whiteboardScopeId]);
+
+  useEffect(() => {
+    const target = pendingBoardNavigation.current;
+    if (layer !== 'board' || target == null || target > pageCount || !layout) return;
+    pendingBoardNavigation.current = null;
+    goPage(target);
+  }, [goPage, layer, layout, pageCount]);
 
   /* ---------- tool props ---------- */
   const isShape = SHAPE_TOOLS.includes(prefs.tool);
@@ -4532,7 +4856,7 @@ function Workspace({
   const frameFrom = Math.max(0, range.vf - framePadding);
   const frameTo = Math.min(pageCount - 1, range.vl + framePadding);
   const slots: number[] = [];
-  if (layout) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
+  if (layout && meta) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
   const canUndo = undoStack.current.length > 0;
   const canRedo = redoStack.current.length > 0;
   const currentObjs = cache.current.get(currentKey) ?? [];
@@ -4841,6 +5165,10 @@ function Workspace({
                 {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}
                 {!readerControls.collapsed && <>
                   {layer === 'board' && <>
+                    <IconBtn testId="button-manage-whiteboard-pages" label={t('إدارة صفحات السبورة والصور والقوالب', 'Manage board pages, photos and templates')}
+                      active={whiteboardPageManagerOpen} onClick={() => setWhiteboardPageManagerOpen(true)}>
+                      <FilePlus2 className="size-4" />
+                    </IconBtn>
                     <IconBtn testId="button-toggle-overlay" label={t('إظهار الصفحة بشفافية خلف السبورة', 'Translucent page overlay')} active={overlay} onClick={() => setOverlay((value) => !value)}><Layers className="size-4" /></IconBtn>
                     <WhiteboardSettingsMenu
                       orientation={whiteboardDisplay.orientation}
@@ -4854,8 +5182,8 @@ function Workspace({
                       lineColor={whiteboardLineColor}
                       scrollSettings={{ preset: effectiveWhiteboardScrollSettings.preset, sensitivity: effectiveWhiteboardScrollSettings.sensitivity }}
                       currentPage={page}
-                      pageCount={pageCount}
-                      sourcePage={sourcePageForBoardPage(sourceReferences, page, pageCount)}
+                      pageCount={sourcePdfPageCount}
+                      sourcePage={sourcePageForBoardPage(sourceReferences, page, sourcePdfPageCount)}
                       fileSettingsCustomized={Object.keys(whiteboardDisplayOverrides).length > 0}
                       onOrientationChange={changeWhiteboardOrientation}
                       onDisplayModeChange={changeWhiteboardDisplayMode}
@@ -5205,7 +5533,7 @@ function Workspace({
           data-toolbar-inset-left={toolbarReaderInsets.left || undefined}
           data-zoom-pick-mode={isPdfFullscreen ? zoomPickMode ?? undefined : undefined}
           data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
-          {!layout ? (
+          {!layout || !meta ? (
             <div className="p-7 flex flex-col items-center gap-7">
               {[0, 1].map((i) => <div key={i} className="w-[min(640px,90%)] aspect-[1/1.414] rounded-sm shimmer bg-[hsl(218_30%_14%)]" />)}
             </div>
@@ -5217,6 +5545,11 @@ function Workspace({
                 const live = i >= rf && i <= rl;
                 const objs = cache.current.get(k);
                 const sz = layoutSizes![i];
+                const boardInfo = whiteboardPages[n - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
+                const boardAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, boardInfo);
+                const sourcePdfPage = layer === 'board'
+                  ? sourcePageForBoardPage(sourceReferences, n, sourcePdfPageCount)
+                  : null;
                 return (
                   <PageSlot
                     key={`${docId}-${layer}-${n}`}
@@ -5251,12 +5584,15 @@ function Workspace({
                     imageNoteUrl={meta!.imageNote ? imageNoteUrl : null}
                     fullscreen={isFs}
                     paper={meta!.paper ?? 'grid'}
-                    boardBackground={whiteboardBackground}
-                    boardCustomColor={whiteboardCustomColor}
-                    boardTemplate={whiteboardDisplay.template}
-                    boardLineSpacing={whiteboardLineSpacing}
-                    boardLineColor={whiteboardLineColor}
-                    boardLineScale={layout.hs[i] / Math.max(1, whiteboardPageSize(whiteboardDisplay.orientation, { width: sz.w, height: sz.h }, whiteboardDisplay.paperSize).height)}
+                    boardBackground={boardAppearance.background}
+                    boardCustomColor={boardAppearance.customColor}
+                    boardTemplate={boardAppearance.template}
+                    boardLineSpacing={boardAppearance.lineSpacing}
+                    boardLineColor={boardAppearance.lineColor}
+                    boardLineScale={layout.hs[i] / Math.max(1, whiteboardPageSize(boardAppearance.orientation, { width: sz.w, height: sz.h }, boardAppearance.paperSize).height)}
+                    sourcePage={sourcePdfPage}
+                    sourcePageWidth={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.w : undefined}
+                    sourcePageHeight={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.h : undefined}
                     pdf={pdf}
                     pptxRenderer={pptxRenderer}
                     pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
@@ -5267,7 +5603,9 @@ function Workspace({
                     current={n === page}
                     overlay={overlay}
                     objects={objs}
-                    overlayObjs={layer === 'board' && overlay ? cache.current.get(annotationKeyFor('page', n)) : undefined}
+                    overlayObjs={layer === 'board' && overlay && sourcePdfPage
+                      ? cache.current.get(annotationKeyFor('page', sourcePdfPage))
+                      : undefined}
                     tool={prefs.tool}
                     inputMode={inputMode}
                     androidAutoInputRouting={androidAutoInputRouting}
@@ -5296,9 +5634,9 @@ function Workspace({
                     onError={setRenderError}
                     onSize={reportSize}
                     boardLabel={layer === 'board'
-                      ? sourcePageForBoardPage(sourceReferences, n, pageCount) == null
+                      ? sourcePdfPage == null
                         ? t(`سبورة الصفحة ${n} · غير مرتبطة بصفحة PDF`, `Board page ${n} · unlinked from PDF`)
-                        : t(`سبورة الصفحة ${n} · صفحة PDF ${sourcePageForBoardPage(sourceReferences, n, pageCount)}`, `Board page ${n} · PDF page ${sourcePageForBoardPage(sourceReferences, n, pageCount)}`)
+                        : t(`سبورة الصفحة ${n} · صفحة PDF ${sourcePdfPage}`, `Board page ${n} · PDF page ${sourcePdfPage}`)
                       : t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
                     geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' ? geometryTools : null}
                     onGeometryChange={updateGeometryTools}
@@ -5692,6 +6030,26 @@ function Workspace({
             onExport={(format, pages) => { void exportWhiteboard(format, pages); }}
           />
         )}
+        {layer === 'board' && (
+          <WhiteboardPageManager
+            open={whiteboardPageManagerOpen}
+            onOpenChange={setWhiteboardPageManagerOpen}
+            currentPage={page}
+            pageCount={pageCount}
+            pdfPageCount={sourcePdfPageCount}
+            pdfCurrentPage={currentPdfSourcePage}
+            currentAppearance={currentBoardAppearance}
+            pdfBusy={whiteboardPdfImportProgress}
+            selectedImage={layer === 'board' && sel.ids.length === 1 && sel.key === annotationKeyFor('board', page)
+              ? cache.current.get(sel.key)?.find((object): object is ImageObj => object.type === 'image' && sel.ids.includes(object.id)) ?? null
+              : null}
+            onUpdateSelectedImage={updateSelectedWhiteboardImage}
+            onAddPages={addWhiteboardPages}
+            onImportPdfPages={importPdfPagesToWhiteboard}
+            onSavePhoto={saveWhiteboardPhoto}
+            onApplyPhoto={applyWhiteboardPhoto}
+          />
+        )}
         <PdfAnnotationExportDialog
           open={pdfAnnotationExportOpen}
           onOpenChange={setPdfAnnotationExportOpen}
@@ -5754,6 +6112,13 @@ function Workspace({
               </span>
             </button>
             {layer === 'board' && (
+              <>
+                <button type="button" data-testid="button-manage-whiteboard-pages" title={t('إدارة صفحات السبورة والصور والقوالب', 'Manage board pages, photos and templates')}
+                  aria-label={t('إدارة صفحات السبورة والصور والقوالب', 'Manage board pages, photos and templates')}
+                  onClick={() => setWhiteboardPageManagerOpen(true)}
+                  className="pointer-events-auto inline-grid size-7 place-items-center rounded-md border border-border/70 text-foreground hover:bg-secondary">
+                  <FilePlus2 className="size-3.5" />
+                </button>
               <WhiteboardSettingsMenu
                 orientation={whiteboardDisplay.orientation}
                 displayMode={whiteboardDisplay.displayMode}
@@ -5766,8 +6131,8 @@ function Workspace({
                 lineColor={whiteboardLineColor}
                 scrollSettings={{ preset: effectiveWhiteboardScrollSettings.preset, sensitivity: effectiveWhiteboardScrollSettings.sensitivity }}
                 currentPage={page}
-                pageCount={pageCount}
-                sourcePage={sourcePageForBoardPage(sourceReferences, page, pageCount)}
+                pageCount={sourcePdfPageCount}
+                sourcePage={sourcePageForBoardPage(sourceReferences, page, sourcePdfPageCount)}
                 fileSettingsCustomized={Object.keys(whiteboardDisplayOverrides).length > 0}
                 onOrientationChange={changeWhiteboardOrientation}
                 onDisplayModeChange={changeWhiteboardDisplayMode}
@@ -5789,6 +6154,7 @@ function Workspace({
                 onOpenExport={() => setWhiteboardExportOpen(true)}
                 onOpenAppSettings={() => goSettings('whiteboard')}
               />
+              </>
             )}
             {isPdfFullscreen
               ? <span data-testid="status-scroll-axis-fixed" title={t('يتم تمرير صفحات الملف رأسيًا في وضع ملء الشاشة', 'Fullscreen scrolls through the document vertically')}
@@ -5843,6 +6209,7 @@ interface SlotProps {
   eraserOnlyHighlighter: boolean; eraserSensitivity: number; eraserPressureEnabled: boolean;
   pressureCapability: PressureCapability;
   boardBackground: BoardBackground; boardCustomColor: string; boardTemplate: WhiteboardTemplate; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
+  sourcePage: number | null; sourcePageWidth?: number; sourcePageHeight?: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   pptxTransitionFromPage: number | null; pptxTransitionId: number | null; onPptxTransitionComplete: (id: number) => void;
   penSettings: PenSettings; drawingProfile: DrawingToolProfile; highlightBehindInk: boolean;
@@ -5932,8 +6299,13 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
               }} />
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
-                {background}
-                {showPptxAnnotations && p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.pageW} h={p.pageH} highlightBehindInk={p.highlightBehindInk} />}
+                {p.sourcePage && p.pdf && p.live && (
+                  <div data-testid="board-source-page-overlay" className="absolute inset-0">
+                    <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.sourcePage}
+                      scale={p.pdfRenderScale ?? p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} />
+                  </div>
+                )}
+                {showPptxAnnotations && p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.sourcePageWidth ?? p.pageW} h={p.sourcePageHeight ?? p.pageH} highlightBehindInk={p.highlightBehindInk} />}
               </div>
             )}
           </>
