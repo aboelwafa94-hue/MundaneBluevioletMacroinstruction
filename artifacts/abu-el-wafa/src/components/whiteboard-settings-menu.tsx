@@ -2,7 +2,14 @@ import { Gauge, Paintbrush, Rows3, Settings2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { ScrollPreset, ScrollSettings } from '@/lib/scroll-settings';
 import { useSettings, type BoardBackground } from '@/lib/settings';
-import type { WhiteboardDisplayMode, WhiteboardOrientation } from '@/lib/whiteboard-state';
+import {
+  WHITEBOARD_PAPER_SIZE_OPTIONS,
+  WHITEBOARD_TEMPLATE_OPTIONS,
+  type WhiteboardDisplayMode,
+  type WhiteboardOrientation,
+  type WhiteboardPaperSize,
+  type WhiteboardTemplate,
+} from '@/lib/whiteboard-state';
 
 const BACKGROUNDS: Array<{ value: BoardBackground; ar: string; en: string }> = [
   { value: 'light', ar: 'أبيض', en: 'White' },
@@ -28,17 +35,18 @@ const PRESETS: Array<{ value: ScrollPreset; ar: string; en: string }> = [
 ];
 
 export function WhiteboardSettingsMenu({
-  orientation, displayMode, scrollAxis, background, customColor, ruled, lineSpacing, lineColor, scrollSettings,
+  orientation, displayMode, scrollAxis, paperSize, template, background, customColor, lineSpacing, lineColor, scrollSettings,
   currentPage, pageCount, sourcePage, fileSettingsCustomized, onOrientationChange, onDisplayModeChange,
-  onScrollAxisChange, onBackgroundChange, onCustomColorChange, onRuledChange, onLineSpacingChange,
+  onScrollAxisChange, onPaperSizeChange, onTemplateChange, onBackgroundChange, onCustomColorChange, onLineSpacingChange,
   onLineColorChange, onScrollSettingsChange, onResetFileSettings, onSourcePageChange, onOpenExport, onOpenAppSettings,
 }: {
   orientation: WhiteboardOrientation;
   displayMode: WhiteboardDisplayMode;
   scrollAxis: 'vertical' | 'horizontal';
+  paperSize: WhiteboardPaperSize;
+  template: WhiteboardTemplate;
   background: 'light' | 'dark' | 'custom';
   customColor: string;
-  ruled: boolean;
   lineSpacing: number;
   lineColor: string;
   scrollSettings: Pick<ScrollSettings, 'preset' | 'sensitivity'>;
@@ -49,9 +57,10 @@ export function WhiteboardSettingsMenu({
   onOrientationChange(value: WhiteboardOrientation): void;
   onDisplayModeChange(value: WhiteboardDisplayMode): void;
   onScrollAxisChange(value: 'vertical' | 'horizontal'): void;
+  onPaperSizeChange(value: WhiteboardPaperSize): void;
+  onTemplateChange(value: WhiteboardTemplate): void;
   onBackgroundChange(value: 'light' | 'dark' | 'custom'): void;
   onCustomColorChange(value: string): void;
-  onRuledChange(value: boolean): void;
   onLineSpacingChange(value: number): void;
   onLineColorChange(value: string): void;
   onScrollSettingsChange(patch: Partial<Pick<ScrollSettings, 'preset' | 'sensitivity'>>): void;
@@ -117,9 +126,21 @@ export function WhiteboardSettingsMenu({
         </section>
 
         <section className="space-y-2 border-b border-border/70 py-3">
+          <h3 className="text-xs font-semibold text-muted-foreground">{t('مقاس صفحة السبورة', 'Whiteboard paper size')}</h3>
+          <div className="grid grid-cols-3 gap-1.5">
+            {WHITEBOARD_PAPER_SIZE_OPTIONS.map((choice) => (
+              <button key={choice.value} type="button" data-testid={`whiteboard-paper-size-${choice.value}`}
+                aria-pressed={paperSize === choice.value} onClick={() => onPaperSizeChange(choice.value)}
+                className={`min-h-9 rounded-lg border px-1.5 text-[10px] ${
+                  paperSize === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)] text-foreground' : 'border-border/70 text-muted-foreground hover:bg-secondary'
+                }`}>
+                {t(choice.ar, choice.en)}
+              </button>
+            ))}
+          </div>
           <h3 className="text-xs font-semibold text-muted-foreground">{t('اتجاه صفحة السبورة', 'Whiteboard page orientation')}</h3>
-          <div className="grid grid-cols-2 gap-1.5">
-            {ORIENTATIONS.map((choice) => (
+          <div className="grid grid-cols-3 gap-1.5">
+            {ORIENTATIONS.filter((choice) => choice.value !== 'original' || paperSize === 'original').map((choice) => (
               <button key={choice.value} type="button" data-testid={`whiteboard-orientation-${choice.value}`}
                 aria-pressed={orientation === choice.value} onClick={() => onOrientationChange(choice.value)}
                 className={`min-h-9 rounded-lg border px-2 text-xs ${
@@ -189,18 +210,23 @@ export function WhiteboardSettingsMenu({
         <section className="space-y-2 border-b border-border/70 py-3">
           <h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
             <Rows3 className="size-3.5 text-[hsl(var(--petrol))]" />
-            {t('السطور', 'Ruled lines')}
+            {t('قالب صفحة السبورة', 'Whiteboard page template')}
           </h3>
-          <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs">
-            <input data-testid="whiteboard-ruled-toggle" type="checkbox" checked={ruled}
-              onChange={(event) => onRuledChange(event.currentTarget.checked)}
-              className="size-4 accent-[hsl(var(--petrol))]" />
-            <span>{t('إظهار سطور على السبورة', 'Show ruled lines')}</span>
-          </label>
-          {ruled && (
+          <div className="grid grid-cols-2 gap-1.5">
+            {WHITEBOARD_TEMPLATE_OPTIONS.map((choice) => (
+              <button key={choice.value} type="button" data-testid={`whiteboard-template-${choice.value}`}
+                aria-pressed={template === choice.value} onClick={() => onTemplateChange(choice.value)}
+                className={`min-h-9 rounded-lg border px-2 text-[11px] ${
+                  template === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)] text-foreground' : 'border-border/70 text-muted-foreground hover:bg-secondary'
+                }`}>
+                {t(choice.ar, choice.en)}
+              </button>
+            ))}
+          </div>
+          {(template === 'ruled' || template === 'grid') && (
             <>
               <label htmlFor="whiteboard-line-spacing" className="flex items-center justify-between gap-3 text-xs">
-                <span>{t('المسافة بين السطور', 'Line spacing')}</span>
+                <span>{template === 'grid' ? t('حجم المربعات', 'Grid square size') : t('المسافة بين السطور', 'Line spacing')}</span>
                 <output data-testid="whiteboard-line-spacing-value" htmlFor="whiteboard-line-spacing"
                   className="font-mono-num text-[hsl(var(--gold))]">{lineSpacing} px</output>
               </label>
@@ -209,14 +235,16 @@ export function WhiteboardSettingsMenu({
                 onChange={(event) => onLineSpacingChange(Number(event.currentTarget.value))}
                 aria-label={t('المسافة بين سطور السبورة', 'Whiteboard line spacing')}
                 className="w-full accent-[hsl(var(--petrol))]" />
-              <label className="flex items-center justify-between gap-3 text-xs">
+            </>
+          )}
+          {template !== 'blank' && (
+            <label className="flex items-center justify-between gap-3 text-xs">
                 <span>{t('لون السطور', 'Line color')}</span>
                 <input data-testid="whiteboard-line-color" type="color" value={lineColor}
                   onChange={(event) => onLineColorChange(event.currentTarget.value)}
-                  aria-label={t('لون سطور السبورة', 'Whiteboard line color')}
+                  aria-label={t('لون خطوط قالب السبورة', 'Whiteboard template line color')}
                   className="size-8 cursor-pointer rounded-md border border-border bg-transparent p-0.5" />
               </label>
-            </>
           )}
         </section>
 

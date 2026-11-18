@@ -1,6 +1,8 @@
 export type WorkspaceLayer = 'page' | 'board';
 export type WhiteboardOrientation = 'original' | 'portrait' | 'landscape';
 export type WhiteboardDisplayMode = 'fit-page' | 'full-screen' | 'stretch';
+export type WhiteboardPaperSize = 'original' | 'a4' | 'a3';
+export type WhiteboardTemplate = 'blank' | 'ruled' | 'grid' | 'split-halves' | 'columns-three' | 'thirds' | 'margin';
 export type ScrollAxis = 'vertical' | 'horizontal';
 export type LayerFitMode = 'width' | 'page' | 'fill' | 'stretch' | null;
 
@@ -25,6 +27,8 @@ export interface WhiteboardDisplaySettings {
   orientation: WhiteboardOrientation;
   displayMode: WhiteboardDisplayMode;
   scrollAxis: ScrollAxis;
+  paperSize: WhiteboardPaperSize;
+  template: WhiteboardTemplate;
 }
 
 export interface WhiteboardFileSettingsOverrides extends Partial<WhiteboardDisplaySettings> {
@@ -48,7 +52,30 @@ export const DEFAULT_WHITEBOARD_DISPLAY: WhiteboardDisplaySettings = {
   orientation: 'original',
   displayMode: 'full-screen',
   scrollAxis: 'vertical',
+  paperSize: 'original',
+  template: 'blank',
 };
+
+export const WHITEBOARD_PAPER_SIZE = {
+  a4: { width: 595, height: 842 },
+  a3: { width: 842, height: 1191 },
+} as const;
+
+export const WHITEBOARD_TEMPLATE_OPTIONS: Array<{ value: WhiteboardTemplate; ar: string; en: string }> = [
+  { value: 'blank', ar: 'فارغة', en: 'Blank' },
+  { value: 'ruled', ar: 'مسطرة', en: 'Ruled' },
+  { value: 'grid', ar: 'مربعات', en: 'Grid' },
+  { value: 'split-halves', ar: 'نصفان', en: 'Two halves' },
+  { value: 'columns-three', ar: 'ثلاثة أعمدة', en: 'Three columns' },
+  { value: 'thirds', ar: 'ثلث وثلثان', en: 'One-third / two-thirds' },
+  { value: 'margin', ar: 'هامش جانبي', en: 'Side margin' },
+];
+
+export const WHITEBOARD_PAPER_SIZE_OPTIONS: Array<{ value: WhiteboardPaperSize; ar: string; en: string }> = [
+  { value: 'original', ar: 'أبعاد الملف الحالية', en: 'Current dimensions' },
+  { value: 'a4', ar: 'A4', en: 'A4' },
+  { value: 'a3', ar: 'A3', en: 'A3' },
+];
 
 export const WHITEBOARD_PAGE_SIZE = {
   portrait: { width: 595, height: 842 },
@@ -58,10 +85,29 @@ export const WHITEBOARD_PAGE_SIZE = {
 export function whiteboardPageSize(
   orientation: WhiteboardOrientation,
   original: { width: number; height: number },
+  paperSize: WhiteboardPaperSize = 'a4',
 ) {
-  return orientation === 'original'
-    ? { width: Math.max(1, original.width), height: Math.max(1, original.height) }
-    : WHITEBOARD_PAGE_SIZE[orientation];
+  const source = {
+    width: Math.max(1, original.width),
+    height: Math.max(1, original.height),
+  };
+  const size = paperSize === 'a3' ? WHITEBOARD_PAPER_SIZE.a3
+    : paperSize === 'a4' ? WHITEBOARD_PAPER_SIZE.a4
+      : source;
+  const wantsLandscape = orientation === 'landscape'
+    || (orientation === 'original' && size.width > size.height);
+  const isLandscape = size.width > size.height;
+  if (wantsLandscape === isLandscape) return { ...size };
+  return { width: size.height, height: size.width };
+}
+
+/** X positions measured from the physical left edge; Arabic inline-start is the right edge. */
+export function whiteboardTemplateDividerPositions(template: WhiteboardTemplate): number[] {
+  if (template === 'split-halves') return [0.5];
+  if (template === 'columns-three') return [1 / 3, 2 / 3];
+  if (template === 'thirds') return [2 / 3];
+  if (template === 'margin') return [0.86];
+  return [];
 }
 
 export const whiteboardDisplaySettingsKey = (docId: string) => `aew:whiteboard-display:${docId}`;
@@ -111,21 +157,33 @@ export function normalizeWhiteboardDisplaySettings(
   value: unknown,
   fallback: WhiteboardDisplaySettings = DEFAULT_WHITEBOARD_DISPLAY,
 ): WhiteboardDisplaySettings {
-  const input = value && typeof value === 'object' ? value as Partial<WhiteboardDisplaySettings> : {};
+  const input = value && typeof value === 'object' ? value as Partial<WhiteboardDisplaySettings> & { ruled?: unknown } : {};
+  const paperSize = input.paperSize === 'original' || input.paperSize === 'a4' || input.paperSize === 'a3'
+    ? input.paperSize : fallback.paperSize;
+  const requestedOrientation = input.orientation === 'original' || input.orientation === 'portrait' || input.orientation === 'landscape'
+    ? input.orientation : fallback.orientation;
   return {
-    orientation: input.orientation === 'original' || input.orientation === 'portrait' || input.orientation === 'landscape'
-      ? input.orientation : fallback.orientation,
+    orientation: paperSize !== 'original' && requestedOrientation === 'original' ? 'portrait' : requestedOrientation,
     displayMode: input.displayMode === 'full-screen' || input.displayMode === 'stretch' || input.displayMode === 'fit-page'
       ? input.displayMode : fallback.displayMode,
     scrollAxis: input.scrollAxis === 'horizontal' || input.scrollAxis === 'vertical' ? input.scrollAxis : fallback.scrollAxis,
+    paperSize,
+    template: isWhiteboardTemplate(input.template)
+      ? input.template
+      : input.ruled === true ? 'ruled' : fallback.template,
   };
+}
+
+export function isWhiteboardTemplate(value: unknown): value is WhiteboardTemplate {
+  return value === 'blank' || value === 'ruled' || value === 'grid' || value === 'split-halves'
+    || value === 'columns-three' || value === 'thirds' || value === 'margin';
 }
 
 export function normalizeWhiteboardDisplayOverrides(value: unknown): Partial<WhiteboardDisplaySettings> {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const versioned = raw.version === 2 && raw.overrides && typeof raw.overrides === 'object'
-    ? raw.overrides as Partial<WhiteboardDisplaySettings>
-    : raw as Partial<WhiteboardDisplaySettings>;
+    ? raw.overrides as Record<string, unknown>
+    : raw;
   const result: Partial<WhiteboardDisplaySettings> = {
     ...(versioned.orientation === 'original' || versioned.orientation === 'portrait' || versioned.orientation === 'landscape'
       ? { orientation: versioned.orientation } : {}),
@@ -133,6 +191,12 @@ export function normalizeWhiteboardDisplayOverrides(value: unknown): Partial<Whi
       ? { displayMode: versioned.displayMode } : {}),
     ...(versioned.scrollAxis === 'vertical' || versioned.scrollAxis === 'horizontal'
       ? { scrollAxis: versioned.scrollAxis } : {}),
+    ...(versioned.paperSize === 'original' || versioned.paperSize === 'a4' || versioned.paperSize === 'a3'
+      ? { paperSize: versioned.paperSize } : {}),
+    ...(isWhiteboardTemplate(versioned.template)
+      ? { template: versioned.template }
+      : typeof versioned.ruled === 'boolean' && (versioned.ruled || raw.version === 2)
+        ? { template: versioned.ruled ? 'ruled' : 'blank' } : {}),
   };
   // Older versions wrote defaults for every opened file, even when untouched.
   // Drop those legacy defaults so the new app-wide defaults can take effect.
@@ -140,6 +204,8 @@ export function normalizeWhiteboardDisplayOverrides(value: unknown): Partial<Whi
     if (result.orientation === 'original') delete result.orientation;
     if (result.displayMode === 'fit-page') delete result.displayMode;
     if (result.scrollAxis === 'vertical') delete result.scrollAxis;
+    if (result.paperSize === 'original') delete result.paperSize;
+    if (result.template === 'blank') delete result.template;
   }
   return result;
 }
@@ -159,7 +225,6 @@ export function normalizeWhiteboardFileSettingsOverrides(value: unknown): Whiteb
       ? { background: source.background } : {}),
     ...(typeof source.customColor === 'string' && /^#[0-9a-f]{6}$/i.test(source.customColor)
       ? { customColor: source.customColor } : {}),
-    ...(typeof source.ruled === 'boolean' ? { ruled: source.ruled } : {}),
     ...(typeof source.lineSpacing === 'number' && Number.isFinite(source.lineSpacing)
       ? { lineSpacing: Math.max(12, Math.min(72, Math.round(source.lineSpacing))) } : {}),
     ...(typeof source.lineColor === 'string' && /^#[0-9a-f]{6}$/i.test(source.lineColor)
@@ -207,8 +272,10 @@ export function patchWhiteboardFileSettingsOverrides(
   defaults: WhiteboardFileSettingsOverrides,
 ): WhiteboardFileSettingsOverrides {
   const next = normalizeWhiteboardFileSettingsOverrides({ version: 2, overrides: current });
-  Object.assign(next, patchWhiteboardDisplayOverrides(next, patch, defaults as WhiteboardDisplaySettings));
-  for (const key of ['background', 'customColor', 'ruled', 'lineSpacing', 'lineColor'] as const) {
+  const display = patchWhiteboardDisplayOverrides(next, patch, defaults as WhiteboardDisplaySettings);
+  for (const key of ['orientation', 'displayMode', 'scrollAxis', 'paperSize', 'template'] as const) delete next[key];
+  Object.assign(next, display);
+  for (const key of ['background', 'customColor', 'lineSpacing', 'lineColor'] as const) {
     const value = patch[key];
     if (value === undefined) continue;
     if (value === defaults[key]) delete next[key];

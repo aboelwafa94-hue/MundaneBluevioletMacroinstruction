@@ -4,14 +4,18 @@ import { StaticAnnotations } from '@/components/annotation-layer';
 import type { AnnObj } from '@/lib/annotations';
 import { makeImagePdf, makeZip } from './whiteboard-export-core.mjs';
 import {
+  whiteboardTemplateDividerPositions,
   whiteboardPageSize,
   type WhiteboardOrientation,
+  type WhiteboardPaperSize,
+  type WhiteboardTemplate,
 } from './whiteboard-state';
 
 export interface WhiteboardExportAppearance {
   orientation: WhiteboardOrientation;
+  paperSize: WhiteboardPaperSize;
+  template: WhiteboardTemplate;
   background: string;
-  ruled: boolean;
   lineSpacing: number;
   lineColor: string;
 }
@@ -66,7 +70,7 @@ async function renderPage(
   const size = whiteboardPageSize(appearance.orientation, {
     width: page.sourceWidth,
     height: page.sourceHeight,
-  });
+  }, appearance.paperSize);
   const scale = 2;
   const width = size.width * scale;
   const height = size.height * scale;
@@ -78,17 +82,35 @@ async function renderPage(
   context.fillStyle = appearance.background;
   context.fillRect(0, 0, width, height);
 
-  if (appearance.ruled) {
+  if (appearance.template !== 'blank') {
     context.save();
     context.strokeStyle = appearance.lineColor;
-    context.globalAlpha = 0.66;
+    context.globalAlpha = appearance.template === 'grid' ? 0.56 : 0.7;
     context.lineWidth = Math.max(1, scale * 0.55);
     const spacing = Math.max(12, Math.min(72, appearance.lineSpacing)) * scale;
-    for (let y = spacing; y < height; y += spacing) {
-      context.beginPath();
-      context.moveTo(0, y);
-      context.lineTo(width, y);
-      context.stroke();
+    if (appearance.template === 'ruled' || appearance.template === 'grid') {
+      for (let y = spacing; y < height; y += spacing) {
+        context.beginPath();
+        context.moveTo(0, y);
+        context.lineTo(width, y);
+        context.stroke();
+      }
+    }
+    if (appearance.template === 'grid') {
+      for (let x = spacing; x < width; x += spacing) {
+        context.beginPath();
+        context.moveTo(x, 0);
+        context.lineTo(x, height);
+        context.stroke();
+      }
+    } else {
+      for (const position of whiteboardTemplateDividerPositions(appearance.template)) {
+        const x = width * position;
+        context.beginPath();
+        context.moveTo(x, 0);
+        context.lineTo(x, height);
+        context.stroke();
+      }
     }
     context.restore();
   }
@@ -131,7 +153,7 @@ export async function createWhiteboardExport(
       const pageSize = whiteboardPageSize(appearance.orientation, {
         width: page.sourceWidth,
         height: page.sourceHeight,
-      });
+      }, appearance.paperSize);
       rendered.push({
         jpeg: new Uint8Array(await image.blob.arrayBuffer()),
         pixelWidth: image.width,

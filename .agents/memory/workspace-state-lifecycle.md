@@ -37,6 +37,12 @@ When the optional Floating Bar view/navigation group is enabled, keep page navig
 
 **Why:** The user asked to preserve how the whiteboard opens and its current size while extending its controls.
 
+Whiteboard paper size, orientation, and template are presentation settings. Keep source PDF bytes and annotation coordinates unchanged; A4 and A3 use PDF point dimensions, while the "current dimensions" choice follows the source page. Draw ruled, grid, divider, and margin guides only on the whiteboard background, beneath ink, and use the same paper/template choices when exporting.
+
+**Why:** The user explicitly requested ready-made page sizes and writing/comparison layouts without modifying the PDF or saved comments.
+
+**How to apply:** Recalculate whiteboard fit and guide spacing when size or orientation changes. Verify app defaults, per-file overrides, reset-to-app-defaults, light/dark/custom board backgrounds, and export dimensions without changing PDF-page behavior.
+
 **Why:** The user wants whiteboard navigation independent from PDF reading state while retaining the original editable annotations and source files.
 
 **Why:** The user explicitly required aspect-ratio-safe PDF fullscreen, movable crop, and a separate opt-in Stretch mode without losing the saved reading view.
