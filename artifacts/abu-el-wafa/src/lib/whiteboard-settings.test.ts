@@ -218,7 +218,11 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?button-reader-controls-zoom-lock[\s\S]*?<\/>\}/);
   assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
   assert.match(dock, /fullscreen-reader-controls-surface/);
-  assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.38\) !important/s);
+  const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
+  assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.38\) !important/s);
+  const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.64\) !important/);
+  assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
   assert.doesNotMatch(dock, /opacity-\d/);
 
   let visibility = normalizeReaderControlsVisibility({}, true);

@@ -28,7 +28,7 @@ const radialToolMeta = {
   pen: { icon: PenLine, ar: 'قلم', en: 'Pen' },
   highlight: { icon: Highlighter, ar: 'تظليل', en: 'Highlighter' },
   eraser: { icon: Eraser, ar: 'ممحاة', en: 'Eraser' },
-  shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes' },
+  shapes: { icon: Shapes, ar: 'مكتبة الأشكال', en: 'Shape library' },
   text: { icon: Type, ar: 'نص', en: 'Text' },
   teacherTools: { icon: ClipboardCheck, ar: 'أدوات المعلم', en: 'Teacher tools' },
 } as const;
@@ -200,7 +200,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
           <div><h3 className="text-sm font-semibold">{t('ترتيب الأدوات', 'Tool order')}</h3><p className="text-xs text-muted-foreground">{t('يُحفظ نفس الترتيب عند التبديل بين الأشكال الثلاثة للشريط.', 'The same order is preserved across all three toolbar layouts.')}</p></div>
           <ol className="max-h-48 space-y-1 overflow-y-auto">
             {presentation.order.map((tool, index) => {
-              const labels: Record<string, [string, string]> = { select: ['تحديد', 'Select'], pen: ['قلم', 'Pen'], highlight: ['تظليل', 'Highlighter'], eraser: ['ممحاة', 'Eraser'], text: ['نص', 'Text'], shapes: ['الأشكال', 'Shapes'], teacherTools: ['أدوات المعلم', 'Teacher tools'] };
+              const labels: Record<string, [string, string]> = { select: ['تحديد', 'Select'], pen: ['قلم', 'Pen'], highlight: ['تظليل', 'Highlighter'], eraser: ['ممحاة', 'Eraser'], text: ['نص', 'Text'], shapes: ['مكتبة الأشكال', 'Shape library'], teacherTools: ['أدوات المعلم', 'Teacher tools'] };
               const move = (delta: number) => {
                 const target = index + delta;
                 if (target < 0 || target >= presentation.order.length) return;

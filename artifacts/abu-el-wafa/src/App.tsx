@@ -8,6 +8,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { CalculatorProvider } from '@/components/calculator';
 import { SettingsProvider } from '@/lib/settings';
 import { RemoteProvider } from '@/lib/remote';
+import { WorkspaceSnapshotSessionProvider, useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import Workspace from '@/pages/workspace';
@@ -71,12 +72,21 @@ function Router() {
     <RoutedErrorBoundary>
       <Switch>
         <Route path="/" component={Library} />
-        <Route path="/document/:id" component={Workspace} />
+        <Route path="/document/:id" component={WorkspaceStartupRoute} />
         <Route path="/settings" component={SettingsCenterPage} />
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>
   );
+}
+
+function WorkspaceStartupRoute() {
+  const [location, navigate] = useLocation();
+  const { startupSnapshot } = useWorkspaceSnapshotSession();
+  useEffect(() => {
+    if (startupSnapshot && location !== '/') navigate('/');
+  }, [location, navigate, startupSnapshot]);
+  return startupSnapshot ? null : <Workspace />;
 }
 
 function RoutedApplication() {
@@ -85,8 +95,10 @@ function RoutedApplication() {
       <TooltipProvider delayDuration={350}>
         <RemoteProvider>
           <CalculatorProvider>
-            <AndroidIncomingPdfBridge />
-            <Router />
+            <WorkspaceSnapshotSessionProvider>
+              <AndroidIncomingPdfBridge />
+              <Router />
+            </WorkspaceSnapshotSessionProvider>
           </CalculatorProvider>
         </RemoteProvider>
         <Toaster />

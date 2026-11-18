@@ -36,7 +36,7 @@ export const SMART_DOCK_CATALOG: Array<{
   { id: 'pen', ar: 'القلم وإعداداته', en: 'Pen & options', shortcut: 'toolPen' },
   { id: 'highlight', ar: 'قلم التظليل', en: 'Highlighter', shortcut: 'toolHighlight' },
   { id: 'eraser', ar: 'الممحاة', en: 'Eraser', shortcut: 'toolEraser' },
-  { id: 'shapes', ar: 'الأشكال', en: 'Shapes', shortcut: 'shapeLine' },
+  { id: 'shapes', ar: 'مكتبة الأشكال', en: 'Shape library', shortcut: 'shapeLine' },
   { id: 'text', ar: 'النص', en: 'Text', shortcut: 'toolText' },
   { id: 'color', ar: 'لون القلم', en: 'Pen color' },
   { id: 'width', ar: 'سماكة الخط', en: 'Stroke width' },
