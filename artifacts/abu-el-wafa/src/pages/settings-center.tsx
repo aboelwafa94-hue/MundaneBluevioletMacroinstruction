@@ -226,6 +226,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'whiteboard-axis-default': ['اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own scroll direction.'],
   theme: ['السمة الفاتحة أو الداكنة', 'Light or dark theme', 'تغيير ألوان واجهة التطبيق.', 'Change the app interface colors.'],
   'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose a local wallpaper for the library and settings.'],
+  'startup-branding': ['صورة ونص شاشة البداية', 'Startup screen image and text', 'تغيير الصورة والنص التعريفي مع الحفاظ على الخلفية.', 'Change the portrait and caption while keeping the background.'],
   accent: ['لون الواجهة', 'Interface accent', 'اختيار البترولي أو الأزرق أو الذهبي.', 'Choose petrol, blue, or gold.'],
   density: ['كثافة الواجهة', 'Interface density', 'اختيار المسافات المريحة أو المدمجة.', 'Choose comfortable or compact spacing.'],
   'font-scale': ['حجم النص', 'Text size', 'تكبير أو تصغير عناصر الواجهة النصية.', 'Increase or decrease interface text size.'],
@@ -281,6 +282,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'whiteboard-axis-default', categoryId: 'whiteboard', title: 'اتجاه تمرير السبورة الافتراضي', description: 'تمرير رأسي أو أفقي.' },
   { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'تغيير ألوان واجهة التطبيق.' },
   { id: 'theme-wallpapers', categoryId: 'appearance', title: 'صورة خلفية لكل سمة', description: 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.' },
+  { id: 'startup-branding', categoryId: 'appearance', title: 'صورة ونص شاشة البداية', description: 'تغيير الصورة والكابشن مع الحفاظ على الخلفية.' },
   { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
   { id: 'density', categoryId: 'appearance', title: 'كثافة الواجهة', description: 'اختيار المسافات المريحة أو المدمجة.' },
   { id: 'font-scale', categoryId: 'appearance', title: 'حجم النص', description: 'تكبير أو تصغير عناصر الواجهة النصية.' },
@@ -493,6 +495,7 @@ export default function SettingsCenterPage() {
   const [storageBusy, setStorageBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
+  const [startupPortraitSaving, setStartupPortraitSaving] = useState(false);
 
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
@@ -733,6 +736,44 @@ export default function SettingsCenterPage() {
       setWallpaperSaving(null);
     }
   };
+  const saveStartupPortraitFile = async (file: File) => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      toast({ title: 'صيغة صورة غير مدعومة', description: 'اختر صورة PNG أو JPG أو WebP.', variant: 'destructive' });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: 'الصورة أكبر من الحد المسموح', description: 'الحد الأقصى لصورة شاشة البداية 6 ميجابايت.', variant: 'destructive' });
+      return;
+    }
+    setStartupPortraitSaving(true);
+    try {
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(file);
+        const pixelCount = bitmap.width * bitmap.height;
+        bitmap.close();
+        if (pixelCount > 24_000_000) throw new Error('أبعاد الصورة كبيرة جدًا. اختر صورة أصغر من 24 ميجابكسل.');
+      }
+      await settingsApi.saveStartupPortrait(file);
+      markSaved();
+      toast({ title: 'تم حفظ صورة شاشة البداية محليًا' });
+    } catch (error) {
+      toast({
+        title: 'تعذر حفظ الصورة',
+        description: error instanceof Error ? error.message : 'حدث خطأ أثناء الحفظ المحلي.',
+        variant: 'destructive',
+      });
+    } finally { setStartupPortraitSaving(false); }
+  };
+  const removeStartupPortrait = async () => {
+    setStartupPortraitSaving(true);
+    try {
+      await settingsApi.clearStartupPortrait();
+      markSaved();
+      toast({ title: 'تمت استعادة الصورة الأصلية' });
+    } catch {
+      toast({ title: 'تعذر استعادة الصورة الأصلية', variant: 'destructive' });
+    } finally { setStartupPortraitSaving(false); }
+  };
   const updateScroll = (patch: Partial<typeof scrollSettings>) => {
     setScrollSettings({ ...scrollSettings, ...patch });
     markSaved();
@@ -910,6 +951,11 @@ export default function SettingsCenterPage() {
       case 'appearance':
         updateSetting('theme', DEFAULT_SETTINGS.theme);
         updateSetting('themeWallpaperOverlay', DEFAULT_SETTINGS.themeWallpaperOverlay);
+        updateSetting('startupCaptionAr', DEFAULT_SETTINGS.startupCaptionAr);
+        updateSetting('startupCaptionEn', DEFAULT_SETTINGS.startupCaptionEn);
+        void settingsApi.clearStartupPortrait().catch(() => {
+          toast({ title: 'تعذر استعادة صورة شاشة البداية', variant: 'destructive' });
+        });
         updateSetting('accent', DEFAULT_SETTINGS.accent);
         updateSetting('density', DEFAULT_SETTINGS.density);
         updateSetting('fontScale', DEFAULT_SETTINGS.fontScale);
@@ -1260,6 +1306,67 @@ export default function SettingsCenterPage() {
                   </section>
                 );
               })}
+            </div>
+          </SettingCard>
+          <SettingCard id="startup-branding" title={t('صورة ونص شاشة البداية', 'Startup screen image and text')}
+            description={t('غيّر الصورة والكابشن فقط؛ خلفية شاشة البداية وألوانها تبقى كما هي. تُحفظ الصورة على هذا الجهاز.', 'Change only the portrait and captions. The startup background and colors stay unchanged; the image is saved on this device.')}>
+            <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
+              <div className="overflow-hidden rounded-xl border border-border bg-background/40">
+                <img
+                  data-testid="startup-portrait-preview"
+                  src={settingsApi.startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
+                  alt={t('معاينة صورة شاشة البداية', 'Startup portrait preview')}
+                  className="h-40 w-full bg-[#0d383b] object-contain"
+                />
+                <div className="border-t border-border/70 px-2 py-1.5 text-center text-[10px] text-muted-foreground">WORKSPACE · OFFLINE</div>
+              </div>
+              <div className="min-w-0 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-xs transition-colors hover:bg-secondary">
+                    <Upload className="size-4" />
+                    <span>{startupPortraitSaving ? t('جارٍ الحفظ…', 'Saving…') : t('تغيير الصورة', 'Change image')}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      data-testid="input-startup-portrait"
+                      aria-label={t('اختيار صورة شاشة البداية', 'Choose startup portrait')}
+                      disabled={startupPortraitSaving}
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = '';
+                        if (file) void saveStartupPortraitFile(file);
+                      }}
+                    />
+                  </label>
+                  {settingsApi.startupPortraitUrl && (
+                    <button type="button" data-testid="button-reset-startup-portrait"
+                      disabled={startupPortraitSaving}
+                      onClick={() => void removeStartupPortrait()}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50">
+                      <RotateCcw className="size-3.5" />{t('استعادة الصورة الأصلية', 'Restore original image')}
+                    </button>
+                  )}
+                </div>
+                <label className="block space-y-1.5 text-xs">
+                  <span>{t('الكابشن بالعربية', 'Arabic caption')}</span>
+                  <textarea data-testid="input-startup-caption-ar" rows={2} maxLength={180}
+                    value={settings.startupCaptionAr}
+                    onChange={(event) => updateSetting('startupCaptionAr', event.currentTarget.value)}
+                    className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
+                </label>
+                <label className="block space-y-1.5 text-xs">
+                  <span>{t('الكابشن بالإنجليزية', 'English caption')}</span>
+                  <textarea data-testid="input-startup-caption-en" rows={2} maxLength={180}
+                    value={settings.startupCaptionEn}
+                    onChange={(event) => updateSetting('startupCaptionEn', event.currentTarget.value)}
+                    dir="auto"
+                    className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  {t('PNG أو JPG أو WebP، بحد أقصى 6 ميجابايت. تعديل هذه الإعدادات لا يغيّر خلفية شاشة البداية.', 'PNG, JPG, or WebP up to 6 MB. These settings do not change the startup background.')}
+                </p>
+              </div>
             </div>
           </SettingCard>
           <SettingCard id="accent" title="لون الواجهة">
