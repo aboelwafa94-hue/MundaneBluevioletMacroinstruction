@@ -12,6 +12,7 @@ import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { ToolSizeControl } from '@/components/tool-size-control';
+import { ThemeWallpaperEditor } from '@/components/theme-wallpaper-editor';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
@@ -79,6 +80,7 @@ import {
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
+import { normalizeHexColor, readableForeground } from '@/lib/theme-appearance';
 import { cn } from '@/lib/utils';
 
 const TOOLBAR_KEY = 'aew:toolbar';
@@ -224,10 +226,11 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'whiteboard-display-default': ['طريقة عرض السبورة الافتراضية', 'Default whiteboard display', 'تُطبق على كل الملفات ما لم تضبط عرضًا خاصًا لملف.', 'Applies to all files unless a file has its own view settings.'],
   'whiteboard-orientation-default': ['اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own orientation.'],
   'whiteboard-axis-default': ['اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own scroll direction.'],
-  theme: ['السمة الفاتحة أو الداكنة', 'Light or dark theme', 'تغيير ألوان واجهة التطبيق.', 'Change the app interface colors.'],
-  'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose a local wallpaper for the library and settings.'],
+  theme: ['السمة الفاتحة أو الداكنة', 'Theme appearance', 'اختيار السمة الفاتحة أو الداكنة أو متابعة إعداد الجهاز.', 'Choose light, dark, or follow your device.'],
+  'theme-colors': ['ألوان الثيم', 'Theme colors', 'تخصيص لون الخلفية واللوحات لكل وضع.', 'Customize the background and surface colors for each mode.'],
+  'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية وضبطها للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose and adjust a local wallpaper for the library and settings.'],
   'startup-branding': ['صورة ونص شاشة البداية', 'Startup screen image and text', 'تغيير الصورة والنص التعريفي مع الحفاظ على الخلفية.', 'Change the portrait and caption while keeping the background.'],
-  accent: ['لون الواجهة', 'Interface accent', 'اختيار البترولي أو الأزرق أو الذهبي.', 'Choose petrol, blue, or gold.'],
+  accent: ['لون الواجهة', 'Interface accent', 'اختيار لون جاهز أو لون مخصص.', 'Choose a preset or custom color.'],
   density: ['كثافة الواجهة', 'Interface density', 'اختيار المسافات المريحة أو المدمجة.', 'Choose comfortable or compact spacing.'],
   'font-scale': ['حجم النص', 'Text size', 'تكبير أو تصغير عناصر الواجهة النصية.', 'Increase or decrease interface text size.'],
   'library-sort': ['ترتيب الملفات', 'Sort files', 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.', 'Sort by opened, modified, added, name, or size.'],
@@ -280,7 +283,8 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'whiteboard-display-default', categoryId: 'whiteboard', title: 'طريقة عرض السبورة الافتراضية', description: 'ملء الشاشة أو ملاءمة الصفحة أو التمديد.' },
   { id: 'whiteboard-orientation-default', categoryId: 'whiteboard', title: 'اتجاه صفحة السبورة الافتراضي', description: 'حسب الملف أو طولي أو عرضي.' },
   { id: 'whiteboard-axis-default', categoryId: 'whiteboard', title: 'اتجاه تمرير السبورة الافتراضي', description: 'تمرير رأسي أو أفقي.' },
-  { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'تغيير ألوان واجهة التطبيق.' },
+  { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'اختيار الفاتح أو الداكن أو حسب إعداد الجهاز.' },
+  { id: 'theme-colors', categoryId: 'appearance', title: 'ألوان الثيم', description: 'تخصيص لون الخلفية واللوحات لكل وضع.' },
   { id: 'theme-wallpapers', categoryId: 'appearance', title: 'صورة خلفية لكل سمة', description: 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.' },
   { id: 'startup-branding', categoryId: 'appearance', title: 'صورة ونص شاشة البداية', description: 'تغيير الصورة والكابشن مع الحفاظ على الخلفية.' },
   { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
@@ -402,6 +406,29 @@ function ChoiceButtons<T extends string>({ value, options, onChange, testPrefix 
         </button>
       ))}
     </div>
+  );
+}
+
+function ThemeColorField({ label, value, testId, onChange }: {
+  label: string;
+  value: string;
+  testId: string;
+  onChange(value: string): void;
+}) {
+  const safeColor = normalizeHexColor(value, '#000000');
+  const foreground = readableForeground(safeColor);
+  return (
+    <label className="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-border bg-background/70 px-3 py-2 text-sm">
+      <span className="min-w-0">{label}</span>
+      <span className="flex shrink-0 items-center gap-2">
+        <span className="font-mono-num text-[11px] text-muted-foreground">{safeColor.toUpperCase()}</span>
+        <input data-testid={testId} aria-label={label} type="color" value={safeColor}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          className="size-9 cursor-pointer rounded-md border border-border bg-background p-1" />
+        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-border text-[10px] font-semibold"
+          style={{ backgroundColor: safeColor, color: foreground }}>Aa</span>
+      </span>
+    </label>
   );
 }
 
@@ -950,7 +977,11 @@ export default function SettingsCenterPage() {
         break;
       case 'appearance':
         updateSetting('theme', DEFAULT_SETTINGS.theme);
+        updateSetting('themePreference', DEFAULT_SETTINGS.themePreference);
+        updateSetting('themeSurfaceColors', DEFAULT_SETTINGS.themeSurfaceColors);
+        updateSetting('customAccentColor', DEFAULT_SETTINGS.customAccentColor);
         updateSetting('themeWallpaperOverlay', DEFAULT_SETTINGS.themeWallpaperOverlay);
+        updateSetting('themeWallpaperAdjustments', DEFAULT_SETTINGS.themeWallpaperAdjustments);
         updateSetting('startupCaptionAr', DEFAULT_SETTINGS.startupCaptionAr);
         updateSetting('startupCaptionEn', DEFAULT_SETTINGS.startupCaptionEn);
         void settingsApi.clearStartupPortrait().catch(() => {
@@ -1231,8 +1262,48 @@ export default function SettingsCenterPage() {
       case 'appearance': return (
         <div className="space-y-3">
           <SettingCard id="theme" title="سمة الواجهة" description="تغيير ألوان الواجهة دون تغيير خلفية ملفات PDF.">
-            <ChoiceButtons value={settings.theme} testPrefix="theme" onChange={(value) => updateSetting('theme', value as Settings['theme'])}
-              options={[{ value: 'dark', label: 'داكنة' }, { value: 'light', label: 'فاتحة' }]} />
+            <ChoiceButtons value={settings.themePreference} testPrefix="theme" onChange={(value) => updateSetting('themePreference', value as Settings['themePreference'])}
+              options={[
+                { value: 'dark', label: t('داكنة', 'Dark') },
+                { value: 'light', label: t('فاتحة', 'Light') },
+                { value: 'system', label: t('حسب الجهاز', 'System') },
+              ]} />
+          </SettingCard>
+          <SettingCard id="theme-colors" title="ألوان الثيم" description="تتغير المعاينة فورًا، وتُحفظ الألوان محليًا لكل وضع.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {([
+                { theme: 'light', label: 'الثيم الفاتح' },
+                { theme: 'dark', label: 'الثيم الداكن' },
+              ] as Array<{ theme: AppTheme; label: string }>).map(({ theme, label }) => (
+                <section key={theme} data-testid={`theme-colors-${theme}`} className="space-y-2 rounded-xl border border-border/80 bg-background/40 p-3">
+                  <h4 className="text-sm font-medium">{label}</h4>
+                  <ThemeColorField label="لون الخلفية" value={settings.themeSurfaceColors[theme].background}
+                    testId={`input-theme-background-${theme}`}
+                    onChange={(background) => updateSetting('themeSurfaceColors', {
+                      ...settings.themeSurfaceColors,
+                      [theme]: { ...settings.themeSurfaceColors[theme], background },
+                    })} />
+                  <ThemeColorField label="لون اللوحات والبطاقات" value={settings.themeSurfaceColors[theme].surface}
+                    testId={`input-theme-surface-${theme}`}
+                    onChange={(surface) => updateSetting('themeSurfaceColors', {
+                      ...settings.themeSurfaceColors,
+                      [theme]: { ...settings.themeSurfaceColors[theme], surface },
+                    })} />
+                  <div className="rounded-lg border border-border/70 p-3" style={{
+                    backgroundColor: settings.themeSurfaceColors[theme].background,
+                    color: readableForeground(settings.themeSurfaceColors[theme].background),
+                  }}>
+                    <div className="rounded-lg border border-border/70 p-2" style={{
+                      backgroundColor: settings.themeSurfaceColors[theme].surface,
+                      color: readableForeground(settings.themeSurfaceColors[theme].surface),
+                    }}>
+                      <span className="text-xs font-semibold">Aa</span>
+                      <span className="ms-2 text-xs">{t('معاينة تباين النص', 'Text contrast preview')}</span>
+                    </div>
+                  </div>
+                </section>
+              ))}
+            </div>
           </SettingCard>
           <SettingCard id="theme-wallpapers" title="صورة خلفية التطبيق" description="تظهر خلف المكتبة والإعدادات فقط. لا تتغير صفحات PDF أو السبورة أو التعليقات. تُحفظ الصور على هذا الجهاز، بحد أقصى 6 ميجابايت للصورة.">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1243,67 +1314,16 @@ export default function SettingsCenterPage() {
                 const wallpaperUrl = settingsApi.themeWallpaperUrls[theme];
                 const isSaving = wallpaperSaving === theme;
                 return (
-                  <section key={theme} data-testid={`theme-wallpaper-card-${theme}`} className="space-y-3 rounded-xl border border-border/80 bg-background/40 p-3">
-                    <div className="flex items-center gap-3">
-                      <div
-                        data-testid={`theme-wallpaper-preview-${theme}`}
-                        aria-label={wallpaperUrl ? `معاينة خلفية ${label}` : `الخلفية الافتراضية ${label}`}
-                        className="h-14 w-20 shrink-0 rounded-lg border border-border bg-cover bg-center"
-                        style={{
-                          backgroundImage: wallpaperUrl
-                            ? `linear-gradient(${theme === 'dark' ? 'rgba(7,17,29,.46)' : 'rgba(248,246,239,.56)'}, ${theme === 'dark' ? 'rgba(7,17,29,.46)' : 'rgba(248,246,239,.56)'}), url("${wallpaperUrl}")`
-                            : theme === 'dark'
-                              ? 'linear-gradient(135deg, #101c2a, #247d7b)'
-                              : 'linear-gradient(135deg, #f4f0e6, #78aaa3)',
-                        }}
-                      />
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-medium">{label}</h4>
-                        <p className="text-xs text-muted-foreground">{wallpaperUrl ? 'صورة محفوظة محليًا' : 'استخدم المظهر الافتراضي'}</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-xs transition-colors hover:bg-secondary">
-                        <Upload className="size-4" />
-                        <span>{isSaving ? 'جارٍ الحفظ…' : wallpaperUrl ? 'تغيير الصورة' : 'اختيار صورة'}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          data-testid={`input-theme-wallpaper-${theme}`}
-                          aria-label={`اختيار صورة خلفية للثيم ${label}`}
-                          disabled={wallpaperSaving !== null}
-                          className="sr-only"
-                          onChange={(event) => {
-                            const file = event.currentTarget.files?.[0];
-                            event.currentTarget.value = '';
-                            if (file) void saveWallpaperFile(theme, file);
-                          }}
-                        />
-                      </label>
-                      {wallpaperUrl && (
-                        <button
-                          type="button"
-                          data-testid={`button-reset-theme-wallpaper-${theme}`}
-                          disabled={wallpaperSaving !== null}
-                          onClick={() => void removeWallpaper(theme)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
-                        >
-                          <RotateCcw className="size-3.5" />استعادة الافتراضية
-                        </button>
-                      )}
-                    </div>
-                    {wallpaperUrl && (
-                      <RangeField
-                        testId={`slider-theme-wallpaper-overlay-${theme}`}
-                        label="تعتيم الصورة لتحسين وضوح الواجهة"
-                        value={settings.themeWallpaperOverlay[theme]}
-                        min={0}
-                        max={85}
-                        step={5}
-                        onChange={(value) => updateSetting('themeWallpaperOverlay', { ...settings.themeWallpaperOverlay, [theme]: value })}
-                      />
-                    )}
-                  </section>
+                  <ThemeWallpaperEditor key={theme} theme={theme} label={label} imageUrl={wallpaperUrl}
+                    overlayOpacity={settings.themeWallpaperOverlay[theme]}
+                    adjustments={settings.themeWallpaperAdjustments[theme]} saving={isSaving}
+                    onUpload={(file) => void saveWallpaperFile(theme, file)}
+                    onRemove={() => void removeWallpaper(theme)}
+                    onApply={(opacity, adjustments) => {
+                      updateSetting('themeWallpaperOverlay', { ...settings.themeWallpaperOverlay, [theme]: opacity });
+                      updateSetting('themeWallpaperAdjustments', { ...settings.themeWallpaperAdjustments, [theme]: adjustments });
+                      markSaved();
+                    }} />
                 );
               })}
             </div>
@@ -1371,7 +1391,18 @@ export default function SettingsCenterPage() {
           </SettingCard>
           <SettingCard id="accent" title="لون الواجهة">
             <ChoiceButtons value={settings.accent} testPrefix="accent" onChange={(value) => updateSetting('accent', value as Settings['accent'])}
-              options={[{ value: 'petrol', label: 'بترولي' }, { value: 'blue', label: 'أزرق' }, { value: 'gold', label: 'ذهبي' }]} />
+              options={[
+                { value: 'petrol', label: t('بترولي', 'Petrol') },
+                { value: 'blue', label: t('أزرق', 'Blue') },
+                { value: 'gold', label: t('ذهبي', 'Gold') },
+                { value: 'custom', label: t('مخصص', 'Custom') },
+              ]} />
+            {settings.accent === 'custom' && (
+              <div className="mt-3 max-w-sm">
+                <ThemeColorField label="لون التمييز المخصص" value={settings.customAccentColor}
+                  testId="input-custom-theme-accent" onChange={(customAccentColor) => updateSetting('customAccentColor', customAccentColor)} />
+              </div>
+            )}
           </SettingCard>
           <SettingCard id="density" title="كثافة الواجهة">
             <ChoiceButtons value={settings.density} testPrefix="density" onChange={(value) => updateSetting('density', value as Settings['density'])}

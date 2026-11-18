@@ -4972,7 +4972,7 @@ function Workspace({
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
         {isFs && shortcutOwner && meta?.kind === 'pdf' && (
           <div data-testid="fullscreen-page-counter" dir="ltr"
-            className="pointer-events-auto absolute bottom-3 right-3 z-[45] flex items-center gap-1 text-white"
+            className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex items-center gap-1 rounded-xl p-1"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', right: 'max(0.75rem, env(safe-area-inset-right))' }}>
             {isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && (
               <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-0.5">
@@ -4983,8 +4983,8 @@ function Workspace({
                   title={zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose')}
                   onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in'))}
                   disabled={zoomLocked}
-                  className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors active:scale-95',
-                    zoomPickMode === 'in' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-white/10 hover:text-[hsl(var(--gold))]')}>
+                  className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
+                    zoomPickMode === 'in' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
                   <ZoomIn className="size-[22px] fullscreen-page-counter-icon" />
                 </button>
                 <button type="button" data-testid="button-fullscreen-zoom-out"
@@ -4994,22 +4994,22 @@ function Workspace({
                   title={zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose')}
                   onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out'))}
                   disabled={zoomLocked}
-                  className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors active:scale-95',
-                    zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-white/10 hover:text-[hsl(var(--gold))]')}>
+                  className={cn('grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
+                    zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
                   <ZoomOut className="size-[22px] fullscreen-page-counter-icon" />
                 </button>
-                <span aria-hidden="true" className="mx-0.5 h-8 w-px bg-white/45" />
+                <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />
                 <button type="button" data-testid="button-fullscreen-fit-page"
                   aria-label={t('ملاءمة العرض', 'Fit width')}
                   title={t('ملاءمة عرض الصفحة الحالية في وضع ملء الشاشة', 'Fit the current page to fullscreen width')}
                   onClick={fitCurrentPdfWidth}
                   disabled={zoomLocked}
-                  className="grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-white transition-colors hover:bg-white/10 hover:text-[hsl(var(--gold))] active:scale-95">
+                  className="grid h-[52px] w-[52px] shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
                   <ArrowLeftRight className="size-[22px] fullscreen-page-counter-icon" />
                 </button>
               </div>
             )}
-            {isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && <span aria-hidden="true" className="mx-0.5 h-8 w-px bg-white/45" />}
+            {isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />}
             {fullscreenCounterEditing ? (
               <form dir="ltr" onSubmit={(event) => {
                 event.preventDefault();
@@ -5037,7 +5037,7 @@ function Workspace({
                 </button>
                 <button type="button" data-testid="button-fullscreen-page-counter-cancel" aria-label={t('إلغاء الانتقال', 'Cancel page jump')}
                   onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(false); }}
-                  className="grid size-7 place-items-center rounded-md text-white/85 hover:bg-secondary hover:text-white">
+                  className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
                   <X className="size-4" />
                 </button>
               </form>
@@ -5046,7 +5046,7 @@ function Workspace({
                 aria-label={t(`الصفحة ${page} من ${pageCount}، اضغط للانتقال إلى صفحة`, `Page ${page} of ${pageCount}; activate to jump to a page`)}
                 title={t('اضغط للانتقال إلى صفحة محددة', 'Click to jump to a specific page')}
                 onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(true); }}
-                className="aew-motion-page-counter fullscreen-page-counter-number flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white/10">
+                className="aew-motion-page-counter fullscreen-page-counter-number flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary">
                 <span>{page}</span>
                 <span aria-hidden="true" className="fullscreen-page-counter-separator">/</span>
                 <span className="fullscreen-page-counter-total">{pageCount}</span>
@@ -5631,7 +5631,7 @@ function Workspace({
 
         {!isFs && pageSettings.pageNumberPosition !== 'hidden' && layout && (
           <div data-testid="page-number-indicator" aria-live="polite"
-            className={cn('pointer-events-none absolute start-4 z-20 rounded-full border border-border/70 bg-[hsl(221_46%_8%/0.82)] px-3 py-1.5 text-xs font-mono-num text-foreground shadow-md backdrop-blur-sm',
+            className={cn('page-number-indicator-surface pointer-events-none absolute start-4 z-20 rounded-full border border-border/80 bg-card/95 px-3 py-1.5 text-xs font-mono-num text-card-foreground shadow-md backdrop-blur-sm',
               pageSettings.pageNumberPosition === 'top' ? 'top-14' : 'bottom-14')}>
             {page} / {pageCount}
           </div>
