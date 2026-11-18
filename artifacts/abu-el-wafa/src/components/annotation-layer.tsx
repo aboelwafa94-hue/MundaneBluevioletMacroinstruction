@@ -1,9 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, simplifyStroke, strokePath,
-  TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
-import { uid } from '@/lib/db';
+import { getBlob, uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
@@ -16,7 +16,7 @@ import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
-import { createParametricGeometry, isParametricShape } from '@/lib/parametric-shapes';
+import { createParametricGeometry, isParametricShape, rotateCrystalCell } from '@/lib/parametric-shapes';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -34,6 +34,51 @@ function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
         fontFamily={TEXT_FONT} fill={color} fillOpacity={strokeOpacity}>{metrics.label.text}</text>
     </g>
   </g>;
+}
+
+const localImageUrlCache = new Map<string, Promise<string | null>>();
+function localImageUrl(assetId: string) {
+  let cached = localImageUrlCache.get(assetId);
+  if (!cached) {
+    cached = getBlob(assetId).then((blob) => blob ? URL.createObjectURL(blob) : null);
+    localImageUrlCache.set(assetId, cached);
+  }
+  return cached;
+}
+
+function ImageAnnotation({ object }: { object: ImageObj }) {
+  const [src, setSrc] = useState(object.src);
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setUnavailable(false);
+    if (!object.assetId) {
+      setSrc(object.src);
+      return () => { alive = false; };
+    }
+    setSrc('');
+    void localImageUrl(object.assetId).then((url) => {
+      if (!alive) return;
+      if (url) setSrc(url);
+      else setUnavailable(true);
+    }).catch(() => {
+      if (alive) setUnavailable(true);
+    });
+    return () => { alive = false; };
+  }, [object.assetId, object.src]);
+  if (!src) {
+    if (!unavailable) return null;
+    return <g data-testid="whiteboard-image-unavailable" pointerEvents="none">
+      <rect x={object.x} y={object.y} width={object.width} height={object.height}
+        fill="#fff1f2" fillOpacity="0.9" stroke="#be123c" strokeDasharray="8 5" strokeWidth={3} />
+      <text x={object.x + object.width / 2} y={object.y + object.height / 2}
+        textAnchor="middle" dominantBaseline="middle" fontSize={Math.max(10, Math.min(18, object.width / 12))}
+        fill="#9f1239">تعذر تحميل الصورة</text>
+    </g>;
+  }
+  return <image href={src} x={object.x} y={object.y} width={object.width} height={object.height}
+    opacity={Math.max(0.05, Math.min(1, object.opacity ?? 1))}
+    preserveAspectRatio="none" />;
 }
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
@@ -104,7 +149,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       );
     }
     case 'image':
-      return <image href={o.src} x={o.x} y={o.y} width={o.width} height={o.height} preserveAspectRatio="none" />;
+      return <ImageAnnotation object={o} />;
     case 'solution-cover':
       return o.revealed
         ? showTeacherControls ? <polygon points={o.points.map((point, index) => index % 2 === 0 ? `${point},${o.points[index + 1]}` : '').filter(Boolean).join(' ')} fill="transparent" stroke="#c9a03f" strokeWidth={Math.max(2, o.width)} strokeDasharray="7 5" />
@@ -254,6 +299,7 @@ interface Gesture {
   tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
   rotation?: { start: EditableGeometry; center: { x: number; y: number }; pointerAngle: number };
+  spatialRotation?: { start: PolygonObj; pointerX: number; pointerY: number };
 }
 type AngleConstruction = {
   vertex: { x: number; y: number };
@@ -579,6 +625,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         const handleTolerance = Math.max(16 / scale, 6);
         const rotationHandle = geometryRotationHandle(selectedTeacher, scale);
         if (Math.hypot(p.x - rotationHandle.x, p.y - rotationHandle.y) <= handleTolerance) {
+          if (selectedTeacher.type === 'polyline' && selectedTeacher.crystal) {
+            gesture.current.kind = 'geometry-3d-rotate';
+            gesture.current.spatialRotation = { start: selectedTeacher, pointerX: p.x, pointerY: p.y };
+            setResizePreview(selectedTeacher);
+            return;
+          }
           const center = selectedTeacher.type === 'angle'
             ? { x: (selectedTeacher.vertex.x + selectedTeacher.firstEnd.x + selectedTeacher.secondEnd.x) / 3, y: (selectedTeacher.vertex.y + selectedTeacher.firstEnd.y + selectedTeacher.secondEnd.y) / 3 }
             : 'x1' in selectedTeacher
@@ -752,6 +804,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const rawDelta = (currentAngle - g.rotation.pointerAngle) * 180 / Math.PI;
       const delta = e.shiftKey ? Math.round(rawDelta / 15) * 15 : rawDelta;
       setResizePreview(rotateGeometry(g.rotation.start, delta));
+    } else if (g.kind === 'geometry-3d-rotate' && g.spatialRotation) {
+      const { start, pointerX, pointerY } = g.spatialRotation;
+      setResizePreview(rotateCrystalCell(start, (p.x - pointerX) * 0.7, (p.y - pointerY) * 0.7));
     } else if (g.kind === 'triangle' && draftRef.current?.type === 'triangle') {
       const start = { x: g.sx, y: g.sy };
       const next: AnnObj = { ...draftRef.current, points: [(start.x + p.x) / 2, start.y, p.x, p.y, 2 * start.x - p.x, p.y] };
@@ -936,7 +991,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         }
         if (next.length !== objectsRef.current.length || next.some((obj, index) => obj !== objectsRef.current[index])) commitObjects(next);
       } else if (ids.size) commitObjects(objectsRef.current.filter((o) => !ids.has(o.id)));
-    } else if (g.kind === 'resize' || g.kind === 'geometry-handle' || g.kind === 'geometry-rotate') {
+    } else if (g.kind === 'resize' || g.kind === 'geometry-handle' || g.kind === 'geometry-rotate' || g.kind === 'geometry-3d-rotate') {
       const preview = resizePreview;
       setResizePreview(null);
       if (preview) commitObjects(objectsRef.current.map((object) => object.id === preview.id ? preview : object));
@@ -1166,12 +1221,27 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
                   return <>
                     <line x1={box.x + box.w / 2} y1={anchorY} x2={rotationHandlePoint.x} y2={rotationHandlePoint.y}
                       stroke="#0f6e73" strokeOpacity={0.7} strokeWidth={1.2 / scale} />
-                    <circle data-testid="geometry-rotation-handle" cx={rotationHandlePoint.x} cy={rotationHandlePoint.y}
+                    <circle data-testid={displaySelectedGeometry.type === 'polyline' && displaySelectedGeometry.crystal
+                      ? 'geometry-3d-rotation-handle' : 'geometry-rotation-handle'}
+                      cx={rotationHandlePoint.x} cy={rotationHandlePoint.y}
                       r={8 / scale} fill="#fff" stroke="#0f6e73" strokeWidth={1.75 / scale} />
                     <text x={rotationHandlePoint.x} y={rotationHandlePoint.y + 3 / scale} textAnchor="middle"
-                      fontSize={9 / scale} fill="#0f6e73" pointerEvents="none">↻</text>
+                      fontSize={9 / scale} fontWeight="700" fill="#0f6e73" pointerEvents="none">
+                      {displaySelectedGeometry.type === 'polyline' && displaySelectedGeometry.crystal ? '3D' : '↻'}
+                    </text>
                   </>;
                 })()}
+                {gesture.current?.kind === 'geometry-3d-rotate' && displaySelectedGeometry?.type === 'polyline'
+                  && displaySelectedGeometry.crystal && rotationHandlePoint && (
+                    <g data-testid="geometry-3d-rotation-readout" pointerEvents="none">
+                      <rect x={rotationHandlePoint.x - 45 / scale} y={rotationHandlePoint.y - 36 / scale}
+                        width={90 / scale} height={22 / scale} rx={10 / scale} fill="#202124" />
+                      <text x={rotationHandlePoint.x} y={rotationHandlePoint.y - 25 / scale} textAnchor="middle"
+                        dominantBaseline="middle" fontSize={10 / scale} fontWeight="700" fill="#fff">
+                        X {displaySelectedGeometry.crystal.rotationX.toFixed(0)}° · Y {displaySelectedGeometry.crystal.rotationY.toFixed(0)}°
+                      </text>
+                    </g>
+                  )}
                 {gesture.current?.kind === 'geometry-rotate' && rotationHandlePoint && 'x1' in displaySelectedGeometry
                   && (displaySelectedGeometry.type === 'rect' || displaySelectedGeometry.type === 'ellipse') && (
                     <g data-testid="geometry-rotation-readout" pointerEvents="none">

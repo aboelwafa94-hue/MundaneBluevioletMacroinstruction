@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticAnnotations } from '@/components/annotation-layer';
 import type { AnnObj } from '@/lib/annotations';
+import { getBlob } from '@/lib/db';
 import { makeImagePdf, makeZip } from './whiteboard-export-core.mjs';
 import {
   whiteboardTemplateDividerPositions,
@@ -25,6 +26,7 @@ export interface WhiteboardExportPage {
   sourceWidth: number;
   sourceHeight: number;
   objects: AnnObj[];
+  appearance?: Partial<WhiteboardExportAppearance>;
 }
 
 export interface WhiteboardExportResult {
@@ -36,8 +38,27 @@ export interface WhiteboardExportResult {
 type ImageFormat = 'png' | 'jpg';
 type OutputFormat = 'pdf' | ImageFormat;
 
-function svgForAnnotations(objects: AnnObj[], width: number, height: number, highlightBehindInk = false) {
-  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects, w: width, h: height, highlightBehindInk }));
+function blobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('تعذر تجهيز الصورة للتصدير'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function resolveImageAssets(objects: AnnObj[]) {
+  return Promise.all(objects.map(async (object) => {
+    if (object.type !== 'image' || !object.assetId || object.src) return object;
+    const blob = await getBlob(object.assetId);
+    if (!blob) throw new Error('إحدى صور السبورة غير موجودة في التخزين المحلي');
+    return { ...object, src: await blobAsDataUrl(blob), assetId: undefined };
+  }));
+}
+
+async function svgForAnnotations(objects: AnnObj[], width: number, height: number, highlightBehindInk = false) {
+  const exportObjects = await resolveImageAssets(objects);
+  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects: exportObjects, w: width, h: height, highlightBehindInk }));
   return markup.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" `);
 }
 
@@ -67,10 +88,11 @@ async function renderPage(
   format: 'image/png' | 'image/jpeg',
   highlightBehindInk: boolean,
 ): Promise<{ blob: Blob; width: number; height: number }> {
-  const size = whiteboardPageSize(appearance.orientation, {
+  const pageAppearance = { ...appearance, ...page.appearance };
+  const size = whiteboardPageSize(pageAppearance.orientation, {
     width: page.sourceWidth,
     height: page.sourceHeight,
-  }, appearance.paperSize);
+  }, pageAppearance.paperSize);
   const scale = 2;
   const width = size.width * scale;
   const height = size.height * scale;
@@ -79,16 +101,16 @@ async function renderPage(
   canvas.height = height;
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('تعذر إنشاء سطح تصدير السبورة');
-  context.fillStyle = appearance.background;
+  context.fillStyle = pageAppearance.background;
   context.fillRect(0, 0, width, height);
 
-  if (appearance.template !== 'blank') {
+  if (pageAppearance.template !== 'blank') {
     context.save();
-    context.strokeStyle = appearance.lineColor;
-    context.globalAlpha = appearance.template === 'grid' ? 0.56 : 0.7;
+    context.strokeStyle = pageAppearance.lineColor;
+    context.globalAlpha = pageAppearance.template === 'grid' ? 0.56 : 0.7;
     context.lineWidth = Math.max(1, scale * 0.55);
-    const spacing = Math.max(12, Math.min(72, appearance.lineSpacing)) * scale;
-    if (appearance.template === 'ruled' || appearance.template === 'grid') {
+    const spacing = Math.max(12, Math.min(72, pageAppearance.lineSpacing)) * scale;
+    if (pageAppearance.template === 'ruled' || pageAppearance.template === 'grid') {
       for (let y = spacing; y < height; y += spacing) {
         context.beginPath();
         context.moveTo(0, y);
@@ -96,7 +118,7 @@ async function renderPage(
         context.stroke();
       }
     }
-    if (appearance.template === 'grid') {
+    if (pageAppearance.template === 'grid') {
       for (let x = spacing; x < width; x += spacing) {
         context.beginPath();
         context.moveTo(x, 0);
@@ -104,7 +126,7 @@ async function renderPage(
         context.stroke();
       }
     } else {
-      for (const position of whiteboardTemplateDividerPositions(appearance.template)) {
+      for (const position of whiteboardTemplateDividerPositions(pageAppearance.template)) {
         const x = width * position;
         context.beginPath();
         context.moveTo(x, 0);
@@ -115,7 +137,7 @@ async function renderPage(
     context.restore();
   }
 
-  const svg = await bitmapFromSvg(svgForAnnotations(page.objects, page.sourceWidth, page.sourceHeight, highlightBehindInk));
+  const svg = await bitmapFromSvg(await svgForAnnotations(page.objects, page.sourceWidth, page.sourceHeight, highlightBehindInk));
   try {
     context.drawImage(svg, 0, 0, width, height);
   } finally {
@@ -150,10 +172,11 @@ export async function createWhiteboardExport(
     const rendered = [];
     for (const page of pages) {
       const image = await renderPage(page, appearance, 'image/jpeg', highlightBehindInk);
-      const pageSize = whiteboardPageSize(appearance.orientation, {
+      const pageAppearance = { ...appearance, ...page.appearance };
+      const pageSize = whiteboardPageSize(pageAppearance.orientation, {
         width: page.sourceWidth,
         height: page.sourceHeight,
-      }, appearance.paperSize);
+      }, pageAppearance.paperSize);
       rendered.push({
         jpeg: new Uint8Array(await image.blob.arrayBuffer()),
         pixelWidth: image.width,

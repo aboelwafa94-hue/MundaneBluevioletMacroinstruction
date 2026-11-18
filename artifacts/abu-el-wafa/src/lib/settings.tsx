@@ -9,6 +9,7 @@ import {
   type WhiteboardDisplaySettings,
 } from './whiteboard-state';
 import {
+  DEFAULT_STARTUP_PORTRAIT_ADJUSTMENTS, DEFAULT_STARTUP_PORTRAIT_OVERLAY,
   DEFAULT_THEME_SURFACE_COLORS, DEFAULT_WALLPAPER_ADJUSTMENTS, hexToHslChannels, hexToRgba,
   normalizeHexColor, normalizeThemeSurfaceColors, normalizeWallpaperAdjustments, readableForeground,
   type AppTheme, type ThemePreference, type ThemeSurfaceColors, type ThemeWallpaperAdjustments,
@@ -37,6 +38,8 @@ export interface Settings {
   customAccentColor: string;
   themeWallpaperOverlay: Record<AppTheme, number>;
   themeWallpaperAdjustments: Record<AppTheme, ThemeWallpaperAdjustments>;
+  startupPortraitAdjustments: ThemeWallpaperAdjustments;
+  startupPortraitOverlay: number;
   startupCaptionAr: string;
   startupCaptionEn: string;
   accent: AppAccent;
@@ -75,6 +78,8 @@ export const DEFAULT_SETTINGS: Settings = {
   customAccentColor: '#168b8b',
   themeWallpaperOverlay: { dark: 48, light: 58 },
   themeWallpaperAdjustments: DEFAULT_WALLPAPER_ADJUSTMENTS,
+  startupPortraitAdjustments: DEFAULT_STARTUP_PORTRAIT_ADJUSTMENTS,
+  startupPortraitOverlay: DEFAULT_STARTUP_PORTRAIT_OVERLAY,
   startupCaptionAr: 'مساحة هادئة للشرح، والقراءة، وإضافة الملاحظات على ملفاتك التعليمية.',
   startupCaptionEn: 'A focused workspace for teaching, reading, and annotating your study materials.',
   accent: 'petrol',
@@ -151,6 +156,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         dark: normalizeWallpaperAdjustments(saved.themeWallpaperAdjustments?.dark, 'dark'),
         light: normalizeWallpaperAdjustments(saved.themeWallpaperAdjustments?.light, 'light'),
       },
+      startupPortraitAdjustments: normalizeWallpaperAdjustments({
+        ...DEFAULT_STARTUP_PORTRAIT_ADJUSTMENTS,
+        ...saved.startupPortraitAdjustments,
+      }, 'dark'),
+      startupPortraitOverlay: normalizeWallpaperOverlay(
+        saved.startupPortraitOverlay,
+        DEFAULT_STARTUP_PORTRAIT_OVERLAY,
+      ),
       startupCaptionAr: typeof saved.startupCaptionAr === 'string'
         ? saved.startupCaptionAr.slice(0, 180)
         : DEFAULT_SETTINGS.startupCaptionAr,

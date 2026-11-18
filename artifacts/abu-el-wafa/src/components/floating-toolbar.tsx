@@ -226,6 +226,7 @@ export const TOOL_KEYS: Array<{ id: Tool; key: string }> = [
   { id: 'square', key: '' }, { id: 'pentagon', key: '' }, { id: 'hexagon', key: '' }, { id: 'octagon', key: '' },
   { id: 'diamond', key: '' }, { id: 'star', key: '' }, { id: 'trapezoid', key: '' }, { id: 'parallelogram', key: '' }, { id: 'cube', key: '' },
   { id: 'cuboid', key: '' }, { id: 'triangular-prism', key: '' }, { id: 'pyramid', key: '' }, { id: 'tetrahedron', key: '' }, { id: 'sphere', key: '' }, { id: 'cylinder', key: '' }, { id: 'cone', key: '' },
+  { id: 'tetragonal-cell', key: '' }, { id: 'monoclinic-cell', key: '' }, { id: 'triclinic-cell', key: '' },
 ];
 
 type ToolbarIconComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -260,11 +261,15 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   sphere: { icon: Circle, ar: 'كرة', en: 'Sphere', key: '' },
   cylinder: { icon: Cylinder, ar: 'أسطوانة', en: 'Cylinder', key: '' },
   cone: { icon: Cone, ar: 'مخروط', en: 'Cone', key: '' },
+  'tetragonal-cell': { icon: Cuboid, ar: 'خلية بلورية رباعية', en: 'Tetragonal cell', key: '' },
+  'monoclinic-cell': { icon: Cuboid, ar: 'خلية أحادية الميل', en: 'Monoclinic cell', key: '' },
+  'triclinic-cell': { icon: Cuboid, ar: 'خلية ثلاثية الميل', en: 'Triclinic cell', key: '' },
 };
 const SHAPE_GROUPS: { id: string; ar: string; en: string; tools: ShapeTool[] }[] = [
   { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
   { id: 'flat', ar: 'أشكال ثنائية الأبعاد', en: '2D shapes', tools: ['square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram'] },
   { id: 'solid', ar: 'أشكال ثلاثية الأبعاد', en: '3D shapes', tools: ['cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone'] },
+  { id: 'crystal', ar: 'خلايا الأنظمة البلورية', en: 'Crystal system cells', tools: ['tetragonal-cell', 'monoclinic-cell', 'triclinic-cell'] },
 ];
 
 function ShapeToolPicker({ selected, onSelect, testPrefix, t }: {

@@ -5,9 +5,11 @@ import {
   DEFAULT_WHITEBOARD_DISPLAY,
   normalizeWhiteboardDisplayOverrides,
   normalizeWhiteboardFileSettingsOverrides,
+  normalizeWhiteboardPageState,
   patchWhiteboardDisplayOverrides,
   patchWhiteboardFileSettingsOverrides,
   resolveWhiteboardDisplaySettings,
+  sourcePageForBoardPage,
   whiteboardDisplaySettingsKey,
 } from './whiteboard-state';
 import { nextReaderControlsVisibility, normalizeReaderControlsVisibility } from './reader-controls-visibility';
@@ -21,8 +23,8 @@ import {
   scrollSettingsForLayer,
 } from './scroll-settings';
 
-test('whiteboard defaults are fullscreen and file overrides inherit app defaults', () => {
-  assert.equal(DEFAULT_WHITEBOARD_DISPLAY.displayMode, 'full-screen');
+test('new whiteboards default to fit width and file overrides inherit app defaults', () => {
+  assert.equal(DEFAULT_WHITEBOARD_DISPLAY.displayMode, 'fit-width');
   const appDefaults = { ...DEFAULT_WHITEBOARD_DISPLAY, orientation: 'landscape' as const };
   const fileOverrides = normalizeWhiteboardDisplayOverrides({
     version: 2,
@@ -36,7 +38,7 @@ test('whiteboard defaults are fullscreen and file overrides inherit app defaults
     template: 'blank',
   });
   assert.deepEqual(
-    patchWhiteboardDisplayOverrides(fileOverrides, { displayMode: 'full-screen' }, appDefaults),
+    patchWhiteboardDisplayOverrides(fileOverrides, { displayMode: 'fit-width' }, appDefaults),
     {},
     'choosing the app default removes that file-specific override',
   );
@@ -46,6 +48,19 @@ test('whiteboard defaults are fullscreen and file overrides inherit app defaults
     'legacy automatically persisted defaults inherit the new app defaults',
   );
   assert.equal(whiteboardDisplaySettingsKey('doc-a'), 'aew:whiteboard-display:doc-a');
+});
+
+test('whiteboard pages start independent and keep legacy annotated pages without auto-linking', () => {
+  assert.equal(normalizeWhiteboardPageState(null).pages.length, 1);
+  const migrated = normalizeWhiteboardPageState(null, 1, [3], [
+    { width: 595, height: 842 },
+    null,
+    { width: 420, height: 595 },
+  ]);
+  assert.equal(migrated.pages.length, 3);
+  assert.deepEqual(migrated.pages[2], { width: 420, height: 595 });
+  assert.equal(sourcePageForBoardPage({}, 1, 10), null);
+  assert.equal(sourcePageForBoardPage({ '1': 4 }, 1, 10), 4);
 });
 
 test('whiteboard file overrides cover backgrounds, templates, lines, and scroll preferences', () => {
@@ -127,14 +142,33 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /isFullscreen=\{isFullscreen\}/);
   assert.match(workspace, /const isFs = isFullscreen;/);
   assert.doesNotMatch(workspace, /const \[isFs, setIsFs\]/);
-  assert.match(workspace, /if \(nextLayer === 'board' && !isFs\) toggleFullscreen\(\)/);
+  assert.match(workspace, /nextLayer === 'board'\s*\? whiteboardPages\.length/);
+  assert.match(workspace, /if \(nextLayer === 'board' && whiteboardDisplay\.displayMode === 'full-screen' && !isFs\) toggleFullscreen\(\)/);
+  assert.doesNotMatch(workspace, /if \(nextLayer === 'board' && !isFs\) toggleFullscreen\(\)/);
   assert.match(workspace, /if \(displayMode === 'full-screen'\) \{\s*if \(!isFs\) toggleFullscreen\(\);\s*else applyFitMode\('page'\)/);
   assert.match(workspace, /resolveWhiteboardDisplaySettings\(globalWhiteboardDisplay, whiteboardDisplayOverrides\)/);
   assert.match(workspace, /onResetFileSettings=\{resetWhiteboardSettingsForDocument\}/);
-  assert.match(workspace, /if \(layer === 'board' && !isFs\) toggleFullscreen\(\)/);
-  assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : 'page'/);
-  assert.match(workspace, /const changeWhiteboardDisplayMode = useCallback\(\(displayMode: WhiteboardDisplayMode\) => \{[\s\S]*if \(displayMode === 'fit-page'\) \{\s*if \(layer !== 'board' \|\| isFs\) applyFitMode\('page'\);\s*\}\s*else \{ setFit\(null\); setZoom\(1\); fitApplied\.current = false; \}/);
+  assert.match(workspace, /if \(layer === 'board' && isFs\) toggleFullscreen\(\)/);
+  assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : whiteboardDisplay\.displayMode === 'fit-width' \? 'width' : 'page'/);
+  assert.match(workspace, /if \(displayMode === 'fit-width'\) applyFitMode\('width'\);\s*else if \(displayMode === 'fit-page'\) applyFitMode\('page'\)/);
+  assert.match(workspace, /whiteboardPageStateKey\(whiteboardScopeId\)/);
+  assert.match(workspace, /pageCount = layer === 'board' \? whiteboardPages\.length/);
+  assert.match(workspace, /<WhiteboardPageManager/);
   assert.match(workspace, /onSourcePageChange=\{\(sourcePage\) => updateBoardSourceReference\(page, sourcePage\)\}/);
+  const manager = await readFile(new URL('../components/whiteboard-page-manager.tsx', import.meta.url), 'utf8');
+  assert.match(manager, /button-add-whiteboard-pages/);
+  assert.match(manager, /whiteboardTemplateLibraryKey/);
+  assert.match(manager, /whiteboardPhotoLibraryKey/);
+  assert.match(manager, /button-import-current-pdf-page/);
+  assert.match(manager, /button-import-entire-pdf/);
+  assert.match(manager, /whiteboard-photo-opacity/);
+  assert.match(manager, /whiteboard-selected-photo-opacity/);
+  assert.match(manager, /whiteboard-selected-photo-placement/);
+  assert.match(workspace, /rasterizePdfPage\(pdf, sourcePage\)/);
+  assert.match(workspace, /pageInfo\.width/);
+  assert.match(workspace, /await getAnnotations\(annotationKeyFor\('board', boardPage\)\)/);
+  assert.match(exporter, /object\.assetId/);
+  assert.match(exporter, /getBlob\(object\.assetId\)/);
   assert.match(workspace, /<WhiteboardExportDialog/);
   assert.match(workspace, /layerViews: nextViews/);
   assert.match(workspace, /if \(!meta \|\| layer !== 'page' \|\| \(viewStateScope && !shortcutOwner\)\) return/);
@@ -166,8 +200,8 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(settingsCenter, /whiteboard-paper-size-default/);
   assert.match(settingsCenter, /whiteboard-template-default/);
   assert.match(exporter, /whiteboardTemplateDividerPositions/);
-  assert.match(exporter, /appearance\.template === 'ruled' \|\| appearance\.template === 'grid'/);
-  assert.match(exporter, /appearance\.paperSize/);
+  assert.match(exporter, /pageAppearance\.template === 'ruled' \|\| pageAppearance\.template === 'grid'/);
+  assert.match(exporter, /pageAppearance\.paperSize/);
   const backgroundIndex = workspace.indexOf('data-board-template={p.boardTemplate}');
   const annotationIndex = workspace.indexOf('<AnnotationLayer');
   assert.ok(backgroundIndex >= 0 && annotationIndex > backgroundIndex, 'template surface is rendered before annotations');

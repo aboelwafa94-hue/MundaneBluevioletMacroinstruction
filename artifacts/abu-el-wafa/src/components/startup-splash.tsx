@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useSettings } from '@/lib/settings';
+import { hexToRgba } from '@/lib/theme-appearance';
 import './startup-splash.css';
 
 const SPLASH_DURATION = 2300;
 const SPLASH_FADE_DURATION = 300;
 
 export function StartupSplash() {
-  const { language, t, startupCaptionAr, startupCaptionEn, startupPortraitUrl } = useSettings();
+  const {
+    language, t, startupCaptionAr, startupCaptionEn, startupPortraitUrl,
+    startupPortraitAdjustments, startupPortraitOverlay,
+  } = useSettings();
   const [visible, setVisible] = useState(true);
   const [leaving, setLeaving] = useState(false);
 
@@ -38,7 +42,17 @@ export function StartupSplash() {
             className="startup-splash__portrait"
             src={startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
             alt=""
+            style={{
+              objectFit: startupPortraitAdjustments.fit === 'original' ? 'none' : startupPortraitAdjustments.fit,
+              objectPosition: `${startupPortraitAdjustments.x}% ${startupPortraitAdjustments.y}%`,
+              transform: `scale(${startupPortraitAdjustments.zoom / 100})`,
+              transformOrigin: `${startupPortraitAdjustments.x}% ${startupPortraitAdjustments.y}%`,
+              opacity: startupPortraitAdjustments.opacity / 100,
+              filter: `saturate(.82) contrast(.97) brightness(${startupPortraitAdjustments.brightness / 100}) blur(${startupPortraitAdjustments.blur}px)`,
+            }}
           />
+          <span className="startup-splash__portrait-adjustment" aria-hidden="true"
+            style={{ backgroundColor: hexToRgba(startupPortraitAdjustments.overlayColor, startupPortraitOverlay) }} />
           <span className="startup-splash__portrait-caption">{t('استوديو ابوالوفا', 'Abu El Wafa Studio')}</span>
         </div>
 

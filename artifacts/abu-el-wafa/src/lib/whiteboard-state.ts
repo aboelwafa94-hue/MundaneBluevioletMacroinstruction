@@ -1,6 +1,6 @@
 export type WorkspaceLayer = 'page' | 'board';
 export type WhiteboardOrientation = 'original' | 'portrait' | 'landscape';
-export type WhiteboardDisplayMode = 'fit-page' | 'full-screen' | 'stretch';
+export type WhiteboardDisplayMode = 'fit-width' | 'fit-page' | 'full-screen' | 'stretch';
 export type WhiteboardPaperSize = 'original' | 'a4' | 'a3';
 export type WhiteboardTemplate = 'blank' | 'ruled' | 'grid' | 'split-halves' | 'columns-three' | 'thirds' | 'margin';
 export type ScrollAxis = 'vertical' | 'horizontal';
@@ -31,6 +31,27 @@ export interface WhiteboardDisplaySettings {
   template: WhiteboardTemplate;
 }
 
+export interface WhiteboardPageAppearance {
+  orientation: WhiteboardOrientation;
+  paperSize: WhiteboardPaperSize;
+  template: WhiteboardTemplate;
+  background: 'light' | 'dark' | 'custom';
+  customColor: string;
+  lineSpacing: number;
+  lineColor: string;
+}
+
+export interface WhiteboardPageInfo {
+  width: number;
+  height: number;
+  appearance?: Partial<WhiteboardPageAppearance>;
+}
+
+export interface WhiteboardPageState {
+  version: 1;
+  pages: WhiteboardPageInfo[];
+}
+
 export interface WhiteboardFileSettingsOverrides extends Partial<WhiteboardDisplaySettings> {
   background?: 'light' | 'dark' | 'custom';
   customColor?: string;
@@ -50,7 +71,7 @@ export const DEFAULT_LAYER_VIEW: LayerViewState = {
 
 export const DEFAULT_WHITEBOARD_DISPLAY: WhiteboardDisplaySettings = {
   orientation: 'original',
-  displayMode: 'full-screen',
+  displayMode: 'fit-width',
   scrollAxis: 'vertical',
   paperSize: 'original',
   template: 'blank',
@@ -112,6 +133,9 @@ export function whiteboardTemplateDividerPositions(template: WhiteboardTemplate)
 
 export const whiteboardDisplaySettingsKey = (docId: string) => `aew:whiteboard-display:${docId}`;
 export const boardPageReferencesKey = (docId: string) => `aew:whiteboard-source-pages:${docId}`;
+export const whiteboardPageStateKey = (docId: string) => `aew:whiteboard-pages:${docId}`;
+export const whiteboardPhotoLibraryKey = 'aew:whiteboard-photo-library';
+export const whiteboardTemplateLibraryKey = 'aew:whiteboard-template-library';
 
 function finite(value: unknown, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -164,7 +188,8 @@ export function normalizeWhiteboardDisplaySettings(
     ? input.orientation : fallback.orientation;
   return {
     orientation: paperSize !== 'original' && requestedOrientation === 'original' ? 'portrait' : requestedOrientation,
-    displayMode: input.displayMode === 'full-screen' || input.displayMode === 'stretch' || input.displayMode === 'fit-page'
+    displayMode: input.displayMode === 'fit-width' || input.displayMode === 'full-screen'
+      || input.displayMode === 'stretch' || input.displayMode === 'fit-page'
       ? input.displayMode : fallback.displayMode,
     scrollAxis: input.scrollAxis === 'horizontal' || input.scrollAxis === 'vertical' ? input.scrollAxis : fallback.scrollAxis,
     paperSize,
@@ -187,7 +212,8 @@ export function normalizeWhiteboardDisplayOverrides(value: unknown): Partial<Whi
   const result: Partial<WhiteboardDisplaySettings> = {
     ...(versioned.orientation === 'original' || versioned.orientation === 'portrait' || versioned.orientation === 'landscape'
       ? { orientation: versioned.orientation } : {}),
-    ...(versioned.displayMode === 'fit-page' || versioned.displayMode === 'full-screen' || versioned.displayMode === 'stretch'
+    ...(versioned.displayMode === 'fit-width' || versioned.displayMode === 'fit-page'
+      || versioned.displayMode === 'full-screen' || versioned.displayMode === 'stretch'
       ? { displayMode: versioned.displayMode } : {}),
     ...(versioned.scrollAxis === 'vertical' || versioned.scrollAxis === 'horizontal'
       ? { scrollAxis: versioned.scrollAxis } : {}),
@@ -312,15 +338,131 @@ export function normalizeBoardPageReferences(value: unknown, pdfPageCount: numbe
   return result;
 }
 
-/** Unset references default to the same numbered source page; explicit null means unlinked. */
+/** Unset and explicit-null references are both unlinked until the user chooses a source page. */
 export function sourcePageForBoardPage(
   references: BoardPageReferences,
   boardPage: number,
   pdfPageCount: number,
 ): number | null {
   const key = String(Math.max(1, Math.floor(boardPage)));
-  const sourcePage = Object.prototype.hasOwnProperty.call(references, key) ? references[key] : Number(key);
+  const sourcePage = Object.prototype.hasOwnProperty.call(references, key) ? references[key] : null;
   return typeof sourcePage === 'number' && sourcePage >= 1 && sourcePage <= pdfPageCount ? sourcePage : null;
+}
+
+export function normalizeWhiteboardPageState(
+  value: unknown,
+  fallbackPageCount = 1,
+  legacyPageNumbers: number[] = [],
+  fallbackSizes: Array<{ width: number; height: number } | null> = [],
+): WhiteboardPageState {
+  const input = value && typeof value === 'object' ? value as Partial<WhiteboardPageState> : {};
+  const storedPages = Array.isArray(input.pages) ? input.pages : [];
+  const validLegacyPages = legacyPageNumbers.filter((page) => Number.isInteger(page) && page > 0);
+  const count = Math.max(1, Math.floor(fallbackPageCount), ...validLegacyPages);
+  const pages = Array.from({ length: Math.max(count, storedPages.length) }, (_, index) => {
+    const candidate = storedPages[index] && typeof storedPages[index] === 'object'
+      ? storedPages[index] as Partial<WhiteboardPageInfo>
+      : {};
+    const fallback = fallbackSizes[index];
+    const width = finite(candidate.width, fallback?.width ?? WHITEBOARD_PAGE_SIZE.portrait.width);
+    const height = finite(candidate.height, fallback?.height ?? WHITEBOARD_PAGE_SIZE.portrait.height);
+    const appearance = candidate.appearance && typeof candidate.appearance === 'object'
+      ? candidate.appearance as Partial<WhiteboardPageAppearance>
+      : undefined;
+    return {
+      width: Math.max(1, width),
+      height: Math.max(1, height),
+      ...(appearance ? { appearance: normalizeWhiteboardPageAppearance(appearance) } : {}),
+    };
+  });
+  return { version: 1, pages };
+}
+
+export function normalizeWhiteboardPageAppearance(value: unknown): Partial<WhiteboardPageAppearance> {
+  const input = value && typeof value === 'object' ? value as Partial<WhiteboardPageAppearance> : {};
+  return {
+    ...(input.orientation === 'original' || input.orientation === 'portrait' || input.orientation === 'landscape'
+      ? { orientation: input.orientation } : {}),
+    ...(input.paperSize === 'original' || input.paperSize === 'a4' || input.paperSize === 'a3'
+      ? { paperSize: input.paperSize } : {}),
+    ...(isWhiteboardTemplate(input.template) ? { template: input.template } : {}),
+    ...(input.background === 'light' || input.background === 'dark' || input.background === 'custom'
+      ? { background: input.background } : {}),
+    ...(typeof input.customColor === 'string' && /^#[0-9a-f]{6}$/i.test(input.customColor)
+      ? { customColor: input.customColor } : {}),
+    ...(typeof input.lineSpacing === 'number' && Number.isFinite(input.lineSpacing)
+      ? { lineSpacing: Math.max(12, Math.min(72, Math.round(input.lineSpacing))) } : {}),
+    ...(typeof input.lineColor === 'string' && /^#[0-9a-f]{6}$/i.test(input.lineColor)
+      ? { lineColor: input.lineColor } : {}),
+  };
+}
+
+export function resolveWhiteboardPageAppearance(
+  defaults: WhiteboardPageAppearance,
+  page: WhiteboardPageInfo | undefined,
+): WhiteboardPageAppearance {
+  return { ...defaults, ...normalizeWhiteboardPageAppearance(page?.appearance) };
+}
+
+export function normalizeWhiteboardImagePlacement(value: unknown): 'behind' | 'front' {
+  return value === 'front' ? 'front' : 'behind';
+}
+
+export interface WhiteboardPhotoAsset {
+  id: string;
+  name: string;
+  blobKey: string;
+  width: number;
+  height: number;
+  createdAt: number;
+}
+
+export interface WhiteboardSavedTemplate {
+  id: string;
+  name: string;
+  appearance: WhiteboardPageAppearance;
+  createdAt: number;
+}
+
+export function normalizeWhiteboardPhotoLibrary(value: unknown): WhiteboardPhotoAsset[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const asset = item as Partial<WhiteboardPhotoAsset>;
+    if (typeof asset.id !== 'string' || !asset.id || typeof asset.blobKey !== 'string' || !asset.blobKey) return [];
+    return [{
+      id: asset.id,
+      name: typeof asset.name === 'string' ? asset.name.slice(0, 180) : 'صورة',
+      blobKey: asset.blobKey,
+      width: Math.max(1, finite(asset.width, 1)),
+      height: Math.max(1, finite(asset.height, 1)),
+      createdAt: Math.max(0, finite(asset.createdAt, 0)),
+    }];
+  });
+}
+
+export function normalizeWhiteboardTemplateLibrary(value: unknown): WhiteboardSavedTemplate[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const template = item as Partial<WhiteboardSavedTemplate>;
+    if (typeof template.id !== 'string' || !template.id || typeof template.name !== 'string' || !template.name.trim()) return [];
+    const appearance = normalizeWhiteboardPageAppearance(template.appearance);
+    return [{
+      id: template.id,
+      name: template.name.trim().slice(0, 80),
+      appearance: {
+        orientation: appearance.orientation ?? 'original',
+        paperSize: appearance.paperSize ?? 'original',
+        template: appearance.template ?? 'blank',
+        background: appearance.background ?? 'light',
+        customColor: appearance.customColor ?? '#ffffff',
+        lineSpacing: appearance.lineSpacing ?? 32,
+        lineColor: appearance.lineColor ?? '#c4d5df',
+      },
+      createdAt: Math.max(0, finite(template.createdAt, 0)),
+    }];
+  });
 }
 
 export function setBoardPageReference(

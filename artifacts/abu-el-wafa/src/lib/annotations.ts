@@ -7,7 +7,8 @@ import { angleFromPolyline, angleMetrics } from './annotation-geometry';
 export type ShapeTool =
   | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
   | 'square' | 'pentagon' | 'hexagon' | 'octagon' | 'diamond' | 'star' | 'trapezoid' | 'parallelogram'
-  | 'cube' | 'cuboid' | 'triangular-prism' | 'pyramid' | 'tetrahedron' | 'sphere' | 'cylinder' | 'cone';
+  | 'cube' | 'cuboid' | 'triangular-prism' | 'pyramid' | 'tetrahedron' | 'sphere' | 'cylinder' | 'cone'
+  | 'tetragonal-cell' | 'monoclinic-cell' | 'triclinic-cell';
 export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | ShapeTool;
 export type EraserMode = 'stroke' | 'area' | 'object';
 export interface ShapeStyle {
@@ -16,27 +17,47 @@ export interface ShapeStyle {
   strokeOpacity?: number;
   lineStyle?: 'solid' | 'dashed';
 }
+export type CrystalCellModel = 'tetragonal-cell' | 'monoclinic-cell' | 'triclinic-cell';
+export interface CrystalCellSpace {
+  model: CrystalCellModel;
+  vertices: [number, number, number][];
+  edges: [number, number][];
+  frame: { x: number; y: number; width: number; height: number };
+  rotationX: number;
+  rotationY: number;
+}
 
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
 export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
 export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
 export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
-export interface PolygonObj extends ShapeStyle { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[]; closed?: boolean; breaks?: number[] }
+export interface PolygonObj extends ShapeStyle {
+  id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[];
+  closed?: boolean; breaks?: number[]; crystal?: CrystalCellSpace;
+}
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;
   vertex: { x: number; y: number }; firstEnd: { x: number; y: number }; secondEnd: { x: number; y: number };
   showMeasurement?: boolean;
 }
 export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
-export interface ImageObj { id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number; src: string; lockAspectRatio?: boolean }
+export interface ImageObj {
+  id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number;
+  src: string; assetId?: string; opacity?: number; placement?: 'behind' | 'front'; lockAspectRatio?: boolean;
+}
 export interface SolutionCoverObj { id: string; type: 'solution-cover'; color: string; width: number; points: number[]; revealed: boolean }
 export interface ExamQuestionObj { id: string; type: 'exam-question'; color: string; x: number; y: number; width: number; height: number; question: string; options: string[]; correctIndex: number; revealed: boolean; selectedIndex: number | null }
 export type AnnObj = StrokeObj | ShapeObj | PolygonObj | AngleObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj;
 
 /** Keeps highlighter strokes above source-page content but below other user ink. */
 export function orderAnnotationsByInkLayer(objects: AnnObj[], highlightBehindInk = false): AnnObj[] {
-  if (!highlightBehindInk) return objects;
-  return [...objects.filter((object) => object.type === 'highlight'), ...objects.filter((object) => object.type !== 'highlight')];
+  const behindImages = objects.filter((object) => object.type === 'image' && object.placement === 'behind');
+  const frontImages = objects.filter((object) => object.type === 'image' && object.placement === 'front');
+  const regular = objects.filter((object) => !(object.type === 'image' && (object.placement === 'behind' || object.placement === 'front')));
+  const ordered = highlightBehindInk
+    ? [...regular.filter((object) => object.type === 'highlight'), ...regular.filter((object) => object.type !== 'highlight')]
+    : regular;
+  return [...behindImages, ...ordered, ...frontImages];
 }
 
 export const isStroke = (o: AnnObj): o is StrokeObj => o.type === 'pen' || o.type === 'highlight';
@@ -139,7 +160,13 @@ export function translate(o: AnnObj, dx: number, dy: number): AnnObj {
     secondEnd: { x: o.secondEnd.x + dx, y: o.secondEnd.y + dy },
   };
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
-    return { ...o, points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)) };
+    return {
+      ...o,
+      points: o.points.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)),
+      ...(o.type === 'polyline' && o.crystal ? {
+        crystal: { ...o.crystal, frame: { ...o.crystal.frame, x: o.crystal.frame.x + dx, y: o.crystal.frame.y + dy } },
+      } : {}),
+    };
   }
   if ('x1' in o) return { ...o, x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy };
   return o;
@@ -311,6 +338,7 @@ export const SHAPES = [
   'line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',
   'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
   'cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone',
+  'tetragonal-cell', 'monoclinic-cell', 'triclinic-cell',
 ] as const satisfies readonly ShapeTool[];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */

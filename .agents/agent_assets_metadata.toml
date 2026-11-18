@@ -112,3 +112,17 @@ mtime_ms = 1794998896602
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/dddcbde1-39a5-4455-afca-a4d8fbcad740/5c2105b5-8ef2-43f8-b5f1-a7d336b49de0"
 storage_version_token = "1794998906944106"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "UVNIanl8LE-DpTTGgpM1R"
+uri = "file://.local/reports/theme-palette-audit.csv"
+type = "table"
+title = "سجل ألوان الثيمات المستخرجة"
+description = "97 لوحة فريدة؛ ست قيم لونية لكل لوحة، مع اسم الصورة المصدر وملاحظات الأسماء المقطوعة."
+logical_id = "79698252-f226-4979-ba4f-9fd10e229a9c"
+content_hash = "sha256:934841f74ec00af84123df1b80ab8ce3701916c41650213954458bcf76793112"
+size = 15641
+mtime_ms = 1795043332277
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/79698252-f226-4979-ba4f-9fd10e229a9c/36e7b3fb-ea2b-4780-adba-82559aca7397"
+storage_version_token = "1795043333179990"
+content_type = "text/csv"

@@ -255,9 +255,10 @@ test('Floating Bar has independent 3D artwork, collapse timing, and adjustment c
   assert.match(component, /floatingBarIconStyle:\s*'modern3d'/);
   assert.match(component, /floatingBarOpacity:\s*92/);
   assert.match(component, /floatingBar3DIconUrl\(id\)/);
-  for (const file of ['ballpoint.png', 'fountain.png', 'pencil.png', 'marker.png', 'highlighter.png', 'eraser.png', 'lasso.png', 'shape-pen.png', 'laser-pen.png']) {
+  for (const file of ['ballpoint.png', 'fountain.png', 'pencil.png', 'marker.png', 'highlighter.png', 'eraser.png', 'lasso.png', 'shapes-library.png', 'laser-pen.png']) {
     assert.match(floatingBar3DAssets, new RegExp(file.replace('.', '\\.')));
   }
+  assert.match(floatingBar3DAssets, /shapes:\s*shapeLibraryUrl/);
   assert.match(component, /floatingBarAutoCollapse:\s*true/);
   assert.match(component, /floatingBarAutoCollapseDelay:\s*800/);
   assert.match(component, /const toolSelectionSignature = `\$\{p\.tool\}:\$\{p\.brush\}:\$\{p\.shape\}:\$\{p\.teacherToolsActive\}`/);
@@ -304,7 +305,7 @@ test('every Modern 3D artwork used by Floating Bar resolves to a bundled asset',
 test('uploaded transparent tool art is split cleanly and mapped to existing actions', async () => {
   const uploadedFiles = [
     'ballpoint.png', 'eraser.png', 'fountain.png', 'highlighter.png', 'laser-pen.png',
-    'lasso.png', 'masking-tape.png', 'pencil.png', 'shape-pen.png',
+    'lasso.png', 'masking-tape.png', 'pencil.png', 'shape-pen.png', 'shapes-library.png',
   ];
   for (const file of uploadedFiles) {
     const png = await readFile(resolve(import.meta.dirname, `../assets/floating-bar-uploaded-tools/${file}`));
@@ -319,7 +320,7 @@ test('uploaded transparent tool art is split cleanly and mapped to existing acti
   assert.match(floatingBar3DAssets, /highlight:\s*highlighterUrl/);
   assert.match(floatingBar3DAssets, /eraser:\s*eraserUrl/);
   assert.match(floatingBar3DAssets, /select:\s*lassoUrl/);
-  assert.match(floatingBar3DAssets, /shapes:\s*shapePenUrl/);
+  assert.match(floatingBar3DAssets, /shapes:\s*shapeLibraryUrl/);
   assert.match(floatingBar3DAssets, /pointer:\s*laserPenUrl/);
   assert.match(floatingBar3DAssets, /masking-tape cutout has no matching action/);
 });

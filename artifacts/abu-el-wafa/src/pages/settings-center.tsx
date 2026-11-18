@@ -13,6 +13,7 @@ import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { ToolSizeControl } from '@/components/tool-size-control';
 import { ThemeWallpaperEditor } from '@/components/theme-wallpaper-editor';
+import { StartupPortraitEditor } from '@/components/startup-portrait-editor';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
@@ -982,6 +983,8 @@ export default function SettingsCenterPage() {
         updateSetting('customAccentColor', DEFAULT_SETTINGS.customAccentColor);
         updateSetting('themeWallpaperOverlay', DEFAULT_SETTINGS.themeWallpaperOverlay);
         updateSetting('themeWallpaperAdjustments', DEFAULT_SETTINGS.themeWallpaperAdjustments);
+        updateSetting('startupPortraitAdjustments', DEFAULT_SETTINGS.startupPortraitAdjustments);
+        updateSetting('startupPortraitOverlay', DEFAULT_SETTINGS.startupPortraitOverlay);
         updateSetting('startupCaptionAr', DEFAULT_SETTINGS.startupCaptionAr);
         updateSetting('startupCaptionEn', DEFAULT_SETTINGS.startupCaptionEn);
         void settingsApi.clearStartupPortrait().catch(() => {
@@ -1169,10 +1172,11 @@ export default function SettingsCenterPage() {
       case 'whiteboard': return (
         <div className="space-y-3" data-testid="whiteboard-app-settings">
           <SettingCard id="whiteboard-display-default" title={t('طريقة عرض السبورة الافتراضية', 'Default whiteboard display')}
-            description={t('يدخل اللوح بملء الشاشة عند فتحه. تُستخدم هذه الاختيارات لكل الملفات ما لم تحفظ استثناءً لملف بعينه.', 'The board opens fullscreen. These defaults apply to every file unless you save a file-specific override.')}>
+            description={t('تبدأ السبورة بملاءمة العرض، ويمكن تغيير طريقة العرض لكل ملف.', 'New boards start fitted to the available width; each file can use a different display mode.')}>
             <ChoiceButtons value={settings.whiteboardDisplay.displayMode} testPrefix="whiteboard-display-default"
               onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, displayMode: value as WhiteboardDisplaySettings['displayMode'] })}
               options={[
+                { value: 'fit-width', label: t('ملاءمة العرض', 'Fit width') },
                 { value: 'full-screen', label: t('ملء الشاشة', 'Fullscreen') },
                 { value: 'fit-page', label: t('ملاءمة الصفحة', 'Fit page') },
                 { value: 'stretch', label: t('تمديد', 'Stretch') },
@@ -1329,65 +1333,41 @@ export default function SettingsCenterPage() {
             </div>
           </SettingCard>
           <SettingCard id="startup-branding" title={t('صورة ونص شاشة البداية', 'Startup screen image and text')}
-            description={t('غيّر الصورة والكابشن فقط؛ خلفية شاشة البداية وألوانها تبقى كما هي. تُحفظ الصورة على هذا الجهاز.', 'Change only the portrait and captions. The startup background and colors stay unchanged; the image is saved on this device.')}>
-            <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
-              <div className="overflow-hidden rounded-xl border border-border bg-background/40">
-                <img
-                  data-testid="startup-portrait-preview"
-                  src={settingsApi.startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
-                  alt={t('معاينة صورة شاشة البداية', 'Startup portrait preview')}
-                  className="h-40 w-full bg-[#0d383b] object-contain"
-                />
-                <div className="border-t border-border/70 px-2 py-1.5 text-center text-[10px] text-muted-foreground">WORKSPACE · OFFLINE</div>
-              </div>
-              <div className="min-w-0 space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-xs transition-colors hover:bg-secondary">
-                    <Upload className="size-4" />
-                    <span>{startupPortraitSaving ? t('جارٍ الحفظ…', 'Saving…') : t('تغيير الصورة', 'Change image')}</span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      data-testid="input-startup-portrait"
-                      aria-label={t('اختيار صورة شاشة البداية', 'Choose startup portrait')}
-                      disabled={startupPortraitSaving}
-                      className="sr-only"
-                      onChange={(event) => {
-                        const file = event.currentTarget.files?.[0];
-                        event.currentTarget.value = '';
-                        if (file) void saveStartupPortraitFile(file);
-                      }}
-                    />
-                  </label>
-                  {settingsApi.startupPortraitUrl && (
-                    <button type="button" data-testid="button-reset-startup-portrait"
-                      disabled={startupPortraitSaving}
-                      onClick={() => void removeStartupPortrait()}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50">
-                      <RotateCcw className="size-3.5" />{t('استعادة الصورة الأصلية', 'Restore original image')}
-                    </button>
-                  )}
-                </div>
-                <label className="block space-y-1.5 text-xs">
-                  <span>{t('الكابشن بالعربية', 'Arabic caption')}</span>
-                  <textarea data-testid="input-startup-caption-ar" rows={2} maxLength={180}
-                    value={settings.startupCaptionAr}
-                    onChange={(event) => updateSetting('startupCaptionAr', event.currentTarget.value)}
-                    className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
-                </label>
-                <label className="block space-y-1.5 text-xs">
-                  <span>{t('الكابشن بالإنجليزية', 'English caption')}</span>
-                  <textarea data-testid="input-startup-caption-en" rows={2} maxLength={180}
-                    value={settings.startupCaptionEn}
-                    onChange={(event) => updateSetting('startupCaptionEn', event.currentTarget.value)}
-                    dir="auto"
-                    className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
-                </label>
-                <p className="text-[11px] text-muted-foreground">
-                  {t('PNG أو JPG أو WebP، بحد أقصى 6 ميجابايت. تعديل هذه الإعدادات لا يغيّر خلفية شاشة البداية.', 'PNG, JPG, or WebP up to 6 MB. These settings do not change the startup background.')}
-                </p>
-              </div>
+            description={t('خصّص الصورة وموضعها ووضوحها، مع بقاء خلفية شاشة البداية والنصوص كما هي. تُحفظ الإعدادات محليًا.', 'Adjust the portrait, position, and appearance while keeping the startup background and captions unchanged. Saved on this device.')}>
+            <StartupPortraitEditor
+              imageUrl={settingsApi.startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
+              customImage={Boolean(settingsApi.startupPortraitUrl)}
+              adjustments={settings.startupPortraitAdjustments}
+              overlayOpacity={settings.startupPortraitOverlay}
+              saving={startupPortraitSaving}
+              onUpload={(file) => void saveStartupPortraitFile(file)}
+              onRestore={() => void removeStartupPortrait()}
+              onApply={(startupPortraitOverlay, startupPortraitAdjustments) => {
+                updateSetting('startupPortraitOverlay', startupPortraitOverlay);
+                updateSetting('startupPortraitAdjustments', startupPortraitAdjustments);
+                markSaved();
+              }}
+            />
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1.5 text-xs">
+                <span>{t('الكابشن بالعربية', 'Arabic caption')}</span>
+                <textarea data-testid="input-startup-caption-ar" rows={2} maxLength={180}
+                  value={settings.startupCaptionAr}
+                  onChange={(event) => updateSetting('startupCaptionAr', event.currentTarget.value)}
+                  className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
+              </label>
+              <label className="block space-y-1.5 text-xs">
+                <span>{t('الكابشن بالإنجليزية', 'English caption')}</span>
+                <textarea data-testid="input-startup-caption-en" rows={2} maxLength={180}
+                  value={settings.startupCaptionEn}
+                  onChange={(event) => updateSetting('startupCaptionEn', event.currentTarget.value)}
+                  dir="auto"
+                  className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
+              </label>
             </div>
+            <p className="mt-3 text-[11px] text-muted-foreground">
+              {t('PNG أو JPG أو WebP، بحد أقصى 6 ميجابايت. تغيير الصورة لا يغيّر خلفية شاشة البداية.', 'PNG, JPG, or WebP up to 6 MB. Changing the portrait does not change the startup background.')}
+            </p>
           </SettingCard>
           <SettingCard id="accent" title="لون الواجهة">
             <ChoiceButtons value={settings.accent} testPrefix="accent" onChange={(value) => updateSetting('accent', value as Settings['accent'])}
