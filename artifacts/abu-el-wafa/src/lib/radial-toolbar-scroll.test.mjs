@@ -14,6 +14,8 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
   assert.match(component, /onPointerDown=\{onMateRingPointerDown\} onClickCapture=\{onMateRingClickCapture\}/);
   assert.match(component, /shouldStartRadialSwipe\(\{[\s\S]*?pointerType: event\.pointerType,[\s\S]*?isIgnoredTarget,[\s\S]*?\}\)/);
+  assert.match(component, /const isInteractiveTarget = Boolean\(target\?\.closest\('button, \[role="button"\], input, select, textarea'\)\)/);
+  assert.match(component, /isInteractiveTarget,\s*\}\)\) return/);
   assert.match(component, /Math\.hypot\(deltaX, deltaY\) >= 14/);
   assert.match(component, /start\.axis === 'horizontal' \? nativeEvent\.clientX : nativeEvent\.clientY/);
   assert.match(component, /const didDrag = start\.dragging/);
@@ -65,7 +67,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /data-testid="radial-closed-input-mode"/);
   assert.match(component, /const radialModeDragProps = \(id: string\) =>/);
   assert.match(component, /event\.currentTarget\.setPointerCapture\(event\.pointerId\)/);
-  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < 8/);
+  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < 5/);
   assert.match(component, /control\.id === 'input-mode'[\s\S]*?radialModeDragProps\(`fixed-\$\{control\.id\}`\)/);
   assert.match(component, /radialModeDragProps\(`closed-\$\{item\}`\)/);
   assert.match(css, /\[data-radial-mode-drag="true"\]\s*\{\s*touch-action:\s*none/);
