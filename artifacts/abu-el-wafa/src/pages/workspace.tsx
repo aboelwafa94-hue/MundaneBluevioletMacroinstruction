@@ -133,12 +133,14 @@ import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockC
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { nextReaderControlsVisibility, normalizeReaderControlsVisibility, type ReaderControlsVisibility } from '@/lib/reader-controls-visibility';
 import {
+  computeBottomDockReaderInset,
   computeToolbarReaderInsets,
   NO_TOOLBAR_READER_INSETS,
   observeToolbarPositionTransitions,
   restoreUninsetReaderRect,
   shouldReserveToolbarReaderSpace,
   type ToolbarReaderInsets,
+  type ToolbarReaderRect,
 } from '@/lib/toolbar-reader-occlusion';
 import { MainToolbarCustomizer, DEFAULT_MAIN_TOOLBAR_ITEMS, MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import {
@@ -1737,14 +1739,19 @@ function Workspace({
     if (!reader) return;
     let frame = 0;
     let observedToolbar: HTMLElement | null = null;
+    let observedBottomDock: HTMLElement | null = null;
     let stopObservingToolbarTransitions: (() => void) | null = null;
     const resizeObserver = new ResizeObserver(scheduleMeasure);
     const toolbarAttributesObserver = new MutationObserver(scheduleMeasure);
     const findToolbar = () => document.querySelector<HTMLElement>(
       '[data-testid="floating-toolbar"][data-toolbar-style="compact"]',
     );
+    const findBottomDock = () => document.querySelector<HTMLElement>(
+      '[data-testid="fullscreen-reader-controls"]',
+    );
     const measure = () => {
       const toolbar = findToolbar();
+      const bottomDock = findBottomDock();
       if (toolbar !== observedToolbar) {
         if (observedToolbar) {
           resizeObserver.unobserve(observedToolbar);
@@ -1764,10 +1771,16 @@ function Workspace({
           });
         }
       }
+      if (bottomDock !== observedBottomDock) {
+        if (observedBottomDock) resizeObserver.unobserve(observedBottomDock);
+        observedBottomDock = bottomDock;
+        if (bottomDock) resizeObserver.observe(bottomDock);
+      }
       const currentInsets = toolbarReaderInsetsRef.current;
       const readerRect = restoreUninsetReaderRect(reader.getBoundingClientRect(), currentInsets);
       const toolbarRect = toolbar?.getBoundingClientRect();
-      const insets = shouldReserveToolbarReaderSpace(layer, meta?.kind) && toolbar && toolbarRect
+      const shouldReserveReader = shouldReserveToolbarReaderSpace(layer, meta?.kind);
+      const floatingBarInsets = shouldReserveReader && toolbar && toolbarRect
         && toolbar.dataset.toolbarHidden !== 'true'
         ? computeToolbarReaderInsets({
           dock: toolbar.dataset.toolbarDock,
@@ -1776,6 +1789,21 @@ function Workspace({
           reader: readerRect,
         })
         : NO_TOOLBAR_READER_INSETS;
+      const bottomDockStyle = bottomDock ? window.getComputedStyle(bottomDock) : null;
+      const bottomDockVisible = !!shortcutOwner && !!bottomDock
+        && bottomDock.getClientRects().length > 0
+        && bottomDockStyle?.display !== 'none'
+        && bottomDockStyle?.visibility !== 'hidden';
+      const bottomDockRect = bottomDockVisible && bottomDock
+        ? bottomDock.getBoundingClientRect() as ToolbarReaderRect
+        : null;
+      const bottomDockInset = shouldReserveReader
+        ? computeBottomDockReaderInset({ controls: bottomDockRect, reader: readerRect, visible: bottomDockVisible })
+        : 0;
+      const insets: ToolbarReaderInsets = {
+        ...floatingBarInsets,
+        bottom: Math.max(floatingBarInsets.bottom, bottomDockInset),
+      };
       const insetsChanged = Math.abs(currentInsets.top - insets.top) >= 1
         || Math.abs(currentInsets.right - insets.right) >= 1
         || Math.abs(currentInsets.bottom - insets.bottom) >= 1
@@ -1808,7 +1836,7 @@ function Workspace({
       document.removeEventListener('fullscreenchange', scheduleMeasure);
       window.removeEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
     };
-  }, [isFs, layer, meta?.kind]);
+  }, [isFs, layer, meta?.kind, readerControls.collapseLevel, shortcutOwner]);
   const layoutRef = useRef<Layout | null>(null);
   const fullscreenEntryAnchor = useRef<PdfPageAnchor | null>(null);
   const fullscreenAnchor = useRef<PdfPageAnchor>({ x: 0.5, y: 0.5 });

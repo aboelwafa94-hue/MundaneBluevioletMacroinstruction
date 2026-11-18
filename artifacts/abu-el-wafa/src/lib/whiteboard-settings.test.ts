@@ -189,7 +189,7 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
   assert.match(workspace, /testId="button-reader-controls-zoom-lock"/);
   assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
   assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
-  const dockStart = workspace.indexOf('data-testid="fullscreen-reader-controls"');
+  const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
   const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
   assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
@@ -207,7 +207,7 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
 
 test('fullscreen bottom dock cycles arrow, quick actions, and full controls with a translucent background', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  const dockStart = workspace.indexOf('data-testid="fullscreen-reader-controls"');
+  const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
   const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
 
@@ -219,9 +219,9 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
   assert.match(dock, /fullscreen-reader-controls-surface/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-  assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.38\) !important/s);
+  assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.58\) !important/s);
   const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface\s*\{([^}]*)\}/)?.[1] ?? '';
-  assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.64\) !important/);
+  assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.8\) !important/);
   assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
   assert.doesNotMatch(dock, /opacity-\d/);
 
