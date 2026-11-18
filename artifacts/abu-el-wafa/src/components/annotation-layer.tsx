@@ -16,6 +16,7 @@ import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
+import { createParametricGeometry, isParametricShape } from '@/lib/parametric-shapes';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -76,6 +77,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
     case 'polyline': {
       if (o.closed) return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
+      if (o.breaks?.length) return <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
       const measuredAngle = angleFromPolyline(o);
       return <>
         <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')}
@@ -557,6 +559,11 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const d: AnnObj = { id: uid(), type: 'triangle', color, width, points: [p.x, p.y, p.x, p.y, p.x, p.y], fillColor: null };
       draftRef.current = d;
       setDraft(d);
+    } else if (isParametricShape(pointerTool)) {
+      const geometry = createParametricGeometry(pointerTool, p, p);
+      const d: AnnObj = { id: uid(), type: 'polyline', color, width, ...geometry, fillColor: null };
+      draftRef.current = d;
+      setDraft(d);
     } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse' || pointerTool === 'circle') {
       const d: AnnObj = { id: uid(), type: pointerTool === 'circle' ? 'ellipse' : pointerTool, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
       draftRef.current = d;
@@ -750,6 +757,18 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const next: AnnObj = { ...draftRef.current, points: [(start.x + p.x) / 2, start.y, p.x, p.y, 2 * start.x - p.x, p.y] };
       draftRef.current = next;
       setDraft(next);
+    } else if (isParametricShape(g.kind)) {
+      const start = { x: g.sx, y: g.sy };
+      const end = g.kind === 'square' || g.kind === 'cube'
+        ? constrainCircleEndpoint(start, p)
+        : p;
+      const geometry = createParametricGeometry(g.kind, start, end);
+      const current = draftRef.current;
+      if (current?.type === 'polyline') {
+        const next: AnnObj = { ...current, ...geometry };
+        draftRef.current = next;
+        setDraft(next);
+      }
     } else if (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle-first', 'angle-second'].includes(g.kind)) {
       const d = draftRef.current;
       if (d && 'x2' in d) {
@@ -868,6 +887,15 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       draftRef.current = null;
       setDraft(null);
       if (d?.type === 'triangle' && d.points.length >= 6 && Math.abs((d.points[2]! - d.points[0]!) * (d.points[5]! - d.points[1]!)) > 4) {
+        commitObjects([...objectsRef.current, d]);
+        onSelect([d.id]);
+        onToolChange('select');
+      }
+    } else if (isParametricShape(g.kind)) {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      if (d?.type === 'polyline' && d.points.length >= 4 && bbox(d).w * bbox(d).h > 4 / (scale * scale)) {
         commitObjects([...objectsRef.current, d]);
         onSelect([d.id]);
         onToolChange('select');

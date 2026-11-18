@@ -29,7 +29,7 @@ export interface ToolPreferences {
   };
 }
 
-const TOOLS: Tool[] = ['pen', 'highlight', 'eraser', 'select', 'text', 'line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'];
+const TOOLS: Tool[] = ['pen', 'highlight', 'eraser', 'select', 'text', ...SHAPES];
 const ERASER_MODES: EraserMode[] = ['stroke', 'area', 'object'];
 const SIZE_LIMITS = {
   highlight: [1, 80],

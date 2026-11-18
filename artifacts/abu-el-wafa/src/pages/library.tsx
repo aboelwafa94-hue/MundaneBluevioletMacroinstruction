@@ -6,13 +6,14 @@ import { isTauri } from '@tauri-apps/api/core';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
-  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText,
+  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog, NameDialog, NewNoteDialog } from '@/components/dialogs';
+import { WorkspaceSnapshotsView } from '@/components/workspace-snapshots-view';
 import { useCalculator } from '@/components/calculator';
 import { BrandMark } from '@/components/brand';
 import {
@@ -27,13 +28,14 @@ import { matchesLibrarySearch, normalizeLibrarySearchText } from '@/lib/library-
 import type { AnnObj } from '@/lib/annotations';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
+import { useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
 import { cn } from '@/lib/utils';
 import {
   drainIncomingPdfUris, incomingPdfFilename, subscribeToIncomingPdfUris,
 } from '@/lib/external-pdf-open';
 
 type Kind = 'all' | 'pdf' | 'pptx' | 'note' | 'folders';
-type Scope = 'library' | 'favorites' | 'recent';
+type Scope = 'library' | 'favorites' | 'recent' | 'workspaces';
 type Sort = 'opened' | 'updated' | 'created' | 'name' | 'size';
 type LibraryNavigation = { kind: Kind; scope: Scope; folderId: string | null; query: string };
 const LIBRARY_NAVIGATION_KEY = 'aew:library-navigation';
@@ -41,12 +43,12 @@ const LIBRARY_NAVIGATION_KEY = 'aew:library-navigation';
 function readLibraryNavigation(): LibraryNavigation {
   const saved = readJSON<Partial<LibraryNavigation>>(LIBRARY_NAVIGATION_KEY, {});
   const kind = ['all', 'pdf', 'pptx', 'note', 'folders'].includes(saved.kind ?? '') ? saved.kind as Kind : 'all';
-  const scope = ['library', 'favorites', 'recent'].includes(saved.scope ?? '') ? saved.scope as Scope : 'library';
+  const scope = ['library', 'favorites', 'recent', 'workspaces'].includes(saved.scope ?? '') ? saved.scope as Scope : 'library';
   return {
     kind,
     scope,
-    folderId: typeof saved.folderId === 'string' ? saved.folderId : null,
-    query: typeof saved.query === 'string' ? saved.query : '',
+    folderId: scope === 'library' && typeof saved.folderId === 'string' ? saved.folderId : null,
+    query: scope === 'workspaces' ? '' : typeof saved.query === 'string' ? saved.query : '',
   };
 }
 
@@ -122,6 +124,7 @@ export default function Library() {
   const { docs, folders, loading, error, reload } = useLibrary();
   const [, navigate] = useLocation();
   const { t, confirmBeforeDelete, startupBehavior } = useSettings();
+  const snapshotSession = useWorkspaceSnapshotSession();
   const { toast } = useToast();
   const calc = useCalculator();
 
@@ -143,7 +146,6 @@ export default function Library() {
 
   const [importing, setImporting] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
-  const dragDepth = useRef(0);
   const draggedDocId = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -161,10 +163,22 @@ export default function Library() {
   useEffect(() => {
     if (loading || startupRestoreConsumed) return;
     startupRestoreConsumed = true;
+    if (snapshotSession.startupPromptWasShown || snapshotSession.initializationError) return;
     if (startupBehavior !== 'last-document') return;
     const lastId = localStorage.getItem('aew:last-document');
     if (lastId && docs.some((doc) => doc.id === lastId)) navigate(`/document/${lastId}`);
-  }, [docs, loading, navigate, startupBehavior]);
+  }, [docs, loading, navigate, snapshotSession.initializationError, snapshotSession.startupPromptWasShown, startupBehavior]);
+  useEffect(() => {
+    const resetDragOverlay = () => setDragging(false);
+    window.addEventListener('drop', resetDragOverlay, true);
+    window.addEventListener('dragend', resetDragOverlay, true);
+    window.addEventListener('blur', resetDragOverlay);
+    return () => {
+      window.removeEventListener('drop', resetDragOverlay, true);
+      window.removeEventListener('dragend', resetDragOverlay, true);
+      window.removeEventListener('blur', resetDragOverlay);
+    };
+  }, []);
 
   const requestDeleteDocument = (doc: DocMeta) => {
     if (confirmBeforeDelete) setDelDoc(doc);
@@ -239,6 +253,26 @@ export default function Library() {
     }
     return counts;
   }, [docs, folders]);
+  const folderPreviewDocs = useMemo(() => {
+    const previews = new Map<string, DocMeta[]>();
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    for (const doc of docs) {
+      let parentId = doc.folderId;
+      const seen = new Set<string>();
+      while (parentId && !seen.has(parentId)) {
+        seen.add(parentId);
+        const folder = byId.get(parentId);
+        if (!folder) break;
+        const preview = previews.get(parentId) ?? [];
+        if (preview.length < 3) {
+          preview.push(doc);
+          previews.set(parentId, preview);
+        }
+        parentId = folder.parentId ?? null;
+      }
+    }
+    return previews;
+  }, [docs, folders]);
 
   const visible = useMemo(() => {
     let list = docs.slice();
@@ -261,10 +295,11 @@ export default function Library() {
   const recent = useMemo(() => docs.filter((d) => d.openedAt).sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 4), [docs]);
 
   /* ---------- actions ---------- */
-  const importFiles = async (files: File[], options: { openAfterImport?: boolean } = {}) => {
-    if (!files.length) return;
+  const importFiles = async (files: File[], options: { openAfterImport?: boolean } = {}): Promise<DocMeta[]> => {
+    if (!files.length) return [];
     let ok = 0;
     let docToOpen: string | null = null;
+    const importedDocs: DocMeta[] = [];
     for (const f of files) {
       setImporting((l) => [...l, f.name]);
       try {
@@ -285,12 +320,14 @@ export default function Library() {
         }
         const now = Date.now();
         const id = uid();
-        await createDoc({
+        const importedDoc: DocMeta = {
           id, kind, title: f.name.replace(/\.(pdf|pptx)$/i, ''), createdAt: now, updatedAt: now, openedAt: null,
           favorite: false, folderId: options.openAfterImport ? null : scope === 'library' ? folderId : null,
           pageCount, size: f.size, thumbnail, lastPage: 1,
           ...(kind === 'pptx' ? { pageWidth, pageHeight } : {}),
-        }, f);
+        };
+        await createDoc(importedDoc, f);
+        importedDocs.push(importedDoc);
         ok++;
         if (options.openAfterImport) docToOpen = id;
       } catch (e) {
@@ -304,6 +341,7 @@ export default function Library() {
     }
     if (ok) toast({ title: ok === 1 ? t('تمت إضافة الملف إلى مكتبتك', 'File added') : t(`تمت إضافة ${ok} ملفات`, `${ok} files added`), description: t('محفوظ على هذا الجهاز فقط', 'Stored on this device only') });
     if (docToOpen) navigate(`/document/${encodeURIComponent(docToOpen)}`);
+    return importedDocs;
   };
 
   const importFilesRef = useRef(importFiles);
@@ -471,16 +509,20 @@ export default function Library() {
   };
 
   /* ---------- drag & drop ---------- */
-  const onDragEnter = (e: React.DragEvent) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); dragDepth.current++; setDragging(true); };
-  const onDragLeave = () => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); };
+  const onDragEnter = (e: React.DragEvent) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDragging(true); };
+  const onDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    const nextTarget = e.relatedTarget;
+    if (nextTarget instanceof Node && e.currentTarget.contains(nextTarget)) return;
+    setDragging(false);
+  };
   const onDrop = (e: React.DragEvent) => {
-    e.preventDefault(); dragDepth.current = 0; setDragging(false);
+    e.preventDefault(); setDragging(false);
     importFiles(Array.from(e.dataTransfer.files));
   };
 
-  const heading = query.trim() ? t('نتائج البحث', 'Search results') : activeFolder ? activeFolder.name : scope === 'favorites' ? t('المفضلة', 'Favorites') : scope === 'recent' ? t('آخر ما فتحت', 'Recent') : kind === 'folders' ? t('المجلدات', 'Folders') : t('مكتبتي', 'My library');
+  const heading = scope === 'workspaces' ? t('مساحات العمل', 'Workspaces') : query.trim() ? t('نتائج البحث', 'Search results') : activeFolder ? activeFolder.name : scope === 'favorites' ? t('المفضلة', 'Favorites') : scope === 'recent' ? t('آخر ما فتحت', 'Recent') : kind === 'folders' ? t('المجلدات', 'Folders') : t('مكتبتي', 'My library');
   const showFolderGrid = kind === 'folders' && !query.trim();
-  const isEmptyLibrary = !loading && !error && docs.length === 0 && folders.length === 0;
+  const isEmptyLibrary = scope !== 'workspaces' && !loading && !error && docs.length === 0 && folders.length === 0;
 
   return (
     <div
@@ -508,6 +550,7 @@ export default function Library() {
           <NavItem testId="nav-library" icon={LibraryIcon} ar="المكتبة" en="Library" active={scope === 'library' && !folderId && kind !== 'folders'} count={docs.length} onClick={() => { setScope('library'); setFolderId(null); setKind('all'); }} />
           <NavItem testId="nav-favorites" icon={Star} ar="المفضلة" en="Favorites" active={scope === 'favorites'} count={docs.filter((d) => d.favorite).length} onClick={() => { setScope('favorites'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
           <NavItem testId="nav-recent" icon={Clock} ar="الأخيرة" en="Recent" active={scope === 'recent'} onClick={() => { setScope('recent'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
+          <NavItem testId="nav-workspaces" icon={Layers} ar="مساحات العمل" en="Workspaces" active={scope === 'workspaces'} onClick={() => { setScope('workspaces'); setFolderId(null); setKind('all'); setQuery(''); }} />
         </nav>
         <div className="mt-6 px-5 flex items-center justify-between text-[11px] uppercase tracking-wider text-muted-foreground">
           <L ar="المجلدات" en="Folders" inline />
@@ -554,7 +597,7 @@ export default function Library() {
               {(canGoBack || activeFolder) && <div className="mb-1 flex min-w-0 items-center gap-2">
                 {canGoBack && <button type="button" data-testid="button-library-back" onClick={goBack}
                   aria-label={t('رجوع', 'Back')} title={t('رجوع', 'Back')}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/70 px-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-sm hover:bg-secondary">
                   <ArrowLeft className="size-3.5 rtl:rotate-180" /><L ar="رجوع" en="Back" inline />
                 </button>}
                 {activeFolder && <nav aria-label={t('مسار المجلد', 'Folder path')} className="flex min-w-0 items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground">
@@ -569,7 +612,7 @@ export default function Library() {
               </div>}
               <h1 data-testid="text-view-title" className="font-display text-3xl md:text-[40px] leading-[1.15] truncate">{heading}</h1>
               <p className="text-sm text-muted-foreground mt-1">
-              {showFolderGrid ? t(`${folders.filter((f) => (f.parentId ?? null) === folderId).length} مجلدات`, `${folders.filter((f) => (f.parentId ?? null) === folderId).length} folders`) : t(`${visible.length} من ${docs.length} ملفات`, `${visible.length} of ${docs.length} files`)}
+              {scope === 'workspaces' ? t('حفظ محلي لترتيب اللوحات ومواقع القراءة', 'Local saves of pane layout and reading positions') : showFolderGrid ? t(`${folders.filter((f) => (f.parentId ?? null) === folderId).length} مجلدات`, `${folders.filter((f) => (f.parentId ?? null) === folderId).length} folders`) : t(`${visible.length} من ${docs.length} ملفات`, `${visible.length} of ${docs.length} files`)}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -587,10 +630,10 @@ export default function Library() {
           </header>
 
           {/* Toolbar */}
-          <div className="flex flex-wrap items-center gap-2 mb-7">
+          {scope !== 'workspaces' && <div className="flex flex-wrap items-center gap-2 mb-7">
             <div className="flex p-1 rounded-xl bg-card border border-border">
               {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['pptx', 'عروض PPTX', 'PPTX', Presentation], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
-                <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'folders' || id === 'pdf') { setFolderId(null); setScope('library'); } }}
+                <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'all' || id === 'folders' || id === 'pdf') { setFolderId(null); setScope('library'); } }}
                   className={cn('h-8 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70')}>
                   <Icon className="size-3.5" /><L ar={a} en={e} inline />
                 </button>
@@ -621,8 +664,8 @@ export default function Library() {
             )}
             {/* Mobile scope chips */}
             <div className="md:hidden flex gap-1.5 w-full overflow-x-auto">
-              {([['library', 'الكل', LibraryIcon], ['favorites', 'المفضلة', Star], ['recent', 'الأخيرة', Clock]] as const).map(([id, a, Icon]) => (
-                <button key={id} data-testid={`scope-${id}`} onClick={() => { setScope(id); setFolderId(null); }} className={cn('h-8 px-3 rounded-full text-xs flex items-center gap-1.5 border shrink-0', scope === id ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground')}>
+              {([['library', 'الكل', LibraryIcon], ['favorites', 'المفضلة', Star], ['recent', 'الأخيرة', Clock], ['workspaces', 'مساحات العمل', Layers]] as const).map(([id, a, Icon]) => (
+                <button key={id} data-testid={`scope-${id}`} onClick={() => { setScope(id); setFolderId(null); if (id === 'workspaces') { setKind('all'); setQuery(''); } }} className={cn('h-8 px-3 rounded-full text-xs flex items-center gap-1.5 border shrink-0', scope === id ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground')}>
                   <Icon className="size-3.5" />{a}
                 </button>
               ))}
@@ -632,7 +675,7 @@ export default function Library() {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           {importing.length > 0 && (
             <div data-testid="status-importing" className="mb-6 rounded-xl border border-[hsl(var(--petrol)/.28)] bg-[hsl(var(--petrol)/.08)] px-4 py-3 flex items-center gap-3 text-sm rise">
@@ -648,7 +691,14 @@ export default function Library() {
             </p>
           )}
 
-          {error ? (
+          <WorkspaceSnapshotsView
+            active={scope === 'workspaces'}
+            ready={!loading && !error}
+            documents={docs}
+            onImportReplacement={async (file) => (await importFiles([file]))[0] ?? null}
+          />
+
+          {scope === 'workspaces' ? null : error ? (
             <div className="rounded-2xl border border-[hsl(5_45%_30%)] p-8 text-center max-w-lg mx-auto">
               <AlertTriangle className="mx-auto size-8 text-destructive mb-3" />
               <p className="font-semibold mb-1">{t('تعذر فتح المكتبة المحلية', 'Could not open local library')}</p>
@@ -665,13 +715,13 @@ export default function Library() {
                 <FolderPlus className="size-6" /><L ar={folderId ? 'مجلد فرعي جديد' : 'مجلد جديد'} en={folderId ? 'New subfolder' : 'New folder'} />
               </button>
               {folders.filter((f) => (f.parentId ?? null) === folderId && normalizeLibrarySearchText(f.name).includes(normalizeLibrarySearchText(query.trim()))).map((f, i) => {
-                const inside = docs.filter((d) => d.folderId === f.id).slice(0, 3);
+                const inside = folderPreviewDocs.get(f.id) ?? [];
                 return (
                   <div key={f.id} className={cn('group relative rise', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')} style={{ animationDelay: `${i * 30}ms` }}
                     onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
                     onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}>
                     <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-4 min-h-[150px] hover:border-[hsl(184_40%_35%)] transition-colors">
-                      <div className="flex -space-x-4 space-x-reverse mb-4 h-14">
+                      <div data-testid={`folder-preview-${f.id}`} className="flex -space-x-4 space-x-reverse mb-4 h-14">
                         {inside.length ? inside.map((d) => <MiniThumb key={d.id} doc={d} />) : <div className="size-14 rounded-lg grid place-items-center bg-secondary"><FolderIcon className="size-6 text-muted-foreground" /></div>}
                       </div>
                       <div className="font-semibold truncate">{f.name}</div>
@@ -720,7 +770,14 @@ export default function Library() {
                         onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
                         onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}>
                         <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-4 min-h-[150px] hover:border-[hsl(184_40%_35%)] transition-colors">
-                          <div className="flex items-center gap-3 mb-4"><span className="grid size-12 place-items-center rounded-lg bg-secondary text-[hsl(var(--gold))]"><FolderIcon className="size-6" /></span><span className="text-xs text-muted-foreground">{folders.filter((child) => child.parentId === f.id).length} {t('مجلدات فرعية', 'subfolders')}</span></div>
+                          <div className="flex items-center justify-between gap-3 mb-4">
+                            <div data-testid={`folder-preview-${f.id}`} className="flex -space-x-4 space-x-reverse h-14">
+                              {(folderPreviewDocs.get(f.id) ?? []).length
+                                ? (folderPreviewDocs.get(f.id) ?? []).map((doc) => <MiniThumb key={doc.id} doc={doc} />)
+                                : <span className="grid size-14 place-items-center rounded-lg bg-secondary text-[hsl(var(--gold))]"><FolderIcon className="size-6" /></span>}
+                            </div>
+                            <span className="text-xs text-muted-foreground">{folders.filter((child) => child.parentId === f.id).length} {t('مجلدات فرعية', 'subfolders')}</span>
+                          </div>
                           <div className="font-semibold truncate">{f.name}</div><div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</div>
                         </button>
                         <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} /></div>

@@ -44,7 +44,7 @@ import { parsePageSelection } from '@/lib/whiteboard-state';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
+  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
 } from '@/lib/annotations';
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
@@ -87,6 +87,10 @@ import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whitebo
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { isTauri } from '@tauri-apps/api/core';
+import { useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
+import {
+  captureWorkspaceSnapshot, WORKSPACE_LAYOUT_STORAGE_KEY, WORKSPACE_VIEW_PREFIX,
+} from '@/lib/workspace-snapshots';
 import handModeDarkIconUrl from '../assets/mode-switch/hand-dark.png?url';
 import handModeLightIconUrl from '../assets/mode-switch/hand-light.png?url';
 import penModeDarkIconUrl from '../assets/mode-switch/pen-dark.png?url';
@@ -157,7 +161,6 @@ const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
 const ZOOM_LOCK_KEY = 'aew:zoom-lock';
 const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
-const MULTI_WORKSPACE_KEY = 'aew:multi-workspace';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
 const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control';
 const documentSettingKey = (key: string, docId: string) => `${key}:${docId}`;
@@ -264,8 +267,8 @@ function readDocumentDrawingToolSettings(
   }, fallback);
 }
 const sizeKey = (docId: string) => `aew:psz:${docId}`;
-const viewKey = (docId: string) => `aew:view:${docId}`;
-const SHAPE_TOOLS: Tool[] = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'];
+const viewKey = (docId: string) => `${WORKSPACE_VIEW_PREFIX}${docId}`;
+const SHAPE_TOOLS: Tool[] = [...SHAPES];
 const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
   if (!Array.isArray(value)) return [...DEFAULT_MAIN_TOOLBAR_ITEMS];
   const allowed = new Set<string>(DEFAULT_MAIN_TOOLBAR_ITEMS);
@@ -311,6 +314,8 @@ export default function WorkspaceRoute() {
   const id = params.id ?? '';
   const [, navigate] = useLocation();
   const { t } = useSettings();
+  const snapshotSession = useWorkspaceSnapshotSession();
+  const { toast } = useToast();
   const remote = useRemote();
   const routeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
   const androidEdgeGestures = routeInputEnvironment.platform === 'android' && routeInputEnvironment.runtime === 'tauri';
@@ -323,7 +328,7 @@ export default function WorkspaceRoute() {
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
   const [layout, setLayout] = useState<WorkspaceLayoutState>(() => {
-    const saved = readJSON<Partial<WorkspaceLayoutState>>(MULTI_WORKSPACE_KEY, {});
+    const saved = readJSON<Partial<WorkspaceLayoutState>>(WORKSPACE_LAYOUT_STORAGE_KEY, {});
     const ids = Array.isArray(saved.openIds) ? saved.openIds.filter((value): value is string => typeof value === 'string') : [];
     if (id && !ids.includes(id)) ids.unshift(id);
     return {
@@ -408,10 +413,91 @@ export default function WorkspaceRoute() {
   const pendingSyncedZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
   const zoomSyncRevision = useRef(0);
   const [zoomSyncRequest, setZoomSyncRequest] = useState<PaneZoomSyncRequest | null>(null);
+  const sessionSaveTimer = useRef<number | null>(null);
+  const lastSessionSaveError = useRef<string | null>(null);
   const edgeGesture = useRef<{ edge: WorkspaceFileDrawerEdge; pointerId: number; x: number; y: number; moved: boolean; handle: boolean; pointerType: string } | null>(null);
   const suppressHandleClick = useRef(false);
 
-  useEffect(() => { writeJSON(MULTI_WORKSPACE_KEY, layout); }, [layout]);
+  useEffect(() => { writeJSON(WORKSPACE_LAYOUT_STORAGE_KEY, layout); }, [layout]);
+  const scheduleSessionSnapshotSave = useCallback(() => {
+    if (snapshotSession.startupSnapshot || snapshotSession.initializationError) return;
+    if (!layout.openIds.length || !libraryDocs.some((doc) => doc.id === layout.primaryId)) return;
+    if (sessionSaveTimer.current != null) window.clearTimeout(sessionSaveTimer.current);
+    sessionSaveTimer.current = window.setTimeout(() => {
+      sessionSaveTimer.current = null;
+      const title = libraryDocs.find((doc) => doc.id === layout.primaryId)?.title ?? 'مساحة العمل الحالية';
+      try {
+        const snapshot = captureWorkspaceSnapshot(libraryDocs, title, `session-${snapshotSession.sessionId}`);
+        if (snapshot) {
+          snapshotSession.saveLatestSnapshot(snapshot);
+          lastSessionSaveError.current = null;
+        }
+      } catch (error) {
+        const message = (error as Error).message || 'تعذر حفظ جلسة مساحة العمل.';
+        if (lastSessionSaveError.current !== message) {
+          lastSessionSaveError.current = message;
+          toast({ title: message, variant: 'destructive' });
+        }
+      }
+    }, 500);
+  }, [
+    layout.openIds, layout.primaryId, libraryDocs, snapshotSession.initializationError,
+    snapshotSession.saveLatestSnapshot, snapshotSession.sessionId, snapshotSession.startupSnapshot, toast,
+  ]);
+  const persistSessionSnapshotNow = useCallback(() => {
+    if (snapshotSession.startupSnapshot || snapshotSession.initializationError) return;
+    if (!layout.openIds.length || !libraryDocs.some((doc) => doc.id === layout.primaryId)) return;
+    try {
+      localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+      window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', {
+        detail: { docId: layout.primaryId, pane: 'primary' },
+      }));
+      if (layout.secondaryId) {
+        window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', {
+          detail: { docId: layout.secondaryId, pane: 'secondary' },
+        }));
+      }
+      const title = libraryDocs.find((doc) => doc.id === layout.primaryId)?.title ?? 'مساحة العمل الحالية';
+      const snapshot = captureWorkspaceSnapshot(libraryDocs, title, `session-${snapshotSession.sessionId}`);
+      if (snapshot) {
+        snapshotSession.saveLatestSnapshot(snapshot);
+        lastSessionSaveError.current = null;
+      }
+    } catch (error) {
+      const message = (error as Error).message || 'تعذر حفظ جلسة مساحة العمل.';
+      if (lastSessionSaveError.current !== message) {
+        lastSessionSaveError.current = message;
+        toast({ title: message, variant: 'destructive' });
+      }
+    }
+  }, [
+    layout, libraryDocs, snapshotSession.initializationError, snapshotSession.saveLatestSnapshot,
+    snapshotSession.sessionId, snapshotSession.startupSnapshot, toast,
+  ]);
+  useEffect(() => {
+    scheduleSessionSnapshotSave();
+    return () => {
+      if (sessionSaveTimer.current != null) {
+        window.clearTimeout(sessionSaveTimer.current);
+        sessionSaveTimer.current = null;
+      }
+    };
+  }, [scheduleSessionSnapshotSave]);
+  useEffect(() => {
+    window.addEventListener('aew:workspace-view-persisted', scheduleSessionSnapshotSave);
+    return () => window.removeEventListener('aew:workspace-view-persisted', scheduleSessionSnapshotSave);
+  }, [scheduleSessionSnapshotSave]);
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') persistSessionSnapshotNow();
+    };
+    window.addEventListener('pagehide', persistSessionSnapshotNow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', persistSessionSnapshotNow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [persistSessionSnapshotNow]);
   useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, fileDrawerSettings); }, [fileDrawerSettings]);
   useEffect(() => { writeJSON(MAIN_TOOLBAR_KEY, mainToolbarItems); }, [mainToolbarItems]);
   useEffect(() => {
@@ -2075,6 +2161,7 @@ function Workspace({
     layerViewsRef.current = nextViews;
     viewDataRef.current = saved;
     writeJSON(viewStorageKey, saved);
+    window.dispatchEvent(new Event('aew:workspace-view-persisted'));
   }, [viewStorageKey]);
   useEffect(() => {
     const onPersistRequested = (event: Event) => {

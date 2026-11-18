@@ -4,10 +4,11 @@ import {
   Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut,
+  Pentagon, Octagon, Diamond, Box, Cuboid, Cylinder, Cone, Pyramid, Star,
   Ruler, Lock, Unlock,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
-import { HIGHLIGHT_COLORS, INK_COLORS, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
+import { HIGHLIGHT_COLORS, INK_COLORS, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -221,6 +222,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
 export const TOOL_KEYS: Array<{ id: Tool; key: string }> = [
   { id: 'select', key: 'S' }, { id: 'pen', key: 'P' }, { id: 'highlight', key: 'H' }, { id: 'eraser', key: 'E' },
   { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' }, { id: 'circle', key: 'C' }, { id: 'angle', key: 'G' }, { id: 'triangle', key: 'Y' }, { id: 'polygon', key: 'M' },
+  { id: 'square', key: '' }, { id: 'pentagon', key: '' }, { id: 'hexagon', key: '' }, { id: 'octagon', key: '' },
+  { id: 'diamond', key: '' }, { id: 'star', key: '' }, { id: 'trapezoid', key: '' }, { id: 'parallelogram', key: '' }, { id: 'cube', key: '' },
+  { id: 'cuboid', key: '' }, { id: 'triangular-prism', key: '' }, { id: 'pyramid', key: '' }, { id: 'tetrahedron', key: '' }, { id: 'sphere', key: '' }, { id: 'cylinder', key: '' }, { id: 'cone', key: '' },
 ];
 
 type ToolbarIconComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -238,8 +242,54 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   circle: { icon: Circle, ar: 'دائرة', en: 'Circle', key: 'C' },
   angle: { icon: Triangle, ar: 'زاوية', en: 'Angle', key: 'G' },
   triangle: { icon: Triangle, ar: 'مثلث', en: 'Triangle', key: 'Y' },
-  polygon: { icon: Hexagon, ar: 'مضلع', en: 'Polygon', key: 'M' },
+  polygon: { icon: Hexagon, ar: 'مضلع حر', en: 'Free polygon', key: 'M' },
+  square: { icon: Square, ar: 'مربع', en: 'Square', key: '' },
+  pentagon: { icon: Pentagon, ar: 'خماسي', en: 'Pentagon', key: '' },
+  hexagon: { icon: Hexagon, ar: 'سداسي', en: 'Hexagon', key: '' },
+  octagon: { icon: Octagon, ar: 'ثماني', en: 'Octagon', key: '' },
+  diamond: { icon: Diamond, ar: 'مُعيّن', en: 'Diamond', key: '' },
+  star: { icon: Star, ar: 'نجمة', en: 'Star', key: '' },
+  trapezoid: { icon: StretchHorizontal, ar: 'شبه منحرف', en: 'Trapezoid', key: '' },
+  parallelogram: { icon: MoveUpRight, ar: 'متوازي الأضلاع', en: 'Parallelogram', key: '' },
+  cube: { icon: Box, ar: 'مكعب', en: 'Cube', key: '' },
+  cuboid: { icon: Cuboid, ar: 'متوازي مستطيلات', en: 'Cuboid', key: '' },
+  'triangular-prism': { icon: Box, ar: 'منشور ثلاثي', en: 'Triangular prism', key: '' },
+  pyramid: { icon: Pyramid, ar: 'هرم رباعي', en: 'Square pyramid', key: '' },
+  tetrahedron: { icon: Triangle, ar: 'هرم ثلاثي', en: 'Tetrahedron', key: '' },
+  sphere: { icon: Circle, ar: 'كرة', en: 'Sphere', key: '' },
+  cylinder: { icon: Cylinder, ar: 'أسطوانة', en: 'Cylinder', key: '' },
+  cone: { icon: Cone, ar: 'مخروط', en: 'Cone', key: '' },
 };
+const SHAPE_GROUPS: { id: string; ar: string; en: string; tools: ShapeTool[] }[] = [
+  { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
+  { id: 'flat', ar: 'أشكال ثنائية الأبعاد', en: '2D shapes', tools: ['square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram'] },
+  { id: 'solid', ar: 'أشكال ثلاثية الأبعاد', en: '3D shapes', tools: ['cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone'] },
+];
+
+function ShapeToolPicker({ selected, onSelect, testPrefix, t }: {
+  selected: ShapeTool;
+  onSelect(shape: ShapeTool): void;
+  testPrefix: string;
+  t(ar: string, en: string): string;
+}) {
+  return <div data-testid={`shape-picker-${testPrefix}`} className="max-h-[min(56dvh,24rem)] w-[min(19rem,calc(100vw-2rem))] space-y-2 overflow-y-auto overscroll-contain pe-1">
+    {SHAPE_GROUPS.map((group) => <section key={group.id} className="space-y-1">
+      <h4 className="px-1 text-[10px] font-semibold text-muted-foreground">{t(group.ar, group.en)}</h4>
+      <div className="grid grid-cols-3 gap-1">
+        {group.tools.map((shape) => {
+          const meta = SHAPE_META[shape], Icon = meta.icon;
+          return <button key={shape} type="button" data-testid={`${testPrefix}-${shape}`} aria-pressed={selected === shape}
+            title={`${t(meta.ar, meta.en)}${meta.key ? ` · ${meta.key}` : ''}`}
+            onClick={() => onSelect(shape)}
+            className={cn('flex min-h-9 min-w-0 items-center gap-1.5 rounded-lg border border-transparent px-2 text-start text-[11px] transition-colors hover:border-border hover:bg-secondary',
+              selected === shape && 'border-[hsl(var(--gold)/.55)] bg-secondary text-[hsl(var(--gold))]')}>
+            <Icon className="size-4 shrink-0" /><span className="truncate">{t(meta.ar, meta.en)}</span>
+          </button>;
+        })}
+      </div>
+    </section>)}
+  </div>;
+}
 const RADIAL_ICON_TINTS: Record<string, { dark: string; light: string }> = {
   select: { dark: '#62c9ff', light: '#087eb9' },
   pen: { dark: '#41dfbd', light: '#087f69' },
@@ -1162,7 +1212,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       onGripDown={onGripDown} onGripMove={onGripMove} onGripUp={onGripUp} onGripKey={onGripKey} />;
   }
 
-  const isShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
+  const isShape = SHAPES.includes(p.tool as ShapeTool);
   const quickSizeIndexes = p.tool === 'pen' || p.tool === 'highlight' ? [0, 1, 2] : [0, 1, 3];
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
@@ -1247,7 +1297,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       : p.tool === 'pen' ? barPenIconId
         : p.tool === 'highlight' || p.tool === 'eraser' || p.tool === 'select' || p.tool === 'text'
           ? p.tool
-          : selectedShape && ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'].includes(p.tool)
+          : selectedShape && SHAPES.includes(p.tool as ShapeTool)
             ? p.tool
             : 'shapes';
     const SelectedShapeIcon = selectedShape ?? SHAPE_META.rect.icon;
@@ -1530,7 +1580,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('shapes') && 'hidden')} style={{ order: barOrder.indexOf('shapes') + 1 }}>
-          <TBtn side={tipSide} testId="tool-shape" label={`${t('الأشكال', 'Shapes')}: ${t(SHAPE_META[p.shape].ar, SHAPE_META[p.shape].en)}`} shortcut={SHAPE_META[p.shape].key}
+          <TBtn side={tipSide} testId="tool-shape" label={`${t('مكتبة الأشكال', 'Shape library')}: ${t(SHAPE_META[p.shape].ar, SHAPE_META[p.shape].en)}`} shortcut={SHAPE_META[p.shape].key}
             active={isShape} onClick={() => {
               if (p.presenterOn) { setFly(null); p.onTool(p.shape); return; }
               if (p.presentation.floatingBarIconStyle === 'modern3d' && isShape) toggle('shape');
@@ -1540,22 +1590,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-shape" aria-label={t('خيارات الأشكال', 'Shape options')} aria-expanded={fly === 'shape'} onClick={() => toggle('shape')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'shape' && (
-            <Flyout theme={toolbarTheme} style={flyPos} label={t('الأشكال', 'Shapes')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
-              <div className={cn('flex gap-1', vertical && 'flex-col')}>
-                {(Object.keys(SHAPE_META) as ShapeTool[]).map((s) => {
-                  const m = SHAPE_META[s];
-                  const modernShapeIconId: Partial<Record<ShapeTool, string>> = {
-                    line: 'line', arrow: 'shape-arrow', rect: 'rect', ellipse: 'ellipse', circle: 'circle', angle: 'angle',
-                  };
-                  return (
-                    <TBtn key={s} side={tipSide} testId={`tool-${s}`} label={t(m.ar, m.en)} shortcut={m.key} active={p.tool === s} onClick={() => { p.onShape(s); setFly(null); }}>
-                      {modernShapeIconId[s]
-                        ? floatingBarIcon(modernShapeIconId[s]!, <m.icon className="size-[18px]" />)
-                        : <m.icon className="size-[18px]" />}
-                    </TBtn>
-                  );
-                })}
-              </div>
+            <Flyout theme={toolbarTheme} style={flyPos} label={t('مكتبة الأشكال', 'Shape library')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
+              <ShapeToolPicker selected={p.shape} testPrefix="tool" t={t}
+                onSelect={(shape) => { p.onShape(shape); setFly(null); }} />
               <p className="text-[10.5px] text-muted-foreground mt-1.5 text-center">{t('Shift لتقييد الزاوية والنسبة', 'Shift constrains angle / ratio')}</p>
             </Flyout>
           )}
@@ -2155,7 +2192,7 @@ const TOOL_META: Record<ToolbarItem, { icon: ToolbarIconComponent; ar: string; e
   highlight: { icon: Highlighter, ar: 'تظليل', en: 'Highlighter', key: 'H' },
   eraser: { icon: AnnotationEraserIcon, ar: 'ممحاة', en: 'Eraser', key: 'E' },
   text: { icon: Type, ar: 'نص', en: 'Text', key: 'T' },
-  shapes: { icon: Shapes, ar: 'أشكال', en: 'Shapes', key: '' },
+  shapes: { icon: Shapes, ar: 'مكتبة الأشكال', en: 'Shape library', key: '' },
   teacherTools: { icon: ClipboardCheck, ar: 'أدوات المعلم', en: 'Teacher tools', key: '' },
 };
 const RADIAL_UTILITY_META: Record<RadialUtilityAction, { labelAr: string; labelEn: string; icon: ToolbarIconComponent }> = {
@@ -2190,7 +2227,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
 }) {
   const { t } = useSettings();
   const SmartBrushIcon = BRUSH_META[p.brush].icon;
-  const activeShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
+  const activeShape = SHAPES.includes(p.tool as ShapeTool);
   const tipSide = p.smartDock.edge === 'top' ? 'bottom' : p.smartDock.edge === 'bottom' ? 'top' : p.smartDock.edge === 'left' ? 'right' : 'left';
   const hidden = p.state.hidden;
   const dockState = hidden ? 'collapsed' : p.smartDock.state;
@@ -2213,17 +2250,8 @@ function SmartDockToolbar({ p, fly, setFly }: {
     if (kind === 'pen') return <DrawingToolOptionsPanel p={p} profileKind="pen" />;
     if (kind === 'highlight') return <DrawingToolOptionsPanel p={p} profileKind="highlight" />;
     if (kind === 'eraser') return <EraserOptionsPanel p={p} onClose={() => setFly(null)} />;
-    if (kind === 'shape') return (
-      <div className="flex gap-1">
-        {(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => {
-          const Shape = SHAPE_META[shape].icon;
-          return <TBtn key={shape} side={tipSide} testId={`smart-dock-shape-${shape}`} label={t(SHAPE_META[shape].ar, SHAPE_META[shape].en)}
-            active={p.tool === shape} onClick={() => { p.onShape(shape); afterAction(); }} className="!size-8">
-            <Shape className="size-4" />
-          </TBtn>;
-        })}
-      </div>
-    );
+    if (kind === 'shape') return <ShapeToolPicker selected={p.shape} testPrefix="smart-dock-shape" t={t}
+      onSelect={(shape) => { p.onShape(shape); afterAction(); }} />;
     if (kind === 'color') return <div className="space-y-2"><div className="grid w-36 grid-cols-5 gap-1">{(p.tool === 'pen' ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" aria-label={color} aria-pressed={(p.tool === 'pen' ? p.penColor : p.color) === color}
       data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => (p.tool === 'pen' ? p.onPenColor(color) : p.onColor(color))}
       className={cn('size-6 rounded-full', (p.tool === 'pen' ? p.penColor : p.color) === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>
@@ -2462,7 +2490,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     };
   };
   const activeRadialColor = p.tool === 'pen' ? p.penColor : p.color;
-  const isShape = (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'] as Tool[]).includes(p.tool);
+  const isShape = SHAPES.includes(p.tool as ShapeTool);
   const CenterToolIcon = isShape
     ? SHAPE_META[p.tool as ShapeTool].icon
     : p.tool === 'pen' ? BRUSH_META[p.brush].icon : TOOL_META[p.tool as ToolbarItem].icon;
@@ -2728,7 +2756,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     .map(toolEntry);
   const shapeEntries: RadialEntry[] = [
     ...hiddenToolEntries,
-    ...(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => ({
+    ...(['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'] as const).map((shape) => ({
       id: `shape-${shape}`, label: t(SHAPE_META[shape].ar, SHAPE_META[shape].en),
       icon: SHAPE_META[shape].icon, active: p.shape === shape && isShape,
       testId: `radial-shape-${shape}`,
@@ -3328,7 +3356,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             aria-pressed={active}
             disabled={entry.disabled}
             data-color-indicator={showColorIndicator ? 'true' : undefined}
-            onClick={() => { entry.onClick(); closeAfterSelection(); }}
+            onClick={(event) => {
+              if (entry.option && active) {
+                if (!open) setOpen(true);
+                toggleFly(entry.option, event);
+              } else {
+                entry.onClick();
+                closeAfterSelection();
+              }
+            }}
             className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
               active && 'radial-fixed-control-active')}
             style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) } as CSSProperties}>
@@ -3424,7 +3460,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
        {fly === 'highlight' && <DrawingToolOptionsPanel p={p} profileKind="highlight" />}
         {fly === 'eraser' && <EraserOptionsPanel p={p} onClose={close} />}
         {fly === 'shape' && <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-1">{(Object.keys(SHAPE_META) as ShapeTool[]).map((shape) => { const Icon = SHAPE_META[shape].icon; return <button key={shape} type="button" data-testid={`radial-shape-${shape}`} aria-pressed={p.shape === shape} onClick={() => { p.onShape(shape); if (p.presentation.autoClose) close(); }} className={cn('flex h-10 items-center gap-2 rounded-lg px-2 text-xs hover:bg-secondary', p.shape === shape && 'bg-secondary text-[hsl(var(--gold))]')}><Icon className="size-4" />{t(SHAPE_META[shape].ar, SHAPE_META[shape].en)}</button>; })}</div>
+          <ShapeToolPicker selected={p.shape} testPrefix="radial-shape" t={t}
+            onSelect={(shape) => { p.onShape(shape); if (p.presentation.autoClose) close(); }} />
           {colorOptions('radial')}
           {widths}
         </div>}
