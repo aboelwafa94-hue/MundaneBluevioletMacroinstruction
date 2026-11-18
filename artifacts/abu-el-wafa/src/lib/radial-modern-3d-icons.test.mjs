@@ -63,7 +63,7 @@ test('3D images replace only Huawei radial icons and keep their layout handlers 
   assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*opacity:\s*1 !important;[^}]*drop-shadow/s);
   assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*max-width: 100%;[^}]*max-height: 100%/s);
   assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button,[\s\S]*?background: transparent !important;/);
-  assert.match(css, /\.radial-tool-button\[data-active="true"\]\s*\{[^}]*box-shadow: 0 0 0 2px/s);
+  assert.match(css, /\.radial-tool-button\[data-active="true"\]\s*\{[^}]*box-shadow: 0 0 0 1\.5px/s);
   assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button\s*\{[^}]*border-width: 0 !important;/s);
   assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button:not\(\[data-active="true"\]\)\s*\{[^}]*box-shadow: none !important;/s);
   assert.match(css, /mix-blend-mode:\s*normal/);
