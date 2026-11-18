@@ -62,3 +62,11 @@ Recalculate reader occlusion after the Floating Bar finishes its dock-position t
 **Why:** Measuring only when a dock style changes can capture an intermediate position, leaving the final bar overlapping PDF content.
 
 **How to apply:** Listen for the toolbar's `transitionend` and `transitioncancel` events on `top`, `right`, `bottom`, and `left`, then measure the final reader overlap.
+
+## Bottom reader controls dock
+
+The collapsible bottom reader controls reserve their measured footprint from PDF and whiteboard viewports, including the gap to the device's bottom safe area. Keep this measurement separate from the top Floating Bar and combine overlapping bottom reservations by taking the larger inset, not adding both heights.
+
+**Why:** The user asked to keep the bottom dock in place while ensuring its translucent surface no longer covers page content; the top Floating Bar's behavior and appearance must remain unchanged.
+
+**How to apply:** Measure the visible bottom controls against the reader's uninset bounds in normal and fullscreen workspaces, remeasure when collapse level or size changes, and use the resulting viewport for fit/zoom. Don't reserve space for a hidden dock or for a reader pane the dock does not overlap.
