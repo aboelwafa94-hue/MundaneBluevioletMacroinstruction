@@ -148,6 +148,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
   onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const priorityRef = useRef(priority);
+  priorityRef.current = priority;
   const lastPage = useRef<number | null>(null);
   const [busy, setBusy] = useState(true);
   const onErrorRef = useRef(onError);
@@ -230,7 +232,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
           return true;
         };
         if (!androidDiagnosticsEnabled && drawCached()) return;
-        release = await acquire(priority, controller.signal);
+        release = await acquire(priorityRef.current, controller.signal);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
@@ -327,7 +329,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, docId, pageNumber, scale, priority, maxDpr]);
+  }, [pdf, docId, pageNumber, scale, maxDpr]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

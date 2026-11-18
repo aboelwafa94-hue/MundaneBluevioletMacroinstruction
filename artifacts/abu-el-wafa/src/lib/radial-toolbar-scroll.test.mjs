@@ -27,7 +27,12 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /radialToolScrollDelta\(\{ deltaX: -rawDelta \* unitScale, itemExtent: 80 \}\)/);
   assert.match(component, /const mateEntries = \[\s*\.\.\.mainEntriesWithSeparators,\s*\.\.\.shapeEntries,\s*\.\.\.utilityEntries,/);
   assert.match(component, /mateEntries\.slice\(mateFirstIndex, mateLastIndex\)/);
-  assert.match(component, /setMateScrollOffset\(\(current\) => Math\.max\(0, Math\.min\(mateMaxScrollStart, current \+ scrollDelta\)\)\)/);
+  assert.match(component, /const scheduleMateScroll = \(delta: number\) =>/);
+  assert.match(component, /mateScrollFrame\.current = window\.requestAnimationFrame/);
+  assert.match(component, /matePendingScroll\.current \+= delta/);
+  assert.match(component, /setMateScrollOffset\(\(current\) => Math\.max\(\s*0, Math\.min\(mateMaxScrollStartRef\.current, current \+ pendingDelta\),?\s*\)\)/);
+  assert.match(component, /scheduleMateScroll\(scrollDelta\)/);
+  assert.doesNotMatch(component, /setMateScrollOffset\(\(current\) => Math\.max\(0, Math\.min\(mateMaxScrollStart,/);
   assert.match(component, /data-testid="radial-mate-tool-half"/);
   assert.match(component, /data-radial-fixed-side=\{isMate \? \(mateFixedArcOnRight \? 'right' : 'left'\) : undefined\}/);
   assert.match(component, /const mateFixedArcOnRight = radialCenterX <= viewport\.width \/ 2/);
@@ -58,6 +63,13 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /const closedRadialItems = normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
   assert.match(component, /closedRadialItemsRevision: 1/);
   assert.match(component, /data-testid="radial-closed-input-mode"/);
+  assert.match(component, /const radialModeDragProps = \(id: string\) =>/);
+  assert.match(component, /event\.currentTarget\.setPointerCapture\(event\.pointerId\)/);
+  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < 8/);
+  assert.match(component, /control\.id === 'input-mode'[\s\S]*?radialModeDragProps\(`fixed-\$\{control\.id\}`\)/);
+  assert.match(component, /radialModeDragProps\(`closed-\$\{item\}`\)/);
+  assert.match(css, /\[data-radial-mode-drag="true"\]\s*\{\s*touch-action:\s*none/);
+  assert.match(css, /\.radial-closed-mode\s*\{\s*touch-action:\s*none/);
   assert.match(component, /aria-pressed=\{p\.inputMode === 'write'\}/);
   assert.match(component, /data-testid=\{`radial-closed-width-\$\{widthIndex \+ 1\}`\}/);
   assert.match(component, /data-testid="radial-closed-width-settings"/);

@@ -254,8 +254,6 @@
 }
 .fullscreen-reader-controls-surface {
   background-color: hsl(221 46% 7% / .58) !important;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 :root[data-aew-theme="light"] .fullscreen-reader-controls-surface {
   background-color: hsl(var(--sidebar) / .8) !important;
@@ -573,6 +571,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(221 38% 15%);
   transition: box-shadow 120ms ease, transform 120ms ease;
 }
+[data-radial-mode-drag="true"] { touch-action: none; user-select: none; -webkit-user-select: none; }
 @media (hover: hover) and (pointer: fine) {
   .radial-fixed-control:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .34); }
 }
@@ -1073,7 +1072,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   .radial-closed-tool:hover { box-shadow: 0 2px 7px hsl(222 60% 2% / .2); }
 }
 .radial-closed-mode {
-  touch-action: manipulation;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .radial-page-control {
   border-color: hsl(220 18% 40% / .5);

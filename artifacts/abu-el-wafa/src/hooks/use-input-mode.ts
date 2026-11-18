@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
-import { applyPointerPan } from '@/lib/pointer-pan';
+import { applyPointerPan, pointerFlingStep, shouldStartPointerFling } from '@/lib/pointer-pan';
 import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
   shouldMoveSelectedAnnotationInScrollMode,
@@ -176,8 +176,16 @@ export function useInputMode(
   modeRef.current = mode;
   const storedScrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
   const scrollAxis = scrollAxisOverride ?? storedScrollAxis;
-  const pan = useRef<{ id: number; lastX: number; lastY: number; lastAt: number; burst: number } | null>(null);
+  const pan = useRef<{
+    id: number; pointerType: string; lastX: number; lastY: number; lastAt: number; burst: number;
+    velocityX: number; velocityY: number; snapType: string | null;
+  } | null>(null);
   const panCaptureTarget = useRef<HTMLDivElement | null>(null);
+  const panSurface = useRef<HTMLDivElement | null>(null);
+  const momentumPan = useRef<{
+    frame: number; surface: HTMLDivElement; snapType: string; lastAt: number; startedAt: number;
+    velocityX: number; velocityY: number;
+  } | null>(null);
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
   const dragResistanceRef = useRef(dragResistance);
@@ -229,16 +237,62 @@ export function useInputMode(
     gestureCandidate.current = null;
     if (clearPreviousTap) previousTap.current = null;
   }, []);
+  const cancelMomentumPan = useCallback(() => {
+    const active = momentumPan.current;
+    if (!active) return;
+    cancelAnimationFrame(active.frame);
+    active.surface.style.scrollSnapType = active.snapType;
+    momentumPan.current = null;
+  }, []);
+  const clearActivePan = useCallback(() => {
+    const active = pan.current;
+    const surface = panSurface.current;
+    if (active && active.snapType !== null && surface) surface.style.scrollSnapType = active.snapType;
+    pan.current = null;
+    panSurface.current = null;
+  }, []);
+  const startAndroidMomentumPan = useCallback((
+    surface: HTMLDivElement,
+    velocityX: number,
+    velocityY: number,
+    snapType: string,
+  ) => {
+    if (!shouldStartPointerFling(velocityX, velocityY) || !scrollSettingsRef.current.smooth) {
+      surface.style.scrollSnapType = snapType;
+      return;
+    }
+    const startedAt = performance.now();
+    const active = {
+      frame: 0, surface, snapType, lastAt: startedAt, startedAt, velocityX, velocityY,
+    };
+    momentumPan.current = active;
+    const tick = (now: number) => {
+      if (momentumPan.current !== active) return;
+      const step = pointerFlingStep(active.velocityX, active.velocityY, now - active.lastAt);
+      applyPointerPan(surface, step.deltaX, step.deltaY, 1);
+      active.velocityX = step.velocityX;
+      active.velocityY = step.velocityY;
+      active.lastAt = now;
+      if (now - active.startedAt >= 460 || !shouldStartPointerFling(active.velocityX, active.velocityY)) {
+        surface.style.scrollSnapType = active.snapType;
+        momentumPan.current = null;
+        return;
+      }
+      active.frame = requestAnimationFrame(tick);
+    };
+    active.frame = requestAnimationFrame(tick);
+  }, []);
   const releasePanCapture = useCallback(() => {
     const activePan = pan.current;
     const target = panCaptureTarget.current;
-    pan.current = null;
+    cancelMomentumPan();
+    clearActivePan();
     panCaptureTarget.current = null;
     if (!activePan || !target) return;
     try {
       if (target.hasPointerCapture(activePan.id)) target.releasePointerCapture(activePan.id);
     } catch { /* The browser may already have released the capture. */ }
-  }, []);
+  }, [cancelMomentumPan, clearActivePan]);
   const flushPendingAndroidPenTap = useCallback(() => {
     const pending = androidPendingPenTap.current;
     if (!pending) return;
@@ -359,8 +413,9 @@ export function useInputMode(
     [setAndroidFingerWritingEnabled],
   );
   const setScrollAxis = useCallback((next: ScrollAxis) => {
+    cancelMomentumPan();
     if (windowsDesktopInput) releasePanCapture();
-    else pan.current = null;
+    else clearActivePan();
     const normalized = normalizeAxis(next);
     if (scrollAxisOverride !== undefined) {
       if (normalized !== scrollAxisOverride) onScrollAxisOverrideChange?.(normalized);
@@ -370,19 +425,20 @@ export function useInputMode(
     axisSnapshot = normalized;
     writeJSON(AXIS_KEY, { axis: normalized });
     axisSubscribers.forEach((subscriber) => subscriber());
-  }, [onScrollAxisOverrideChange, releasePanCapture, scrollAxisOverride, windowsDesktopInput]);
+  }, [cancelMomentumPan, clearActivePan, onScrollAxisOverrideChange, releasePanCapture, scrollAxisOverride, windowsDesktopInput]);
   useEffect(() => {
     if (windowsDesktopInput) releasePanCapture();
-    else pan.current = null;
-  }, [releasePanCapture, windowsDesktopInput]);
+    else clearActivePan();
+  }, [clearActivePan, releasePanCapture, windowsDesktopInput]);
   const changeMode = useCallback((next: InputMode) => {
     clearGestureState();
+    cancelMomentumPan();
     screenTouchCandidate.current = null;
     screenTouchTapSequence.current = null;
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
     screenTouchTimer.current = null;
     if (windowsDesktopInput) releasePanCapture();
-    else pan.current = null;
+    else clearActivePan();
     if (!androidAutoRouting) {
       pen.current = null;
       touches.current.clear();
@@ -393,7 +449,7 @@ export function useInputMode(
     }
     flushPinchZoom();
     setMode(next);
-  }, [androidAutoRouting, clearGestureState, flushPinchZoom, releasePanCapture, windowsDesktopInput]);
+  }, [androidAutoRouting, cancelMomentumPan, clearActivePan, clearGestureState, flushPinchZoom, releasePanCapture, windowsDesktopInput]);
   const clearTouchGestureTimer = useCallback(() => {
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
     screenTouchTimer.current = null;
@@ -537,7 +593,7 @@ export function useInputMode(
         blockedTouches.current.delete(touchId);
       }
     }
-    pan.current = null;
+    clearActivePan();
     pinchIds.current = null;
     pinchDistance.current = 0;
     pinchCenter.current = null;
@@ -601,7 +657,8 @@ export function useInputMode(
       if (shouldBlockTouchDuringStylusContact(e.pointerType, pen.current !== null, androidAutoRouting)) {
         if (screenTouchGesturesAvailable) resetScreenTouchGestures();
         blockedTouches.current.add(e.pointerId);
-        pan.current = null;
+        cancelMomentumPan();
+        clearActivePan();
         e.preventDefault();
         e.stopPropagation();
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
@@ -629,7 +686,8 @@ export function useInputMode(
         blockedTouches.current.add(secondId);
         pinchDistance.current = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
         pinchCenter.current = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, at: performance.now() };
-        pan.current = null;
+        cancelMomentumPan();
+        clearActivePan();
         e.preventDefault();
         e.stopPropagation();
         const pointersToCancel = new Set<number>();
@@ -710,7 +768,7 @@ export function useInputMode(
           previousTap.current = null;
           // Cancel panning before dispatching a hold action. Gestures are
           // intentionally disabled in WRITE mode so a stroke cannot switch tools.
-          if (pan.current?.id === active.id) pan.current = null;
+          if (pan.current?.id === active.id) clearActivePan();
           gestureActionRef.current?.(gestureSettingsRef.current.longPress.action);
         }, settings.longPressMs);
       }
@@ -731,7 +789,17 @@ export function useInputMode(
     e.stopPropagation();
     e.preventDefault();
     if (e.button !== 0 || pan.current || (e.pointerType === 'touch' && !e.isPrimary)) return;
-    pan.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, lastAt: performance.now(), burst: 0 };
+    cancelMomentumPan();
+    const snapType = androidAutoRouting && e.pointerType === 'touch'
+      ? e.currentTarget.style.scrollSnapType
+      : null;
+    if (snapType !== null) e.currentTarget.style.scrollSnapType = 'none';
+    panSurface.current = e.currentTarget;
+    pan.current = {
+      id: e.pointerId, pointerType: e.pointerType,
+      lastX: e.clientX, lastY: e.clientY, lastAt: performance.now(), burst: 0,
+      velocityX: 0, velocityY: 0, snapType,
+    };
     if (windowsDesktopInput) panCaptureTarget.current = e.currentTarget;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
   };
@@ -845,7 +913,15 @@ export function useInputMode(
     drag.burst = gestureBurst(drag.burst, Math.hypot(dx, dy), elapsed);
     const resistanceGain = 1 - dragResistanceRef.current / 100;
     const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, drag.burst);
-    applyPointerPan(e.currentTarget, dx, dy, gain * resistanceGain * boost);
+    const appliedGain = gain * resistanceGain * boost;
+    applyPointerPan(e.currentTarget, dx, dy, appliedGain);
+    if (androidAutoRouting && drag.pointerType === 'touch') {
+      const velocityElapsed = Math.max(8, elapsed);
+      const sampleX = dx * appliedGain / velocityElapsed;
+      const sampleY = dy * appliedGain / velocityElapsed;
+      drag.velocityX = drag.velocityX * 0.35 + sampleX * 0.65;
+      drag.velocityY = drag.velocityY * 0.35 + sampleY * 0.65;
+    }
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     drag.lastAt = now;
@@ -972,13 +1048,26 @@ export function useInputMode(
       }
     }
     if (pen.current === e.pointerId) pen.current = null;
-    if (pan.current?.id !== e.pointerId) return;
+    const activePan = pan.current;
+    if (activePan?.id !== e.pointerId) return;
     pan.current = null;
+    panSurface.current = null;
+    if (activePan.snapType !== null) {
+      if (androidAutoRouting && activePan.pointerType === 'touch' && e.type === 'pointerup') {
+        startAndroidMomentumPan(e.currentTarget, activePan.velocityX, activePan.velocityY, activePan.snapType);
+      } else {
+        e.currentTarget.style.scrollSnapType = activePan.snapType;
+      }
+    }
     panCaptureTarget.current = null;
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     } catch { /* Pointer capture may already have been released by the browser. */ }
   };
+  useEffect(() => () => {
+    cancelMomentumPan();
+    clearActivePan();
+  }, [cancelMomentumPan, clearActivePan]);
   return {
     mode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput,
     androidFingerWritingEnabled: androidAutoRouting && androidInputPreferences.fingerWritingEnabled,

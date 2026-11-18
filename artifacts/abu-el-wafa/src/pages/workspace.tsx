@@ -133,7 +133,6 @@ import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockC
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { nextReaderControlsVisibility, normalizeReaderControlsVisibility, type ReaderControlsVisibility } from '@/lib/reader-controls-visibility';
 import {
-  computeBottomDockReaderInset,
   computeToolbarReaderInsets,
   NO_TOOLBAR_READER_INSETS,
   observeToolbarPositionTransitions,
@@ -1738,19 +1737,14 @@ function Workspace({
     if (!reader) return;
     let frame = 0;
     let observedToolbar: HTMLElement | null = null;
-    let observedBottomDock: HTMLElement | null = null;
     let stopObservingToolbarTransitions: (() => void) | null = null;
     const resizeObserver = new ResizeObserver(scheduleMeasure);
     const toolbarAttributesObserver = new MutationObserver(scheduleMeasure);
     const findToolbar = () => document.querySelector<HTMLElement>(
       '[data-testid="floating-toolbar"][data-toolbar-style="compact"]',
     );
-    const findBottomDock = () => document.querySelector<HTMLElement>(
-      '[data-testid="fullscreen-reader-controls"]',
-    );
     const measure = () => {
       const toolbar = findToolbar();
-      const bottomDock = findBottomDock();
       if (toolbar !== observedToolbar) {
         if (observedToolbar) {
           resizeObserver.unobserve(observedToolbar);
@@ -1770,11 +1764,6 @@ function Workspace({
           });
         }
       }
-      if (bottomDock !== observedBottomDock) {
-        if (observedBottomDock) resizeObserver.unobserve(observedBottomDock);
-        observedBottomDock = bottomDock;
-        if (bottomDock) resizeObserver.observe(bottomDock);
-      }
       const currentInsets = toolbarReaderInsetsRef.current;
       const readerRect = restoreUninsetReaderRect(reader.getBoundingClientRect(), currentInsets);
       const toolbarRect = toolbar?.getBoundingClientRect();
@@ -1788,21 +1777,7 @@ function Workspace({
           reader: readerRect,
         })
         : NO_TOOLBAR_READER_INSETS;
-      const bottomDockStyle = bottomDock ? window.getComputedStyle(bottomDock) : null;
-      const bottomDockVisible = !!shortcutOwner && !!bottomDock
-        && bottomDock.getClientRects().length > 0
-        && bottomDockStyle?.display !== 'none'
-        && bottomDockStyle?.visibility !== 'hidden';
-      const bottomDockRect = bottomDockVisible && bottomDock
-        ? bottomDock.getBoundingClientRect() as ToolbarReaderRect
-        : null;
-      const bottomDockInset = shouldReserveReader
-        ? computeBottomDockReaderInset({ controls: bottomDockRect, reader: readerRect, visible: bottomDockVisible })
-        : 0;
-      const insets: ToolbarReaderInsets = {
-        ...floatingBarInsets,
-        bottom: Math.max(floatingBarInsets.bottom, bottomDockInset),
-      };
+      const insets: ToolbarReaderInsets = floatingBarInsets;
       const insetsChanged = Math.abs(currentInsets.top - insets.top) >= 1
         || Math.abs(currentInsets.right - insets.right) >= 1
         || Math.abs(currentInsets.bottom - insets.bottom) >= 1
@@ -1835,7 +1810,7 @@ function Workspace({
       document.removeEventListener('fullscreenchange', scheduleMeasure);
       window.removeEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
     };
-  }, [isFs, layer, meta?.kind, readerControls.collapseLevel, shortcutOwner]);
+  }, [isFs, layer, meta?.kind, shortcutOwner]);
   const layoutRef = useRef<Layout | null>(null);
   const fullscreenEntryAnchor = useRef<PdfPageAnchor | null>(null);
   const fullscreenAnchor = useRef<PdfPageAnchor>({ x: 0.5, y: 0.5 });
@@ -1889,8 +1864,15 @@ function Workspace({
   const togglePresenter = useCallback(() => {
     if (!presenterOn) { setPresenterOn(true); remote.setPresenter({ visible: true }); }
     else if (!remote.presenter.visible) remote.setPresenter({ visible: true });
-    else setPresenterOn(false);
-  }, [presenterOn, remote]);
+    else { setPresenterOn(false); remote.setPresenter({ visible: false }); }
+  }, [presenterOn, remote.presenter.visible, remote.setPresenter]);
+  const switchInputMode = useCallback((next: InputMode) => {
+    if (presenterOn || remote.presenter.visible) {
+      setPresenterOn(false);
+      remote.setPresenter({ visible: false });
+    }
+    changeMode(next);
+  }, [changeMode, presenterOn, remote.presenter.visible, remote.setPresenter]);
   const clearPointer = useCallback(() => remote.setPresenter({ visible: false }), [remote]);
 
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -4019,15 +4001,15 @@ function Workspace({
 
   const setTool = useCallback((tool: Tool) => {
     setZoomPickMode(null);
-    if (tool !== 'select' && inputMode !== 'write') changeMode('write');
+    if (tool !== 'select' && (inputMode !== 'write' || presenterOn || remote.presenter.visible)) switchInputMode('write');
     if (prefs.tool !== tool) previousToolRef.current = prefs.tool;
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
     if (tool !== 'select') setSel({ key: '', ids: [] });
-  }, [changeMode, inputMode, prefs.tool]);
+  }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, switchInputMode]);
   tactGestureActionRef.current = (action) => {
     if (!shortcutOwner) return;
     switch (action) {
-      case 'toggleMode': changeMode(inputMode === 'write' ? 'scroll' : 'write'); break;
+      case 'toggleMode': switchInputMode(inputMode === 'write' ? 'scroll' : 'write'); break;
       case 'eraser': setTool('eraser'); break;
       case 'togglePenEraser': setTool(prefs.tool === 'eraser' ? 'pen' : 'eraser'); break;
       case 'togglePreviousTool': {
@@ -4042,7 +4024,7 @@ function Workspace({
     }
   };
   const updateGeometryTools = (next: GeometryToolState | null) => {
-    if (next?.tool && inputMode !== 'write') changeMode('write');
+    if (next?.tool && (inputMode !== 'write' || presenterOn || remote.presenter.visible)) switchInputMode('write');
     setGeometryTools(next);
   };
   const pickColor = (c: string) => {
@@ -4269,7 +4251,7 @@ function Workspace({
     scrollByRemote(axis, direction, event, false);
   };
   useActionHandlers(shortcutOwner ? {
-    toggleMode: () => changeMode(inputMode === 'write' ? 'scroll' : 'write'),
+    toggleMode: () => switchInputMode(inputMode === 'write' ? 'scroll' : 'write'),
     toolPen: () => {
       if (prefs.tool === 'pen') {
         const brush = BRUSHES[(BRUSHES.indexOf(prefs.brush) + 1) % BRUSHES.length];
@@ -4714,7 +4696,7 @@ function Workspace({
           })}
         {visibleMainToolbarItems.includes('quick-controls') && shortcutOwner && <div style={{ order: visibleMainToolbarItems.indexOf('quick-controls') + 1 }} className="shrink-0"><QuickControlCenter
             inputMode={inputMode}
-            onInputMode={changeMode}
+            onInputMode={switchInputMode}
             scrollPreset={scrollSettings.preset}
             onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
             penSize={prefs.level}
@@ -4898,7 +4880,7 @@ function Workspace({
                   />
                   <QuickControlCenter
                     inputMode={inputMode}
-                    onInputMode={changeMode}
+                    onInputMode={switchInputMode}
                     scrollPreset={scrollSettings.preset}
                     onScrollPreset={(preset) => setScrollSettings({ ...scrollSettings, preset })}
                     penSize={prefs.level}
@@ -4924,7 +4906,7 @@ function Workspace({
                   aria-label={androidAutoInputRouting ? androidFingerModeAction : inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
                   onClick={(event) => {
                     if (androidAutoInputRouting) toggleAndroidFingerWriting();
-                    else changeMode(inputMode === 'write' ? 'scroll' : 'write');
+                    else switchInputMode(inputMode === 'write' ? 'scroll' : 'write');
                     event.currentTarget.blur();
                   }}
                   className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 font-semibold text-[hsl(var(--gold))] hover:bg-secondary hover:text-[hsl(var(--petrol))]">
@@ -4949,7 +4931,7 @@ function Workspace({
                       ? t('المحور الرأسي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Vertical axis for remote and wheel; dragging the page pans both ways')
                       : t('المحور الأفقي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Horizontal axis for remote and wheel; dragging the page pans both ways')}
                       onClick={(event) => {
-                        if (inputMode !== 'scroll') changeMode('scroll');
+                        if (inputMode !== 'scroll') switchInputMode('scroll');
                         setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
                         event.currentTarget.blur();
                       }}
@@ -5362,7 +5344,7 @@ function Workspace({
                 return;
               }
               if (androidAutoInputRouting) toggleAndroidFingerWriting();
-              else changeMode(inputMode === 'write' ? 'scroll' : 'write');
+              else switchInputMode(inputMode === 'write' ? 'scroll' : 'write');
             }}
             className={cn(
               'workspace-mode fixed z-[46] grid size-12 place-items-center rounded-full border-0 bg-transparent p-0 transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
@@ -5440,7 +5422,7 @@ function Workspace({
           <FloatingToolbar
             sharedPaneLayout={sharedPaneLayout}
             inputMode={inputMode}
-            onInputMode={changeMode}
+            onInputMode={switchInputMode}
             tool={prefs.tool}
             brush={prefs.brush}
             shape={prefs.shape}
@@ -5572,7 +5554,7 @@ function Workspace({
             onMainToolbarAction={invokeMainToolbarAction}
             quickControlCenterProps={{
               inputMode,
-              onInputMode: changeMode,
+              onInputMode: switchInputMode,
               scrollPreset: scrollSettings.preset,
               onScrollPreset: (preset) => setScrollSettings({ ...scrollSettings, preset }),
               penSize: prefs.level,
@@ -5709,7 +5691,7 @@ function Workspace({
               aria-label={androidAutoInputRouting ? androidFingerModeAction : inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
               onClick={(event) => {
                 if (androidAutoInputRouting) toggleAndroidFingerWriting();
-                else changeMode(inputMode === 'write' ? 'scroll' : 'write');
+                else switchInputMode(inputMode === 'write' ? 'scroll' : 'write');
                 event.currentTarget.blur();
               }}
               className="pointer-events-auto inline-flex items-center gap-1.5 border-s border-border ps-2 font-semibold text-[hsl(var(--gold))] hover:text-[hsl(var(--petrol))]">
@@ -5770,7 +5752,7 @@ function Workspace({
                 ? t('المحور الرأسي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Vertical axis for remote and wheel; dragging the page pans both ways')
                 : t('المحور الأفقي للريموت والعجلة؛ سحب الصفحة يحركها في الاتجاهين', 'Horizontal axis for remote and wheel; dragging the page pans both ways')}
                 onClick={(event) => {
-                  if (inputMode !== 'scroll') changeMode('scroll');
+                  if (inputMode !== 'scroll') switchInputMode('scroll');
                   setScrollAxis(scrollAxis === 'vertical' ? 'horizontal' : 'vertical');
                   event.currentTarget.blur();
                 }}
@@ -5876,7 +5858,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
         p.current && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
-      style={{ top: Math.round(p.top), left: Math.round(p.left), width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined, scrollSnapStop: p.snap && p.kind !== 'note' ? 'always' : undefined }}
+      style={{ top: Math.round(p.top), left: Math.round(p.left), width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined }}
     >
       <div
         className={cn('absolute overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}

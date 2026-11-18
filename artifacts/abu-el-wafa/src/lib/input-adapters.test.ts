@@ -5,7 +5,7 @@ import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
   shouldMoveSelectedAnnotationInScrollMode, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
-import { applyPointerPan } from './pointer-pan';
+import { applyPointerPan, pointerFlingStep, shouldStartPointerFling } from './pointer-pan';
 import {
   ANDROID_PEN_MOVE_BUFFER_LIMIT,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
@@ -81,6 +81,21 @@ test('scroll-mode pointer dragging moves the page horizontally and vertically to
   const surface = { scrollLeft: 100, scrollTop: 250 };
   applyPointerPan(surface, -24, 36, 1.5);
   assert.deepEqual(surface, { scrollLeft: 64, scrollTop: 304 });
+});
+
+test('touch fling advances quickly, decelerates, and bounds frame gaps', () => {
+  const first = pointerFlingStep(1.2, -0.4, 16);
+  const delayed = pointerFlingStep(1.2, -0.4, 200);
+  assert.deepEqual(first, {
+    deltaX: 19.2,
+    deltaY: -6.4,
+    velocityX: 1.2 * Math.exp(-16 / 185),
+    velocityY: -0.4 * Math.exp(-16 / 185),
+  });
+  assert.equal(delayed.deltaX, 1.2 * 32);
+  assert.equal(shouldStartPointerFling(0.4, 0), true);
+  assert.equal(shouldStartPointerFling(0.1, 0.1), false);
+  assert.equal(shouldStartPointerFling(Number.NaN, 1), false);
 });
 
 test('Android input preferences persist safely and clamp the pen shortcut settings', () => {

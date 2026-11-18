@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const settingsPath = fileURLToPath(new URL('../pages/settings-center.tsx', import.meta.url));
+const toolbarPath = fileURLToPath(new URL('../components/floating-toolbar.tsx', import.meta.url));
+const [settings, toolbar] = await Promise.all([
+  readFile(settingsPath, 'utf8'),
+  readFile(toolbarPath, 'utf8'),
+]);
+
+test('Android pen settings use platform-neutral names and descriptions', () => {
+  assert.match(settings, /item\.id === 'tact'[\s\S]*?label: 'إعدادات القلم'/);
+  assert.match(settings, /isAndroidTauri\s*\?\s*'إعداد موحد لتمرير القلم واللمس/);
+  assert.match(settings, /isAndroidTauri\s*\?\s*'لا يستطيع التطبيق معرفة الشركة المصنّعة/);
+  assert.match(settings, /isAndroidTauri\s*\?\s*'يظهر هنا قلم Huawei وملفات اللمس فقط/);
+  assert.match(toolbar, /p\.androidRuntime[\s\S]*?إعدادات القلم واختباره/);
+  assert.match(toolbar, /p\.androidRuntime[\s\S]*?لم يُرصد ضغط متغير بعد؛ نوع الإدخال/);
+});
+
+test('TACT-only controls and gesture shortcuts stay out of Android settings', () => {
+  assert.match(settings, /!isAndroidTauri && <TactInputShortcutsSettings/);
+  const optimizedPreset = settings.indexOf('data-testid="button-tact-optimized"');
+  assert.notEqual(optimizedPreset, -1);
+  assert.match(settings.slice(Math.max(0, optimizedPreset - 180), optimizedPreset), /!isAndroidTauri/);
+});

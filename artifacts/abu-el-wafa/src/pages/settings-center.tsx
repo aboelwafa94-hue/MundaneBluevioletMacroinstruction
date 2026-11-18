@@ -444,7 +444,7 @@ export default function SettingsCenterPage() {
           return {
             ...group,
             items: group.items.map((item) => item.id === 'tact'
-              ? { ...item, label: 'القلم واللمس', description: 'Huawei M-Pencil واللمس والضغط الفعلي' }
+              ? { ...item, label: 'إعدادات القلم', description: 'استجابة القلم واللمس وبيانات الضغط الفعلية' }
               : item),
           };
         }
@@ -1412,7 +1412,9 @@ export default function SettingsCenterPage() {
               <Check className="size-4 text-[hsl(var(--petrol))]" />عرض صفحات PDF متتابعة رأسيًا
             </div>
           </SettingCard>
-          <SettingCard id="scroll-speed" title="سرعة التمرير" description="إعداد موحد لقلم TACT في SCROLL وعجلة الماوس والريموت والتراكباد.">
+          <SettingCard id="scroll-speed" title="سرعة التمرير" description={isAndroidTauri
+            ? 'إعداد موحد لتمرير القلم واللمس وعجلة الماوس والريموت والتراكباد.'
+            : 'إعداد موحد لقلم TACT في SCROLL وعجلة الماوس والريموت والتراكباد.'}>
             <ChoiceButtons value={scrollSettings.preset} testPrefix="scroll-preset" onChange={(value) => updateScroll({ preset: value as ScrollPreset })}
               options={[{ value: 'slow', label: 'بطيء' }, { value: 'normal', label: 'عادي' }, { value: 'fast', label: 'سريع' }, { value: 'turbo', label: 'توربو' }]} />
             <div className="mt-3 space-y-3">
@@ -1920,7 +1922,7 @@ export default function SettingsCenterPage() {
               </label>
               <div className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed">
                 <p>{isAndroidTauri
-                  ? 'يظهر هنا Huawei M-Pencil وملفات اللمس فقط. ملفات Wacom وTACT وInterac الخاصة بـWindows لا تُعرض أو تُستخدم في نسخة Android.'
+                  ? 'يظهر هنا قلم Huawei وملفات اللمس فقط. إعدادات أجهزة Windows لا تُعرض أو تُستخدم في نسخة Android.'
                   : 'نوع الإدخال الحقيقي يأتي من Pointer Events. قد يظهر TACT كفأرة إذا لم يعرّف Windows القلم كـ pen؛ اختيار TACT هنا لا يغيّر هذا النوع ولا يحاكي الضغط.'}</p>
                 <p className="mt-2 text-muted-foreground">
                   {devicePressureInputReports[effectiveInputDeviceProfile]?.pen?.status === 'variable' ? 'رُصد ضغط متغير فعلي لهذا الملف.' : 'لم يُرصد ضغط متغير لهذا الملف؛ سيبقى السمك يدويًا وثابتًا.'}
@@ -2115,7 +2117,9 @@ export default function SettingsCenterPage() {
               </div>
               <div data-testid="pressure-input-device-status" className="rounded-lg border border-border bg-background/40 p-3 text-xs leading-relaxed">
                 <p className="font-medium">حالة الإدخال حسب ما يبلّغه النظام</p>
-                <p className="mt-1 text-muted-foreground">التطبيق لا يستطيع معرفة الشركة المصنّعة؛ قد يظهر TACT كفأرة. سجّل اختبار Wacom وTACT كلًا على حدة ولا يُستخدم الضغط إلا مع pointerType=pen وضغط متغير فعلي.</p>
+                <p className="mt-1 text-muted-foreground">{isAndroidTauri
+                  ? 'لا يستطيع التطبيق معرفة الشركة المصنّعة؛ لا يُستخدم الضغط إلا مع إدخال قلم يبلّغ عن ضغط متغير فعلي.'
+                  : 'التطبيق لا يستطيع معرفة الشركة المصنّعة؛ قد يظهر TACT كفأرة. سجّل اختبار Wacom وTACT كلًا على حدة ولا يُستخدم الضغط إلا مع pointerType=pen وضغط متغير فعلي.'}</p>
                 <div className="mt-2 grid gap-1 font-mono-num text-[11px]">
                   {(['pen', 'mouse', 'touch'] as const).map((kind) => {
                     const report = devicePressureInputReports[inputDeviceProfile]?.[kind];

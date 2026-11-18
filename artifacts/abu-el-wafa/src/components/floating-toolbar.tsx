@@ -45,6 +45,7 @@ export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete'
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
 export type FloatingBarItem = FloatingBarTool | FloatingBarSeparator | 'palette' | 'strokeWidth';
 export type RadialSeparator = 'radialSeparator1' | 'radialSeparator2' | 'radialSeparator3';
+type GripPointerStart = Pick<React.PointerEvent<HTMLElement>, 'button' | 'clientX' | 'clientY' | 'pointerId' | 'currentTarget'>;
 export type RadialMainAction = Exclude<MainToolbarItem, 'page-nav' | 'zoom-controls' | 'quick-controls' | 'presenter'>;
 export type RadialUtilityAction =
   | 'previous-page' | 'next-page' | 'undo' | 'redo' | 'zoom-in' | 'zoom-out'
@@ -524,7 +525,9 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
     ? t('تم رصد ضغط متغير حقيقي من إدخال القلم.', 'Real variable pen pressure has been detected.')
     : p.pressureCapability === 'unavailable'
       ? t('الإدخال الأخير لا يرسل ضغطًا متغيرًا؛ السمك اليدوي يعمل كالمعتاد.', 'The last input reports no variable pressure; manual thickness remains available.')
-      : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
+      : p.androidRuntime
+        ? t('لم يُرصد ضغط متغير بعد؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected; this reflects the input type reported by the system.')
+        : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
   return (
     <div data-testid={`drawing-options-${profileKind}`} className="drawing-options-panel w-full min-w-0 space-y-1 overflow-x-hidden pe-1">
       {!isHighlight && <>
@@ -1054,7 +1057,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   }, [p.fullscreen, sharedPaneNormalTopDocked, topDockedExpanded]);
 
   /* ---------- drag & snap ---------- */
-  const onGripDown = (e: React.PointerEvent<HTMLElement>) => {
+  const onGripDown = (e: GripPointerStart) => {
     if (p.presentation.locked) return;
     if (e.button > 0) return;
     const el = rootRef.current; if (!el) return;
@@ -1115,7 +1118,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const d = dragInfo.current; dragInfo.current = null;
     if (!d) { setDrag(null); return; }
     if (d.collapsedFloatingBar && !d.moved) { setDrag(null); return; }
-    if (!d.collapsedFloatingBar && !drag) { setDrag(null); return; }
+    if (!d.moved) { setDrag(null); return; }
     if (d.collapsedFloatingBar && d.moved) {
       suppressToolbarClickRef.current = true;
       window.setTimeout(() => { suppressToolbarClickRef.current = false; }, 150);
@@ -1910,7 +1913,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           <PanelTop className="size-[17px] toolbar-scalable-icon" />
         </TBtn>
         <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="toolbar-classic-only"><Keyboard className="size-[17px] toolbar-scalable-icon" /></TBtn>
-        <TBtn side={tipSide} testId="button-toolbar-pen-settings" label={t('إعدادات قلم TACT واختباره', 'TACT pen settings and test')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="toolbar-classic-only"><PenTool className="size-[17px] toolbar-scalable-icon" /></TBtn>
+        <TBtn side={tipSide} testId="button-toolbar-pen-settings" label={p.androidRuntime
+          ? t('إعدادات القلم واختباره', 'Pen settings and test')
+          : t('إعدادات قلم TACT واختباره', 'TACT pen settings and test')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="toolbar-classic-only"><PenTool className="size-[17px] toolbar-scalable-icon" /></TBtn>
         <TBtn side={tipSide} testId="button-toolbar-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => p.onOpenScrollSettings()} className="toolbar-classic-only toolbar-classic-essential"><MoveVertical className="size-[17px] toolbar-scalable-icon" /></TBtn>
         {dock === 'float' && <TBtn side={tipSide} testId="button-toolbar-collapse" label={t('طي شريط الأدوات', 'Collapse toolbar')}
           onClick={() => p.onState({ ...p.state, collapsed: true })}
@@ -2385,13 +2390,16 @@ function SmartDockToolbar({ p, fly, setFly }: {
 function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripMove, onGripUp, onGripKey }: {
   p: FloatingToolbarProps; rootRef: React.RefObject<HTMLDivElement | null>; pos: CSSProperties;
   drag: { x: number; y: number } | null; fly: Fly; setFly: (f: Fly) => void;
-  onGripDown: (e: React.PointerEvent<HTMLElement>) => void; onGripMove: (e: React.PointerEvent) => void;
+  onGripDown: (e: GripPointerStart) => void; onGripMove: (e: React.PointerEvent) => void;
   onGripUp: (e: React.PointerEvent) => void; onGripKey: (e: React.KeyboardEvent) => void;
 }) {
   const { t } = useSettings();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [mateScrollOffset, setMateScrollOffset] = useState(0);
+  const matePendingScroll = useRef(0);
+  const mateScrollFrame = useRef<number | null>(null);
+  const mateMaxScrollStartRef = useRef(0);
   const [mateToolArcVisible, setMateToolArcVisible] = useState(true);
   const [penHoveredRadialItem, setPenHoveredRadialItem] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -2408,6 +2416,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
   const radialSuppressClickRef = useRef(false);
   const radialSuppressTimerRef = useRef<number | null>(null);
+  const radialModeDragRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
+  const radialModeSuppressClickRef = useRef(false);
+  const radialModeSuppressTimerRef = useRef<number | null>(null);
   const closedCenterGestureRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
   const radialCenterSuppressClickRef = useRef(false);
   const lastMateQuickColorTapRef = useRef<string | null>(null);
@@ -2426,6 +2437,67 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       if (event.pointerType === 'pen') setPenHoveredRadialItem(null);
     },
   });
+  const radialModeDragProps = (id: string) => {
+    const hoverProps = radialPenHoverProps(id);
+    const finish = (event: React.PointerEvent<HTMLButtonElement>) => {
+      const gesture = radialModeDragRef.current;
+      if (!gesture || gesture.pointerId !== event.pointerId) return;
+      radialModeDragRef.current = null;
+      if (!gesture.dragging) return;
+      radialModeSuppressClickRef.current = true;
+      if (radialModeSuppressTimerRef.current !== null) window.clearTimeout(radialModeSuppressTimerRef.current);
+      radialModeSuppressTimerRef.current = window.setTimeout(() => {
+        radialModeSuppressClickRef.current = false;
+        radialModeSuppressTimerRef.current = null;
+      }, 500);
+      event.preventDefault();
+      event.stopPropagation();
+      onGripUp(event);
+    };
+    return {
+      ...hoverProps,
+      onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+        hoverProps.onPointerDown(event);
+        if (p.presentation.locked || event.button > 0 || !event.isPrimary) return;
+        radialModeDragRef.current = {
+          pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false,
+        };
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Device may not support capture. */ }
+      },
+      onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => {
+        hoverProps.onPointerMove(event);
+        const gesture = radialModeDragRef.current;
+        if (!gesture || gesture.pointerId !== event.pointerId) return;
+        if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 8) return;
+        if (!gesture.dragging) {
+          gesture.dragging = true;
+          onGripDown({
+            button: event.button,
+            clientX: gesture.startX,
+            clientY: gesture.startY,
+            pointerId: event.pointerId,
+            currentTarget: event.currentTarget,
+          } as GripPointerStart);
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        onGripMove(event);
+      },
+      onPointerUp: finish,
+      onPointerCancel: finish,
+      onClickCapture: (event: React.MouseEvent<HTMLButtonElement>) => {
+        if (!radialModeSuppressClickRef.current) return;
+        radialModeSuppressClickRef.current = false;
+        if (radialModeSuppressTimerRef.current !== null) window.clearTimeout(radialModeSuppressTimerRef.current);
+        radialModeSuppressTimerRef.current = null;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+    };
+  };
+  useEffect(() => () => {
+    if (radialModeSuppressTimerRef.current !== null) window.clearTimeout(radialModeSuppressTimerRef.current);
+  }, []);
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
   const isModern3D = isMate && p.presentation.radialIconStyle === 'modern3d';
@@ -2806,6 +2878,25 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateArcLength = orbitRadius * (Math.abs(mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
   const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / (36 * mateSpacingFactor)) + 1));
   const mateMaxScrollStart = Math.max(0, mateEntries.length - mateVisibleCount);
+  mateMaxScrollStartRef.current = mateMaxScrollStart;
+  const scheduleMateScroll = (delta: number) => {
+    matePendingScroll.current += delta;
+    if (mateScrollFrame.current !== null) return;
+    mateScrollFrame.current = window.requestAnimationFrame(() => {
+      mateScrollFrame.current = null;
+      const pendingDelta = matePendingScroll.current;
+      matePendingScroll.current = 0;
+      if (!pendingDelta) return;
+      setMateScrollOffset((current) => Math.max(
+        0, Math.min(mateMaxScrollStartRef.current, current + pendingDelta),
+      ));
+    });
+  };
+  useEffect(() => () => {
+    if (mateScrollFrame.current !== null) window.cancelAnimationFrame(mateScrollFrame.current);
+    mateScrollFrame.current = null;
+    matePendingScroll.current = 0;
+  }, []);
   const normalizedMateScrollOffset = Math.max(0, Math.min(mateScrollOffset, mateMaxScrollStart));
   const mateFirstIndex = Math.max(0, Math.floor(normalizedMateScrollOffset));
   const mateLastIndex = Math.min(mateEntries.length, Math.ceil(normalizedMateScrollOffset + mateVisibleCount));
@@ -2877,7 +2968,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           itemExtent: 36,
         });
         if (scrollDelta !== null) {
-          setMateScrollOffset((current) => Math.max(0, Math.min(mateMaxScrollStart, current + scrollDelta)));
+          scheduleMateScroll(scrollDelta);
         }
       }
     };
@@ -2936,7 +3027,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const unitScale = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? viewport.height : 1;
     const scrollDelta = radialToolScrollDelta({ deltaX: -rawDelta * unitScale, itemExtent: 80 });
     if (scrollDelta !== null) {
-      setMateScrollOffset((current) => Math.max(0, Math.min(mateMaxScrollStart, current + scrollDelta)));
+      scheduleMateScroll(scrollDelta);
     }
   }, [mateToolArcVisible, mateMaxScrollStart, viewport.height, mateFixedArcOnRight]);
   useEffect(() => {
@@ -3218,8 +3309,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
              const angle = control.angle * Math.PI / 180;
               const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection, y = Math.sin(angle) * orbitRadius;
              return <button key={control.id} type="button" data-radial-ignore-swipe data-radial-fixed-control
+               data-radial-mode-drag={control.id === 'input-mode' ? 'true' : undefined}
                data-radial-modern-3d={isModern3D ? 'true' : undefined}
-                {...radialPenHoverProps(`fixed-${control.id}`)}
+                {...(control.id === 'input-mode'
+                  ? radialModeDragProps(`fixed-${control.id}`)
+                  : radialPenHoverProps(`fixed-${control.id}`))}
                data-testid={`radial-${control.id}`} aria-label={control.label} title={control.label}
                aria-pressed={control.id === 'tool-arc-toggle' ? mateToolArcVisible
                  : control.id === 'input-mode' ? p.inputMode === 'write' : control.active}
@@ -3354,8 +3448,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </button>;
           }
           if (item === 'inputMode') {
-            return <button key={item} type="button" data-radial-fixed-control data-testid="radial-closed-input-mode"
-              {...radialPenHoverProps(`closed-${item}`)}
+            return <button key={item} type="button" data-radial-fixed-control data-radial-mode-drag="true" data-testid="radial-closed-input-mode"
+              {...radialModeDragProps(`closed-${item}`)}
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
               aria-label={t(p.inputMode === 'write' ? 'وضع الكتابة؛ اضغط للتبديل إلى السحب' : 'وضع السحب؛ اضغط للتبديل إلى الكتابة',
                 p.inputMode === 'write' ? 'WRITE mode; click to switch to SCROLL' : 'SCROLL mode; click to switch to WRITE')}
