@@ -129,3 +129,42 @@ export function toolbarPopoverPosition(input: {
     side,
   };
 }
+
+export type RadialToolSettingsRect = { top: number; left: number; right: number; bottom: number };
+
+/** Keep the tall tool-settings panel beside the radial and inside the viewport. */
+export function radialToolSettingsPosition(input: {
+  radial: RadialToolSettingsRect;
+  panelWidth: number;
+  panelHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  gap?: number;
+  margin?: number;
+}): { top: number; left: number; side: 'left' | 'right' } {
+  const gap = Math.max(0, input.gap ?? 12);
+  const margin = Math.max(0, input.margin ?? 8);
+  const width = Math.max(1, Math.min(input.panelWidth, input.viewportWidth - margin * 2));
+  const height = Math.max(1, Math.min(input.panelHeight, input.viewportHeight - margin * 2));
+  const roomLeft = Math.max(0, input.radial.left - margin);
+  const roomRight = Math.max(0, input.viewportWidth - input.radial.right - margin);
+  const preferredSide: 'left' | 'right' =
+    (input.radial.left + input.radial.right) / 2 < input.viewportWidth / 2 ? 'right' : 'left';
+  const alternateSide = preferredSide === 'right' ? 'left' : 'right';
+  const roomFor = (side: 'left' | 'right') => side === 'right' ? roomRight : roomLeft;
+  const side = roomFor(preferredSide) >= width + gap
+    ? preferredSide
+    : roomFor(alternateSide) >= width + gap
+      ? alternateSide
+      : roomFor(preferredSide) >= roomFor(alternateSide) ? preferredSide : alternateSide;
+  const proposedLeft = side === 'right'
+    ? input.radial.right + gap
+    : input.radial.left - width - gap;
+  const proposedTop = (input.radial.top + input.radial.bottom - height) / 2;
+
+  return {
+    left: Math.max(margin, Math.min(input.viewportWidth - width - margin, proposedLeft)),
+    top: Math.max(margin, Math.min(input.viewportHeight - height - margin, proposedTop)),
+    side,
+  };
+}

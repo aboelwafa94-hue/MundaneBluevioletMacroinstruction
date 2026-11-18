@@ -22,7 +22,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
-import { radialToolDragDelta, radialToolScrollDelta, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
@@ -2397,6 +2397,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
   const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' } | null>(null);
+  const radialToolSettings = ['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'].includes(fly ?? '');
   const flyRef = useRef<HTMLDivElement>(null);
   const radialRingRef = useRef<HTMLDivElement>(null);
   const radialToolHalfRef = useRef<HTMLDivElement>(null);
@@ -2589,35 +2590,64 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (radialSuppressTimerRef.current !== null) window.clearTimeout(radialSuppressTimerRef.current);
   }, []);
   useLayoutEffect(() => {
-    if (!open || !fly || !flyAnchor || !flyRef.current) return;
+    if (!open || !fly || !flyRef.current) return;
     const menu = flyRef.current.getBoundingClientRect();
     const toolbar = rootRef.current?.getBoundingClientRect();
-    if (!toolbar) return;
+    if (!toolbar || (!radialToolSettings && !flyAnchor)) return;
     const gap = 12;
     const margin = 8;
-    const roomRight = viewport.width - toolbar.right - margin;
-    const roomLeft = toolbar.left - margin;
-    let side: 'left' | 'right' | 'top' | 'bottom';
-    let screenLeft: number;
-    let screenTop: number;
-    const canPlaceRight = roomRight >= menu.width + gap;
-    const canPlaceLeft = roomLeft >= menu.width + gap;
-    if (canPlaceRight || canPlaceLeft) {
-      const placeRight = canPlaceRight && (!canPlaceLeft || roomRight >= roomLeft);
-      side = placeRight ? 'right' : 'left';
-      screenLeft = placeRight ? toolbar.right + gap : toolbar.left - menu.width - gap;
-      screenTop = flyAnchor.y - menu.height / 2;
+    let nextPosition: { left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' };
+    if (radialToolSettings) {
+      nextPosition = radialToolSettingsPosition({
+        radial: toolbar,
+        panelWidth: menu.width,
+        panelHeight: menu.height,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
+        gap,
+        margin,
+      });
     } else {
-      const roomAbove = toolbar.top - margin;
-      const roomBelow = viewport.height - toolbar.bottom - margin;
-      side = roomBelow >= roomAbove ? 'bottom' : 'top';
-      screenLeft = flyAnchor.x - menu.width / 2;
-      screenTop = side === 'bottom' ? toolbar.bottom + gap : toolbar.top - menu.height - gap;
+      const roomRight = viewport.width - toolbar.right - margin;
+      const roomLeft = toolbar.left - margin;
+      let side: 'left' | 'right' | 'top' | 'bottom';
+      let screenLeft: number;
+      let screenTop: number;
+      const canPlaceRight = roomRight >= menu.width + gap;
+      const canPlaceLeft = roomLeft >= menu.width + gap;
+      if (canPlaceRight || canPlaceLeft) {
+        const placeRight = canPlaceRight && (!canPlaceLeft || roomRight >= roomLeft);
+        side = placeRight ? 'right' : 'left';
+        screenLeft = placeRight ? toolbar.right + gap : toolbar.left - menu.width - gap;
+        screenTop = flyAnchor!.y - menu.height / 2;
+      } else {
+        const roomAbove = toolbar.top - margin;
+        const roomBelow = viewport.height - toolbar.bottom - margin;
+        side = roomBelow >= roomAbove ? 'bottom' : 'top';
+        screenLeft = flyAnchor!.x - menu.width / 2;
+        screenTop = side === 'bottom' ? toolbar.bottom + gap : toolbar.top - menu.height - gap;
+      }
+      nextPosition = {
+        left: Math.max(margin, Math.min(screenLeft, viewport.width - menu.width - margin)),
+        top: Math.max(margin, Math.min(screenTop, viewport.height - menu.height - margin)),
+        side,
+      };
     }
-    screenLeft = Math.max(margin, Math.min(screenLeft, viewport.width - menu.width - margin));
-    screenTop = Math.max(margin, Math.min(screenTop, viewport.height - menu.height - margin));
-    setFlyPosition({ left: screenLeft, top: screenTop, side });
-  }, [open, fly, flyAnchor, viewport]);
+    setFlyPosition((current) => current
+      && current.left === nextPosition.left
+      && current.top === nextPosition.top
+      && current.side === nextPosition.side
+      ? current
+      : nextPosition);
+  }, [
+    open, fly, flyAnchor, radialToolSettings, viewport,
+    rootRef.current?.getBoundingClientRect().left,
+    rootRef.current?.getBoundingClientRect().top,
+    rootRef.current?.getBoundingClientRect().right,
+    rootRef.current?.getBoundingClientRect().bottom,
+    flyRef.current?.getBoundingClientRect().width,
+    flyRef.current?.getBoundingClientRect().height,
+  ]);
   type RadialEntry = {
     id: string; label: string; icon: ToolbarIconComponent; active?: boolean;
     option?: Fly; testId: string; disabled?: boolean; onClick: () => void; separator?: boolean;
@@ -2786,7 +2816,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : page === 1 ? shapeEntries : utilityEntries;
   const visiblePageEntries = pageEntries;
   const pageLabels = [t('تعليق', 'Annotate'), t('أشكال', 'Shapes'), t('عرض', 'Present')];
-  const radialToolSettings = ['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'].includes(fly ?? '');
   const changePage = useCallback((next: number) => { setPage((next + 3) % 3); setFly(null); }, [setFly]);
   const isMateToolSide = (clientX: number, ringBounds: DOMRect | null) => {
     if (!ringBounds) return false;
@@ -3430,14 +3459,16 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    {open && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
         className={cn(
-           'toolbar-popover-surface fixed z-[120] max-h-[min(68dvh,440px)] max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl p-2.5 shadow-xl',
-          radialToolSettings && 'tool-settings-side-panel',
+           'toolbar-popover-surface fixed z-[120] max-w-[calc(100vw-16px)] overflow-x-hidden overscroll-contain rounded-2xl shadow-xl',
+          radialToolSettings
+            ? 'radial-tool-settings-popover w-[min(380px,calc(100vw-16px))]'
+            : 'max-h-[min(68dvh,440px)] overflow-y-auto p-2.5',
           ['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors'].includes(fly)
             ? radialToolSettings ? '' : 'w-[min(320px,calc(100vw-16px))]'
             : 'w-60',
        )}
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} data-toolbar-tool-settings={radialToolSettings ? 'true' : undefined} dir="rtl"
-        style={radialToolSettings ? undefined : { left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
+        style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
           <div className={cn('flex items-center justify-between gap-2', radialToolSettings ? 'tool-settings-heading' : 'mb-1.5')}><strong className="text-xs">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : t('المؤشر', 'Pointer')}</strong>
           <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-6 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button></div>
         <div className={radialToolSettings ? 'tool-settings-scroll' : undefined}>
