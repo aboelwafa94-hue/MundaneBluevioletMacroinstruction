@@ -198,12 +198,12 @@ test('approved scientific keypad keeps the exact control, function, and number r
     ['0', '.', 'Exp', 'Ans', '='],
   ]);
   assert.deepEqual(REFERENCE_NUMBER_ROWS.map((row) => row.map((key) => key.shift ?? '')), [
-    ['CONST', 'CONV', 'SI', 'Limit', '∞'],
+    ['CONST', 'CONV', 'SI', '', ''],
     ['MATRIX', 'VECTOR', 'FUNC', 'nPr', 'nCr'],
-    ['STAT', 'CMPLX', 'DISTR', 'Pol', 'Rec'],
+    ['STAT', 'CMPLX', 'DISTR', '', ''],
     ['COPY', 'PASTE', 'π', 'PreAns', 'History'],
   ]);
-  assert.deepEqual(SCIENTIFIC_ROWS[2].map((key) => key.alpha), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.deepEqual(SCIENTIFIC_ROWS[2].map((key) => key.alpha ?? ''), ['a', 'b', 'c', 'd', '', '']);
   assert.equal(resolveCalculatorKeyAction('up', 'primary'), 'up');
   assert.equal(resolveCalculatorKeyAction('down', 'primary'), 'down');
   assert.deepEqual(consumeCalculatorModifier(true, false), { modifier: 'shift', shift: false, alpha: false });
@@ -219,16 +219,25 @@ test('approved scientific keypad keeps the exact control, function, and number r
   assert.equal(resolveCalculatorKeyAction('integral', 'shift'), 'derivative');
   assert.equal(resolveCalculatorKeyAction('hyp', 'alpha'), 'C');
   assert.equal(resolveCalculatorKeyAction('sin', 'alpha'), 'D');
-  assert.equal(SCIENTIFIC_ALPHA_MAP.cos, 'unsupported-variable-e');
-  assert.equal(SCIENTIFIC_ALPHA_MAP.tan, 'unsupported-variable-f');
+  assert.equal(SCIENTIFIC_ALPHA_MAP.cos, undefined);
+  assert.equal(SCIENTIFIC_ALPHA_MAP.tan, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP.fraction, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP.del, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP.ac, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP['+'], undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP['-'], undefined);
+  assert.ok([...Object.values(SCIENTIFIC_SHIFT_MAP), ...Object.values(SCIENTIFIC_ALPHA_MAP)]
+    .every((action) => !action.startsWith('unsupported-')));
   assert.equal(resolveCalculatorKeyAction('left', 'primary'), 'left');
   assert.equal(resolveCalculatorKeyAction('right', 'primary'), 'right');
   for (const key of [...SCIENTIFIC_ROWS.flat(), ...REFERENCE_NUMBER_ROWS.flat()]) {
     assert.equal(resolveCalculatorKeyAction(key.id, 'primary'), key.id, `primary ${key.label}`);
     if (key.shift) {
+      assert.ok(SCIENTIFIC_SHIFT_MAP[key.id], `SHIFT+${key.label} has an action`);
       assert.equal(resolveCalculatorKeyAction(key.id, 'shift'), SCIENTIFIC_SHIFT_MAP[key.id], `SHIFT+${key.label}`);
     }
     if (key.alpha) {
+      assert.ok(SCIENTIFIC_ALPHA_MAP[key.id], `ALPHA+${key.label} has an action`);
       assert.equal(resolveCalculatorKeyAction(key.id, 'alpha'), SCIENTIFIC_ALPHA_MAP[key.id], `ALPHA+${key.label}`);
     }
   }
@@ -236,6 +245,7 @@ test('approved scientific keypad keeps the exact control, function, and number r
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="calc-key-mode"[\s\S]*?>MODE<\/button>/);
   assert.match(source, /data-testid="calc-key-second"[\s\S]*?disabled[^>]*>2nd<\/button>/);
+  assert.match(source, /data-calculator-theme=\{st\.theme\}/);
   assert.match(source, /onClick=\{\(\) => moveCaret\(-1\)\}/);
   assert.match(source, /onClick=\{\(\) => moveCaret\(1\)\}/);
   assert.match(source, /case 'up': moveFractionPart\('numerator'\)/);
