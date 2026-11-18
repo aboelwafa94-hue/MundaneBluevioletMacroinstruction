@@ -16,6 +16,7 @@ import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
+import { createParametricGeometry, isParametricShape } from '@/lib/parametric-shapes';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -76,6 +77,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
     case 'polyline': {
       if (o.closed) return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
+      if (o.breaks?.length) return <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
       const measuredAngle = angleFromPolyline(o);
       return <>
         <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')}
@@ -210,6 +212,7 @@ export function StaticAnnotations({ objects, w, h, highlightBehindInk = false }:
 }
 
 interface Props {
+  annotationKey: string;
   objects: AnnObj[];
   pageW: number;
   pageH: number;
@@ -229,6 +232,7 @@ interface Props {
   brush?: Brush;
   selected: string[];
   interactive: boolean;
+  moveSelectedObjectInScroll: boolean;
   androidAutoInputRouting: boolean;
   androidFingerWritingEnabled: boolean;
   windowsDesktopInput: boolean;
@@ -287,6 +291,11 @@ function hasVariablePressure(g: Gesture) {
   return g.pointerType === 'pen' && (g.pressureMax ?? 0) - (g.pressureMin ?? 0) >= 0.035;
 }
 
+function annotationObjectIdAtTarget(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  return target.closest('[data-annotation-object-id]')?.getAttribute('data-annotation-object-id') ?? null;
+}
+
 function finalizeStroke(d: StrokeObj, g: Gesture, scale: number, settings: PenSettings): StrokeObj {
   const withPressure = settings.pressureMode === 'auto' && hasVariablePressure(g);
   const source: StrokeObj = { ...d };
@@ -308,7 +317,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -327,6 +336,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   const [editing, setEditing] = useState<Editing | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
+  const scrollSelectionPointers = useRef(new Set<number>());
+  const pendingShapeTimers = useRef(new Map<string, number>());
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
     pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
   );
@@ -362,6 +373,10 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     if (restoreTimer.current !== null) window.clearTimeout(restoreTimer.current);
     restoreTimer.current = null;
   };
+  const clearPendingShapeTimers = () => {
+    for (const timer of pendingShapeTimers.current.values()) window.clearTimeout(timer);
+    pendingShapeTimers.current.clear();
+  };
   const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape): AnnObj => {
     if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
       return {
@@ -376,6 +391,23 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: stroke.width,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
     };
+  };
+  const applyRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape) => {
+    const current = objectsRef.current;
+    const index = current.findIndex((object) => object.id === stroke.id && object.type === 'pen');
+    if (index < 0) return;
+    const converted = makeRecognizedAnnotation(stroke, shape);
+    const next = [...current];
+    next[index] = converted;
+    commitObjects(next);
+    onSelect([converted.id]);
+    onToolChange('select');
+    clearRestoreTimer();
+    setRestoreStroke({ ids: [converted.id], stroke });
+    restoreTimer.current = window.setTimeout(() => {
+      restoreTimer.current = null;
+      setRestoreStroke(null);
+    }, 8000);
   };
   const selSet = useMemo(() => new Set(selected), [selected]);
   const selBox = useMemo(() => unionBox(objects.filter((o) => selSet.has(o.id))), [objects, selSet]);
@@ -405,6 +437,8 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   // Tool switch closes any transient gesture state.
   useEffect(() => {
+    for (const timer of pendingShapeTimers.current.values()) window.clearTimeout(timer);
+    pendingShapeTimers.current.clear();
     setLasso(null);
     setDraft(null);
     setAngleConstruction(null);
@@ -453,8 +487,13 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
-    if (!canUseAnnotationPointer(e.pointerType) || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    const selectedTargetId = !penEraser ? annotationObjectIdAtTarget(e.target) : null;
+    const movingSelectedObjectInScroll = moveSelectedObjectInScroll
+      && selectedTargetId != null
+      && selected.includes(selectedTargetId);
+    if ((!canUseAnnotationPointer(e.pointerType) && !movingSelectedObjectInScroll) || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
     if (e.target instanceof Element && e.target.closest('[data-exam-choice]')) return;
+    clearPendingShapeTimers();
     const previous = activePointer.current;
     if (previous) {
       // A real pen may replace a fallback contact, but a second touch/mouse
@@ -464,10 +503,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       gesture.current = null; draftRef.current = null; erasingRef.current = new Set();
       setDraft(null); setErasing(new Set()); setLasso(null); setDrag(null);
     }
-    if (editing) { commitText(); if (tool === 'text') return; }
+    if (editing) { commitText(); if (tool === 'text' && !movingSelectedObjectInScroll) return; }
     e.preventDefault();
     activePointer.current = { id: e.pointerId, type: e.pointerType };
-    const pointerTool = penEraser ? 'eraser' : tool;
+    if (movingSelectedObjectInScroll) scrollSelectionPointers.current.add(e.pointerId);
+    const pointerTool = penEraser ? 'eraser' : movingSelectedObjectInScroll ? 'select' : tool;
     const p = toPage(e);
     try { svgRef.current!.setPointerCapture(e.pointerId); } catch { /* Some browser or synthetic pointer events cannot be captured. */ }
     const inputSample = inputAdapter.read(e.nativeEvent);
@@ -517,6 +557,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       setDraft(d);
     } else if (pointerTool === 'triangle') {
       const d: AnnObj = { id: uid(), type: 'triangle', color, width, points: [p.x, p.y, p.x, p.y, p.x, p.y], fillColor: null };
+      draftRef.current = d;
+      setDraft(d);
+    } else if (isParametricShape(pointerTool)) {
+      const geometry = createParametricGeometry(pointerTool, p, p);
+      const d: AnnObj = { id: uid(), type: 'polyline', color, width, ...geometry, fillColor: null };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse' || pointerTool === 'circle') {
@@ -625,7 +670,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const inputSample = inputAdapter.read(e.nativeEvent);
-    const pointerInteractive = canUseAnnotationPointer(e.pointerType);
+    const pointerInteractive = canUseAnnotationPointer(e.pointerType) || scrollSelectionPointers.current.has(e.pointerId);
     if (pointerInteractive && inputSample.hovering && !penHoverReported.current) {
       penHoverReported.current = true;
       onPressureReport(pressureReportForInput('pen', [], Date.now(), { hoverObserved: true }));
@@ -712,6 +757,18 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       const next: AnnObj = { ...draftRef.current, points: [(start.x + p.x) / 2, start.y, p.x, p.y, 2 * start.x - p.x, p.y] };
       draftRef.current = next;
       setDraft(next);
+    } else if (isParametricShape(g.kind)) {
+      const start = { x: g.sx, y: g.sy };
+      const end = g.kind === 'square' || g.kind === 'cube'
+        ? constrainCircleEndpoint(start, p)
+        : p;
+      const geometry = createParametricGeometry(g.kind, start, end);
+      const current = draftRef.current;
+      if (current?.type === 'polyline') {
+        const next: AnnObj = { ...current, ...geometry };
+        draftRef.current = next;
+        setDraft(next);
+      }
     } else if (['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle-first', 'angle-second'].includes(g.kind)) {
       const d = draftRef.current;
       if (d && 'x2' in d) {
@@ -756,7 +813,11 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   };
 
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (activePointer.current?.id !== e.pointerId) return;
+    if (activePointer.current?.id !== e.pointerId) {
+      scrollSelectionPointers.current.delete(e.pointerId);
+      return;
+    }
+    scrollSelectionPointers.current.delete(e.pointerId);
     activePointer.current = null;
     const g = gesture.current;
     gesture.current = null;
@@ -783,16 +844,17 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           ? recognizeSmartShape(completed.points)
           : null;
         if (shape && shape.confidence >= 0.92) {
-          const converted = makeRecognizedAnnotation(completed, shape);
-          commitObjects([...objectsRef.current, converted]);
-          onSelect([converted.id]);
-          onToolChange('select');
-          clearRestoreTimer();
-          setRestoreStroke({ ids: [converted.id], stroke: completed });
-          restoreTimer.current = window.setTimeout(() => {
-            restoreTimer.current = null;
-            setRestoreStroke(null);
-          }, 8000);
+          commitObjects([...objectsRef.current, completed]);
+          const delay = smartShapeSettings.holdDelayMs;
+          if (delay <= 0) {
+            applyRecognizedShape(completed, shape);
+          } else {
+            const timer = window.setTimeout(() => {
+              pendingShapeTimers.current.delete(completed.id);
+              applyRecognizedShape(completed, shape);
+            }, delay);
+            pendingShapeTimers.current.set(completed.id, timer);
+          }
         } else {
           commitObjects([...objectsRef.current, completed]);
         }
@@ -825,6 +887,15 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
       draftRef.current = null;
       setDraft(null);
       if (d?.type === 'triangle' && d.points.length >= 6 && Math.abs((d.points[2]! - d.points[0]!) * (d.points[5]! - d.points[1]!)) > 4) {
+        commitObjects([...objectsRef.current, d]);
+        onSelect([d.id]);
+        onToolChange('select');
+      }
+    } else if (isParametricShape(g.kind)) {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      if (d?.type === 'polyline' && d.points.length >= 4 && bbox(d).w * bbox(d).h > 4 / (scale * scale)) {
         commitObjects([...objectsRef.current, d]);
         onSelect([d.id]);
         onToolChange('select');
@@ -885,6 +956,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   };
 
   const cancelPointer = (e: React.PointerEvent<SVGSVGElement>) => {
+    scrollSelectionPointers.current.delete(e.pointerId);
     if (activePointer.current?.id !== e.pointerId) return;
     activePointer.current = null;
     if (gesture.current?.kind === 'angle-second') setAngleConstruction(null);
@@ -948,6 +1020,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
   latest.current = { objects, onCommit, scale, commitText, penSettings, drawingProfile, onPressureCapability, onPressureReport };
   useEffect(() => () => {
     clearRestoreTimer();
+    clearPendingShapeTimers();
     const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, drawingProfile: profile, onPressureCapability: reportPressure, onPressureReport: reportInput } = latest.current;
     const d = draftRef.current;
     if (d && gesture.current) {
@@ -1015,6 +1088,7 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
     <div className="absolute inset-0">
       <svg
         ref={svgRef}
+        data-annotation-key={annotationKey}
         data-testid="annotation-surface"
         data-interactive={interactive || androidAutoInputRouting ? 'true' : 'false'}
         data-tool={tool}
@@ -1035,13 +1109,15 @@ export function AnnotationLayer({ objects, pageW, pageH, scale, scaleX, scaleY, 
           if (tool === 'polygon' && event.key === 'Escape') { event.preventDefault(); polygonPoints.current = []; draftRef.current = null; setDraft(null); }
         }}
       >
-        {renderObjects.map((o) =>
-          drag && selSet.has(o.id) ? (
-            <g key={o.id} transform={`translate(${drag.dx} ${drag.dy})`}><AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls /></g>
-          ) : (
-            <AnnShape key={o.id} o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
-          ),
-        )}
+        {renderObjects.map((o) => (
+          <g
+            key={o.id}
+            data-annotation-object-id={o.id}
+            transform={drag && selSet.has(o.id) ? `translate(${drag.dx} ${drag.dy})` : undefined}
+          >
+            <AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
+          </g>
+        ))}
         {angleConstruction && (
           <line data-testid="angle-first-ray-preview" x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
             x2={angleConstruction.firstEnd.x} y2={angleConstruction.firstEnd.y}

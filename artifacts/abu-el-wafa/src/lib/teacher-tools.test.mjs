@@ -5,7 +5,7 @@ import {
   canStartTeacherSelectionPointer, cropCanvasToPng, normalizeSelection, resizeBoxFromHandle, scalePointsToBox, selectionBounds, validateExamQuestion,
 } from './teacher-tools.mjs';
 
-test('teacher selection accepts a TACT touch pointer only in the Windows selection flow', () => {
+test('teacher selection accepts touch only when the active selection allows it', () => {
   assert.equal(canStartTeacherSelectionPointer('pen', 0, true), true);
   assert.equal(canStartTeacherSelectionPointer('mouse', 0, true), true);
   assert.equal(canStartTeacherSelectionPointer('touch', 0, true), false);
@@ -85,12 +85,13 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(teachingMenu, /id: 'cover'/);
   assert.match(teachingMenu, /id: 'exam'/);
   assert.match(workspace, /cropCanvasToPng/);
-  assert.match(workspace, /annKey\(docId, 'board', boardPage\)/);
-  assert.match(workspace, /annKey\(docId, 'page', pageNumber\)/);
+  assert.match(workspace, /annotationKeyFor\('board', boardPage\)/);
+  assert.match(workspace, /annotationKeyFor\('page', pageNumber\)/);
   assert.match(selection, /canStartTeacherSelectionPointer\(event\.pointerType, event\.button, event\.isPrimary, true\)/);
   assert.match(selection, /if \(allowTouch\) onCancel\(\)/);
   assert.match(workspace, /shouldYieldWorkspacePointerToTeacherSelection/);
-  assert.match(workspace, /allowTouch=\{p\.windowsDesktopInput && p\.teacherSelectionMode === 'crop'\}/);
+  assert.match(workspace, /allowTouch=\{p\.teacherSelectionMode === 'crop'\}/);
+  assert.match(workspace, /containerRef\.current\?\.querySelector<HTMLCanvasElement>/);
   assert.match(workspace, /\.\.\.\(!yieldToTeacherSelection \? pointerHandlers : \{\}\)/);
   assert.match(workspace, /windowsDesktopInput && inputMode === 'scroll'\) resetWindowsInput\(\)/);
   assert.match(inputMode, /if \(!windowsDesktopInput\) return;/);
@@ -116,11 +117,12 @@ test('Teacher Tools can be added or removed independently from Smart Dock, Radia
   assert.match(toolbar, /teacherTools: \{ icon: ClipboardCheck, ar: 'أدوات المعلم'/);
   assert.match(toolbar, /testId: 'radial-tool-teacher-tools'/);
   assert.match(toolbar, /testId="tool-teacher-tools"/);
-  assert.match(toolbar, /hasRadialTools \? radialTools/);
-  assert.match(toolbar, /hasBarTools \? barTools/);
+  assert.match(toolbar, /radialTools: hasRadialTools/);
+  assert.match(toolbar, /barTools: hasBarTools/);
   assert.match(settingsCenter, /toggle-radial-tool-\$\{tool\}/);
   assert.match(settingsCenter, /toggle-bar-tool-\$\{tool\}/);
-  assert.match(toolbarSettings, /toolbar-radial-tool-\$\{tool\}/);
-  assert.match(toolbarSettings, /toolbar-bar-tool-\$\{tool\}/);
+  assert.match(toolbarSettings, /RADIAL_TOOL_CATALOG\.map\(\(item\) =>/);
+  assert.match(toolbarSettings, /toolbar-radial-tool-\$\{item\.id\}/);
+  assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
   assert.match(workspace, /canUseTeacherTools=\{meta\.kind === 'pdf'\}/);
 });

@@ -4,6 +4,7 @@ import { type ScrollPreset } from '@/lib/scroll-settings';
 import { cn } from '@/lib/utils';
 
 export interface QuickControlCenterProps {
+  triggerTestId?: string;
   inputMode: 'scroll' | 'write';
   onInputMode: (mode: 'scroll' | 'write') => void;
   scrollPreset: ScrollPreset;
@@ -17,19 +18,22 @@ export interface QuickControlCenterProps {
   laserVisible: boolean;
   onToggleLaser: () => void;
   onOpenSettings: (section: string) => void;
+  showInputMode?: boolean;
+  showCalculator?: boolean;
 }
 
 const buttonClass = 'min-h-9 rounded-lg border px-2.5 text-xs font-medium transition-colors';
 
 export function QuickControlCenter({
+  triggerTestId = 'button-quick-control-center',
   inputMode, onInputMode, scrollPreset, onScrollPreset, penSize, onPenSize,
   toolbarOpacity, onToolbarOpacity, calculatorVisible, onToggleCalculator,
-  laserVisible, onToggleLaser, onOpenSettings,
+  laserVisible, onToggleLaser, onOpenSettings, showInputMode = true, showCalculator = true,
 }: QuickControlCenterProps) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" data-testid="button-quick-control-center" aria-label="مركز التحكم السريع" title="مركز التحكم السريع"
+        <button type="button" data-testid={triggerTestId} aria-label="مركز التحكم السريع" title="مركز التحكم السريع"
           className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background/70 text-muted-foreground backdrop-blur-md hover:bg-secondary hover:text-foreground">
           <SlidersHorizontal className="size-4" />
         </button>
@@ -44,21 +48,23 @@ export function QuickControlCenter({
           <SlidersHorizontal className="size-4 text-[hsl(var(--gold))]" />
         </div>
 
-        <section className="space-y-2 border-t border-border py-3">
-          <h3 className="text-xs font-medium">وضع الإدخال</h3>
-          <div className="grid grid-cols-2 gap-2">
-            {([
-              { id: 'scroll', label: 'SCROLL · تمرير' },
-              { id: 'write', label: 'WRITE · كتابة' },
-            ] as const).map((item) => (
-              <button type="button" key={item.id} data-testid={`quick-input-mode-${item.id}`} aria-pressed={inputMode === item.id}
-                onClick={() => onInputMode(item.id)}
-                className={cn(buttonClass, inputMode === item.id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--petrol)/.18)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        {showInputMode && (
+          <section className="space-y-2 border-t border-border py-3">
+            <h3 className="text-xs font-medium">وضع الإدخال</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { id: 'scroll', label: 'SCROLL · تمرير' },
+                { id: 'write', label: 'WRITE · كتابة' },
+              ] as const).map((item) => (
+                <button type="button" key={item.id} data-testid={`quick-input-mode-${item.id}`} aria-pressed={inputMode === item.id}
+                  onClick={() => onInputMode(item.id)}
+                  className={cn(buttonClass, inputMode === item.id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--petrol)/.18)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="space-y-2 border-t border-border py-3">
           <div className="flex items-center justify-between gap-3">
@@ -80,11 +86,13 @@ export function QuickControlCenter({
           </div>
         </section>
 
-        <section className="grid grid-cols-2 gap-2 border-t border-border py-3">
-          <button type="button" data-testid="quick-toggle-calculator" aria-pressed={calculatorVisible} onClick={onToggleCalculator}
-            className={cn(buttonClass, calculatorVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
-            <Calculator className="me-1.5 inline size-3.5" />{calculatorVisible ? 'إخفاء الحاسبة' : 'إظهار الحاسبة'}
-          </button>
+        <section className={cn('grid gap-2 border-t border-border py-3', showCalculator ? 'grid-cols-2' : 'grid-cols-1')}>
+          {showCalculator && (
+            <button type="button" data-testid="quick-toggle-calculator" aria-pressed={calculatorVisible} onClick={onToggleCalculator}
+              className={cn(buttonClass, calculatorVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
+              <Calculator className="me-1.5 inline size-3.5" />{calculatorVisible ? 'إخفاء الحاسبة' : 'إظهار الحاسبة'}
+            </button>
+          )}
           <button type="button" data-testid="quick-toggle-laser" aria-pressed={laserVisible} onClick={onToggleLaser}
             className={cn(buttonClass, laserVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
             <MousePointer2 className="me-1.5 inline size-3.5" />{laserVisible ? 'إخفاء الليزر' : 'إظهار الليزر'}

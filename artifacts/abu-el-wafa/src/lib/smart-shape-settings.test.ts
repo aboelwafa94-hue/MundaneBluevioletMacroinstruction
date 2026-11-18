@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  DEFAULT_SMART_SHAPE_SETTINGS,
+  normalizeSmartShapeSettings,
+} from './smart-shape-settings';
+
+test('smart shape settings default to a half-second conversion delay', () => {
+  assert.deepEqual(DEFAULT_SMART_SHAPE_SETTINGS, { enabled: false, holdDelayMs: 500 });
+  assert.deepEqual(normalizeSmartShapeSettings({ enabled: true }), { enabled: true, holdDelayMs: 500 });
+});
+
+test('smart shape delay accepts immediate conversion and clamps invalid values', () => {
+  assert.equal(normalizeSmartShapeSettings({ holdDelayMs: 0 }).holdDelayMs, 0);
+  assert.equal(normalizeSmartShapeSettings({ holdDelayMs: 870 }).holdDelayMs, 870);
+  assert.equal(normalizeSmartShapeSettings({ holdDelayMs: -20 }).holdDelayMs, 0);
+  assert.equal(normalizeSmartShapeSettings({ holdDelayMs: 9000 }).holdDelayMs, 2000);
+  assert.equal(normalizeSmartShapeSettings({ holdDelayMs: Number.NaN }).holdDelayMs, 500);
+});

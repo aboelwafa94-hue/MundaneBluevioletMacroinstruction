@@ -26,14 +26,21 @@ export interface RuntimeInputEnvironment {
   runtime: InputRuntime;
 }
 
-export function shouldYieldWorkspacePointerToTeacherSelection(
-  selectionActive: boolean,
-  environment: RuntimeInputEnvironment,
-): boolean {
-  return selectionActive && environment.platform === 'windows' && environment.runtime === 'tauri';
+export function shouldYieldWorkspacePointerToTeacherSelection(selectionActive: boolean): boolean {
+  return selectionActive;
 }
 
 export type PointerInteractionMode = 'scroll' | 'write';
+
+export function shouldMoveSelectedAnnotationInScrollMode(
+  mode: PointerInteractionMode,
+  pointerType: string,
+  hitSelectedAnnotation: boolean,
+): boolean {
+  return mode === 'scroll'
+    && hitSelectedAnnotation
+    && (pointerType === 'touch' || pointerType === 'pen' || pointerType === 'mouse');
+}
 
 export function resolvePointerInteractionMode(
   selectedMode: PointerInteractionMode,

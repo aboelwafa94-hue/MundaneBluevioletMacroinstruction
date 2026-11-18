@@ -4,7 +4,11 @@
  */
 import { angleFromPolyline, angleMetrics } from './annotation-geometry';
 
-export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon';
+export type ShapeTool =
+  | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
+  | 'square' | 'pentagon' | 'hexagon' | 'octagon' | 'diamond' | 'star' | 'trapezoid' | 'parallelogram'
+  | 'cube' | 'cuboid' | 'triangular-prism' | 'pyramid' | 'tetrahedron' | 'sphere' | 'cylinder' | 'cone';
+export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | ShapeTool;
 export type EraserMode = 'stroke' | 'area' | 'object';
 export interface ShapeStyle {
   fillColor?: string | null;
@@ -17,7 +21,7 @@ export interface ShapeStyle {
 export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
 export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
 export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
-export interface PolygonObj extends ShapeStyle { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[]; closed?: boolean }
+export interface PolygonObj extends ShapeStyle { id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[]; closed?: boolean; breaks?: number[] }
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;
   vertex: { x: number; y: number }; firstEnd: { x: number; y: number }; secondEnd: { x: number; y: number };
@@ -184,6 +188,7 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
     const count = Math.floor(o.points.length / 2);
     const edgeCount = o.type === 'triangle' || o.type === 'solution-cover' || ('closed' in o && o.closed) ? count : count - 1;
     for (let i = 0; i < edgeCount; i++) {
+      if (o.type === 'polyline' && o.breaks?.includes(i + 1)) continue;
       const j = (i + 1) % count;
       if (distSeg(x, y, o.points[i * 2], o.points[i * 2 + 1], o.points[j * 2], o.points[j * 2 + 1]) <= r) return true;
     }
@@ -302,8 +307,11 @@ export const BRUSH_WIDTHS: Record<Brush, number[]> = {
   marker: [4, 6, 9, 13],
   fountain: [1.6, 2.8, 4.4, 7],
 };
-export const SHAPES = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'] as const;
-export type ShapeTool = (typeof SHAPES)[number];
+export const SHAPES = [
+  'line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',
+  'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
+  'cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone',
+] as const satisfies readonly ShapeTool[];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */
 function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number): string {

@@ -37,9 +37,11 @@ test('precise sizes are finite and clamped to safe per-tool ranges', () => {
   assert.deepEqual(normalized.toolSizes, { highlight: 80, eraser: 2, shape: 1.4, text: 16 });
 });
 
-test('circle and measured-angle tools survive preference normalization', () => {
+test('shape tools survive preference normalization', () => {
   assert.equal(normalizeToolPreferences({ tool: 'circle', shape: 'circle' }, defaults).tool, 'circle');
   assert.equal(normalizeToolPreferences({ tool: 'angle', shape: 'angle' }, defaults).tool, 'angle');
+  assert.equal(normalizeToolPreferences({ tool: 'cube', shape: 'cube' }, defaults).tool, 'cube');
+  assert.equal(normalizeToolPreferences({ tool: 'sphere', shape: 'sphere' }, defaults).tool, 'sphere');
 });
 
 test('eraser preferences migrate safely and preserve explicit local choices', () => {

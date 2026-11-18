@@ -37,7 +37,7 @@ test('laser trail path rejects invalid coordinates and bounds very long strokes'
   assert.equal(bounded.at(-1)[0], 1410);
 });
 
-test('laser-line style is selectable from the toolbar and saved pointer settings', async () => {
+test('laser-line style is selectable after pointer activation and saved in pointer settings', async () => {
   const [remote, toolbar, settings, workspace, pointer] = await Promise.all([
     readSource('lib/remote.tsx'),
     readSource('components/floating-toolbar.tsx'),
@@ -47,7 +47,8 @@ test('laser-line style is selectable from the toolbar and saved pointer settings
   ]);
   assert.match(remote, /'laser-line'/);
   assert.match(remote, /!\['laser', 'laser-line', 'dot', 'ring', 'spotlight'\]\.includes\(p\.style\)/);
-  assert.match(toolbar, /if \(presenterTapTimerRef\.current !== null\)[\s\S]*setFly\('pointer'\)/);
+  assert.match(toolbar, /const onPresenterIconClick = \(\) => \{\s*if \(p\.presenterOn\) \{\s*setFly\(\(current\) => current === 'pointer' \? null : 'pointer'\)/);
+  assert.match(toolbar, /setFly\(null\);\s*p\.onTogglePresenter\(\)/);
   assert.match(toolbar, /value: 'laser-line', ar: 'خط ليزر'/);
   assert.match(toolbar, /input-toolbar-pointer-size/);
   assert.match(settings, /\['laser-line', 'خط ليزر', 'Laser line'\]/);

@@ -67,11 +67,36 @@ export type WorkspaceFileDropTarget =
   | 'split-bottom'
   | 'pane-primary'
   | 'pane-secondary';
+export type WorkspacePaneViewScope = 'primary' | 'secondary';
+
+export function workspaceViewStorageKey(baseKey: string, scope: WorkspacePaneViewScope | null = null) {
+  return scope ? `${baseKey}:pane:${scope}` : baseKey;
+}
+
+export function closeDuplicatePdfPane(layout: WorkspaceFileDropLayout, closingPane: WorkspacePaneViewScope): WorkspaceFileDropLayout {
+  if (!layout.secondaryId || layout.primaryId !== layout.secondaryId) return layout;
+  return {
+    ...layout,
+    mode: 'single',
+    secondaryId: null,
+    activePane: 'primary',
+    maximizedPane: null,
+    primaryViewSource: closingPane === 'primary' ? 'secondary' : 'primary',
+  };
+}
 
 export type WorkspaceFileRect = { left: number; top: number; right: number; bottom: number };
 
 function contains(rect: WorkspaceFileRect | null | undefined, x: number, y: number) {
   return !!rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+export function isWorkspaceFileDrawerDrop(
+  x: number,
+  y: number,
+  drawerRects: Array<WorkspaceFileRect | null | undefined>,
+) {
+  return drawerRects.some((rect) => contains(rect, x, y));
 }
 
 export function resolveWorkspaceFileDropTarget(options: {
@@ -117,6 +142,7 @@ export type WorkspaceFileDropLayout = {
   syncScroll: boolean;
   syncZoom: boolean;
   maximizedPane: 'primary' | 'secondary' | null;
+  primaryViewSource?: WorkspacePaneViewScope | null;
   floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
 };
 
@@ -129,6 +155,7 @@ export function applyWorkspaceFileDrop(
   target: WorkspaceFileDropTarget,
   droppedId: string,
   isRtl: boolean,
+  allowDuplicatePdf = false,
 ): WorkspaceFileDropLayout {
   const openIds = addOpenId(layout.openIds, droppedId);
   if (target === 'floating') {
@@ -137,6 +164,18 @@ export function applyWorkspaceFileDrop(
   }
   if (target === 'primary') {
     if (layout.primaryId === droppedId) return layout;
+    if (layout.mode === 'single' && layout.primaryId) {
+      return {
+        ...layout,
+        openIds,
+        secondaryId: droppedId,
+        activePane: 'secondary',
+        mode: 'split',
+        orientation: 'vertical',
+        ratio: 0.5,
+        maximizedPane: null,
+      };
+    }
     if (layout.mode === 'floating' && layout.secondaryId === droppedId) {
       return { ...layout, openIds, primaryId: layout.secondaryId, secondaryId: layout.primaryId, activePane: 'primary', maximizedPane: null };
     }
@@ -147,6 +186,16 @@ export function applyWorkspaceFileDrop(
     const otherId = pane === 'primary' ? layout.secondaryId : layout.primaryId;
     const paneId = pane === 'primary' ? layout.primaryId : layout.secondaryId;
     if (paneId === droppedId) return layout;
+    if (otherId === droppedId && allowDuplicatePdf) {
+      return {
+        ...layout,
+        openIds,
+        primaryId: pane === 'primary' ? droppedId : layout.primaryId,
+        secondaryId: pane === 'secondary' ? droppedId : layout.secondaryId,
+        activePane: pane,
+        maximizedPane: null,
+      };
+    }
     if (otherId === droppedId) {
       return {
         ...layout,
@@ -167,7 +216,7 @@ export function applyWorkspaceFileDrop(
     };
   }
 
-  if (layout.primaryId === droppedId) return layout;
+  if (layout.primaryId === droppedId && !allowDuplicatePdf) return layout;
   const orientation = target === 'split-left' || target === 'split-right' ? 'vertical' : 'horizontal';
   const newOnPrimary = target === 'split-top' || target === 'split-right' && isRtl || target === 'split-left' && !isRtl;
   const primaryId = newOnPrimary ? droppedId : layout.primaryId;
@@ -181,6 +230,24 @@ export function applyWorkspaceFileDrop(
     mode: 'split',
     orientation,
     ratio: 0.5,
+    maximizedPane: null,
+  };
+}
+
+export function swapWorkspacePanes(layout: WorkspaceFileDropLayout): WorkspaceFileDropLayout {
+  if (!layout.secondaryId) return layout;
+  return {
+    ...layout,
+    primaryId: layout.secondaryId,
+    secondaryId: layout.primaryId,
+    maximizedPane: null,
+  };
+}
+
+export function toggleWorkspaceSplitOrientation(layout: WorkspaceFileDropLayout): WorkspaceFileDropLayout {
+  return {
+    ...layout,
+    orientation: layout.orientation === 'vertical' ? 'horizontal' : 'vertical',
     maximizedPane: null,
   };
 }

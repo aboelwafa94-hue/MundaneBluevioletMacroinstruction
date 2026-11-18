@@ -7,12 +7,12 @@ const appRoot = resolve(import.meta.dirname, '../..');
 
 test('quick colors and drawing profiles load from and save to local storage', async () => {
   const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
-  assert.match(workspace, /normalizeQuickColors\(readJSON\(QUICK_COLORS_KEY,\s*DEFAULT_QUICK_COLORS\)\)/);
-  assert.match(workspace, /useEffect\(\(\) => writeJSON\(QUICK_COLORS_KEY,\s*quickColors\),\s*\[quickColors\]\)/);
-  assert.match(workspace, /normalizeQuickColorOpacities\(readJSON\(QUICK_COLOR_OPACITIES_KEY,\s*DEFAULT_QUICK_COLOR_OPACITIES\)\)/);
-  assert.match(workspace, /useEffect\(\(\) => writeJSON\(QUICK_COLOR_OPACITIES_KEY,\s*quickColorOpacities\),\s*\[quickColorOpacities\]\)/);
-  assert.match(workspace, /normalizeDrawingToolSettings\(readJSON\(DRAWING_TOOL_SETTINGS_KEY/);
-  assert.match(workspace, /useEffect\(\(\) => writeJSON\(DRAWING_TOOL_SETTINGS_KEY,\s*drawingToolSettings\),\s*\[drawingToolSettings\]\)/);
+  assert.match(workspace, /normalizeQuickColors\(readJSON\(documentSettingKey\(QUICK_COLORS_KEY,\s*docId\),\s*readJSON\(QUICK_COLORS_KEY,\s*DEFAULT_QUICK_COLORS\)\)\)/);
+  assert.match(workspace, /useEffect\(\(\) => writeJSON\(documentSettingKey\(QUICK_COLORS_KEY,\s*docId\),\s*quickColors\),\s*\[docId,\s*quickColors\]\)/);
+  assert.match(workspace, /normalizeQuickColorOpacities\(readJSON\(documentSettingKey\(QUICK_COLOR_OPACITIES_KEY,\s*docId\),\s*readJSON\(QUICK_COLOR_OPACITIES_KEY,\s*DEFAULT_QUICK_COLOR_OPACITIES\)\)\)/);
+  assert.match(workspace, /useEffect\(\(\) => writeJSON\(documentSettingKey\(QUICK_COLOR_OPACITIES_KEY,\s*docId\),\s*quickColorOpacities\),\s*\[docId,\s*quickColorOpacities\]\)/);
+  assert.match(workspace, /const documentSettings = readJSON<DrawingToolSettings \| null>\(documentSettingKey\(DRAWING_TOOL_SETTINGS_KEY,\s*docId\), null\);[\s\S]*const existingSettings = normalizeDrawingToolSettings\(\s*documentSettings \?\? readJSON\(DRAWING_TOOL_SETTINGS_KEY,\s*null\),/);
+  assert.match(workspace, /useEffect\(\(\) => writeJSON\(documentSettingKey\(DRAWING_TOOL_SETTINGS_KEY,\s*docId\),\s*drawingToolSettings\),\s*\[docId,\s*drawingToolSettings\]\)/);
 });
 
 test('editing a quick color slot saves that slot and applies it to the active tool', async () => {

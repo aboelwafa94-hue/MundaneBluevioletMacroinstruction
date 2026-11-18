@@ -10,12 +10,14 @@ const [settings, preferences] = await Promise.all([
   readFile(preferencesPath, 'utf8'),
 ]);
 
-test('Android settings expose the missing one- and three-finger tap shortcuts', () => {
-  const section = settings.indexOf('<SettingCard\n                id="android-multitouch-gestures"');
+test('Android and Windows settings expose configurable screen touch shortcuts', () => {
+  const section = settings.indexOf('<SettingCard\n                id="screen-touch-gestures"');
   assert.notEqual(section, -1);
-  const androidGate = settings.lastIndexOf('isAndroidTauri && (', section);
-  assert.notEqual(androidGate, -1);
-  assert.ok(androidGate < section);
+  const platformGate = settings.lastIndexOf('(isAndroidTauri || isWindowsTauri) && (', section);
+  assert.notEqual(platformGate, -1);
+  assert.ok(platformGate < section);
+  assert.match(settings, /isWindowsTauri\s*\?\s*windowsTouchGestures/);
+  assert.match(settings, /updateWindowsScreenTouchGestures/);
 
   for (const id of [
     'oneFingerDoubleTap',
@@ -29,8 +31,8 @@ test('Android settings expose the missing one- and three-finger tap shortcuts', 
     assert.ok(settings.includes(`id: '${id}'`), `missing settings row for ${id}`);
   }
 
-  assert.match(settings, /testId=\{`toggle-android-\$\{gesture\.id\}`\}/);
-  assert.match(settings, /data-testid=\{`select-android-\$\{gesture\.id\}-action`\}/);
+  assert.match(settings, /testId=\{`toggle-screen-touch-\$\{gesture\.id\}`\}/);
+  assert.match(settings, /data-testid=\{`select-screen-touch-\$\{gesture\.id\}-action`\}/);
   assert.match(settings, /TACT_GESTURE_ACTIONS\.map/);
 });
 

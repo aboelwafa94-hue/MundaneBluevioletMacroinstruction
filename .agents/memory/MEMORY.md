@@ -1,4 +1,4 @@
-- [Toolbar docking layout](toolbar-docking-layout.md) — positions stay overlay-only; collapsed Floating Bar shows the selected tool icon and snaps to edges when dragged.
+- [Toolbar docking layout](toolbar-docking-layout.md) — edge-docked Floating Bar reserves overlapping reader space; floating remains overlay, with its existing collapse and scroll behavior.
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
 - [Android palm rejection](android-palm-rejection.md) — use native cancellation signals and real MatePad validation; never change Windows WRITE/SCROLL.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
@@ -8,7 +8,7 @@
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
-- [Calculator fractions](calculator-fractions.md) — show division as stacked numerator/denominator and bound expression-preview parsing to keep the app responsive.
+- [Calculator fractions](calculator-fractions.md) — only the fraction key creates a stack; ordinary division stays inline, with bounded expression previews.
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.
 - [Workspace bottom controls](workspace-bottom-controls.md) — left-anchor the fullscreen dock; keep only board, calculator, page settings, and its reveal handle when collapsed.
@@ -20,3 +20,5 @@
 - [Tauri Android builds on Replit](tauri-android-replit.md) — pass build variables, verify APKs, and use unique date-plus-R sequence names.
 - [Quick radial color opacity](quick-radial-color-opacity.md) — keep color/opacity per slot; edits replace only the chosen slot, and unset opacity inherits the active tool.
 - [Radial tool settings access](radial-tool-settings-access.md) — tapping an already-selected radial tool opens its settings; keep the visible arrow as a direct option.
+- [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
+- [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.

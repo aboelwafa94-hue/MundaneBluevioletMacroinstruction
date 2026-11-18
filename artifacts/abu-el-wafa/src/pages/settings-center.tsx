@@ -7,6 +7,7 @@ import {
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
 import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearchResult } from '@/components/settings-center-shell';
+import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
@@ -18,7 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 import { ACTIONS, useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
-import type { WhiteboardDisplaySettings } from '@/lib/whiteboard-state';
+import { WHITEBOARD_PAPER_SIZE_OPTIONS, WHITEBOARD_TEMPLATE_OPTIONS, type WhiteboardDisplaySettings } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -49,7 +50,11 @@ import {
   DEFAULT_ANDROID_INPUT_PREFERENCES, normalizeAndroidInputPreferences,
   readAndroidInputPreferences, writeAndroidInputPreferences,
   ANDROID_INPUT_PREFERENCES_EVENT,
+  DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, mergeScreenTouchGestureSettings,
+  normalizeWindowsScreenTouchGestures, readWindowsScreenTouchGestures,
+  writeWindowsScreenTouchGestures, WINDOWS_SCREEN_TOUCH_GESTURES_EVENT,
   type AndroidInputPreferences,
+  type ScreenTouchGesturePatch, type ScreenTouchGestureSettings,
 } from '@/lib/android-input-preferences';
 import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
@@ -59,8 +64,8 @@ import { resetInputModeButtonPosition, TACT_GESTURE_ACTIONS } from '@/lib/tact-i
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
-  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, normalizeToolbarPresentation,
-  type FloatingBarItem, type FloatingBarSeparator, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
+  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
+  type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
 } from '@/components/floating-toolbar';
 import {
@@ -221,6 +226,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'whiteboard-axis-default': ['اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own scroll direction.'],
   theme: ['السمة الفاتحة أو الداكنة', 'Light or dark theme', 'تغيير ألوان واجهة التطبيق.', 'Change the app interface colors.'],
   'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose a local wallpaper for the library and settings.'],
+  'startup-branding': ['صورة ونص شاشة البداية', 'Startup screen image and text', 'تغيير الصورة والنص التعريفي مع الحفاظ على الخلفية.', 'Change the portrait and caption while keeping the background.'],
   accent: ['لون الواجهة', 'Interface accent', 'اختيار البترولي أو الأزرق أو الذهبي.', 'Choose petrol, blue, or gold.'],
   density: ['كثافة الواجهة', 'Interface density', 'اختيار المسافات المريحة أو المدمجة.', 'Choose comfortable or compact spacing.'],
   'font-scale': ['حجم النص', 'Text size', 'تكبير أو تصغير عناصر الواجهة النصية.', 'Increase or decrease interface text size.'],
@@ -276,6 +282,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'whiteboard-axis-default', categoryId: 'whiteboard', title: 'اتجاه تمرير السبورة الافتراضي', description: 'تمرير رأسي أو أفقي.' },
   { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'تغيير ألوان واجهة التطبيق.' },
   { id: 'theme-wallpapers', categoryId: 'appearance', title: 'صورة خلفية لكل سمة', description: 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.' },
+  { id: 'startup-branding', categoryId: 'appearance', title: 'صورة ونص شاشة البداية', description: 'تغيير الصورة والكابشن مع الحفاظ على الخلفية.' },
   { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
   { id: 'density', categoryId: 'appearance', title: 'كثافة الواجهة', description: 'اختيار المسافات المريحة أو المدمجة.' },
   { id: 'font-scale', categoryId: 'appearance', title: 'حجم النص', description: 'تكبير أو تصغير عناصر الواجهة النصية.' },
@@ -351,12 +358,12 @@ function SelectField({ label, value, onChange, options, testId }: {
   );
 }
 
-function ToggleField({ label, description, checked, onChange, testId }: {
-  label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; testId: string;
+function ToggleField({ label, description, checked, onChange, testId, disabled }: {
+  label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; testId: string; disabled?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-background/40 p-3">
-      <input data-testid={testId} type="checkbox" role="switch" checked={checked} onChange={(event) => onChange(event.target.checked)}
+    <label className={cn('flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-background/40 p-3', disabled && 'cursor-not-allowed opacity-50')}>
+      <input data-testid={testId} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)}
         className="mt-0.5 size-4 shrink-0 accent-[hsl(var(--petrol))]" />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">{label}</span>
@@ -425,6 +432,7 @@ export default function SettingsCenterPage() {
     [],
   );
   const isAndroidTauri = detectedInputRuntime.platform === 'android' && detectedInputRuntime.runtime === 'tauri';
+  const isWindowsTauri = detectedInputRuntime.platform === 'windows' && detectedInputRuntime.runtime === 'tauri';
   const platformNavGroups = useMemo(() => {
     if (!isAndroidTauri) return navGroups;
     return navGroups
@@ -487,6 +495,7 @@ export default function SettingsCenterPage() {
   const [storageBusy, setStorageBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
+  const [startupPortraitSaving, setStartupPortraitSaving] = useState(false);
 
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
@@ -504,6 +513,11 @@ export default function SettingsCenterPage() {
     normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
   const [androidInputPreferences, setAndroidInputPreferences] = useState(() =>
     readAndroidInputPreferences(typeof window === 'undefined' ? null : window.localStorage));
+  const [windowsTouchGestures, setWindowsTouchGestures] = useState<ScreenTouchGestureSettings>(() =>
+    readWindowsScreenTouchGestures(typeof window === 'undefined' ? null : window.localStorage));
+  const screenTouchGestureSettings = isWindowsTauri
+    ? windowsTouchGestures
+    : androidInputPreferences.multiTouchGestures;
   const availableInputProfiles = inputDeviceProfilesForRuntime(detectedInputRuntime);
   const effectiveInputDeviceProfile = availableInputProfiles.some((profile) => profile.value === inputDeviceProfile)
     ? inputDeviceProfile
@@ -641,55 +655,37 @@ export default function SettingsCenterPage() {
   const updateAndroidInputPreferences = (patch: {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
-    multiTouchGestures?: Partial<Pick<
-      AndroidInputPreferences['multiTouchGestures'],
-      | 'oneFingerDoubleTap' | 'oneFingerTripleTap'
-      | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
-      | 'threeFingerTap' | 'threeFingerDoubleTap' | 'threeFingerTripleTap'
-      | 'tapIntervalMs'
-    >>;
+    multiTouchGestures?: ScreenTouchGesturePatch;
   }) => {
     const next = normalizeAndroidInputPreferences({
       ...androidInputPreferences,
       ...patch,
       penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
-      multiTouchGestures: {
-        ...androidInputPreferences.multiTouchGestures,
-        ...patch.multiTouchGestures,
-        oneFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.oneFingerDoubleTap,
-          ...patch.multiTouchGestures?.oneFingerDoubleTap,
-        },
-        oneFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.oneFingerTripleTap,
-          ...patch.multiTouchGestures?.oneFingerTripleTap,
-        },
-        twoFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.twoFingerDoubleTap,
-          ...patch.multiTouchGestures?.twoFingerDoubleTap,
-        },
-        twoFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.twoFingerTripleTap,
-          ...patch.multiTouchGestures?.twoFingerTripleTap,
-        },
-        threeFingerTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerTap,
-          ...patch.multiTouchGestures?.threeFingerTap,
-        },
-        threeFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerDoubleTap,
-          ...patch.multiTouchGestures?.threeFingerDoubleTap,
-        },
-        threeFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerTripleTap,
-          ...patch.multiTouchGestures?.threeFingerTripleTap,
-        },
-      },
+      multiTouchGestures: mergeScreenTouchGestureSettings(
+        androidInputPreferences.multiTouchGestures,
+        patch.multiTouchGestures ?? {},
+        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures,
+      ),
     });
     setAndroidInputPreferences(next);
     writeAndroidInputPreferences(window.localStorage, next);
     window.dispatchEvent(new Event(ANDROID_INPUT_PREFERENCES_EVENT));
     markSaved();
+  };
+  const updateWindowsScreenTouchGestures = (patch: ScreenTouchGesturePatch) => {
+    const next = mergeScreenTouchGestureSettings(
+      windowsTouchGestures,
+      patch,
+      DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES,
+    );
+    setWindowsTouchGestures(next);
+    writeWindowsScreenTouchGestures(window.localStorage, next);
+    window.dispatchEvent(new Event(WINDOWS_SCREEN_TOUCH_GESTURES_EVENT));
+    markSaved();
+  };
+  const updateScreenTouchGestures = (patch: ScreenTouchGesturePatch) => {
+    if (isAndroidTauri) updateAndroidInputPreferences({ multiTouchGestures: patch });
+    else if (isWindowsTauri) updateWindowsScreenTouchGestures(patch);
   };
   const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setValue(key, value);
@@ -739,6 +735,44 @@ export default function SettingsCenterPage() {
     } finally {
       setWallpaperSaving(null);
     }
+  };
+  const saveStartupPortraitFile = async (file: File) => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      toast({ title: 'صيغة صورة غير مدعومة', description: 'اختر صورة PNG أو JPG أو WebP.', variant: 'destructive' });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: 'الصورة أكبر من الحد المسموح', description: 'الحد الأقصى لصورة شاشة البداية 6 ميجابايت.', variant: 'destructive' });
+      return;
+    }
+    setStartupPortraitSaving(true);
+    try {
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(file);
+        const pixelCount = bitmap.width * bitmap.height;
+        bitmap.close();
+        if (pixelCount > 24_000_000) throw new Error('أبعاد الصورة كبيرة جدًا. اختر صورة أصغر من 24 ميجابكسل.');
+      }
+      await settingsApi.saveStartupPortrait(file);
+      markSaved();
+      toast({ title: 'تم حفظ صورة شاشة البداية محليًا' });
+    } catch (error) {
+      toast({
+        title: 'تعذر حفظ الصورة',
+        description: error instanceof Error ? error.message : 'حدث خطأ أثناء الحفظ المحلي.',
+        variant: 'destructive',
+      });
+    } finally { setStartupPortraitSaving(false); }
+  };
+  const removeStartupPortrait = async () => {
+    setStartupPortraitSaving(true);
+    try {
+      await settingsApi.clearStartupPortrait();
+      markSaved();
+      toast({ title: 'تمت استعادة الصورة الأصلية' });
+    } catch {
+      toast({ title: 'تعذر استعادة الصورة الأصلية', variant: 'destructive' });
+    } finally { setStartupPortraitSaving(false); }
   };
   const updateScroll = (patch: Partial<typeof scrollSettings>) => {
     setScrollSettings({ ...scrollSettings, ...patch });
@@ -917,6 +951,11 @@ export default function SettingsCenterPage() {
       case 'appearance':
         updateSetting('theme', DEFAULT_SETTINGS.theme);
         updateSetting('themeWallpaperOverlay', DEFAULT_SETTINGS.themeWallpaperOverlay);
+        updateSetting('startupCaptionAr', DEFAULT_SETTINGS.startupCaptionAr);
+        updateSetting('startupCaptionEn', DEFAULT_SETTINGS.startupCaptionEn);
+        void settingsApi.clearStartupPortrait().catch(() => {
+          toast({ title: 'تعذر استعادة صورة شاشة البداية', variant: 'destructive' });
+        });
         updateSetting('accent', DEFAULT_SETTINGS.accent);
         updateSetting('density', DEFAULT_SETTINGS.density);
         updateSetting('fontScale', DEFAULT_SETTINGS.fontScale);
@@ -946,7 +985,10 @@ export default function SettingsCenterPage() {
       case 'tact':
         setPenSettings({ ...DEFAULT_PEN_SETTINGS });
         if (isAndroidTauri) updateAndroidInputPreferences(DEFAULT_ANDROID_INPUT_PREFERENCES);
-        else resetTactInputShortcuts();
+        else {
+          resetTactInputShortcuts();
+          if (isWindowsTauri) updateWindowsScreenTouchGestures(DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES);
+        }
         resetInputModeButtonPosition(window.localStorage);
         window.dispatchEvent(new Event('aew:input-mode-button-position-change'));
         break;
@@ -1109,10 +1151,28 @@ export default function SettingsCenterPage() {
             <ChoiceButtons value={settings.whiteboardDisplay.orientation} testPrefix="whiteboard-orientation-default"
               onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, orientation: value as WhiteboardDisplaySettings['orientation'] })}
               options={[
-                { value: 'original', label: t('حسب أبعاد الملف', 'Match file') },
+                ...(settings.whiteboardDisplay.paperSize === 'original'
+                  ? [{ value: 'original' as const, label: t('حسب أبعاد الملف', 'Match file') }]
+                  : []),
                 { value: 'portrait', label: t('طولي', 'Portrait') },
                 { value: 'landscape', label: t('عرضي', 'Landscape') },
               ]} />
+          </SettingCard>
+          <SettingCard id="whiteboard-paper-size-default" title={t('مقاس صفحة السبورة الافتراضي', 'Default whiteboard paper size')}>
+            <ChoiceButtons value={settings.whiteboardDisplay.paperSize} testPrefix="whiteboard-paper-size-default"
+              onChange={(value) => updateSetting('whiteboardDisplay', {
+                ...settings.whiteboardDisplay,
+                paperSize: value as WhiteboardDisplaySettings['paperSize'],
+                orientation: value === 'original'
+                  ? 'original'
+                  : settings.whiteboardDisplay.orientation === 'original' ? 'portrait' : settings.whiteboardDisplay.orientation,
+              })}
+              options={WHITEBOARD_PAPER_SIZE_OPTIONS.map((choice) => ({ value: choice.value, label: t(choice.ar, choice.en) }))} />
+          </SettingCard>
+          <SettingCard id="whiteboard-template-default" title={t('قالب صفحة السبورة الافتراضي', 'Default whiteboard page template')}>
+            <ChoiceButtons value={settings.whiteboardDisplay.template} testPrefix="whiteboard-template-default"
+              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, template: value as WhiteboardDisplaySettings['template'] })}
+              options={WHITEBOARD_TEMPLATE_OPTIONS.map((choice) => ({ value: choice.value, label: t(choice.ar, choice.en) }))} />
           </SettingCard>
           <SettingCard id="whiteboard-axis-default" title={t('اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction')}>
             <ChoiceButtons value={settings.whiteboardDisplay.scrollAxis} testPrefix="whiteboard-axis-default"
@@ -1122,7 +1182,7 @@ export default function SettingsCenterPage() {
                 { value: 'horizontal', label: t('أفقي', 'Horizontal') },
               ]} />
           </SettingCard>
-          <SettingCard id="board-background" title={t('الخلفية والسطور', 'Background and ruled lines')}
+          <SettingCard id="board-background" title={t('خلفية السبورة وخطوط القالب', 'Whiteboard background and template lines')}
             description={t('إعداد عام للسبورات كلها، منفصل عن صفحات PDF والتعليقات المحفوظة.', 'App-wide whiteboard appearance, separate from PDF pages and saved annotations.')}>
             <div className="space-y-3">
               <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
@@ -1135,19 +1195,19 @@ export default function SettingsCenterPage() {
                     aria-label={t('لون خلفية السبورة المخصص', 'Custom whiteboard background color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
                 </label>
               )}
-              <ToggleField testId="setting-whiteboard-ruled" label={t('إظهار سطور على السبورة', 'Show ruled lines')}
-                checked={settings.boardRuled} onChange={(value) => updateSetting('boardRuled', value)} />
-              {settings.boardRuled && <>
+              {(settings.whiteboardDisplay.template === 'ruled' || settings.whiteboardDisplay.template === 'grid') && (
                 <RangeField testId="setting-whiteboard-line-spacing" label={t('المسافة بين السطور', 'Line spacing')}
                   value={settings.boardLineSpacing} min={12} max={72} step={2}
                   onChange={(value) => updateSetting('boardLineSpacing', value)} suffix=" px" />
+              )}
+              {settings.whiteboardDisplay.template !== 'blank' && (
                 <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>{t('لون السطور', 'Line color')}</span>
+                  <span>{t('لون خطوط القالب', 'Template line color')}</span>
                   <input data-testid="setting-whiteboard-line-color" type="color" value={settings.boardLineColor}
                     onChange={(event) => updateSetting('boardLineColor', event.currentTarget.value)}
-                    aria-label={t('لون سطور السبورة', 'Whiteboard line color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+                    aria-label={t('لون خطوط قالب السبورة', 'Whiteboard template line color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
                 </label>
-              </>}
+              )}
             </div>
           </SettingCard>
           <SettingCard id="whiteboard-scroll-default" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
@@ -1248,6 +1308,67 @@ export default function SettingsCenterPage() {
               })}
             </div>
           </SettingCard>
+          <SettingCard id="startup-branding" title={t('صورة ونص شاشة البداية', 'Startup screen image and text')}
+            description={t('غيّر الصورة والكابشن فقط؛ خلفية شاشة البداية وألوانها تبقى كما هي. تُحفظ الصورة على هذا الجهاز.', 'Change only the portrait and captions. The startup background and colors stay unchanged; the image is saved on this device.')}>
+            <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
+              <div className="overflow-hidden rounded-xl border border-border bg-background/40">
+                <img
+                  data-testid="startup-portrait-preview"
+                  src={settingsApi.startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
+                  alt={t('معاينة صورة شاشة البداية', 'Startup portrait preview')}
+                  className="h-40 w-full bg-[#0d383b] object-contain"
+                />
+                <div className="border-t border-border/70 px-2 py-1.5 text-center text-[10px] text-muted-foreground">WORKSPACE · OFFLINE</div>
+              </div>
+              <div className="min-w-0 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-xs transition-colors hover:bg-secondary">
+                    <Upload className="size-4" />
+                    <span>{startupPortraitSaving ? t('جارٍ الحفظ…', 'Saving…') : t('تغيير الصورة', 'Change image')}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      data-testid="input-startup-portrait"
+                      aria-label={t('اختيار صورة شاشة البداية', 'Choose startup portrait')}
+                      disabled={startupPortraitSaving}
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = '';
+                        if (file) void saveStartupPortraitFile(file);
+                      }}
+                    />
+                  </label>
+                  {settingsApi.startupPortraitUrl && (
+                    <button type="button" data-testid="button-reset-startup-portrait"
+                      disabled={startupPortraitSaving}
+                      onClick={() => void removeStartupPortrait()}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50">
+                      <RotateCcw className="size-3.5" />{t('استعادة الصورة الأصلية', 'Restore original image')}
+                    </button>
+                  )}
+                </div>
+                <label className="block space-y-1.5 text-xs">
+                  <span>{t('الكابشن بالعربية', 'Arabic caption')}</span>
+                  <textarea data-testid="input-startup-caption-ar" rows={2} maxLength={180}
+                    value={settings.startupCaptionAr}
+                    onChange={(event) => updateSetting('startupCaptionAr', event.currentTarget.value)}
+                    className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
+                </label>
+                <label className="block space-y-1.5 text-xs">
+                  <span>{t('الكابشن بالإنجليزية', 'English caption')}</span>
+                  <textarea data-testid="input-startup-caption-en" rows={2} maxLength={180}
+                    value={settings.startupCaptionEn}
+                    onChange={(event) => updateSetting('startupCaptionEn', event.currentTarget.value)}
+                    dir="auto"
+                    className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  {t('PNG أو JPG أو WebP، بحد أقصى 6 ميجابايت. تعديل هذه الإعدادات لا يغيّر خلفية شاشة البداية.', 'PNG, JPG, or WebP up to 6 MB. These settings do not change the startup background.')}
+                </p>
+              </div>
+            </div>
+          </SettingCard>
           <SettingCard id="accent" title="لون الواجهة">
             <ChoiceButtons value={settings.accent} testPrefix="accent" onChange={(value) => updateSetting('accent', value as Settings['accent'])}
               options={[{ value: 'petrol', label: 'بترولي' }, { value: 'blue', label: 'أزرق' }, { value: 'gold', label: 'ذهبي' }]} />
@@ -1313,6 +1434,21 @@ export default function SettingsCenterPage() {
                 checked={smartShapeSettings.enabled}
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
+              {smartShapeSettings.enabled && (
+                <RangeField
+                  testId="slider-smart-shape-hold-delay"
+                  label="الانتظار قبل تحويل الرسم"
+                  value={smartShapeSettings.holdDelayMs}
+                  min={0}
+                  max={2000}
+                  step={100}
+                  suffix=" ms"
+                  onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
+                />
+              )}
+              {smartShapeSettings.enabled && (
+                <p className="text-xs text-muted-foreground">تبدأ المهلة بعد رفع القلم. أي تفاعل جديد على الصفحة أو تغيير الأداة قبل انتهائها يلغي التحويل ويُبقي الخط حرًا. اختاري 0 للتحويل فورًا.</p>
+              )}
               <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. للسهم ارسم الذيل إلى الرأس ثم شرطة قصيرة مائلة عند الرأس قبل رفع القلم. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>
           </SettingCard>
@@ -1396,6 +1532,8 @@ export default function SettingsCenterPage() {
       );
       case 'radial': {
         const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
+        const coreRadialTools = new Set<RadialToolItem>(['select', 'pen', 'highlight', 'eraser', 'shapes', 'text']);
+        const selectedCoreRadialCount = toolbarPresentation.radialTools.filter((item) => coreRadialTools.has(item)).length;
         const activeToolbarOrder: Array<ToolbarItem | FloatingBarItem | RadialOrderItem> = toolbar.style === 'compact'
           ? toolbarPresentation.floatingBarOrder
           : isRadialToolbar ? toolbarPresentation.radialOrder : toolbarPresentation.order;
@@ -1404,6 +1542,8 @@ export default function SettingsCenterPage() {
         const isRadialOrderSeparator = (item: ToolbarItem | FloatingBarItem | RadialOrderItem): item is RadialSeparator =>
           RADIAL_SEPARATORS.includes(item as RadialSeparator);
         const toolbarOrderLabels: Record<string, string> = {
+          ...Object.fromEntries(MAIN_TOOLBAR_CATALOG.map((item) => [item.id, item.labelAr])),
+          ...Object.fromEntries(RADIAL_TOOL_CATALOG.map((item) => [item.id, item.labelAr])),
           palette: 'الألوان السريعة',
           strokeWidth: 'سماكة القلم',
           select: 'تحديد',
@@ -1417,6 +1557,7 @@ export default function SettingsCenterPage() {
           redo: 'إعادة',
           ruler: 'المسطرة والمنقلة والفرجار',
           delete: 'حذف المحدد',
+          viewControls: 'أدوات العرض والتنقل',
           separator1: 'فاصل ١',
           separator2: 'فاصل ٢',
           separator3: 'فاصل ٣',
@@ -1588,13 +1729,16 @@ export default function SettingsCenterPage() {
                   ) : <>
                     {isRadialToolbar && <ToggleField testId={`toggle-radial-tool-${tool}`} label="إظهار في الراديال"
                       checked={toolbarPresentation.radialTools.includes(tool as RadialToolItem)}
+                      disabled={coreRadialTools.has(tool as RadialToolItem)
+                        && toolbarPresentation.radialTools.includes(tool as RadialToolItem)
+                        && selectedCoreRadialCount <= 3}
                       onChange={(v) => updateToolbarPresentation({ radialTools: v
                         ? [...toolbarPresentation.radialTools, tool as RadialToolItem]
                         : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />}
                     {toolbar.style === 'compact' && <ToggleField testId={`toggle-bar-tool-${tool}`} label="إظهار في Floating Bar"
-                      checked={toolbarPresentation.barTools.includes(tool as ToolbarItem)}
+                      checked={toolbarPresentation.barTools.includes(tool as FloatingBarTool)}
                       onChange={(v) => updateToolbarPresentation({ barTools: v
-                        ? [...toolbarPresentation.barTools, tool as ToolbarItem]
+                        ? [...toolbarPresentation.barTools, tool as FloatingBarTool]
                         : toolbarPresentation.barTools.filter((item) => item !== tool) })} />}
                   </>}
                 </div>
@@ -1787,35 +1931,43 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          {isAndroidTauri && (
+          {(isAndroidTauri || isWindowsTauri) && (
             <>
-              <SettingCard id="android-finger-writing" title={t('القلم فقط أو القلم واللمس', 'Pen only or pen and touch')} description={t('يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.', 'The Android floating control enables finger writing; the general scroll/write mode does not change pen or finger routing.')}>
-                <ToggleField
-                  testId="toggle-android-finger-writing"
-                  label={androidInputPreferences.fingerWritingEnabled ? t('القلم واللمس يكتبان', 'Pen and touch write') : t('القلم فقط، والإصبع للتصفح', 'Pen writes, finger navigates')}
-                  description={androidInputPreferences.fingerWritingEnabled
-                    ? t('يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.', 'Allows one-finger writing while keeping pen input. Two-finger gestures still scroll and zoom; finger contact is suppressed while the pen is touching the screen.')
-                    : t('القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.', 'The pen always writes. One finger scrolls, and two fingers zoom or pan. Enable this option to write with a finger.')}
-                  checked={androidInputPreferences.fingerWritingEnabled}
-                  onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
-                />
-              </SettingCard>
+              {isAndroidTauri && (
+                <SettingCard id="android-finger-writing" title={t('القلم فقط أو القلم واللمس', 'Pen only or pen and touch')} description={t('يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.', 'The Android floating control enables finger writing; the general scroll/write mode does not change pen or finger routing.')}>
+                  <ToggleField
+                    testId="toggle-android-finger-writing"
+                    label={androidInputPreferences.fingerWritingEnabled ? t('القلم واللمس يكتبان', 'Pen and touch write') : t('القلم فقط، والإصبع للتصفح', 'Pen writes, finger navigates')}
+                    description={androidInputPreferences.fingerWritingEnabled
+                      ? t('يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.', 'Allows one-finger writing while keeping pen input. Two-finger gestures still scroll and zoom; finger contact is suppressed while the pen is touching the screen.')
+                      : t('القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.', 'The pen always writes. One finger scrolls, and two fingers zoom or pan. Enable this option to write with a finger.')}
+                    checked={androidInputPreferences.fingerWritingEnabled}
+                    onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
+                  />
+                </SettingCard>
+              )}
               <SettingCard
-                id="android-multitouch-gestures"
+                id="screen-touch-gestures"
                 title={t('اختصارات نقرات الشاشة', 'Screen tap shortcuts')}
-                description={t('تعمل على Android فقط. اختر إجراءات نقر ثابت بإصبع أو إصبعين أو ثلاثة؛ السحب والتكبير بإصبعين يظلان كما هما.', 'Android only. Assign stationary taps with one, two, or three fingers; scrolling and two-finger pinch zoom remain unchanged.')}
+                description={isAndroidTauri
+                  ? t('على Android، اختر إجراءات نقر ثابت بإصبع أو إصبعين أو ثلاثة؛ السحب والتكبير بإصبعين يظلان كما هما.', 'On Android, assign stationary taps with one, two, or three fingers; scrolling and two-finger pinch zoom remain unchanged.')
+                  : t('على شاشة لمس Windows فقط؛ كل الإيماءات متوقفة افتراضيًا، والماوس والقلم لا يتأثران.', 'For Windows touchscreens only; all gestures start disabled, and mouse and pen are unaffected.')}
               >
                 <div className="space-y-3">
                   {([
                     {
                       id: 'oneFingerDoubleTap',
                       label: t('نقرتان بإصبع واحد', 'One-finger double tap'),
-                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                      hint: isAndroidTauri
+                        ? t('مطفأ افتراضيًا؛ لا يعمل أثناء تفعيل كتابة الإصبع.', 'Off by default; suppressed whenever finger writing is enabled.')
+                        : t('في Windows يعمل في وضع SCROLL فقط حتى لا يترك نقاط كتابة.', 'On Windows, works only in SCROLL mode to avoid leaving ink dots.'),
                     },
                     {
                       id: 'oneFingerTripleTap',
                       label: t('ثلاث نقرات بإصبع واحد', 'One-finger triple tap'),
-                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                      hint: isAndroidTauri
+                        ? t('مطفأ افتراضيًا؛ لا يعمل أثناء تفعيل كتابة الإصبع.', 'Off by default; suppressed whenever finger writing is enabled.')
+                        : t('في Windows يعمل في وضع SCROLL فقط حتى لا يترك نقاط كتابة.', 'On Windows, works only in SCROLL mode to avoid leaving ink dots.'),
                     },
                     {
                       id: 'twoFingerDoubleTap',
@@ -1843,28 +1995,26 @@ export default function SettingsCenterPage() {
                       hint: t('مطفأ افتراضيًا؛ قد يلتقط Android إيماءات الأصابع الثلاثة.', 'Off by default; Android may intercept three-finger gestures.'),
                     },
                   ] as const).map((gesture) => {
-                    const binding = androidInputPreferences.multiTouchGestures[gesture.id];
+                    const binding = screenTouchGestureSettings[gesture.id];
                     return (
                       <div key={gesture.id} className="space-y-2 rounded-lg border border-border bg-background/50 p-3">
                         <ToggleField
-                          testId={`toggle-android-${gesture.id}`}
+                          testId={`toggle-screen-touch-${gesture.id}`}
                           label={gesture.label}
                           description={gesture.hint}
                           checked={binding.enabled}
-                          onChange={(enabled) => updateAndroidInputPreferences({
-                            multiTouchGestures: { [gesture.id]: { enabled } },
+                          onChange={(enabled) => updateScreenTouchGestures({
+                            [gesture.id]: { enabled },
                           })}
                         />
                         <label className="grid gap-1.5 text-sm">
                           <span>{t('الإجراء', 'Action')}</span>
                           <select
-                            data-testid={`select-android-${gesture.id}-action`}
+                            data-testid={`select-screen-touch-${gesture.id}-action`}
                             value={binding.action}
                             disabled={!binding.enabled}
-                            onChange={(event) => updateAndroidInputPreferences({
-                              multiTouchGestures: {
-                                [gesture.id]: { action: event.target.value as AndroidInputPreferences['multiTouchGestures'][typeof gesture.id]['action'] },
-                              },
+                            onChange={(event) => updateScreenTouchGestures({
+                              [gesture.id]: { action: event.target.value as AndroidInputPreferences['multiTouchGestures'][typeof gesture.id]['action'] },
                             })}
                             className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
                           >
@@ -1879,24 +2029,27 @@ export default function SettingsCenterPage() {
                   <label className="grid gap-2 text-xs">
                     <span className="flex justify-between">
                       <span>{t('الفاصل الأقصى بين مجموعات النقر', 'Maximum interval between tap groups')}</span>
-                      <span className="font-mono-num">{androidInputPreferences.multiTouchGestures.tapIntervalMs} ms</span>
+                      <span className="font-mono-num">{screenTouchGestureSettings.tapIntervalMs} ms</span>
                     </span>
                     <input
                       data-testid="slider-android-multitouch-tap-interval"
                       type="range" min={220} max={500} step={20}
-                      value={androidInputPreferences.multiTouchGestures.tapIntervalMs}
-                      onChange={(event) => updateAndroidInputPreferences({
-                        multiTouchGestures: { tapIntervalMs: Number(event.target.value) },
+                      value={screenTouchGestureSettings.tapIntervalMs}
+                      onChange={(event) => updateScreenTouchGestures({
+                        tapIntervalMs: Number(event.target.value),
                       })}
                       className="w-full accent-[hsl(var(--petrol))]"
                     />
                   </label>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
-                    {t('تُحفظ اختصارات اللمس على هذا الجهاز فقط. عند تفعيل النقر المزدوج والثلاثي معًا، ينتظر التطبيق لحظة قصيرة للتمييز بينهما. قد يؤخر ذلك إجراء النقرة المفردة بثلاثة أصابع.', 'Touch shortcuts are saved on this device. When double and triple taps are both enabled, the app waits briefly to distinguish them; this may delay the single three-finger action.')}
+                    {isAndroidTauri
+                      ? t('تُحفظ اختصارات اللمس على Android فقط. عند تفعيل النقر المزدوج والثلاثي معًا، ينتظر التطبيق قليلًا للتمييز بينهما.', 'Touch shortcuts are saved on this Android device. When double and triple taps are enabled together, the app waits briefly to distinguish them.')
+                      : t('تُحفظ إعدادات Windows منفصلة. قد يعترض Windows إيماءات ثلاثة أصابع؛ يعتمد تشغيلها على وصول اللمسات إلى التطبيق.', 'Windows settings are stored separately. Windows may intercept three-finger gestures before they reach the app.')}
                   </p>
                 </div>
               </SettingCard>
-              <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
+              {isAndroidTauri && (
+                <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
                 <div className="space-y-3">
                   <ToggleField
                     testId="toggle-android-pen-double-tap"
@@ -1937,7 +2090,8 @@ export default function SettingsCenterPage() {
                     {t('لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.', 'This shortcut does not detect pen proximity or provide palm rejection. Choose an action before enabling it; writing is unchanged when disabled.')}
                   </p>
                 </div>
-              </SettingCard>
+                </SettingCard>
+              )}
             </>
           )}
           <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">

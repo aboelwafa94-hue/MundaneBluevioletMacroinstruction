@@ -10,6 +10,7 @@ import {
   resolveWhiteboardDisplaySettings,
   whiteboardDisplaySettingsKey,
 } from './whiteboard-state';
+import { nextReaderControlsVisibility, normalizeReaderControlsVisibility } from './reader-controls-visibility';
 import {
   DEFAULT_SCROLL_SETTINGS,
   DEFAULT_WHITEBOARD_SCROLL_SETTINGS,
@@ -31,6 +32,8 @@ test('whiteboard defaults are fullscreen and file overrides inherit app defaults
     orientation: 'landscape',
     displayMode: 'stretch',
     scrollAxis: 'vertical',
+    paperSize: 'original',
+    template: 'blank',
   });
   assert.deepEqual(
     patchWhiteboardDisplayOverrides(fileOverrides, { displayMode: 'full-screen' }, appDefaults),
@@ -45,12 +48,11 @@ test('whiteboard defaults are fullscreen and file overrides inherit app defaults
   assert.equal(whiteboardDisplaySettingsKey('doc-a'), 'aew:whiteboard-display:doc-a');
 });
 
-test('whiteboard file overrides cover background, ruled lines, and scroll preferences', () => {
+test('whiteboard file overrides cover backgrounds, templates, lines, and scroll preferences', () => {
   const defaults = {
     ...DEFAULT_WHITEBOARD_DISPLAY,
     background: 'light' as const,
     customColor: '#ffffff',
-    ruled: false,
     lineSpacing: 32,
     lineColor: '#c4d5df',
     scroll: { preset: 'normal' as const, sensitivity: 100 },
@@ -59,21 +61,24 @@ test('whiteboard file overrides cover background, ruled lines, and scroll prefer
     version: 2,
     overrides: {
       background: 'dark',
-      ruled: true,
+      template: 'grid',
+      paperSize: 'a3',
       lineSpacing: 48,
       scroll: { preset: 'fast', sensitivity: 145 },
     },
   });
   assert.deepEqual(saved, {
     background: 'dark',
-    ruled: true,
+    template: 'grid',
+    paperSize: 'a3',
     lineSpacing: 48,
     scroll: { preset: 'fast', sensitivity: 145 },
   });
   assert.deepEqual(
     patchWhiteboardFileSettingsOverrides(saved, {
       background: 'light',
-      ruled: false,
+      template: 'blank',
+      paperSize: 'original',
       lineSpacing: 32,
       scroll: { preset: 'normal', sensitivity: 100 },
     }, defaults),
@@ -93,27 +98,46 @@ test('whiteboard scrolling has independent local settings and does not alter PDF
   assert.notEqual(scrollGain(scrollSettingsForLayer('page', pdf, board)), scrollGain(scrollSettingsForLayer('board', pdf, board)));
 });
 
+test('whiteboard pages use a 4px gap on both axes without changing PDF or other layouts', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const GAP = 30;\s*const WHITEBOARD_PAGE_GAP = 4;\s*const PDF_CONTINUOUS_PAGE_GAP = 2;/);
+  assert.match(workspace, /const horizontalPageGap = layer === 'board' \? WHITEBOARD_PAGE_GAP : GAP;/);
+  assert.match(workspace, /x \+= ws\[i\] \+ horizontalPageGap/);
+  assert.match(workspace, /maxW = x - horizontalPageGap - 12/);
+  assert.match(workspace, /const pageGap = layer === 'page' \? PDF_CONTINUOUS_PAGE_GAP : WHITEBOARD_PAGE_GAP/);
+  assert.match(workspace, /y \+= hs\[i\] \+ pageGap/);
+  assert.match(workspace, /gap: PDF_CONTINUOUS_PAGE_GAP/);
+  assert.match(workspace, /y \+= row\.height \+ GAP/);
+});
+
 test('whiteboard settings are reachable in the workspace bar and apply to the board surface only', async () => {
-  const [workspace, menu, settings, scrollSettings, css] = await Promise.all([
+  const [workspace, menu, settings, settingsCenter, scrollSettings, exporter, css] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/whiteboard-settings-menu.tsx', import.meta.url), 'utf8'),
     readFile(new URL('./settings.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
     readFile(new URL('./scroll-settings.ts', import.meta.url), 'utf8'),
+    readFile(new URL('./whiteboard-export.ts', import.meta.url), 'utf8'),
     readFile(new URL('../index.css', import.meta.url), 'utf8'),
   ]);
   assert.match(workspace, /layer === 'board' && \(/);
   assert.match(workspace, /onOrientationChange=\{changeWhiteboardOrientation\}/);
   assert.match(workspace, /onDisplayModeChange=\{changeWhiteboardDisplayMode\}/);
-  assert.match(workspace, /if \(nextLayer === 'board' && !document\.fullscreenElement\) toggleFullscreen\(\)/);
+  assert.match(workspace, /const \[isFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
+  assert.match(workspace, /isFullscreen=\{isFullscreen\}/);
+  assert.match(workspace, /const isFs = isFullscreen;/);
+  assert.doesNotMatch(workspace, /const \[isFs, setIsFs\]/);
+  assert.match(workspace, /if \(nextLayer === 'board' && !isFs\) toggleFullscreen\(\)/);
+  assert.match(workspace, /if \(displayMode === 'full-screen'\) \{\s*if \(!isFs\) toggleFullscreen\(\);\s*else applyFitMode\('page'\)/);
   assert.match(workspace, /resolveWhiteboardDisplaySettings\(globalWhiteboardDisplay, whiteboardDisplayOverrides\)/);
   assert.match(workspace, /onResetFileSettings=\{resetWhiteboardSettingsForDocument\}/);
   assert.match(workspace, /if \(layer === 'board' && !isFs\) toggleFullscreen\(\)/);
   assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : 'page'/);
-  assert.match(workspace, /if \(layer === 'board'\) \{\s*applyFitMode\('page'\)/);
+  assert.match(workspace, /const changeWhiteboardDisplayMode = useCallback\(\(displayMode: WhiteboardDisplayMode\) => \{[\s\S]*if \(displayMode === 'fit-page'\) \{\s*if \(layer !== 'board' \|\| isFs\) applyFitMode\('page'\);\s*\}\s*else \{ setFit\(null\); setZoom\(1\); fitApplied\.current = false; \}/);
   assert.match(workspace, /onSourcePageChange=\{\(sourcePage\) => updateBoardSourceReference\(page, sourcePage\)\}/);
   assert.match(workspace, /<WhiteboardExportDialog/);
   assert.match(workspace, /layerViews: nextViews/);
-  assert.match(workspace, /if \(!meta \|\| layer !== 'page'\) return/);
+  assert.match(workspace, /if \(!meta \|\| layer !== 'page' \|\| \(viewStateScope && !shortcutOwner\)\) return/);
   assert.match(menu, /data-testid=\{`whiteboard-orientation-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid=\{`whiteboard-display-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid="button-whiteboard-app-settings"/);
@@ -121,15 +145,32 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(menu, /data-testid="button-whiteboard-export"/);
   assert.match(workspace, /useInputMode\(\s*\(factor\) => pinchZoomRef\.current\(factor\),\s*activeScrollSettings/);
   assert.match(menu, /data-testid="whiteboard-custom-color"/);
-  assert.match(menu, /data-testid="whiteboard-ruled-toggle"/);
+  assert.match(menu, /data-testid=\{`whiteboard-template-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid="whiteboard-line-spacing"/);
   assert.match(menu, /data-testid="whiteboard-line-color"/);
   assert.match(menu, /data-testid={`whiteboard-scroll-\$\{preset\.value\}`}/);
   assert.match(settings, /boardRuled: false/);
   assert.match(settings, /boardLineSpacing: 32/);
   assert.match(settings, /whiteboardDisplay: \{ \.\.\.DEFAULT_WHITEBOARD_DISPLAY \}/);
+  assert.match(settings, /persistedWhiteboard\.template == null && persisted\.boardRuled === true/);
   assert.match(scrollSettings, /WHITEBOARD_SCROLL_SETTINGS_KEY/);
   assert.match(css, /\.whiteboard-surface\.is-ruled/);
+  assert.match(css, /\.whiteboard-surface\[data-board-template="grid"\]/);
+  assert.match(workspace, /data-board-template=\{p\.boardTemplate\}/);
+  assert.match(workspace, /whiteboardDisplay\.paperSize\)/);
+  assert.match(workspace, /template: whiteboardDisplay\.template/);
+  assert.match(menu, /data-testid=\{`whiteboard-paper-size-\$\{choice\.value\}`\}/);
+  assert.match(menu, /data-testid=\{`whiteboard-template-\$\{choice\.value\}`\}/);
+  assert.match(workspace, /onPaperSizeChange=\{\(paperSize\) => updateWhiteboardDisplay\(\{\s*paperSize,\s*orientation:/);
+  assert.match(workspace, /onTemplateChange=\{\(template\) => updateWhiteboardDisplay\(\{ template \}\)\}/);
+  assert.match(settingsCenter, /whiteboard-paper-size-default/);
+  assert.match(settingsCenter, /whiteboard-template-default/);
+  assert.match(exporter, /whiteboardTemplateDividerPositions/);
+  assert.match(exporter, /appearance\.template === 'ruled' \|\| appearance\.template === 'grid'/);
+  assert.match(exporter, /appearance\.paperSize/);
+  const backgroundIndex = workspace.indexOf('data-board-template={p.boardTemplate}');
+  const annotationIndex = workspace.indexOf('<AnnotationLayer');
+  assert.ok(backgroundIndex >= 0 && annotationIndex > backgroundIndex, 'template surface is rendered before annotations');
 });
 
 test('fullscreen page navigation and mode controls share one persisted collapsible bar', async () => {
@@ -151,7 +192,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
      assert.match(workspace, /<ZoomOut className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
     assert.match(workspace, /grid h-\[52px\] w-\[52px\] shrink-0 touch-manipulation/);
      assert.match(workspace, /<ArrowLeftRight className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
-   assert.match(workspace, /className="fullscreen-page-counter-number flex h-11 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white\/10"/);
+   assert.match(workspace, /className="(?:aew-motion-page-counter )?fullscreen-page-counter-number flex h-11 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-white\/10"/);
    assert.match(workspace, /fullscreen-page-counter-separator whitespace-nowrap text-xs font-mono-num/);
    assert.match(workspace, /<span>\{page\}<\/span>[\s\S]*?fullscreen-page-counter-separator[\s\S]*?fullscreen-page-counter-total/);
    assert.doesNotMatch(workspace, /\(\{page\} \/ \{pageCount\}\)/);
@@ -167,7 +208,66 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /testId="button-open-calculator"/);
    assert.match(workspace, /pageSettingsTestId="button-open-page-settings-fullscreen"/);
   assert.doesNotMatch(workspace, /fullscreen-collapsed-page/);
-  assert.match(workspace, /!readerControls\.collapsed && \(\s*<>/);
+  assert.match(workspace, /readerControls\.collapseLevel === 2 && \(\s*<>/);
   assert.match(workspace, /!isFs && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
   assert.doesNotMatch(workspace, /bottomStatusCollapsed/);
+});
+
+test('shared bottom dock keeps its collapse layout and removes only its duplicated quick actions', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const quickControls = await readFile(new URL('../components/quick-control-center.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /\{shortcutOwner && \(\s*<div data-testid="fullscreen-reader-controls"/);
+  assert.match(workspace, /\{layout && !isFs && !shortcutOwner && \(/);
+  assert.match(workspace, /testId="button-reader-controls-toggle"/);
+  assert.match(workspace, /testId="button-toggle-whiteboard"/);
+  assert.match(workspace, /testId="button-open-calculator"/);
+  assert.match(workspace, /testId="button-reader-controls-zoom-lock"/);
+  assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
+  assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
+  const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
+  const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
+  const dock = workspace.slice(dockStart, dockEnd);
+  assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
+  assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"/);
+  assert.match(dock, /testId="button-reader-controls-toggle"[\s\S]*?testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"[\s\S]*?testId="button-prev-page"/);
+  assert.doesNotMatch(dock, /testId="button-header-fullscreen"/);
+  assert.match(workspace, /data-testid="button-quick-presentation-mode"/);
+  assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
+  assert.match(dock, /\{!readerControls\.collapsed && <>[\s\S]*?<WorkspaceSettingsMenu/);
+  assert.match(quickControls, /showInputMode && \(/);
+  assert.match(quickControls, /showCalculator && \(/);
+  assert.match(quickControls, /showInputMode = true/);
+  assert.match(quickControls, /showCalculator = true/);
+});
+
+test('fullscreen bottom dock cycles arrow, quick actions, and full controls with a translucent background', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
+  const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
+  const dock = workspace.slice(dockStart, dockEnd);
+
+  assert.match(workspace, /type ReaderControlsState = \{ collapsed: boolean; position: 'top-right' \| 'bottom-right'; direction: 'left' \| 'down' \} & ReaderControlsVisibility/);
+  assert.match(dock, /data-collapse-level=\{readerControls\.collapseLevel\}/);
+  assert.match(dock, /const next = nextReaderControlsVisibility\(state\)/);
+  assert.match(workspace, /normalizeReaderControlsVisibility\(saved, legacyCollapsed\)/);
+  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?button-reader-controls-zoom-lock[\s\S]*?<\/>\}/);
+  assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
+  assert.match(dock, /fullscreen-reader-controls-surface/);
+  const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
+  assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.58\) !important/s);
+  const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.8\) !important/);
+  assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
+  assert.doesNotMatch(dock, /opacity-\d/);
+
+  let visibility = normalizeReaderControlsVisibility({}, true);
+  assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'expand' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 2, collapseDirection: 'collapse' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'collapse' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 0, collapseDirection: 'expand' });
+  visibility = nextReaderControlsVisibility(visibility);
+  assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'expand' });
 });

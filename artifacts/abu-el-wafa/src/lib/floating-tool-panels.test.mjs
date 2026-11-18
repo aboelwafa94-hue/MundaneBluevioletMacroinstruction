@@ -73,7 +73,7 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /data-testid="eraser-clear-all-document-pages"/);
   assert.match(eraserPanel, /p\.hasDocumentAnnotationRecovery/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
-  assert.match(source, /max-h-\[min\(68dvh,440px\)\][^"]*overflow-x-hidden overflow-y-auto overscroll-contain/);
+  assert.match(source, /'max-h-\[min\(68dvh,440px\)\] overflow-y-auto p-2\.5'/);
   assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*overscroll-behavior:\s*contain/s);
@@ -91,5 +91,27 @@ test('tool popovers have a visible heading without changing their dialog label',
   const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(source, /role="dialog"\s+aria-label=\{label\}/);
   assert.match(source, /data-testid="toolbar-popover-heading"[^>]*>/);
-  assert.match(source, /<h3 className="text-xs font-semibold">\{label\}<\/h3>/);
+  assert.match(source, /<h3 className="min-w-0 flex-1 text-xs font-semibold">\{label\}<\/h3>/);
+});
+
+test('drawing tool settings use a safe-area side panel with a fixed header and scrolling content', async () => {
+  const [source, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  assert.equal((source.match(/toolSettings(?:\s|=)/g) ?? []).length >= 4, true,
+    'main toolbar and smart dock should opt into the shared settings surface');
+  assert.match(source, /radialToolSettings = \['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
+  assert.match(source, /radialToolSettings\s*\?\s*'radial-tool-settings-popover w-\[min\(380px,calc\(100vw-16px\)\)\]'/);
+  assert.match(source, /className="tool-settings-scroll"/);
+  assert.match(source, /data-testid="button-close-tool-settings"/);
+  assert.match(css, /\.tool-settings-side-panel\s*\{[^}]*inset-block:\s*max\(8px,\s*env\(safe-area-inset-top,\s*0px\)\)\s*max\(8px,\s*env\(safe-area-inset-bottom,\s*0px\)\)[^}]*inset-inline-start:\s*max\(8px,\s*env\(safe-area-inset-left,\s*0px\)\)[^}]*width:\s*min\(380px,\s*calc\(100vw\s*-\s*16px\)\)/s);
+  assert.match(css, /\.tool-settings-side-panel\[dir="rtl"\]\s*\{[^}]*inset-inline-start:\s*max\(8px,\s*env\(safe-area-inset-right,\s*0px\)\)/s);
+  assert.match(css, /\.tool-settings-heading\s*\{[^}]*flex:\s*0\s+0\s+auto/s);
+  assert.match(css, /\.tool-settings-scroll\s*\{[^}]*flex:\s*1\s+1\s+auto[^}]*overflow-y:\s*auto/s);
+  assert.match(css, /\.radial-tool-settings-popover\s*\{[^}]*height:\s*min\(82dvh,\s*680px\)[^}]*max-height:\s*calc\(100dvh\s*-\s*16px\)/s);
+  assert.match(source, /radialToolSettingsPosition\(\{[\s\S]*?radial:\s*toolbar[\s\S]*?viewportWidth:\s*viewport\.width[\s\S]*?viewportHeight:\s*viewport\.height/);
+  assert.match(css, /\.drawing-options-color-grid\s*\{[^}]*grid-template-columns:\s*repeat\(8,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(source, /\(isHighlight \? HIGHLIGHT_COLORS : INK_COLORS\)\.map/);
+  assert.match(source, /<CustomColorPicker value=\{profile\.color\}/);
 });

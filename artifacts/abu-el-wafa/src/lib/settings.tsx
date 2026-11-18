@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { deleteThemeWallpaper, getThemeWallpaper, saveThemeWallpaper, type ThemeWallpaper } from './db';
+import {
+  deleteStartupPortrait, deleteThemeWallpaper, getStartupPortrait, getThemeWallpaper,
+  saveStartupPortrait, saveThemeWallpaper, type ThemeWallpaper,
+} from './db';
 import { applyAppLanguage, localizeText, normalizeAppLanguage } from './app-language';
 import {
   DEFAULT_WHITEBOARD_DISPLAY, normalizeWhiteboardDisplaySettings,
@@ -25,6 +28,8 @@ export interface Settings {
   whiteboardDisplay: WhiteboardDisplaySettings;
   theme: AppTheme;
   themeWallpaperOverlay: Record<AppTheme, number>;
+  startupCaptionAr: string;
+  startupCaptionEn: string;
   accent: AppAccent;
   density: InterfaceDensity;
   fontScale: number;
@@ -38,6 +43,9 @@ interface Ctx extends Settings {
   themeWallpaperUrls: Record<AppTheme, string | null>;
   saveThemeWallpaper: (theme: ThemeWallpaper, blob: Blob) => Promise<void>;
   clearThemeWallpaper: (theme: ThemeWallpaper) => Promise<void>;
+  startupPortraitUrl: string | null;
+  saveStartupPortrait: (blob: Blob) => Promise<void>;
+  clearStartupPortrait: () => Promise<void>;
   setValue: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   t: (ar: string, en: string) => string;
 }
@@ -54,6 +62,8 @@ export const DEFAULT_SETTINGS: Settings = {
   whiteboardDisplay: { ...DEFAULT_WHITEBOARD_DISPLAY },
   theme: 'dark',
   themeWallpaperOverlay: { dark: 48, light: 58 },
+  startupCaptionAr: 'مساحة هادئة للشرح، والقراءة، وإضافة الملاحظات على ملفاتك التعليمية.',
+  startupCaptionEn: 'A focused workspace for teaching, reading, and annotating your study materials.',
   accent: 'petrol',
   density: 'comfortable',
   fontScale: 100,
@@ -85,6 +95,15 @@ export function writeJSON(key: string, v: unknown) {
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [s, setS] = useState<Settings>(() => {
     const saved = readJSON<Partial<Settings>>(KEY, DEFAULT_SETTINGS);
+    let persisted: Record<string, unknown> = {};
+    try {
+      const raw = localStorage.getItem(KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) persisted = parsed as Record<string, unknown>;
+    } catch { /* use the normalized defaults if stored preferences are unavailable */ }
+    const persistedWhiteboard = persisted.whiteboardDisplay && typeof persisted.whiteboardDisplay === 'object'
+      ? persisted.whiteboardDisplay as Record<string, unknown>
+      : {};
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
@@ -98,12 +117,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         ? Math.round(Math.max(12, Math.min(72, saved.boardLineSpacing!))) : DEFAULT_SETTINGS.boardLineSpacing,
       boardLineColor: typeof saved.boardLineColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardLineColor)
         ? saved.boardLineColor : DEFAULT_SETTINGS.boardLineColor,
-      whiteboardDisplay: normalizeWhiteboardDisplaySettings(saved.whiteboardDisplay ?? DEFAULT_SETTINGS.whiteboardDisplay),
+      whiteboardDisplay: normalizeWhiteboardDisplaySettings({
+        ...(saved.whiteboardDisplay ?? DEFAULT_SETTINGS.whiteboardDisplay),
+        ...(persistedWhiteboard.template == null && persisted.boardRuled === true ? { template: 'ruled' as const } : {}),
+      }),
       theme: saved.theme === 'light' ? 'light' : 'dark',
       themeWallpaperOverlay: {
         dark: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.dark, DEFAULT_SETTINGS.themeWallpaperOverlay.dark),
         light: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.light, DEFAULT_SETTINGS.themeWallpaperOverlay.light),
       },
+      startupCaptionAr: typeof saved.startupCaptionAr === 'string'
+        ? saved.startupCaptionAr.slice(0, 180)
+        : DEFAULT_SETTINGS.startupCaptionAr,
+      startupCaptionEn: typeof saved.startupCaptionEn === 'string'
+        ? saved.startupCaptionEn.slice(0, 180)
+        : DEFAULT_SETTINGS.startupCaptionEn,
       accent: saved.accent === 'blue' || saved.accent === 'gold' ? saved.accent : 'petrol',
       density: saved.density === 'compact' ? 'compact' : 'comfortable',
       fontScale: Number.isFinite(saved.fontScale) ? Math.max(90, Math.min(110, saved.fontScale!)) : 100,
@@ -114,6 +142,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [themeWallpaperUrls, setThemeWallpaperUrls] = useState<Record<AppTheme, string | null>>({ dark: null, light: null });
   const wallpaperUrlsRef = useRef<Record<AppTheme, string | null>>({ dark: null, light: null });
   const wallpaperRequestRef = useRef<Record<AppTheme, number>>({ dark: 0, light: 0 });
+  const [startupPortraitUrl, setStartupPortraitUrl] = useState<string | null>(null);
+  const startupPortraitUrlRef = useRef<string | null>(null);
+  const startupPortraitRequestRef = useRef(0);
   const replaceWallpaperUrl = useCallback((theme: AppTheme, nextUrl: string | null) => {
     const previousUrl = wallpaperUrlsRef.current[theme];
     if (previousUrl && previousUrl !== nextUrl) URL.revokeObjectURL(previousUrl);
@@ -132,8 +163,26 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       });
     }
   }, [replaceWallpaperUrl]);
+  const replaceStartupPortraitUrl = useCallback((nextUrl: string | null) => {
+    const previousUrl = startupPortraitUrlRef.current;
+    if (previousUrl && previousUrl !== nextUrl) URL.revokeObjectURL(previousUrl);
+    startupPortraitUrlRef.current = nextUrl;
+    setStartupPortraitUrl(nextUrl);
+  }, []);
+  useEffect(() => {
+    const requestId = ++startupPortraitRequestRef.current;
+    void getStartupPortrait().then((blob) => {
+      if (requestId === startupPortraitRequestRef.current && blob) {
+        replaceStartupPortraitUrl(URL.createObjectURL(blob));
+      }
+    }).catch(() => {
+      // A missing or unavailable custom portrait must not delay startup.
+    });
+    return () => { startupPortraitRequestRef.current += 1; };
+  }, [replaceStartupPortraitUrl]);
   useEffect(() => () => {
     for (const url of Object.values(wallpaperUrlsRef.current)) if (url) URL.revokeObjectURL(url);
+    if (startupPortraitUrlRef.current) URL.revokeObjectURL(startupPortraitUrlRef.current);
     const root = document.documentElement;
     root.style.removeProperty('--aew-app-wallpaper');
     root.style.removeProperty('--aew-app-wallpaper-overlay');
@@ -151,6 +200,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await deleteThemeWallpaper(theme);
     if (requestId === wallpaperRequestRef.current[theme]) replaceWallpaperUrl(theme, null);
   }, [replaceWallpaperUrl]);
+  const persistStartupPortrait = useCallback(async (blob: Blob) => {
+    const requestId = ++startupPortraitRequestRef.current;
+    await saveStartupPortrait(blob);
+    if (requestId === startupPortraitRequestRef.current) {
+      replaceStartupPortraitUrl(URL.createObjectURL(blob));
+    }
+  }, [replaceStartupPortraitUrl]);
+  const removeStartupPortrait = useCallback(async () => {
+    const requestId = ++startupPortraitRequestRef.current;
+    await deleteStartupPortrait();
+    if (requestId === startupPortraitRequestRef.current) replaceStartupPortraitUrl(null);
+  }, [replaceStartupPortraitUrl]);
   useEffect(() => writeJSON(KEY, s), [s]);
   useEffect(() => {
     const root = document.documentElement;
@@ -182,6 +243,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   return <SettingsCtx.Provider value={{
     ...s, setLanguage, setEnglish, setBoardBackground, setValue, t,
     themeWallpaperUrls, saveThemeWallpaper: persistThemeWallpaper, clearThemeWallpaper: removeThemeWallpaper,
+    startupPortraitUrl, saveStartupPortrait: persistStartupPortrait, clearStartupPortrait: removeStartupPortrait,
   }}>{children}</SettingsCtx.Provider>;
 }
 

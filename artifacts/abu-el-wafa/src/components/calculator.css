@@ -13,6 +13,37 @@
   --calc-key-border: #c7d4d4;
   --calc-key-face: #fbfcfc;
   --calc-key-low: #e5edeb;
+  --calc-theme-header: #e7efed;
+  --calc-theme-display-edge: #91b6b1;
+  --calc-theme-display-ink: #183a3e;
+  --calc-theme-function-top: #34373b;
+  --calc-theme-function-bottom: #24272b;
+  --calc-theme-function-ink: #f8f5eb;
+  --calc-theme-number-top: #fff;
+  --calc-theme-number-bottom: #e9e7e5;
+  --calc-theme-number-ink: #30343a;
+  --calc-theme-equal-top: #176d70;
+  --calc-theme-equal-bottom: #115e62;
+  --calc-theme-equal-ink: #f7fffd;
+  --calc-theme-clear-top: #f1a45b;
+  --calc-theme-clear-bottom: #de7d37;
+  --calc-theme-clear-ink: #fffaf4;
+  --calc-theme-control-bg: #e5edeb;
+  --calc-theme-control-ink: #304956;
+  --calc-theme-dark-control-top: #3b3e41;
+  --calc-theme-dark-control-bottom: #24272a;
+  --calc-theme-dark-control-ink: #f6f3ed;
+  --calc-theme-shift-bg: #efe6ce;
+  --calc-theme-shift-ink: #594719;
+  --calc-theme-shift-active: #a9802f;
+  --calc-theme-shift-active-ink: #fff;
+  --calc-theme-alpha-bg: #dcebea;
+  --calc-theme-alpha-ink: #205e62;
+  --calc-theme-alpha-active: #286f70;
+  --calc-theme-panel-bg: #fbfcfa;
+  --calc-theme-panel-ink: #294b55;
+  --calc-theme-panel-button: #f2f6f5;
+  --calc-theme-panel-hover: #e4efed;
   width: min(520px, calc(100vw - 16px));
   min-width: min(260px, calc(100vw - 16px));
   min-height: min(260px, calc(100dvh - 16px));
@@ -302,7 +333,10 @@
   font-size: .84em;
   font-weight: 750;
   line-height: 1.05;
+  transform: translateY(.28em);
 }
+.calculator-inline-history-result .calc-expression-exponent,
+.calculator-history-result .calc-expression-exponent { transform: translateY(.28em); }
 .calculator-history-expression,
 .calculator-history-result { overflow-x: auto; white-space: nowrap; }
 .calculator-history-expression { max-height: 36px; }
@@ -1226,3 +1260,370 @@
     min-height: 34px;
   }
 }
+
+/* Calculator-only palettes: theme changes never affect the reader or whiteboard. */
+.calculator-shell[data-calculator-theme="neutral"] {
+  --calc-paper: #d7d8d6;
+  --calc-paper-edge: #a5a8a6;
+  --calc-ink: #292b2e;
+  --calc-muted: #5b5e61;
+  --calc-charcoal: #4d5053;
+  --calc-charcoal-hi: #66696c;
+  --calc-lcd: #ecece8;
+  --calc-gold: #a8792b;
+  --calc-red: #a5484c;
+  --calc-petrol: #a8792b;
+  --calc-petrol-dark: #875f1e;
+  --calc-key-border: #a9acab;
+  --calc-key-face: #f4f5f2;
+  --calc-key-low: #d9dbd8;
+  --calc-theme-header: #d9dad8;
+  --calc-theme-display-edge: #9b9e9b;
+  --calc-theme-display-ink: #26292c;
+  --calc-theme-function-top: #575a5d;
+  --calc-theme-function-bottom: #3e4144;
+  --calc-theme-function-ink: #fff;
+  --calc-theme-number-top: #f7f8f5;
+  --calc-theme-number-bottom: #d5d7d4;
+  --calc-theme-number-ink: #25282a;
+  --calc-theme-equal-top: #b28432;
+  --calc-theme-equal-bottom: #956b24;
+  --calc-theme-equal-ink: #fff;
+  --calc-theme-clear-top: #e3e5e2;
+  --calc-theme-clear-bottom: #cfd2cf;
+  --calc-theme-clear-ink: #303234;
+  --calc-theme-control-bg: #e3e4e1;
+  --calc-theme-control-ink: #303234;
+  --calc-theme-dark-control-top: #54575a;
+  --calc-theme-dark-control-bottom: #393c3f;
+  --calc-theme-dark-control-ink: #fff;
+  --calc-theme-shift-bg: #eee3c4;
+  --calc-theme-shift-ink: #564117;
+  --calc-theme-shift-active: #a8792b;
+  --calc-theme-alpha-bg: #dbe8e6;
+  --calc-theme-alpha-ink: #24585a;
+  --calc-theme-alpha-active: #286f70;
+  --calc-theme-panel-bg: #f1f1ee;
+  --calc-theme-panel-ink: #343739;
+  --calc-theme-panel-button: #e5e6e3;
+  --calc-theme-panel-hover: #d9dfdc;
+}
+.calculator-shell[data-calculator-theme="violet"] {
+  --calc-paper: #281431;
+  --calc-paper-edge: #62486c;
+  --calc-ink: #f8effb;
+  --calc-muted: #d2bddb;
+  --calc-charcoal: #4c2859;
+  --calc-charcoal-hi: #674072;
+  --calc-lcd: #f4e9f7;
+  --calc-gold: #e6a4ce;
+  --calc-red: #cf5d86;
+  --calc-petrol: #39b98a;
+  --calc-petrol-dark: #21845f;
+  --calc-key-border: #694a73;
+  --calc-key-face: #e9d8f2;
+  --calc-key-low: #583362;
+  --calc-theme-header: #351c40;
+  --calc-theme-display-edge: #9878a1;
+  --calc-theme-display-ink: #2a1734;
+  --calc-theme-function-top: #61356f;
+  --calc-theme-function-bottom: #3a1b48;
+  --calc-theme-function-ink: #fff5ff;
+  --calc-theme-number-top: #eadcf2;
+  --calc-theme-number-bottom: #c9a9dd;
+  --calc-theme-number-ink: #281532;
+  --calc-theme-equal-top: #70dfaa;
+  --calc-theme-equal-bottom: #3dbb83;
+  --calc-theme-equal-ink: #153b2a;
+  --calc-theme-clear-top: #edabd0;
+  --calc-theme-clear-bottom: #d77cb1;
+  --calc-theme-clear-ink: #381633;
+  --calc-theme-control-bg: #593864;
+  --calc-theme-control-ink: #f9efff;
+  --calc-theme-dark-control-top: #653b71;
+  --calc-theme-dark-control-bottom: #44244f;
+  --calc-theme-dark-control-ink: #fff5ff;
+  --calc-theme-shift-bg: #704173;
+  --calc-theme-shift-ink: #ffe9fa;
+  --calc-theme-shift-active: #d36eae;
+  --calc-theme-shift-active-ink: #31172a;
+  --calc-theme-alpha-bg: #285e57;
+  --calc-theme-alpha-ink: #d8fff0;
+  --calc-theme-alpha-active: #278d71;
+  --calc-theme-panel-bg: #3b2147;
+  --calc-theme-panel-ink: #f7ebfc;
+  --calc-theme-panel-button: #50305d;
+  --calc-theme-panel-hover: #61416e;
+}
+.calculator-shell[data-calculator-theme="clear-teal"] {
+  --calc-paper: #08757b;
+  --calc-paper-edge: #0b5156;
+  --calc-ink: #edffff;
+  --calc-muted: #c2e7e5;
+  --calc-charcoal: #075f66;
+  --calc-charcoal-hi: #0c8188;
+  --calc-lcd: #e3f7f4;
+  --calc-gold: #f6d65e;
+  --calc-red: #db5636;
+  --calc-petrol: #057d82;
+  --calc-petrol-dark: #04575d;
+  --calc-key-border: #12656a;
+  --calc-key-face: #13a6a2;
+  --calc-key-low: #087c84;
+  --calc-theme-header: #07666c;
+  --calc-theme-display-edge: #0b777b;
+  --calc-theme-display-ink: #093f43;
+  --calc-theme-function-top: #075d65;
+  --calc-theme-function-bottom: #03494f;
+  --calc-theme-function-ink: #f0ffff;
+  --calc-theme-number-top: #13aaa4;
+  --calc-theme-number-bottom: #08737c;
+  --calc-theme-number-ink: #fff;
+  --calc-theme-equal-top: #b3e936;
+  --calc-theme-equal-bottom: #91cf24;
+  --calc-theme-equal-ink: #243914;
+  --calc-theme-clear-top: #e75f35;
+  --calc-theme-clear-bottom: #b94028;
+  --calc-theme-clear-ink: #fff;
+  --calc-theme-control-bg: #087780;
+  --calc-theme-control-ink: #f4ffff;
+  --calc-theme-dark-control-top: #075b62;
+  --calc-theme-dark-control-bottom: #03474e;
+  --calc-theme-dark-control-ink: #f4ffff;
+  --calc-theme-shift-bg: #745b18;
+  --calc-theme-shift-ink: #fff2a6;
+  --calc-theme-shift-active: #d5ad24;
+  --calc-theme-shift-active-ink: #27320c;
+  --calc-theme-alpha-bg: #176f52;
+  --calc-theme-alpha-ink: #d7ffe9;
+  --calc-theme-alpha-active: #16946b;
+  --calc-theme-panel-bg: #075e64;
+  --calc-theme-panel-ink: #edffff;
+  --calc-theme-panel-button: #0b7379;
+  --calc-theme-panel-hover: #128a8e;
+}
+.calculator-shell[data-calculator-theme="indigo-charcoal"] {
+  --calc-paper: #1d1f2a;
+  --calc-paper-edge: #393d4d;
+  --calc-ink: #ebedf6;
+  --calc-muted: #b3b7c9;
+  --calc-charcoal: #2c2f3e;
+  --calc-charcoal-hi: #404457;
+  --calc-lcd: #dfe6f2;
+  --calc-gold: #edbd72;
+  --calc-red: #e67688;
+  --calc-petrol: #435de3;
+  --calc-petrol-dark: #3048bb;
+  --calc-key-border: #45495a;
+  --calc-key-face: #373b4b;
+  --calc-key-low: #292c39;
+  --calc-theme-header: #242633;
+  --calc-theme-display-edge: #858ca2;
+  --calc-theme-display-ink: #242a3a;
+  --calc-theme-function-top: #303342;
+  --calc-theme-function-bottom: #1f222e;
+  --calc-theme-function-ink: #f6f7ff;
+  --calc-theme-number-top: #3d4151;
+  --calc-theme-number-bottom: #292c39;
+  --calc-theme-number-ink: #f2f3fa;
+  --calc-theme-equal-top: #465fe0;
+  --calc-theme-equal-bottom: #3149c5;
+  --calc-theme-equal-ink: #fff;
+  --calc-theme-clear-top: #45495a;
+  --calc-theme-clear-bottom: #303342;
+  --calc-theme-clear-ink: #f7f7fb;
+  --calc-theme-control-bg: #333747;
+  --calc-theme-control-ink: #e8eaf3;
+  --calc-theme-dark-control-top: #35394a;
+  --calc-theme-dark-control-bottom: #252836;
+  --calc-theme-dark-control-ink: #f3f4fb;
+  --calc-theme-shift-bg: #3c4052;
+  --calc-theme-shift-ink: #e2d8fa;
+  --calc-theme-shift-active: #66548b;
+  --calc-theme-alpha-bg: #4b3548;
+  --calc-theme-alpha-ink: #f3d5e4;
+  --calc-theme-alpha-active: #79506e;
+  --calc-theme-panel-bg: #262936;
+  --calc-theme-panel-ink: #ebedf6;
+  --calc-theme-panel-button: #343848;
+  --calc-theme-panel-hover: #44495d;
+}
+
+.calculator-shell[data-calculator-theme] .calculator-header {
+  background: var(--calc-theme-header);
+}
+.calculator-shell[data-calculator-theme] .calculator-header button:hover,
+.calculator-shell[data-calculator-theme] .calculator-header button:focus-visible {
+  background: var(--calc-theme-panel-hover);
+  color: var(--calc-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-display {
+  border-color: var(--calc-theme-display-edge);
+  background: var(--calc-lcd);
+  color: var(--calc-theme-display-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-expression-preview,
+.calculator-shell[data-calculator-theme] .calculator-display [data-testid="text-calc-result"],
+.calculator-shell[data-calculator-theme] .calculator-body [data-testid="text-calc-result"] {
+  color: var(--calc-theme-display-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-key--fn,
+.calculator-shell[data-calculator-theme] .calculator-key--mem {
+  background: linear-gradient(180deg, var(--calc-theme-function-top), var(--calc-theme-function-bottom));
+  color: var(--calc-theme-function-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-scientific-layout .calculator-key--fn,
+.calculator-shell[data-calculator-theme] .calculator-scientific-layout .calculator-key--mem {
+  background: linear-gradient(180deg, var(--calc-theme-function-top), var(--calc-theme-function-bottom));
+  color: var(--calc-theme-function-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-key--num,
+.calculator-shell[data-calculator-theme] .calculator-key--op,
+.calculator-shell[data-calculator-theme] .calculator-scientific-layout .calculator-key--num,
+.calculator-shell[data-calculator-theme] .calculator-scientific-layout .calculator-key--op {
+  border-color: var(--calc-key-border);
+  background: linear-gradient(180deg, var(--calc-theme-number-top), var(--calc-theme-number-bottom));
+  color: var(--calc-theme-number-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-key--eq,
+.calculator-shell[data-calculator-theme] .calculator-scientific-layout .calculator-key--eq {
+  border-color: var(--calc-petrol-dark);
+  background: linear-gradient(180deg, var(--calc-theme-equal-top), var(--calc-theme-equal-bottom));
+  color: var(--calc-theme-equal-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-key--ctl,
+.calculator-shell[data-calculator-theme] .calculator-scientific-layout .calculator-key--ctl {
+  border-color: var(--calc-key-border);
+  background: linear-gradient(180deg, var(--calc-theme-clear-top), var(--calc-theme-clear-bottom));
+  color: var(--calc-theme-clear-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-controls .calculator-control {
+  border-color: var(--calc-key-border);
+  background: var(--calc-theme-control-bg);
+  color: var(--calc-theme-control-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-controls .calculator-control:nth-child(n+3) {
+  background: linear-gradient(180deg, var(--calc-theme-dark-control-top), var(--calc-theme-dark-control-bottom));
+  color: var(--calc-theme-dark-control-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-controls .calculator-control.calculator-shift {
+  background: var(--calc-theme-shift-bg);
+  color: var(--calc-theme-shift-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-controls .calculator-control.calculator-shift.is-active {
+  background: var(--calc-theme-shift-active);
+  color: var(--calc-theme-shift-active-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-controls .calculator-control.calculator-alpha {
+  background: var(--calc-theme-alpha-bg);
+  color: var(--calc-theme-alpha-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-controls .calculator-control.calculator-alpha.is-active {
+  background: var(--calc-theme-alpha-active);
+  color: #fff;
+}
+.calculator-shell[data-calculator-theme] .calculator-key--ctl.calculator-ac {
+  background: linear-gradient(180deg, var(--calc-theme-clear-top), var(--calc-theme-clear-bottom));
+  color: var(--calc-theme-clear-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-top-tool {
+  border-color: var(--calc-key-border);
+  background: var(--calc-theme-panel-button);
+  color: var(--calc-muted);
+}
+.calculator-shell[data-calculator-theme] .calculator-top-tool:hover,
+.calculator-shell[data-calculator-theme] .calculator-top-tool:focus-visible {
+  background: var(--calc-theme-panel-hover);
+  color: var(--calc-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-utility-menu {
+  border-color: var(--calc-key-border);
+  background: var(--calc-theme-panel-bg);
+  color: var(--calc-theme-panel-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-utility-menu button {
+  border-color: var(--calc-key-border);
+  background: var(--calc-theme-panel-button);
+  color: var(--calc-theme-panel-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-utility-menu button:hover,
+.calculator-shell[data-calculator-theme] .calculator-utility-menu button:focus-visible {
+  background: var(--calc-theme-panel-hover);
+}
+.calculator-shell[data-calculator-theme] .calculator-utility-menu button[aria-pressed="true"] {
+  border-color: var(--calc-gold);
+  background: var(--calc-theme-shift-bg);
+  color: var(--calc-theme-panel-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-top-tool.is-active {
+  border-color: var(--calc-gold);
+  background: var(--calc-theme-shift-bg);
+  color: var(--calc-theme-shift-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-key--ctl:hover,
+.calculator-shell[data-calculator-theme] .calculator-scientific-layout .calculator-key--ctl:hover {
+  filter: brightness(1.08);
+}
+.calculator-shell[data-calculator-theme] .calculator-mode-menu {
+  border-color: var(--calc-key-border);
+  background: var(--calc-theme-panel-bg);
+  color: var(--calc-theme-panel-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-mode-option {
+  border-color: var(--calc-key-border);
+  background: var(--calc-theme-panel-button);
+  color: var(--calc-theme-panel-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-mode-option:hover,
+.calculator-shell[data-calculator-theme] .calculator-mode-option[aria-pressed="true"] {
+  background: var(--calc-theme-panel-hover);
+  color: var(--calc-theme-panel-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-controls .calculator-control.is-active:not(.calculator-shift):not(.calculator-alpha) {
+  border-color: var(--calc-gold);
+  background: var(--calc-theme-shift-active);
+  color: var(--calc-theme-shift-active-ink);
+}
+.calculator-shell[data-calculator-theme] .calculator-settings-menu .calculator-theme-setting > span {
+  grid-column: 1 / -1;
+  color: var(--calc-theme-panel-ink);
+}
+.calculator-theme-setting {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 5px;
+  color: var(--calc-theme-panel-ink);
+  font-size: 11px;
+  font-weight: 750;
+}
+.calculator-theme-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.calculator-theme-options .calculator-theme-option {
+  display: flex;
+  min-height: 36px;
+  justify-content: flex-start;
+  padding: 5px 7px;
+  font-size: 10px;
+}
+.calculator-theme-preview {
+  width: 29px;
+  height: 19px;
+  flex: 0 0 29px;
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: 5px;
+  background: linear-gradient(180deg, #f7f8f5 0 48%, #55585a 49% 100%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 35%);
+}
+.calculator-theme-preview[data-theme-preview="violet"] {
+  background: linear-gradient(180deg, #f4e9f7 0 48%, #61356f 49% 100%);
+}
+.calculator-theme-preview[data-theme-preview="clear-teal"] {
+  background: linear-gradient(180deg, #e3f7f4 0 48%, #075d65 49% 100%);
+}
+.calculator-theme-preview[data-theme-preview="indigo-charcoal"] {
+  background: linear-gradient(180deg, #dfe6f2 0 48%, #303342 49% 100%);
+}
+.calculator-shell[data-calculator-theme] .calc-alpha-label { color: var(--calc-red); }

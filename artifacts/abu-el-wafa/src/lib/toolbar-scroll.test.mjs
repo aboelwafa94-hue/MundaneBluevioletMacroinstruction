@@ -4,6 +4,7 @@ import {
   shouldStartToolbarPan,
   shouldStartRadialSwipe,
   radialToolDragDelta,
+  radialToolSettingsPosition,
   radialToolScrollDelta,
   toolbarPanPosition,
   toolbarPopoverPosition,
@@ -61,9 +62,15 @@ test('radial horizontal swipes scroll continuously with drag distance', () => {
   assert.equal(radialToolScrollDelta({ deltaX: Number.NaN }), null);
 });
 
-test('Huawei radial vertical drag moves icons in the same direction as the finger', () => {
+test('Huawei radial swiping up reveals earlier tools from below and down reveals later tools from above', () => {
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical' }), 1);
   assert.equal(radialToolDragDelta({ delta: -36, axis: 'vertical' }), -1);
+  const visibleCount = 5;
+  const startOffset = 8;
+  const upOffset = startOffset + radialToolDragDelta({ delta: -36, axis: 'vertical' });
+  const downOffset = startOffset + radialToolDragDelta({ delta: 36, axis: 'vertical' });
+  assert.equal(upOffset, 7, 'an upward drag adds an earlier item at the arc bottom');
+  assert.equal(downOffset + visibleCount - 1, startOffset + visibleCount, 'a downward drag adds the next item at the arc top');
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'horizontal' }), -1);
   assert.equal(radialToolDragDelta({ delta: Number.NaN, axis: 'vertical' }), null);
 });
@@ -99,11 +106,11 @@ test('toolbar drag waits for a deliberate threshold and reverses drag into scrol
 
 test('RTL toolbar content follows the pointer while using negative scroll positions', () => {
   assert.deepEqual(toolbarPanPosition({
-    startX: 100, currentX: 130, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: false,
-  }), { dragging: true, scrollLeft: -30 });
+    startX: 100, currentX: 130, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: false,
+  }), { dragging: true, scrollLeft: 0 });
   assert.deepEqual(toolbarPanPosition({
-    startX: 100, currentX: 90, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: true,
-  }), { dragging: true, scrollLeft: -20 });
+    startX: 100, currentX: 90, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: true,
+  }), { dragging: true, scrollLeft: -10 });
 });
 
 test('toolbar menus flip to the available side and stay inside the viewport', () => {
@@ -115,4 +122,25 @@ test('toolbar menus flip to the available side and stay inside the viewport', ()
     anchor: { top: 160, left: 550, right: 590, bottom: 190 },
     panelWidth: 220, panelHeight: 160, viewportWidth: 600, viewportHeight: 480, preferredSide: 'right',
   }), { top: 160, left: 322, side: 'left' });
+});
+
+test('radial tool settings stay beside the radial and flip inward near screen edges', () => {
+  assert.deepEqual(radialToolSettingsPosition({
+    radial: { top: 100, left: 20, right: 170, bottom: 300 },
+    panelWidth: 380, panelHeight: 500, viewportWidth: 1200, viewportHeight: 800,
+  }), { top: 8, left: 182, side: 'right' });
+  assert.deepEqual(radialToolSettingsPosition({
+    radial: { top: 180, left: 1060, right: 1190, bottom: 360 },
+    panelWidth: 380, panelHeight: 500, viewportWidth: 1200, viewportHeight: 800,
+  }), { top: 20, left: 668, side: 'left' });
+});
+
+test('radial tool settings remain clamped when the radial is near the viewport center or bottom', () => {
+  const position = radialToolSettingsPosition({
+    radial: { top: 690, left: 500, right: 650, bottom: 790 },
+    panelWidth: 380, panelHeight: 680, viewportWidth: 900, viewportHeight: 800,
+  });
+  assert.equal(position.side, 'left');
+  assert.ok(position.left >= 8 && position.left + 380 <= 892);
+  assert.ok(position.top >= 8 && position.top + 680 <= 792);
 });

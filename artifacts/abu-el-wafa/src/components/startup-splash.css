@@ -11,7 +11,8 @@
     hsl(220 43% 7%);
   color: hsl(40 28% 92%);
   opacity: 1;
-  transition: opacity 420ms ease;
+  pointer-events: none;
+  transition: opacity 300ms ease;
 }
 
 .startup-splash::before,
