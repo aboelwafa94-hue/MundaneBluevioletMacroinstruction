@@ -115,14 +115,25 @@ export function scrollGain(settings: ScrollSettings): number {
   return PRESET_GAIN[settings.preset] * settings.sensitivity / 100;
 }
 
+export const GESTURE_BURST_WINDOW_MS = 170;
+export const MAX_GESTURE_BURST_DISTANCE = 720;
+
+/** Carry only a recent burst into a separate quick swipe. */
+export function carryGestureBurst(previous: number, idleMs: number): number {
+  if (!Number.isFinite(previous) || !Number.isFinite(idleMs) || idleMs < 0 || idleMs > GESTURE_BURST_WINDOW_MS) return 0;
+  return Math.max(0, Math.min(MAX_GESTURE_BURST_DISTANCE, previous));
+}
+
 /** Cap short gesture acceleration to keep fast flicks responsive but predictable. */
 export function gestureBoost(delta: number, elapsedMs: number, enabled: boolean, burst = 0): number {
   if (!enabled) return 1;
+  if (![delta, elapsedMs, burst].every(Number.isFinite)) return 1;
   const velocity = Math.abs(delta) / Math.max(8, elapsedMs);
-  return 1 + Math.min(0.3, velocity / 4.8) + Math.min(0.15, burst / 1600);
+  return Math.min(1.45, 1 + Math.min(0.3, velocity / 4.8) + Math.min(0.15, burst / 1600));
 }
 
 export function gestureBurst(previous: number, distance: number, elapsedMs: number): number {
-  const recent = elapsedMs <= 170 ? previous * 0.78 : 0;
-  return Math.min(720, recent + Math.abs(distance));
+  if (![previous, distance, elapsedMs].every(Number.isFinite) || elapsedMs < 0) return 0;
+  const recent = carryGestureBurst(previous, elapsedMs) * 0.78;
+  return Math.min(MAX_GESTURE_BURST_DISTANCE, recent + Math.abs(distance));
 }
