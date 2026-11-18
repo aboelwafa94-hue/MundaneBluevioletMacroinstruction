@@ -333,14 +333,69 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 
 /* Theme wallpapers only show through the library and settings shell surfaces. */
-.aew-app-wallpaper-surface { background-color: hsl(var(--background)); }
-:root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface {
-  background-image:
-    linear-gradient(var(--aew-app-wallpaper-overlay, transparent), var(--aew-app-wallpaper-overlay, transparent)),
-    var(--aew-app-wallpaper, none);
-  background-attachment: fixed;
-  background-position: center;
-  background-size: cover;
+.aew-app-wallpaper-surface {
+  position: relative;
+  isolation: isolate;
+  background-color: hsl(var(--background));
+}
+:root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface::before,
+:root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+:root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface::before {
+  inset: -24px;
+  background-image: var(--aew-app-wallpaper, none);
+  background-repeat: no-repeat;
+  background-position: var(--aew-app-wallpaper-position, 50% 50%);
+  background-size: var(--aew-app-wallpaper-fit, cover);
+  opacity: var(--aew-app-wallpaper-opacity, 1);
+  filter: blur(var(--aew-app-wallpaper-blur, 0px)) brightness(var(--aew-app-wallpaper-brightness, 1));
+  transform: scale(var(--aew-app-wallpaper-zoom, 1));
+  transform-origin: var(--aew-app-wallpaper-position, 50% 50%);
+}
+:root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface::after {
+  inset: 0;
+  background: var(--aew-app-wallpaper-overlay, transparent);
+}
+:root:not([data-aew-wallpaper-active="true"]) .aew-app-wallpaper-surface::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: .05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.aew-wallpaper-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: hsl(var(--background));
+}
+.aew-wallpaper-preview::before,
+.aew-wallpaper-preview::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.aew-wallpaper-preview::before {
+  inset: -24px;
+  background-image: var(--aew-app-wallpaper, none);
+  background-repeat: no-repeat;
+  background-position: var(--aew-app-wallpaper-position, 50% 50%);
+  background-size: var(--aew-app-wallpaper-fit, cover);
+  opacity: var(--aew-app-wallpaper-opacity, 1);
+  filter: blur(var(--aew-app-wallpaper-blur, 0px)) brightness(var(--aew-app-wallpaper-brightness, 1));
+  transform: scale(var(--aew-app-wallpaper-zoom, 1));
+  transform-origin: var(--aew-app-wallpaper-position, 50% 50%);
+}
+.aew-wallpaper-preview::after {
+  inset: 0;
+  background: var(--aew-app-wallpaper-overlay, transparent);
 }
 
 /**
@@ -468,7 +523,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 
 .font-display { font-family: var(--app-font-serif); }
 .font-mono-num { font-family: var(--app-font-mono); font-variant-numeric: tabular-nums; }
-.grain::after {
+.grain:not(.aew-app-wallpaper-surface)::after {
   content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: .05;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
@@ -1500,6 +1555,21 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background: hsl(220 38% 11% / .99);
   box-shadow: 0 10px 26px hsl(222 60% 2% / .34), inset 0 1px 0 hsl(0 0% 100% / .055);
 }
+.toolbar-popover-surface[data-toolbar-theme="dark"] :is(button[aria-pressed="true"], button[aria-checked="true"]) {
+  border-color: hsl(var(--gold) / .82);
+  background-color: hsl(var(--primary) / .24);
+  color: hsl(40 40% 96%);
+  box-shadow: inset 0 0 0 1px hsl(var(--gold) / .15);
+}
+.toolbar-popover-surface[data-toolbar-theme="light"] :is(button[aria-pressed="true"], button[aria-checked="true"]) {
+  border-color: hsl(var(--primary) / .6);
+  background-color: hsl(var(--primary) / .1);
+  color: hsl(220 40% 14%);
+}
+.toolbar-popover-surface :is(input[type="range"], button, select):focus-visible {
+  outline: 2px solid hsl(var(--ring) / .9);
+  outline-offset: 2px;
+}
 .tool-settings-side-panel {
   --tool-settings-enter-offset: -12px;
   position: fixed;
@@ -1822,32 +1892,60 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   max-width: 100%;
   flex: 0 1 auto;
 }
+.fullscreen-page-counter-surface {
+  border: 1px solid hsl(var(--border) / .92);
+  background: hsl(var(--card) / .94);
+  color: hsl(var(--card-foreground));
+  box-shadow: 0 6px 20px hsl(220 35% 4% / .2), inset 0 1px 0 hsl(0 0% 100% / .16);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
 .fullscreen-page-counter-icon {
-  color: hsl(222 45% 10%);
-  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.95)) drop-shadow(0 1px 2px rgb(0 0 0 / 0.85));
+  color: currentColor;
+  filter: none;
 }
 .fullscreen-page-counter-number {
-  color: #fff;
+  color: inherit;
   font-size: 16px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  -webkit-text-stroke: 0.25px rgb(7 12 20 / 0.98);
-  text-shadow: 0 1px 3px rgb(0 0 0 / 1), 0 0 6px rgb(0 0 0 / 0.95);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
 }
 .fullscreen-page-counter-separator {
-  color: rgb(255 255 255 / 0.9);
+  color: currentColor;
+  opacity: .68;
   font-size: 13px;
   font-weight: 600;
   -webkit-text-stroke: 0;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 1);
+  text-shadow: none;
 }
 .fullscreen-page-counter-total {
-  color: rgb(255 255 255 / 0.96);
+  color: currentColor;
+  opacity: .82;
   font-size: 13px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  -webkit-text-stroke: 0.15px rgb(7 12 20 / 0.98);
-  text-shadow: 0 1px 3px rgb(0 0 0 / 1), 0 0 5px rgb(0 0 0 / 0.9);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+.fullscreen-page-counter-divider {
+  background: hsl(var(--border));
+  opacity: .85;
+}
+.fullscreen-page-counter-surface :is(button, form) {
+  color: inherit;
+}
+.fullscreen-page-counter-surface button:not(:disabled):hover {
+  background-color: hsl(var(--secondary));
+  color: hsl(var(--foreground));
+}
+.fullscreen-page-counter-surface button[aria-pressed="true"] {
+  background-color: hsl(var(--primary) / .16);
+  color: hsl(var(--primary));
+}
+.fullscreen-page-counter-surface button:disabled {
+  opacity: .45;
 }
 .toolbar-surface.floating-bar-capsule .toolbar-tools-content > * {
   flex-shrink: 0;

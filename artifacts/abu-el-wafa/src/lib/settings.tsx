@@ -8,10 +8,15 @@ import {
   DEFAULT_WHITEBOARD_DISPLAY, normalizeWhiteboardDisplaySettings,
   type WhiteboardDisplaySettings,
 } from './whiteboard-state';
+import {
+  DEFAULT_THEME_SURFACE_COLORS, DEFAULT_WALLPAPER_ADJUSTMENTS, hexToHslChannels, hexToRgba,
+  normalizeHexColor, normalizeThemeSurfaceColors, normalizeWallpaperAdjustments, readableForeground,
+  type AppTheme, type ThemePreference, type ThemeSurfaceColors, type ThemeWallpaperAdjustments,
+} from './theme-appearance';
 
 export type BoardBackground = 'light' | 'dark' | 'custom';
-export type AppTheme = 'dark' | 'light';
-export type AppAccent = 'petrol' | 'blue' | 'gold';
+export type { AppTheme, ThemePreference, ThemeSurfaceColors, ThemeWallpaperAdjustments } from './theme-appearance';
+export type AppAccent = 'petrol' | 'blue' | 'gold' | 'custom';
 export type InterfaceDensity = 'comfortable' | 'compact';
 export type StartupBehavior = 'library' | 'last-document';
 export type { AppLanguage } from './app-language';
@@ -27,7 +32,11 @@ export interface Settings {
   boardLineColor: string;
   whiteboardDisplay: WhiteboardDisplaySettings;
   theme: AppTheme;
+  themePreference: ThemePreference;
+  themeSurfaceColors: Record<AppTheme, ThemeSurfaceColors>;
+  customAccentColor: string;
   themeWallpaperOverlay: Record<AppTheme, number>;
+  themeWallpaperAdjustments: Record<AppTheme, ThemeWallpaperAdjustments>;
   startupCaptionAr: string;
   startupCaptionEn: string;
   accent: AppAccent;
@@ -61,7 +70,11 @@ export const DEFAULT_SETTINGS: Settings = {
   boardLineColor: '#c4d5df',
   whiteboardDisplay: { ...DEFAULT_WHITEBOARD_DISPLAY },
   theme: 'dark',
+  themePreference: 'dark',
+  themeSurfaceColors: DEFAULT_THEME_SURFACE_COLORS,
+  customAccentColor: '#168b8b',
   themeWallpaperOverlay: { dark: 48, light: 58 },
+  themeWallpaperAdjustments: DEFAULT_WALLPAPER_ADJUSTMENTS,
   startupCaptionAr: 'مساحة هادئة للشرح، والقراءة، وإضافة الملاحظات على ملفاتك التعليمية.',
   startupCaptionEn: 'A focused workspace for teaching, reading, and annotating your study materials.',
   accent: 'petrol',
@@ -122,9 +135,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         ...(persistedWhiteboard.template == null && persisted.boardRuled === true ? { template: 'ruled' as const } : {}),
       }),
       theme: saved.theme === 'light' ? 'light' : 'dark',
+      themePreference: saved.themePreference === 'light' || saved.themePreference === 'system'
+        ? saved.themePreference
+        : saved.themePreference === 'dark' ? 'dark' : saved.theme === 'light' ? 'light' : 'dark',
+      themeSurfaceColors: {
+        dark: normalizeThemeSurfaceColors(saved.themeSurfaceColors?.dark, 'dark'),
+        light: normalizeThemeSurfaceColors(saved.themeSurfaceColors?.light, 'light'),
+      },
+      customAccentColor: normalizeHexColor(saved.customAccentColor, DEFAULT_SETTINGS.customAccentColor),
       themeWallpaperOverlay: {
         dark: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.dark, DEFAULT_SETTINGS.themeWallpaperOverlay.dark),
         light: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.light, DEFAULT_SETTINGS.themeWallpaperOverlay.light),
+      },
+      themeWallpaperAdjustments: {
+        dark: normalizeWallpaperAdjustments(saved.themeWallpaperAdjustments?.dark, 'dark'),
+        light: normalizeWallpaperAdjustments(saved.themeWallpaperAdjustments?.light, 'light'),
       },
       startupCaptionAr: typeof saved.startupCaptionAr === 'string'
         ? saved.startupCaptionAr.slice(0, 180)
@@ -132,7 +157,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       startupCaptionEn: typeof saved.startupCaptionEn === 'string'
         ? saved.startupCaptionEn.slice(0, 180)
         : DEFAULT_SETTINGS.startupCaptionEn,
-      accent: saved.accent === 'blue' || saved.accent === 'gold' ? saved.accent : 'petrol',
+      accent: saved.accent === 'blue' || saved.accent === 'gold' || saved.accent === 'custom' ? saved.accent : 'petrol',
       density: saved.density === 'compact' ? 'compact' : 'comfortable',
       fontScale: Number.isFinite(saved.fontScale) ? Math.max(90, Math.min(110, saved.fontScale!)) : 100,
       startupBehavior: saved.startupBehavior === 'last-document' ? 'last-document' : 'library',
@@ -186,6 +211,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.style.removeProperty('--aew-app-wallpaper');
     root.style.removeProperty('--aew-app-wallpaper-overlay');
+    root.style.removeProperty('--aew-app-wallpaper-fit');
+    root.style.removeProperty('--aew-app-wallpaper-position');
+    root.style.removeProperty('--aew-app-wallpaper-zoom');
+    root.style.removeProperty('--aew-app-wallpaper-opacity');
+    root.style.removeProperty('--aew-app-wallpaper-blur');
+    root.style.removeProperty('--aew-app-wallpaper-brightness');
+    for (const property of [
+      '--background', '--foreground', '--card', '--card-foreground', '--popover', '--popover-foreground',
+      '--sidebar', '--sidebar-foreground', '--primary', '--petrol', '--ring', '--sidebar-primary',
+      '--chart-1', '--primary-foreground', '--sidebar-primary-foreground',
+    ]) root.style.removeProperty(property);
     delete root.dataset.aewWallpaperActive;
   }, []);
   const persistThemeWallpaper = useCallback(async (theme: ThemeWallpaper, blob: Blob) => {
@@ -214,28 +250,77 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [replaceStartupPortraitUrl]);
   useEffect(() => writeJSON(KEY, s), [s]);
   useEffect(() => {
+    if (s.themePreference !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncTheme = () => {
+      const theme = media.matches ? 'dark' : 'light';
+      setS((current) => current.themePreference === 'system' && current.theme !== theme ? { ...current, theme } : current);
+    };
+    syncTheme();
+    media.addEventListener?.('change', syncTheme);
+    return () => media.removeEventListener?.('change', syncTheme);
+  }, [s.themePreference]);
+  useEffect(() => {
     const root = document.documentElement;
     applyAppLanguage(root, s.language);
     document.title = s.language === 'en' ? 'Abu El Wafa Studio · Study Workspace' : 'استوديو ابوالوفا · Abu El Wafa Studio';
     root.dataset.aewTheme = s.theme;
-    root.dataset.aewAccent = s.accent;
+    root.dataset.aewAccent = s.accent === 'custom' ? 'custom' : s.accent;
     root.dataset.aewDensity = s.density;
     root.classList.toggle('dark', s.theme === 'dark');
     root.style.fontSize = `${s.fontScale}%`;
+    const surfaceColors = s.themeSurfaceColors[s.theme];
+    const backgroundForeground = readableForeground(surfaceColors.background);
+    const surfaceForeground = readableForeground(surfaceColors.surface);
+    root.style.setProperty('--background', hexToHslChannels(surfaceColors.background));
+    root.style.setProperty('--foreground', hexToHslChannels(backgroundForeground));
+    root.style.setProperty('--card', hexToHslChannels(surfaceColors.surface));
+    root.style.setProperty('--card-foreground', hexToHslChannels(surfaceForeground));
+    root.style.setProperty('--popover', hexToHslChannels(surfaceColors.surface));
+    root.style.setProperty('--popover-foreground', hexToHslChannels(surfaceForeground));
+    root.style.setProperty('--sidebar', hexToHslChannels(surfaceColors.surface));
+    root.style.setProperty('--sidebar-foreground', hexToHslChannels(surfaceForeground));
+    if (s.accent === 'custom') {
+      const customAccent = hexToHslChannels(s.customAccentColor);
+      root.style.setProperty('--primary', customAccent);
+      root.style.setProperty('--petrol', customAccent);
+      root.style.setProperty('--ring', customAccent);
+      root.style.setProperty('--sidebar-primary', customAccent);
+      root.style.setProperty('--chart-1', customAccent);
+      root.style.setProperty('--primary-foreground', hexToHslChannels(readableForeground(s.customAccentColor)));
+      root.style.setProperty('--sidebar-primary-foreground', hexToHslChannels(readableForeground(s.customAccentColor)));
+    } else {
+      for (const property of ['--primary', '--petrol', '--ring', '--sidebar-primary', '--chart-1', '--primary-foreground', '--sidebar-primary-foreground']) {
+        root.style.removeProperty(property);
+      }
+    }
     const wallpaperUrl = themeWallpaperUrls[s.theme];
     const wallpaperOverlay = s.themeWallpaperOverlay[s.theme] / 100;
+    const wallpaper = s.themeWallpaperAdjustments[s.theme];
     root.style.setProperty('--aew-app-wallpaper', wallpaperUrl ? `url("${wallpaperUrl}")` : 'none');
-    root.style.setProperty(
-      '--aew-app-wallpaper-overlay',
-      s.theme === 'dark' ? `rgba(7, 17, 29, ${wallpaperOverlay})` : `rgba(248, 246, 239, ${wallpaperOverlay})`,
-    );
+    root.style.setProperty('--aew-app-wallpaper-overlay', hexToRgba(wallpaper.overlayColor, wallpaperOverlay * 100));
+    root.style.setProperty('--aew-app-wallpaper-fit', wallpaper.fit === 'fill' ? '100% 100%' : wallpaper.fit === 'original' ? 'auto' : wallpaper.fit);
+    root.style.setProperty('--aew-app-wallpaper-position', `${wallpaper.x}% ${wallpaper.y}%`);
+    root.style.setProperty('--aew-app-wallpaper-zoom', String(wallpaper.zoom / 100));
+    root.style.setProperty('--aew-app-wallpaper-opacity', String(wallpaper.opacity / 100));
+    root.style.setProperty('--aew-app-wallpaper-blur', `${wallpaper.blur}px`);
+    root.style.setProperty('--aew-app-wallpaper-brightness', String(wallpaper.brightness / 100));
     root.dataset.aewWallpaperActive = wallpaperUrl ? 'true' : 'false';
-  }, [s.language, s.theme, s.accent, s.density, s.fontScale, s.themeWallpaperOverlay, themeWallpaperUrls]);
+  }, [s.language, s.theme, s.accent, s.customAccentColor, s.themeSurfaceColors, s.density, s.fontScale, s.themeWallpaperOverlay, s.themeWallpaperAdjustments, themeWallpaperUrls]);
   const setLanguage = useCallback((language: AppLanguage) => setS((p) => ({ ...p, language })), []);
   const setEnglish = useCallback((english: boolean) => setS((p) => ({ ...p, english })), []);
   const setBoardBackground = useCallback((boardBackground: BoardBackground) => setS((p) => ({ ...p, boardBackground })), []);
   const setValue = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
-    setS((p) => ({ ...p, [key]: value }));
+    setS((p) => {
+      if (key === 'themePreference') {
+        const preference = value as ThemePreference;
+        const theme = preference === 'system'
+          ? (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : preference;
+        return { ...p, themePreference: preference, theme };
+      }
+      return { ...p, [key]: value };
+    });
   }, []);
   const t = useCallback((ar: string, en: string) => (
     localizeText(ar, en, s.language, s.english)
