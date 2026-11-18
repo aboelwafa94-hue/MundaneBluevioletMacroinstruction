@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 import { ACTIONS, useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
-import type { WhiteboardDisplaySettings } from '@/lib/whiteboard-state';
+import { WHITEBOARD_PAPER_SIZE_OPTIONS, WHITEBOARD_TEMPLATE_OPTIONS, type WhiteboardDisplaySettings } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -1105,10 +1105,28 @@ export default function SettingsCenterPage() {
             <ChoiceButtons value={settings.whiteboardDisplay.orientation} testPrefix="whiteboard-orientation-default"
               onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, orientation: value as WhiteboardDisplaySettings['orientation'] })}
               options={[
-                { value: 'original', label: t('حسب أبعاد الملف', 'Match file') },
+                ...(settings.whiteboardDisplay.paperSize === 'original'
+                  ? [{ value: 'original' as const, label: t('حسب أبعاد الملف', 'Match file') }]
+                  : []),
                 { value: 'portrait', label: t('طولي', 'Portrait') },
                 { value: 'landscape', label: t('عرضي', 'Landscape') },
               ]} />
+          </SettingCard>
+          <SettingCard id="whiteboard-paper-size-default" title={t('مقاس صفحة السبورة الافتراضي', 'Default whiteboard paper size')}>
+            <ChoiceButtons value={settings.whiteboardDisplay.paperSize} testPrefix="whiteboard-paper-size-default"
+              onChange={(value) => updateSetting('whiteboardDisplay', {
+                ...settings.whiteboardDisplay,
+                paperSize: value as WhiteboardDisplaySettings['paperSize'],
+                orientation: value === 'original'
+                  ? 'original'
+                  : settings.whiteboardDisplay.orientation === 'original' ? 'portrait' : settings.whiteboardDisplay.orientation,
+              })}
+              options={WHITEBOARD_PAPER_SIZE_OPTIONS.map((choice) => ({ value: choice.value, label: t(choice.ar, choice.en) }))} />
+          </SettingCard>
+          <SettingCard id="whiteboard-template-default" title={t('قالب صفحة السبورة الافتراضي', 'Default whiteboard page template')}>
+            <ChoiceButtons value={settings.whiteboardDisplay.template} testPrefix="whiteboard-template-default"
+              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, template: value as WhiteboardDisplaySettings['template'] })}
+              options={WHITEBOARD_TEMPLATE_OPTIONS.map((choice) => ({ value: choice.value, label: t(choice.ar, choice.en) }))} />
           </SettingCard>
           <SettingCard id="whiteboard-axis-default" title={t('اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction')}>
             <ChoiceButtons value={settings.whiteboardDisplay.scrollAxis} testPrefix="whiteboard-axis-default"
@@ -1118,7 +1136,7 @@ export default function SettingsCenterPage() {
                 { value: 'horizontal', label: t('أفقي', 'Horizontal') },
               ]} />
           </SettingCard>
-          <SettingCard id="board-background" title={t('الخلفية والسطور', 'Background and ruled lines')}
+          <SettingCard id="board-background" title={t('خلفية السبورة وخطوط القالب', 'Whiteboard background and template lines')}
             description={t('إعداد عام للسبورات كلها، منفصل عن صفحات PDF والتعليقات المحفوظة.', 'App-wide whiteboard appearance, separate from PDF pages and saved annotations.')}>
             <div className="space-y-3">
               <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
@@ -1131,19 +1149,19 @@ export default function SettingsCenterPage() {
                     aria-label={t('لون خلفية السبورة المخصص', 'Custom whiteboard background color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
                 </label>
               )}
-              <ToggleField testId="setting-whiteboard-ruled" label={t('إظهار سطور على السبورة', 'Show ruled lines')}
-                checked={settings.boardRuled} onChange={(value) => updateSetting('boardRuled', value)} />
-              {settings.boardRuled && <>
+              {(settings.whiteboardDisplay.template === 'ruled' || settings.whiteboardDisplay.template === 'grid') && (
                 <RangeField testId="setting-whiteboard-line-spacing" label={t('المسافة بين السطور', 'Line spacing')}
                   value={settings.boardLineSpacing} min={12} max={72} step={2}
                   onChange={(value) => updateSetting('boardLineSpacing', value)} suffix=" px" />
+              )}
+              {settings.whiteboardDisplay.template !== 'blank' && (
                 <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>{t('لون السطور', 'Line color')}</span>
+                  <span>{t('لون خطوط القالب', 'Template line color')}</span>
                   <input data-testid="setting-whiteboard-line-color" type="color" value={settings.boardLineColor}
                     onChange={(event) => updateSetting('boardLineColor', event.currentTarget.value)}
-                    aria-label={t('لون سطور السبورة', 'Whiteboard line color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+                    aria-label={t('لون خطوط قالب السبورة', 'Whiteboard template line color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
                 </label>
-              </>}
+              )}
             </div>
           </SettingCard>
           <SettingCard id="whiteboard-scroll-default" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}

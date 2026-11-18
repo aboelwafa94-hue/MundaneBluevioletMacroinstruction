@@ -32,6 +32,8 @@ test('whiteboard defaults are fullscreen and file overrides inherit app defaults
     orientation: 'landscape',
     displayMode: 'stretch',
     scrollAxis: 'vertical',
+    paperSize: 'original',
+    template: 'blank',
   });
   assert.deepEqual(
     patchWhiteboardDisplayOverrides(fileOverrides, { displayMode: 'full-screen' }, appDefaults),
@@ -46,12 +48,11 @@ test('whiteboard defaults are fullscreen and file overrides inherit app defaults
   assert.equal(whiteboardDisplaySettingsKey('doc-a'), 'aew:whiteboard-display:doc-a');
 });
 
-test('whiteboard file overrides cover background, ruled lines, and scroll preferences', () => {
+test('whiteboard file overrides cover backgrounds, templates, lines, and scroll preferences', () => {
   const defaults = {
     ...DEFAULT_WHITEBOARD_DISPLAY,
     background: 'light' as const,
     customColor: '#ffffff',
-    ruled: false,
     lineSpacing: 32,
     lineColor: '#c4d5df',
     scroll: { preset: 'normal' as const, sensitivity: 100 },
@@ -60,21 +61,24 @@ test('whiteboard file overrides cover background, ruled lines, and scroll prefer
     version: 2,
     overrides: {
       background: 'dark',
-      ruled: true,
+      template: 'grid',
+      paperSize: 'a3',
       lineSpacing: 48,
       scroll: { preset: 'fast', sensitivity: 145 },
     },
   });
   assert.deepEqual(saved, {
     background: 'dark',
-    ruled: true,
+    template: 'grid',
+    paperSize: 'a3',
     lineSpacing: 48,
     scroll: { preset: 'fast', sensitivity: 145 },
   });
   assert.deepEqual(
     patchWhiteboardFileSettingsOverrides(saved, {
       background: 'light',
-      ruled: false,
+      template: 'blank',
+      paperSize: 'original',
       lineSpacing: 32,
       scroll: { preset: 'normal', sensitivity: 100 },
     }, defaults),
@@ -95,11 +99,13 @@ test('whiteboard scrolling has independent local settings and does not alter PDF
 });
 
 test('whiteboard settings are reachable in the workspace bar and apply to the board surface only', async () => {
-  const [workspace, menu, settings, scrollSettings, css] = await Promise.all([
+  const [workspace, menu, settings, settingsCenter, scrollSettings, exporter, css] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/whiteboard-settings-menu.tsx', import.meta.url), 'utf8'),
     readFile(new URL('./settings.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
     readFile(new URL('./scroll-settings.ts', import.meta.url), 'utf8'),
+    readFile(new URL('./whiteboard-export.ts', import.meta.url), 'utf8'),
     readFile(new URL('../index.css', import.meta.url), 'utf8'),
   ]);
   assert.match(workspace, /layer === 'board' && \(/);
@@ -127,15 +133,32 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(menu, /data-testid="button-whiteboard-export"/);
   assert.match(workspace, /useInputMode\(\s*\(factor\) => pinchZoomRef\.current\(factor\),\s*activeScrollSettings/);
   assert.match(menu, /data-testid="whiteboard-custom-color"/);
-  assert.match(menu, /data-testid="whiteboard-ruled-toggle"/);
+  assert.match(menu, /data-testid=\{`whiteboard-template-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid="whiteboard-line-spacing"/);
   assert.match(menu, /data-testid="whiteboard-line-color"/);
   assert.match(menu, /data-testid={`whiteboard-scroll-\$\{preset\.value\}`}/);
   assert.match(settings, /boardRuled: false/);
   assert.match(settings, /boardLineSpacing: 32/);
   assert.match(settings, /whiteboardDisplay: \{ \.\.\.DEFAULT_WHITEBOARD_DISPLAY \}/);
+  assert.match(settings, /persistedWhiteboard\.template == null && persisted\.boardRuled === true/);
   assert.match(scrollSettings, /WHITEBOARD_SCROLL_SETTINGS_KEY/);
   assert.match(css, /\.whiteboard-surface\.is-ruled/);
+  assert.match(css, /\.whiteboard-surface\[data-board-template="grid"\]/);
+  assert.match(workspace, /data-board-template=\{p\.boardTemplate\}/);
+  assert.match(workspace, /whiteboardDisplay\.paperSize\)/);
+  assert.match(workspace, /template: whiteboardDisplay\.template/);
+  assert.match(menu, /data-testid=\{`whiteboard-paper-size-\$\{choice\.value\}`\}/);
+  assert.match(menu, /data-testid=\{`whiteboard-template-\$\{choice\.value\}`\}/);
+  assert.match(workspace, /onPaperSizeChange=\{\(paperSize\) => updateWhiteboardDisplay\(\{\s*paperSize,\s*orientation:/);
+  assert.match(workspace, /onTemplateChange=\{\(template\) => updateWhiteboardDisplay\(\{ template \}\)\}/);
+  assert.match(settingsCenter, /whiteboard-paper-size-default/);
+  assert.match(settingsCenter, /whiteboard-template-default/);
+  assert.match(exporter, /whiteboardTemplateDividerPositions/);
+  assert.match(exporter, /appearance\.template === 'ruled' \|\| appearance\.template === 'grid'/);
+  assert.match(exporter, /appearance\.paperSize/);
+  const backgroundIndex = workspace.indexOf('data-board-template={p.boardTemplate}');
+  const annotationIndex = workspace.indexOf('<AnnotationLayer');
+  assert.ok(backgroundIndex >= 0 && annotationIndex > backgroundIndex, 'template surface is rendered before annotations');
 });
 
 test('fullscreen page navigation and mode controls share one persisted collapsible bar', async () => {

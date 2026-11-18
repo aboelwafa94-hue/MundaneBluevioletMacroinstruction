@@ -85,6 +85,15 @@ export function writeJSON(key: string, v: unknown) {
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [s, setS] = useState<Settings>(() => {
     const saved = readJSON<Partial<Settings>>(KEY, DEFAULT_SETTINGS);
+    let persisted: Record<string, unknown> = {};
+    try {
+      const raw = localStorage.getItem(KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) persisted = parsed as Record<string, unknown>;
+    } catch { /* use the normalized defaults if stored preferences are unavailable */ }
+    const persistedWhiteboard = persisted.whiteboardDisplay && typeof persisted.whiteboardDisplay === 'object'
+      ? persisted.whiteboardDisplay as Record<string, unknown>
+      : {};
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
@@ -98,7 +107,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         ? Math.round(Math.max(12, Math.min(72, saved.boardLineSpacing!))) : DEFAULT_SETTINGS.boardLineSpacing,
       boardLineColor: typeof saved.boardLineColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardLineColor)
         ? saved.boardLineColor : DEFAULT_SETTINGS.boardLineColor,
-      whiteboardDisplay: normalizeWhiteboardDisplaySettings(saved.whiteboardDisplay ?? DEFAULT_SETTINGS.whiteboardDisplay),
+      whiteboardDisplay: normalizeWhiteboardDisplaySettings({
+        ...(saved.whiteboardDisplay ?? DEFAULT_SETTINGS.whiteboardDisplay),
+        ...(persistedWhiteboard.template == null && persisted.boardRuled === true ? { template: 'ruled' as const } : {}),
+      }),
       theme: saved.theme === 'light' ? 'light' : 'dark',
       themeWallpaperOverlay: {
         dark: normalizeWallpaperOverlay(saved.themeWallpaperOverlay?.dark, DEFAULT_SETTINGS.themeWallpaperOverlay.dark),

@@ -66,7 +66,7 @@ import {
   setBoardPageReference, sourcePageForBoardPage,
   whiteboardDisplaySettingsKey, whiteboardPageSize,
   type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode,
-  type WhiteboardFileSettingsOverrides, type WhiteboardOrientation,
+  type WhiteboardFileSettingsOverrides, type WhiteboardOrientation, type WhiteboardTemplate,
 } from '@/lib/whiteboard-state';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
@@ -1353,7 +1353,7 @@ function Workspace({
     navigate('/');
   };
   const {
-    t, boardBackground, boardCustomColor, boardRuled, boardLineSpacing, boardLineColor,
+    t, boardBackground, boardCustomColor, boardLineSpacing, boardLineColor,
     theme, whiteboardDisplay: globalWhiteboardDisplay,
   } = useSettings();
   const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
@@ -1361,7 +1361,6 @@ function Workspace({
     ...globalWhiteboardDisplay,
     background: boardBackground,
     customColor: boardCustomColor,
-    ruled: boardRuled,
     lineSpacing: boardLineSpacing,
     lineColor: boardLineColor,
     scroll: { preset: whiteboardScrollSettings.preset, sensitivity: whiteboardScrollSettings.sensitivity },
@@ -1408,7 +1407,6 @@ function Workspace({
   const whiteboardDisplay = resolveWhiteboardDisplaySettings(globalWhiteboardDisplay, whiteboardDisplayOverrides);
   const whiteboardBackground = whiteboardDisplayOverrides.background ?? boardBackground;
   const whiteboardCustomColor = whiteboardDisplayOverrides.customColor ?? boardCustomColor;
-  const whiteboardRuled = whiteboardDisplayOverrides.ruled ?? boardRuled;
   const whiteboardLineSpacing = whiteboardDisplayOverrides.lineSpacing ?? boardLineSpacing;
   const whiteboardLineColor = whiteboardDisplayOverrides.lineColor ?? boardLineColor;
   const effectiveWhiteboardScrollSettings = normalizeScrollSettings(
@@ -2600,13 +2598,13 @@ function Workspace({
   const currentSourceSize = sharedWhiteboardMode ? NOTE_SIZE : sizes?.[page - 1] ?? NOTE_SIZE;
   const boardPageDimensions = whiteboardPageSize(whiteboardDisplay.orientation, {
     width: currentSourceSize.w, height: currentSourceSize.h,
-  });
+  }, whiteboardDisplay.paperSize);
   const layout = useMemo<Layout | null>(() => {
     if (!layoutSizes) return null;
     const rotated = layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270);
     const pages = layer === 'board'
       ? layoutSizes.map((size) => {
-        const boardSize = whiteboardPageSize(whiteboardDisplay.orientation, { width: size.w, height: size.h });
+        const boardSize = whiteboardPageSize(whiteboardDisplay.orientation, { width: size.w, height: size.h }, whiteboardDisplay.paperSize);
         return { w: boardSize.width, h: boardSize.height };
       })
       : layoutSizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
@@ -2691,7 +2689,7 @@ function Workspace({
       totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, box.w, box.h]);
+  }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, box.w, box.h]);
   layoutRef.current = layout;
   const pageCount = sharedWhiteboardMode ? 1 : sizes?.length ?? meta?.pageCount ?? 1;
   const spreadStartPage = Math.floor((page - 1) / 2) * 2 + 1;
@@ -3589,7 +3587,7 @@ function Workspace({
       }
       const boardPage = Math.max(1, Math.min(pageCount, layerViewsRef.current.board?.page ?? pageNumber));
       const boardPageSourceSize = sizes?.[boardPage - 1] ?? { w: pageWidth, h: pageHeight };
-      const boardSize = whiteboardPageSize(whiteboardDisplay.orientation, { width: boardPageSourceSize.w, height: boardPageSourceSize.h });
+      const boardSize = whiteboardPageSize(whiteboardDisplay.orientation, { width: boardPageSourceSize.w, height: boardPageSourceSize.h }, whiteboardDisplay.paperSize);
       const rotated = rotation === 90 || rotation === 270;
       const cropW = rotated ? region.h : region.w, cropH = rotated ? region.w : region.h;
       const factor = Math.min((boardSize.width * 0.78) / Math.max(1, cropW), (boardSize.height * 0.46) / Math.max(1, cropH));
@@ -3612,7 +3610,7 @@ function Workspace({
     } catch (error) {
       setSaveError(`تعذر قص السؤال: ${(error as Error).message}`);
     }
-  }, [commit, docId, layer, loadAnnotationRecord, meta, pageCount, pdf, sizes, switchLayer, t, toast, updateBoardSourceReference, whiteboardDisplay.orientation]);
+  }, [commit, docId, layer, loadAnnotationRecord, meta, pageCount, pdf, sizes, switchLayer, t, toast, updateBoardSourceReference, whiteboardDisplay.orientation, whiteboardDisplay.paperSize]);
 
   const addExamQuestion = useCallback(async (draft: ExamQuestionDraft) => {
     if (!meta || meta.kind !== 'pdf') return;
@@ -3871,8 +3869,9 @@ function Workspace({
       }
       const result = await createWhiteboardExport(pages, {
         orientation: whiteboardDisplay.orientation,
+        paperSize: whiteboardDisplay.paperSize,
+        template: whiteboardDisplay.template,
         background: whiteboardBackground === 'dark' ? '#0b111b' : whiteboardBackground === 'custom' ? whiteboardCustomColor : '#ffffff',
-        ruled: whiteboardRuled,
         lineSpacing: whiteboardLineSpacing,
         lineColor: whiteboardLineColor,
       }, format, meta.title, highlightBehindInk);
@@ -3891,8 +3890,8 @@ function Workspace({
       setWhiteboardExportBusy(false);
     }
   }, [
-    whiteboardBackground, whiteboardCustomColor, whiteboardLineColor, whiteboardLineSpacing, whiteboardRuled, boardPageDimensions.height, boardPageDimensions.width,
-    docId, flush, getAnnotations, highlightBehindInk, layer, meta, pageCount, sizes, t, toast, whiteboardDisplay.orientation,
+    whiteboardBackground, whiteboardCustomColor, whiteboardLineColor, whiteboardLineSpacing, boardPageDimensions.height, boardPageDimensions.width,
+    docId, flush, getAnnotations, highlightBehindInk, layer, meta, pageCount, sizes, t, toast, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.template,
   ]);
 
   const deleteSelected = useCallback(() => {
@@ -4852,9 +4851,10 @@ function Workspace({
                       orientation={whiteboardDisplay.orientation}
                       displayMode={whiteboardDisplay.displayMode}
                       scrollAxis={whiteboardDisplay.scrollAxis}
+                      paperSize={whiteboardDisplay.paperSize}
+                      template={whiteboardDisplay.template}
                       background={whiteboardBackground}
                       customColor={whiteboardCustomColor}
-                      ruled={whiteboardRuled}
                       lineSpacing={whiteboardLineSpacing}
                       lineColor={whiteboardLineColor}
                       scrollSettings={{ preset: effectiveWhiteboardScrollSettings.preset, sensitivity: effectiveWhiteboardScrollSettings.sensitivity }}
@@ -4865,9 +4865,15 @@ function Workspace({
                       onOrientationChange={changeWhiteboardOrientation}
                       onDisplayModeChange={changeWhiteboardDisplayMode}
                       onScrollAxisChange={updateWhiteboardAxis}
+                      onPaperSizeChange={(paperSize) => updateWhiteboardDisplay({
+                        paperSize,
+                        orientation: paperSize === 'original'
+                          ? 'original'
+                          : whiteboardDisplay.orientation === 'original' ? 'portrait' : whiteboardDisplay.orientation,
+                      })}
+                      onTemplateChange={(template) => updateWhiteboardDisplay({ template })}
                       onBackgroundChange={(background) => updateWhiteboardDisplay({ background })}
                       onCustomColorChange={(customColor) => updateWhiteboardDisplay({ customColor })}
-                      onRuledChange={(ruled) => updateWhiteboardDisplay({ ruled })}
                       onLineSpacingChange={(lineSpacing) => updateWhiteboardDisplay({ lineSpacing })}
                       onLineColorChange={(lineColor) => updateWhiteboardDisplay({ lineColor })}
                       onScrollSettingsChange={(scroll) => updateWhiteboardDisplay({ scroll })}
@@ -5252,10 +5258,10 @@ function Workspace({
                     paper={meta!.paper ?? 'grid'}
                     boardBackground={whiteboardBackground}
                     boardCustomColor={whiteboardCustomColor}
-                    boardRuled={whiteboardRuled}
+                    boardTemplate={whiteboardDisplay.template}
                     boardLineSpacing={whiteboardLineSpacing}
                     boardLineColor={whiteboardLineColor}
-                    boardLineScale={layout.hs[i] / Math.max(1, whiteboardPageSize(whiteboardDisplay.orientation, { width: sz.w, height: sz.h }).height)}
+                    boardLineScale={layout.hs[i] / Math.max(1, whiteboardPageSize(whiteboardDisplay.orientation, { width: sz.w, height: sz.h }, whiteboardDisplay.paperSize).height)}
                     pdf={pdf}
                     pptxRenderer={pptxRenderer}
                     pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
@@ -5718,9 +5724,10 @@ function Workspace({
                 orientation={whiteboardDisplay.orientation}
                 displayMode={whiteboardDisplay.displayMode}
                 scrollAxis={whiteboardDisplay.scrollAxis}
+                paperSize={whiteboardDisplay.paperSize}
+                template={whiteboardDisplay.template}
                 background={whiteboardBackground}
                 customColor={whiteboardCustomColor}
-                ruled={whiteboardRuled}
                 lineSpacing={whiteboardLineSpacing}
                 lineColor={whiteboardLineColor}
                 scrollSettings={{ preset: effectiveWhiteboardScrollSettings.preset, sensitivity: effectiveWhiteboardScrollSettings.sensitivity }}
@@ -5731,9 +5738,15 @@ function Workspace({
                 onOrientationChange={changeWhiteboardOrientation}
                 onDisplayModeChange={changeWhiteboardDisplayMode}
                 onScrollAxisChange={updateWhiteboardAxis}
+                onPaperSizeChange={(paperSize) => updateWhiteboardDisplay({
+                  paperSize,
+                  orientation: paperSize === 'original'
+                    ? 'original'
+                    : whiteboardDisplay.orientation === 'original' ? 'portrait' : whiteboardDisplay.orientation,
+                })}
+                onTemplateChange={(template) => updateWhiteboardDisplay({ template })}
                 onBackgroundChange={(background) => updateWhiteboardDisplay({ background })}
                 onCustomColorChange={(customColor) => updateWhiteboardDisplay({ customColor })}
-                onRuledChange={(ruled) => updateWhiteboardDisplay({ ruled })}
                 onLineSpacingChange={(lineSpacing) => updateWhiteboardDisplay({ lineSpacing })}
                 onLineColorChange={(lineColor) => updateWhiteboardDisplay({ lineColor })}
                 onScrollSettingsChange={(scroll) => updateWhiteboardDisplay({ scroll })}
@@ -5795,7 +5808,7 @@ interface SlotProps {
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean; eraserSensitivity: number; eraserPressureEnabled: boolean;
   pressureCapability: PressureCapability;
-  boardBackground: BoardBackground; boardCustomColor: string; boardRuled: boolean; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
+  boardBackground: BoardBackground; boardCustomColor: string; boardTemplate: WhiteboardTemplate; boardLineSpacing: number; boardLineColor: string; boardLineScale: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   pptxTransitionFromPage: number | null; pptxTransitionId: number | null; onPptxTransitionComplete: (id: number) => void;
   penSettings: PenSettings; drawingProfile: DrawingToolProfile; highlightBehindInk: boolean;
@@ -5874,12 +5887,14 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         {p.layer === 'page' ? background : (
           <>
             <div data-testid={p.current ? 'whiteboard-canvas-background' : undefined} data-board-background={p.boardBackground}
-              data-board-ruled={p.boardRuled ? 'true' : 'false'}
-              className={cn('whiteboard-surface absolute inset-0', p.boardRuled && 'is-ruled')}
+              data-board-template={p.boardTemplate}
+              data-board-ruled={p.boardTemplate === 'ruled' ? 'true' : 'false'}
+              className={cn('whiteboard-surface absolute inset-0', p.boardTemplate === 'ruled' && 'is-ruled')}
               style={{
                 backgroundColor: boardColor,
                 ['--whiteboard-line-color' as string]: p.boardLineColor,
                 ['--whiteboard-line-spacing' as string]: `${boardRuleSpacing}px`,
+                ['--whiteboard-guide-width' as string]: `${Math.max(1, p.boardLineScale * 0.7)}px`,
               }} />
             {p.overlay && (
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
