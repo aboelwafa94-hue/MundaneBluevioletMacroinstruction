@@ -16,6 +16,7 @@ import { PresenterPointer } from '@/components/presenter-pointer';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
+import { PageNumberInput } from '@/components/page-number-input';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
@@ -4635,7 +4636,9 @@ function Workspace({
         {visibleMainToolbarItems.includes('page-nav') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
           <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
           <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-0.5 text-xs font-mono-num">
-            <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="h-7 w-9 rounded-md border border-input bg-background text-center outline-none focus:border-ring sm:w-10" />
+            <PageNumberInput testId="input-page-number" label={t('رقم الصفحة', 'Page number')}
+              value={pageInput} onChange={setPageInput} onBlur={() => setPageInput(String(page))}
+              className="h-7 w-9 rounded-md border border-input bg-background text-center outline-none focus:border-ring sm:w-10" />
             <span data-testid="text-page-count" className="whitespace-nowrap px-0.5 text-[10px] text-muted-foreground sm:text-xs">/ {pageCount}</span>
           </form>
           <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page') + hint('nextPage')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
@@ -4810,7 +4813,9 @@ function Workspace({
                   <>
                     <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
                     <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
-                      <input data-testid="input-page-number" aria-label={t('رقم الصفحة', 'Page number')} inputMode="numeric" value={pageInput} onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ''))} onFocus={(e) => e.currentTarget.select()} onBlur={() => setPageInput(String(page))} className="w-10 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
+                      <PageNumberInput testId="input-page-number" label={t('رقم الصفحة', 'Page number')}
+                        value={pageInput} onChange={setPageInput} onBlur={() => setPageInput(String(page))}
+                        className="w-10 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
                       <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
                     </form>
                     <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
@@ -5008,10 +5013,10 @@ function Workspace({
                 else setFullscreenCounterValue(String(page));
                 setFullscreenCounterEditing(false);
               }} className="flex h-11 items-center gap-1 rounded-xl px-2">
-                <input autoFocus data-testid="input-fullscreen-page-counter" aria-label={t('رقم الصفحة للانتقال إليها', 'Page number to jump to')}
-                  inputMode="numeric" value={fullscreenCounterValue}
-                  onChange={(event) => setFullscreenCounterValue(event.target.value.replace(/[^0-9]/g, ''))}
-                  onFocus={(event) => event.currentTarget.select()}
+                <PageNumberInput autoFocus testId="input-fullscreen-page-counter"
+                  label={t('رقم الصفحة للانتقال إليها', 'Page number to jump to')}
+                  value={fullscreenCounterValue}
+                  onChange={setFullscreenCounterValue}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') {
                       event.preventDefault();

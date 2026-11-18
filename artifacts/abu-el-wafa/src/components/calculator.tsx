@@ -345,7 +345,9 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     });
   };
   const startResize = (e: React.PointerEvent<HTMLButtonElement>, axis: CalculatorResizeAxis) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    const penTipContact = e.pointerType === 'pen'
+      && (e.button === 0 || (e.buttons & 1) === 1);
+    if ((e.button !== 0 && !penTipContact) || (!e.isPrimary && !penTipContact)) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = boxRef.current?.getBoundingClientRect();

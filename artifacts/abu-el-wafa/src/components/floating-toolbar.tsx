@@ -820,6 +820,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     if (!shouldStartToolbarPan({
       pointerType: event.pointerType,
       button: event.button,
+      buttons: event.buttons,
       isPrimary: event.isPrimary,
       isInteractiveTarget,
       allowInteractiveTargets: true,
@@ -2458,7 +2459,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       ...hoverProps,
       onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
         hoverProps.onPointerDown(event);
-        const stylusContact = event.pointerType === 'pen' && (event.buttons & 1) === 1;
+        const stylusContact = event.pointerType === 'pen'
+          && (event.button === 0 || (event.buttons & 1) === 1);
         if (p.presentation.locked || event.button > 0 || (!event.isPrimary && !stylusContact)) return;
         radialModeDragRef.current = {
           pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false,
@@ -2924,6 +2926,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (!shouldStartRadialSwipe({
       pointerType: event.pointerType,
       button: event.button,
+      buttons: event.buttons,
       isPrimary: event.isPrimary,
       isIgnoredTarget,
       isInteractiveTarget,

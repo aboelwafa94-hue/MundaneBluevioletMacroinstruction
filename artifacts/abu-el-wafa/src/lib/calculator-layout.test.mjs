@@ -52,6 +52,8 @@ test('calculator edge handles resize one dimension and the corner preserves prop
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="button-calc-resize-width"/);
   assert.match(source, /data-testid="button-calc-resize-height"/);
+  assert.match(source, /const penTipContact = e\.pointerType === 'pen'[\s\S]*?\(e\.buttons & 1\) === 1/);
+  assert.match(source, /if \(\(e\.button !== 0 && !penTipContact\) \|\| \(!e\.isPrimary && !penTipContact\)\) return/);
   assert.match(source, /onPointerDown=\{\(event\) => startResize\(event, 'corner'\)\}/);
 });
 
