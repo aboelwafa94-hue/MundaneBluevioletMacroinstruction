@@ -4,6 +4,7 @@ import {
   shouldStartToolbarPan,
   shouldStartRadialSwipe,
   radialToolDragDelta,
+  radialToolSettingsPosition,
   radialToolScrollDelta,
   toolbarPanPosition,
   toolbarPopoverPosition,
@@ -121,4 +122,25 @@ test('toolbar menus flip to the available side and stay inside the viewport', ()
     anchor: { top: 160, left: 550, right: 590, bottom: 190 },
     panelWidth: 220, panelHeight: 160, viewportWidth: 600, viewportHeight: 480, preferredSide: 'right',
   }), { top: 160, left: 322, side: 'left' });
+});
+
+test('radial tool settings stay beside the radial and flip inward near screen edges', () => {
+  assert.deepEqual(radialToolSettingsPosition({
+    radial: { top: 100, left: 20, right: 170, bottom: 300 },
+    panelWidth: 380, panelHeight: 500, viewportWidth: 1200, viewportHeight: 800,
+  }), { top: 8, left: 182, side: 'right' });
+  assert.deepEqual(radialToolSettingsPosition({
+    radial: { top: 180, left: 1060, right: 1190, bottom: 360 },
+    panelWidth: 380, panelHeight: 500, viewportWidth: 1200, viewportHeight: 800,
+  }), { top: 20, left: 668, side: 'left' });
+});
+
+test('radial tool settings remain clamped when the radial is near the viewport center or bottom', () => {
+  const position = radialToolSettingsPosition({
+    radial: { top: 690, left: 500, right: 650, bottom: 790 },
+    panelWidth: 380, panelHeight: 680, viewportWidth: 900, viewportHeight: 800,
+  });
+  assert.equal(position.side, 'left');
+  assert.ok(position.left >= 8 && position.left + 380 <= 892);
+  assert.ok(position.top >= 8 && position.top + 680 <= 792);
 });

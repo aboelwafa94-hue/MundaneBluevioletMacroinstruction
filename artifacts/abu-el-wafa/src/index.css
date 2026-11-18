@@ -1510,6 +1510,20 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   --tool-settings-enter-offset: 12px;
   inset-inline-start: max(8px, env(safe-area-inset-right, 0px));
 }
+.radial-tool-settings-popover {
+  --tool-settings-enter-offset: -12px;
+  display: flex;
+  height: min(82dvh, 680px);
+  max-height: calc(100dvh - 16px);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 0;
+  animation: tool-settings-enter var(--studio-motion-sheet) var(--studio-motion-ease) both;
+}
+.radial-tool-settings-popover[data-radial-flyout-side="left"] {
+  --tool-settings-enter-offset: 12px;
+}
 @keyframes tool-settings-enter {
   from { opacity: 0; transform: translateX(var(--tool-settings-enter-offset)); }
   to { opacity: 1; transform: translateX(0); }
