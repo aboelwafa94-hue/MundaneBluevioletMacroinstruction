@@ -11,8 +11,23 @@ export function selectionBounds(points) {
   return Number.isFinite(w * h) ? { x, y, w, h } : null;
 }
 
-export function canStartTeacherSelectionPointer(pointerType, button, isPrimary, allowTouch = false) {
-  return isPrimary === true && button === 0
+export function canStartTeacherSelectionPointer(
+  pointerType,
+  button,
+  isPrimary,
+  allowTouch = false,
+  buttons = 0,
+  allowWindowsTabletFallback = false,
+) {
+  const penTipContact = pointerType === 'pen'
+    && (button === 0 || (button === -1 && (Number(buttons) & 1) === 1));
+  const trackedMouseContact = allowWindowsTabletFallback
+    && pointerType === 'mouse' && button === 0 && (Number(buttons) & 1) === 1;
+  const primaryPress = button === 0 || penTipContact;
+  const primaryPointer = isPrimary === true
+    || (allowWindowsTabletFallback && penTipContact)
+    || trackedMouseContact;
+  return primaryPress && primaryPointer
     && (pointerType === 'mouse' || pointerType === 'pen' || (allowTouch && pointerType === 'touch'));
 }
 

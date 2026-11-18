@@ -277,7 +277,7 @@ test('Modern 3D Floating Bar removes duplicate brush buttons and raises the acti
   assert.match(component, /p\.presentation\.floatingBarIconStyle === 'modern3d' \?/);
   assert.match(component, /onClick=\{\(\) => \{\s*if \(p\.presenterOn\) \{ setFly\(null\); p\.onTool\('pen'\); return; \}\s*if \(p\.tool === 'pen'\) toggle\('pen'\)/);
   assert.match(component, /p\.onBrush\(brush\); p\.onTool\('pen'\)/);
-  assert.match(styles, /\.toolbar-action\[aria-pressed="true"\] \.floating-bar-3d-icon\s*\{\s*transform:\s*translateY\(-2px\) scale\(1\.04\)/);
+  assert.match(styles, /\.toolbar-action\[aria-pressed="true"\] \.floating-bar-3d-icon\s*\{\s*transform:\s*translateY\(-5px\) scale\(1\.04\)/);
   assert.match(styles, /toolbar-tools-viewport \.floating-bar-3d-icon\s*\{\s*width:\s*48px;\s*height:\s*48px;/);
   assert.match(styles, /data-testid="button-toolbar-style"\][\s\S]*?display:\s*none/s);
 });

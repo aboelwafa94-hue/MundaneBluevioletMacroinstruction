@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Calculator as CalcIcon, GripHorizontal, GripVert
 import { isTauri } from '@tauri-apps/api/core';
 import { errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
+import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { useActionHandlers } from '@/lib/remote';
 import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-stack';
 import { cn } from '@/lib/utils';
@@ -226,6 +227,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
 }) {
   const { t, english } = useSettings();
   const isAndroidTauri = isTauri() && /android/i.test(navigator.userAgent);
+  const allowWindowsPenFallback = isTauri() && /windows/i.test(navigator.userAgent);
   // Merge the old memory/history-only record without discarding existing data.
   const [st, setSt] = useState<Persist>(() => {
     const saved = readJSON<Partial<Persist>>(KEY, {});
@@ -345,9 +347,13 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     });
   };
   const startResize = (e: React.PointerEvent<HTMLButtonElement>, axis: CalculatorResizeAxis) => {
-    const penTipContact = e.pointerType === 'pen'
-      && (e.button === 0 || (e.buttons & 1) === 1);
-    if ((e.button !== 0 && !penTipContact) || (!e.isPrimary && !penTipContact)) return;
+    if (!shouldStartPointerDrag({
+      pointerType: e.pointerType,
+      button: e.button,
+      buttons: e.buttons,
+      isPrimary: e.isPrimary,
+      allowNonPrimaryPen: allowWindowsPenFallback,
+    })) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = boxRef.current?.getBoundingClientRect();

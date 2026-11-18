@@ -17,6 +17,7 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
+import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
@@ -4438,9 +4439,13 @@ function Workspace({
     e.preventDefault(); e.stopPropagation();
   };
   const onModeButtonPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const primaryContact = event.button === 0
-      || (event.pointerType === 'pen' && (event.buttons & 1) === 1);
-    if (!event.isPrimary || !primaryContact) return;
+    if (!shouldStartPointerDrag({
+      pointerType: event.pointerType,
+      button: event.button,
+      buttons: event.buttons,
+      isPrimary: event.isPrimary,
+      allowNonPrimaryPen: windowsDesktopInput,
+    })) return;
     modeButtonDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -5563,9 +5568,11 @@ function Workspace({
             presenterStyle={remote.presenter.style}
             presenterSize={remote.presenter.size}
             presenterColor={remote.presenter.color}
+            presenterTrailDurationSeconds={remote.presenter.trailDurationSeconds}
             onPresenterStyle={(style) => remote.setPresenter({ style })}
             onPresenterSize={(size) => remote.setPresenter({ size })}
             onPresenterColor={(color) => remote.setPresenter({ color })}
+            onPresenterTrailDuration={(seconds) => remote.setPresenter({ trailDurationSeconds: seconds })}
             onTogglePresenter={() => {
               const next = !presenterOn;
               setPresenterOn(next);
@@ -5995,7 +6002,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pageWidth={p.pageW}
             pageHeight={p.pageH}
             rotation={p.rotation}
-            allowTouch={p.teacherSelectionMode === 'crop'}
+            allowTouch={p.teacherSelectionMode === 'crop'
+              || (p.teacherSelectionMode === 'cover' && p.windowsDesktopInput)}
+            allowWindowsTabletFallback={p.windowsDesktopInput}
             onComplete={(points) => p.onTeacherSelectionComplete(p.teacherSelectionMode!, points, p.n, p.pageW, p.pageH, p.rotation)}
             onCancel={p.onTeacherSelectionCancel}
           />
