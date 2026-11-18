@@ -98,3 +98,17 @@ mtime_ms = 1794588583004
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/190764f4-5814-4e49-99e0-c999f4493530/f3aad8fe-9a31-4935-aa46-dc3b7d6f9b6c"
 storage_version_token = "1794588613890128"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "4ewfLQ5TjO7PqG3OPN_2C"
+uri = "file://generated-artifacts/android/Abu-El-Wafa-Studio-Android-20261118-R1.zip"
+type = "unspecified"
+title = "تحميل نسخة Android APK"
+description = "يتضمن ZIP ملف APK من بناء ARM64، ويمكن تثبيته على أجهزة Android المتوافقة."
+logical_id = "dddcbde1-39a5-4455-afca-a4d8fbcad740"
+content_hash = "sha256:6f7233fe67d85a49a79c33b84435129a785827e3ed5e1d795446c50745ae67b0"
+size = 59352221
+mtime_ms = 1794998896602
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/dddcbde1-39a5-4455-afca-a4d8fbcad740/5c2105b5-8ef2-43f8-b5f1-a7d336b49de0"
+storage_version_token = "1794998906944106"
+content_type = "application/octet-stream"
