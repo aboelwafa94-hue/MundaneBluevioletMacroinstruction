@@ -2458,7 +2458,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       ...hoverProps,
       onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
         hoverProps.onPointerDown(event);
-        if (p.presentation.locked || event.button > 0 || !event.isPrimary) return;
+        const stylusContact = event.pointerType === 'pen' && (event.buttons & 1) === 1;
+        if (p.presentation.locked || event.button > 0 || (!event.isPrimary && !stylusContact)) return;
         radialModeDragRef.current = {
           pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false,
         };
@@ -2468,7 +2469,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         hoverProps.onPointerMove(event);
         const gesture = radialModeDragRef.current;
         if (!gesture || gesture.pointerId !== event.pointerId) return;
-        if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 8) return;
+        if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 5) return;
         if (!gesture.dragging) {
           gesture.dragging = true;
           onGripDown({
@@ -2916,6 +2917,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const onMateRingPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     const isIgnoredTarget = Boolean(target?.closest('[data-radial-ignore-swipe], [data-radial-fixed-control], [data-testid="radial-tool-options"]'));
+    const isInteractiveTarget = Boolean(target?.closest('button, [role="button"], input, select, textarea'));
     const ringBounds = radialRingRef.current?.getBoundingClientRect();
     const isToolHalf = isMateToolSide(event.clientX, ringBounds ?? null);
     if (!mateToolArcVisible || !isToolHalf) return;
@@ -2924,6 +2926,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       button: event.button,
       isPrimary: event.isPrimary,
       isIgnoredTarget,
+      isInteractiveTarget,
     })) return;
     radialSwipeCleanupRef.current?.();
     radialSuppressClickRef.current = false;

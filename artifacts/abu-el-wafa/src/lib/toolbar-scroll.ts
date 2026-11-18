@@ -19,10 +19,12 @@ export function shouldStartRadialSwipe(input: {
   button: number;
   isPrimary: boolean;
   isIgnoredTarget: boolean;
+  isInteractiveTarget?: boolean;
 }): boolean {
   const supportedPointer = input.pointerType === 'mouse' || input.pointerType === 'pen'
     || input.pointerType === 'touch';
-  return supportedPointer && input.button === 0 && input.isPrimary && !input.isIgnoredTarget;
+  return supportedPointer && input.button === 0 && input.isPrimary
+    && !input.isIgnoredTarget && input.isInteractiveTarget !== true;
 }
 
 export function toolbarWheelDelta(input: {

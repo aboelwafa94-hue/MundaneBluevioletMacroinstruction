@@ -85,6 +85,12 @@ test('Huawei radial swipe accepts primary mouse, pen, and touch but not option c
     pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: true,
   }), false);
   assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: false, isInteractiveTarget: true,
+  }), false, 'a stylus tap or slight drift on a tool button must select the tool, not start a radial swipe');
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: false, isInteractiveTarget: false,
+  }), true, 'a stylus can still swipe from an empty part of the tool arc');
+  assert.equal(shouldStartRadialSwipe({
     pointerType: 'mouse', button: 2, isPrimary: true, isIgnoredTarget: false,
   }), false);
   assert.equal(shouldStartRadialSwipe({
