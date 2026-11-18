@@ -96,8 +96,8 @@ test('fraction and result styles reserve visible space for exponents', async () 
   assert.match(styles, /\.calc-expression-exponent\s*\{[^}]*font-size:\s*\.68em/s);
   assert.match(styles, /\.calc-expression-radicand\s*\{[^}]*border-top:\s*1px solid currentColor/s);
   assert.match(styles, /text-calc-result"\] \.calc-expression-exponent/);
-  assert.match(styles, /text-calc-result"\] \.calc-expression-exponent\s*\{[^}]*transform:\s*translateY\(\.12em\)/s);
-  assert.match(styles, /\.calculator-inline-history-result \.calc-expression-exponent,\s*\.calculator-history-result \.calc-expression-exponent \{ transform: translateY\(\.12em\); \}/);
+  assert.match(styles, /text-calc-result"\] \.calc-expression-exponent\s*\{[^}]*transform:\s*translateY\(\.28em\)/s);
+  assert.match(styles, /\.calculator-inline-history-result \.calc-expression-exponent,\s*\.calculator-history-result \.calc-expression-exponent \{ transform: translateY\(\.28em\); \}/);
   assert.match(styles, /\.calc-expression-radicand/);
 });
 
