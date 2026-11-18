@@ -149,6 +149,7 @@ import {
 
 const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
+const WHITEBOARD_PAGE_GAP = 4;
 const PDF_CONTINUOUS_PAGE_GAP = 2;
 const mainToolbarGroupById = new Map(MAIN_TOOLBAR_CATALOG.map((entry) => [entry.id, entry.group] as const));
 type Size = { w: number; h: number };
@@ -2643,14 +2644,15 @@ function Workspace({
     }
     if (horizontal) {
       const maxH = Math.max(...hs, 1);
+      const horizontalPageGap = layer === 'board' ? WHITEBOARD_PAGE_GAP : GAP;
       let x = 12;
       for (let i = 0; i < layoutSizes.length; i++) {
         lefts[i] = x;
         tops[i] = pagePad + Math.round((maxH - hs[i]) / 2);
-        x += ws[i] + GAP;
+        x += ws[i] + horizontalPageGap;
         maxPtW = Math.max(maxPtW, pages[i].w);
       }
-      maxW = x - GAP - 12;
+      maxW = x - horizontalPageGap - 12;
       totalWidth = maxW + 24;
       total = maxH + pagePad + bottomPad;
     } else if (spread) {
@@ -2677,7 +2679,7 @@ function Workspace({
       maxW += 24;
       totalWidth = maxW;
     } else {
-      const pageGap = layer === 'page' ? PDF_CONTINUOUS_PAGE_GAP : GAP;
+      const pageGap = layer === 'page' ? PDF_CONTINUOUS_PAGE_GAP : WHITEBOARD_PAGE_GAP;
       let y = pagePad;
       for (let i = 0; i < layoutSizes.length; i++) {
         tops[i] = y;

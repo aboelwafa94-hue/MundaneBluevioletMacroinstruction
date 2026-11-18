@@ -98,6 +98,18 @@ test('whiteboard scrolling has independent local settings and does not alter PDF
   assert.notEqual(scrollGain(scrollSettingsForLayer('page', pdf, board)), scrollGain(scrollSettingsForLayer('board', pdf, board)));
 });
 
+test('whiteboard pages use a 4px gap on both axes without changing PDF or other layouts', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const GAP = 30;\s*const WHITEBOARD_PAGE_GAP = 4;\s*const PDF_CONTINUOUS_PAGE_GAP = 2;/);
+  assert.match(workspace, /const horizontalPageGap = layer === 'board' \? WHITEBOARD_PAGE_GAP : GAP;/);
+  assert.match(workspace, /x \+= ws\[i\] \+ horizontalPageGap/);
+  assert.match(workspace, /maxW = x - horizontalPageGap - 12/);
+  assert.match(workspace, /const pageGap = layer === 'page' \? PDF_CONTINUOUS_PAGE_GAP : WHITEBOARD_PAGE_GAP/);
+  assert.match(workspace, /y \+= hs\[i\] \+ pageGap/);
+  assert.match(workspace, /gap: PDF_CONTINUOUS_PAGE_GAP/);
+  assert.match(workspace, /y \+= row\.height \+ GAP/);
+});
+
 test('whiteboard settings are reachable in the workspace bar and apply to the board surface only', async () => {
   const [workspace, menu, settings, settingsCenter, scrollSettings, exporter, css] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
