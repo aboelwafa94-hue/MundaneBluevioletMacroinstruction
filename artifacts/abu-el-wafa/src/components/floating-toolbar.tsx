@@ -22,7 +22,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
-import { radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition, shouldStartPointerDrag, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
@@ -365,8 +365,8 @@ export interface FloatingToolbarProps {
   onColor: (c: string) => void; onPenColor: (c: string) => void; onLevel: (l: number) => void;
   onUndo: () => void; onRedo: () => void; onDelete: () => void; onClear: () => void;
   keys: Record<ActionId, string>;
-  presenterOn: boolean; dotVisible: boolean; presenterStyle: PointerStyle; presenterSize: number; presenterColor: string;
-  onPresenterStyle: (style: PointerStyle) => void; onPresenterSize: (size: number) => void; onPresenterColor: (color: string) => void;
+  presenterOn: boolean; dotVisible: boolean; presenterStyle: PointerStyle; presenterSize: number; presenterColor: string; presenterTrailDurationSeconds: number;
+  onPresenterStyle: (style: PointerStyle) => void; onPresenterSize: (size: number) => void; onPresenterColor: (color: string) => void; onPresenterTrailDuration: (seconds: number) => void;
   onTogglePresenter: () => void; onToggleDot: () => void;
   canUseGeometryTools: boolean; geometryToolsActive: boolean; onToggleGeometryTools: () => void;
   fullscreen: boolean; sharedPaneLayout: boolean; onFullscreen: () => void; onOpenSettings: () => void; onOpenPenSettings: () => void;
@@ -393,6 +393,67 @@ const PRESENTER_STYLE_OPTIONS: Array<{ value: PointerStyle; ar: string; en: stri
   { value: 'ring', ar: 'حلقة', en: 'Ring' },
   { value: 'spotlight', ar: 'بقعة ضوء', en: 'Spotlight' },
 ];
+
+function PresenterPointerOptionsPanel({
+  p,
+  testPrefix,
+  onOpenSettings,
+}: {
+  p: FloatingToolbarProps;
+  testPrefix: 'toolbar' | 'radial';
+  onOpenSettings: () => void;
+}) {
+  const { t } = useSettings();
+  return (
+    <div className="w-64 max-w-[calc(100vw-2rem)] space-y-3" data-testid={`${testPrefix}-pointer-options`}>
+      <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label={t('شكل المؤشر', 'Pointer style')}>
+        {PRESENTER_STYLE_OPTIONS.map((option) => (
+          <button key={option.value} type="button" role="radio" aria-checked={p.presenterStyle === option.value}
+            data-testid={`button-${testPrefix}-pointer-style-${option.value}`} onClick={() => p.onPresenterStyle(option.value)}
+            className={cn('min-h-8 rounded-lg border px-2 text-[11px] transition-colors', p.presenterStyle === option.value ? 'border-[hsl(var(--gold))] bg-secondary font-semibold' : 'border-border hover:bg-secondary')}>
+            {t(option.ar, option.en)}
+          </button>
+        ))}
+      </div>
+      <label className="flex items-center gap-2 text-[11px]">
+        <span className="shrink-0">{t('الحجم', 'Size')}</span>
+        <input data-testid={`input-${testPrefix}-pointer-size`} type="range" min={8} max={48} value={p.presenterSize}
+          onChange={(event) => p.onPresenterSize(Number(event.currentTarget.value))} className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
+        <span className="w-5 text-end font-mono-num">{p.presenterSize}</span>
+      </label>
+      <div className={cn('flex items-center justify-between gap-1', p.presenterStyle === 'laser' && 'opacity-40')}
+        role="radiogroup" aria-label={t('لون المؤشر', 'Pointer color')}>
+        {POINTER_COLORS.map((color) => (
+          <button key={color} type="button" role="radio" aria-checked={p.presenterColor === color}
+            aria-label={color} data-testid={`button-${testPrefix}-pointer-color-${color.slice(1)}`}
+            disabled={p.presenterStyle === 'laser'} onClick={() => p.onPresenterColor(color)}
+            className={cn('size-6 shrink-0 rounded-full border border-black/20', p.presenterColor === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')}
+            style={{ backgroundColor: color }} />
+        ))}
+      </div>
+      {p.presenterStyle === 'laser-line' && (
+        <label className="block space-y-1 text-[11px]">
+          <span className="flex items-center justify-between gap-2">
+            <span>{t('مدة بقاء خط الليزر بعد رفع القلم', 'Laser line fade time after release')}</span>
+            <span className="shrink-0 font-mono-num">{p.presenterTrailDurationSeconds} {t('ث', 's')}</span>
+          </span>
+          <input data-testid={`input-${testPrefix}-pointer-trail-duration`} type="range" min={1} max={30}
+            value={p.presenterTrailDurationSeconds}
+            onChange={(event) => p.onPresenterTrailDuration(Number(event.currentTarget.value))}
+            className="w-full accent-[hsl(var(--gold))]" />
+        </label>
+      )}
+      <button type="button" data-testid={`button-${testPrefix}-pointer-dot-toggle`} onClick={p.onToggleDot}
+        className="h-8 w-full rounded-lg bg-secondary px-2 text-[11px]">
+        {p.dotVisible ? t('إخفاء المؤشر', 'Hide pointer') : t('إظهار المؤشر', 'Show pointer')}
+      </button>
+      <button type="button" data-testid={`button-${testPrefix}-pointer-settings`} onClick={onOpenSettings}
+        className="h-8 w-full rounded-lg bg-secondary px-2 text-[11px]">
+        {t('المزيد من إعدادات المؤشر…', 'More pointer settings…')}
+      </button>
+    </div>
+  );
+}
 
 function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: () => void }) {
   const { t } = useSettings();
@@ -688,6 +749,7 @@ function AnimatedPageCount({ currentPage, totalPages, testId }: {
 
 export function FloatingToolbar(p: FloatingToolbarProps) {
   const { t } = useSettings();
+  const allowWindowsPenFallback = !p.androidRuntime && /windows/i.test(navigator.userAgent);
   const rootRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
@@ -825,6 +887,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       isInteractiveTarget,
       allowInteractiveTargets: true,
       allowTouch: true,
+      allowNonPrimaryPen: allowWindowsPenFallback,
     })) return;
     const canScroll = verticalScroll
       ? event.currentTarget.scrollHeight > event.currentTarget.clientHeight + 1
@@ -1455,35 +1518,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TBtn>
           {fly === 'pointer' && (
             <Flyout theme={toolbarTheme} style={flyPos} label={t('خيارات مؤشر العرض', 'Pointer options')} anchorToTrigger={compactScroll}>
-              <div className="w-64 max-w-[calc(100vw-2rem)] space-y-3">
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('خط الليزر يبقى أثناء الضغط ويختفي بعد 10 ثوانٍ من رفع القلم.', 'The laser line stays visible while held and fades 10 seconds after release.')}</p>
-                <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label={t('شكل المؤشر', 'Pointer style')}>
-                  {PRESENTER_STYLE_OPTIONS.map((option) => (
-                    <button key={option.value} type="button" role="radio" aria-checked={p.presenterStyle === option.value}
-                      data-testid={`button-toolbar-pointer-style-${option.value}`} onClick={() => p.onPresenterStyle(option.value)}
-                      className={cn('min-h-8 rounded-lg border px-2 text-[11px] transition-colors', p.presenterStyle === option.value ? 'border-[hsl(var(--gold))] bg-secondary font-semibold' : 'border-border hover:bg-secondary')}>
-                      {t(option.ar, option.en)}
-                    </button>
-                  ))}
-                </div>
-                <label className="flex items-center gap-2 text-[11px]">
-                  <span className="shrink-0">{t('الحجم', 'Size')}</span>
-                  <input data-testid="input-toolbar-pointer-size" type="range" min={8} max={48} value={p.presenterSize}
-                    onChange={(event) => p.onPresenterSize(Number(event.currentTarget.value))} className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
-                  <span className="w-5 text-end font-mono-num">{p.presenterSize}</span>
-                </label>
-                <div className={cn('flex items-center justify-between gap-1', p.presenterStyle === 'laser' && 'opacity-40')} role="radiogroup" aria-label={t('لون المؤشر', 'Pointer color')}>
-                  {POINTER_COLORS.map((color) => (
-                    <button key={color} type="button" role="radio" aria-checked={p.presenterColor === color}
-                      aria-label={color} data-testid={`button-toolbar-pointer-color-${color.slice(1)}`} disabled={p.presenterStyle === 'laser'}
-                      onClick={() => p.onPresenterColor(color)}
-                      className={cn('size-6 shrink-0 rounded-full border border-black/20', p.presenterColor === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')}
-                      style={{ backgroundColor: color }} />
-                  ))}
-                </div>
-                <button type="button" data-testid="button-pointer-dot-toggle" onClick={() => p.onToggleDot()} className="h-8 w-full rounded-lg bg-secondary px-2 text-[11px]">{p.dotVisible ? t('إخفاء المؤشر', 'Hide pointer') : t('إظهار المؤشر', 'Show pointer')}</button>
-                <button type="button" data-testid="button-pointer-settings" onClick={() => { setFly(null); p.onOpenSettings(); }} className="h-8 w-full rounded-lg bg-secondary px-2 text-[11px]">{t('المزيد من إعدادات المؤشر…', 'More pointer settings…')}</button>
-              </div>
+              <PresenterPointerOptionsPanel p={p} testPrefix="toolbar"
+                onOpenSettings={() => { setFly(null); p.onOpenSettings(); }} />
             </Flyout>
           )}
         </div>
@@ -2394,6 +2430,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   onGripDown: (e: GripPointerStart) => void; onGripMove: (e: React.PointerEvent) => void;
   onGripUp: (e: React.PointerEvent) => void; onGripKey: (e: React.KeyboardEvent) => void;
 }) {
+  const allowWindowsPenFallback = !p.androidRuntime && /windows/i.test(navigator.userAgent);
   const { t } = useSettings();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
@@ -2459,9 +2496,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       ...hoverProps,
       onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
         hoverProps.onPointerDown(event);
-        const stylusContact = event.pointerType === 'pen'
-          && (event.button === 0 || (event.buttons & 1) === 1);
-        if (p.presentation.locked || event.button > 0 || (!event.isPrimary && !stylusContact)) return;
+        if (p.presentation.locked || !shouldStartPointerDrag({
+          pointerType: event.pointerType,
+          button: event.button,
+          buttons: event.buttons,
+          isPrimary: event.isPrimary,
+          allowNonPrimaryPen: allowWindowsPenFallback,
+        })) return;
         radialModeDragRef.current = {
           pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false,
         };
@@ -2930,6 +2971,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       isPrimary: event.isPrimary,
       isIgnoredTarget,
       isInteractiveTarget,
+      allowNonPrimaryPen: allowWindowsPenFallback,
     })) return;
     radialSwipeCleanupRef.current?.();
     radialSuppressClickRef.current = false;
@@ -3563,13 +3605,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           radialToolSettings
             ? 'radial-tool-settings-popover w-[min(380px,calc(100vw-16px))]'
             : 'max-h-[min(68dvh,440px)] overflow-y-auto p-2.5',
-          ['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors'].includes(fly)
+           ['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'].includes(fly)
             ? radialToolSettings ? '' : 'w-[min(320px,calc(100vw-16px))]'
             : 'w-60',
        )}
        data-toolbar-theme={p.presentation.theme} data-radial-flyout-side={flyPosition?.side ?? 'auto'} data-toolbar-tool-settings={radialToolSettings ? 'true' : undefined} dir="rtl"
         style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
-          <div className={cn('flex items-center justify-between gap-2', radialToolSettings ? 'tool-settings-heading' : 'mb-1.5')}><strong className="text-xs">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : t('المؤشر', 'Pointer')}</strong>
+          <div className={cn('flex items-center justify-between gap-2', radialToolSettings ? 'tool-settings-heading' : 'mb-1.5')}><strong className="text-xs">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : fly === 'pointer' ? t('إعدادات مؤشر الليزر', 'Laser pointer settings') : t('المؤشر', 'Pointer')}</strong>
           <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-6 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button></div>
         <div className={radialToolSettings ? 'tool-settings-scroll' : undefined}>
         {fly === 'utility' && <div className="grid grid-cols-4 gap-1">
@@ -3596,7 +3638,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           {colorOptions('radial')}
           {widths}
         </div>}
-       {fly === 'pointer' && <div className="space-y-2"><button type="button" data-testid="button-radial-toggle-pointer" onClick={p.onTogglePresenter} className="h-9 w-full rounded-lg bg-secondary text-xs">{p.presenterOn ? t('إيقاف مؤشر العرض', 'Turn pointer off') : t('تشغيل مؤشر العرض', 'Turn pointer on')}</button><button type="button" data-testid="button-radial-toggle-pointer-dot" onClick={p.onToggleDot} className="h-9 w-full rounded-lg bg-secondary text-xs">{p.dotVisible ? t('إخفاء النقطة', 'Hide dot') : t('إظهار النقطة', 'Show dot')}</button><button type="button" data-testid="button-radial-pointer-settings" onClick={() => { setFly(null); p.onOpenSettings(); }} className="h-9 w-full rounded-lg bg-secondary text-xs">{t('خيارات الليزر والحجم واللون…', 'Laser, size & color options…')}</button></div>}
+        {fly === 'pointer' && <PresenterPointerOptionsPanel p={p} testPrefix="radial"
+          onOpenSettings={() => { setFly(null); p.onOpenSettings(); }} />}
         {fly === 'width' && <div className="space-y-2">{widths}</div>}
         {fly === 'color' && <div className="space-y-3">
           {colorOptions('radial')}

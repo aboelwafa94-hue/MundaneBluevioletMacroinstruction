@@ -74,7 +74,7 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /p\.hasDocumentAnnotationRecovery/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
   assert.match(source, /'max-h-\[min\(68dvh,440px\)\] overflow-y-auto p-2\.5'/);
-  assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);
+  assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*overscroll-behavior:\s*contain/s);
   assert.match(css, /\.eraser-mode-grid\s*\{[^}]*repeat\(auto-fit,\s*minmax\(min\(100%,\s*88px\),\s*1fr\)\)/s);
@@ -102,6 +102,7 @@ test('drawing tool settings use a safe-area side panel with a fixed header and s
   assert.equal((source.match(/toolSettings(?:\s|=)/g) ?? []).length >= 4, true,
     'main toolbar and smart dock should opt into the shared settings surface');
   assert.match(source, /radialToolSettings = \['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
+  assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)/);
   assert.match(source, /radialToolSettings\s*\?\s*'radial-tool-settings-popover w-\[min\(380px,calc\(100vw-16px\)\)\]'/);
   assert.match(source, /className="tool-settings-scroll"/);
   assert.match(source, /data-testid="button-close-tool-settings"/);

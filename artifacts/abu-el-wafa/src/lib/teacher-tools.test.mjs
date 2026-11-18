@@ -4,10 +4,21 @@ import { readFile } from 'node:fs/promises';
 import {
   canStartTeacherSelectionPointer, cropCanvasToPng, normalizeSelection, resizeBoxFromHandle, scalePointsToBox, selectionBounds, validateExamQuestion,
 } from './teacher-tools.mjs';
+import { orderAnnotationsByInkLayer } from './annotations.ts';
 
 test('teacher selection accepts touch only when the active selection allows it', () => {
   assert.equal(canStartTeacherSelectionPointer('pen', 0, true), true);
   assert.equal(canStartTeacherSelectionPointer('mouse', 0, true), true);
+  assert.equal(canStartTeacherSelectionPointer('pen', -1, false, false, 1), false,
+    'a non-primary pen fallback is disabled unless the Windows runtime opts in');
+  assert.equal(canStartTeacherSelectionPointer('pen', -1, false, false, 1, true), true,
+    'Windows pen tip contact is accepted through its buttons state');
+  assert.equal(canStartTeacherSelectionPointer('mouse', 0, false, false, 1), false,
+    'a non-primary mouse-like TACT event does not widen desktop behavior by default');
+  assert.equal(canStartTeacherSelectionPointer('mouse', 0, false, false, 1, true), true,
+    'Windows accepts a tracked stylus that reports itself as a mouse');
+  assert.equal(canStartTeacherSelectionPointer('pen', 2, false, false, 3, true), false,
+    'a pen barrel-button press does not start a selection');
   assert.equal(canStartTeacherSelectionPointer('touch', 0, true), false);
   assert.equal(canStartTeacherSelectionPointer('touch', 0, true, true), true);
   assert.equal(canStartTeacherSelectionPointer('touch', 0, false, true), false);
@@ -34,6 +45,13 @@ test('freehand cover points scale with a resized bounding box', () => {
   const points = [10, 10, 30, 10, 25, 30, 10, 10];
   assert.deepEqual(scalePointsToBox(points, { x: 10, y: 10, w: 20, h: 20 }, { x: 20, y: 5, w: 40, h: 10 }),
     [20, 5, 60, 5, 50, 15, 20, 5]);
+});
+
+test('pen strokes drawn after a solution cover stay above it', () => {
+  const cover = { id: 'cover', type: 'solution-cover' };
+  const ink = { id: 'ink', type: 'pen' };
+  assert.deepEqual(orderAnnotationsByInkLayer([cover, ink]).map((object) => object.id), ['cover', 'ink']);
+  assert.deepEqual(orderAnnotationsByInkLayer([cover, ink], true).map((object) => object.id), ['cover', 'ink']);
 });
 
 test('crop uses a clipped local canvas region and rotates output without uploading or retaining a source canvas', () => {
@@ -87,10 +105,11 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(workspace, /cropCanvasToPng/);
   assert.match(workspace, /annotationKeyFor\('board', boardPage\)/);
   assert.match(workspace, /annotationKeyFor\('page', pageNumber\)/);
-  assert.match(selection, /canStartTeacherSelectionPointer\(event\.pointerType, event\.button, event\.isPrimary, true\)/);
+  assert.match(selection, /canStartTeacherSelectionPointer\(event\.pointerType, event\.button, event\.isPrimary, true, event\.buttons, allowWindowsTabletFallback\)/);
   assert.match(selection, /if \(allowTouch\) onCancel\(\)/);
   assert.match(workspace, /shouldYieldWorkspacePointerToTeacherSelection/);
-  assert.match(workspace, /allowTouch=\{p\.teacherSelectionMode === 'crop'\}/);
+  assert.match(workspace, /allowTouch=\{p\.teacherSelectionMode === 'crop'\s+\|\| \(p\.teacherSelectionMode === 'cover' && p\.windowsDesktopInput\)\}/);
+  assert.match(workspace, /allowWindowsTabletFallback=\{p\.windowsDesktopInput\}/);
   assert.match(workspace, /containerRef\.current\?\.querySelector<HTMLCanvasElement>/);
   assert.match(workspace, /\.\.\.\(!yieldToTeacherSelection \? pointerHandlers : \{\}\)/);
   assert.match(workspace, /windowsDesktopInput && inputMode === 'scroll'\) resetWindowsInput\(\)/);
@@ -98,6 +117,9 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(inputMode, /aew:windows-input-reset/);
   assert.match(annotationLayer, /windowsDesktopInput/);
   assert.match(annotationLayer, /button-toggle-solution-cover/);
+  assert.match(annotationLayer, /button-teacher-object-delete/);
+  assert.match(annotationLayer, /حذف الغطاء/);
+  assert.match(annotationLayer, /case 'solution-cover':[\s\S]*?fill="#fff"/);
   assert.match(annotationLayer, /button-toggle-exam-answer/);
   assert.match(annotationLayer, /button-toggle-exam-original-solution/);
   assert.match(annotationLayer, /button-teacher-image-duplicate/);

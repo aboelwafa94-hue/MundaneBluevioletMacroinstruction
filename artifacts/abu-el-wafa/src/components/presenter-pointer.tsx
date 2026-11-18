@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PresenterCfg } from '@/lib/remote';
-import { appendLaserTrailPoint, laserTrailPath, PRESENTER_LASER_TRAIL_DURATION_MS } from '@/lib/presenter-laser-trail.mjs';
+import { appendLaserTrailPoint, laserTrailDurationMs, laserTrailPath } from '@/lib/presenter-laser-trail.mjs';
 
-interface LaserTrail { id: number; d: string; color: string; width: number }
+interface LaserTrail { id: number; d: string; color: string; width: number; durationMs: number }
 
 /**
  * Presenter pointer overlay. Position is driven entirely by refs + requestAnimationFrame
@@ -95,9 +95,10 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
           d: laserTrailPath(points),
           color: currentCfg.color,
           width: Math.max(2, currentCfg.size / 6),
+          durationMs: laserTrailDurationMs(currentCfg.trailDurationSeconds),
         };
         setTrails((current) => [...current.slice(-39), trail]);
-        trailTimersRef.current.set(id, window.setTimeout(() => removeTrail(id), PRESENTER_LASER_TRAIL_DURATION_MS));
+        trailTimersRef.current.set(id, window.setTimeout(() => removeTrail(id), trail.durationMs));
       }
       pointsRef.current = [];
       if (activePathRef.current) activePathRef.current.setAttribute('d', '');
@@ -159,7 +160,7 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
           {trails.map((trail) => (
             <path key={trail.id} data-testid="presenter-laser-trail" d={trail.d} fill="none" stroke={trail.color} strokeWidth={trail.width}
               strokeLinecap="round" strokeLinejoin="round" className="presenter-laser-trail"
-              style={{ animationDuration: `${PRESENTER_LASER_TRAIL_DURATION_MS}ms`, filter: `drop-shadow(0 0 4px ${trail.color})` }}
+              style={{ animationDuration: `${trail.durationMs}ms`, filter: `drop-shadow(0 0 4px ${trail.color})` }}
               onAnimationEnd={() => removeTrail(trail.id)} />
           ))}
           <path ref={activePathRef} d="" fill="none" stroke={cfg.color} strokeWidth={Math.max(2, cfg.size / 6)}

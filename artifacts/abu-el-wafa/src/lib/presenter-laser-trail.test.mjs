@@ -5,7 +5,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   appendLaserTrailPoint,
+  laserTrailDurationMs,
   laserTrailPath,
+  normalizeLaserTrailDurationSeconds,
+  DEFAULT_PRESENTER_LASER_TRAIL_DURATION_SECONDS,
+  MIN_PRESENTER_LASER_TRAIL_DURATION_SECONDS,
+  MAX_PRESENTER_LASER_TRAIL_DURATION_SECONDS,
   PRESENTER_LASER_TRAIL_DURATION_MS,
 } from './presenter-laser-trail.mjs';
 
@@ -14,6 +19,15 @@ const readSource = (path) => readFile(resolve(sourceRoot, path), 'utf8');
 
 test('laser line remains for ten seconds after the pointer stroke ends', () => {
   assert.equal(PRESENTER_LASER_TRAIL_DURATION_MS, 10_000);
+  assert.equal(DEFAULT_PRESENTER_LASER_TRAIL_DURATION_SECONDS, 10);
+});
+
+test('laser trail duration is adjustable and safely clamped to one through thirty seconds', () => {
+  assert.equal(normalizeLaserTrailDurationSeconds(4), 4);
+  assert.equal(laserTrailDurationMs(4), 4_000);
+  assert.equal(normalizeLaserTrailDurationSeconds(0), MIN_PRESENTER_LASER_TRAIL_DURATION_SECONDS);
+  assert.equal(normalizeLaserTrailDurationSeconds(90), MAX_PRESENTER_LASER_TRAIL_DURATION_SECONDS);
+  assert.equal(normalizeLaserTrailDurationSeconds(Number.NaN), DEFAULT_PRESENTER_LASER_TRAIL_DURATION_SECONDS);
 });
 
 test('laser trail path keeps meaningful pointer movement and formats SVG points', () => {
@@ -47,14 +61,24 @@ test('laser-line style is selectable after pointer activation and saved in point
   ]);
   assert.match(remote, /'laser-line'/);
   assert.match(remote, /!\['laser', 'laser-line', 'dot', 'ring', 'spotlight'\]\.includes\(p\.style\)/);
+  assert.match(remote, /p\.trailDurationSeconds = normalizeLaserTrailDurationSeconds\(p\.trailDurationSeconds\)/);
   assert.match(toolbar, /const onPresenterIconClick = \(\) => \{\s*if \(p\.presenterOn\) \{\s*setFly\(\(current\) => current === 'pointer' \? null : 'pointer'\)/);
   assert.match(toolbar, /setFly\(null\);\s*p\.onTogglePresenter\(\)/);
   assert.match(toolbar, /value: 'laser-line', ar: 'خط ليزر'/);
-  assert.match(toolbar, /input-toolbar-pointer-size/);
+  assert.match(toolbar, /input-\$\{testPrefix\}-pointer-size/);
+  assert.match(toolbar, /function PresenterPointerOptionsPanel/);
+  assert.match(toolbar, /PresenterPointerOptionsPanel p=\{p\} testPrefix="toolbar"/);
+  assert.match(toolbar, /PresenterPointerOptionsPanel p=\{p\} testPrefix="radial"/);
+  assert.match(toolbar, /input-\$\{testPrefix\}-pointer-trail-duration/);
+  assert.match(toolbar, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)/);
+  assert.match(toolbar, /radialToolSettings = \['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
+  assert.doesNotMatch(toolbar, /button-radial-toggle-pointer/);
   assert.match(settings, /\['laser-line', 'خط ليزر', 'Laser line'\]/);
+  assert.match(settings, /input-pointer-trail-duration/);
   assert.match(workspace, /presenterStyle=\{remote\.presenter\.style\}/);
+  assert.match(workspace, /presenterTrailDurationSeconds=\{remote\.presenter\.trailDurationSeconds\}/);
   assert.match(pointer, /window\.addEventListener\('pointerdown', onDown, \{ passive: true, capture: true \}\)/);
   assert.match(pointer, /window\.addEventListener\('pointerup', onUp, \{ passive: true, capture: true \}\)/);
   assert.match(pointer, /presenter-laser-trail/);
-  assert.match(pointer, /PRESENTER_LASER_TRAIL_DURATION_MS/);
+  assert.match(pointer, /laserTrailDurationMs\(currentCfg\.trailDurationSeconds\)/);
 });

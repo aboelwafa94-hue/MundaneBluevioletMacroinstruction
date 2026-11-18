@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  shouldStartPointerDrag,
   shouldStartToolbarPan,
   shouldStartRadialSwipe,
   radialToolDragDelta,
@@ -10,6 +11,27 @@ import {
   toolbarPopoverPosition,
   toolbarWheelDelta,
 } from './toolbar-scroll.ts';
+
+test('primary pointer dragging handles Wacom pen contacts without widening Android touch behavior', () => {
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false,
+  }), false, 'the non-primary pen fallback is opt-in');
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, allowNonPrimaryPen: true,
+  }), true);
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'pen', button: 0, buttons: 1, isPrimary: false, allowNonPrimaryPen: true,
+  }), true);
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'touch', button: 0, isPrimary: false,
+  }), false);
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'touch', button: 0, isPrimary: true,
+  }), true, 'normal Android touch behavior stays unchanged');
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'mouse', button: 2, buttons: 2, isPrimary: true,
+  }), false);
+});
 
 test('toolbar pan accepts primary mouse and single-pointer pen input only on blank space', () => {
   assert.equal(shouldStartToolbarPan({
@@ -26,9 +48,11 @@ test('toolbar pan accepts primary mouse and single-pointer pen input only on bla
   }), false);
   assert.equal(shouldStartToolbarPan({
     pointerType: 'pen', button: 0, isPrimary: false, isInteractiveTarget: false,
+    allowNonPrimaryPen: true,
   }), true, 'a pen tip remains a single primary contact even on drivers that misreport isPrimary');
   assert.equal(shouldStartToolbarPan({
     pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, isInteractiveTarget: false,
+    allowNonPrimaryPen: true,
   }), true, 'Windows pen drivers may report the tip contact through buttons instead of button');
 });
 
@@ -94,10 +118,11 @@ test('Huawei radial swipe accepts primary mouse, pen, and touch but not option c
     pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: false, isInteractiveTarget: false,
   }), true, 'a stylus can still swipe from an empty part of the tool arc');
   assert.equal(shouldStartRadialSwipe({
-    pointerType: 'pen', button: 0, isPrimary: false, isIgnoredTarget: false,
+    pointerType: 'pen', button: 0, isPrimary: false, isIgnoredTarget: false, allowNonPrimaryPen: true,
   }), true, 'a stylus tip should not be rejected when the driver misreports isPrimary');
   assert.equal(shouldStartRadialSwipe({
     pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, isIgnoredTarget: false,
+    allowNonPrimaryPen: true,
   }), true, 'a Windows stylus tip reported through buttons can swipe the empty arc');
   assert.equal(shouldStartRadialSwipe({
     pointerType: 'mouse', button: 2, isPrimary: true, isIgnoredTarget: false,

@@ -156,8 +156,7 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   assert.match(workspace, /data-testid="pptx-edge-navigation"/);
   assert.match(workspace, /data-testid="button-pptx-next-slide-edge"/);
   assert.match(workspace, /data-testid="button-pptx-previous-slide-edge"/);
-  assert.match(workspace, /event\.pointerType === 'pen' && \(event\.button === 0 \|\| \(event\.buttons & 1\) === 1\)/);
-  assert.match(workspace, /event\.pointerType === 'pen' && \(event\.buttons & 1\) === 1/);
+  assert.match(workspace, /shouldStartPointerDrag\(\{[\s\S]*?allowNonPrimaryPen: windowsDesktopInput/);
   assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
   assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
   assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*'both',\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);

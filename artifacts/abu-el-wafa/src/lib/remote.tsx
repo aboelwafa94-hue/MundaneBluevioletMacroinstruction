@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isTypingTarget, readJSON, writeJSON } from '@/lib/settings';
 import { shouldRouteRemoteArrowFromFocusedButton, type ArrowNavigationMode } from './air-keyboard-navigation.mjs';
+import { DEFAULT_PRESENTER_LASER_TRAIL_DURATION_SECONDS, normalizeLaserTrailDurationSeconds } from './presenter-laser-trail.mjs';
 
 /* ============================================================
  * Shortcut + remote bindings, presenter pointer settings and a
@@ -158,8 +159,22 @@ export function comboLabel(k: Combo | null | undefined) {
 
 /* ---------- presenter pointer ---------- */
 export type PointerStyle = 'laser' | 'laser-line' | 'dot' | 'ring' | 'spotlight';
-export interface PresenterCfg { style: PointerStyle; size: number; color: string; visible: boolean; presentationMode: boolean }
-export const DEFAULT_PRESENTER: PresenterCfg = { style: 'laser', size: 18, color: '#e8b04a', visible: true, presentationMode: false };
+export interface PresenterCfg {
+  style: PointerStyle;
+  size: number;
+  color: string;
+  visible: boolean;
+  presentationMode: boolean;
+  trailDurationSeconds: number;
+}
+export const DEFAULT_PRESENTER: PresenterCfg = {
+  style: 'laser',
+  size: 18,
+  color: '#e8b04a',
+  visible: true,
+  presentationMode: false,
+  trailDurationSeconds: DEFAULT_PRESENTER_LASER_TRAIL_DURATION_SECONDS,
+};
 export const POINTER_COLORS = ['#ff2a2a', '#e8b04a', '#2fc6c0', '#7cf06a', '#ff5fb0', '#f4f1e8'];
 
 /* ---------- persistence + migration ---------- */
@@ -195,6 +210,7 @@ function load(): { bindings: Record<ActionId, Combo | null>; presenter: Presente
   if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) p.color = DEFAULT_PRESENTER.color;
   p.visible = p.visible !== false;
   p.presentationMode = p.presentationMode === true;
+  p.trailDurationSeconds = normalizeLaserTrailDurationSeconds(p.trailDurationSeconds);
   const arrowNavigationMode = raw.arrowNavigationMode === 'page' || raw.arrowNavigationMode === 'pan'
     ? raw.arrowNavigationMode
     : 'smart';
@@ -260,7 +276,16 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const setBinding = useCallback((a: ActionId, k: Combo | null) => setState((s) => ({ ...s, bindings: { ...s.bindings, [a]: k } })), []);
   const setArrowNavigationMode = useCallback((arrowNavigationMode: ArrowNavigationMode) => setState((s) => ({ ...s, arrowNavigationMode })), []);
   const resetDefaults = useCallback(() => setState((s) => ({ ...s, bindings: { ...DEFAULT_BINDINGS }, arrowNavigationMode: 'smart' })), []);
-  const setPresenter = useCallback((p: Partial<PresenterCfg>) => setState((s) => ({ ...s, presenter: { ...s.presenter, ...p } })), []);
+  const setPresenter = useCallback((p: Partial<PresenterCfg>) => setState((s) => ({
+    ...s,
+    presenter: {
+      ...s.presenter,
+      ...p,
+      trailDurationSeconds: p.trailDurationSeconds === undefined
+        ? s.presenter.trailDurationSeconds
+        : normalizeLaserTrailDurationSeconds(p.trailDurationSeconds),
+    },
+  })), []);
   const setCapturing = useCallback((v: boolean) => { capturingRef.current = v; }, []);
   const label = useCallback((a: ActionId) => comboLabel(state.bindings[a]), [state.bindings]);
   const register = useCallback((a: ActionId, h: Handler) => {
