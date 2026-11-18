@@ -261,15 +261,19 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   sphere: { icon: Circle, ar: 'كرة', en: 'Sphere', key: '' },
   cylinder: { icon: Cylinder, ar: 'أسطوانة', en: 'Cylinder', key: '' },
   cone: { icon: Cone, ar: 'مخروط', en: 'Cone', key: '' },
-  'tetragonal-cell': { icon: Cuboid, ar: 'خلية بلورية رباعية', en: 'Tetragonal cell', key: '' },
-  'monoclinic-cell': { icon: Cuboid, ar: 'خلية أحادية الميل', en: 'Monoclinic cell', key: '' },
-  'triclinic-cell': { icon: Cuboid, ar: 'خلية ثلاثية الميل', en: 'Triclinic cell', key: '' },
+  'cubic-cell': { icon: Cuboid, ar: 'المكعبي', en: 'Cubic', key: '' },
+  'tetragonal-cell': { icon: Cuboid, ar: 'الرباعي', en: 'Tetragonal', key: '' },
+  'orthorhombic-cell': { icon: Cuboid, ar: 'المعيني القائم', en: 'Orthorhombic', key: '' },
+  'monoclinic-cell': { icon: Cuboid, ar: 'أحادي الميل', en: 'Monoclinic', key: '' },
+  'triclinic-cell': { icon: Cuboid, ar: 'ثلاثي الميل', en: 'Triclinic', key: '' },
+  'hexagonal-cell': { icon: Cuboid, ar: 'السداسي', en: 'Hexagonal', key: '' },
+  'trigonal-cell': { icon: Cuboid, ar: 'الثلاثي', en: 'Trigonal', key: '' },
 };
 const SHAPE_GROUPS: { id: string; ar: string; en: string; tools: ShapeTool[] }[] = [
   { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
   { id: 'flat', ar: 'أشكال ثنائية الأبعاد', en: '2D shapes', tools: ['square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram'] },
   { id: 'solid', ar: 'أشكال ثلاثية الأبعاد', en: '3D shapes', tools: ['cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone'] },
-  { id: 'crystal', ar: 'خلايا الأنظمة البلورية', en: 'Crystal system cells', tools: ['tetragonal-cell', 'monoclinic-cell', 'triclinic-cell'] },
+  { id: 'crystal', ar: 'خلايا الأنظمة البلورية', en: 'Crystal system cells', tools: ['cubic-cell', 'tetragonal-cell', 'orthorhombic-cell', 'monoclinic-cell', 'triclinic-cell', 'hexagonal-cell', 'trigonal-cell'] },
 ];
 
 function ShapeToolPicker({ selected, onSelect, testPrefix, t }: {

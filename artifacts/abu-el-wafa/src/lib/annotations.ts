@@ -4,11 +4,17 @@
  */
 import { angleFromPolyline, angleMetrics } from './annotation-geometry';
 
+export const CRYSTAL_CELL_MODELS = [
+  'cubic-cell', 'tetragonal-cell', 'orthorhombic-cell',
+  'monoclinic-cell', 'triclinic-cell', 'hexagonal-cell', 'trigonal-cell',
+] as const;
+export type CrystalCellModel = (typeof CRYSTAL_CELL_MODELS)[number];
+
 export type ShapeTool =
   | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
   | 'square' | 'pentagon' | 'hexagon' | 'octagon' | 'diamond' | 'star' | 'trapezoid' | 'parallelogram'
   | 'cube' | 'cuboid' | 'triangular-prism' | 'pyramid' | 'tetrahedron' | 'sphere' | 'cylinder' | 'cone'
-  | 'tetragonal-cell' | 'monoclinic-cell' | 'triclinic-cell';
+  | CrystalCellModel;
 export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | ShapeTool;
 export type EraserMode = 'stroke' | 'area' | 'object';
 export interface ShapeStyle {
@@ -17,7 +23,6 @@ export interface ShapeStyle {
   strokeOpacity?: number;
   lineStyle?: 'solid' | 'dashed';
 }
-export type CrystalCellModel = 'tetragonal-cell' | 'monoclinic-cell' | 'triclinic-cell';
 export interface CrystalCellSpace {
   model: CrystalCellModel;
   vertices: [number, number, number][];
@@ -338,7 +343,7 @@ export const SHAPES = [
   'line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',
   'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
   'cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone',
-  'tetragonal-cell', 'monoclinic-cell', 'triclinic-cell',
+  ...CRYSTAL_CELL_MODELS,
 ] as const satisfies readonly ShapeTool[];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */

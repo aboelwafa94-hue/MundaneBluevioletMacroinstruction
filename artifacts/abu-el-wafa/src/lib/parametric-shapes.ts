@@ -1,9 +1,9 @@
-import type { CrystalCellModel, PolygonObj, ShapeTool } from './annotations';
+import { CRYSTAL_CELL_MODELS, type CrystalCellModel, type PolygonObj, type ShapeTool } from './annotations';
 
 export const PARAMETRIC_SHAPES = [
   'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
   'cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone',
-  'tetragonal-cell', 'monoclinic-cell', 'triclinic-cell',
+  ...CRYSTAL_CELL_MODELS,
 ] as const satisfies readonly ShapeTool[];
 
 export type ParametricShape = (typeof PARAMETRIC_SHAPES)[number];
@@ -17,6 +17,10 @@ export type ParametricGeometry = {
 
 export function isParametricShape(tool: string): tool is ParametricShape {
   return (PARAMETRIC_SHAPES as readonly string[]).includes(tool);
+}
+
+function isCrystalCellModel(shape: ParametricShape): shape is CrystalCellModel {
+  return (CRYSTAL_CELL_MODELS as readonly string[]).includes(shape);
 }
 
 function rectanglePoints(left: number, top: number, right: number, bottom: number): ShapePoint[] {
@@ -64,14 +68,36 @@ const CRYSTAL_EDGES: [number, number][] = [
   [0, 4], [1, 5], [2, 6], [3, 7],
 ];
 
+type LatticeParameters = {
+  a: number; b: number; c: number;
+  alpha: number; beta: number; gamma: number;
+};
+
+const CRYSTAL_LATTICE_PARAMETERS: Record<CrystalCellModel, LatticeParameters> = {
+  'cubic-cell': { a: 1, b: 1, c: 1, alpha: 90, beta: 90, gamma: 90 },
+  'tetragonal-cell': { a: 1, b: 1, c: 1.28, alpha: 90, beta: 90, gamma: 90 },
+  'orthorhombic-cell': { a: 1, b: 0.8, c: 1.18, alpha: 90, beta: 90, gamma: 90 },
+  'monoclinic-cell': { a: 1, b: 0.82, c: 1.14, alpha: 90, beta: 108, gamma: 90 },
+  'triclinic-cell': { a: 1, b: 0.88, c: 1.16, alpha: 78, beta: 109, gamma: 96 },
+  'hexagonal-cell': { a: 1, b: 1, c: 1.24, alpha: 90, beta: 90, gamma: 120 },
+  'trigonal-cell': { a: 1, b: 1, c: 1, alpha: 75, beta: 75, gamma: 75 },
+};
+
 function crystalVertices(model: CrystalCellModel): [number, number, number][] {
-  const a: [number, number, number] = [1, 0, 0];
-  const b: [number, number, number] = model === 'triclinic-cell' ? [0.2, 1, 0] : [0, 1, 0];
-  const c: [number, number, number] = model === 'tetragonal-cell'
-    ? [0, 0, 1.28]
-    : model === 'monoclinic-cell'
-      ? [0.34, 0, 1.12]
-      : [0.28, 0.24, 1.06];
+  const parameters = CRYSTAL_LATTICE_PARAMETERS[model];
+  const alpha = parameters.alpha * Math.PI / 180;
+  const beta = parameters.beta * Math.PI / 180;
+  const gamma = parameters.gamma * Math.PI / 180;
+  const a: [number, number, number] = [parameters.a, 0, 0];
+  const b: [number, number, number] = [
+    parameters.b * Math.cos(gamma),
+    parameters.b * Math.sin(gamma),
+    0,
+  ];
+  const cX = parameters.c * Math.cos(beta);
+  const cY = parameters.c * (Math.cos(alpha) - Math.cos(beta) * Math.cos(gamma)) / Math.sin(gamma);
+  const cZ = Math.sqrt(Math.max(0, parameters.c ** 2 - cX ** 2 - cY ** 2));
+  const c: [number, number, number] = [cX, cY, cZ];
   const add = (...vectors: [number, number, number][]): [number, number, number] => vectors.reduce(
     (point, vector) => [point[0] + vector[0], point[1] + vector[1], point[2] + vector[2]],
     [0, 0, 0],
@@ -179,7 +205,7 @@ export function createParametricGeometry(
     { x: right - width * 0.24, y: bottom }, { x: left, y: bottom },
   ]);
 
-  if (shape === 'tetragonal-cell' || shape === 'monoclinic-cell' || shape === 'triclinic-cell') {
+  if (isCrystalCellModel(shape)) {
     return createCrystalCell(shape, start, end);
   }
 
