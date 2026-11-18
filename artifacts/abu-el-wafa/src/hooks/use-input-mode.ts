@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
-import { DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain, type ScrollSettings } from '@/lib/scroll-settings';
-import { applyPointerPan, pointerFlingStep, shouldStartPointerFling } from '@/lib/pointer-pan';
+import {
+  DEFAULT_SCROLL_SETTINGS, carryGestureBurst, gestureBoost, gestureBurst, scrollGain, type ScrollSettings,
+} from '@/lib/scroll-settings';
+import {
+  applyPointerPan, canStartPointerPan, dampPointerPanVelocity, pointerFlingStep, shouldStartPointerFling,
+  shouldUsePointerMomentum, updatePointerPanVelocity,
+} from '@/lib/pointer-pan';
 import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
   shouldMoveSelectedAnnotationInScrollMode,
@@ -183,9 +188,10 @@ export function useInputMode(
   const panCaptureTarget = useRef<HTMLDivElement | null>(null);
   const panSurface = useRef<HTMLDivElement | null>(null);
   const momentumPan = useRef<{
-    frame: number; surface: HTMLDivElement; snapType: string; lastAt: number; startedAt: number;
+    frame: number; surface: HTMLDivElement; snapType: string | null; lastAt: number; startedAt: number;
     velocityX: number; velocityY: number;
   } | null>(null);
+  const recentGestureBurst = useRef({ value: 0, at: 0 });
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
   const dragResistanceRef = useRef(dragResistance);
@@ -241,7 +247,7 @@ export function useInputMode(
     const active = momentumPan.current;
     if (!active) return;
     cancelAnimationFrame(active.frame);
-    active.surface.style.scrollSnapType = active.snapType;
+    if (active.snapType !== null) active.surface.style.scrollSnapType = active.snapType;
     momentumPan.current = null;
   }, []);
   const clearActivePan = useCallback(() => {
@@ -251,14 +257,19 @@ export function useInputMode(
     pan.current = null;
     panSurface.current = null;
   }, []);
-  const startAndroidMomentumPan = useCallback((
+  const startMomentumPan = useCallback((
     surface: HTMLDivElement,
     velocityX: number,
     velocityY: number,
-    snapType: string,
+    snapType: string | null,
   ) => {
-    if (!shouldStartPointerFling(velocityX, velocityY) || !scrollSettingsRef.current.smooth) {
-      surface.style.scrollSnapType = snapType;
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    const restoreScrollSnap = () => {
+      if (snapType !== null) surface.style.scrollSnapType = snapType;
+    };
+    if (!shouldStartPointerFling(velocityX, velocityY)
+      || !scrollSettingsRef.current.smooth || prefersReducedMotion) {
+      restoreScrollSnap();
       return;
     }
     const startedAt = performance.now();
@@ -269,12 +280,13 @@ export function useInputMode(
     const tick = (now: number) => {
       if (momentumPan.current !== active) return;
       const step = pointerFlingStep(active.velocityX, active.velocityY, now - active.lastAt);
-      applyPointerPan(surface, step.deltaX, step.deltaY, 1);
-      active.velocityX = step.velocityX;
-      active.velocityY = step.velocityY;
+      const movement = applyPointerPan(surface, step.deltaX, step.deltaY, 1);
+      active.velocityX = movement.movedX ? step.velocityX : 0;
+      active.velocityY = movement.movedY ? step.velocityY : 0;
       active.lastAt = now;
-      if (now - active.startedAt >= 460 || !shouldStartPointerFling(active.velocityX, active.velocityY)) {
-        surface.style.scrollSnapType = active.snapType;
+      if (!surface.isConnected || now - active.startedAt >= 460
+        || !shouldStartPointerFling(active.velocityX, active.velocityY)) {
+        restoreScrollSnap();
         momentumPan.current = null;
         return;
       }
@@ -641,6 +653,7 @@ export function useInputMode(
   const onPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (replayedAndroidPenEvents.has(e.nativeEvent)) return;
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select,[contenteditable="true"]')) return;
+    cancelMomentumPan();
     if (gestureCandidate.current && gestureCandidate.current.id !== e.pointerId) clearGestureState();
     const pointerMode = resolvePointerInteractionMode(
       modeRef.current, e.pointerType, androidAutoRouting, androidInputPreferencesRef.current.fingerWritingEnabled,
@@ -788,16 +801,27 @@ export function useInputMode(
     }
     e.stopPropagation();
     e.preventDefault();
-    if (e.button !== 0 || pan.current || (e.pointerType === 'touch' && !e.isPrimary)) return;
-    cancelMomentumPan();
+    if (!canStartPointerPan({
+      pointerType: e.pointerType,
+      button: e.button,
+      buttons: e.buttons,
+      isPrimary: e.isPrimary,
+      windowsDesktopInput,
+    }) || pan.current) return;
     const snapType = androidAutoRouting && e.pointerType === 'touch'
       ? e.currentTarget.style.scrollSnapType
       : null;
     if (snapType !== null) e.currentTarget.style.scrollSnapType = 'none';
+    const startedAt = performance.now();
+    const burst = carryGestureBurst(
+      recentGestureBurst.current.value,
+      startedAt - recentGestureBurst.current.at,
+    );
+    if (burst === 0) recentGestureBurst.current = { value: 0, at: startedAt };
     panSurface.current = e.currentTarget;
     pan.current = {
       id: e.pointerId, pointerType: e.pointerType,
-      lastX: e.clientX, lastY: e.clientY, lastAt: performance.now(), burst: 0,
+      lastX: e.clientX, lastY: e.clientY, lastAt: startedAt, burst,
       velocityX: 0, velocityY: 0, snapType,
     };
     if (windowsDesktopInput) panCaptureTarget.current = e.currentTarget;
@@ -910,18 +934,22 @@ export function useInputMode(
     const elapsed = now - drag.lastAt;
     const settings = scrollSettingsRef.current;
     const gain = scrollGain(settings);
-    drag.burst = gestureBurst(drag.burst, Math.hypot(dx, dy), elapsed);
+    if (settings.acceleration) {
+      drag.burst = gestureBurst(drag.burst, Math.hypot(dx, dy), elapsed);
+      recentGestureBurst.current = { value: drag.burst, at: now };
+    } else {
+      drag.burst = 0;
+      recentGestureBurst.current = { value: 0, at: now };
+    }
     const resistanceGain = 1 - dragResistanceRef.current / 100;
     const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, drag.burst);
     const appliedGain = gain * resistanceGain * boost;
     applyPointerPan(e.currentTarget, dx, dy, appliedGain);
-    if (androidAutoRouting && drag.pointerType === 'touch') {
-      const velocityElapsed = Math.max(8, elapsed);
-      const sampleX = dx * appliedGain / velocityElapsed;
-      const sampleY = dy * appliedGain / velocityElapsed;
-      drag.velocityX = drag.velocityX * 0.35 + sampleX * 0.65;
-      drag.velocityY = drag.velocityY * 0.35 + sampleY * 0.65;
-    }
+    const velocity = updatePointerPanVelocity(
+      drag.velocityX, drag.velocityY, dx, dy, elapsed, appliedGain,
+    );
+    drag.velocityX = velocity.velocityX;
+    drag.velocityY = velocity.velocityY;
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     drag.lastAt = now;
@@ -1052,12 +1080,19 @@ export function useInputMode(
     if (activePan?.id !== e.pointerId) return;
     pan.current = null;
     panSurface.current = null;
-    if (activePan.snapType !== null) {
-      if (androidAutoRouting && activePan.pointerType === 'touch' && e.type === 'pointerup') {
-        startAndroidMomentumPan(e.currentTarget, activePan.velocityX, activePan.velocityY, activePan.snapType);
-      } else {
-        e.currentTarget.style.scrollSnapType = activePan.snapType;
-      }
+    const shouldFling = e.type === 'pointerup'
+      && shouldUsePointerMomentum(activePan.pointerType, windowsDesktopInput);
+    if (shouldFling) {
+      const releaseVelocity = dampPointerPanVelocity(
+        activePan.velocityX,
+        activePan.velocityY,
+        performance.now() - activePan.lastAt,
+      );
+      startMomentumPan(
+        e.currentTarget, releaseVelocity.velocityX, releaseVelocity.velocityY, activePan.snapType,
+      );
+    } else if (activePan.snapType !== null) {
+      e.currentTarget.style.scrollSnapType = activePan.snapType;
     }
     panCaptureTarget.current = null;
     try {

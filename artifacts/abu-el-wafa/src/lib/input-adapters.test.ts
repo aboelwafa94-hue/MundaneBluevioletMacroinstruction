@@ -5,7 +5,11 @@ import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
   shouldMoveSelectedAnnotationInScrollMode, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
-import { applyPointerPan, pointerFlingStep, shouldStartPointerFling } from './pointer-pan';
+import {
+  applyPointerPan, canStartPointerPan, dampPointerPanVelocity, MAX_POINTER_FLING_SPEED, pointerFlingStep,
+  shouldStartPointerFling, shouldUsePointerMomentum, updatePointerPanVelocity,
+} from './pointer-pan';
+import { carryGestureBurst, gestureBoost, gestureBurst } from './scroll-settings';
 import {
   ANDROID_PEN_MOVE_BUFFER_LIMIT,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
@@ -96,6 +100,77 @@ test('touch fling advances quickly, decelerates, and bounds frame gaps', () => {
   assert.equal(shouldStartPointerFling(0.4, 0), true);
   assert.equal(shouldStartPointerFling(0.1, 0.1), false);
   assert.equal(shouldStartPointerFling(Number.NaN, 1), false);
+});
+
+test('slow drag stays precise while fast drag momentum is filtered, capped, and damped', () => {
+  const slow = updatePointerPanVelocity(0, 0, 4, 0, 80, 1);
+  assert.ok(Math.hypot(slow.velocityX, slow.velocityY) < 0.3);
+  assert.equal(shouldStartPointerFling(slow.velocityX, slow.velocityY), false);
+
+  const fast = updatePointerPanVelocity(0, 0, 60, -40, 16, 1.5);
+  assert.ok(Math.hypot(fast.velocityX, fast.velocityY) <= MAX_POINTER_FLING_SPEED + 1e-9);
+  assert.equal(shouldStartPointerFling(fast.velocityX, fast.velocityY), true);
+
+  const released = dampPointerPanVelocity(fast.velocityX, fast.velocityY, 120);
+  assert.ok(Math.hypot(released.velocityX, released.velocityY) < Math.hypot(fast.velocityX, fast.velocityY));
+  const paused = dampPointerPanVelocity(fast.velocityX, fast.velocityY, 500);
+  assert.equal(shouldStartPointerFling(paused.velocityX, paused.velocityY), false);
+  const cappedStep = pointerFlingStep(100, 100, 16);
+  assert.ok(Math.hypot(cappedStep.deltaX, cappedStep.deltaY) <= MAX_POINTER_FLING_SPEED * 16 + 1e-9);
+});
+
+test('quick consecutive swipes gain bounded acceleration and reset after a pause', () => {
+  let burst = gestureBurst(0, 90, 16);
+  const firstBurst = burst;
+  burst = gestureBurst(carryGestureBurst(burst, 100), 90, 16);
+  assert.ok(burst > firstBurst);
+  for (let index = 0; index < 12; index += 1) {
+    burst = gestureBurst(carryGestureBurst(burst, 50), 160, 16);
+  }
+  assert.ok(burst <= 720);
+  assert.ok(gestureBoost(160, 16, true, burst) <= 1.45);
+  assert.equal(carryGestureBurst(burst, 171), 0);
+  assert.equal(gestureBoost(160, 16, false, burst), 1);
+});
+
+test('panning reports reached edges and remains unavailable to write gestures', () => {
+  let left = 0;
+  let top = 50;
+  const boundedSurface = {
+    get scrollLeft() { return left; },
+    set scrollLeft(value: number) { left = Math.max(0, Math.min(100, value)); },
+    get scrollTop() { return top; },
+    set scrollTop(value: number) { top = Math.max(0, Math.min(100, value)); },
+  };
+  assert.deepEqual(applyPointerPan(boundedSurface, -20, 20, 1), { movedX: false, movedY: true });
+  assert.deepEqual([left, top], [0, 70]);
+  assert.deepEqual(applyPointerPan(boundedSurface, -20, 0, 1), { movedX: false, movedY: false });
+  assert.equal(resolvePointerInteractionMode('write', 'pen', false), 'write');
+  assert.equal(shouldAllowPointerPanning('pen', false, false, false), false);
+  assert.equal(shouldMoveSelectedAnnotationInScrollMode('write', 'pen', true), false);
+});
+
+test('tablet touch and Windows pen or mouse drags can use release momentum', () => {
+  assert.equal(shouldUsePointerMomentum('touch', false), true);
+  assert.equal(shouldUsePointerMomentum('pen', true), true);
+  assert.equal(shouldUsePointerMomentum('mouse', true), true);
+  assert.equal(shouldUsePointerMomentum('pen', false), false);
+  assert.equal(shouldUsePointerMomentum('unknown', true), false);
+});
+
+test('Windows Wacom pen-tip contact can start a drag without weakening touch checks', () => {
+  assert.equal(canStartPointerPan({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, windowsDesktopInput: true,
+  }), true);
+  assert.equal(canStartPointerPan({
+    pointerType: 'pen', button: -1, buttons: 0, isPrimary: false, windowsDesktopInput: true,
+  }), false);
+  assert.equal(canStartPointerPan({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, windowsDesktopInput: false,
+  }), false);
+  assert.equal(canStartPointerPan({
+    pointerType: 'touch', button: 0, buttons: 1, isPrimary: false, windowsDesktopInput: true,
+  }), false);
 });
 
 test('Android input preferences persist safely and clamp the pen shortcut settings', () => {
