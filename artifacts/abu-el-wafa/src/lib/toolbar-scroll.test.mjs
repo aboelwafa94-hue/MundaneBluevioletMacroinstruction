@@ -26,7 +26,10 @@ test('toolbar pan accepts primary mouse and single-pointer pen input only on bla
   }), false);
   assert.equal(shouldStartToolbarPan({
     pointerType: 'pen', button: 0, isPrimary: false, isInteractiveTarget: false,
-  }), false);
+  }), true, 'a pen tip remains a single primary contact even on drivers that misreport isPrimary');
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, isInteractiveTarget: false,
+  }), true, 'Windows pen drivers may report the tip contact through buttons instead of button');
 });
 
 test('Smart Dock may begin a single-pointer pan on a tool button without treating it as a click', () => {
@@ -90,6 +93,12 @@ test('Huawei radial swipe accepts primary mouse, pen, and touch but not option c
   assert.equal(shouldStartRadialSwipe({
     pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: false, isInteractiveTarget: false,
   }), true, 'a stylus can still swipe from an empty part of the tool arc');
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: 0, isPrimary: false, isIgnoredTarget: false,
+  }), true, 'a stylus tip should not be rejected when the driver misreports isPrimary');
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, isIgnoredTarget: false,
+  }), true, 'a Windows stylus tip reported through buttons can swipe the empty arc');
   assert.equal(shouldStartRadialSwipe({
     pointerType: 'mouse', button: 2, isPrimary: true, isIgnoredTarget: false,
   }), false);

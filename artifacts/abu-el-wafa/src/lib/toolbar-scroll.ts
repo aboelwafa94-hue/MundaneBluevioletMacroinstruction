@@ -1,6 +1,7 @@
 export function shouldStartToolbarPan(input: {
   pointerType: string;
   button: number;
+  buttons?: number;
   isPrimary: boolean;
   isInteractiveTarget: boolean;
   allowInteractiveTargets?: boolean;
@@ -8,22 +9,29 @@ export function shouldStartToolbarPan(input: {
 }): boolean {
   const supportedPointer = input.pointerType === 'mouse' || input.pointerType === 'pen'
     || (input.allowTouch === true && input.pointerType === 'touch');
+  const penTipContact = input.pointerType === 'pen'
+    && (input.button === 0 || ((input.buttons ?? 0) & 1) === 1);
+  const primaryContact = input.isPrimary || penTipContact;
   return supportedPointer
-    && input.button === 0
-    && input.isPrimary
+    && (input.button === 0 || penTipContact)
+    && primaryContact
     && (input.allowInteractiveTargets === true || !input.isInteractiveTarget);
 }
 
 export function shouldStartRadialSwipe(input: {
   pointerType: string;
   button: number;
+  buttons?: number;
   isPrimary: boolean;
   isIgnoredTarget: boolean;
   isInteractiveTarget?: boolean;
 }): boolean {
   const supportedPointer = input.pointerType === 'mouse' || input.pointerType === 'pen'
     || input.pointerType === 'touch';
-  return supportedPointer && input.button === 0 && input.isPrimary
+  const penTipContact = input.pointerType === 'pen'
+    && (input.button === 0 || ((input.buttons ?? 0) & 1) === 1);
+  const primaryContact = input.isPrimary || penTipContact;
+  return supportedPointer && (input.button === 0 || penTipContact) && primaryContact
     && !input.isIgnoredTarget && input.isInteractiveTarget !== true;
 }
 

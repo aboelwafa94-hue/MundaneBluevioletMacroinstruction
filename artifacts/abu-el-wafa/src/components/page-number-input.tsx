@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Backspace, CornerDownLeft, X } from 'lucide-react';
+import { CornerDownLeft, X } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
 import { toolbarPopoverPosition } from '@/lib/toolbar-scroll';
 import { cn } from '@/lib/utils';
@@ -13,12 +13,13 @@ type PageNumberInputProps = {
   testId: string;
   label: string;
   autoFocus?: boolean;
+  onKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
 };
 
 const KEYPAD_WIDTH = 224;
 
 export function PageNumberInput({
-  value, onChange, onBlur, className, testId, label, autoFocus,
+  value, onChange, onBlur, className, testId, label, autoFocus, onKeyDown,
 }: PageNumberInputProps) {
   const { t } = useSettings();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -150,6 +151,7 @@ export function PageNumberInput({
         onPointerDown={(event) => {
           if (event.pointerType === 'pen') event.currentTarget.focus({ preventScroll: true });
         }}
+        onKeyDown={onKeyDown}
         onBlur={() => {
           setOpen(false);
           onBlur?.();
@@ -173,8 +175,7 @@ export function PageNumberInput({
           </div>
           <div className="grid grid-cols-3 gap-1.5">
             {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) =>
-              keyButton(digit, digit, () => changeSelection(digit))}
-            )}
+              keyButton(digit, digit, () => changeSelection(digit)))}
             {keyButton(t('مسح', 'Clear'), t('مسح الرقم', 'Clear number'), () => onChange(''), 'text-xs')}
             {keyButton('0', '0', () => changeSelection('0'))}
             {keyButton('⌫', t('حذف آخر رقم', 'Delete last digit'), () => changeSelection('', true))}
