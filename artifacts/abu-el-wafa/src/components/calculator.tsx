@@ -8,6 +8,7 @@ import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-sta
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
+import { CALCULATOR_THEMES, normalizeCalculatorTheme, type CalculatorTheme } from '@/lib/calculator-theme';
 import {
   calculatorContentScale,
   constrainCalculatorSize,
@@ -124,6 +125,7 @@ interface Persist {
   selection: { start: number; end: number };
   keypadMode: CalculatorKeypadMode;
   keypadModeExplicit: boolean;
+  theme: CalculatorTheme;
 }
 const KEY = 'aew:calculator';
 const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
@@ -134,6 +136,7 @@ const defaults: Persist = {
   justEvaluated: false, selection: { start: 0, end: 0 },
   keypadMode: 'scientific',
   keypadModeExplicit: false,
+  theme: 'neutral',
 };
 
 function mergePersistedCalculator(saved: Partial<Persist>, patch: Partial<Persist> = {}): Persist {
@@ -142,6 +145,7 @@ function mergePersistedCalculator(saved: Partial<Persist>, patch: Partial<Persis
     ...merged,
     keypadMode: resolveCalculatorKeypadMode(merged.keypadMode, merged.keypadModeExplicit),
     keypadModeExplicit: merged.keypadModeExplicit === true,
+    theme: normalizeCalculatorTheme(merged.theme),
     engineeringExponentShift: normalizeEngineeringExponentShift(merged.engineeringExponentShift),
     vars: { ...defaults.vars, ...saved.vars, ...patch.vars },
   };
@@ -552,8 +556,10 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     const realId = resolveCalculatorKeyAction(id, modifier.modifier, st.hyp);
     setShift(modifier.shift);
     setAlpha(modifier.alpha);
-    if (activeLabel && !mappedAction) {
-      setError(t(`وظيفة ${activeLabel} غير متاحة لهذا الزر.`, `${activeLabel} is not available for this key.`));
+    if (modifier.modifier !== 'primary' && !mappedAction) {
+      setError(activeLabel
+        ? t(`وظيفة ${activeLabel} غير متاحة لهذا الزر.`, `${activeLabel} is not available for this key.`)
+        : t('لا توجد وظيفة ثانوية مدعومة لهذا الزر.', 'This key has no supported secondary action.'));
       return;
     }
     if (realId.startsWith('unsupported-')) {
@@ -834,6 +840,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         data-testid="calculator"
         data-visible={visible ? 'true' : 'false'}
         data-keypad-mode={st.keypadMode}
+        data-calculator-theme={st.theme}
         data-android-tauri={isAndroidTauri ? 'true' : undefined}
         className="aew-motion-calculator calculator-shell fixed z-[60] rounded-xl"
         style={{ left: pos.x, top: pos.y, width: visibleSize.w, height: visibleSize.h }}
@@ -1014,7 +1021,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
             <div className="calculator-top-tools" role="toolbar" aria-label={t('أدوات الآلة الحاسبة', 'Calculator tools')}>
               <button type="button" data-testid="calc-tool-menu" aria-label={t('القائمة السريعة', 'Quick menu')} aria-expanded={showQuickMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickMenu((value) => !value); setShowQuickSettings(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickMenu && 'is-active')} title={t('السجل ومسح الإدخال الحالي', 'History and clear current input')}><Menu className="size-4" /></button>
               <button type="button" data-testid="calc-tool-sigma" aria-label={t('العمليات الإحصائية', 'Statistical functions')} onMouseDown={(e) => e.preventDefault()} onClick={() => openModeCategory('statistics')} className="calculator-top-tool" title={t('المتوسط والوسيط والانحراف المعياري', 'Mean, median, and standard deviation')}><Sigma className="size-4" /></button>
-              <button type="button" data-testid="calc-tool-settings" aria-label={t('إعدادات العرض', 'Display settings')} aria-expanded={showQuickSettings} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickSettings((value) => !value); setShowQuickMenu(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickSettings && 'is-active')} title={t('إعدادات الزوايا والنتائج', 'Angle and result settings')}><Settings2 className="size-4" /></button>
+               <button type="button" data-testid="calc-tool-settings" aria-label={t('إعدادات العرض', 'Display settings')} aria-expanded={showQuickSettings} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickSettings((value) => !value); setShowQuickMenu(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickSettings && 'is-active')} title={t('المظهر والزوايا والنتائج', 'Theme, angle and result settings')}><Settings2 className="size-4" /></button>
               <button type="button" data-testid="calc-tool-sign" aria-label={t('تغيير إشارة التعبير', 'Toggle expression sign')} onMouseDown={(e) => e.preventDefault()} onClick={toggleSign} className="calculator-top-tool calculator-sign-tool" title={t('موجب / سالب', 'Positive / negative')}><span>±</span></button>
               <button type="button" data-testid="calc-tool-angle" aria-label={t('تغيير وحدة الزوايا', 'Toggle angle unit')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-top-tool calculator-angle-tool" title={t('تبديل الدرجات والراديان', 'Switch degrees and radians')}>{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
               <button type="button" data-testid="calc-tool-more" aria-label={t('المزيد من الوظائف', 'More functions')} aria-expanded={showModeMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setModeCategory(null); setShowModeMenu((value) => !value); setShowQuickMenu(false); setShowQuickSettings(false); }} className={cn('calculator-top-tool calculator-more-tool', showModeMenu && 'is-active')} title={t('وظائف ومجموعات علمية', 'Scientific functions and groups')}><MoreHorizontal className="size-4" /><span>MORE</span></button>
@@ -1028,6 +1035,21 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
             )}
             {showQuickSettings && (
               <div className="calculator-utility-menu calculator-settings-menu" role="group" aria-label={t('إعدادات الآلة الحاسبة', 'Calculator settings')}>
+                <div className="calculator-theme-setting">
+                  <span>{t('مظهر الآلة الحاسبة', 'Calculator theme')}</span>
+                  <div className="calculator-theme-options" role="group" aria-label={t('اختيار مظهر الآلة الحاسبة', 'Choose calculator theme')}>
+                    {CALCULATOR_THEMES.map((theme) => (
+                      <button key={theme.id} type="button" data-testid={`calc-setting-theme-${theme.id}`}
+                        aria-pressed={st.theme === theme.id}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setSt((current) => ({ ...current, theme: theme.id }))}
+                        className="calculator-theme-option">
+                        <span className="calculator-theme-preview" data-theme-preview={theme.id} aria-hidden="true" />
+                        <span>{t(theme.ar, theme.en)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="calculator-keypad-mode-setting">
                   <span>{t('لوحة الأزرار', 'Keypad layout')}</span>
                   <div className="calculator-keypad-mode-options" role="group" aria-label={t('اختيار لوحة الآلة الحاسبة', 'Choose calculator keypad')}>
@@ -1067,7 +1089,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
               <button type="button" data-testid="calc-key-left" aria-label={t('تحريك المؤشر لليسار', 'Move cursor left')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(-1)} className="calculator-control calculator-caret"><ArrowLeft className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-right" aria-label={t('تحريك المؤشر لليمين', 'Move cursor right')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(1)} className="calculator-control calculator-caret"><ArrowRight className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-mode" aria-label={t('فتح قائمة الأوضاع العلمية', 'Open scientific modes')} onMouseDown={(e) => e.preventDefault()} onClick={() => openModeCategory(null)} className="calculator-control calculator-mode-control" title={t('فتح مجموعات الأوضاع العلمية', 'Open scientific mode groups')}>MODE</button>
-              <button type="button" data-testid="calc-key-second" aria-label={t('وظيفة 2nd غير مخصصة في هذا التصميم', '2nd has no assigned action in this design')} title={t('لا توجد وظيفة 2nd محددة بعد', 'No 2nd function is assigned yet')} disabled className="calculator-control calculator-second-control">2nd</button>
+              <button type="button" data-testid="calc-key-second" data-unavailable="true" aria-label={t('وظيفة 2nd غير متاحة', '2nd function unavailable')} title={t('لا توجد وظيفة 2nd محددة بعد', 'No 2nd function is assigned yet')} disabled className="calculator-control calculator-second-control">2nd</button>
             </div>
             {showModeMenu ? (
               <div className="calculator-mode-menu rounded-lg border border-border p-2">

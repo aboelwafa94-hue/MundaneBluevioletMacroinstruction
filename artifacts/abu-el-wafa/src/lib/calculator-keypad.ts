@@ -16,10 +16,10 @@ export const SCIENTIFIC_ROWS: CalculatorKeyDef[][] = [
     { id: 'up', label: '↑', kind: 'fn' },
     { id: 'down', label: '↓', kind: 'fn' },
     { id: 'inv', label: 'x⁻¹', shift: 'x!', kind: 'fn' },
-    { id: 'logBase', label: 'Logₓy', shift: 'Σ', kind: 'fn' },
+    { id: 'logBase', label: 'Logₓy', shift: 'STAT', kind: 'fn' },
   ],
   [
-    { id: 'fraction', label: 'x/y', shift: 'xᶻ', kind: 'fn' },
+    { id: 'fraction', label: 'x/y', kind: 'fn' },
     { id: 'sqrt', label: '√x', shift: '³√x', kind: 'fn' },
     { id: 'sq', label: 'x²', shift: 'x³', kind: 'fn' },
     { id: 'pow', label: 'xʸ', shift: 'ʸ√x', kind: 'fn' },
@@ -31,8 +31,8 @@ export const SCIENTIFIC_ROWS: CalculatorKeyDef[][] = [
     { id: 'dms', label: '° ′ ″', alpha: 'b', kind: 'fn' },
     { id: 'hyp', label: 'hyp', alpha: 'c', kind: 'fn' },
     { id: 'sin', label: 'Sin', shift: 'Sin⁻¹', alpha: 'd', kind: 'fn' },
-    { id: 'cos', label: 'Cos', shift: 'Cos⁻¹', alpha: 'e', kind: 'fn' },
-    { id: 'tan', label: 'Tan', shift: 'Tan⁻¹', alpha: 'f', kind: 'fn' },
+    { id: 'cos', label: 'Cos', shift: 'Cos⁻¹', kind: 'fn' },
+    { id: 'tan', label: 'Tan', shift: 'Tan⁻¹', kind: 'fn' },
   ],
   [
     { id: 'mr', label: 'RCL', shift: 'STO', alpha: 'CLR', kind: 'mem' },
@@ -49,8 +49,8 @@ export const REFERENCE_NUMBER_ROWS: CalculatorKeyDef[][] = [
     { id: '7', label: '7', shift: 'CONST', kind: 'num' },
     { id: '8', label: '8', shift: 'CONV', kind: 'num' },
     { id: '9', label: '9', shift: 'SI', kind: 'num' },
-    { id: 'del', label: 'DEL', shift: 'Limit', kind: 'ctl' },
-    { id: 'ac', label: 'AC', shift: '∞', kind: 'ctl' },
+    { id: 'del', label: 'DEL', kind: 'ctl' },
+    { id: 'ac', label: 'AC', kind: 'ctl' },
   ],
   [
     { id: '4', label: '4', shift: 'MATRIX', kind: 'num' },
@@ -63,8 +63,8 @@ export const REFERENCE_NUMBER_ROWS: CalculatorKeyDef[][] = [
     { id: '1', label: '1', shift: 'STAT', alpha: 'STAT', kind: 'num' },
     { id: '2', label: '2', shift: 'CMPLX', alpha: 'CMPLX', kind: 'num' },
     { id: '3', label: '3', shift: 'DISTR', alpha: 'DISTR', kind: 'num' },
-    { id: '+', label: '+', shift: 'Pol', alpha: 'Ceil', kind: 'op' },
-    { id: '-', label: '−', shift: 'Rec', alpha: 'Floor', kind: 'op' },
+    { id: '+', label: '+', kind: 'op' },
+    { id: '-', label: '−', kind: 'op' },
   ],
   [
     { id: '0', label: '0', shift: 'COPY', kind: 'num' },
@@ -81,20 +81,16 @@ export const SCIENTIFIC_SHIFT_MAP: Record<string, string> = {
   sq: 'cube', inv: 'fact', logBase: 'statistics',
   '7': 'constants', '8': 'conversion', '9': 'si', '4': 'matrix', '5': 'vector',
   '6': 'functions', '1': 'statistics', '2': 'complex', '3': 'distribution',
-  del: 'unsupported-limit', ac: 'unsupported-infinity',
   '*': 'npr', '/': 'ncr', exp: 'pi', ans: 'preAns',
   '0': 'copy', '.': 'paste', '=': 'history',
-  mr: 'sto', 'm+': 'm-', '+': 'unsupported-polar', '-': 'unsupported-rectangular',
-  fraction: 'unsupported-xz',
+  mr: 'sto', 'm+': 'm-',
 };
 
 export const SCIENTIFIC_ALPHA_MAP: Record<string, string> = {
   '6': 'help', '*': 'gcd', '/': 'lcm',
   '1': 'statistics', '2': 'complex', '3': 'distribution',
   negate: 'A', dms: 'B', hyp: 'C', sin: 'D',
-  cos: 'unsupported-variable-e', tan: 'unsupported-variable-f',
-  mr: 'mc', exp: 'unsupported-random-int', ans: 'e',
-  '+': 'unsupported-ceil', '-': 'unsupported-floor',
+  mr: 'mc', ans: 'e',
 };
 
 export type CalculatorModifier = 'primary' | 'shift' | 'alpha';
