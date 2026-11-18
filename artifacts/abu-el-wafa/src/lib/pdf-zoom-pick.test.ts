@@ -90,7 +90,7 @@ describe('fullscreen PDF point-pick zoom', () => {
 
   it('clears point-picking and enables writing when a drawing tool is selected', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-    assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{\s*setZoomPickMode\(null\);\s*if \(tool !== 'select' && inputMode !== 'write'\) changeMode\('write'\);/);
+    assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{\s*setZoomPickMode\(null\);\s*if \(tool !== 'select' && \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\)\) switchInputMode\('write'\);/);
     assert.match(workspace, /interactive=\{p\.inputMode === 'write' && !p\.presenter/);
   });
 

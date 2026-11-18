@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
-  computeBottomDockReaderInset,
   computeToolbarReaderInsets,
   NO_TOOLBAR_READER_INSETS,
   observeToolbarPositionTransitions,
@@ -90,49 +89,16 @@ describe('docked Floating Bar reader insets', () => {
   });
 });
 
-describe('bottom reader controls dock inset', () => {
-  it('reserves the measured dock height and bottom safe-area gap in either collapse state', () => {
-    const collapsedControls = { left: 12, top: 620, right: 138, bottom: 688 };
-    const expandedControls = { left: 12, top: 540, right: 790, bottom: 688 };
-
-    assert.equal(computeBottomDockReaderInset({
-      controls: collapsedControls, reader, visible: true,
-    }), 80);
-    assert.equal(computeBottomDockReaderInset({
-      controls: expandedControls, reader, visible: true,
-    }), 160);
-  });
-
-  it('reserves no space when the dock is hidden, absent, or outside the reader edge', () => {
-    assert.equal(computeBottomDockReaderInset({
-      controls: { left: 12, top: 620, right: 138, bottom: 688 }, reader, visible: false,
-    }), 0);
-    assert.equal(computeBottomDockReaderInset({ controls: null, reader }), 0);
-    assert.equal(computeBottomDockReaderInset({
-      controls: { left: 12, top: 720, right: 138, bottom: 780 },
-      reader,
-    }), 0);
-  });
-
-  it('uses only horizontal reader panes actually covered by the dock', () => {
-    assert.equal(computeBottomDockReaderInset({
-      controls: { left: 12, top: 620, right: 400, bottom: 688 },
-      reader: { left: 0, top: 0, right: 500, bottom: 700 },
-    }), 80);
-    assert.equal(computeBottomDockReaderInset({
-      controls: { left: 12, top: 620, right: 400, bottom: 688 },
-      reader: { left: 500, top: 0, right: 1000, bottom: 700 },
-    }), 0);
-  });
-
-  it('measures the shared collapsed dock and applies its inset to reader layout', async () => {
+describe('fullscreen reader controls overlay', () => {
+  it('keeps the collapsing bar over the page without reserving reader space', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-    assert.match(workspace, /const findBottomDock = \(\) => document\.querySelector<HTMLElement>\(\s*'\[data-testid="fullscreen-reader-controls"\]'/);
-    assert.match(workspace, /if \(bottomDock\) resizeObserver\.observe\(bottomDock\)/);
-    assert.match(workspace, /bottomDock\.getClientRects\(\)\.length > 0/);
-    assert.match(workspace, /computeBottomDockReaderInset\(\{ controls: bottomDockRect, reader: readerRect, visible: bottomDockVisible \}\)/);
-    assert.match(workspace, /bottom: Math\.max\(floatingBarInsets\.bottom, bottomDockInset\)/);
-    assert.match(workspace, /readerControls\.collapseLevel, shortcutOwner/);
+    assert.doesNotMatch(workspace, /computeBottomDockReaderInset|findBottomDock/);
+    assert.match(workspace, /const insets: ToolbarReaderInsets = floatingBarInsets/);
+    assert.match(workspace, /data-testid="fullscreen-reader-controls"/);
+    assert.doesNotMatch(workspace, /readerControls\.collapseLevel, shortcutOwner/);
+    assert.match(workspace, /onInputMode=\{switchInputMode\}/);
+    assert.match(workspace, /const switchInputMode = useCallback\(\(next: InputMode\) => \{[\s\S]*?remote\.setPresenter\(\{ visible: false \}\);[\s\S]*?changeMode\(next\);/);
+    assert.doesNotMatch(workspace, /scrollSnapStop:/);
     assert.match(workspace, /bottom: toolbarReaderInsets\.bottom/);
     assert.match(workspace, /setBox\(\(current\) => current\.w === width && current\.h === height/);
   });

@@ -93,22 +93,3 @@ export function computeToolbarReaderInsets(input: {
   }
   return NO_TOOLBAR_READER_INSETS;
 }
-
-/**
- * Reserves the reader area behind the bottom controls, including the space
- * between the controls and the safe-area edge. The caller must pass the
- * controls' measured, visible viewport bounds.
- */
-export function computeBottomDockReaderInset(input: {
-  controls: ToolbarReaderRect | null;
-  reader: ToolbarReaderRect;
-  visible?: boolean;
-}): number {
-  const { controls, reader, visible = true } = input;
-  if (!visible || !controls) return 0;
-  return computeToolbarReaderInsets({
-    dock: 'bottom',
-    toolbar: controls,
-    reader,
-  }).bottom;
-}

@@ -14,6 +14,12 @@ test('Android PDF rendering avoids the bitmap-copy cache and bounds large image 
   assert.match(pdfRuntime, /isAndroidTauriRuntime\(\) \? \{ canvasMaxAreaInBytes: 16_000_000 \}/);
 });
 
+test('changing page visibility priority does not cancel and restart an in-flight render', () => {
+  assert.match(pdfCanvas, /const priorityRef = useRef\(priority\);\s*priorityRef\.current = priority;/);
+  assert.match(pdfCanvas, /acquire\(priorityRef\.current, controller\.signal\)/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, scale, maxDpr\]\);/);
+});
+
 test('library status identifies Android and desktop builds instead of always saying web prototype', () => {
   assert.match(library, /const androidApp = isTauri\(\) && \/Android\/i\.test\(navigator\.userAgent\)/);
   assert.match(library, /const windowsApp = isTauri\(\) && \/Windows\/i\.test\(navigator\.userAgent\)/);
