@@ -333,10 +333,10 @@
   font-size: .84em;
   font-weight: 750;
   line-height: 1.05;
-  transform: translateY(.12em);
+  transform: translateY(.28em);
 }
 .calculator-inline-history-result .calc-expression-exponent,
-.calculator-history-result .calc-expression-exponent { transform: translateY(.12em); }
+.calculator-history-result .calc-expression-exponent { transform: translateY(.28em); }
 .calculator-history-expression,
 .calculator-history-result { overflow-x: auto; white-space: nowrap; }
 .calculator-history-expression { max-height: 36px; }
