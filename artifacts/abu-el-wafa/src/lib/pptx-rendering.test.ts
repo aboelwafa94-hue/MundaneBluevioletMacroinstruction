@@ -100,13 +100,18 @@ test('PPTX automatic scrolling stays vertical unless horizontal is explicitly se
   assert.equal(resolvePptxScrollAxis('horizontal'), 'horizontal');
 });
 
-test('fullscreen PPTX swipe direction follows the selected axis and ignores short or diagonal gestures', () => {
+test('PPTX swipe direction supports either axis and ignores short or diagonal gestures', () => {
   assert.equal(resolvePptxSwipeDirection(4, -120, 'vertical'), 1);
   assert.equal(resolvePptxSwipeDirection(0, 120, 'vertical'), -1);
   assert.equal(resolvePptxSwipeDirection(-140, 12, 'horizontal'), 1);
   assert.equal(resolvePptxSwipeDirection(140, 12, 'horizontal'), -1);
+  assert.equal(resolvePptxSwipeDirection(-140, 12, 'both'), 1);
+  assert.equal(resolvePptxSwipeDirection(140, 12, 'both'), -1);
+  assert.equal(resolvePptxSwipeDirection(4, -120, 'both'), 1);
+  assert.equal(resolvePptxSwipeDirection(0, 120, 'both'), -1);
   assert.equal(resolvePptxSwipeDirection(8, -40, 'vertical'), null);
   assert.equal(resolvePptxSwipeDirection(90, -80, 'vertical'), null);
+  assert.equal(resolvePptxSwipeDirection(90, -80, 'both'), null);
   assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 800), null);
   assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 240), 1);
 });
@@ -148,20 +153,26 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const canvas = await readFile(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /requestPptxTransition\(previousTarget, next\)/);
+  assert.match(workspace, /data-testid="pptx-edge-navigation"/);
+  assert.match(workspace, /data-testid="button-pptx-next-slide-edge"/);
+  assert.match(workspace, /data-testid="button-pptx-previous-slide-edge"/);
+  assert.match(workspace, /event\.pointerType === 'pen' && \(event\.button === 0 \|\| \(event\.buttons & 1\) === 1\)/);
+  assert.match(workspace, /event\.pointerType === 'pen' && \(event\.buttons & 1\) === 1/);
   assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
   assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
-  assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*axis,\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
-  assert.match(workspace, /const direction = quickDirection \?\? \(activeTurnMode !== 'continuous'/);
+  assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*'both',\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
+  assert.match(workspace, /resolvePptxSwipeDirection\(deltaX,\s*deltaY,\s*'both',\s*64\)/);
+  assert.match(workspace, /activeTurnMode !== 'continuous' && inputMode === 'scroll'/);
   assert.match(workspace, /resolvePptxWheelDirection\(dx, dy, wheelAxis, 0\.5\)/);
   assert.match(workspace, /resolvePptxWheelPageSteps\(signedWheelDelta, gesture\.accumulated\)/);
   assert.match(workspace, /Math\.abs\(toPage - fromPage\) !== 1/);
   assert.match(workspace, /activePptxTransitionId\.current !== null/);
   assert.doesNotMatch(workspace, /previous\.at < 1200/);
-  assert.match(workspace, /if \(isFullscreenPptx && activeTurnMode !== 'continuous'\)/);
+  assert.match(workspace, /if \(isPptxDocument && activeTurnMode !== 'continuous'\)/);
   assert.match(workspace, /navigationPageRef\.current/);
   assert.match(workspace, /const currentPage = navigationPageRef\.current;\s*if \(activeTurnMode === 'spread'\)/);
   assert.match(workspace, /goPage\(currentPage \+ direction \* activeNavigationStep\)/);
-  assert.match(workspace, /goPage\(swipe\.page \+ direction\)/);
+  assert.match(workspace, /if \(navigationPageRef\.current === swipe\.page\) stepPage\(direction\)/);
   assert.match(workspace, /transitionFromPage=\{p\.pptxTransitionFromPage\}/);
   assert.match(canvas, /const target = document\.createElement\('canvas'\)/);
   assert.match(canvas, /resolvePptxNavigationTransition\(renderer, transitionFromPage, pageNumber\)/);

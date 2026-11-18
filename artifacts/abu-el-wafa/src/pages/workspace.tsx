@@ -1945,6 +1945,7 @@ function Workspace({
   }, [docId]);
   const [overlay, setOverlay] = useState(initialView.overlay === true);
   const isPdfFullscreen = isFs && layer === 'page' && meta?.kind === 'pdf';
+  const isPptxDocument = layer === 'page' && meta?.kind === 'pptx';
   const isFullscreenPptx = isFs && layer === 'page' && meta?.kind === 'pptx';
   const isPdfFullscreenRef = useRef(isPdfFullscreen);
   isPdfFullscreenRef.current = isPdfFullscreen;
@@ -3278,39 +3279,37 @@ function Workspace({
 
   const pptxTouchSwipeStart = useRef<{ pointerId: number; x: number; y: number; page: number; startedAt: number } | null>(null);
   const beginPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const penTipContact = event.pointerType === 'pen' && (event.button === 0 || (event.buttons & 1) === 1);
     const canSwipeWithPointer = event.pointerType === 'touch'
-      || (event.pointerType === 'mouse' && event.button === 0);
-    if (isFullscreenPptx && inputMode === 'scroll' && !presenterOn && canSwipeWithPointer && event.isPrimary) {
+      || (event.pointerType === 'mouse' && event.button === 0)
+      || penTipContact;
+    if (isPptxDocument && activeTurnMode !== 'continuous' && inputMode === 'scroll'
+      && !presenterOn && canSwipeWithPointer && event.isPrimary) {
       pptxTouchSwipeStart.current = {
         pointerId: event.pointerId, x: event.clientX, y: event.clientY,
         page: navigationPageRef.current, startedAt: performance.now(),
       };
+      event.preventDefault();
+      event.stopPropagation();
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic input may not support pointer capture. */ }
     } else {
       pptxTouchSwipeStart.current = null;
     }
-  }, [inputMode, isFullscreenPptx, presenterOn]);
+  }, [activeTurnMode, inputMode, isPptxDocument, presenterOn]);
   const finishPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const swipe = pptxTouchSwipeStart.current;
     pptxTouchSwipeStart.current = null;
-    if (!swipe || swipe.pointerId !== event.pointerId || !isFullscreenPptx) return;
-    const axis = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
+    if (!swipe || swipe.pointerId !== event.pointerId || !isPptxDocument || activeTurnMode === 'continuous') return;
     const deltaX = event.clientX - swipe.x;
     const deltaY = event.clientY - swipe.y;
     const quickDirection = resolvePptxSwipeDirection(
-      deltaX, deltaY, axis, 64, performance.now() - swipe.startedAt,
+      deltaX, deltaY, 'both', 64, performance.now() - swipe.startedAt,
     );
-    const direction = quickDirection ?? (activeTurnMode !== 'continuous'
-      ? resolvePptxSwipeDirection(deltaX, deltaY, axis, 64)
-      : null);
+    const direction = quickDirection ?? resolvePptxSwipeDirection(deltaX, deltaY, 'both', 64);
     if (direction == null) return;
     event.preventDefault();
-    const currentPage = navigationPageRef.current;
-    if (currentPage === swipe.page) {
-      goPage(swipe.page + direction);
-    } else if (activeTurnMode === 'continuous' && Math.sign(currentPage - swipe.page) === direction) {
-      requestPptxTransition(swipe.page, currentPage);
-    }
-  }, [activeTurnMode, goPage, isFullscreenPptx, requestPptxTransition, scrollAxis]);
+    if (navigationPageRef.current === swipe.page) stepPage(direction);
+  }, [activeTurnMode, isPptxDocument, stepPage]);
 
   useEffect(() => {
     navigationPageRef.current = page;
@@ -4233,7 +4232,7 @@ function Workspace({
     const flow = layoutRef.current?.horizontal ? 'horizontal' : 'vertical';
     const action = resolveArrowNavigation(event.key, remote.arrowNavigationMode, flow);
     if (!action) {
-      if (isFullscreenPptx && activeTurnMode !== 'continuous') {
+      if (isPptxDocument && activeTurnMode !== 'continuous') {
         stepPage(fallbackDirection);
         return;
       }
@@ -4242,7 +4241,7 @@ function Workspace({
     }
     if (action === 'previousPage') { stepPage(-1); return; }
     if (action === 'nextPage') { stepPage(1); return; }
-    if (isFullscreenPptx && activeTurnMode !== 'continuous' && action.startsWith('scroll')) {
+    if (isPptxDocument && activeTurnMode !== 'continuous' && action.startsWith('scroll')) {
       stepPage(action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1);
       return;
     }
@@ -4359,7 +4358,7 @@ function Workspace({
       else if (!isPdfFullscreen && scrollAxis === 'horizontal' && dy !== 0) { dx += dy; dy = 0; }
       if (!dx && !dy) return;
 
-      if (isFullscreenPptx && activeTurnMode !== 'continuous') {
+      if (isPptxDocument && activeTurnMode !== 'continuous') {
         const wheelAxis = scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
         const direction = resolvePptxWheelDirection(dx, dy, wheelAxis, 0.5);
         if (direction == null) return;
@@ -4418,7 +4417,7 @@ function Workspace({
       el.removeEventListener('wheel', onWheel);
       cancelWheelMotion();
     };
-  }, [activeNavigationStep, activeTurnMode, animateScrollTarget, cancelWheelMotion, goPage, inputMode, isFullscreenPptx, isPdfFullscreen, meta, resetWindowsInput, scrollAxis, windowsDesktopInput, zoomBy]);
+  }, [activeNavigationStep, activeTurnMode, animateScrollTarget, cancelWheelMotion, goPage, inputMode, isFullscreenPptx, isPptxDocument, isPdfFullscreen, meta, resetWindowsInput, scrollAxis, windowsDesktopInput, zoomBy]);
 
   useEffect(() => {
     if (activeScrollSettings.smooth || !wheelTargetRef.current) return;
@@ -4438,7 +4437,9 @@ function Workspace({
     e.preventDefault(); e.stopPropagation();
   };
   const onModeButtonPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!event.isPrimary || event.button !== 0) return;
+    const primaryContact = event.button === 0
+      || (event.pointerType === 'pen' && (event.buttons & 1) === 1);
+    if (!event.isPrimary || !primaryContact) return;
     modeButtonDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -5162,7 +5163,7 @@ function Workspace({
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
-          handleSurfacePointerDownCapture?.(event);
+          if (pptxTouchSwipeStart.current?.pointerId !== event.pointerId) handleSurfacePointerDownCapture?.(event);
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           onPointerUpCapture={(event) => {
             finishPptxTouchSwipe(event);
@@ -5298,6 +5299,43 @@ function Workspace({
             </div>
           )}
         </div>
+
+        {isPptxDocument && pageCount > 1 && (
+          <div
+            data-testid="pptx-edge-navigation"
+            dir="ltr"
+            className="pointer-events-none absolute z-30 flex items-center justify-between"
+            style={{
+              top: (!isFs && !sharedPaneLayout ? 48 : 0) + toolbarReaderInsets.top,
+              right: toolbarReaderInsets.right,
+              bottom: toolbarReaderInsets.bottom,
+              left: toolbarReaderInsets.left,
+            }}
+          >
+            <button
+              type="button"
+              data-testid="button-pptx-next-slide-edge"
+              aria-label={t('الشريحة التالية', 'Next slide')}
+              title={t('الشريحة التالية', 'Next slide')}
+              onClick={() => stepPage(1)}
+              disabled={!canGoNext}
+              className="pointer-events-auto grid min-h-16 w-11 touch-manipulation place-items-center rounded-full border border-white/15 bg-slate-950/20 text-white/80 shadow-sm backdrop-blur-[2px] transition-colors hover:bg-slate-950/45 hover:text-white active:bg-slate-950/55 disabled:opacity-25 sm:w-12"
+            >
+              <ChevronLeft className="size-7" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              data-testid="button-pptx-previous-slide-edge"
+              aria-label={t('الشريحة السابقة', 'Previous slide')}
+              title={t('الشريحة السابقة', 'Previous slide')}
+              onClick={() => stepPage(-1)}
+              disabled={!canGoPrevious}
+              className="pointer-events-auto grid min-h-16 w-11 touch-manipulation place-items-center rounded-full border border-white/15 bg-slate-950/20 text-white/80 shadow-sm backdrop-blur-[2px] transition-colors hover:bg-slate-950/45 hover:text-white active:bg-slate-950/55 disabled:opacity-25 sm:w-12"
+            >
+              <ChevronRight className="size-7" aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {!documentSurfaceReady && !loadError && (
           <div data-testid="workspace-document-loading" aria-live="polite"
