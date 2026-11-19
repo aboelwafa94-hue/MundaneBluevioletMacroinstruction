@@ -11,6 +11,7 @@ import { RemoteProvider } from '@/lib/remote';
 import { WorkspaceSnapshotSessionProvider, useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
+import ScientificLibrary from '@/pages/scientific-library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import { StartupSplash } from '@/components/startup-splash';
@@ -72,6 +73,7 @@ function Router() {
     <RoutedErrorBoundary>
       <Switch>
         <Route path="/" component={Library} />
+        <Route path="/scientific-library" component={ScientificLibrary} />
         <Route path="/document/:id" component={WorkspaceStartupRoute} />
         <Route path="/settings" component={SettingsCenterPage} />
         <Route component={NotFound} />
