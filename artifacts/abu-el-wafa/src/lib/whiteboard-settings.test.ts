@@ -12,7 +12,10 @@ import {
   sourcePageForBoardPage,
   whiteboardDisplaySettingsKey,
 } from './whiteboard-state';
-import { nextReaderControlsVisibility, normalizeReaderControlsVisibility } from './reader-controls-visibility';
+import {
+  nextFullscreenPageControlsLevel, nextReaderControlsVisibility,
+  normalizeFullscreenPageControlsLevel, normalizeReaderControlsVisibility,
+} from './reader-controls-visibility';
 import {
   DEFAULT_SCROLL_SETTINGS,
   DEFAULT_WHITEBOARD_SCROLL_SETTINGS,
@@ -218,15 +221,22 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
    assert.match(workspace, /safe-area-inset-bottom/);
    assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-3/);
-    assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex items-center gap-1 rounded-xl p-1"/);
+   assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-1 rounded-xl p-1"/);
    assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
    assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
    assert.match(workspace, /data-testid="button-fullscreen-fit-page"/);
-     assert.match(workspace, /<ZoomIn className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
-     assert.match(workspace, /<ZoomOut className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
-    assert.match(workspace, /grid h-\[52px\] w-\[52px\] shrink-0 touch-manipulation/);
-     assert.match(workspace, /<ArrowLeftRight className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
-    assert.match(workspace, /className="(?:aew-motion-page-counter )?fullscreen-page-counter-number flex h-11 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary"/);
+   assert.match(workspace, /grid h-14 w-14 shrink-0 touch-manipulation/);
+   assert.match(workspace, /<ZoomIn className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
+   assert.match(workspace, /<ZoomOut className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
+   assert.match(workspace, /<ArrowLeftRight className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
+   assert.match(workspace, /data-testid="button-fullscreen-page-controls-toggle"/);
+   assert.match(workspace, /data-testid="fullscreen-page-control-tools"/);
+   assert.match(workspace, /fullscreenPageControlsShowNumber && \(/);
+   assert.match(workspace, /fullscreenPageControlsShowZoom && isPdfFullscreen/);
+   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
+   assert.match(workspace, /h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num/);
+   assert.match(workspace, /className="h-10 w-12 rounded-md border border-input bg-background text-center/);
+   assert.match(workspace, /className="(?:aew-motion-page-counter )?fullscreen-page-counter-number flex h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary"/);
    assert.match(workspace, /fullscreen-page-counter-separator whitespace-nowrap text-xs font-mono-num/);
    assert.match(workspace, /<span>\{page\}<\/span>[\s\S]*?fullscreen-page-counter-separator[\s\S]*?fullscreen-page-counter-total/);
    assert.doesNotMatch(workspace, /\(\{page\} \/ \{pageCount\}\)/);
@@ -291,10 +301,10 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
   assert.match(dock, /fullscreen-reader-controls-surface/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-  assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.58\) !important/s);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\) !important/s);
   assert.doesNotMatch(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*backdrop-filter:/s);
   const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface\s*\{([^}]*)\}/)?.[1] ?? '';
-  assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.8\) !important/);
+   assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.5\) !important/);
   assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
   assert.doesNotMatch(dock, /opacity-\d/);
 
@@ -308,4 +318,19 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.deepEqual(visibility, { collapseLevel: 0, collapseDirection: 'expand' });
   visibility = nextReaderControlsVisibility(visibility);
   assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'expand' });
+});
+
+test('fullscreen right controls cycle collapsed, page number, all controls, then collapsed', () => {
+  assert.equal(normalizeFullscreenPageControlsLevel(0), 0);
+  assert.equal(normalizeFullscreenPageControlsLevel(1), 1);
+  assert.equal(normalizeFullscreenPageControlsLevel(2), 2);
+  assert.equal(normalizeFullscreenPageControlsLevel('invalid'), 0);
+
+  let level = 0;
+  level = nextFullscreenPageControlsLevel(level);
+  assert.equal(level, 1, 'first tap reveals the page counter only');
+  level = nextFullscreenPageControlsLevel(level);
+  assert.equal(level, 2, 'second tap reveals zoom controls and keeps the page counter');
+  level = nextFullscreenPageControlsLevel(level);
+  assert.equal(level, 0, 'third tap collapses the right-side controls completely');
 });

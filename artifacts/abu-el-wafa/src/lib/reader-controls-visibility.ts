@@ -1,5 +1,16 @@
 export type ReaderCollapseLevel = 0 | 1 | 2;
 export type ReaderCollapseDirection = 'expand' | 'collapse';
+export type FullscreenPageControlsLevel = 0 | 1 | 2;
+
+export function normalizeFullscreenPageControlsLevel(value: unknown): FullscreenPageControlsLevel {
+  return value === 1 || value === 2 ? value : 0;
+}
+
+export function nextFullscreenPageControlsLevel(
+  level: FullscreenPageControlsLevel,
+): FullscreenPageControlsLevel {
+  return ((level + 1) % 3) as FullscreenPageControlsLevel;
+}
 
 export interface ReaderControlsVisibility {
   collapseLevel: ReaderCollapseLevel;

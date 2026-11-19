@@ -50,7 +50,10 @@ export interface ImageObj {
   id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number;
   src: string; assetId?: string; opacity?: number; placement?: 'behind' | 'front'; lockAspectRatio?: boolean;
 }
-export interface SolutionCoverObj { id: string; type: 'solution-cover'; color: string; width: number; points: number[]; revealed: boolean }
+export interface SolutionCoverObj {
+  id: string; type: 'solution-cover'; color: string; width: number; points: number[];
+  revealed: boolean; revealProgress?: number;
+}
 export interface ExamQuestionObj { id: string; type: 'exam-question'; color: string; x: number; y: number; width: number; height: number; question: string; options: string[]; correctIndex: number; revealed: boolean; selectedIndex: number | null }
 export type AnnObj = StrokeObj | ShapeObj | PolygonObj | AngleObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj;
 
@@ -215,7 +218,7 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
   }
   const r = tol + o.width / 2;
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
-    if (o.type === 'solution-cover' && !o.revealed && pointInPoly(x, y, o.points)) return true;
+    if (o.type === 'solution-cover' && !o.revealed && (o.revealProgress ?? 0) < 1 && pointInPoly(x, y, o.points)) return true;
     if (o.type !== 'solution-cover' && 'fillColor' in o && o.fillColor && (o.fillOpacity ?? 1) > 0 && pointInPoly(x, y, o.points)) return true;
     const count = Math.floor(o.points.length / 2);
     const edgeCount = o.type === 'triangle' || o.type === 'solution-cover' || ('closed' in o && o.closed) ? count : count - 1;

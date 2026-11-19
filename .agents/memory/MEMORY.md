@@ -11,8 +11,9 @@
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
 - [Calculator fractions](calculator-fractions.md) — only the fraction key creates a stack; ordinary division stays inline, with bounded expression previews.
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
+- [Solution-cover reveal](solution-cover-reveal.md) — keep a persistent edge handle for quarter-step vertical reveals; eye toggles full reveal/cover, deletion stays separate, and ink is untouched.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.
-- [Workspace bottom controls](workspace-bottom-controls.md) — left-anchor the fullscreen dock; keep only board, calculator, page settings, and its reveal handle when collapsed.
+- [Workspace bottom controls](workspace-bottom-controls.md) — right PDF dock cycles hidden, page-only, then all controls; adjust left background alpha without fading icons.
 - [Geometry-tool ink drawing](geometry-tool-ink-drawing.md) — ruler and protractor guides must expose a clear pen-drawing action, not only render as visual overlays.
 - [Subagent merge verification](subagent-merge-verification.md) — after delegated changes, inspect file contents and HEAD before inferring uncommitted edits were lost.
 - [Visual customization scope](visual-customization-scope.md) — theme wallpapers stay local and out of PDF/whiteboard; icon refresh must preserve behavior and layout.

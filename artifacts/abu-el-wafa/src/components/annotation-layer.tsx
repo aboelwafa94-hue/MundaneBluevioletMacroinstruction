@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Eye, EyeOff, GripVertical } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, simplifyStroke, strokePath,
   TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
@@ -17,6 +18,9 @@ import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pres
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
 import { createParametricGeometry, isParametricShape, rotateCrystalCell } from '@/lib/parametric-shapes';
+import {
+  setAllSolutionCoversProgress, setSolutionCoverProgress, solutionCoverProgress, solutionCoverProgressAfterDrag, toggledSolutionCover,
+} from '@/lib/solution-cover-reveal.mjs';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -44,6 +48,102 @@ function localImageUrl(assetId: string) {
     localImageUrlCache.set(assetId, cached);
   }
   return cached;
+}
+
+function SolutionCoverRevealControl({ cover, pageW, pageH, scaleX, scaleY, toPage, onProgressChange, onToggle }: {
+  cover: SolutionCoverObj;
+  pageW: number;
+  pageH: number;
+  scaleX: number;
+  scaleY: number;
+  toPage: (clientX: number, clientY: number) => { x: number; y: number };
+  onProgressChange: (id: string, progress: number) => void;
+  onToggle: (id: string) => void;
+}) {
+  const drag = useRef<{ pointerId: number; startY: number; startProgress: number; bounds: Box } | null>(null);
+  const bounds = selectionBounds(cover.points);
+  if (!bounds || bounds.h <= 0) return null;
+  const progress = solutionCoverProgress(cover);
+  const controlWidth = 68;
+  const controlHeight = 36;
+  const left = Math.max(0, Math.min(pageW * scaleX - controlWidth, (bounds.x + bounds.w) * scaleX - controlWidth / 2));
+  const top = Math.max(0, Math.min(pageH * scaleY - controlHeight, (bounds.y + bounds.h * progress) * scaleY - controlHeight / 2));
+  const updateFromKeyboard = (delta: number) => {
+    const next = Math.max(0, Math.min(1, Math.round((progress + delta) * 4) / 4));
+    onProgressChange(cover.id, next);
+  };
+
+  return <div
+    data-testid={`solution-cover-reveal-controls-${cover.id}`}
+    data-reveal-progress={progress}
+    className="pointer-events-auto absolute z-30 flex h-9 w-[68px] items-center overflow-hidden rounded-lg border border-[hsl(var(--gold)/.82)] bg-card/95 text-foreground shadow-md backdrop-blur"
+    style={{ left, top, touchAction: 'none' }}
+    onPointerDown={(event) => event.stopPropagation()}
+  >
+    <div
+      role="slider"
+      tabIndex={0}
+      data-testid={`solution-cover-reveal-handle-${cover.id}`}
+      aria-label="مقبض كشف الحل؛ اسحب لأسفل للكشف ولأعلى لإعادة التغطية"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(progress * 100)}
+      aria-valuetext={`${Math.round(progress * 100)}%`}
+      aria-orientation="vertical"
+      className="grid h-full w-8 shrink-0 cursor-ns-resize place-items-center border-e border-border/70 text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      style={{ touchAction: 'none', userSelect: 'none' }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const start = toPage(event.clientX, event.clientY);
+        drag.current = { pointerId: event.pointerId, startY: start.y, startProgress: progress, bounds };
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Some synthetic pointers cannot be captured. */ }
+      }}
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (current?.pointerId !== event.pointerId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const point = toPage(event.clientX, event.clientY);
+        const next = solutionCoverProgressAfterDrag(current.startProgress, point.y - current.startY, current.bounds.h);
+        if (next !== solutionCoverProgress(cover)) onProgressChange(cover.id, next);
+      }}
+      onPointerUp={(event) => {
+        if (drag.current?.pointerId !== event.pointerId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        drag.current = null;
+      }}
+      onPointerCancel={(event) => {
+        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+      }}
+      onLostPointerCapture={() => { drag.current = null; }}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+          event.preventDefault(); updateFromKeyboard(0.25);
+        } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+          event.preventDefault(); updateFromKeyboard(-0.25);
+        } else if (event.key === 'Home') {
+          event.preventDefault(); onProgressChange(cover.id, 0);
+        } else if (event.key === 'End') {
+          event.preventDefault(); onProgressChange(cover.id, 1);
+        }
+      }}
+    >
+      <GripVertical className="size-4" aria-hidden="true" />
+    </div>
+    <button
+      type="button"
+      data-testid={`button-solution-cover-eye-${cover.id}`}
+      aria-label={progress >= 1 ? 'إعادة تغطية الحل' : 'إظهار الحل كاملًا'}
+      title={progress >= 1 ? 'إعادة تغطية الحل' : 'إظهار الحل كاملًا'}
+      className="grid h-full min-w-0 flex-1 place-items-center text-[hsl(var(--petrol))] hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={(event) => { event.preventDefault(); event.stopPropagation(); onToggle(cover.id); }}
+    >
+      {progress >= 1 ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+    </button>
+  </div>;
 }
 
 function ImageAnnotation({ object }: { object: ImageObj }) {
@@ -79,6 +179,30 @@ function ImageAnnotation({ object }: { object: ImageObj }) {
   return <image href={src} x={object.x} y={object.y} width={object.width} height={object.height}
     opacity={Math.max(0.05, Math.min(1, object.opacity ?? 1))}
     preserveAspectRatio="none" />;
+}
+
+function SolutionCoverShape({ cover, showTeacherControls }: { cover: SolutionCoverObj; showTeacherControls: boolean }) {
+  const solutionCoverClipId = `solution-cover-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const points = cover.points.map((point, index) => index % 2 === 0 ? `${point},${cover.points[index + 1]}` : '').filter(Boolean).join(' ');
+  const progress = solutionCoverProgress(cover);
+  const bounds = selectionBounds(cover.points);
+  const clipY = bounds ? bounds.y + bounds.h * progress : 0;
+  const strokeWidth = Math.max(1, cover.width);
+  if (progress >= 1) {
+    return showTeacherControls
+      ? <polygon points={points} fill="transparent" stroke="#c9a03f" strokeWidth={Math.max(2, cover.width)} strokeDasharray="7 5" />
+      : null;
+  }
+  return <g data-testid="solution-cover-mask" data-reveal-progress={progress}>
+    {progress > 0 && bounds && <defs>
+      <clipPath id={solutionCoverClipId} clipPathUnits="userSpaceOnUse">
+        <rect x={bounds.x - strokeWidth} y={clipY} width={bounds.w + strokeWidth * 2}
+          height={Math.max(0, bounds.y + bounds.h - clipY + strokeWidth)} />
+      </clipPath>
+    </defs>}
+    <polygon points={points} fill="#fff" stroke="#c9a03f" strokeWidth={strokeWidth}
+      clipPath={progress > 0 ? `url(#${solutionCoverClipId})` : undefined} />
+  </g>;
 }
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
@@ -150,11 +274,9 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
     }
     case 'image':
       return <ImageAnnotation object={o} />;
-    case 'solution-cover':
-      return o.revealed
-        ? showTeacherControls ? <polygon points={o.points.map((point, index) => index % 2 === 0 ? `${point},${o.points[index + 1]}` : '').filter(Boolean).join(' ')} fill="transparent" stroke="#c9a03f" strokeWidth={Math.max(2, o.width)} strokeDasharray="7 5" />
-          : null
-        : <polygon points={o.points.map((point, index) => index % 2 === 0 ? `${point},${o.points[index + 1]}` : '').filter(Boolean).join(' ')} fill="#fff" stroke="#c9a03f" strokeWidth={Math.max(1, o.width)} />;
+    case 'solution-cover': {
+      return <SolutionCoverShape cover={o} showTeacherControls={showTeacherControls} />;
+    }
     case 'exam-question': {
       const rowHeight = Math.max(18, (o.height - 78) / Math.max(1, o.options.length));
       const rtl = isRtlText(o.question);
@@ -477,8 +599,17 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const toggleOriginalSolution = () => {
     const covers = objectsRef.current.filter((object): object is SolutionCoverObj => object.type === 'solution-cover');
     if (!covers.length) return;
-    const reveal = covers.some((cover) => !cover.revealed);
-    commitObjects(objectsRef.current.map((object) => object.type === 'solution-cover' ? { ...object, revealed: reveal } : object));
+    const reveal = covers.some((cover) => solutionCoverProgress(cover) < 1);
+    commitObjects(setAllSolutionCoversProgress(objectsRef.current, reveal ? 1 : 0));
+  };
+  const updateSolutionCoverProgress = (id: string, progress: number) => {
+    commitObjects(setSolutionCoverProgress(objectsRef.current, id, progress));
+  };
+  const toggleSolutionCover = (id: string) => {
+    const cover = objectsRef.current.find((object): object is SolutionCoverObj => object.id === id && object.type === 'solution-cover');
+    if (!cover) return;
+    const toggled = toggledSolutionCover(cover);
+    commitObjects(objectsRef.current.map((object) => object.id === id && object.type === 'solution-cover' ? toggled : object));
   };
 
   // Tool switch closes any transient gesture state.
@@ -1262,6 +1393,22 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         )}
       </svg>
 
+      <div className="pointer-events-none absolute inset-0">
+        {objects.filter((object): object is SolutionCoverObj => object.type === 'solution-cover').map((cover) => (
+          <SolutionCoverRevealControl
+            key={cover.id}
+            cover={cover}
+            pageW={pageW}
+            pageH={pageH}
+            scaleX={scaleX ?? scale}
+            scaleY={scaleY ?? scale}
+            toPage={(clientX, clientY) => toPage({ clientX, clientY })}
+            onProgressChange={updateSolutionCoverProgress}
+            onToggle={toggleSolutionCover}
+          />
+        ))}
+      </div>
+
       {tool === 'select' && displaySelectedGeometry && (
         <GeometryPropertiesPanel
           key={displaySelectedGeometry.id}
@@ -1303,9 +1450,6 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
             <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف القصاصة</button>
           </>}
           {selectedTeacher.type === 'solution-cover' && <>
-            <button type="button" data-testid="button-toggle-solution-cover" aria-pressed={!selectedTeacher.revealed}
-              onClick={() => updateSelectedTeacher({ revealed: !selectedTeacher.revealed })}
-              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{selectedTeacher.revealed ? 'إخفاء الحل' : 'إظهار الحل'}</button>
             <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف الغطاء</button>
           </>}
           {selectedTeacher.type === 'exam-question' && <>
