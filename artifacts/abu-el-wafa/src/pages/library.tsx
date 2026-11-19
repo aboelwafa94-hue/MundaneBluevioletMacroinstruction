@@ -615,7 +615,10 @@ export default function Library() {
               {scope === 'workspaces' ? t('حفظ محلي لترتيب اللوحات ومواقع القراءة', 'Local saves of pane layout and reading positions') : showFolderGrid ? t(`${folders.filter((f) => (f.parentId ?? null) === folderId).length} مجلدات`, `${folders.filter((f) => (f.parentId ?? null) === folderId).length} folders`) : t(`${visible.length} من ${docs.length} ملفات`, `${visible.length} of ${docs.length} files`)}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button data-testid="button-open-scientific-library" onClick={() => navigate('/scientific-library')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-border hover:bg-secondary">
+                <LibraryIcon className="size-4" /><L ar="المكتبة العلمية" en="Scientific library" inline />
+              </button>
               <button data-testid="button-calculator" onClick={calc.toggle} className={cn('hidden md:flex h-10 px-3 rounded-lg items-center gap-2 text-sm border transition-colors', calc.open ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border hover:bg-secondary')} title="Alt+C">
                 <CalcIcon className="size-4" /><L ar="الحاسبة" en="Calculator" inline />
               </button>

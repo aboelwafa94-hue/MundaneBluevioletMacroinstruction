@@ -1,0 +1,303 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
+import { ArrowLeft, BookOpen, Check, Clock3, Copy, Heart, ImagePlus, Pencil, Search, Trash2, X } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Form } from '@/components/ui/form';
+import { useSettings } from '@/lib/settings';
+import {
+  SCIENTIFIC_CATEGORIES, SCIENTIFIC_CATEGORY_LABELS,
+  type ScientificCategory, type ScientificDiagramEntry, type ScientificDiagramMetadata,
+} from '@/lib/scientific-library-types';
+import { getScientificDiagramBlob, useScientificLibrary } from '@/lib/scientific-library-store';
+import { scientificDiagramDataUri } from '@/lib/scientific-diagram-assets';
+import { useToast } from '@/hooks/use-toast';
+
+type Scope = 'all' | 'favorites' | 'recent';
+type MetadataForm = Omit<ScientificDiagramMetadata, 'keywords'> & { keywords: string };
+
+const emptyMetadata: MetadataForm = {
+  title: { ar: '', en: '' }, description: { ar: '', en: '' }, category: 'general-science',
+  stage: '', grade: '', curriculumYear: '', chapter: '', lesson: '', topic: '', keywords: '',
+};
+
+function DiagramArtwork({ entry, language, className = '' }: { entry: ScientificDiagramEntry; language: 'ar' | 'en'; className?: string }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+    if (!entry.isCustom || entry.basedOnId) {
+      setSrc(scientificDiagramDataUri({ id: entry.basedOnId ?? entry.id, title: entry.title, keyPoints: entry.keyPoints }, language));
+    } else {
+      setSrc('');
+      void getScientificDiagramBlob(entry).then((blob) => {
+        if (!active || !blob) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      }).catch(() => { if (active) setSrc(''); });
+    }
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [entry, language]);
+  return src ? <img data-testid={`img-diagram-${entry.id}`} src={src} alt={entry.title[language]} className={className} /> :
+    <div data-testid={`status-artwork-loading-${entry.id}`} className={`grid place-items-center bg-secondary text-muted-foreground ${className}`} aria-label="Loading diagram"><span className="size-6 rounded-full border-2 border-primary/25 border-t-primary animate-spin" /></div>;
+}
+
+function metadataFromEntry(entry?: ScientificDiagramEntry): MetadataForm {
+  if (!entry) return { ...emptyMetadata, title: { ...emptyMetadata.title }, description: { ...emptyMetadata.description } };
+  return {
+    title: { ...entry.title }, description: { ...entry.description }, category: entry.category,
+    stage: entry.stage, grade: entry.grade, curriculumYear: entry.curriculumYear,
+    chapter: entry.chapter, lesson: entry.lesson, topic: entry.topic, keywords: entry.keywords.join(', '),
+  };
+}
+
+export default function ScientificLibrary() {
+  const { entries, loading, error, refresh, updateMetadata, toggleFavorite, markOpened, createCustom, duplicate, remove } = useScientificLibrary();
+  const { language, t } = useSettings();
+  const english = language === 'en';
+  const direction = english ? 'ltr' : 'rtl';
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<ScientificCategory | 'all'>('all');
+  const [scope, setScope] = useState<Scope>('all');
+  const [selected, setSelected] = useState<ScientificDiagramEntry | null>(null);
+  const [editEntry, setEditEntry] = useState<ScientificDiagramEntry | null>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [deleteEntry, setDeleteEntry] = useState<ScientificDiagramEntry | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const form = useForm<MetadataForm>({ defaultValues: emptyMetadata });
+  const visible = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    return entries.filter((entry) => {
+      if (scope === 'favorites' && !entry.favorite) return false;
+      if (scope === 'recent' && !entry.lastOpenedAt) return false;
+      if (category !== 'all' && entry.category !== category) return false;
+      if (!needle) return true;
+      const haystack = [
+        entry.title.ar, entry.title.en, entry.description.ar, entry.description.en, entry.topic,
+        entry.chapter, entry.lesson, entry.grade, ...entry.keywords,
+      ].join(' ').toLocaleLowerCase();
+      return haystack.includes(needle);
+    }).sort((a, b) => {
+      if (scope === 'recent') return (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0);
+      return a.title[language].localeCompare(b.title[language], language === 'ar' ? 'ar' : 'en');
+    });
+  }, [entries, query, category, scope, language]);
+
+  const openEntry = (entry: ScientificDiagramEntry) => {
+    try { markOpened(entry.id); setSelected(entry); }
+    catch (reason) { toast({ title: (reason as Error).message, variant: 'destructive' }); }
+  };
+  const edit = (entry?: ScientificDiagramEntry) => {
+    setEditEntry(entry ?? null);
+    form.reset(metadataFromEntry(entry));
+    setSelected(null);
+  };
+  const saveMetadata = form.handleSubmit((values) => {
+    const metadata: ScientificDiagramMetadata = { ...values, keywords: values.keywords.split(',').map((word: string) => word.trim()).filter(Boolean) };
+    if (importFile) {
+      setBusy(true);
+      void createCustom(importFile, metadata).then(() => {
+        toast({ title: t('أضيف الرسم إلى مكتبتك المحلية', 'Diagram added to your local library') });
+        setImportFile(null); setEditEntry(null); refresh();
+      }).catch((reason) => toast({ title: (reason as Error).message, variant: 'destructive' })).finally(() => setBusy(false));
+      return;
+    }
+    if (!editEntry) return;
+    try {
+      updateMetadata(editEntry.id, metadata);
+      toast({ title: t('تم حفظ بيانات الرسم', 'Diagram details saved') });
+      setEditEntry(null); refresh();
+    } catch (reason) { toast({ title: (reason as Error).message, variant: 'destructive' }); }
+  });
+
+  const importSelected = (file?: File) => {
+    if (!file) return;
+    setImportFile(file);
+    setEditEntry(null);
+    form.reset({ ...emptyMetadata, title: { ar: file.name.replace(/\.[^.]+$/, ''), en: file.name.replace(/\.[^.]+$/, '') } });
+  };
+  const duplicateEntry = (entry: ScientificDiagramEntry) => {
+    try {
+      duplicate(entry.id);
+      refresh();
+      toast({ title: t('تم إنشاء نسخة محلية', 'Local copy created') });
+    } catch (reason) { toast({ title: (reason as Error).message, variant: 'destructive' }); }
+  };
+  const confirmRemove = () => {
+    if (!deleteEntry?.isCustom) return;
+    setBusy(true);
+    void remove(deleteEntry.id).then(() => {
+      toast({ title: t('تمت إزالة الرسم المضاف', 'Added diagram removed') });
+      setDeleteEntry(null); setSelected(null); refresh();
+    }).catch((reason) => toast({ title: (reason as Error).message, variant: 'destructive' })).finally(() => setBusy(false));
+  };
+
+  const field = (name: keyof MetadataForm, label: string, bilingual = false) => {
+    if (bilingual) {
+      return <div className="grid sm:grid-cols-2 gap-3">
+        {(['ar', 'en'] as const).map((locale) => <label key={`${name}-${locale}`} className="grid gap-1.5 text-sm">
+          <span className="text-muted-foreground">{label} · {locale === 'ar' ? 'العربية' : 'English'}</span>
+          <textarea data-testid={`input-${String(name)}-${locale}`} dir={locale === 'ar' ? 'rtl' : 'ltr'} rows={name === 'description' ? 2 : 1}
+            className="w-full rounded-lg border border-input bg-background px-3 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            {...form.register(`${name}.${locale}` as 'title.ar' | 'description.ar')} />
+        </label>)}
+      </div>;
+    }
+    return <label className="grid gap-1.5 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <input data-testid={`input-${String(name)}`} className="h-11 rounded-lg border border-input bg-background px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        {...form.register(name as 'stage')} />
+    </label>;
+  };
+
+  return <main dir={direction} className="aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground">
+    <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-4 py-3 md:px-8">
+        <Button data-testid="button-back-library" variant="ghost" size="icon" onClick={() => navigate('/')} aria-label={t('العودة إلى مكتبتي', 'Back to my library')}><ArrowLeft className="rtl:rotate-180" /></Button>
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] uppercase tracking-[.18em] text-muted-foreground">Abu El Wafa Studio</div>
+          <h1 data-testid="text-scientific-library-title" className="font-display text-xl leading-tight md:text-2xl">{t('المكتبة العلمية', 'Scientific library')}</h1>
+        </div>
+        <Button data-testid="button-import-diagram" onClick={() => fileInput.current?.click()} className="min-h-11 px-3 md:px-4"><ImagePlus /><span className="hidden sm:inline">{t('إضافة رسم', 'Add diagram')}</span></Button>
+        <input ref={fileInput} data-testid="input-diagram-file" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp" className="hidden" onChange={(event) => { importSelected(event.target.files?.[0]); event.currentTarget.value = ''; }} />
+      </div>
+    </header>
+    <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-7 md:px-8 md:pt-10">
+      <section className="mb-8 grid gap-6 rounded-2xl border border-border bg-card p-5 md:grid-cols-[1fr_auto] md:items-end md:p-8">
+        <div>
+          <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-[.16em] text-[hsl(var(--gold))]"><BookOpen className="size-4" />{t('رفّ المراجع الصفية', 'Classroom reference shelf')}</div>
+          <h2 className="max-w-3xl font-display text-3xl leading-tight md:text-5xl">{t('رسوم علمية جاهزة لتدخل درسك.', 'Clear diagrams, ready for your lesson.')}</h2>
+          <p data-testid="text-library-intro" className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{t('تصفّح الرسوم الأصلية، أضف مراجعك المحلية، ثم افتح الرسم أو انسخه لتخصيص بياناته.', 'Browse original diagrams, add local references, then open or duplicate a figure to adapt its metadata.')}</p>
+        </div>
+        <div className="flex gap-4 border-t border-border pt-4 md:border-s- border-t-0 md:border-t-0 md:border-s md:border-border md:ps-6 md:pt-0">
+          <div><div data-testid="status-diagram-count" className="font-mono-num text-3xl">{entries.length}</div><div className="text-xs text-muted-foreground">{t('رسم في المكتبة', 'diagrams')}</div></div>
+          <div><div data-testid="status-custom-count" className="font-mono-num text-3xl">{entries.filter((entry) => entry.isCustom).length}</div><div className="text-xs text-muted-foreground">{t('إضافاتك المحلية', 'your local additions')}</div></div>
+        </div>
+      </section>
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center">
+        <label className="relative flex-1">
+          <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <input data-testid="input-scientific-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('ابحث بالاسم أو الموضوع أو الكلمات المفتاحية', 'Search title, topic, or keywords')}
+            className="h-12 w-full rounded-xl border border-input bg-card ps-10 pe-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        </label>
+        <div className="flex gap-2 overflow-x-auto pb-1" aria-label={t('نطاق العرض', 'Library scope')}>
+          {([['all', t('الكل', 'All')], ['favorites', t('المفضلة', 'Favorites')], ['recent', t('الأخيرة', 'Recent')]] as const).map(([id, label]) =>
+            <button key={id} data-testid={`button-scope-${id}`} aria-pressed={scope === id} onClick={() => setScope(id)}
+              className={`min-h-11 shrink-0 rounded-xl border px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${scope === id ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-secondary'}`}>{label}</button>)}
+        </div>
+      </div>
+      <div className="mb-6 flex gap-2 overflow-x-auto pb-1" aria-label={t('تصفية حسب المادة', 'Filter by subject')}>
+        <button data-testid="button-category-all" aria-pressed={category === 'all'} onClick={() => setCategory('all')} className={`min-h-10 shrink-0 rounded-full border px-4 text-sm ${category === 'all' ? 'border-foreground bg-foreground text-background' : 'border-border bg-card hover:bg-secondary'}`}>{t('كل المواد', 'All subjects')}</button>
+        {SCIENTIFIC_CATEGORIES.map((id) => <button key={id} data-testid={`button-category-${id}`} aria-pressed={category === id} onClick={() => setCategory(id)} className={`min-h-10 shrink-0 rounded-full border px-4 text-sm ${category === id ? 'border-foreground bg-foreground text-background' : 'border-border bg-card hover:bg-secondary'}`}>{SCIENTIFIC_CATEGORY_LABELS[id][language]}</button>)}
+      </div>
+      {loading && <div data-testid="status-library-loading" aria-live="polite" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="overflow-hidden rounded-2xl border border-border bg-card"><div className="h-48 shimmer bg-secondary" /><div className="space-y-3 p-4"><div className="h-4 w-2/3 rounded bg-secondary" /><div className="h-3 w-1/2 rounded bg-secondary" /></div></div>)}</div>}
+      {error && !loading && <div data-testid="status-library-error" role="alert" className="mx-auto max-w-xl rounded-2xl border border-destructive/40 bg-destructive/5 p-8 text-center"><h2 className="font-display text-2xl">{t('تعذر فتح الرف المحلي', 'Could not open the local shelf')}</h2><p className="mt-2 text-sm text-muted-foreground">{error}</p><Button data-testid="button-retry-library" onClick={refresh} variant="outline" className="mt-5">{t('إعادة المحاولة', 'Try again')}</Button></div>}
+      {!loading && !error && visible.length === 0 && <div data-testid="status-library-empty" className="mx-auto max-w-xl rounded-2xl border border-dashed border-border bg-card/50 px-6 py-14 text-center">
+        <div className="mx-auto grid size-14 place-items-center rounded-full bg-secondary text-primary"><Search className="size-6" /></div>
+        <h2 className="mt-4 font-display text-2xl">{t('لا توجد رسوم هنا بعد', 'No diagrams found here')}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">{t('غيّر التصفية أو جرّب كلمة بحث أخرى. يمكنك إضافة رسم من جهازك.', 'Adjust the filters or try another search. You can also add a diagram from this device.')}</p>
+        <Button data-testid="button-empty-import" onClick={() => fileInput.current?.click()} variant="outline" className="mt-5 min-h-11"><ImagePlus />{t('إضافة رسم محلي', 'Add a local diagram')}</Button>
+      </div>}
+      {!loading && !error && visible.length > 0 && <div data-testid="grid-scientific-diagrams" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {visible.map((entry, index) => <article data-testid={`card-diagram-${entry.id}`} key={entry.id} className="group overflow-hidden rounded-2xl border border-border bg-card transition-colors hover:border-primary/45">
+          <button data-testid={`button-open-diagram-${entry.id}`} onClick={() => openEntry(entry)} className="block w-full text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <div className="relative grid h-52 place-items-center overflow-hidden border-b border-border bg-[hsl(var(--paper))] p-5">
+              <DiagramArtwork entry={entry} language={language} className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-[1.025]" />
+              <span className="absolute start-3 top-3 rounded-full border border-border/70 bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground">{SCIENTIFIC_CATEGORY_LABELS[entry.category][language]}</span>
+              {entry.isCustom && <span className="absolute end-3 top-3 rounded-full bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground">{t('محلي', 'Local')}</span>}
+            </div>
+            <div className="p-4">
+              <h3 data-testid={`text-diagram-title-${entry.id}`} className="font-display text-xl">{entry.title[language] || entry.title[english ? 'ar' : 'en']}</h3>
+              <p className="mt-1 line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">{entry.description[language]}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                {entry.grade && <span data-testid={`text-diagram-grade-${entry.id}`}>{entry.grade}</span>}
+                {entry.topic && <span className="before:content-['·'] before:me-2">{entry.topic}</span>}
+                {entry.lastOpenedAt && <span className="ms-auto inline-flex items-center gap-1"><Clock3 className="size-3" />{t('تمت المراجعة', 'Viewed')}</span>}
+              </div>
+            </div>
+          </button>
+          <div className="flex items-center justify-between border-t border-border px-3 py-2">
+            <span data-testid={`status-source-${entry.id}`} className="truncate pe-2 text-[11px] text-muted-foreground">{entry.source.title}</span>
+            <div className="flex shrink-0">
+              <button data-testid={`button-favorite-${entry.id}`} aria-label={entry.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة إلى المفضلة', 'Add to favorites')} aria-pressed={entry.favorite} onClick={() => { try { toggleFavorite(entry.id); } catch (reason) { toast({ title: (reason as Error).message, variant: 'destructive' }); } }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Heart className={`size-4 ${entry.favorite ? 'fill-[hsl(var(--gold))] text-[hsl(var(--gold))]' : ''}`} /></button>
+              <button data-testid={`button-duplicate-${entry.id}`} aria-label={t('إنشاء نسخة', 'Duplicate')} onClick={() => duplicateEntry(entry)} className="grid size-10 place-items-center rounded-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Copy className="size-4" /></button>
+            </div>
+          </div>
+          <span className="sr-only" data-testid={`text-card-order-${entry.id}`}>{index + 1}</span>
+        </article>)}
+      </div>}
+      <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground">
+        <span data-testid="status-offline-library">{t('المكتبة محفوظة على هذا الجهاز فقط', 'Stored on this device only')}</span>
+        <span>{t('تُحفظ تعديلاتك دون اتصال', 'Your changes stay available offline')}</span>
+      </footer>
+    </div>
+
+    <Dialog open={!!selected} onOpenChange={(open) => { if (!open) setSelected(null); }}>
+      {selected && <DialogContent data-testid="dialog-diagram-preview" className="max-w-4xl p-0">
+        <DialogHeader className="px-5 pt-6 pe-12 md:px-7">
+          <div className="text-xs text-[hsl(var(--gold))]">{SCIENTIFIC_CATEGORY_LABELS[selected.category][language]} · {selected.stage} {selected.grade}</div>
+          <DialogTitle data-testid="text-preview-title" className="font-display text-2xl md:text-3xl">{selected.title[language]}</DialogTitle>
+          <DialogDescription>{selected.description[language]}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-5 px-5 pb-6 md:grid-cols-[1.2fr_.8fr] md:px-7">
+          <div className="grid min-h-64 place-items-center rounded-xl border border-border bg-[hsl(var(--paper))] p-5"><DiagramArtwork entry={selected} language={language} className="max-h-[360px] max-w-full object-contain" /></div>
+          <div className="space-y-4">
+            <section><h3 className="text-sm font-semibold">{t('نقاط الدرس', 'Key points')}</h3><ul data-testid="list-key-points" className="mt-2 space-y-2 text-sm text-muted-foreground">{selected.keyPoints.map((point, i) => <li data-testid={`text-key-point-${i}`} key={`${i}-${point.en}`} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" /><span>{point[language]}</span></li>)}</ul></section>
+            <section className="rounded-xl border border-border bg-secondary/40 p-3 text-xs leading-5">
+              <h3 className="mb-1 font-semibold">{t('المصدر والترخيص', 'Source & license')}</h3>
+              <p data-testid="text-source-title">{selected.source.title}</p>
+              <p data-testid="text-source-license" className="text-muted-foreground">{selected.source.license}</p>
+              <p data-testid="text-source-attribution" className="mt-1 text-muted-foreground">{selected.source.attribution}</p>
+              {selected.source.url && <a data-testid="link-source-url" href={selected.source.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-primary underline underline-offset-2">{selected.source.url}</a>}
+            </section>
+            <div className="flex flex-wrap gap-2">
+              <Button data-testid="button-edit-metadata" variant="outline" onClick={() => edit(selected)} className="min-h-11"><Pencil />{t('تعديل البيانات', 'Edit details')}</Button>
+              <Button data-testid="button-preview-duplicate" variant="secondary" onClick={() => duplicateEntry(selected)} className="min-h-11"><Copy />{t('إنشاء نسخة', 'Duplicate')}</Button>
+              {selected.isCustom && <Button data-testid="button-request-remove" variant="destructive" onClick={() => setDeleteEntry(selected)} className="min-h-11"><Trash2 />{t('إزالة', 'Remove')}</Button>}
+            </div>
+          </div>
+        </div>
+      </DialogContent>}
+    </Dialog>
+
+    <Dialog open={!!editEntry || !!importFile} onOpenChange={(open) => { if (!open) { setEditEntry(null); setImportFile(null); } }}>
+      <DialogContent data-testid="dialog-edit-metadata" className="max-w-2xl">
+        <DialogHeader><DialogTitle className="font-display text-2xl">{importFile ? t('إضافة رسم إلى الرف', 'Add a diagram to the shelf') : t('بيانات الرسم', 'Diagram details')}</DialogTitle><DialogDescription>{t('تُحفظ هذه البيانات محليًا على جهازك.', 'These details are stored locally on this device.')}</DialogDescription></DialogHeader>
+        <Form {...form}>
+          <form data-testid="form-diagram-metadata" onSubmit={saveMetadata} className="space-y-4">
+            {field('title', t('الاسم', 'Title'), true)}
+            {field('description', t('الوصف', 'Description'), true)}
+            <label className="grid gap-1.5 text-sm"><span className="text-muted-foreground">{t('المادة', 'Subject')}</span>
+              <select data-testid="select-diagram-category" className="h-11 rounded-lg border border-input bg-background px-3" {...form.register('category')}>
+                {SCIENTIFIC_CATEGORIES.map((id) => <option value={id} key={id}>{SCIENTIFIC_CATEGORY_LABELS[id][language]}</option>)}
+              </select>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {field('stage', t('المرحلة', 'Stage'))}{field('grade', t('الصف', 'Grade'))}
+              {field('curriculumYear', t('السنة الدراسية', 'Curriculum year'))}{field('chapter', t('الباب', 'Chapter'))}
+              {field('lesson', t('الدرس', 'Lesson'))}{field('topic', t('الموضوع', 'Topic'))}
+            </div>
+            <label className="grid gap-1.5 text-sm"><span className="text-muted-foreground">{t('كلمات مفتاحية (افصل بينها بفاصلة)', 'Keywords (comma separated)')}</span>
+              <input data-testid="input-keywords" className="h-11 rounded-lg border border-input bg-background px-3" {...form.register('keywords')} />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button data-testid="button-cancel-metadata" type="button" variant="outline" onClick={() => { setEditEntry(null); setImportFile(null); }} className="min-h-11"><X />{t('إلغاء', 'Cancel')}</Button>
+              <Button data-testid="button-save-metadata" type="submit" disabled={busy} className="min-h-11">{busy ? t('جارٍ الحفظ…', 'Saving…') : t('حفظ', 'Save')}</Button>
+            </div>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={!!deleteEntry} onOpenChange={(open) => { if (!open) setDeleteEntry(null); }}>
+      <DialogContent data-testid="dialog-confirm-remove" className="max-w-md">
+        <DialogHeader><DialogTitle className="font-display text-2xl">{t('إزالة هذا الرسم؟', 'Remove this diagram?')}</DialogTitle><DialogDescription>{t('سيُحذف الرسم المضاف وملفه من هذا الجهاز. لا يمكن التراجع عن ذلك.', 'The added diagram and its file will be removed from this device. This cannot be undone.')}</DialogDescription></DialogHeader>
+        <div className="flex justify-end gap-2"><Button data-testid="button-cancel-remove" variant="outline" onClick={() => setDeleteEntry(null)} className="min-h-11">{t('إبقاء الرسم', 'Keep diagram')}</Button><Button data-testid="button-confirm-remove" variant="destructive" disabled={busy} onClick={confirmRemove} className="min-h-11"><Trash2 />{t('إزالة نهائيًا', 'Remove permanently')}</Button></div>
+      </DialogContent>
+    </Dialog>
+  </main>;
+}
