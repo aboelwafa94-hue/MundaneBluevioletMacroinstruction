@@ -32,7 +32,7 @@ test('new angle annotations stay linked so rays, arc, and measurement update tog
 });
 
 test('selected geometry exposes rotation, fill, border, and angle controls', () => {
-  assert.match(source, /data-testid="geometry-rotation-handle"/);
+  assert.match(source, /data-testid=\{displaySelectedGeometry\.type === 'polyline' && displaySelectedGeometry\.crystal\s+\? 'geometry-3d-rotation-handle' : 'geometry-rotation-handle'\}/);
   assert.match(source, /data-testid="geometry-properties"/);
   assert.match(source, /aria-label="شفافية التعبئة"/);
   assert.match(source, /aria-label="نمط الحدود"/);
