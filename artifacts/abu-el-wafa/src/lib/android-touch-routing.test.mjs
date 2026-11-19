@@ -8,7 +8,7 @@ const adapters = readFileSync(new URL('./input-adapters.ts', import.meta.url), '
 
 test('Android floating mode button toggles finger writing and retains the non-Android mode path', () => {
   assert.match(workspace, /data-testid="button-pen-scroll-write-toggle"/);
-  assert.match(workspace, /if \(androidAutoInputRouting\) toggleAndroidFingerWriting\(\);\s*else changeMode/);
+  assert.match(workspace, /if \(androidAutoInputRouting\) toggleAndroidFingerWriting\(\);\s*else switchInputMode\(inputMode === 'write' \? 'scroll' : 'write'\)/);
   assert.match(workspace, /data-android-touch-mode=\{androidAutoInputRouting \? \(androidFingerWritingEnabled \? 'pen-and-touch' : 'pen-only'\) : undefined\}/);
   assert.match(adapters, /if \(!androidAutoRouting\) return selectedMode/);
 });

@@ -8,7 +8,9 @@ const floatingToolbar = readFileSync(new URL('../components/floating-toolbar.tsx
 test('zoom lock persists by document and remains independent for each reader layer', () => {
   assert.match(workspace, /const ZOOM_LOCK_KEY = 'aew:zoom-lock'/);
   assert.match(workspace, /zoomLocks\[layer\] === true/);
-  assert.match(workspace, /writeJSON\(documentSettingKey\(ZOOM_LOCK_KEY, docId\), zoomLocks\)/);
+  assert.match(workspace, /const zoomLockStorageKey = workspaceViewStorageKey\(documentSettingKey\(ZOOM_LOCK_KEY, docId\), viewStateScope\)/);
+  assert.match(workspace, /readJSON<unknown>\(\s*zoomLockStorageKey,\s*readJSON<unknown>\(documentSettingKey\(ZOOM_LOCK_KEY, docId\), \{\}\),?\s*\)/);
+  assert.match(workspace, /writeJSON\(zoomLockStorageKey, zoomLocks\)/);
 });
 
 test('locked zoom blocks direct changes, pinch/buttons, fit changes, and linked-pane updates', () => {
