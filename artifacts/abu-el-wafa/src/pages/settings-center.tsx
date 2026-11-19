@@ -14,6 +14,7 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { ToolSizeControl } from '@/components/tool-size-control';
 import { ThemeWallpaperEditor } from '@/components/theme-wallpaper-editor';
 import { StartupPortraitEditor } from '@/components/startup-portrait-editor';
+import { ThemePaletteGallery } from '@/components/theme-palette-gallery';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
@@ -82,6 +83,10 @@ import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
 import { normalizeHexColor, readableForeground } from '@/lib/theme-appearance';
+import {
+  THEME_PALETTE_CATALOG, themePaletteMode, toggleThemePaletteFavoriteIds,
+  type ThemePaletteColors, type ThemePaletteRecord,
+} from '@/lib/theme-palette-catalog';
 import { cn } from '@/lib/utils';
 
 const TOOLBAR_KEY = 'aew:toolbar';
@@ -980,6 +985,8 @@ export default function SettingsCenterPage() {
         updateSetting('theme', DEFAULT_SETTINGS.theme);
         updateSetting('themePreference', DEFAULT_SETTINGS.themePreference);
         updateSetting('themeSurfaceColors', DEFAULT_SETTINGS.themeSurfaceColors);
+        updateSetting('themePaletteId', DEFAULT_SETTINGS.themePaletteId);
+        updateSetting('calculatorFollowsThemePalette', DEFAULT_SETTINGS.calculatorFollowsThemePalette);
         updateSetting('customAccentColor', DEFAULT_SETTINGS.customAccentColor);
         updateSetting('themeWallpaperOverlay', DEFAULT_SETTINGS.themeWallpaperOverlay);
         updateSetting('themeWallpaperAdjustments', DEFAULT_SETTINGS.themeWallpaperAdjustments);
@@ -1272,6 +1279,58 @@ export default function SettingsCenterPage() {
                 { value: 'light', label: t('فاتحة', 'Light') },
                 { value: 'system', label: t('حسب الجهاز', 'System') },
               ]} />
+          </SettingCard>
+          <SettingCard id="theme-palette-gallery" title={t('معرض ثيمات الواجهة', 'Interface theme gallery')}
+            description={t('عاين الألوان على الواجهة كاملة قبل تطبيقها. ألوان صفحات PDF والسبورة والحبر والتعليقات مستقلة.', 'Preview a palette across the app before applying it. PDF pages, whiteboard paper, ink, and annotations keep their own colors.')}>
+            <ThemePaletteGallery
+              palettes={[...THEME_PALETTE_CATALOG, ...settings.customThemePalettes]}
+              selectedId={settings.themePaletteId ?? ''}
+              previewId={settingsApi.previewThemePaletteId}
+              favoriteIds={settings.themePaletteFavoriteIds}
+              onPreview={settingsApi.previewThemePalette}
+              onApply={(id) => {
+                settingsApi.applyThemePalette(id);
+                markSaved();
+              }}
+              onToggleFavorite={(id) => updateSetting(
+                'themePaletteFavoriteIds',
+                toggleThemePaletteFavoriteIds(settings.themePaletteFavoriteIds, id),
+              )}
+              onSaveCustom={(nameAr, nameEn, colors) => {
+                const id = `custom-${crypto.randomUUID()}`;
+                const palette: ThemePaletteRecord = {
+                  id,
+                  nameAr,
+                  nameEn,
+                  category: 'modern',
+                  colors: colors as unknown as ThemePaletteColors,
+                  mode: themePaletteMode(colors[0]),
+                  isCustom: true,
+                };
+                updateSetting('customThemePalettes', [...settings.customThemePalettes, palette]);
+                settingsApi.previewThemePalette(id);
+              }}
+              t={t}
+            />
+            <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+              <ToggleField
+                testId="toggle-calculator-app-palette"
+                label={t('استخدم ثيم الواجهة في الآلة الحاسبة', 'Use the app palette in the calculator')}
+                description={t('تظل ثيمات الآلة الحاسبة الأربعة متاحة عند إيقاف هذا الخيار.', 'The calculator’s four existing themes remain available when this is off.')}
+                checked={settings.calculatorFollowsThemePalette}
+                onChange={(value) => updateSetting('calculatorFollowsThemePalette', value)}
+              />
+              {settings.themePaletteId && (
+                <button type="button" data-testid="button-clear-theme-palette"
+                  onClick={() => {
+                    settingsApi.previewThemePalette(null);
+                    updateSetting('themePaletteId', null);
+                  }}
+                  className="min-h-9 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-secondary">
+                  {t('العودة إلى ألوان الواجهة السابقة', 'Return to the previous interface colors')}
+                </button>
+              )}
+            </div>
           </SettingCard>
           <SettingCard id="theme-colors" title="ألوان الثيم" description="تتغير المعاينة فورًا، وتُحفظ الألوان محليًا لكل وضع.">
             <div className="grid gap-4 sm:grid-cols-2">
