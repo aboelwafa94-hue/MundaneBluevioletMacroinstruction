@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
 import { Buffer, File as NodeFile } from 'node:buffer';
+import { deleteBlob, getBlob, putBlob } from './db';
 import {
   countScientificDiagramsByCategory,
   renderScientificDiagramSvg,
@@ -12,7 +13,10 @@ import {
   createCustomScientificDiagram,
   deleteCustomScientificDiagram,
   duplicateScientificDiagram,
+  exportScientificLibraryBackup,
   getScientificDiagramBlob,
+  importScientificLibraryBackup,
+  inspectScientificLibraryBackup,
   listScientificDiagramEntries,
   markScientificDiagramOpened,
   saveScientificDiagramMetadata,
@@ -113,6 +117,171 @@ test('custom diagrams and duplicates persist locally and only remove an unused a
   assert.ok(await getScientificDiagramBlob(duplicate), 'shared asset remains while another entry uses it');
   await deleteCustomScientificDiagram(duplicateId);
   assert.equal(await getScientificDiagramBlob(duplicate), undefined);
+});
+
+test('scientific library backup round-trips custom diagrams, image files, favorites, and edits without replacing device data', async () => {
+  localStorageMock.clear();
+  const metadata = {
+    title: { ar: 'رسم قابل للنقل', en: 'Portable diagram' },
+    description: { ar: 'وصف محلي', en: 'Local description' },
+    category: 'biology' as const,
+    stage: 'إعدادي',
+    grade: 'الثاني',
+    curriculumYear: '2026',
+    chapter: 'الخلية',
+    lesson: 'مراجعة',
+    topic: 'انتقال',
+    keywords: ['خلية', 'نقل'],
+  };
+  const pngBytes = Uint8Array.from(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK3sAAAAASUVORK5CYII=',
+    'base64',
+  ));
+  const image = new File([pngBytes], 'portable.png', { type: 'image/png' });
+  const sourceId = await createCustomScientificDiagram(image, metadata);
+  setScientificDiagramFavorite(sourceId, true);
+  setScientificDiagramFavorite('plant-cell', true);
+  saveScientificDiagramMetadata('plant-cell', { topic: 'مراجعة الخلية' });
+  const sourceEntry = listScientificDiagramEntries().find((entry) => entry.id === sourceId);
+  assert.ok(sourceEntry?.assetKey);
+
+  const archive = await exportScientificLibraryBackup();
+  assert.equal(archive.type, 'application/vnd.abu-el-wafa.scientific-library');
+  const sourceAssetKey = sourceEntry.assetKey;
+  await deleteBlob(sourceAssetKey);
+  localStorageMock.clear();
+  localStorageMock.setItem('aew:settings', 'keep-target-settings');
+  const existingDocumentBytes = new Blob(['existing PDF bytes'], { type: 'application/pdf' });
+  await putBlob('existing-document-id', existingDocumentBytes);
+
+  const preview = await inspectScientificLibraryBackup(archive);
+  assert.equal(preview.diagramCount, 1);
+  assert.equal(preview.newDiagrams, 1);
+  assert.equal(preview.assetCount, 1);
+  assert.equal(preview.overridesToMerge, 1);
+  const imported = await importScientificLibraryBackup(archive);
+  assert.equal(imported.importedDiagrams, 1);
+  assert.equal(imported.mergedOverrides, 1);
+  assert.equal(localStorageMock.getItem('aew:settings'), 'keep-target-settings');
+  assert.deepEqual(await getBlob('existing-document-id'), existingDocumentBytes);
+  const received = listScientificDiagramEntries().find((entry) => entry.id === sourceId);
+  assert.equal(received?.title.en, 'Portable diagram');
+  assert.equal(received?.favorite, true);
+  assert.equal((await getScientificDiagramBlob(received!))?.type, 'image/png');
+  assert.equal(listScientificDiagramEntries().find((entry) => entry.id === 'plant-cell')?.topic, 'مراجعة الخلية');
+
+  const secondImport = await importScientificLibraryBackup(archive);
+  assert.equal(secondImport.newDiagrams, 0);
+  assert.equal(secondImport.alreadyPresent, 1);
+  assert.equal(secondImport.importedDiagrams, 0);
+  assert.equal(listScientificDiagramEntries().filter((entry) => entry.id === sourceId).length, 1);
+  await deleteBlob('existing-document-id');
+});
+
+test('scientific library imports skip conflicting IDs and reject corrupted images before changing storage', async () => {
+  localStorageMock.clear();
+  const metadata = {
+    title: { ar: 'رسم تعارض', en: 'Conflict diagram' },
+    description: { ar: '', en: '' },
+    category: 'physics' as const,
+    stage: '',
+    grade: '',
+    curriculumYear: '',
+    chapter: '',
+    lesson: '',
+    topic: '',
+    keywords: [],
+  };
+  const pngBytes = Uint8Array.from(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK3sAAAAASUVORK5CYII=',
+    'base64',
+  ));
+  const id = await createCustomScientificDiagram(new File([pngBytes], 'conflict.png', { type: 'image/png' }), metadata);
+  const archive = await exportScientificLibraryBackup();
+  const saved = JSON.parse(localStorageMock.getItem('aew:scientific-library:v1')!);
+  saved.custom[0].topic = 'تعديل محلي لا يستبدل';
+  localStorageMock.setItem('aew:scientific-library:v1', JSON.stringify(saved));
+  const conflict = await inspectScientificLibraryBackup(archive);
+  assert.equal(conflict.newDiagrams, 0);
+  assert.equal(conflict.conflictingDiagrams, 1);
+  const before = localStorageMock.getItem('aew:scientific-library:v1');
+  const result = await importScientificLibraryBackup(archive);
+  assert.equal(result.importedDiagrams, 0);
+  assert.equal(localStorageMock.getItem('aew:scientific-library:v1'), before);
+  assert.equal(listScientificDiagramEntries().find((entry) => entry.id === id)?.topic, 'تعديل محلي لا يستبدل');
+
+  const bytes = new Uint8Array(await archive.arrayBuffer());
+  const manifestBytes = new DataView(bytes.buffer).getUint32(8, true);
+  bytes[12 + manifestBytes] = 0;
+  const corrupted = new Blob([bytes], { type: archive.type });
+  const storageBeforeCorruptionCheck = localStorageMock.getItem('aew:scientific-library:v1');
+  await assert.rejects(importScientificLibraryBackup(corrupted), /لا يطابق صيغتها/);
+  assert.equal(localStorageMock.getItem('aew:scientific-library:v1'), storageBeforeCorruptionCheck);
+});
+
+test('scientific library export refuses to create a package with a missing image file', async () => {
+  localStorageMock.clear();
+  const metadata = {
+    title: { ar: 'رسم بلا ملف', en: 'Diagram without a file' },
+    description: { ar: '', en: '' },
+    category: 'biology' as const,
+    stage: '',
+    grade: '',
+    curriculumYear: '',
+    chapter: '',
+    lesson: '',
+    topic: '',
+    keywords: [],
+  };
+  const pngBytes = Uint8Array.from(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK3sAAAAASUVORK5CYII=',
+    'base64',
+  ));
+  const id = await createCustomScientificDiagram(new File([pngBytes], 'missing.png', { type: 'image/png' }), metadata);
+  const entry = listScientificDiagramEntries().find((item) => item.id === id);
+  assert.ok(entry?.assetKey);
+  await deleteBlob(entry.assetKey);
+  await assert.rejects(exportScientificLibraryBackup(), /لم تُنشأ نسخة ناقصة/);
+});
+
+test('failed library metadata commit removes staged image blobs and preserves local preferences', async () => {
+  localStorageMock.clear();
+  const metadata = {
+    title: { ar: 'رسم التراجع', en: 'Rollback diagram' },
+    description: { ar: '', en: '' },
+    category: 'geology' as const,
+    stage: '',
+    grade: '',
+    curriculumYear: '',
+    chapter: '',
+    lesson: '',
+    topic: '',
+    keywords: [],
+  };
+  const pngBytes = Uint8Array.from(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK3sAAAAASUVORK5CYII=',
+    'base64',
+  ));
+  const id = await createCustomScientificDiagram(new File([pngBytes], 'rollback.png', { type: 'image/png' }), metadata);
+  const archive = await exportScientificLibraryBackup();
+  const sourceEntry = listScientificDiagramEntries().find((item) => item.id === id);
+  assert.ok(sourceEntry?.assetKey);
+  await deleteBlob(sourceEntry.assetKey);
+  localStorageMock.clear();
+  localStorageMock.setItem('aew:settings', 'keep-on-rollback');
+  const originalSetItem = localStorageMock.setItem.bind(localStorageMock);
+  localStorageMock.setItem = (key: string, value: string) => {
+    if (key === 'aew:scientific-library:v1') throw new Error('simulated local storage failure');
+    originalSetItem(key, value);
+  };
+  try {
+    await assert.rejects(importScientificLibraryBackup(archive), /simulated local storage failure/);
+  } finally {
+    localStorageMock.setItem = originalSetItem;
+  }
+  assert.equal(await getBlob(`aew:science-library:asset:${id}`), undefined);
+  assert.equal(localStorageMock.getItem('aew:scientific-library:v1'), null);
+  assert.equal(localStorageMock.getItem('aew:settings'), 'keep-on-rollback');
 });
 
 test('metadata edits reject empty names and unsupported categories', () => {

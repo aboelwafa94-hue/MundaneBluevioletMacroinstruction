@@ -44,6 +44,48 @@ type SavedLibrary = {
   custom: CustomDiagram[];
 };
 
+type PortableAssetDescriptor = {
+  type: string;
+  offset: number;
+  length: number;
+};
+
+type PortableDiagram = {
+  entry: Omit<CustomDiagram, 'assetKey'>;
+  asset: PortableAssetDescriptor | null;
+};
+
+type PortableLibraryManifest = {
+  format: 'abu-el-wafa-scientific-library';
+  version: 1;
+  exportedAt: string;
+  overrides: Record<string, UserOverride>;
+  custom: PortableDiagram[];
+};
+
+type PreparedPortableDiagram = {
+  entry: Omit<CustomDiagram, 'assetKey'>;
+  asset: Blob | null;
+};
+
+export type ScientificLibraryTransferSummary = {
+  diagramCount: number;
+  newDiagrams: number;
+  alreadyPresent: number;
+  customUpdates: number;
+  conflictingDiagrams: number;
+  overridesToMerge: number;
+  conflictingOverrides: number;
+  unsupportedOverrides: number;
+  assetCount: number;
+  assetBytes: number;
+};
+
+export type ScientificLibraryTransferResult = ScientificLibraryTransferSummary & {
+  importedDiagrams: number;
+  mergedOverrides: number;
+};
+
 const emptyState = (): SavedLibrary => ({ version: 1, overrides: {}, custom: [] });
 const normalizeLocalized = (value: unknown, fallback: LocalizedText): LocalizedText => {
   if (!value || typeof value !== 'object') return fallback;
@@ -243,6 +285,450 @@ export async function getScientificDiagramBlob(entry: ScientificDiagramEntry, la
   return new Blob([svg], { type: 'image/svg+xml' });
 }
 
+const LIBRARY_BACKUP_MAGIC = 'AEWSLIB1';
+const LIBRARY_BACKUP_HEADER_BYTES = 12;
+const MAX_LIBRARY_BACKUP_BYTES = 220 * 1024 * 1024;
+const MAX_LIBRARY_BACKUP_ASSET_BYTES = 20 * 1024 * 1024;
+const MAX_LIBRARY_BACKUP_PAYLOAD_BYTES = 200 * 1024 * 1024;
+const MAX_LIBRARY_BACKUP_MANIFEST_BYTES = 5 * 1024 * 1024;
+const MAX_LIBRARY_BACKUP_ENTRIES = 500;
+const portableIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function portableString(value: unknown, label: string, max: number, allowEmpty = true): string {
+  if (typeof value !== 'string' || value.length > max || (!allowEmpty && !value.trim())) {
+    throw new Error(`بيانات ${label} غير صالحة في نسخة المكتبة.`);
+  }
+  return value.trim();
+}
+
+function portableLocalized(value: unknown, label: string): LocalizedText {
+  if (!isRecord(value)) throw new Error(`بيانات ${label} غير صالحة في نسخة المكتبة.`);
+  return {
+    ar: portableString(value.ar, `${label} بالعربية`, 180),
+    en: portableString(value.en, `${label} بالإنجليزية`, 180),
+  };
+}
+
+function portableDiagramEntry(value: unknown, hasAsset: boolean): Omit<CustomDiagram, 'assetKey'> {
+  if (!isRecord(value) || 'assetKey' in value) throw new Error('بيانات رسم غير صالحة في نسخة المكتبة.');
+  const id = portableString(value.id, 'معرّف الرسم', 128, false);
+  if (!portableIdPattern.test(id)) throw new Error('معرّف رسم غير صالح في نسخة المكتبة.');
+  if (!isRecord(value.source)) throw new Error('بيانات مصدر الرسم غير صالحة في نسخة المكتبة.');
+  const sourceUrl = value.source.url === undefined ? undefined : portableString(value.source.url, 'رابط المصدر', 2048);
+  if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) throw new Error('رابط المصدر يجب أن يبدأ بـ HTTPS أو HTTP.');
+  const category = typeof value.category === 'string' && categorySet.has(value.category)
+    ? value.category as ScientificCategory
+    : null;
+  if (!category) throw new Error('فئة رسم غير مدعومة في نسخة المكتبة.');
+  if (!Array.isArray(value.keywords) || value.keywords.length > 24) throw new Error('الكلمات المفتاحية غير صالحة في نسخة المكتبة.');
+  if (!Array.isArray(value.keyPoints) || value.keyPoints.length > 100) throw new Error('نقاط الرسم غير صالحة في نسخة المكتبة.');
+  const keyPoints = value.keyPoints.map((point) => portableLocalized(point, 'نقطة الرسم'));
+  const basedOnId = value.basedOnId === null
+    ? null
+    : portableString(value.basedOnId, 'الرسم الأصلي', 128, false);
+  if (basedOnId && !seedById.has(basedOnId) && !hasAsset) {
+    throw new Error('نسخة المكتبة تشير إلى رسم أصلي غير موجود ولا تتضمن ملفًا بديلًا.');
+  }
+  if (!hasAsset && !basedOnId) throw new Error('يوجد رسم مخصص بلا ملف صورة في نسخة المكتبة.');
+  if (typeof value.favorite !== 'boolean') throw new Error('حالة المفضلة غير صالحة في نسخة المكتبة.');
+  const lastOpenedAt = value.lastOpenedAt === null
+    ? null
+    : typeof value.lastOpenedAt === 'number' && Number.isFinite(value.lastOpenedAt) && value.lastOpenedAt >= 0
+      ? value.lastOpenedAt
+      : null;
+  if (value.lastOpenedAt !== null && lastOpenedAt === null) throw new Error('تاريخ فتح الرسم غير صالح في نسخة المكتبة.');
+  const timestamp = (candidate: unknown, label: string) => {
+    if (typeof candidate !== 'number' || !Number.isFinite(candidate) || candidate < 0) {
+      throw new Error(`تاريخ ${label} غير صالح في نسخة المكتبة.`);
+    }
+    return candidate;
+  };
+  const source: ScientificSource = {
+    title: portableString(value.source.title, 'اسم المصدر', 180),
+    license: portableString(value.source.license, 'ترخيص المصدر', 2000),
+    attribution: portableString(value.source.attribution, 'نسبة المصدر', 2000),
+    ...(sourceUrl ? { url: sourceUrl } : {}),
+  };
+  const title = portableLocalized(value.title, 'اسم الرسم');
+  if (!title.ar && !title.en) throw new Error('يجب أن يحتوي اسم الرسم على العربية أو الإنجليزية.');
+  return {
+    id,
+    title,
+    description: portableLocalized(value.description, 'وصف الرسم'),
+    category,
+    stage: portableString(value.stage, 'المرحلة', 80),
+    grade: portableString(value.grade, 'الصف', 100),
+    curriculumYear: portableString(value.curriculumYear, 'السنة الدراسية', 80),
+    chapter: portableString(value.chapter, 'الباب', 120),
+    lesson: portableString(value.lesson, 'الدرس', 120),
+    topic: portableString(value.topic, 'الموضوع', 120),
+    keywords: value.keywords.map((word) => portableString(word, 'كلمة مفتاحية', 48, false)),
+    keyPoints,
+    source,
+    basedOnId: basedOnId && seedById.has(basedOnId) ? basedOnId : null,
+    favorite: value.favorite,
+    lastOpenedAt,
+    createdAt: timestamp(value.createdAt, 'إنشاء الرسم'),
+    updatedAt: timestamp(value.updatedAt, 'تحديث الرسم'),
+  };
+}
+
+function portableOverride(id: string, value: unknown): UserOverride | null {
+  if (!isRecord(value)) throw new Error('تعديل رسم مدمج غير صالح في نسخة المكتبة.');
+  const seed = seedById.get(id);
+  if (!seed) return null;
+  const allowedFields = new Set([
+    'title', 'description', 'category', 'stage', 'grade', 'curriculumYear',
+    'chapter', 'lesson', 'topic', 'keywords', 'favorite', 'lastOpenedAt', 'updatedAt',
+  ]);
+  if (Object.keys(value).some((key) => !allowedFields.has(key))) {
+    throw new Error('تحتوي نسخة المكتبة على حقول تعديل غير مدعومة.');
+  }
+  const result: UserOverride = {};
+  for (const field of ['title', 'description'] as const) {
+    if (field in value) result[field] = portableLocalized(value[field], `تعديل ${field === 'title' ? 'الاسم' : 'الوصف'}`);
+  }
+  if ('category' in value) {
+    if (typeof value.category !== 'string' || !categorySet.has(value.category)) throw new Error('فئة تعديل غير صالحة في نسخة المكتبة.');
+    result.category = value.category as ScientificCategory;
+  }
+  const textLimits = { stage: 80, grade: 100, curriculumYear: 80, chapter: 120, lesson: 120, topic: 120 } as const;
+  for (const [field, max] of Object.entries(textLimits) as Array<[keyof typeof textLimits, number]>) {
+    if (field in value) result[field] = portableString(value[field], field, max);
+  }
+  if ('keywords' in value) {
+    if (!Array.isArray(value.keywords) || value.keywords.length > 24) throw new Error('كلمات مفتاحية غير صالحة في نسخة المكتبة.');
+    result.keywords = value.keywords.map((word) => portableString(word, 'كلمة مفتاحية', 48, false));
+  }
+  if ('favorite' in value) {
+    if (typeof value.favorite !== 'boolean') throw new Error('حالة المفضلة غير صالحة في نسخة المكتبة.');
+    result.favorite = value.favorite;
+  }
+  if ('lastOpenedAt' in value) {
+    if (value.lastOpenedAt !== null && (typeof value.lastOpenedAt !== 'number' || !Number.isFinite(value.lastOpenedAt) || value.lastOpenedAt < 0)) {
+      throw new Error('تاريخ فتح الرسم غير صالح في نسخة المكتبة.');
+    }
+    result.lastOpenedAt = value.lastOpenedAt as number | null;
+  }
+  if ('updatedAt' in value) {
+    if (typeof value.updatedAt !== 'number' || !Number.isFinite(value.updatedAt) || value.updatedAt < 0) {
+      throw new Error('تاريخ تعديل غير صالح في نسخة المكتبة.');
+    }
+    result.updatedAt = value.updatedAt;
+  }
+  return result;
+}
+
+function validatePortableAssetDescriptor(value: unknown, payloadBytes: number): PortableAssetDescriptor {
+  if (!isRecord(value) || typeof value.type !== 'string' || !allowedImageTypes.has(value.type)
+    || typeof value.offset !== 'number' || !Number.isSafeInteger(value.offset) || value.offset < 0
+    || typeof value.length !== 'number' || !Number.isSafeInteger(value.length)
+    || value.length <= 0 || value.length > MAX_LIBRARY_BACKUP_ASSET_BYTES
+    || value.offset + value.length > payloadBytes) {
+    throw new Error('ملف رسم مرفق غير صالح أو خارج حدود نسخة المكتبة.');
+  }
+  return { type: value.type, offset: value.offset, length: value.length };
+}
+
+function normalizeImportedOverrides(value: unknown): { overrides: Record<string, UserOverride>; unsupported: number } {
+  if (!isRecord(value) || Object.keys(value).length > SCIENTIFIC_DIAGRAMS.length + 50) {
+    throw new Error('قائمة تعديلات المكتبة غير صالحة.');
+  }
+  const overrides: Record<string, UserOverride> = {};
+  let unsupported = 0;
+  for (const [id, entry] of Object.entries(value)) {
+    if (!portableIdPattern.test(id)) throw new Error('معرّف تعديل غير صالح في نسخة المكتبة.');
+    const normalized = portableOverride(id, entry);
+    if (normalized) overrides[id] = normalized;
+    else unsupported++;
+  }
+  return { overrides, unsupported };
+}
+
+function importedAssetBlob(file: Blob, payloadStart: number, asset: PortableAssetDescriptor): Promise<Blob> {
+  return (async () => {
+    const blob = file.slice(payloadStart + asset.offset, payloadStart + asset.offset + asset.length, asset.type);
+    if (asset.type === 'image/svg+xml') {
+      const cleanSvg = sanitizeImportedSvg(await blob.text());
+      const sanitized = new Blob([cleanSvg], { type: asset.type });
+      if (!sanitized.size || sanitized.size > MAX_LIBRARY_BACKUP_ASSET_BYTES) throw new Error('حجم رسم SVG غير صالح في نسخة المكتبة.');
+      return sanitized;
+    }
+    if (!(await hasExpectedRasterSignature(blob, asset.type))) throw new Error('محتوى صورة في نسخة المكتبة لا يطابق صيغتها.');
+    return blob;
+  })();
+}
+
+async function readPortableLibrary(file: Blob): Promise<{
+  manifest: PortableLibraryManifest;
+  diagrams: PreparedPortableDiagram[];
+  unsupportedOverrides: number;
+  assetBytes: number;
+}> {
+  if (file.size < LIBRARY_BACKUP_HEADER_BYTES || file.size > MAX_LIBRARY_BACKUP_BYTES) {
+    throw new Error('حجم ملف نسخة المكتبة غير صالح أو يتجاوز الحد الآمن.');
+  }
+  const header = new Uint8Array(await file.slice(0, LIBRARY_BACKUP_HEADER_BYTES).arrayBuffer());
+  if (new TextDecoder().decode(header.subarray(0, 8)) !== LIBRARY_BACKUP_MAGIC) {
+    throw new Error('هذا الملف ليس نسخة مكتبة علمية صالحة.');
+  }
+  const manifestBytes = new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(8, true);
+  if (manifestBytes <= 1 || manifestBytes > MAX_LIBRARY_BACKUP_MANIFEST_BYTES
+    || LIBRARY_BACKUP_HEADER_BYTES + manifestBytes > file.size) {
+    throw new Error('تعذر قراءة فهرس نسخة المكتبة.');
+  }
+  const payloadStart = LIBRARY_BACKUP_HEADER_BYTES + manifestBytes;
+  const payloadBytes = file.size - payloadStart;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await file.slice(LIBRARY_BACKUP_HEADER_BYTES, payloadStart).text());
+  } catch {
+    throw new Error('فهرس نسخة المكتبة تالف أو غير مكتمل.');
+  }
+  if (!isRecord(raw) || raw.format !== 'abu-el-wafa-scientific-library' || raw.version !== 1
+    || typeof raw.exportedAt !== 'string' || !Number.isFinite(Date.parse(raw.exportedAt))
+    || !Array.isArray(raw.custom) || raw.custom.length > MAX_LIBRARY_BACKUP_ENTRIES) {
+    throw new Error('إصدار نسخة المكتبة غير مدعوم أو بياناتها غير مكتملة.');
+  }
+  const { overrides, unsupported } = normalizeImportedOverrides(raw.overrides);
+  const ranges: Array<[number, number]> = [];
+  let assetBytes = 0;
+  const ids = new Set<string>();
+  const diagrams: PreparedPortableDiagram[] = [];
+  for (const value of raw.custom) {
+    if (!isRecord(value)) throw new Error('تحتوي نسخة المكتبة على رسم غير صالح.');
+    const descriptor = value.asset === null ? null : validatePortableAssetDescriptor(value.asset, payloadBytes);
+    const entry = portableDiagramEntry(value.entry, !!descriptor);
+    if (ids.has(entry.id)) throw new Error('تحتوي نسخة المكتبة على معرّفات رسوم مكررة.');
+    ids.add(entry.id);
+    let asset: Blob | null = null;
+    if (descriptor) {
+      const end = descriptor.offset + descriptor.length;
+      ranges.push([descriptor.offset, end]);
+      assetBytes += descriptor.length;
+      if (assetBytes > MAX_LIBRARY_BACKUP_PAYLOAD_BYTES) throw new Error('إجمالي ملفات الرسوم يتجاوز الحد الآمن.');
+      asset = await importedAssetBlob(file, payloadStart, descriptor);
+    }
+    diagrams.push({ entry, asset });
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  let expectedOffset = 0;
+  for (const [start, end] of ranges) {
+    if (start !== expectedOffset || end <= start) throw new Error('ملفات الرسوم في نسخة المكتبة متداخلة أو ناقصة.');
+    expectedOffset = end;
+  }
+  if (expectedOffset !== payloadBytes) throw new Error('تحتوي نسخة المكتبة على بيانات زائدة أو ملف رسم ناقص.');
+  const manifest: PortableLibraryManifest = {
+    format: 'abu-el-wafa-scientific-library',
+    version: 1,
+    exportedAt: raw.exportedAt,
+    overrides,
+    custom: [],
+  };
+  return { manifest, diagrams, unsupportedOverrides: unsupported, assetBytes };
+}
+
+function portableEntryContent(entry: CustomDiagram | Omit<CustomDiagram, 'assetKey'>): string {
+  return JSON.stringify({
+    id: entry.id,
+    title: entry.title,
+    description: entry.description,
+    category: entry.category,
+    stage: entry.stage,
+    grade: entry.grade,
+    curriculumYear: entry.curriculumYear,
+    chapter: entry.chapter,
+    lesson: entry.lesson,
+    topic: entry.topic,
+    keywords: entry.keywords,
+    keyPoints: entry.keyPoints,
+    source: entry.source,
+    basedOnId: entry.basedOnId,
+  });
+}
+
+async function blobsMatch(first: Blob | null, second: Blob | null): Promise<boolean> {
+  if (!first || !second) return first === second;
+  if (first.type !== second.type || first.size !== second.size) return false;
+  const [left, right] = await Promise.all([first.arrayBuffer(), second.arrayBuffer()]);
+  const a = new Uint8Array(left);
+  const b = new Uint8Array(right);
+  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
+  return true;
+}
+
+function mergeOverrideFields(
+  target: UserOverride,
+  incoming: UserOverride,
+): { value: UserOverride; changes: number; conflicts: number } {
+  const value = { ...target };
+  let changes = 0;
+  let conflicts = 0;
+  for (const key of Object.keys(incoming) as Array<keyof UserOverride>) {
+    if (key === 'updatedAt') continue;
+    const incomingValue = incoming[key];
+    if (incomingValue === undefined) continue;
+    const targetValue = value[key];
+    if (targetValue === undefined) {
+      (value as Record<string, unknown>)[key] = incomingValue;
+      changes++;
+    } else if (JSON.stringify(targetValue) !== JSON.stringify(incomingValue)) {
+      conflicts++;
+    }
+  }
+  if (changes) value.updatedAt = Math.max(target.updatedAt ?? 0, incoming.updatedAt ?? 0, Date.now());
+  return { value, changes, conflicts };
+}
+
+async function prepareScientificLibraryMerge(file: Blob) {
+  const portable = await readPortableLibrary(file);
+  const current = readSavedLibrary();
+  const currentById = new Map(current.custom.map((entry) => [entry.id, entry]));
+  const additions: Array<{ entry: CustomDiagram; asset: Blob | null }> = [];
+  const duplicateUpdates: Array<{ id: string; favorite: boolean; lastOpenedAt: number | null }> = [];
+  let alreadyPresent = 0;
+  let conflictingDiagrams = 0;
+  for (const diagram of portable.diagrams) {
+    const incoming = diagram.entry;
+    const existing = currentById.get(incoming.id);
+    if (seedById.has(incoming.id)) {
+      conflictingDiagrams++;
+      continue;
+    }
+    if (!existing) {
+      const assetKey = diagram.asset ? `${ASSET_KEY_PREFIX}${incoming.id}` : null;
+      if (assetKey && await getBlob(assetKey)) {
+        conflictingDiagrams++;
+        continue;
+      }
+      additions.push({ entry: { ...incoming, assetKey }, asset: diagram.asset });
+      continue;
+    }
+    const currentAsset = existing.assetKey ? await getBlob(existing.assetKey) ?? null : null;
+    const sameContent = portableEntryContent(existing) === portableEntryContent(incoming)
+      && await blobsMatch(currentAsset, diagram.asset);
+    if (!sameContent) {
+      conflictingDiagrams++;
+      continue;
+    }
+    alreadyPresent++;
+    const favorite = existing.favorite || incoming.favorite;
+    const lastOpenedAt = Math.max(existing.lastOpenedAt ?? 0, incoming.lastOpenedAt ?? 0) || null;
+    if (favorite !== existing.favorite || lastOpenedAt !== existing.lastOpenedAt) {
+      duplicateUpdates.push({ id: existing.id, favorite, lastOpenedAt });
+    }
+  }
+  const mergedOverrides: Record<string, UserOverride> = {};
+  let overridesToMerge = 0;
+  let conflictingOverrides = 0;
+  for (const [id, incoming] of Object.entries(portable.manifest.overrides)) {
+    const result = mergeOverrideFields(current.overrides[id] ?? {}, incoming);
+    if (result.changes) {
+      mergedOverrides[id] = result.value;
+      overridesToMerge++;
+    }
+    conflictingOverrides += result.conflicts;
+  }
+  const summary: ScientificLibraryTransferSummary = {
+    diagramCount: portable.diagrams.length,
+    newDiagrams: additions.length,
+    alreadyPresent,
+    customUpdates: duplicateUpdates.length,
+    conflictingDiagrams,
+    overridesToMerge,
+    conflictingOverrides,
+    unsupportedOverrides: portable.unsupportedOverrides,
+    assetCount: portable.diagrams.filter((diagram) => diagram.asset).length,
+    assetBytes: portable.assetBytes,
+  };
+  return { current, additions, duplicateUpdates, mergedOverrides, summary };
+}
+
+export async function exportScientificLibraryBackup(): Promise<Blob> {
+  const saved = readSavedLibrary();
+  if (saved.custom.length > MAX_LIBRARY_BACKUP_ENTRIES) throw new Error('عدد الرسوم المخصصة يتجاوز الحد الآمن للتصدير.');
+  const assets: Blob[] = [];
+  const custom: PortableDiagram[] = [];
+  let offset = 0;
+  for (const entry of saved.custom) {
+    const { assetKey, ...portableEntry } = entry;
+    let descriptor: PortableAssetDescriptor | null = null;
+    if (assetKey) {
+      const asset = await getBlob(assetKey);
+      if (!asset) throw new Error(`ملف الرسم «${entry.title.ar || entry.title.en}» غير موجود؛ لم تُنشأ نسخة ناقصة.`);
+      if (!allowedImageTypes.has(asset.type) || asset.size <= 0 || asset.size > MAX_LIBRARY_BACKUP_ASSET_BYTES) {
+        throw new Error(`ملف الرسم «${entry.title.ar || entry.title.en}» غير صالح أو يتجاوز 20 ميجابايت.`);
+      }
+      if (offset + asset.size > MAX_LIBRARY_BACKUP_PAYLOAD_BYTES) throw new Error('إجمالي ملفات الرسوم يتجاوز حد النسخة البالغ 200 ميجابايت.');
+      descriptor = { type: asset.type, offset, length: asset.size };
+      offset += asset.size;
+      assets.push(asset);
+    } else if (!entry.basedOnId || !seedById.has(entry.basedOnId)) {
+      throw new Error(`الرسم «${entry.title.ar || entry.title.en}» لا يملك ملفًا يمكن نقله.`);
+    }
+    custom.push({ entry: portableEntry, asset: descriptor });
+  }
+  const manifest: PortableLibraryManifest = {
+    format: 'abu-el-wafa-scientific-library',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    overrides: saved.overrides,
+    custom,
+  };
+  const encodedManifest = new TextEncoder().encode(JSON.stringify(manifest));
+  if (encodedManifest.byteLength > MAX_LIBRARY_BACKUP_MANIFEST_BYTES) throw new Error('بيانات المكتبة تتجاوز حد الفهرس الآمن.');
+  const header = new Uint8Array(LIBRARY_BACKUP_HEADER_BYTES);
+  header.set(new TextEncoder().encode(LIBRARY_BACKUP_MAGIC), 0);
+  new DataView(header.buffer).setUint32(8, encodedManifest.byteLength, true);
+  const totalSize = LIBRARY_BACKUP_HEADER_BYTES + encodedManifest.byteLength + offset;
+  if (totalSize > MAX_LIBRARY_BACKUP_BYTES) throw new Error('حجم نسخة المكتبة يتجاوز الحد الآمن البالغ 220 ميجابايت.');
+  return new Blob([header, encodedManifest, ...assets], { type: 'application/vnd.abu-el-wafa.scientific-library' });
+}
+
+export async function inspectScientificLibraryBackup(file: Blob): Promise<ScientificLibraryTransferSummary> {
+  return (await prepareScientificLibraryMerge(file)).summary;
+}
+
+export async function importScientificLibraryBackup(file: Blob): Promise<ScientificLibraryTransferResult> {
+  const plan = await prepareScientificLibraryMerge(file);
+  const next: SavedLibrary = {
+    ...plan.current,
+    overrides: { ...plan.current.overrides, ...plan.mergedOverrides },
+    custom: [...plan.current.custom],
+  };
+  for (const update of plan.duplicateUpdates) {
+    const index = next.custom.findIndex((entry) => entry.id === update.id);
+    if (index >= 0) next.custom[index] = { ...next.custom[index], favorite: update.favorite, lastOpenedAt: update.lastOpenedAt };
+  }
+  const writtenAssetKeys: string[] = [];
+  let importedDiagrams = 0;
+  try {
+    for (const addition of plan.additions) {
+      if (addition.asset && addition.entry.assetKey) {
+        await putBlob(addition.entry.assetKey, addition.asset);
+        writtenAssetKeys.push(addition.entry.assetKey);
+      }
+      next.custom.push(addition.entry);
+      importedDiagrams++;
+    }
+    if (importedDiagrams || Object.keys(plan.mergedOverrides).length || plan.duplicateUpdates.length) {
+      writeSavedLibrary(next);
+    }
+  } catch (error) {
+    await Promise.all(writtenAssetKeys.map((key) => deleteBlob(key).catch(() => undefined)));
+    throw error;
+  }
+  return {
+    ...plan.summary,
+    importedDiagrams,
+    mergedOverrides: plan.summary.overridesToMerge,
+  };
+}
+
 export function sanitizeImportedSvg(source: string): string {
   if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') {
     throw new Error('لا يمكن فحص ملف SVG في هذه البيئة. جرّب PNG أو WebP.');
@@ -289,7 +775,7 @@ function imageFileType(file: File) {
   return extensionType;
 }
 
-async function hasExpectedRasterSignature(file: File, type: string) {
+async function hasExpectedRasterSignature(file: Blob, type: string) {
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   if (type === 'image/png') return bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value);
   if (type === 'image/jpeg') return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
