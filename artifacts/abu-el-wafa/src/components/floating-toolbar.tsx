@@ -1052,6 +1052,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const mainToolbars = !p.fullscreen
         ? Array.from(document.querySelectorAll<HTMLElement>('[data-testid="main-document-toolbar"]'))
         : [];
+      const mainToolbarToggle = !p.fullscreen
+        ? document.querySelector<HTMLElement>('[data-testid="button-toggle-main-toolbar"]')
+        : null;
       const mainToolbarControls = () => mainToolbars.flatMap((toolbar) =>
         Array.from(toolbar.querySelectorAll<HTMLElement>('button, input, [role="button"]')),
       );
@@ -1071,6 +1074,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       observeSize(surface);
       observeSize(rootRef.current);
       observeSize(fullscreenLeftControls);
+      observeSize(mainToolbarToggle);
       mainToolbars.forEach(observeSize);
       mainToolbarFixedGroups().forEach(observeSize);
       mainToolbarControls().forEach(observeSize);
@@ -1079,11 +1083,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         ?? surface.getBoundingClientRect();
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
+      const mainToolbarToggleRect = mainToolbarToggle?.getBoundingClientRect();
       const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect());
       const mainToolbarGroupRects = mainToolbarFixedGroups().map((element) => element.getBoundingClientRect())
         .filter((rect) => rect.width > 0 && rect.height > 0);
       const leftRects = [
         ...(fixedLeftRect ? [{ rect: fixedLeftRect, minimum: 208 }] : []),
+        ...(mainToolbarToggleRect ? [{ rect: mainToolbarToggleRect, minimum: 0 }] : []),
         ...mainToolbarGroupRects
           .filter((rect) => rect.left + rect.width / 2 < centerX)
           .map((rect) => ({ rect, minimum: 0 })),

@@ -116,7 +116,13 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(inputMode, /if \(!windowsDesktopInput\) return;/);
   assert.match(inputMode, /aew:windows-input-reset/);
   assert.match(annotationLayer, /windowsDesktopInput/);
-  assert.match(annotationLayer, /button-toggle-solution-cover/);
+  assert.match(annotationLayer, /solution-cover-reveal-handle-/);
+  assert.match(annotationLayer, /button-solution-cover-eye-/);
+  assert.match(annotationLayer, /solutionCoverProgressAfterDrag/);
+  assert.match(annotationLayer, /clipPathUnits="userSpaceOnUse"/);
+  assert.match(annotationLayer, /objects\.filter\(\(object\): object is SolutionCoverObj => object\.type === 'solution-cover'\)/);
+  assert.match(annotationLayer, /data-testid="button-teacher-object-delete"[\s\S]*حذف الغطاء/);
+  assert.doesNotMatch(annotationLayer, /button-toggle-solution-cover/);
   assert.match(annotationLayer, /button-teacher-object-delete/);
   assert.match(annotationLayer, /حذف الغطاء/);
   assert.match(annotationLayer, /case 'solution-cover':[\s\S]*?fill="#fff"/);
