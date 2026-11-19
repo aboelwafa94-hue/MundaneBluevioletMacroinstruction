@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
-import { ArrowLeft, BookOpen, Check, Clock3, Copy, Heart, ImagePlus, Pencil, Search, Trash2, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Pencil, Search, Trash2, Upload, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -10,7 +10,11 @@ import {
   SCIENTIFIC_CATEGORIES, SCIENTIFIC_CATEGORY_LABELS,
   type ScientificCategory, type ScientificDiagramEntry, type ScientificDiagramMetadata,
 } from '@/lib/scientific-library-types';
-import { getScientificDiagramBlob, useScientificLibrary } from '@/lib/scientific-library-store';
+import {
+  exportScientificLibraryBackup, getScientificDiagramBlob, importScientificLibraryBackup,
+  inspectScientificLibraryBackup, useScientificLibrary,
+  type ScientificLibraryTransferSummary,
+} from '@/lib/scientific-library-store';
 import { scientificDiagramDataUri } from '@/lib/scientific-diagram-assets';
 import { useToast } from '@/hooks/use-toast';
 
@@ -65,9 +69,13 @@ export default function ScientificLibrary() {
   const [selected, setSelected] = useState<ScientificDiagramEntry | null>(null);
   const [editEntry, setEditEntry] = useState<ScientificDiagramEntry | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [libraryBackupFile, setLibraryBackupFile] = useState<File | null>(null);
+  const [libraryBackupSummary, setLibraryBackupSummary] = useState<ScientificLibraryTransferSummary | null>(null);
   const [deleteEntry, setDeleteEntry] = useState<ScientificDiagramEntry | null>(null);
   const [busy, setBusy] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const libraryBackupInput = useRef<HTMLInputElement>(null);
   const form = useForm<MetadataForm>({ defaultValues: emptyMetadata });
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -135,6 +143,53 @@ export default function ScientificLibrary() {
       setDeleteEntry(null); setSelected(null); refresh();
     }).catch((reason) => toast({ title: (reason as Error).message, variant: 'destructive' })).finally(() => setBusy(false));
   };
+  const downloadLibraryBackup = () => {
+    setTransferBusy(true);
+    void exportScientificLibraryBackup().then((blob) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `abu-el-wafa-scientific-library-${new Date().toISOString().slice(0, 10)}.aewlibrary`;
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast({ title: t('تم تنزيل نسخة المكتبة العلمية', 'Scientific library backup downloaded') });
+    }).catch((reason) => toast({ title: (reason as Error).message, variant: 'destructive' }))
+      .finally(() => setTransferBusy(false));
+  };
+  const inspectLibraryBackupFile = (file?: File) => {
+    if (!file) return;
+    setTransferBusy(true);
+    setLibraryBackupFile(null);
+    setLibraryBackupSummary(null);
+    void inspectScientificLibraryBackup(file).then((summary) => {
+      setLibraryBackupFile(file);
+      setLibraryBackupSummary(summary);
+    }).catch((reason) => toast({
+      title: t('تعذر فحص نسخة المكتبة', 'Could not inspect library backup'),
+      description: (reason as Error).message,
+      variant: 'destructive',
+    })).finally(() => setTransferBusy(false));
+  };
+  const confirmLibraryImport = () => {
+    if (!libraryBackupFile) return;
+    setTransferBusy(true);
+    void importScientificLibraryBackup(libraryBackupFile).then((result) => {
+      const description = [
+        t(`رسوم جديدة: ${result.importedDiagrams}`, `New diagrams: ${result.importedDiagrams}`),
+        t(`تعديلات مدمجة: ${result.mergedOverrides}`, `Merged edits: ${result.mergedOverrides}`),
+        t(`تعارضات محفوظة دون استبدال: ${result.conflictingDiagrams + result.conflictingOverrides}`, `Conflicts kept unchanged: ${result.conflictingDiagrams + result.conflictingOverrides}`),
+      ].join(' · ');
+      toast({ title: t('اكتمل دمج نسخة المكتبة', 'Library backup merged'), description });
+      setLibraryBackupFile(null);
+      setLibraryBackupSummary(null);
+      refresh();
+    }).catch((reason) => toast({
+      title: t('تعذر استيراد نسخة المكتبة', 'Could not import library backup'),
+      description: (reason as Error).message,
+      variant: 'destructive',
+    })).finally(() => setTransferBusy(false));
+  };
 
   const field = (name: keyof MetadataForm, label: string, bilingual = false) => {
     if (bilingual) {
@@ -162,11 +217,17 @@ export default function ScientificLibrary() {
           <div className="text-[11px] uppercase tracking-[.18em] text-muted-foreground">Abu El Wafa Studio</div>
           <h1 data-testid="text-scientific-library-title" className="font-display text-xl leading-tight md:text-2xl">{t('المكتبة العلمية', 'Scientific library')}</h1>
         </div>
-        <Button data-testid="button-import-diagram" onClick={() => fileInput.current?.click()} className="min-h-11 px-3 md:px-4"><ImagePlus /><span className="hidden sm:inline">{t('إضافة رسم', 'Add diagram')}</span></Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button data-testid="button-import-diagram" aria-label={t('إضافة رسم', 'Add diagram')} title={t('إضافة رسم', 'Add diagram')} onClick={() => fileInput.current?.click()} className="min-h-11 px-3 md:px-4"><ImagePlus /><span className="hidden xl:inline">{t('إضافة رسم', 'Add diagram')}</span></Button>
+          <Button data-testid="button-export-scientific-backup" variant="outline" aria-label={t('تصدير نسخة المكتبة', 'Export library backup')} title={t('تصدير نسخة المكتبة', 'Export library backup')} disabled={busy || transferBusy} onClick={downloadLibraryBackup} className="min-h-11 min-w-11 shrink-0 px-2 md:px-3"><Download /><span className="hidden xl:inline">{t('تصدير', 'Export')}</span></Button>
+          <Button data-testid="button-import-scientific-backup" variant="outline" aria-label={t('استيراد نسخة المكتبة', 'Import library backup')} title={t('استيراد نسخة المكتبة', 'Import library backup')} disabled={busy || transferBusy} onClick={() => libraryBackupInput.current?.click()} className="min-h-11 min-w-11 shrink-0 px-2 md:px-3"><Upload /><span className="hidden xl:inline">{t('استيراد', 'Import')}</span></Button>
+        </div>
         <input ref={fileInput} data-testid="input-diagram-file" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp" className="hidden" onChange={(event) => { importSelected(event.target.files?.[0]); event.currentTarget.value = ''; }} />
+        <input ref={libraryBackupInput} data-testid="input-scientific-backup" type="file" accept=".aewlibrary,application/vnd.abu-el-wafa.scientific-library,application/octet-stream" className="hidden" onChange={(event) => { inspectLibraryBackupFile(event.target.files?.[0]); event.currentTarget.value = ''; }} />
       </div>
     </header>
     <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-7 md:px-8 md:pt-10">
+      {transferBusy && !libraryBackupFile && <div data-testid="status-scientific-backup-progress" role="status" aria-live="polite" className="mb-4 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-foreground">{t('جارٍ تجهيز نسخة المكتبة أو فحص الملف…', 'Preparing the library backup or checking the file…')}</div>}
       <section className="mb-8 grid gap-6 rounded-2xl border border-border bg-card p-5 md:grid-cols-[1fr_auto] md:items-end md:p-8">
         <div>
           <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-[.16em] text-[hsl(var(--gold))]"><BookOpen className="size-4" />{t('رفّ المراجع الصفية', 'Classroom reference shelf')}</div>
@@ -231,8 +292,8 @@ export default function ScientificLibrary() {
         </article>)}
       </div>}
       <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground">
-        <span data-testid="status-offline-library">{t('المكتبة محفوظة على هذا الجهاز فقط', 'Stored on this device only')}</span>
-        <span>{t('تُحفظ تعديلاتك دون اتصال', 'Your changes stay available offline')}</span>
+        <span data-testid="status-offline-library">{t('المكتبة محفوظة محليًا؛ صدّر نسخة لنقلها بين الأجهزة', 'Stored locally; export a backup to move it between devices')}</span>
+        <span>{t('تُحفظ تعديلاتك دون اتصال، والاستيراد يدمج ولا يحذف كتبك', 'Changes stay offline; import merges without deleting your documents')}</span>
       </footer>
     </div>
 
@@ -290,6 +351,57 @@ export default function ScientificLibrary() {
             </div>
           </form>
         </Form>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={!!libraryBackupFile && !!libraryBackupSummary} onOpenChange={(open) => {
+      if (!open && !busy && !transferBusy) { setLibraryBackupFile(null); setLibraryBackupSummary(null); }
+    }}>
+      <DialogContent data-testid="dialog-scientific-backup" className="max-h-[85dvh] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl">{t('استيراد نسخة المكتبة العلمية', 'Import scientific library backup')}</DialogTitle>
+          <DialogDescription>{t('ستُدمج الرسوم والتعديلات الجديدة فقط. لن تُحذف الكتب أو التعليقات أو الإعدادات على هذا الجهاز.', 'Only new diagrams and edits are merged. Books, annotations, and settings on this device will not be deleted.')}</DialogDescription>
+        </DialogHeader>
+        {libraryBackupSummary && <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              [t('إجمالي الرسوم', 'Diagrams in file'), libraryBackupSummary.diagramCount],
+              [t('رسوم جديدة', 'New diagrams'), libraryBackupSummary.newDiagrams],
+              [t('موجودة بالفعل', 'Already present'), libraryBackupSummary.alreadyPresent],
+              [t('تعديلات ستُدمج', 'Edits to merge'), libraryBackupSummary.overridesToMerge],
+              [t('مفضلة أو فتحات ستُدمج', 'Favorite/recent updates'), libraryBackupSummary.customUpdates],
+              [t('ملفات صور', 'Image files'), libraryBackupSummary.assetCount],
+            ].map(([label, count]) => <div key={String(label)} className="rounded-lg border border-border bg-secondary/40 px-3 py-2">
+              <div className="text-xs text-muted-foreground">{label}</div>
+              <div className="mt-1 font-mono-num text-lg">{count}</div>
+            </div>)}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t('حجم الصور: ', 'Image data: ')}
+            {libraryBackupSummary.assetBytes >= 1024 * 1024
+              ? `${(libraryBackupSummary.assetBytes / (1024 * 1024)).toFixed(1)} MB`
+              : `${Math.ceil(libraryBackupSummary.assetBytes / 1024)} KB`}
+          </p>
+          {(libraryBackupSummary.conflictingDiagrams > 0 || libraryBackupSummary.conflictingOverrides > 0) && <p data-testid="status-scientific-backup-conflicts" role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm leading-6">
+            {t(
+              `هناك ${libraryBackupSummary.conflictingDiagrams + libraryBackupSummary.conflictingOverrides} تعارض. سيبقى المحتوى الموجود دون تغيير، وستُستورد العناصر غير المتعارضة فقط.`,
+              `${libraryBackupSummary.conflictingDiagrams + libraryBackupSummary.conflictingOverrides} conflicts were found. Existing content stays unchanged; only non-conflicting items will be imported.`,
+            )}
+          </p>}
+          {libraryBackupSummary.unsupportedOverrides > 0 && <p className="rounded-lg border border-border bg-secondary/40 p-3 text-sm leading-6">
+            {t(
+              `سيتم تخطي ${libraryBackupSummary.unsupportedOverrides} تعديل لا يقابله رسم في إصدار التطبيق الحالي.`,
+              `${libraryBackupSummary.unsupportedOverrides} edits have no matching diagram in this app version and will be skipped.`,
+            )}
+          </p>}
+          {transferBusy && <p data-testid="status-scientific-backup-progress" role="status" aria-live="polite" className="text-sm text-muted-foreground">{t('جارٍ دمج نسخة المكتبة…', 'Merging library backup…')}</p>}
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button data-testid="button-cancel-scientific-backup" type="button" variant="outline" disabled={busy || transferBusy} onClick={() => { setLibraryBackupFile(null); setLibraryBackupSummary(null); }} className="min-h-11">{t('إلغاء', 'Cancel')}</Button>
+            <Button data-testid="button-confirm-scientific-backup" type="button" disabled={busy || transferBusy || (libraryBackupSummary.newDiagrams === 0 && libraryBackupSummary.overridesToMerge === 0 && libraryBackupSummary.customUpdates === 0)} onClick={confirmLibraryImport} className="min-h-11">
+              <Upload />{transferBusy ? t('جارٍ الدمج…', 'Merging…') : t('دمج النسخة', 'Merge backup')}
+            </Button>
+          </div>
+        </div>}
       </DialogContent>
     </Dialog>
 
