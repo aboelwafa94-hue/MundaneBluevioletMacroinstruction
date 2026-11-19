@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
 import { CALCULATOR_THEMES, normalizeCalculatorTheme, type CalculatorTheme } from '@/lib/calculator-theme';
+import { findThemePalette, resolveThemePaletteId, themePaletteCalculatorCssVariables } from '@/lib/theme-palette-catalog';
 import {
   calculatorContentScale,
   constrainCalculatorSize,
@@ -225,7 +226,23 @@ const MODE_LABELS: Record<string, { ar: string; en: string }> = {
 function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   visible: boolean; pinned: boolean; onTogglePinned: () => void; onClose: () => void; onMinimize: () => void;
 }) {
-  const { t, english } = useSettings();
+  const appSettings = useSettings();
+  const { t, english } = appSettings;
+  const appThemePalette = useMemo(() => appSettings.calculatorFollowsThemePalette
+    ? findThemePalette(
+      resolveThemePaletteId(appSettings.themePaletteId, appSettings.previewThemePaletteId),
+      appSettings.customThemePalettes,
+    )
+    : undefined, [
+    appSettings.calculatorFollowsThemePalette,
+    appSettings.previewThemePaletteId,
+    appSettings.themePaletteId,
+    appSettings.customThemePalettes,
+  ]);
+  const appThemeCalculatorStyle = useMemo(
+    () => appThemePalette ? themePaletteCalculatorCssVariables(appThemePalette.colors) : {},
+    [appThemePalette],
+  );
   const isAndroidTauri = isTauri() && /android/i.test(navigator.userAgent);
   const allowWindowsPenFallback = isTauri() && /windows/i.test(navigator.userAgent);
   // Merge the old memory/history-only record without discarding existing data.
@@ -849,9 +866,10 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         data-visible={visible ? 'true' : 'false'}
         data-keypad-mode={st.keypadMode}
         data-calculator-theme={st.theme}
+        data-calculator-app-palette={appThemePalette?.id}
         data-android-tauri={isAndroidTauri ? 'true' : undefined}
         className="aew-motion-calculator calculator-shell fixed z-[60] rounded-xl"
-        style={{ left: pos.x, top: pos.y, width: visibleSize.w, height: visibleSize.h }}
+        style={{ left: pos.x, top: pos.y, width: visibleSize.w, height: visibleSize.h, ...(appThemeCalculatorStyle as CSSProperties) }}
       >
       <div className="calculator-content" style={{
         width: visibleSize.w / contentScale,
