@@ -182,3 +182,31 @@ mtime_ms = 1795163572317
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/a298c0fe-bdc0-4a5b-bf3e-b81441bfebf8/5cc3d4a3-f097-4768-b1e2-cce16b5e212c"
 storage_version_token = "1795163593466117"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "bvaBRP0eNOFYYkgnLZyjJ"
+uri = "file://screenshots/whiteboard-settings-after-1024x576.png"
+type = "image"
+title = "Whiteboard settings — top view"
+description = "Rendered at 1024×576; shows the save action and orientation controls."
+logical_id = "2e6c17f2-4579-4eb5-8935-2899c130dec6"
+content_hash = "sha256:60e9ae9bc1340c2c0f41825349ec80f47ecea2f0379b96b49c146a515fc7d608"
+size = 237281
+mtime_ms = 1795165197218
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/2e6c17f2-4579-4eb5-8935-2899c130dec6/b7ca6351-4a79-4842-83fc-c59b8f419936"
+storage_version_token = "1795165502241183"
+content_type = "image/png"
+
+[[outputs]]
+id = "zKrJyE2qgemmVx071XlJ5"
+uri = "file://screenshots/whiteboard-settings-comparison-1024x576.png"
+type = "image"
+title = "Whiteboard settings — compact cards"
+description = "Rendered at 1024×576; shows the paper and template grids plus the collapsed background and line summary."
+logical_id = "704424ba-e121-458f-b08c-edcf047b8486"
+content_hash = "sha256:e6dd939c3716511677153eb66930ff40a0d7217813908c226e1383aa8049ab2e"
+size = 280485
+mtime_ms = 1795165364035
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/704424ba-e121-458f-b08c-edcf047b8486/93c6b32d-5624-42be-8ab8-c382a3727f50"
+storage_version_token = "1795165502929481"
+content_type = "image/png"

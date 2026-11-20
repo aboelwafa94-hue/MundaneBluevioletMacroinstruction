@@ -220,6 +220,18 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
 
   return (
     <div className="space-y-1.5" data-testid="whiteboard-defaults-editor">
+      <div className="flex min-h-9 items-center justify-between gap-2">
+        <p className="text-[11px] text-muted-foreground">
+          {t('الإعدادات الافتراضية للسبورات الجديدة فقط.', 'Defaults apply to new boards only.')}
+        </p>
+        <button type="button" data-testid="button-apply-whiteboard-defaults" aria-label={t('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة', 'Save whiteboard settings as defaults for new boards')}
+          title={t('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة', 'Save whiteboard settings as defaults for new boards')} onClick={saveSettings}
+          disabled={!isDirty || Boolean(dimensionError)}
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[hsl(var(--petrol))] px-3 text-xs font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[hsl(var(--petrol)/.28)] disabled:text-foreground disabled:opacity-100 disabled:shadow-none">
+          {saved ? <Check className="size-4 shrink-0" strokeWidth={2.5} /> : <Save className="size-4 shrink-0" strokeWidth={2.5} />}
+          <span>{saved ? t('تم الحفظ', 'Saved') : t('حفظ الافتراضي', 'Save defaults')}</span>
+        </button>
+      </div>
       <SettingSection id="whiteboard-orientation-default" title={t('اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation')}
         detail={t('تغيير الافتراضي يؤثر على السبورات الجديدة فقط. استخدم إعدادات الملف لتطبيقه على سبورة موجودة.', 'Default changes affect new boards only. Use the file settings to apply them to an existing board.')}>
         <div className="grid w-full grid-cols-2 gap-1.5">
@@ -507,19 +519,9 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
         templateKind={TEMPLATE_KINDS[display.template]} splitAxis={display.splitAxis} splitRatio={display.splitRatio}
         backgroundColor={backgroundColor} lineColor={draft.boardLineColor} lineOpacity={draft.boardLineOpacity} />
 
-      <div className="sticky bottom-2 z-10 flex flex-col items-start justify-between gap-2 rounded-xl border border-[hsl(var(--gold)/.52)] bg-background/95 p-2.5 shadow-lg backdrop-blur-sm sm:flex-row sm:items-center">
-        <div className="text-xs text-muted-foreground">
-          <p className="font-semibold text-foreground">{t('حفظ إعدادات السبورات الجديدة', 'Save settings for new boards')}</p>
-          <p className="mt-1">{t('لن تتغير السبورات الموجودة حتى تطبق عليها إعداداتها صراحةً.', 'Existing boards will not change until you explicitly apply their settings.')}</p>
-          {saved && <p role="status" className="mt-1 inline-flex items-center gap-1 text-[hsl(var(--petrol))]"><Check className="size-3.5" />{t('تم حفظ الافتراضيات الجديدة', 'New defaults saved')}</p>}
-        </div>
-        <button type="button" data-testid="button-apply-whiteboard-defaults" aria-label={t('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة', 'Save whiteboard settings as defaults for new boards')}
-          title={t('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة', 'Save whiteboard settings as defaults for new boards')} onClick={saveSettings}
-          disabled={!isDirty || Boolean(dimensionError)}
-          className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[hsl(var(--petrol))] px-4 text-sm font-bold text-white shadow-md transition hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[hsl(var(--petrol)/.28)] disabled:text-foreground disabled:opacity-100 disabled:shadow-none sm:w-auto">
-          {saved ? <Check className="size-4 shrink-0" strokeWidth={2.5} /> : <Save className="size-4 shrink-0" strokeWidth={2.5} />}
-          <span>{saved ? t('تم الحفظ', 'Saved') : t('حفظ كافتراضي للسبورات الجديدة', 'Save as default for new boards')}</span>
-        </button>
+      <div className="rounded-lg border border-[hsl(var(--gold)/.3)] bg-[hsl(var(--gold)/.05)] px-3 py-2 text-[11px] text-muted-foreground">
+        {t('حفظ الافتراضي لا يغيّر السبورات الموجودة؛ تُطبّق إعداداتها عليها بشكل مستقل.', 'Saving defaults does not change existing boards; their settings remain independent.')}
+        {saved && <span role="status" className="ms-2 inline-flex items-center gap-1 font-semibold text-[hsl(var(--petrol))]"><Check className="size-3.5" />{t('تم الحفظ', 'Saved')}</span>}
       </div>
       <span className="sr-only" data-testid="whiteboard-current-point-size" dir="ltr">{resolvedDimensions.width.toFixed(1)} × {resolvedDimensions.height.toFixed(1)} pt</span>
     </div>

@@ -355,7 +355,8 @@ test('whiteboard defaults use compact previews and a readable save action', asyn
   assert.match(editor, /Accordion type="single" collapsible/);
   assert.match(editor, /data-testid="whiteboard-background-lines-summary"/);
   assert.match(editor, /backgroundLabel=\{backgroundLabel\}/);
-  assert.match(editor, /className="sticky bottom-2/);
+  assert.match(editor, /className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1\.5/);
+  assert.match(editor, /الإعدادات الافتراضية للسبورات الجديدة فقط/);
   assert.match(editor, /aria-label=\{t\('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة'/);
   assert.match(editor, /<Save className="size-4 shrink-0" strokeWidth=\{2\.5\} \/>/);
   assert.match(editor, /disabled:text-foreground disabled:opacity-100/);
