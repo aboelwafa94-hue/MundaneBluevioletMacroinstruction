@@ -522,6 +522,21 @@ export function normalizeBoardPageReferences(value: unknown, pdfPageCount: numbe
   return result;
 }
 
+export function insertBoardPageReferencesAfter(
+  value: unknown,
+  activeBoardPage: number,
+  pdfPageCount: number,
+): BoardPageReferences {
+  const references = normalizeBoardPageReferences(value, pdfPageCount);
+  const insertAt = Math.max(1, Math.floor(activeBoardPage) + 1);
+  const shifted: BoardPageReferences = {};
+  for (const [key, sourcePage] of Object.entries(references)) {
+    const boardPage = Number(key);
+    shifted[String(boardPage >= insertAt ? boardPage + 1 : boardPage)] = sourcePage;
+  }
+  return shifted;
+}
+
 /** Unset and explicit-null references are both unlinked until the user chooses a source page. */
 export function sourcePageForBoardPage(
   references: BoardPageReferences,

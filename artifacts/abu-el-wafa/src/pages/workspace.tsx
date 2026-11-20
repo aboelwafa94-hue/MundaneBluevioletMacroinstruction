@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -66,7 +66,7 @@ import { cn } from '@/lib/utils';
 import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, layerViewFor, normalizeBoardPageReferences,
   normalizeLayerView, normalizeWhiteboardFileSettingsOverrides, normalizeWhiteboardPageAppearance,
-  normalizeWhiteboardPageState, patchWhiteboardFileSettingsOverrides, resolveWhiteboardDisplaySettings,
+  normalizeWhiteboardPageState, insertBoardPageReferencesAfter, patchWhiteboardFileSettingsOverrides, resolveWhiteboardDisplaySettings,
   resolveWhiteboardPageAppearance, setBoardPageReference, sourcePageForBoardPage, whiteboardPageStateKey,
   whiteboardDisplaySettingsKey, whiteboardPageSize,
   type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode,
@@ -3516,6 +3516,7 @@ function Workspace({
   /* ---------- annotations: per-page records, history, durable autosave ---------- */
   const cache = useRef(new Map<string, AnnObj[]>());
   const loading = useRef(new Set<string>());
+  const loadingPromises = useRef(new Map<string, Promise<void>>());
   const undoStack = useRef<HistEntry[]>([]);
   const redoStack = useRef<HistEntry[]>([]);
   const pending = useRef(new Map<string, AnnObj[]>());
@@ -3608,7 +3609,7 @@ function Workspace({
     for (const k of keys) {
       if (cache.current.has(k) || loading.current.has(k)) continue;
       loading.current.add(k);
-      getAnnotations(k)
+      const loadingPromise = getAnnotations(k)
         .then((o) => {
           const invalidTypes = new Set(o.filter((item) => !isSupportedStoredColor(item.color)).map((item) => colorValueType(item.color)));
           for (const valueType of invalidTypes) {
@@ -3620,7 +3621,12 @@ function Workspace({
           if (!cache.current.has(k)) cache.current.set(k, o);
         })
         .catch((e) => setSaveError(`تعذر تحميل التعليقات: ${(e as Error).message}`))
-        .finally(() => { loading.current.delete(k); setAnnTick((n) => n + 1); });
+        .finally(() => {
+          loading.current.delete(k);
+          loadingPromises.current.delete(k);
+          setAnnTick((n) => n + 1);
+        });
+      loadingPromises.current.set(k, loadingPromise);
     }
   }, []);
 
@@ -4202,6 +4208,163 @@ function Workspace({
       ...(saveAppearanceOverride ? { appearance: pageAppearance } : {}),
     })));
   }, [appendWhiteboardPages, hydratedWhiteboardScope, t, toast, whiteboardScopeId]);
+
+  const canAddNextWhiteboardPage = layer === 'board'
+    && page >= 1
+    && page <= whiteboardPages.length
+    && hydratedWhiteboardScope === whiteboardScopeId;
+  const [isAddingWhiteboardPage, setIsAddingWhiteboardPage] = useState(false);
+  const boardPageInsertBusy = useRef(false);
+  const addNextWhiteboardPage = useCallback(() => {
+    if (!canAddNextWhiteboardPage || boardPageInsertBusy.current) return;
+    const activePage = page;
+    const insertAt = activePage + 1;
+    const scopeId = whiteboardScopeId;
+    const annotationOwnerId = sharedWhiteboardId ?? docId;
+    boardPageInsertBusy.current = true;
+    setIsAddingWhiteboardPage(true);
+    void (async () => {
+      try {
+        await flush();
+        if (pending.current.size) {
+          throw new Error(t('تعذر حفظ تعليقات السبورة الحالية. أعد المحاولة بعد اكتمال الحفظ.', 'Could not save current board annotations. Retry after saving finishes.'));
+        }
+        await Promise.all([...loadingPromises.current.values()]);
+        if (page !== activePage || hydratedWhiteboardScope !== scopeId) return;
+
+        if (insertAt <= whiteboardPages.length) {
+          const existingPages = (await listAnnotationPageNumbers(annotationOwnerId, 'board'))
+            .filter((boardPage) => boardPage >= insertAt)
+            .sort((a, b) => b - a);
+          const shiftedAnnotations = await Promise.all(existingPages.map(async (boardPage) => ({
+            boardPage,
+            objects: await getAnnotations(annotationKeyFor('board', boardPage)),
+          })));
+          const updates = new Map<string, AnnObj[]>();
+          for (const boardPage of existingPages) {
+            updates.set(annotationKeyFor('board', boardPage), []);
+          }
+          for (const { boardPage, objects } of shiftedAnnotations) {
+            updates.set(annotationKeyFor('board', boardPage + 1), objects);
+          }
+          updates.set(annotationKeyFor('board', insertAt), []);
+          if (updates.size) await saveAnnotationBatch(annotationOwnerId, [...updates.entries()]);
+
+          for (const key of updates.keys()) cache.current.delete(key);
+          const shiftHistoryChange = (change: HistChange): HistChange => {
+            const prefix = `${annotationOwnerId}::board::`;
+            if (!change.key.startsWith(prefix)) return change;
+            const boardPage = Number(change.key.slice(prefix.length));
+            return Number.isInteger(boardPage) && boardPage >= insertAt
+              ? { ...change, key: `${prefix}${boardPage + 1}` }
+              : change;
+          };
+          const shiftHistoryEntry = (entry: HistEntry): HistEntry => ({
+            ...shiftHistoryChange(entry),
+            ...(entry.grouped ? { grouped: entry.grouped.map(shiftHistoryChange) } : {}),
+          });
+          undoStack.current = undoStack.current.map(shiftHistoryEntry);
+          redoStack.current = redoStack.current.map(shiftHistoryEntry);
+          setAnnTick((tick) => tick + 1);
+        }
+
+        setSourceReferencesState((current) => {
+          const stored = current.docId === sourceReferenceScopeId
+            ? current.value
+            : readJSON<unknown>(boardPageReferencesKey(sourceReferenceScopeId), {});
+          return {
+            docId: sourceReferenceScopeId,
+            value: insertBoardPageReferencesAfter(stored, activePage, meta?.pageCount ?? 0),
+          };
+        });
+        const insertedPage: WhiteboardPageInfo = {
+          width: currentBoardInfo?.width ?? NOTE_SIZE.w,
+          height: currentBoardInfo?.height ?? NOTE_SIZE.h,
+          appearance: normalizeWhiteboardPageAppearance(currentBoardAppearance),
+        };
+        setWhiteboardPageState((current) => {
+          const base = current.scopeId === scopeId
+            ? current.value
+            : normalizeWhiteboardPageState(readJSON<unknown>(whiteboardPageStateKey(scopeId), null), 1, [], [], whiteboardFileDefaults);
+          const pages = [...base.pages];
+          pages.splice(Math.min(activePage, pages.length), 0, insertedPage);
+          return { scopeId, value: { ...base, version: 1, pages } };
+        });
+        pendingBoardNavigation.current = insertAt;
+        setPage(insertAt);
+        setPageInput(String(insertAt));
+        navigationPageRef.current = insertAt;
+        setSel({ key: '', ids: [] });
+        toast({ title: t('تمت إضافة صفحة بعد الصفحة الحالية', 'A page was added after the current page') });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : t('حدث خطأ غير متوقع', 'Unexpected error');
+        setSaveError(message);
+        toast({ title: t('تعذرت إضافة الصفحة', 'Could not add the page'), description: message, variant: 'destructive' });
+      } finally {
+        boardPageInsertBusy.current = false;
+        setIsAddingWhiteboardPage(false);
+      }
+    })();
+  }, [
+    annotationKeyFor, canAddNextWhiteboardPage, currentBoardAppearance, currentBoardInfo?.height, currentBoardInfo?.width,
+    docId, flush, hydratedWhiteboardScope, meta?.pageCount, navigationPageRef, page, sharedWhiteboardId,
+    sourceReferenceScopeId, t, toast, whiteboardFileDefaults, whiteboardPages, whiteboardScopeId,
+  ]);
+  const boardAddPointer = useRef<{ pointerId: number; startX: number; startY: number; didSwipe: boolean } | null>(null);
+  const suppressBoardAddClick = useRef(false);
+  const boardAddWheelDelta = useRef(0);
+  const boardAddWheelTimer = useRef<number | null>(null);
+  const startBoardAddGesture = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!canAddNextWhiteboardPage || isAddingWhiteboardPage || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    boardAddPointer.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      didSwipe: false,
+    };
+  }, [canAddNextWhiteboardPage, isAddingWhiteboardPage]);
+  const moveBoardAddGesture = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const gesture = boardAddPointer.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    if (gesture.startY - event.clientY >= 48 && Math.abs(gesture.startX - event.clientX) < 96) {
+      gesture.didSwipe = true;
+    }
+  }, []);
+  const finishBoardAddGesture = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const gesture = boardAddPointer.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    boardAddPointer.current = null;
+    if (!gesture.didSwipe) return;
+    suppressBoardAddClick.current = true;
+    window.setTimeout(() => { suppressBoardAddClick.current = false; }, 0);
+    addNextWhiteboardPage();
+  }, [addNextWhiteboardPage]);
+  const addPageFromBoardWheel = useCallback((event: React.WheelEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.deltaY >= 0 || !canAddNextWhiteboardPage) {
+      boardAddWheelDelta.current = 0;
+      if (boardAddWheelTimer.current != null) window.clearTimeout(boardAddWheelTimer.current);
+      boardAddWheelTimer.current = null;
+      return;
+    }
+    const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 600 : 1;
+    boardAddWheelDelta.current = Math.min(160, boardAddWheelDelta.current + Math.abs(event.deltaY) * multiplier);
+    if (boardAddWheelTimer.current != null) window.clearTimeout(boardAddWheelTimer.current);
+    boardAddWheelTimer.current = window.setTimeout(() => {
+      const shouldAddPage = boardAddWheelDelta.current >= 32;
+      boardAddWheelDelta.current = 0;
+      boardAddWheelTimer.current = null;
+      if (shouldAddPage) addNextWhiteboardPage();
+    }, 180);
+  }, [addNextWhiteboardPage, canAddNextWhiteboardPage]);
+  useEffect(() => () => {
+    if (boardAddWheelTimer.current != null) window.clearTimeout(boardAddWheelTimer.current);
+  }, []);
 
   const saveWhiteboardPhoto = useCallback(async (file: File): Promise<WhiteboardPhotoAsset> => {
     const dimensions = await imageFileDimensions(file);
@@ -5167,7 +5330,7 @@ function Workspace({
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
               dir="ltr" className="theme-chrome fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-1 rounded-xl border border-border/50 p-1 shadow-[var(--shadow-md)]">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
-                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 2 ? t('طي الشريط إلى ثلاثة اختصارات', 'Collapse to three shortcuts') : readerControls.collapseDirection === 'expand' ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('إظهار السهم فقط', 'Show arrow only')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
+                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
                   onClick={() => setReaderControls((state) => {
                     const next = nextReaderControlsVisibility(state);
                     return { ...state, ...next, collapsed: next.collapseLevel < 2 };
@@ -5178,10 +5341,17 @@ function Workspace({
                 {readerControls.collapseLevel >= 1 && <>
                   <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                   <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                  <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                    active={zoomLocked} onClick={toggleZoomLock}>
-                    {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-                  </IconBtn>
+                   {layer === 'board' ? (
+                     <IconBtn testId="button-add-whiteboard-page-quick" label={isAddingWhiteboardPage ? t('جارٍ إضافة الصفحة', 'Adding page') : t('إضافة صفحة بعد الصفحة الحالية', 'Add a page after the current page')}
+                       onClick={addNextWhiteboardPage} disabled={!canAddNextWhiteboardPage || isAddingWhiteboardPage}>
+                       {isAddingWhiteboardPage ? <Loader2 className="size-4 animate-spin" /> : <FilePlus2 className="size-4" />}
+                     </IconBtn>
+                   ) : (
+                     <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                       active={zoomLocked} onClick={toggleZoomLock}>
+                       {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+                     </IconBtn>
+                   )}
                 </>}
                 {readerControls.collapseLevel === 2 && (
                   <>
@@ -5730,6 +5900,35 @@ function Workspace({
             </div>
           )}
         </div>
+
+        {canAddNextWhiteboardPage && (
+          <button
+            type="button"
+            data-testid="button-add-whiteboard-page-gesture"
+            aria-label={t('اسحب لأعلى أو اضغط لإضافة صفحة سبورة', 'Swipe up or tap to add a whiteboard page')}
+            title={t('اسحب لأعلى أو اضغط لإضافة صفحة سبورة', 'Swipe up or tap to add a whiteboard page')}
+            onPointerDown={startBoardAddGesture}
+            onPointerMove={moveBoardAddGesture}
+            onPointerUp={finishBoardAddGesture}
+            onPointerCancel={(event) => { event.stopPropagation(); boardAddPointer.current = null; }}
+            onLostPointerCapture={(event) => { event.stopPropagation(); boardAddPointer.current = null; }}
+            disabled={isAddingWhiteboardPage}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (suppressBoardAddClick.current) {
+                suppressBoardAddClick.current = false;
+                return;
+              }
+              addNextWhiteboardPage();
+            }}
+            onWheel={addPageFromBoardWheel}
+            className="pointer-events-auto absolute bottom-16 left-1/2 z-[44] flex -translate-x-1/2 touch-none select-none items-center gap-2 rounded-full border border-[hsl(var(--petrol)/0.38)] bg-card/90 px-3 py-2 text-xs font-medium text-card-foreground shadow-md hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--petrol))] sm:bottom-3"
+          >
+            <ArrowUp className="size-4 text-[hsl(var(--petrol))]" aria-hidden="true" />
+            <FilePlus2 className="size-4" aria-hidden="true" />
+            <span>{t('اسحب لأعلى لإضافة صفحة', 'Swipe up to add page')}</span>
+          </button>
+        )}
 
         {isPptxDocument && pageCount > 1 && (
           <div
