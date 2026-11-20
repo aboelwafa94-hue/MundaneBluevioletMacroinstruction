@@ -88,7 +88,7 @@ export function SettingsCenterShell({
       data-testid="settings-center-shell"
       className="grain aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground"
     >
-      <header className="relative z-[2] flex min-h-[4.25rem] items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-2.5 sm:px-6">
+      <header className="relative z-[2] flex min-h-[4.25rem] items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-2.5 text-sidebar-foreground sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           {onBack && (
             <button
@@ -140,7 +140,7 @@ export function SettingsCenterShell({
         <aside
           aria-label={t('فئات الإعدادات', 'Settings categories')}
           data-testid="settings-category-sidebar"
-          className="border-b border-border bg-sidebar md:border-b-0 md:border-e"
+          className="border-b border-border bg-sidebar text-sidebar-foreground md:border-b-0 md:border-e"
         >
           <nav aria-label={t('أقسام الإعدادات', 'Settings sections')} className="flex gap-2 overflow-x-auto p-3 md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5">
             {navigationSections.map((section) => (

@@ -71,6 +71,22 @@ function closedPath(points, diagonal) {
   return closure <= Math.max(5, diagonal * 0.16);
 }
 
+function nearlyClosedCircle(points, diagonal) {
+  const closure = distance(points[0], points[points.length - 1]);
+  if (closure > Math.max(8, diagonal * 0.22)) return false;
+  const box = bounds(points);
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+  const angles = points
+    .map((point) => Math.atan2(point.y - cy, point.x - cx))
+    .sort((a, b) => a - b);
+  let largestGap = 0;
+  for (let i = 0; i < angles.length; i++) {
+    const next = angles[(i + 1) % angles.length] + (i === angles.length - 1 ? Math.PI * 2 : 0);
+    largestGap = Math.max(largestGap, next - angles[i]);
+  }
+  return Math.PI * 2 - largestGap >= Math.PI * 1.7;
+}
+
 function ellipseCandidate(points, box, diagonal) {
   const rx = box.width / 2, ry = box.height / 2;
   if (Math.min(rx, ry) < 6 || Math.max(rx, ry) / Math.min(rx, ry) > 5) return null;
@@ -343,7 +359,9 @@ export function recognizeSmartShape(flatPoints, { minConfidence = 0.92 } = {}) {
   const straight = lineCandidate(points, diagonal);
   if (straight && straight.confidence >= minConfidence) return straight;
 
-  if (!closedPath(points, diagonal)) {
+  const isClosed = closedPath(points, diagonal);
+  const circleAlmostClosed = !isClosed && nearlyClosedCircle(points, diagonal);
+  if (!isClosed && !circleAlmostClosed) {
     const axes = axesCandidate(points, diagonal);
     if (axes && axes.confidence >= minConfidence) return axes;
     const polyline = polylineCandidate(points, diagonal);
@@ -352,6 +370,7 @@ export function recognizeSmartShape(flatPoints, { minConfidence = 0.92 } = {}) {
 
   const ellipse = ellipseCandidate(points, box, diagonal);
   if (ellipse && ellipse.confidence >= minConfidence) return ellipse;
+  if (!isClosed) return null;
 
   const closed = [...points];
   if (distance(closed[0], closed[closed.length - 1]) > 0.01) closed.push(closed[0]);

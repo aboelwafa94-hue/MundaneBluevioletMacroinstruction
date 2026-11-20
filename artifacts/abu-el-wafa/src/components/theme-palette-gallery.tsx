@@ -283,7 +283,7 @@ export function ThemePaletteGallery({
                 key={palette.id}
                 data-testid={`theme-palette-${palette.id}`}
                 aria-current={selected ? 'true' : undefined}
-                className={`group min-w-0 rounded-xl border bg-card p-3 transition-colors ${previewing ? 'border-[hsl(var(--gold)/.65)] ring-1 ring-[hsl(var(--gold)/.2)]' : selected ? 'border-[hsl(var(--petrol)/.55)]' : 'border-border/80 hover:border-[hsl(var(--petrol)/.42)]'}`}
+                className={`group min-w-0 rounded-xl border bg-card p-3 text-card-foreground transition-colors ${previewing ? 'border-[hsl(var(--gold)/.65)] ring-1 ring-[hsl(var(--gold)/.2)]' : selected ? 'border-[hsl(var(--petrol)/.55)]' : 'border-border/80 hover:border-[hsl(var(--petrol)/.42)]'}`}
               >
                 <div className="mb-2.5 flex items-start gap-2">
                   <div className="min-w-0 flex-1">

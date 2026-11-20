@@ -5,10 +5,18 @@ import test from 'node:test';
 
 const source = await readFile(resolve(import.meta.dirname, '../components/annotation-layer.tsx'), 'utf8');
 
-test('recognition runs after a completed pen stroke and keeps a reversible original', () => {
-  assert.match(source, /const completed = finalizeDrawingStroke\(d, g, scale, penSettings, drawingProfile\);[\s\S]*?recognizeSmartShape\(completed\.points\)/);
-  assert.match(source, /commitObjects\(\[\.\.\.objectsRef\.current, completed\]\);[\s\S]*?setTimeout\(\(\) => \{[\s\S]*?applyRecognizedShape\(completed, shape\)/);
-  assert.match(source, /clearPendingShapeTimers\(\);\s*const \{ objects: objs/);
+test('recognition waits for a stationary pen contact and keeps a reversible original', () => {
+  const hold = source.slice(source.indexOf('const updateShapePreviewWhileInContact'), source.indexOf('const selSet'));
+  const pointerMove = source.slice(source.indexOf('const onPointerMove'), source.indexOf('const onPointerUp'));
+  const pointerUp = source.slice(source.indexOf('const onPointerUp'), source.indexOf('const cancelPointer'));
+  assert.match(hold, /window\.setTimeout/);
+  assert.match(hold, /active\?\.id !== pointerId/);
+  assert.match(hold, /setDraft\(makeRecognizedAnnotation\(completed, finalShape\)\)/);
+  assert.match(pointerMove, /updateShapePreviewWhileInContact\(nd, e\.pointerId\)/);
+  assert.match(pointerUp, /clearActiveShapeHoldTimer\(\)/);
+  assert.match(pointerUp, /heldShapePreview\?\.stroke\.id === completed\.id/);
+  assert.doesNotMatch(pointerUp, /recognizeSmartShape/);
+  assert.match(source, /clearActiveShapeHoldTimer\(\);\s*recognizedShapePreview\.current = null/);
   assert.match(source, /setRestoreStroke\(\{ ids: \[converted\.id\], stroke \}\)/);
   assert.match(source, /onSelect\(\[converted\.id\]\);\s*onToolChange\('select'\)/);
 });

@@ -82,6 +82,14 @@ test('recognizes a near-round gesture as a circle', () => {
   assert.equal(recognizeSmartShape(flat(points))?.type, 'circle');
 });
 
+test('closes a nearly complete circle when the pen stroke ends with a small gap', () => {
+  const points = Array.from({ length: 54 }, (_, i) => {
+    const angle = (Math.PI * 1.83 * i) / 53;
+    return { x: 50 + Math.cos(angle) * 36, y: 40 + Math.sin(angle) * 35 };
+  });
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'circle');
+});
+
 test('recognizes a deliberate five-point star as a star outline', () => {
   const vertices = Array.from({ length: 10 }, (_, i) => {
     const angle = -Math.PI / 2 + (Math.PI * i) / 5;

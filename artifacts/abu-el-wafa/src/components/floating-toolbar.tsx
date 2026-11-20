@@ -115,33 +115,33 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
   const barTools: FloatingBarTool[] = [];
   for (const item of rawOrder) {
     const normalized: ToolbarItem | null =
-      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
+      item === 'line' || item === 'arrow' || item === 'curved-arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
         : TOOLBAR_ITEMS.includes(item as ToolbarItem) ? item as ToolbarItem : null;
     if (normalized && !order.includes(normalized)) order.push(normalized);
   }
   for (const item of rawFloatingBarOrder) {
     const normalized: FloatingBarItem | null =
       item === 'palette' || item === 'strokeWidth' || FLOATING_BAR_SEPARATORS.includes(item as FloatingBarSeparator) ? item as FloatingBarItem
-        : item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
+        : item === 'line' || item === 'arrow' || item === 'curved-arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
           : FLOATING_BAR_TOOLS.includes(item as FloatingBarTool) ? item as FloatingBarTool : null;
     if (normalized && !floatingBarOrder.includes(normalized)) floatingBarOrder.push(normalized);
   }
   for (const item of rawRadialTools) {
     const normalized: RadialToolItem | null =
-      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
+      item === 'line' || item === 'arrow' || item === 'curved-arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
         : RADIAL_TOOL_IDS.includes(item as RadialToolItem) ? item as RadialToolItem : null;
     if (normalized && !radialTools.includes(normalized)) radialTools.push(normalized);
   }
   for (const item of rawRadialOrder) {
     const normalized: RadialOrderItem | null =
       RADIAL_SEPARATORS.includes(item as RadialSeparator) ? item as RadialSeparator
-        : item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
+        : item === 'line' || item === 'arrow' || item === 'curved-arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
           : RADIAL_TOOL_IDS.includes(item as RadialToolItem) ? item as RadialToolItem : null;
     if (normalized && !radialOrder.includes(normalized)) radialOrder.push(normalized);
   }
   for (const item of rawBarTools) {
     const normalized: FloatingBarTool | null =
-      item === 'line' || item === 'arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
+      item === 'line' || item === 'arrow' || item === 'curved-arrow' || item === 'rect' || item === 'ellipse' || item === 'circle' || item === 'angle' ? 'shapes'
         : FLOATING_BAR_TOOLS.includes(item as FloatingBarTool) ? item as FloatingBarTool : null;
     if (normalized && !barTools.includes(normalized)) barTools.push(normalized);
   }
@@ -222,7 +222,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
 
 export const TOOL_KEYS: Array<{ id: Tool; key: string }> = [
   { id: 'select', key: 'S' }, { id: 'pen', key: 'P' }, { id: 'highlight', key: 'H' }, { id: 'eraser', key: 'E' },
-  { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' }, { id: 'circle', key: 'C' }, { id: 'angle', key: 'G' }, { id: 'triangle', key: 'Y' }, { id: 'polygon', key: 'M' },
+  { id: 'text', key: 'T' }, { id: 'line', key: 'L' }, { id: 'arrow', key: 'A' }, { id: 'curved-arrow', key: '' }, { id: 'rect', key: 'R' }, { id: 'ellipse', key: 'O' }, { id: 'circle', key: 'C' }, { id: 'angle', key: 'G' }, { id: 'triangle', key: 'Y' }, { id: 'polygon', key: 'M' },
   { id: 'square', key: '' }, { id: 'pentagon', key: '' }, { id: 'hexagon', key: '' }, { id: 'octagon', key: '' },
   { id: 'diamond', key: '' }, { id: 'star', key: '' }, { id: 'trapezoid', key: '' }, { id: 'parallelogram', key: '' }, { id: 'cube', key: '' },
   { id: 'cuboid', key: '' }, { id: 'triangular-prism', key: '' }, { id: 'pyramid', key: '' }, { id: 'tetrahedron', key: '' }, { id: 'sphere', key: '' }, { id: 'cylinder', key: '' }, { id: 'cone', key: '' },
@@ -239,6 +239,7 @@ export const BRUSH_META: Record<Brush, { icon: ToolbarIconComponent; ar: string;
 const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string; key: string }> = {
   line: { icon: Minus, ar: 'خط', en: 'Line', key: 'L' },
   arrow: { icon: MoveUpRight, ar: 'سهم', en: 'Arrow', key: 'A' },
+  'curved-arrow': { icon: MoveUpRight, ar: 'سهم منحني', en: 'Curved arrow', key: '' },
   rect: { icon: Square, ar: 'مستطيل', en: 'Rectangle', key: 'R' },
   ellipse: { icon: CircleDot, ar: 'شكل بيضاوي', en: 'Ellipse', key: 'O' },
   circle: { icon: Circle, ar: 'دائرة', en: 'Circle', key: 'C' },
@@ -270,7 +271,7 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   'trigonal-cell': { icon: Cuboid, ar: 'الثلاثي', en: 'Trigonal', key: '' },
 };
 const SHAPE_GROUPS: { id: string; ar: string; en: string; tools: ShapeTool[] }[] = [
-  { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
+  { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'curved-arrow', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
   { id: 'flat', ar: 'أشكال ثنائية الأبعاد', en: '2D shapes', tools: ['square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram'] },
   { id: 'solid', ar: 'أشكال ثلاثية الأبعاد', en: '3D shapes', tools: ['cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone'] },
   { id: 'crystal', ar: 'خلايا الأنظمة البلورية', en: 'Crystal system cells', tools: ['cubic-cell', 'tetragonal-cell', 'orthorhombic-cell', 'monoclinic-cell', 'triclinic-cell', 'hexagonal-cell', 'trigonal-cell'] },
@@ -2917,7 +2918,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     .map(toolEntry);
   const shapeEntries: RadialEntry[] = [
     ...hiddenToolEntries,
-    ...(['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'] as const).map((shape) => ({
+    ...(['line', 'arrow', 'curved-arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon'] as const).map((shape) => ({
       id: `shape-${shape}`, label: t(SHAPE_META[shape].ar, SHAPE_META[shape].en),
       icon: SHAPE_META[shape].icon, active: p.shape === shape && isShape,
       testId: `radial-shape-${shape}`,

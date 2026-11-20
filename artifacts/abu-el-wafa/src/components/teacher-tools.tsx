@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardCheck, Crop, EyeOff, Plus, X } from 'lucide-react';
+import { BookOpen, ClipboardCheck, Crop, EyeOff, Plus, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { validateExamQuestion } from '@/lib/teacher-tools.mjs';
 import { useSettings } from '@/lib/settings';
@@ -13,8 +13,8 @@ const ACTIONS: Array<{ id: TeacherAction; title: string; titleEn: string; detail
   { id: 'exam', title: 'إنشاء سؤال تفاعلي', titleEn: 'Create interactive question', detail: 'أدخل الاختيارات وحدد الإجابة الصحيحة يدويًا', detailEn: 'Enter choices and mark the correct answer manually.', Icon: ClipboardCheck },
 ];
 
-export function TeacherToolsMenu({ open, fullscreen, onClose, onSelect }: {
-  open: boolean; fullscreen: boolean; onClose: () => void; onSelect: (action: TeacherAction) => void;
+export function TeacherToolsMenu({ open, fullscreen, onClose, onSelect, onOpenScientificLibrary }: {
+  open: boolean; fullscreen: boolean; onClose: () => void; onSelect: (action: TeacherAction) => void; onOpenScientificLibrary: () => void;
 }) {
   const { t } = useSettings();
   useEffect(() => {
@@ -41,6 +41,13 @@ export function TeacherToolsMenu({ open, fullscreen, onClose, onSelect }: {
             <span className="min-w-0"><span className="block text-xs font-semibold">{t(title, titleEn)}</span><span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{t(detail, detailEn)}</span></span>
           </button>
         ))}
+        <button type="button" role="menuitem" data-testid="teacher-tool-scientific-library"
+          onClick={() => { onClose(); onOpenScientificLibrary(); }}
+          className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[hsl(var(--gold)/.14)] text-[hsl(var(--gold))]"><BookOpen className="size-4" /></span>
+          <span className="min-w-0"><span className="block text-xs font-semibold">{t('المكتبة العلمية', 'Scientific library')}</span>
+            <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{t('رسوم تعليمية جاهزة في الأحياء والفيزياء والجيولوجيا والرياضيات وغيرها.', 'Ready-to-use diagrams for biology, physics, geology, mathematics, and more.')}</span></span>
+        </button>
       </div>
     </>
   );

@@ -180,6 +180,7 @@ export function themePaletteCssVariables(colors: ThemePaletteColors): Record<str
   const hsl = hexToHslChannels;
 
   return {
+    '--aew-palette-page-foreground': hsl(backgroundForeground),
     '--background': hsl(background),
     '--foreground': hsl(backgroundForeground),
     '--border': hsl(ring),
