@@ -1660,7 +1660,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </TBtn>
         </div>
         {p.canUseTeacherTools && <div className={cn('relative', !barToolVisible('teacherTools') && 'hidden')} style={{ order: barOrder.indexOf('teacherTools') + 1 }}>
-          <TBtn side={tipSide} testId="tool-teacher-tools" label={t('أدوات المعلم', 'Teacher tools')} active={p.teacherToolsActive} onClick={() => { setFly(null); p.onTeacherTools(); }}>
+          <TBtn side={tipSide} testId="tool-teacher-tools" label={t('أدوات المعلم', 'Teacher tools')} active={p.teacherToolsActive}
+            className={p.teacherToolsActive ? undefined : 'text-foreground'} onClick={() => { setFly(null); p.onTeacherTools(); }}>
             {floatingBarIcon('teacher-tools', <ClipboardCheck className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
         </div>}
@@ -3209,7 +3210,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicLabelRow = Math.max(10, Math.min(13, Math.round(openSize * 0.034)));
     const classicDetailRow = Math.max(8, Math.min(10, Math.round(openSize * 0.026)));
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
-    const iconTint = radialIconTint(entry.id, p.presentation.theme, true);
+    const iconTint = entry.id === 'teacher-tools'
+      ? 'hsl(var(--foreground))'
+      : radialIconTint(entry.id, p.presentation.theme, true);
     const showColorIndicator = Boolean(entry.active && radialEntryShowsColor(entry.id));
     if (entry.separator) {
       return <div key={entry.id} aria-hidden="true" className="pointer-events-none absolute"

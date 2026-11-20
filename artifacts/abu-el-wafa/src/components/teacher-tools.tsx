@@ -13,8 +13,9 @@ const ACTIONS: Array<{ id: TeacherAction; title: string; titleEn: string; detail
   { id: 'exam', title: 'إنشاء سؤال تفاعلي', titleEn: 'Create interactive question', detail: 'أدخل الاختيارات وحدد الإجابة الصحيحة يدويًا', detailEn: 'Enter choices and mark the correct answer manually.', Icon: ClipboardCheck },
 ];
 
-export function TeacherToolsMenu({ open, fullscreen, onClose, onSelect, onOpenScientificLibrary }: {
-  open: boolean; fullscreen: boolean; onClose: () => void; onSelect: (action: TeacherAction) => void; onOpenScientificLibrary: () => void;
+export function TeacherToolsMenu({ open, fullscreen, pdfActionsAvailable, onClose, onSelect, onOpenScientificLibrary }: {
+  open: boolean; fullscreen: boolean; pdfActionsAvailable: boolean; onClose: () => void;
+  onSelect: (action: TeacherAction) => void; onOpenScientificLibrary: () => void;
 }) {
   const { t } = useSettings();
   useEffect(() => {
@@ -28,25 +29,33 @@ export function TeacherToolsMenu({ open, fullscreen, onClose, onSelect, onOpenSc
     <>
       <button type="button" aria-label={t('إغلاق أدوات المعلم', 'Close teaching tools')} data-testid="teacher-tools-outside-close"
         onClick={onClose} className="fixed inset-0 z-[70] cursor-default bg-transparent" />
-      <div data-testid="teacher-tools-menu" dir="rtl" role="menu" aria-label={t('أدوات المعلم', 'Teaching tools')}
+      <div data-testid="teacher-tools-menu" data-pdf-actions-available={pdfActionsAvailable ? 'true' : 'false'}
+        dir="rtl" role="menu" aria-label={t('أدوات المعلم', 'Teaching tools')}
         className={`fixed z-[71] w-[min(340px,calc(100vw-1.5rem))] rounded-xl border border-border/80 bg-card p-2 shadow-2xl ${fullscreen ? 'end-3 top-14' : 'end-3 top-14'}`}>
         <div className="flex items-center justify-between px-2 pb-1.5">
           <p className="text-sm font-bold">{t('أدوات المعلم', 'Teaching tools')}</p>
           <button type="button" aria-label={t('إغلاق', 'Close')} onClick={onClose} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button>
         </div>
         {ACTIONS.map(({ id, title, titleEn, detail, detailEn, Icon }) => (
-          <button key={id} type="button" role="menuitem" data-testid={`teacher-tool-${id}`} onClick={() => onSelect(id)}
-            className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]"><Icon className="size-4" /></span>
-            <span className="min-w-0"><span className="block text-xs font-semibold">{t(title, titleEn)}</span><span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{t(detail, detailEn)}</span></span>
+          <button key={id} type="button" role="menuitem" data-testid={`teacher-tool-${id}`}
+            disabled={!pdfActionsAvailable}
+            title={!pdfActionsAvailable ? t('متاحة داخل ملف PDF فقط', 'Available inside a PDF only') : undefined}
+            onClick={() => onSelect(id)}
+            className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:bg-transparent">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-foreground"><Icon className="size-4" /></span>
+            <span className="min-w-0"><span className="block text-xs font-semibold">{t(title, titleEn)}</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-foreground/75">
+                {pdfActionsAvailable ? t(detail, detailEn) : t('متاحة داخل ملف PDF فقط.', 'Available inside a PDF only.')}
+              </span>
+            </span>
           </button>
         ))}
         <button type="button" role="menuitem" data-testid="teacher-tool-scientific-library"
           onClick={() => { onClose(); onOpenScientificLibrary(); }}
           className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[hsl(var(--gold)/.14)] text-[hsl(var(--gold))]"><BookOpen className="size-4" /></span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-foreground"><BookOpen className="size-4" /></span>
           <span className="min-w-0"><span className="block text-xs font-semibold">{t('المكتبة العلمية', 'Scientific library')}</span>
-            <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{t('رسوم تعليمية جاهزة في الأحياء والفيزياء والجيولوجيا والرياضيات وغيرها.', 'Ready-to-use diagrams for biology, physics, geology, mathematics, and more.')}</span></span>
+            <span className="mt-0.5 block text-[11px] leading-relaxed text-foreground/75">{t('رسوم تعليمية جاهزة في الأحياء والفيزياء والجيولوجيا والرياضيات وغيرها.', 'Ready-to-use diagrams for biology, physics, geology, mathematics, and more.')}</span></span>
         </button>
       </div>
     </>

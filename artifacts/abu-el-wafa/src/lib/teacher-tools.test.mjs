@@ -153,5 +153,22 @@ test('Teacher Tools can be added or removed independently from Smart Dock, Radia
   assert.match(toolbarSettings, /RADIAL_TOOL_CATALOG\.map\(\(item\) =>/);
   assert.match(toolbarSettings, /toolbar-radial-tool-\$\{item\.id\}/);
   assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
-  assert.match(workspace, /canUseTeacherTools=\{meta\.kind === 'pdf'\}/);
+  assert.match(workspace, /const canAccessTeacherTools = meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'note'/);
+  assert.match(workspace, /canUseTeacherTools=\{canAccessTeacherTools\}/);
+});
+
+test('Teacher Tools stay available on whiteboards while PDF-only actions remain disabled', async () => {
+  const [workspace, menu, toolbar] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/teacher-tools.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(workspace, /pdfActionsAvailable=\{meta\?\.kind === 'pdf'\}/);
+  assert.match(workspace, /button-open-teacher-tools-fullscreen/);
+  assert.match(menu, /disabled=\{!pdfActionsAvailable\}/);
+  assert.match(menu, /teacher-tool-scientific-library/);
+  assert.match(menu, /border border-border bg-secondary text-foreground/);
+  assert.match(menu, /text-foreground\/75/);
+  assert.match(workspace, /const canAccessTeacherTools = meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'note'/);
+  assert.match(toolbar, /entry\.id === 'teacher-tools'[\s\S]*hsl\(var\(--foreground\)\)/);
 });
