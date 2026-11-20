@@ -23,6 +23,15 @@ export interface ShapeStyle {
   strokeOpacity?: number;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
 }
+export type ScientificDiagramLayer = 'drawing' | 'labels' | 'arrows' | 'explanations';
+export interface AnnotationObjectMetadata {
+  /** Optional editor-only layer metadata; absent on older annotations. */
+  diagramLayer?: ScientificDiagramLayer;
+  /** Hidden objects remain saved and can be restored from the layer panel. */
+  hidden?: boolean;
+  /** Objects sharing this ID move and select together in the diagram editor. */
+  groupId?: string;
+}
 export interface CrystalCellSpace {
   model: CrystalCellModel;
   vertices: [number, number, number][];
@@ -45,7 +54,7 @@ export interface AngleObj extends ShapeStyle {
   vertex: { x: number; y: number }; firstEnd: { x: number; y: number }; secondEnd: { x: number; y: number };
   showMeasurement?: boolean;
 }
-export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number }
+export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number; fontWeight?: string }
 export interface ImageObj {
   id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number;
   src: string; assetId?: string; opacity?: number; placement?: 'behind' | 'front'; lockAspectRatio?: boolean;
@@ -55,13 +64,14 @@ export interface SolutionCoverObj {
   revealed: boolean; revealProgress?: number;
 }
 export interface ExamQuestionObj { id: string; type: 'exam-question'; color: string; x: number; y: number; width: number; height: number; question: string; options: string[]; correctIndex: number; revealed: boolean; selectedIndex: number | null }
-export type AnnObj = StrokeObj | ShapeObj | PolygonObj | AngleObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj;
+export type AnnObj = (StrokeObj | ShapeObj | PolygonObj | AngleObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj) & AnnotationObjectMetadata;
 
 /** Keeps highlighter strokes above source-page content but below other user ink. */
 export function orderAnnotationsByInkLayer(objects: AnnObj[], highlightBehindInk = false): AnnObj[] {
-  const behindImages = objects.filter((object) => object.type === 'image' && object.placement === 'behind');
-  const frontImages = objects.filter((object) => object.type === 'image' && object.placement === 'front');
-  const regular = objects.filter((object) => !(object.type === 'image' && (object.placement === 'behind' || object.placement === 'front')));
+  const visible = objects.filter((object) => !object.hidden);
+  const behindImages = visible.filter((object) => object.type === 'image' && object.placement === 'behind');
+  const frontImages = visible.filter((object) => object.type === 'image' && object.placement === 'front');
+  const regular = visible.filter((object) => !(object.type === 'image' && (object.placement === 'behind' || object.placement === 'front')));
   const ordered = highlightBehindInk
     ? [...regular.filter((object) => object.type === 'highlight'), ...regular.filter((object) => object.type !== 'highlight')]
     : regular;

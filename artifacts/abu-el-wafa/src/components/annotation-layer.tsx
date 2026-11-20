@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, GripVertical, X } from 'lucide-react';
+import { Download, Eye, EyeOff, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, simplifyStroke, smoothStrokePath, strokePath,
   TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
@@ -271,7 +271,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       const lines = o.text.split('\n');
       const rtl = isRtlText(o.text);
       return (
-        <text fill={color} fontSize={o.size} fontFamily={TEXT_FONT} textAnchor={rtl ? 'end' : 'start'} style={{ whiteSpace: 'pre' }}>
+        <text fill={color} fontSize={o.size} fontWeight={o.fontWeight ?? '400'} fontFamily={TEXT_FONT} textAnchor={rtl ? 'end' : 'start'} style={{ whiteSpace: 'pre' }}>
           {lines.map((l, i) => (
             <tspan key={i} x={rtl ? o.x + o.width : o.x} y={o.y + o.size * (i * LINE_HEIGHT + 1.02)}>{l || ' '}</tspan>
           ))}
@@ -418,6 +418,9 @@ interface Props {
   onPressureCapability: (capability: PressureCapability) => void;
   onPressureReport: (report: PressureInputReport) => void;
   smartShapeSettings: SmartShapeSettings;
+  scientificDiagramEditor?: 'raster' | 'vector';
+  onExportScientificDiagram?: () => void;
+  onRestoreScientificDiagram?: () => void;
 }
 
 interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number }
@@ -491,12 +494,18 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
-    objectsRef.current = next;
-    onCommit(next);
+    const existingIds = new Set(objectsRef.current.map((object) => object.id));
+    const prepared = scientificDiagramEditor
+      ? next.map((object) => !existingIds.has(object.id) && !object.diagramLayer
+        ? { ...object, diagramLayer: 'explanations' as const }
+        : object)
+      : next;
+    objectsRef.current = prepared;
+    onCommit(prepared);
   };
   const svgRef = useRef<SVGSVGElement>(null);
   const [draft, setDraft] = useState<AnnObj | null>(null);
@@ -629,7 +638,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     return false;
   };
   const selSet = useMemo(() => new Set(selected), [selected]);
-  const selBox = useMemo(() => unionBox(objects.filter((o) => selSet.has(o.id))), [objects, selSet]);
+  const selBox = useMemo(() => unionBox(objects.filter((o) => !o.hidden && selSet.has(o.id))), [objects, selSet]);
   const selectedTeacher = selected.length === 1 ? objects.find((object) => object.id === selected[0]) : undefined;
   const selectedTeacherBox = teacherResizeBox(selectedTeacher);
 
@@ -694,7 +703,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       return;
     }
     const { w } = measureText(text, ed.size);
-    const obj: TextObj = { id: ed.id, type: 'text', x: ed.x, y: ed.y, text, size: ed.size, color: ed.color, width: Math.ceil(w) + 2 };
+    const obj: TextObj = {
+      ...(existing ?? {}),
+      id: ed.id, type: 'text', x: ed.x, y: ed.y, text, size: ed.size, color: ed.color, width: Math.ceil(w) + 2,
+    };
     if (existing) {
       if (existing.text === obj.text) return;
       commitObjects(objectsRef.current.map((o) => (o.id === ed.id ? obj : o)));
@@ -702,8 +714,65 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   };
 
   const topHit = (x: number, y: number) => {
-    for (let i = objects.length - 1; i >= 0; i--) if (hitTest(objects[i], x, y, tol)) return objects[i];
+    for (let i = objects.length - 1; i >= 0; i--) if (!objects[i]!.hidden && hitTest(objects[i]!, x, y, tol)) return objects[i]!;
     return null;
+  };
+  const selectHit = (hit: AnnObj | null, additive = false) => {
+    const hitIds = hit?.groupId
+      ? objects.filter((object) => !object.hidden && object.groupId === hit.groupId).map((object) => object.id)
+      : hit ? [hit.id] : [];
+    if (!additive) { onSelect(hitIds); return; }
+    const next = new Set(selected);
+    for (const id of hitIds) {
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+    }
+    onSelect([...next]);
+  };
+  const selectedObjects = objects.filter((object) => !object.hidden && selSet.has(object.id));
+  const setDiagramLayerVisible = (layer: NonNullable<AnnObj['diagramLayer']>, visible: boolean) => {
+    const next = objectsRef.current.map((object) => {
+      const objectLayer = object.diagramLayer ?? 'explanations';
+      return objectLayer === layer ? { ...object, hidden: !visible } : object;
+    });
+    const visibleIds = new Set(next.filter((object) => !object.hidden).map((object) => object.id));
+    commitObjects(next);
+    onSelect(selected.filter((id) => visibleIds.has(id)));
+  };
+  const diagramLayerVisible = (layer: NonNullable<AnnObj['diagramLayer']>) => (
+    objects.some((object) => (object.diagramLayer ?? 'explanations') === layer && !object.hidden)
+  );
+  const groupSelected = () => {
+    if (selectedObjects.length < 2) return;
+    const groupId = uid();
+    const ids = new Set(selectedObjects.map((object) => object.id));
+    commitObjects(objectsRef.current.map((object) => ids.has(object.id) ? { ...object, groupId } : object));
+    onSelect([...ids]);
+  };
+  const ungroupSelected = () => {
+    const ids = new Set(selectedObjects.map((object) => object.id));
+    commitObjects(objectsRef.current.map((object) => {
+      if (!ids.has(object.id) || !object.groupId) return object;
+      const { groupId: _groupId, ...rest } = object;
+      return rest;
+    }));
+  };
+  const duplicateSelected = () => {
+    if (!selectedObjects.length) return;
+    const groupId = selectedObjects.length > 1 ? uid() : undefined;
+    const copies = selectedObjects.map((object) => ({
+      ...translate(object, 18 / Math.max(scale, 0.5), 18 / Math.max(scale, 0.5)),
+      id: uid(),
+      ...(groupId ? { groupId } : {}),
+    }));
+    commitObjects([...objectsRef.current, ...copies]);
+    onSelect(copies.map((object) => object.id));
+  };
+  const deleteSelectedDiagramObjects = () => {
+    if (!selectedObjects.length) return;
+    const ids = new Set(selectedObjects.map((object) => object.id));
+    commitObjects(objectsRef.current.filter((object) => !ids.has(object.id)));
+    onSelect([]);
   };
   const finishPolygon = () => {
     const points = polygonPoints.current;
@@ -860,7 +929,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       } else {
         const hit = topHit(p.x, p.y);
         if (hit) {
-          onSelect([hit.id]);
+          selectHit(hit, e.shiftKey);
           gesture.current.kind = 'move';
           setDrag({ dx: 0, dy: 0 });
         } else {
@@ -903,7 +972,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     }
     let changed = false;
     for (const o of objectsRef.current) {
-      if (!isEraserTarget(o, eraserMode, eraserOnlyHighlighter)) continue;
+      if (o.hidden || !isEraserTarget(o, eraserMode, eraserOnlyHighlighter)) continue;
       if (!erasingRef.current.has(o.id) && hitTest(o, x, y, Math.max(tol, radius))) {
         erasingRef.current.add(o.id);
         changed = true;
@@ -1185,7 +1254,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         areaErasePathRef.current = [];
         const next: AnnObj[] = [];
         for (const obj of objectsRef.current) {
-          if ((obj.type === 'pen' || obj.type === 'highlight') && isEraserTarget(obj, 'area', eraserOnlyHighlighter)) {
+          if (!obj.hidden && (obj.type === 'pen' || obj.type === 'highlight') && isEraserTarget(obj, 'area', eraserOnlyHighlighter)) {
             const metricStroke = {
               ...obj,
               points: obj.points.map((value, index) => value * (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
@@ -1214,9 +1283,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       setLasso(null);
       if (!g.moved) {
         const hit = topHit(g.sx, g.sy);
-        onSelect(hit ? [hit.id] : []);
+        selectHit(hit, e.shiftKey);
         if (!hit) onToolChange('pen');
-      } else onSelect(lassoSelect(objects, poly));
+      } else onSelect(lassoSelect(objects.filter((object) => !object.hidden), poly));
     }
   };
 
@@ -1413,7 +1482,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         )}
         {activeSelectionBox && tool === 'select' && (
           <g transform={drag ? `translate(${drag.dx} ${drag.dy})` : undefined} pointerEvents="none">
-            {objects.filter((o) => selSet.has(o.id)).map((o) => {
+            {objects.filter((o) => !o.hidden && selSet.has(o.id)).map((o) => {
               const b = bbox(o);
               return <rect key={o.id} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="#0f6e73" strokeOpacity={0.35} strokeWidth={1 / scale} />;
             })}
@@ -1481,7 +1550,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       </svg>
 
       <div className="pointer-events-none absolute inset-0">
-        {objects.filter((object): object is SolutionCoverObj => object.type === 'solution-cover').map((cover) => (
+        {objects.filter((object): object is SolutionCoverObj => object.type === 'solution-cover' && !object.hidden).map((cover) => (
           <SolutionCoverRevealControl
             key={cover.id}
             cover={cover}
@@ -1495,6 +1564,57 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           />
         ))}
       </div>
+
+      {scientificDiagramEditor && (
+        <section data-testid="scientific-diagram-editor-panel" dir="rtl"
+          className="absolute end-2 top-2 z-30 max-w-[min(94%,360px)] rounded-xl border border-border/80 bg-card/95 p-2 text-foreground shadow-lg backdrop-blur"
+          onPointerDown={(event) => event.stopPropagation()}>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <strong className="inline-flex items-center gap-1.5 text-xs"><Layers className="size-4" />طبقات الرسم العلمي</strong>
+            <span className="text-[10px] text-muted-foreground">{scientificDiagramEditor === 'vector' ? 'عناصر متجهة' : 'صورة قابلة للتعليق'}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            {([
+              ['drawing', 'الرسم الأساسي'],
+              ['labels', 'التسميات'],
+              ['arrows', 'الأسهم'],
+              ['explanations', 'الشرح والإضافات'],
+            ] as const).map(([layer, label]) => {
+              const count = objects.filter((object) => (object.diagramLayer ?? 'explanations') === layer).length;
+              const visible = diagramLayerVisible(layer);
+              return <button key={layer} type="button" data-testid={`button-diagram-layer-${layer}`} aria-pressed={visible}
+                onClick={() => setDiagramLayerVisible(layer, !visible)}
+                className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-border/80 px-2 text-[11px] hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <span>{label} <span className="text-muted-foreground">({count})</span></span>
+                {visible ? <Eye className="size-4 shrink-0 text-primary" /> : <EyeOff className="size-4 shrink-0 text-muted-foreground" />}
+              </button>;
+            })}
+          </div>
+          {tool === 'select' && selectedObjects.length > 0 && (
+            <div className="mt-1 flex flex-wrap items-center gap-1 border-t border-border/70 pt-1">
+              <span className="me-auto text-[10px] text-muted-foreground">محدد: {selectedObjects.length}</span>
+              {selectedObjects.length > 1 && <button type="button" data-testid="button-diagram-group"
+                onClick={groupSelected} className="min-h-8 rounded-md border px-2 text-[11px] hover:bg-secondary">تجميع</button>}
+              {selectedObjects.some((object) => object.groupId) && <button type="button" data-testid="button-diagram-ungroup"
+                onClick={ungroupSelected} className="inline-flex min-h-8 items-center gap-1 rounded-md border px-2 text-[11px] hover:bg-secondary"><Ungroup className="size-3.5" />فك</button>}
+              <button type="button" data-testid="button-diagram-duplicate" onClick={duplicateSelected}
+                className="min-h-8 rounded-md border px-2 text-[11px] hover:bg-secondary">تكرار</button>
+              <button type="button" data-testid="button-diagram-delete" onClick={deleteSelectedDiagramObjects}
+                className="inline-flex min-h-8 items-center gap-1 rounded-md border border-destructive/30 px-2 text-[11px] text-destructive hover:bg-destructive/10"><Trash2 className="size-3.5" />حذف</button>
+            </div>
+          )}
+          <div className="mt-1 flex flex-wrap gap-1 border-t border-border/70 pt-1">
+            <button type="button" data-testid="button-diagram-export-copy" onClick={onExportScientificDiagram}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:opacity-90">
+              <Download className="size-4" />حفظ نسخة مشروحة
+            </button>
+            <button type="button" data-testid="button-diagram-restore-original" onClick={onRestoreScientificDiagram}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] hover:bg-secondary">
+              <RotateCcw className="size-4" />استعادة الأصل
+            </button>
+          </div>
+        </section>
+      )}
 
       {tool === 'select' && displaySelectedGeometry && (
         <GeometryPropertiesPanel
