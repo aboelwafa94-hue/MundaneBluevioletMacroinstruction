@@ -210,3 +210,17 @@ mtime_ms = 1795165364035
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/704424ba-e121-458f-b08c-edcf047b8486/93c6b32d-5624-42be-8ab8-c382a3727f50"
 storage_version_token = "1795165502929481"
 content_type = "image/png"
+
+[[outputs]]
+id = "xx5vJ3ESICwbt1_6mkv9n"
+uri = "file://.local/reports/windows-android-task-audit.html"
+type = "html"
+title = "تقرير توافق Windows وAndroid والمهام"
+description = "نتائج الاختبارات وبناء الويب، مع قائمة جميع المهام غير المكتملة وخطة كل مهمة وترتيب مقترح."
+logical_id = "264d5d30-eede-411b-857a-b15993a975fe"
+content_hash = "sha256:58e6dea1bb50605c60ec5a9dca0e283ab827e70e5a44e0cab6c3dea73c2f9068"
+size = 192328
+mtime_ms = 1795166688723
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/264d5d30-eede-411b-857a-b15993a975fe/1dc4f3d5-3d13-4c15-9898-d5bf35f43804"
+storage_version_token = "1795166689174875"
+content_type = "text/html"
