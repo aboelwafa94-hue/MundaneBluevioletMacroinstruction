@@ -281,6 +281,59 @@
 :root[data-aew-theme="light"] .text-gold-contrast { color: hsl(41 58% 31%); }
 :root:not([data-aew-theme="light"]) .text-gold-contrast { color: hsl(var(--gold)); }
 
+/* Palette colors can deliberately mix light cards with a dark page (or vice
+   versa). Bind inherited text tokens to the actual surface, not the page. */
+:root[data-aew-palette] [class~="bg-background"] {
+  --foreground: var(--aew-palette-page-foreground);
+  --muted-foreground: var(--aew-palette-page-foreground);
+  color: hsl(var(--aew-palette-page-foreground));
+}
+:root[data-aew-palette] [class~="bg-card"],
+:root[data-aew-palette] [class*="bg-card/"] {
+  --foreground: var(--card-foreground);
+  --muted-foreground: var(--card-foreground);
+  color: hsl(var(--card-foreground));
+}
+:root[data-aew-palette] [class~="bg-sidebar"] {
+  --foreground: var(--sidebar-foreground);
+  --muted-foreground: var(--sidebar-foreground);
+  color: hsl(var(--sidebar-foreground));
+}
+:root[data-aew-palette] [class~="bg-popover"] {
+  --foreground: var(--popover-foreground);
+  --muted-foreground: var(--popover-foreground);
+  color: hsl(var(--popover-foreground));
+}
+:root[data-aew-palette] [class~="bg-primary"] {
+  --foreground: var(--primary-foreground);
+  --muted-foreground: var(--primary-foreground);
+  color: hsl(var(--primary-foreground));
+}
+:root[data-aew-palette] [class~="bg-secondary"] {
+  --foreground: var(--secondary-foreground);
+  --muted-foreground: var(--secondary-foreground);
+  color: hsl(var(--secondary-foreground));
+}
+:root[data-aew-palette] [class~="bg-accent"] {
+  --foreground: var(--accent-foreground);
+  --muted-foreground: var(--accent-foreground);
+  color: hsl(var(--accent-foreground));
+}
+:root[data-aew-palette] [class~="bg-muted"] {
+  --foreground: var(--secondary-foreground);
+  --muted-foreground: var(--secondary-foreground);
+  color: hsl(var(--secondary-foreground));
+}
+/* Keep translucent card text readable even when the page and card colors
+   are opposites; 80% is the tested minimum for every supplied palette. */
+:root[data-aew-palette] :is(
+  [class~="bg-card/45"],
+  [class~="bg-card/50"],
+  [class~="bg-card/70"]
+) {
+  background-color: hsl(var(--card) / .8) !important;
+}
+
 :root[data-aew-accent="blue"] {
   --primary: 210 66% 44%;
   --ring: 210 72% 52%;

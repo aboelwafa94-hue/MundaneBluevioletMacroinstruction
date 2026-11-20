@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
@@ -83,6 +83,10 @@ import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
 import { normalizeHexColor, readableForeground } from '@/lib/theme-appearance';
+import {
+  isHorizontalPageScrollDisabled, normalizePageSettings,
+  readDefaultPageSettings, saveDefaultPageSettings, type PageSettings,
+} from '@/lib/page-settings';
 import {
   THEME_PALETTE_CATALOG, themePaletteMode, toggleThemePaletteFavoriteIds,
   type ThemePaletteColors, type ThemePaletteRecord,
@@ -242,11 +246,11 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'library-sort': ['ترتيب الملفات', 'Sort files', 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.', 'Sort by opened, modified, added, name, or size.'],
   'library-import': ['استيراد PDF والمجلدات', 'Import PDFs and folders', 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.', 'Open the library to add a file or folder.'],
   zoom: ['تكبير المستند', 'Document zoom', 'تعديل مستوى التكبير للمستند الحالي.', 'Adjust zoom for the current document.'],
-  continuous: ['التمرير المتصل', 'Continuous scrolling', 'الصفحات متتابعة رأسيًا ويظل موضع كل مستند محفوظًا.', 'Scroll through pages continuously; each document keeps its own position.'],
+  continuous: ['اتجاه وطريقة تمرير PDF الافتراضيان', 'Default PDF scroll direction and mode', 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.', 'These defaults apply to new documents; each document can be customized separately.'],
   'scroll-speed': ['سرعة التمرير', 'Scroll speed', 'اختيار بطيء أو عادي أو سريع أو توربو.', 'Choose slow, normal, fast, or turbo.'],
   'pen-presets': ['إعدادات الأقلام المسبقة', 'Pen presets', 'اختيار لون وسماكة ونوع لكل قلم.', 'Choose a color, thickness, and type for each pen.'],
   'tool-defaults': ['إعدادات الأدوات للمستند', 'Document tool settings', 'لون التظليل والممحاة والأشكال للمستند الحالي.', 'Set highlight, eraser, and shape options for this document.'],
-  'smart-shape-recognition': ['التعرّف الذكي على الأشكال', 'Smart shape recognition', 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.', 'Convert a drawn line, arrow, or shape after briefly holding the pen still.'],
+  'smart-shape-recognition': ['التعرّف الذكي على الأشكال', 'Smart shape recognition', 'حوّل الخط أو السهم أو الشكل عند ثبات القلم ملامسًا للشاشة.', 'Convert a drawn line, arrow, or shape when the pen pauses while still touching the screen.'],
   'toolbar-layout': ['تخطيط الشريط', 'Toolbar layout', 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.', 'Choose Smart Dock, Huawei radial, segmented radial, or horizontal toolbar.'],
   'toolbar-opacity': ['شفافية الشريط وحجمه', 'Toolbar opacity and size', 'ضبط الوضوح والحجم والموضع والقفل.', 'Adjust opacity, size, position, and lock.'],
   'matepad-icon-spacing': ['المسافة بين أيقونات Huawei Radial', 'Huawei radial icon spacing', 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.', 'Adjust spacing between colors, modes, and tool icons.'],
@@ -299,11 +303,11 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'library-sort', categoryId: 'library', title: 'ترتيب الملفات', description: 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.' },
   { id: 'library-import', categoryId: 'library', title: 'استيراد PDF والمجلدات', description: 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.' },
   { id: 'zoom', categoryId: 'pdf', title: 'تكبير المستند', description: 'تعديل مستوى التكبير للمستند الحالي.' },
-  { id: 'continuous', categoryId: 'pdf', title: 'التمرير المتصل', description: 'الصفحات متتابعة رأسيًا ويظل موضع كل مستند محفوظًا.' },
+  { id: 'continuous', categoryId: 'pdf', title: 'اتجاه وطريقة تمرير PDF الافتراضيان', description: 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.' },
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
   { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
   { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
-  { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.' },
+  { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الرسم عندما يتوقف القلم مع بقائه ملامسًا للشاشة.' },
   { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
@@ -335,34 +339,69 @@ function normalizeText(value: string) {
   return value.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 }
 
-function SettingCard({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+function SettingCard({
+  id, title, description, children, collapsible = false, defaultExpanded = false,
+}: {
+  id: string;
+  title: string;
+  description?: string;
+  children: ReactNode;
+  collapsible?: boolean;
+  defaultExpanded?: boolean;
+}) {
   const { t } = useSettings();
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const translation = searchEnglish[id];
+  const contentId = `setting-card-content-${id}`;
+  const heading = translation ? t(translation[0], translation[1]) : title;
+  const detail = translation ? t(translation[2], translation[3]) : description;
   return (
-    <section data-setting-id={id} className="scroll-mt-8 rounded-xl border border-border bg-card/70 p-4 sm:p-5">
-      <div className="mb-3">
-        <h3 className="font-semibold">{translation ? t(translation[0], translation[1]) : title}</h3>
-        {(translation ? translation[2] : description) && (
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            {translation ? t(translation[2], translation[3]) : description}
-          </p>
-        )}
+    <section data-setting-id={id} className="scroll-mt-8 rounded-xl border border-border bg-card/70 p-4 text-card-foreground sm:p-5">
+      {collapsible ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          onClick={() => setExpanded((current) => !current)}
+          className="mb-3 flex min-h-10 w-full items-center justify-between gap-3 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="min-w-0">
+            <span className="block font-semibold">{heading}</span>
+            {detail && (
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                {detail}
+              </span>
+            )}
+          </span>
+          <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? 'rotate-180' : ''}`} />
+        </button>
+      ) : (
+        <div className="mb-3">
+          <h3 className="font-semibold">{heading}</h3>
+          {detail && (
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              {detail}
+            </p>
+          )}
+        </div>
+      )}
+      <div id={contentId} hidden={collapsible && !expanded}>
+        {children}
       </div>
-      {children}
     </section>
   );
 }
 
 function SelectField({ label, value, onChange, options, testId }: {
   label: string; value: string; onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>; testId: string;
+  options: Array<{ value: string; label: string; disabled?: boolean }>; testId: string;
 }) {
   return (
     <label className="flex min-h-10 items-center justify-between gap-4 text-sm">
       <span>{label}</span>
       <select data-testid={testId} value={value} onChange={(event) => onChange(event.target.value)}
         className="min-h-9 min-w-36 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring">
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        {options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
       </select>
     </label>
   );
@@ -455,6 +494,19 @@ export default function SettingsCenterPage() {
   const calc = useCalculator();
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
+  const [defaultPageSettings, setDefaultPageSettings] = useState<PageSettings>(() => readDefaultPageSettings());
+  const updateDefaultPageSettings = (patch: Partial<PageSettings>) => {
+    const requested = { ...defaultPageSettings, ...patch };
+    const next = normalizePageSettings(requested);
+    setDefaultPageSettings(next);
+    saveDefaultPageSettings(next);
+    if (requested.turnMode === 'spread' && requested.scrollDirection === 'horizontal') {
+      toast({
+        title: t('تم ضبط اتجاه التمرير', 'Scroll direction adjusted'),
+        description: t('وضع الصفحتين يستخدم صفوفًا رأسية؛ لذلك تم اختيار التمرير الرأسي.', 'Two-page spread uses vertical rows, so vertical scrolling was selected.'),
+      });
+    }
+  };
   const params = new URLSearchParams(window.location.search);
   const initialSection = params.get('section') ?? 'general';
   const docId = params.get('doc');
@@ -1280,7 +1332,7 @@ export default function SettingsCenterPage() {
                 { value: 'system', label: t('حسب الجهاز', 'System') },
               ]} />
           </SettingCard>
-          <SettingCard id="theme-palette-gallery" title={t('معرض ثيمات الواجهة', 'Interface theme gallery')}
+          <SettingCard id="theme-palette-gallery" title={t('معرض ثيمات الواجهة', 'Interface theme gallery')} collapsible
             description={t('عاين الألوان على الواجهة كاملة قبل تطبيقها. ألوان صفحات PDF والسبورة والحبر والتعليقات مستقلة.', 'Preview a palette across the app before applying it. PDF pages, whiteboard paper, ink, and annotations keep their own colors.')}>
             <ThemePaletteGallery
               palettes={[...THEME_PALETTE_CATALOG, ...settings.customThemePalettes]}
@@ -1477,9 +1529,35 @@ export default function SettingsCenterPage() {
               </div>
             </> : <p className="text-sm text-muted-foreground">لا يوجد مستند نشط. ارجع للمكتبة وافتح PDF ثم عُد لهذه الإعدادات.</p>}
           </SettingCard>
-          <SettingCard id="continuous" title="التمرير المتصل" description="التمرير الرأسي المتصل مفعّل افتراضيًا؛ لا يوجد توقف أو انتقال إجباري بين الصفحات.">
-            <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-sm">
-              <Check className="size-4 text-[hsl(var(--petrol))]" />عرض صفحات PDF متتابعة رأسيًا
+          <SettingCard id="continuous" title="اتجاه وطريقة تمرير PDF الافتراضيان"
+            description="تؤثر هذه الاختيارات في المستندات الجديدة. المستند المفتوح يحتفظ بتخصيصه، ويمكن إعادته إلى افتراضيات التطبيق من زر «إعادة ضبط» في إعدادات الصفحة.">
+            <div className="space-y-3">
+              <SelectField testId="select-default-page-scroll-direction"
+                label={t('اتجاه التمرير', 'Scroll direction')}
+                value={defaultPageSettings.scrollDirection}
+                onChange={(value) => updateDefaultPageSettings({ scrollDirection: value as PageSettings['scrollDirection'] })}
+                options={[
+                  { value: 'vertical', label: t('رأسي', 'Vertical') },
+                  { value: 'horizontal', label: t('أفقي', 'Horizontal'), disabled: isHorizontalPageScrollDisabled(defaultPageSettings.turnMode) },
+                  { value: 'auto', label: t('تلقائي حسب شكل الصفحة', 'Automatic by page shape') },
+                ]} />
+              <SelectField testId="select-default-page-turn-mode"
+                label={t('طريقة تقليب الصفحات', 'Page turning mode')}
+                value={defaultPageSettings.turnMode}
+                onChange={(value) => updateDefaultPageSettings({ turnMode: value as PageSettings['turnMode'] })}
+                options={[
+                  { value: 'continuous', label: t('تمرير متصل', 'Continuous') },
+                  { value: 'single', label: t('صفحة واحدة', 'Single page') },
+                  { value: 'page', label: t('صفحة بصفحة', 'Page by page') },
+                  { value: 'spread', label: t('صفحتان متقابلتان', 'Two-page spread') },
+                ]} />
+              {defaultPageSettings.turnMode === 'spread' && <p role="note" className="rounded-lg border border-[hsl(var(--gold)/.4)] bg-[hsl(var(--gold)/.08)] p-3 text-xs leading-relaxed text-muted-foreground">
+                {t('وضع الصفحتين يرتب الصفحات في صفوف رأسية، لذلك يتعطل التمرير الأفقي في هذا الوضع.', 'Two-page spread arranges pages in vertical rows, so horizontal scrolling is unavailable in this mode.')}
+              </p>}
+              <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
+                <Check className="size-4 shrink-0 text-[hsl(var(--petrol))]" />
+                {t('تُحفظ الاختيارات تلقائيًا كافتراضيات للمستندات الجديدة.', 'Changes are saved automatically as defaults for new documents.')}
+              </div>
             </div>
           </SettingCard>
           <SettingCard id="scroll-speed" title="سرعة التمرير" description={isAndroidTauri
@@ -1497,12 +1575,12 @@ export default function SettingsCenterPage() {
       );
       case 'annotation': return (
         <div className="space-y-3">
-          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="ارسم بالقلم وارفعه: يتعرّف التطبيق على الخط والسهم والدائرة والمربع والمثلث والنجمة ومحوري X وY. يعمل في PDF والسبورة.">
+          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="يتعرّف التطبيق على الخط والسهم والدائرة والمربع والمثلث والنجمة ومحوري X وY عند توقف القلم وهو ملامس للشاشة. يعمل في PDF والسبورة.">
             <div className="space-y-3">
               <ToggleField
                 testId="toggle-smart-shape-recognition"
                 label="تفعيل Gestures بالقلم"
-                description="حوّل الرسمة الواضحة بعد رفع القلم؛ وعند الإيقاف يظل الرسم الحر كما هو."
+                description="حوّل الرسمة الواضحة عند توقف القلم مع بقائه ملامسًا للشاشة؛ ارفعه قبل انتهاء المهلة ليبقى الرسم حرًا."
                 checked={smartShapeSettings.enabled}
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
@@ -1519,7 +1597,7 @@ export default function SettingsCenterPage() {
                 />
               )}
               {smartShapeSettings.enabled && (
-                <p className="text-xs text-muted-foreground">تبدأ المهلة بعد رفع القلم. أي تفاعل جديد على الصفحة أو تغيير الأداة قبل انتهائها يلغي التحويل ويُبقي الخط حرًا. اختاري 0 للتحويل فورًا.</p>
+                <p className="text-xs text-muted-foreground">تبدأ المهلة عند توقف القلم مع استمرار ملامسته للشاشة. رفع القلم أو الحركة قبل انتهائها يلغي التحويل ويُبقي الرسم حرًا. اختَر 0 للتحويل بمجرد توقف القلم.</p>
               )}
               <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. للسهم ارسم الذيل إلى الرأس ثم شرطة قصيرة مائلة عند الرأس قبل رفع القلم. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>

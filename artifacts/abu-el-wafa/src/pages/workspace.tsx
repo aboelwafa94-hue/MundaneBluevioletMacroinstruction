@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -132,7 +132,7 @@ import {
 } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import {
-  DEFAULT_PAGE_SETTINGS, normalizePageSettings, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
+  DEFAULT_PAGE_SETTINGS, normalizePageSettings, readDefaultPageSettings, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
   type PageSettings,
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
@@ -1035,11 +1035,19 @@ export default function WorkspaceRoute() {
   }, [mainTabId]);
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
-    {!isFullscreen && <header className="theme-chrome z-50 flex h-9 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
+    {!isFullscreen && <header className="theme-chrome z-50 flex h-11 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
       <button type="button" data-testid="button-workspace-back-library" onClick={() => navigate('/')}
         aria-label={t('العودة إلى المكتبة', 'Back to library')} title={t('العودة إلى المكتبة', 'Back to library')}
-        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+        className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ArrowLeft className="size-4 rtl:rotate-180" />
+      </button>
+      <button type="button" data-testid="button-workspace-open-scientific-library"
+        onClick={() => navigate('/scientific-library')}
+        aria-label={t('فتح المكتبة العلمية', 'Open scientific library')}
+        title={t('فتح المكتبة العلمية', 'Open scientific library')}
+        className="inline-flex h-10 min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-foreground hover:bg-primary/15 sm:text-xs">
+        <BookOpen className="size-4" />
+        <span>{t('المكتبة العلمية', 'Scientific library')}</span>
       </button>
       <div ref={workspaceTabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain touch-pan-x scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs"
         onWheel={(event) => {
@@ -1052,7 +1060,7 @@ export default function WorkspaceRoute() {
           const selected = docId === mainTabId;
           const title = doc?.title ?? docId;
           return <div key={docId} className={cn('aew-motion-document-tab group flex h-7 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
-            <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} onClick={() => activateTab(docId)} className={cn('max-w-[clamp(5.5rem,18vw,14rem)] truncate px-2.5 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{title}</button>
+          <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} onClick={() => activateTab(docId)} className={cn('max-w-[clamp(5.5rem,18vw,14rem)] truncate px-2.5 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{title}</button>
             {layout.openIds.length > 1 && <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${title}`} title={`${t('إغلاق', 'Close')} ${title}`} onClick={() => closeDocument(docId)} className="me-0.5 grid size-5 place-items-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="size-3" /></button>}
           </div>;
         })}
@@ -5115,7 +5123,8 @@ function Workspace({
         onFloatingInputControlVisibleChange={setFloatingInputControlVisible}
         t={t}
       />
-      <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} onClose={() => setTeacherMenuOpen(false)} onSelect={startTeacherAction} />
+      <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} onClose={() => setTeacherMenuOpen(false)}
+        onSelect={startTeacherAction} onOpenScientificLibrary={() => navigate('/scientific-library')} />
       <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
 
       {renderError && !isFs && (
@@ -6054,9 +6063,10 @@ function Workspace({
             else if (action === 'fit') applyFitMode(pageSettings.fitMode);
           }}
           onReset={() => {
+            const defaults = readDefaultPageSettings();
             pendingLayoutPage.current = page - 1;
-            setPageSettings({ ...DEFAULT_PAGE_SETTINGS });
-            applyFitMode(DEFAULT_PAGE_SETTINGS.fitMode);
+            setPageSettings(defaults);
+            applyFitMode(defaults.fitMode);
           }}
           onSaveDefault={() => {
             saveDefaultPageSettings(pageSettings);

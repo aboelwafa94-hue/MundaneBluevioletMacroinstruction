@@ -253,7 +253,16 @@ export default function ScientificLibrary() {
       </div>
       <div className="mb-6 flex gap-2 overflow-x-auto pb-1" aria-label={t('تصفية حسب المادة', 'Filter by subject')}>
         <button data-testid="button-category-all" aria-pressed={category === 'all'} onClick={() => setCategory('all')} className={`min-h-10 shrink-0 rounded-full border px-4 text-sm ${category === 'all' ? 'border-foreground bg-foreground text-background' : 'border-border bg-card hover:bg-secondary'}`}>{t('كل المواد', 'All subjects')}</button>
-        {SCIENTIFIC_CATEGORIES.map((id) => <button key={id} data-testid={`button-category-${id}`} aria-pressed={category === id} onClick={() => setCategory(id)} className={`min-h-10 shrink-0 rounded-full border px-4 text-sm ${category === id ? 'border-foreground bg-foreground text-background' : 'border-border bg-card hover:bg-secondary'}`}>{SCIENTIFIC_CATEGORY_LABELS[id][language]}</button>)}
+        {SCIENTIFIC_CATEGORIES.map((id) => {
+          const count = entries.filter((entry) => entry.category === id).length;
+          return <button key={id} data-testid={`button-category-${id}`} aria-pressed={category === id}
+            aria-label={`${SCIENTIFIC_CATEGORY_LABELS[id][language]} (${count})`}
+            onClick={() => setCategory(id)}
+            className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm ${category === id ? 'border-foreground bg-foreground text-background' : 'border-border bg-card hover:bg-secondary'}`}>
+            <span>{SCIENTIFIC_CATEGORY_LABELS[id][language]}</span>
+            <span aria-hidden="true" className="rounded-full bg-background/70 px-1.5 py-0.5 font-mono-num text-[10px] text-muted-foreground">{count}</span>
+          </button>;
+        })}
       </div>
       {loading && <div data-testid="status-library-loading" aria-live="polite" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="overflow-hidden rounded-2xl border border-border bg-card"><div className="h-48 shimmer bg-secondary" /><div className="space-y-3 p-4"><div className="h-4 w-2/3 rounded bg-secondary" /><div className="h-3 w-1/2 rounded bg-secondary" /></div></div>)}</div>}
       {error && !loading && <div data-testid="status-library-error" role="alert" className="mx-auto max-w-xl rounded-2xl border border-destructive/40 bg-destructive/5 p-8 text-center"><h2 className="font-display text-2xl">{t('تعذر فتح الرف المحلي', 'Could not open the local shelf')}</h2><p className="mt-2 text-sm text-muted-foreground">{error}</p><Button data-testid="button-retry-library" onClick={refresh} variant="outline" className="mt-5">{t('إعادة المحاولة', 'Try again')}</Button></div>}

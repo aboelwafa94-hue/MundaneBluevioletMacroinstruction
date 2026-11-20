@@ -18,7 +18,7 @@ export function isEditableGeometry(object: AnnObj | undefined): object is Editab
 }
 
 export function angleFromPolyline(object: PolygonObj): AngleObj | null {
-  if (object.type !== 'polyline' || object.closed || object.points.length !== 6) return null;
+  if (object.type !== 'polyline' || object.closed || object.arrowHead || object.smooth || object.points.length !== 6) return null;
   const [x1, y1, vx, vy, x2, y2] = object.points;
   if (![x1, y1, vx, vy, x2, y2].every(Number.isFinite)
     || Math.hypot(x1! - vx!, y1! - vy!) < 1

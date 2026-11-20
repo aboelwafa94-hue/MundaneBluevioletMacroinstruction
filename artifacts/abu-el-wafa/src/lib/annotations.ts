@@ -11,7 +11,7 @@ export const CRYSTAL_CELL_MODELS = [
 export type CrystalCellModel = (typeof CRYSTAL_CELL_MODELS)[number];
 
 export type ShapeTool =
-  | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
+  | 'line' | 'arrow' | 'curved-arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
   | 'square' | 'pentagon' | 'hexagon' | 'octagon' | 'diamond' | 'star' | 'trapezoid' | 'parallelogram'
   | 'cube' | 'cuboid' | 'triangular-prism' | 'pyramid' | 'tetrahedron' | 'sphere' | 'cylinder' | 'cone'
   | CrystalCellModel;
@@ -21,7 +21,7 @@ export interface ShapeStyle {
   fillColor?: string | null;
   fillOpacity?: number;
   strokeOpacity?: number;
-  lineStyle?: 'solid' | 'dashed';
+  lineStyle?: 'solid' | 'dashed' | 'dotted';
 }
 export interface CrystalCellSpace {
   model: CrystalCellModel;
@@ -38,7 +38,7 @@ export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: strin
 export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
 export interface PolygonObj extends ShapeStyle {
   id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[];
-  closed?: boolean; breaks?: number[]; crystal?: CrystalCellSpace;
+  closed?: boolean; breaks?: number[]; crystal?: CrystalCellSpace; arrowHead?: boolean; smooth?: boolean;
 }
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;
@@ -107,7 +107,7 @@ export function bbox(o: AnnObj): Box {
       minX = Math.min(minX, o.points[i]); maxX = Math.max(maxX, o.points[i]);
       minY = Math.min(minY, o.points[i + 1]); maxY = Math.max(maxY, o.points[i + 1]);
     }
-    const pad = o.width / 2;
+    const pad = o.width / 2 + (o.type === 'polyline' && o.arrowHead ? o.width * 2.5 : 0);
     const pathBox = { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
     const angle = o.type === 'polyline' ? angleFromPolyline(o) : null;
     if (!angle) return pathBox;
@@ -307,13 +307,37 @@ export function strokePath(p: number[], breaks: number[] = []): string {
     .join('');
 }
 
+export function smoothStrokePath(points: number[]): string {
+  const count = Math.floor(points.length / 2);
+  if (count < 3) return strokePath(points);
+  let path = `M${points[0]} ${points[1]}`;
+  for (let i = 1; i < count - 1; i++) {
+    const midX = (points[i * 2]! + points[(i + 1) * 2]!) / 2;
+    const midY = (points[i * 2 + 1]! + points[(i + 1) * 2 + 1]!) / 2;
+    path += `Q${points[i * 2]} ${points[i * 2 + 1]} ${midX} ${midY}`;
+  }
+  path += `L${points[(count - 1) * 2]} ${points[(count - 1) * 2 + 1]}`;
+  return path;
+}
+
 export function arrowHead(o: ShapeObj): string {
   const ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1);
-  const len = Math.max(9, o.width * 4.2);
-  const a1 = ang + Math.PI - 0.42, a2 = ang + Math.PI + 0.42;
+  const len = Math.max(6, o.width * 2.8);
+  const a1 = ang + Math.PI - 0.34, a2 = ang + Math.PI + 0.34;
   return `M${o.x2} ${o.y2}L${o.x2 + len * Math.cos(a1)} ${o.y2 + len * Math.sin(a1)}L${o.x2 + len * Math.cos(a2)} ${o.y2 + len * Math.sin(a2)}Z`;
 }
 
+export function polylineArrowHead(o: Pick<PolygonObj, 'points' | 'width'>): string {
+  const count = Math.floor(o.points.length / 2);
+  if (count < 2) return '';
+  const x2 = o.points[(count - 1) * 2]!, y2 = o.points[(count - 1) * 2 + 1]!;
+  let previous = count - 2;
+  while (previous > 0 && Math.hypot(x2 - o.points[previous * 2]!, y2 - o.points[previous * 2 + 1]!) < 0.01) previous--;
+  const ang = Math.atan2(y2 - o.points[previous * 2 + 1]!, x2 - o.points[previous * 2]!);
+  const len = Math.max(6, o.width * 2.8);
+  const a1 = ang + Math.PI - 0.34, a2 = ang + Math.PI + 0.34;
+  return `M${x2} ${y2}L${x2 + len * Math.cos(a1)} ${y2 + len * Math.sin(a1)}L${x2 + len * Math.cos(a2)} ${y2 + len * Math.sin(a2)}Z`;
+}
 /** Drop near-duplicate points to keep stored strokes small. */
 export function simplify(points: number[], minDist = 0.6): number[] {
   if (points.length <= 4) return points;
@@ -343,7 +367,7 @@ export const BRUSH_WIDTHS: Record<Brush, number[]> = {
   fountain: [1.6, 2.8, 4.4, 7],
 };
 export const SHAPES = [
-  'line', 'arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',
+  'line', 'arrow', 'curved-arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',
   'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
   'cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone',
   ...CRYSTAL_CELL_MODELS,

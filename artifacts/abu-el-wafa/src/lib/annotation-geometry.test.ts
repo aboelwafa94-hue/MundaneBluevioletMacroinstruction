@@ -42,6 +42,15 @@ test('a connected two-side polyline shows the angle at its shared middle vertex'
   assert.ok(metrics.labelPoint.y >= box.y && metrics.labelPoint.y <= box.y + box.h);
 });
 
+test('a curved arrow is not mistaken for an angle annotation', () => {
+  const curvedArrow = {
+    id: 'curve', type: 'polyline' as const, color: '#123456', width: 2,
+    points: [0, 0, 20, 18, 40, 0], arrowHead: true, smooth: true,
+  };
+  assert.equal(angleFromPolyline(curvedArrow), null);
+  assert.equal(geometryHandlePositions(curvedArrow).length, 3);
+});
+
 test('rectangles expose resize and rotation controls without changing the hit-area model', () => {
   const rect: ShapeObj = { id: 'r', type: 'rect', color: '#000000', width: 2, x1: 10, y1: 20, x2: 90, y2: 60 };
   assert.equal(geometryHandlePositions(rect).length, 8);

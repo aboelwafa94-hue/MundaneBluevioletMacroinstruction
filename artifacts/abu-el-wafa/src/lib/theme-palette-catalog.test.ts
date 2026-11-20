@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import {
   findThemePalette,
   normalizeCustomThemePalettes,
@@ -11,7 +12,7 @@ import {
   themePaletteMode,
   toggleThemePaletteFavoriteIds,
 } from './theme-palette-catalog';
-import { readableForeground } from './theme-appearance';
+import { hexToHslChannels, readableForeground } from './theme-appearance';
 import { readJSON, writeJSON } from './settings';
 
 function luminance(color: string) {
@@ -25,6 +26,14 @@ function luminance(color: string) {
 function contrastRatio(first: string, second: string) {
   const values = [luminance(first), luminance(second)].sort((a, b) => b - a);
   return (values[0] + 0.05) / (values[1] + 0.05);
+}
+
+function blend(foreground: string, background: string, opacity: number) {
+  return `#${[1, 3, 5].map((offset) => {
+    const front = Number.parseInt(foreground.slice(offset, offset + 2), 16);
+    const back = Number.parseInt(background.slice(offset, offset + 2), 16);
+    return Math.round(front * opacity + back * (1 - opacity)).toString(16).padStart(2, '0');
+  }).join('')}`;
 }
 
 test('the supplied palette gallery includes every source palette exactly once', () => {
@@ -55,8 +64,53 @@ test('palette role colors always receive readable foregrounds', () => {
       );
     }
     const variables = themePaletteCssVariables(palette.colors);
+    const foregroundRoles: Array<[string, number]> = [
+      ['--aew-palette-page-foreground', 0],
+      ['--foreground', 0],
+      ['--card-foreground', 1],
+      ['--sidebar-foreground', 1],
+      ['--popover-foreground', 1],
+      ['--primary-foreground', 2],
+      ['--secondary-foreground', 3],
+      ['--muted-foreground', 3],
+      ['--accent-foreground', 4],
+    ];
+    for (const [token, colorIndex] of foregroundRoles) {
+      const color = palette.colors[colorIndex];
+      const foreground = readableForeground(color);
+      assert.equal(variables[token], hexToHslChannels(foreground), `${palette.nameEn} ${token} pairs with its surface`);
+      assert.ok(contrastRatio(color, foreground) >= 4.5, `${palette.nameEn} ${token} meets WCAG AA`);
+    }
     assert.equal(variables['--paper'], undefined, 'the app palette must not recolor whiteboard paper');
     assert.equal(variables['--ink'], undefined, 'the app palette must not recolor document ink');
+  }
+});
+
+test('palette mode binds text to the surface it appears on', async () => {
+  const [styles, settingsShell, gallery, settingsPage] = await Promise.all([
+    readFile(new URL('../index.css', import.meta.url), 'utf8'),
+    readFile(new URL('../components/settings-center-shell.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/theme-palette-gallery.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(styles, /:root\[data-aew-palette\] \[class~="bg-card"\],[\s\S]*?--foreground: var\(--card-foreground\)/);
+  assert.match(styles, /:root\[data-aew-palette\] \[class~="bg-sidebar"\][\s\S]*?--foreground: var\(--sidebar-foreground\)/);
+  assert.match(styles, /:root\[data-aew-palette\] :is\([\s\S]*?\[class~="bg-card\/50"\][\s\S]*?background-color: hsl\(var\(--card\) \/ \.8\) !important/);
+  assert.match(settingsShell, /bg-sidebar text-sidebar-foreground/);
+  assert.match(gallery, /bg-card p-3 text-card-foreground/);
+  assert.match(settingsPage, /bg-card\/70 p-4 text-card-foreground/);
+});
+
+test('translucent palette cards retain readable text on light and dark backdrops', () => {
+  for (const palette of THEME_PALETTE_CATALOG) {
+    const foreground = readableForeground(palette.colors[1]);
+    for (const backdrop of ['#000000', '#ffffff']) {
+      const compositedCard = blend(palette.colors[1], backdrop, 0.8);
+      assert.ok(
+        contrastRatio(compositedCard, foreground) >= 4.5,
+        `${palette.nameEn} keeps AA contrast over ${backdrop}`,
+      );
+    }
   }
 });
 

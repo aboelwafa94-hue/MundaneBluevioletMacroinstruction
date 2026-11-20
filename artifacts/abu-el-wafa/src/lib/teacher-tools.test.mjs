@@ -122,6 +122,7 @@ test('teaching actions are wired into PDF workspace selection, local annotations
   assert.match(annotationLayer, /clipPathUnits="userSpaceOnUse"/);
   assert.match(annotationLayer, /objects\.filter\(\(object\): object is SolutionCoverObj => object\.type === 'solution-cover'\)/);
   assert.match(annotationLayer, /data-testid="button-teacher-object-delete"[\s\S]*حذف الغطاء/);
+  assert.match(annotationLayer, /aria-label="حذف الغطاء" title="حذف الغطاء"[\s\S]*size-11[\s\S]*<X className="size-5"/);
   assert.doesNotMatch(annotationLayer, /button-toggle-solution-cover/);
   assert.match(annotationLayer, /button-teacher-object-delete/);
   assert.match(annotationLayer, /حذف الغطاء/);

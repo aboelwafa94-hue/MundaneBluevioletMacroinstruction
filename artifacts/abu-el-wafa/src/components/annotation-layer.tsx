@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, GripVertical } from 'lucide-react';
+import { Eye, EyeOff, GripVertical, X } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, simplifyStroke, strokePath,
+  arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, simplifyStroke, smoothStrokePath, strokePath,
   TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -207,7 +207,10 @@ function SolutionCoverShape({ cover, showTeacherControls }: { cover: SolutionCov
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
-  const dash = 'lineStyle' in o && o.lineStyle === 'dashed' ? `${o.width * 3} ${o.width * 2}` : undefined;
+  const lineStyle = 'lineStyle' in o ? o.lineStyle : undefined;
+  const dash = lineStyle === 'dotted' ? `0 ${Math.max(2, o.width * 2.2)}`
+    : lineStyle === 'dashed' ? `${o.width * 3} ${o.width * 2}` : undefined;
+  const lineCap = lineStyle === 'dotted' ? 'round' : undefined;
   const strokeOpacity = 'strokeOpacity' in o ? (o.strokeOpacity ?? 1) : 1;
   const fill = 'fillColor' in o && o.fillColor ? normalizeStoredColor(o.fillColor) : 'none';
   const fillOpacity = 'fillOpacity' in o ? (o.fillOpacity ?? 0.22) : 0.22;
@@ -235,24 +238,27 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
     case 'rect':
       return <g transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
         <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)}
-          fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />
+          fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />
       </g>;
     case 'ellipse':
       return <g transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
         <ellipse cx={(o.x1 + o.x2) / 2} cy={(o.y1 + o.y2) / 2} rx={Math.abs(o.x2 - o.x1) / 2} ry={Math.abs(o.y2 - o.y1) / 2}
-          fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} />
+          fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap={lineCap} />
       </g>;
     case 'triangle':
-      return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
+      return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
     case 'polyline': {
-      if (o.closed) return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" />;
+      if (o.closed) return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
       if (o.breaks?.length) return <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
       const measuredAngle = angleFromPolyline(o);
-      return <>
-        <polyline points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')}
-          fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+      const path = o.smooth ? smoothStrokePath(o.points) : strokePath(o.points);
+      return <g>
+        <path d={path} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash}
+          strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+        {o.arrowHead && <path d={polylineArrowHead(o)} fill={color} fillOpacity={strokeOpacity}
+          stroke={color} strokeWidth={o.width * 0.45} strokeLinejoin="round" />}
         {measuredAngle && <AngleMeasurement angle={measuredAngle} color={color} strokeOpacity={strokeOpacity} />}
-      </>;
+      </g>;
     }
     case 'angle': {
       return <g data-testid="editable-angle">
@@ -505,7 +511,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
   const scrollSelectionPointers = useRef(new Set<number>());
-  const pendingShapeTimers = useRef(new Map<string, number>());
+  const activeShapeHoldTimer = useRef<{ timer: number; strokeId: string; x: number; y: number } | null>(null);
+  const recognizedShapePreview = useRef<{ stroke: StrokeObj; shape: RecognizedShape } | null>(null);
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
     pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
   );
@@ -541,9 +548,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (restoreTimer.current !== null) window.clearTimeout(restoreTimer.current);
     restoreTimer.current = null;
   };
-  const clearPendingShapeTimers = () => {
-    for (const timer of pendingShapeTimers.current.values()) window.clearTimeout(timer);
-    pendingShapeTimers.current.clear();
+  const clearActiveShapeHoldTimer = () => {
+    if (activeShapeHoldTimer.current) window.clearTimeout(activeShapeHoldTimer.current.timer);
+    activeShapeHoldTimer.current = null;
   };
   const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape): AnnObj => {
     if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
@@ -560,14 +567,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
     };
   };
-  const applyRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape) => {
-    const current = objectsRef.current;
-    const index = current.findIndex((object) => object.id === stroke.id && object.type === 'pen');
-    if (index < 0) return;
+  const commitRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape) => {
     const converted = makeRecognizedAnnotation(stroke, shape);
-    const next = [...current];
-    next[index] = converted;
-    commitObjects(next);
+    commitObjects([...objectsRef.current, converted]);
     onSelect([converted.id]);
     onToolChange('select');
     clearRestoreTimer();
@@ -576,6 +578,55 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       restoreTimer.current = null;
       setRestoreStroke(null);
     }, 8000);
+  };
+  const updateShapePreviewWhileInContact = (stroke: StrokeObj, pointerId: number) => {
+    if (!smartShapeSettings.enabled || stroke.type !== 'pen') {
+      clearActiveShapeHoldTimer();
+      recognizedShapePreview.current = null;
+      return false;
+    }
+    const shape = recognizeSmartShape(stroke.points);
+    if (!shape || shape.confidence < 0.92) {
+      clearActiveShapeHoldTimer();
+      recognizedShapePreview.current = null;
+      return false;
+    }
+    const end = { x: stroke.points[stroke.points.length - 2]!, y: stroke.points[stroke.points.length - 1]! };
+    const stableTolerance = 3.5 / Math.max(scale, 0.5);
+    const existingPreview = recognizedShapePreview.current;
+    if (existingPreview?.stroke.id === stroke.id) {
+      const previewEnd = existingPreview.stroke.points.length >= 2
+        ? { x: existingPreview.stroke.points.at(-2)!, y: existingPreview.stroke.points.at(-1)! }
+        : end;
+      if (Math.hypot(end.x - previewEnd.x, end.y - previewEnd.y) <= stableTolerance) return true;
+    }
+    const currentHold = activeShapeHoldTimer.current;
+    if (currentHold?.strokeId === stroke.id
+      && Math.hypot(end.x - currentHold.x, end.y - currentHold.y) <= stableTolerance) {
+      return recognizedShapePreview.current?.stroke.id === stroke.id;
+    }
+    clearActiveShapeHoldTimer();
+    recognizedShapePreview.current = null;
+    const hold = { timer: 0, strokeId: stroke.id, x: end.x, y: end.y };
+    hold.timer = window.setTimeout(() => {
+      if (activeShapeHoldTimer.current !== hold) return;
+      activeShapeHoldTimer.current = null;
+      const currentGesture = gesture.current;
+      const currentStroke = draftRef.current;
+      const active = activePointer.current;
+      if (active?.id !== pointerId || currentGesture?.kind !== 'pen'
+        || currentStroke?.type !== 'pen' || currentStroke.id !== stroke.id) return;
+      const endX = currentStroke.points[currentStroke.points.length - 2];
+      const endY = currentStroke.points[currentStroke.points.length - 1];
+      if (Math.hypot(endX - hold.x, endY - hold.y) > stableTolerance) return;
+      const completed = finalizeDrawingStroke(currentStroke, currentGesture, scale, penSettings, drawingProfile);
+      const finalShape = recognizeSmartShape(completed.points);
+      if (!finalShape || finalShape.confidence < 0.92) return;
+      recognizedShapePreview.current = { stroke: completed, shape: finalShape };
+      setDraft(makeRecognizedAnnotation(completed, finalShape));
+    }, smartShapeSettings.holdDelayMs);
+    activeShapeHoldTimer.current = hold;
+    return false;
   };
   const selSet = useMemo(() => new Set(selected), [selected]);
   const selBox = useMemo(() => unionBox(objects.filter((o) => selSet.has(o.id))), [objects, selSet]);
@@ -614,12 +665,17 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
 
   // Tool switch closes any transient gesture state.
   useEffect(() => {
-    for (const timer of pendingShapeTimers.current.values()) window.clearTimeout(timer);
-    pendingShapeTimers.current.clear();
+    clearActiveShapeHoldTimer();
+    recognizedShapePreview.current = null;
     setLasso(null);
     setDraft(null);
     setAngleConstruction(null);
   }, [tool]);
+  useEffect(() => {
+    clearActiveShapeHoldTimer();
+    recognizedShapePreview.current = null;
+    if (gesture.current?.kind === 'pen' && draftRef.current?.type === 'pen') setDraft(draftRef.current);
+  }, [smartShapeSettings.enabled, smartShapeSettings.holdDelayMs]);
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toPage = (e: { clientX: number; clientY: number }) => {
@@ -670,7 +726,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       && selected.includes(selectedTargetId);
     if ((!canUseAnnotationPointer(e.pointerType) && !movingSelectedObjectInScroll) || (e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
     if (e.target instanceof Element && e.target.closest('[data-exam-choice]')) return;
-    clearPendingShapeTimers();
+    clearActiveShapeHoldTimer();
+    recognizedShapePreview.current = null;
     const previous = activePointer.current;
     if (previous) {
       // A real pen may replace a fallback contact, but a second touch/mouse
@@ -734,6 +791,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       setDraft(d);
     } else if (pointerTool === 'triangle') {
       const d: AnnObj = { id: uid(), type: 'triangle', color, width, points: [p.x, p.y, p.x, p.y, p.x, p.y], fillColor: null };
+      draftRef.current = d;
+      setDraft(d);
+    } else if (pointerTool === 'curved-arrow') {
+      const d: PolygonObj = { id: uid(), type: 'polyline', color, width, points: [p.x, p.y], arrowHead: true, smooth: true, fillColor: null };
       draftRef.current = d;
       setDraft(d);
     } else if (isParametricShape(pointerTool)) {
@@ -926,7 +987,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         }
         const nd: StrokeObj = { ...d, points: pts, ...(ws ? { widths: ws } : {}), ...(breaks.length ? { breaks } : {}) };
         draftRef.current = nd;
-        setDraft(nd);
+        const keepShapePreview = nd.type === 'pen' && updateShapePreviewWhileInContact(nd, e.pointerId);
+        if (!keepShapePreview) setDraft(nd);
       }
     } else if (g.kind === 'geometry-handle' && g.resize && isEditableGeometry(g.resize.start)) {
       setResizePreview(resizeGeometryFromHandle(g.resize.start, g.resize.handle, p, e.shiftKey));
@@ -938,6 +1000,17 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     } else if (g.kind === 'geometry-3d-rotate' && g.spatialRotation) {
       const { start, pointerX, pointerY } = g.spatialRotation;
       setResizePreview(rotateCrystalCell(start, (p.x - pointerX) * 0.7, (p.y - pointerY) * 0.7));
+    } else if (g.kind === 'curved-arrow' && draftRef.current?.type === 'polyline') {
+      const points = [...draftRef.current.points];
+      const minStep = 1.25 / Math.max(scale, 0.5);
+      for (const ev of list) {
+        const sample = toPage(ev);
+        const lastX = points[points.length - 2]!, lastY = points[points.length - 1]!;
+        if (Math.hypot(sample.x - lastX, sample.y - lastY) >= minStep) points.push(sample.x, sample.y);
+      }
+      const next = { ...draftRef.current, points };
+      draftRef.current = next;
+      setDraft(next);
     } else if (g.kind === 'triangle' && draftRef.current?.type === 'triangle') {
       const start = { x: g.sx, y: g.sy };
       const next: AnnObj = { ...draftRef.current, points: [(start.x + p.x) / 2, start.y, p.x, p.y, 2 * start.x - p.x, p.y] };
@@ -1004,6 +1077,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       return;
     }
     scrollSelectionPointers.current.delete(e.pointerId);
+    clearActiveShapeHoldTimer();
+    const heldShapePreview = recognizedShapePreview.current;
+    recognizedShapePreview.current = null;
     activePointer.current = null;
     const g = gesture.current;
     gesture.current = null;
@@ -1026,24 +1102,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       }
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
         const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
-        const shape = completed.type === 'pen' && smartShapeSettings.enabled
-          ? recognizeSmartShape(completed.points)
-          : null;
-        if (shape && shape.confidence >= 0.92) {
-          commitObjects([...objectsRef.current, completed]);
-          const delay = smartShapeSettings.holdDelayMs;
-          if (delay <= 0) {
-            applyRecognizedShape(completed, shape);
-          } else {
-            const timer = window.setTimeout(() => {
-              pendingShapeTimers.current.delete(completed.id);
-              applyRecognizedShape(completed, shape);
-            }, delay);
-            pendingShapeTimers.current.set(completed.id, timer);
-          }
-        } else {
-          commitObjects([...objectsRef.current, completed]);
-        }
+        if (completed.type === 'pen' && heldShapePreview?.stroke.id === completed.id) {
+          commitRecognizedShape(completed, heldShapePreview.shape);
+        } else commitObjects([...objectsRef.current, completed]);
       }
     } else if (g.kind === 'angle-first') {
       const d = draftRef.current;
@@ -1067,6 +1128,24 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         onSelect([angle.id]);
         onToolChange('select');
         setAngleConstruction(null);
+      }
+    } else if (g.kind === 'curved-arrow') {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      if (d?.type === 'polyline' && d.points.length >= 6) {
+        const pointCount = Math.floor(d.points.length / 2);
+        const maxPoints = 14;
+        const points = pointCount <= maxPoints
+          ? d.points
+          : Array.from({ length: maxPoints }, (_, index) => {
+            const sourceIndex = Math.round(index * (pointCount - 1) / (maxPoints - 1));
+            return [d.points[sourceIndex * 2]!, d.points[sourceIndex * 2 + 1]!];
+          }).flat();
+        const arrow = { ...d, points };
+        commitObjects([...objectsRef.current, arrow]);
+        onSelect([arrow.id]);
+        onToolChange('select');
       }
     } else if (g.kind === 'triangle') {
       const d = draftRef.current;
@@ -1144,6 +1223,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const cancelPointer = (e: React.PointerEvent<SVGSVGElement>) => {
     scrollSelectionPointers.current.delete(e.pointerId);
     if (activePointer.current?.id !== e.pointerId) return;
+    clearActiveShapeHoldTimer();
+    recognizedShapePreview.current = null;
     activePointer.current = null;
     if (gesture.current?.kind === 'angle-second') setAngleConstruction(null);
     gesture.current = null;
@@ -1162,6 +1243,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const resetInterruptedPointer = () => {
       const active = activePointer.current;
       if (!active) return;
+      clearActiveShapeHoldTimer();
+      recognizedShapePreview.current = null;
       const currentGesture = gesture.current;
     if (currentGesture?.kind === 'polygon-point') polygonPoints.current = [];
       const currentDraft = draftRef.current;
@@ -1177,6 +1260,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         }
         if (currentDraft.type === 'pen' || currentDraft.type === 'highlight') {
           commitObjects([...objectsRef.current, finalizeDrawingStroke(currentDraft, currentGesture, scale, penSettings, drawingProfile)]);
+        } else if (currentDraft.type === 'polyline' && currentDraft.arrowHead && currentDraft.points.length >= 6) {
+          commitObjects([...objectsRef.current, currentDraft]);
         } else if ('x2' in currentDraft && Math.hypot(currentDraft.x2 - currentDraft.x1, currentDraft.y2 - currentDraft.y1) > 2 / scale) {
           commitObjects([...objectsRef.current, currentDraft]);
         }
@@ -1206,7 +1291,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   latest.current = { objects, onCommit, scale, commitText, penSettings, drawingProfile, onPressureCapability, onPressureReport };
   useEffect(() => () => {
     clearRestoreTimer();
-    clearPendingShapeTimers();
+    clearActiveShapeHoldTimer();
+    recognizedShapePreview.current = null;
     const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, drawingProfile: profile, onPressureCapability: reportPressure, onPressureReport: reportInput } = latest.current;
     const d = draftRef.current;
     if (d && gesture.current) {
@@ -1223,6 +1309,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       if (d.type === 'pen' || d.type === 'highlight') {
         commitFn([...objs, finalizeDrawingStroke(d, currentGesture, sc, settings, profile)]);
       }
+      else if (d.type === 'polyline' && d.arrowHead && d.points.length >= 6) commitFn([...objs, d]);
       else if ('x2' in d && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 2 / sc) commitFn([...objs, d]);
     } else if (erasingRef.current.size) {
       commitFn(objs.filter((o) => !erasingRef.current.has(o.id)));
@@ -1450,7 +1537,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
             <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف القصاصة</button>
           </>}
           {selectedTeacher.type === 'solution-cover' && <>
-            <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف الغطاء</button>
+            <button type="button" data-testid="button-teacher-object-delete" aria-label="حذف الغطاء" title="حذف الغطاء"
+              onClick={removeSelectedTeacher}
+              className="grid size-11 shrink-0 place-items-center rounded-lg border border-destructive/30 text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              style={{ touchAction: 'manipulation' }}>
+              <X className="size-5" aria-hidden="true" />
+            </button>
           </>}
           {selectedTeacher.type === 'exam-question' && <>
             <button type="button" data-testid="button-toggle-exam-answer" aria-pressed={selectedTeacher.revealed}
@@ -1530,7 +1622,7 @@ function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry
   const [strokeOpacity, setStrokeOpacity] = useState(Math.round((object.strokeOpacity ?? 1) * 100));
   const [fillOpacity, setFillOpacity] = useState(Math.round((object.fillOpacity ?? 0.22) * 100));
   const [lineWidth, setLineWidth] = useState(object.width);
-  const [lineStyle, setLineStyle] = useState<'solid' | 'dashed'>(object.lineStyle ?? 'solid');
+  const [lineStyle, setLineStyle] = useState<'solid' | 'dashed' | 'dotted'>(object.lineStyle ?? 'solid');
   const [rotationDegrees, setRotationDegrees] = useState(String('x1' in object && (object.type === 'rect' || object.type === 'ellipse') ? object.rotation ?? 0 : 0));
   const [showMeasurement, setShowMeasurement] = useState(object.type !== 'angle' || object.showMeasurement !== false);
   const [angleDegrees, setAngleDegreesValue] = useState(object.type === 'angle' ? angleMetrics(object).degrees : 90);
@@ -1580,8 +1672,8 @@ function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry
             onChange={(event) => setLineWidth(Number(event.target.value))} className="w-12 bg-transparent text-center" />
         </label>
         <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">
-          الحدود <select aria-label="نمط الحدود" value={lineStyle} onChange={(event) => setLineStyle(event.target.value as 'solid' | 'dashed')} className="bg-transparent">
-            <option value="solid">متصلة</option><option value="dashed">متقطعة</option>
+          الحدود <select aria-label="نمط الحدود" value={lineStyle} onChange={(event) => setLineStyle(event.target.value as 'solid' | 'dashed' | 'dotted')} className="bg-transparent">
+            <option value="solid">متصلة</option><option value="dashed">متقطعة</option><option value="dotted">منقطة</option>
           </select>
         </label>
         <label className="flex items-center gap-1 rounded-md border px-1.5 py-1">

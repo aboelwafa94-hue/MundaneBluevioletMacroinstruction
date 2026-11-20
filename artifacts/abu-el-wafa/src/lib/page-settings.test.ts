@@ -44,10 +44,20 @@ test('Page Settings persist separately per document and unsupported spread direc
     assert.equal(readDocumentPageSettings('pdf-two').scrollDirection, 'horizontal');
     assert.equal(readDefaultPageSettings().scrollDirection, 'auto');
 
-    saveDefaultPageSettings({ ...DEFAULT_PAGE_SETTINGS, fitMode: 'page' });
+    saveDefaultPageSettings({
+      ...DEFAULT_PAGE_SETTINGS,
+      fitMode: 'page',
+      scrollDirection: 'horizontal',
+      turnMode: 'single',
+    });
     assert.equal(readDefaultPageSettings().fitMode, 'page');
+    assert.equal(readDefaultPageSettings().scrollDirection, 'horizontal');
+    assert.equal(readDefaultPageSettings().turnMode, 'single');
     assert.equal(readDocumentPageSettings('new-doc').fitMode, 'page');
+    assert.equal(readDocumentPageSettings('new-doc').scrollDirection, 'horizontal');
+    assert.equal(readDocumentPageSettings('new-doc').turnMode, 'single');
     assert.equal(readDocumentPageSettings('pptx-one').fitMode, 'width');
+    assert.equal(readDocumentPageSettings('pptx-one').scrollDirection, 'vertical');
     assert.equal(isHorizontalPageScrollDisabled('continuous'), false);
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
