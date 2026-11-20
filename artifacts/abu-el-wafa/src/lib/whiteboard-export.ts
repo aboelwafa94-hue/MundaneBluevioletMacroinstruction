@@ -5,20 +5,26 @@ import type { AnnObj } from '@/lib/annotations';
 import { getBlob } from '@/lib/db';
 import { makeImagePdf, makeZip } from './whiteboard-export-core.mjs';
 import {
-  whiteboardTemplateDividerPositions,
+  whiteboardTemplateDividers,
   whiteboardPageSize,
+  type WhiteboardCustomDimensions,
   type WhiteboardOrientation,
   type WhiteboardPaperSize,
+  type WhiteboardSplitAxis,
   type WhiteboardTemplate,
 } from './whiteboard-state';
 
 export interface WhiteboardExportAppearance {
   orientation: WhiteboardOrientation;
   paperSize: WhiteboardPaperSize;
+  customDimensions?: WhiteboardCustomDimensions;
   template: WhiteboardTemplate;
+  splitAxis?: WhiteboardSplitAxis;
+  splitRatio?: number;
   background: string;
   lineSpacing: number;
   lineColor: string;
+  lineOpacity?: number;
 }
 
 export interface WhiteboardExportPage {
@@ -92,8 +98,13 @@ async function renderPage(
   const size = whiteboardPageSize(pageAppearance.orientation, {
     width: page.sourceWidth,
     height: page.sourceHeight,
-  }, pageAppearance.paperSize);
-  const scale = 2;
+  }, pageAppearance.paperSize, pageAppearance.customDimensions);
+  const scale = Math.min(
+    2,
+    8192 / size.width,
+    8192 / size.height,
+    Math.sqrt(32_000_000 / (size.width * size.height)),
+  );
   const width = size.width * scale;
   const height = size.height * scale;
   const canvas = document.createElement('canvas');
@@ -107,7 +118,7 @@ async function renderPage(
   if (pageAppearance.template !== 'blank') {
     context.save();
     context.strokeStyle = pageAppearance.lineColor;
-    context.globalAlpha = pageAppearance.template === 'grid' ? 0.56 : 0.7;
+    context.globalAlpha = Math.max(0, Math.min(1, (pageAppearance.lineOpacity ?? (pageAppearance.template === 'grid' ? 56 : 70)) / 100));
     context.lineWidth = Math.max(1, scale * 0.55);
     const spacing = Math.max(12, Math.min(72, pageAppearance.lineSpacing)) * scale;
     if (pageAppearance.template === 'ruled' || pageAppearance.template === 'grid') {
@@ -126,11 +137,21 @@ async function renderPage(
         context.stroke();
       }
     } else {
-      for (const position of whiteboardTemplateDividerPositions(pageAppearance.template)) {
-        const x = width * position;
+      for (const divider of whiteboardTemplateDividers(
+        pageAppearance.template,
+        pageAppearance.splitAxis,
+        pageAppearance.splitRatio,
+      )) {
         context.beginPath();
-        context.moveTo(x, 0);
-        context.lineTo(x, height);
+        if (divider.axis === 'vertical') {
+          const x = width * divider.position;
+          context.moveTo(x, 0);
+          context.lineTo(x, height);
+        } else {
+          const y = height * divider.position;
+          context.moveTo(0, y);
+          context.lineTo(width, y);
+        }
         context.stroke();
       }
     }
@@ -176,7 +197,7 @@ export async function createWhiteboardExport(
       const pageSize = whiteboardPageSize(pageAppearance.orientation, {
         width: page.sourceWidth,
         height: page.sourceHeight,
-      }, pageAppearance.paperSize);
+      }, pageAppearance.paperSize, pageAppearance.customDimensions);
       rendered.push({
         jpeg: new Uint8Array(await image.blob.arrayBuffer()),
         pixelWidth: image.width,

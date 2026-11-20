@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_LAYER_VIEW,
+  DEFAULT_WHITEBOARD_CUSTOM_DIMENSIONS,
   DEFAULT_WHITEBOARD_DISPLAY,
   layerViewFor,
   normalizeBoardPageReferences,
@@ -9,6 +10,11 @@ import {
   normalizeWhiteboardDisplaySettings,
   normalizeWhiteboardDisplayOverrides,
   normalizeWhiteboardFileSettingsOverrides,
+  normalizeWhiteboardCustomDimensions,
+  normalizeWhiteboardCustomPresets,
+  normalizeWhiteboardPageState,
+  validateWhiteboardCustomDimensions,
+  whiteboardDimensionsToPoints,
   parsePageSelection,
   setBoardPageReference,
   sourcePageForBoardPage,
@@ -16,6 +22,7 @@ import {
   WHITEBOARD_TEMPLATE_OPTIONS,
   whiteboardPageSize,
   whiteboardTemplateDividerPositions,
+  whiteboardTemplateDividers,
   withLayerView,
 } from './whiteboard-state.ts';
 
@@ -55,14 +62,16 @@ test('board source-page references are independent, optional, and stable while n
 
 test('whiteboard view settings normalize safe defaults and page selections', () => {
   assert.deepEqual(normalizeWhiteboardDisplaySettings({ orientation: 'landscape', displayMode: 'stretch', scrollAxis: 'horizontal' }), {
-    orientation: 'landscape', displayMode: 'stretch', scrollAxis: 'horizontal', paperSize: 'original', template: 'blank',
+    ...DEFAULT_WHITEBOARD_DISPLAY,
+    orientation: 'landscape', displayMode: 'stretch', scrollAxis: 'horizontal',
   });
   assert.deepEqual(normalizeWhiteboardDisplaySettings({}), DEFAULT_WHITEBOARD_DISPLAY);
   assert.equal(DEFAULT_WHITEBOARD_DISPLAY.displayMode, 'fit-width');
   assert.equal(normalizeWhiteboardDisplaySettings({ paperSize: 'a3' }).orientation, 'portrait');
-  assert.deepEqual(WHITEBOARD_PAPER_SIZE_OPTIONS.map(({ value }) => value), ['original', 'a4', 'a3']);
+  assert.deepEqual(WHITEBOARD_PAPER_SIZE_OPTIONS.map(({ value }) => value), ['original', 'a5', 'a4', 'a3', 'letter', 'custom']);
   assert.deepEqual(WHITEBOARD_TEMPLATE_OPTIONS.map(({ value }) => value), [
-    'blank', 'ruled', 'grid', 'split-halves', 'columns-three', 'thirds', 'margin',
+    'blank', 'ruled', 'grid', 'split-halves', 'split-halves-horizontal', 'columns-three',
+    'thirds', 'thirds-horizontal', 'quadrants', 'split-custom', 'margin',
   ]);
   assert.equal(DEFAULT_WHITEBOARD_DISPLAY.orientation, 'original');
   assert.deepEqual(whiteboardPageSize('original', { width: 720, height: 510 }, 'original'), { width: 720, height: 510 });
@@ -70,6 +79,9 @@ test('whiteboard view settings normalize safe defaults and page selections', () 
   assert.deepEqual(whiteboardPageSize('landscape', { width: 720, height: 510 }, 'a4'), { width: 842, height: 595 });
   assert.deepEqual(whiteboardPageSize('portrait', { width: 720, height: 510 }, 'a3'), { width: 842, height: 1191 });
   assert.deepEqual(whiteboardPageSize('landscape', { width: 720, height: 510 }, 'a3'), { width: 1191, height: 842 });
+  assert.deepEqual(whiteboardPageSize('portrait', { width: 720, height: 510 }, 'a5'), { width: 420, height: 595 });
+  assert.deepEqual(whiteboardPageSize('landscape', { width: 720, height: 510 }, 'letter'), { width: 791, height: 612 });
+  assert.deepEqual(whiteboardPageSize('landscape', { width: 720, height: 510 }, 'custom', DEFAULT_WHITEBOARD_CUSTOM_DIMENSIONS), { width: 1440, height: 810 });
   assert.deepEqual(whiteboardPageSize('portrait', { width: 720, height: 510 }, 'original'), { width: 510, height: 720 });
   assert.deepEqual(whiteboardPageSize('landscape', { width: 720, height: 510 }, 'original'), { width: 720, height: 510 });
   assert.deepEqual(normalizeWhiteboardDisplayOverrides({ version: 2, overrides: { ruled: true } }), { template: 'ruled' });
@@ -79,6 +91,43 @@ test('whiteboard view settings normalize safe defaults and page selections', () 
   assert.deepEqual(whiteboardTemplateDividerPositions('thirds'), [2 / 3]);
   assert.deepEqual(whiteboardTemplateDividerPositions('margin'), [0.86]);
   assert.deepEqual(whiteboardTemplateDividerPositions('blank'), []);
+  assert.deepEqual(whiteboardTemplateDividers('split-halves-horizontal'), [{ axis: 'horizontal', position: 0.5 }]);
+  assert.deepEqual(whiteboardTemplateDividers('quadrants'), [
+    { axis: 'vertical', position: 0.5 }, { axis: 'horizontal', position: 0.5 },
+  ]);
+  assert.deepEqual(whiteboardTemplateDividers('split-custom', 'horizontal', 0.75), [{ axis: 'horizontal', position: 0.75 }]);
   assert.deepEqual(parsePageSelection('1, 3،5', 7), [1, 3, 5]);
   assert.deepEqual(parsePageSelection('2, 8', 7), []);
+});
+
+test('custom whiteboard sizes validate, convert units, and preserve named local presets', () => {
+  const px = { width: 1920, height: 1080, unit: 'px', dpi: 96 };
+  assert.equal(validateWhiteboardCustomDimensions(px), null);
+  assert.deepEqual(whiteboardDimensionsToPoints(px), { width: 1440, height: 810 });
+  assert.equal(validateWhiteboardCustomDimensions({ ...px, width: 0 }), 'width');
+  assert.equal(validateWhiteboardCustomDimensions({ width: 9000, height: 9000, unit: 'in', dpi: 96 }), 'too-large');
+  assert.deepEqual(normalizeWhiteboardCustomDimensions({ width: -1 }), DEFAULT_WHITEBOARD_CUSTOM_DIMENSIONS);
+  assert.deepEqual(normalizeWhiteboardCustomPresets([
+    { id: 'a', name: 'Exam A4', dimensions: px, createdAt: 2 },
+    { id: 'a', name: 'duplicate', dimensions: px, createdAt: 3 },
+    { id: 'bad', name: 'Invalid', dimensions: { ...px, width: 0 } },
+  ]), [{ id: 'a', name: 'Exam A4', dimensions: px, createdAt: 2 }]);
+});
+
+test('board default snapshots keep opened boards stable when app defaults change', () => {
+  const firstDefaults = {
+    ...DEFAULT_WHITEBOARD_DISPLAY,
+    paperSize: 'a3',
+    orientation: 'landscape',
+    background: 'dark',
+    lineOpacity: 40,
+  };
+  const existing = normalizeWhiteboardPageState(null, 1, [], [], firstDefaults);
+  const laterDefaults = { ...DEFAULT_WHITEBOARD_DISPLAY, paperSize: 'a5', background: 'light' };
+  const reopened = normalizeWhiteboardPageState(existing, 1, [], [], laterDefaults);
+  assert.equal(reopened.defaults.paperSize, 'a3');
+  assert.equal(reopened.defaults.orientation, 'landscape');
+  assert.equal(reopened.defaults.background, 'dark');
+  assert.equal(reopened.defaults.lineOpacity, 40);
+  assert.equal(normalizeWhiteboardPageState(null, 1, [], [], laterDefaults).defaults.paperSize, 'a5');
 });

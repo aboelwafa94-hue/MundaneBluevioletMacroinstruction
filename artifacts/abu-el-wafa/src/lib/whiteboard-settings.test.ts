@@ -34,11 +34,8 @@ test('new whiteboards default to fit width and file overrides inherit app defaul
     overrides: { displayMode: 'stretch' },
   });
   assert.deepEqual(resolveWhiteboardDisplaySettings(appDefaults, fileOverrides), {
-    orientation: 'landscape',
+    ...appDefaults,
     displayMode: 'stretch',
-    scrollAxis: 'vertical',
-    paperSize: 'original',
-    template: 'blank',
   });
   assert.deepEqual(
     patchWhiteboardDisplayOverrides(fileOverrides, { displayMode: 'fit-width' }, appDefaults),
@@ -129,9 +126,11 @@ test('whiteboard pages use a 4px gap on both axes without changing PDF or other 
 });
 
 test('whiteboard settings are reachable in the workspace bar and apply to the board surface only', async () => {
-  const [workspace, menu, settings, settingsCenter, scrollSettings, exporter, css] = await Promise.all([
+  const [workspace, menu, visuals, editor, settings, settingsCenter, scrollSettings, exporter, css] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/whiteboard-settings-menu.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/whiteboard-settings-visuals/index.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/whiteboard-settings-editor.tsx', import.meta.url), 'utf8'),
     readFile(new URL('./settings.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
     readFile(new URL('./scroll-settings.ts', import.meta.url), 'utf8'),
@@ -149,7 +148,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /if \(nextLayer === 'board' && whiteboardDisplay\.displayMode === 'full-screen' && !isFs\) toggleFullscreen\(\)/);
   assert.doesNotMatch(workspace, /if \(nextLayer === 'board' && !isFs\) toggleFullscreen\(\)/);
   assert.match(workspace, /if \(displayMode === 'full-screen'\) \{\s*if \(!isFs\) toggleFullscreen\(\);\s*else applyFitMode\('page'\)/);
-  assert.match(workspace, /resolveWhiteboardDisplaySettings\(globalWhiteboardDisplay, whiteboardDisplayOverrides\)/);
+   assert.match(workspace, /resolveWhiteboardDisplaySettings\(whiteboardFileDefaults as WhiteboardDisplaySettings, whiteboardDisplayOverrides\)/);
   assert.match(workspace, /onResetFileSettings=\{resetWhiteboardSettingsForDocument\}/);
   assert.match(workspace, /if \(layer === 'board' && isFs\) toggleFullscreen\(\)/);
   assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : whiteboardDisplay\.displayMode === 'fit-width' \? 'width' : 'page'/);
@@ -175,14 +174,14 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /<WhiteboardExportDialog/);
   assert.match(workspace, /layerViews: nextViews/);
   assert.match(workspace, /if \(!meta \|\| layer !== 'page' \|\| \(viewStateScope && !shortcutOwner\)\) return/);
-  assert.match(menu, /data-testid=\{`whiteboard-orientation-\$\{choice\.value\}`\}/);
+   assert.match(menu, /<OrientationOptionCard/);
   assert.match(menu, /data-testid=\{`whiteboard-display-\$\{choice\.value\}`\}/);
   assert.match(menu, /data-testid="button-whiteboard-app-settings"/);
   assert.match(menu, /data-testid="whiteboard-source-page"/);
   assert.match(menu, /data-testid="button-whiteboard-export"/);
   assert.match(workspace, /useInputMode\(\s*\(factor\) => pinchZoomRef\.current\(factor\),\s*activeScrollSettings/);
   assert.match(menu, /data-testid="whiteboard-custom-color"/);
-  assert.match(menu, /data-testid=\{`whiteboard-template-\$\{choice\.value\}`\}/);
+   assert.match(menu, /<TemplateOptionCard/);
   assert.match(menu, /data-testid="whiteboard-line-spacing"/);
   assert.match(menu, /data-testid="whiteboard-line-color"/);
   assert.match(menu, /data-testid={`whiteboard-scroll-\$\{preset\.value\}`}/);
@@ -194,15 +193,19 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(css, /\.whiteboard-surface\.is-ruled/);
   assert.match(css, /\.whiteboard-surface\[data-board-template="grid"\]/);
   assert.match(workspace, /data-board-template=\{p\.boardTemplate\}/);
-  assert.match(workspace, /whiteboardDisplay\.paperSize\)/);
+   assert.match(workspace, /whiteboardDisplay\.paperSize, whiteboardDisplay\.customDimensions/);
   assert.match(workspace, /template: whiteboardDisplay\.template/);
-  assert.match(menu, /data-testid=\{`whiteboard-paper-size-\$\{choice\.value\}`\}/);
-  assert.match(menu, /data-testid=\{`whiteboard-template-\$\{choice\.value\}`\}/);
-  assert.match(workspace, /onPaperSizeChange=\{\(paperSize\) => updateWhiteboardDisplay\(\{\s*paperSize,\s*orientation:/);
+   assert.match(menu, /<PaperOptionCard/);
+   assert.match(visuals, /whiteboard-paper-size-\$\{value\}/);
+   assert.match(visuals, /whiteboard-orientation-\$\{value\}/);
+   assert.match(visuals, /whiteboard-template-\$\{value\}/);
+   assert.match(menu, /button-apply-whiteboard-file-settings/);
+   assert.match(workspace, /onPaperSizeChange=\{\(paperSize\) => updateWhiteboardDisplay\(\{ paperSize \}\)\}/);
   assert.match(workspace, /onTemplateChange=\{\(template\) => updateWhiteboardDisplay\(\{ template \}\)\}/);
-  assert.match(settingsCenter, /whiteboard-paper-size-default/);
-  assert.match(settingsCenter, /whiteboard-template-default/);
-  assert.match(exporter, /whiteboardTemplateDividerPositions/);
+   assert.match(settingsCenter, /<WhiteboardSettingsEditor/);
+   assert.match(editor, /whiteboard-paper-size-default/);
+   assert.match(editor, /whiteboard-template-default/);
+   assert.match(exporter, /whiteboardTemplateDividers/);
   assert.match(exporter, /pageAppearance\.template === 'ruled' \|\| pageAppearance\.template === 'grid'/);
   assert.match(exporter, /pageAppearance\.paperSize/);
   const backgroundIndex = workspace.indexOf('data-board-template={p.boardTemplate}');
@@ -333,4 +336,21 @@ test('fullscreen right controls cycle collapsed, page number, all controls, then
   assert.equal(level, 2, 'second tap reveals zoom controls and keeps the page counter');
   level = nextFullscreenPageControlsLevel(level);
   assert.equal(level, 0, 'third tap collapses the right-side controls completely');
+});
+
+test('whiteboard defaults use compact previews and a readable save action', async () => {
+  const [editor, visuals] = await Promise.all([
+    readFile(new URL('../components/whiteboard-settings-editor.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/whiteboard-settings-visuals/index.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(editor, /max-w-\[32rem\] grid-cols-2/);
+  assert.match(editor, /sm:grid-cols-4 xl:grid-cols-6/);
+  assert.match(editor, /aria-label=\{t\('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة'/);
+  assert.match(editor, /<Save className="size-4 shrink-0" strokeWidth=\{2\.5\} \/>/);
+  assert.match(editor, /disabled:text-foreground disabled:opacity-100/);
+  assert.match(editor, /savedSignature === initialSignature/);
+  assert.doesNotMatch(editor, /setSaved\(false\)/);
+  assert.match(visuals, /min-h-\[64px\]/);
+  assert.match(visuals, /h-\[38px\]/);
+  assert.match(visuals, /h-\[36px\] w-\[28px\]/);
 });

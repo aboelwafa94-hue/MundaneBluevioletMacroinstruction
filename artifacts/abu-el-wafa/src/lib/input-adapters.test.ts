@@ -9,7 +9,7 @@ import {
   applyPointerPan, canStartPointerPan, dampPointerPanVelocity, MAX_POINTER_FLING_SPEED, pointerFlingStep,
   shouldStartPointerFling, shouldUsePointerMomentum, updatePointerPanVelocity,
 } from './pointer-pan';
-import { carryGestureBurst, gestureBoost, gestureBurst } from './scroll-settings';
+import { carryGestureBurst, DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain } from './scroll-settings';
 import {
   ANDROID_PEN_MOVE_BUFFER_LIMIT,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
@@ -119,17 +119,27 @@ test('slow drag stays precise while fast drag momentum is filtered, capped, and 
   assert.ok(Math.hypot(cappedStep.deltaX, cappedStep.deltaY) <= MAX_POINTER_FLING_SPEED * 16 + 1e-9);
 });
 
-test('quick consecutive swipes gain bounded acceleration and reset after a pause', () => {
+test('slow swipes stay precise while long fast swipes and quick bursts gain several pages of travel', () => {
+  const slowBoost = gestureBoost(4, 80, true);
+  assert.ok(slowBoost <= 1.1);
+
   let burst = gestureBurst(0, 90, 16);
   const firstBurst = burst;
+  const firstSwipeBoost = gestureBoost(90, 16, true, burst);
   burst = gestureBurst(carryGestureBurst(burst, 100), 90, 16);
   assert.ok(burst > firstBurst);
+  assert.ok(gestureBoost(90, 16, true, burst) > firstSwipeBoost);
   for (let index = 0; index < 12; index += 1) {
     burst = gestureBurst(carryGestureBurst(burst, 50), 160, 16);
   }
   assert.ok(burst <= 720);
-  assert.ok(gestureBoost(160, 16, true, burst) <= 1.45);
-  assert.equal(carryGestureBurst(burst, 171), 0);
+  assert.ok(gestureBoost(160, 16, true, burst) <= 2.8);
+  assert.ok(gestureBoost(900, 16, true, 720) >= 2.7);
+  const fastScreenSwipe = 850 * scrollGain(DEFAULT_SCROLL_SETTINGS) * gestureBoost(24, 16, true, 300);
+  assert.ok(fastScreenSwipe >= 3 * 850);
+  assert.ok(fastScreenSwipe <= 4.5 * 850);
+  assert.ok(gestureBoost(160, 16, true, burst, 1.45) <= 1.45);
+  assert.equal(carryGestureBurst(burst, 261), 0);
   assert.equal(gestureBoost(160, 16, false, burst), 1);
 });
 

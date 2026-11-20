@@ -900,7 +900,7 @@ export function useInputMode(
               const elapsed = now - previousCenter.at;
               const settings = scrollSettingsRef.current;
               const gain = scrollGain(settings) * (1 - dragResistanceRef.current / 100);
-              const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration);
+              const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, 0, 1.45);
               applyPointerPan(e.currentTarget, dx, dy, gain * boost);
             }
             pinchCenter.current = { ...center, at: now };

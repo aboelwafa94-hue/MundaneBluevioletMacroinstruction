@@ -126,3 +126,59 @@ mtime_ms = 1795043332277
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/79698252-f226-4979-ba4f-9fd10e229a9c/36e7b3fb-ea2b-4780-adba-82559aca7397"
 storage_version_token = "1795043333179990"
 content_type = "text/csv"
+
+[[outputs]]
+id = "UkW7jCRgDn2izFYsfnhPC"
+uri = "file://generated-artifacts/whiteboard-settings-before-desktop.jpg"
+type = "image"
+title = "قبل التعديل — كمبيوتر 1280×1000"
+description = "لقطة كاملة لإعدادات السبورة قبل ضغط البطاقات."
+logical_id = "62ac9ad1-f4bc-464e-b0b8-b9ed42a7c836"
+content_hash = "sha256:3f5bce2c115104670690fd293f14e43f58708c4bf0aa242375e00255b100544f"
+size = 149888
+mtime_ms = 1795163323811
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/62ac9ad1-f4bc-464e-b0b8-b9ed42a7c836/8abc9b00-60aa-4a09-8e06-cbbc127ed663"
+storage_version_token = "1795163592192626"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "2Nnh__R5hbgIoFHg9Fo8j"
+uri = "file://generated-artifacts/whiteboard-settings-after-desktop.jpg"
+type = "image"
+title = "بعد التعديل — كمبيوتر 1280×1000"
+description = "لقطة كاملة للمقارنة بنفس مقاس شاشة الكمبيوتر؛ البطاقات أقصر وزر الحفظ أوضح."
+logical_id = "e4d3d8aa-b7e5-4668-a6a6-b68dcc4ba909"
+content_hash = "sha256:b9be4158ed19e0af60bcebe227ce71cd09053d202920970aff247af1459328f3"
+size = 119201
+mtime_ms = 1795163569765
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e4d3d8aa-b7e5-4668-a6a6-b68dcc4ba909/464f0097-ecd9-47a7-8ba3-6331fa693520"
+storage_version_token = "1795163592617309"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "qwzmwVTndDVDW4FPt8Tlb"
+uri = "file://generated-artifacts/whiteboard-settings-before-mobile.jpg"
+type = "image"
+title = "قبل التعديل — هاتف 402×874"
+description = "لقطة كاملة لإعدادات السبورة قبل ضغط البطاقات."
+logical_id = "c9c3b342-5560-448b-a347-cb031617b7d5"
+content_hash = "sha256:6263258773035f04a4bfe70ba33ca05d4c732409ca675e3441f2f2d714c9634e"
+size = 114031
+mtime_ms = 1795163326079
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/c9c3b342-5560-448b-a347-cb031617b7d5/16353c4e-22a0-4904-8778-1926863e12c7"
+storage_version_token = "1795163593051890"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "F1G05sQS3FU911DUp_n_m"
+uri = "file://generated-artifacts/whiteboard-settings-after-mobile.jpg"
+type = "image"
+title = "بعد التعديل — هاتف 402×874"
+description = "لقطة كاملة للمقارنة بنفس مقاس شاشة الهاتف؛ الشبكة أكثر كثافة وزر الحفظ أوضح."
+logical_id = "a298c0fe-bdc0-4a5b-bf3e-b81441bfebf8"
+content_hash = "sha256:108b7f6747db7098a2215de89840043ac4f8ac610e883729189f817bedf39c66"
+size = 99832
+mtime_ms = 1795163572317
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/a298c0fe-bdc0-4a5b-bf3e-b81441bfebf8/5cc3d4a3-f097-4768-b1e2-cce16b5e212c"
+storage_version_token = "1795163593466117"
+content_type = "image/jpeg"

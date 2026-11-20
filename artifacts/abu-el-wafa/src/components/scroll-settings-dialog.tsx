@@ -31,7 +31,7 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
             <MoveVertical className="size-5 text-[hsl(var(--petrol))]" />
             {t('إعدادات سرعة التمرير', 'Scroll speed settings')}
           </DialogTitle>
-          <DialogDescription>{t('تتطبق على قلم TACT في SCROLL، عجلة الماوس والريموت، وإيماءات التراكباد. محفوظة محليًا.', 'Applies to TACT in SCROLL mode, mouse and remote wheels, and trackpad gestures. Saved locally.')}</DialogDescription>
+          <DialogDescription>{t('تتطبق على سحب الإصبع والقلم في وضع التمرير، وعجلة الماوس والريموت وإيماءات التراكباد. محفوظة محليًا.', 'Applies to finger and pen drags in scroll mode, mouse and remote wheels, and trackpad gestures. Saved locally.')}</DialogDescription>
         </DialogHeader>
 
         <section className="space-y-3 rounded-xl border border-border bg-background/25 p-3">
@@ -61,7 +61,7 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
             detail={t('تدرّج قصير للعجلة والتنقل بين الصفحات بلا انجراف بعد رفع اليد؛ سحب TACT يظل مباشرًا لتقليل التأخير.', 'Short easing for wheels and page navigation, without drift; TACT dragging stays direct for low latency.')} />
           <ScrollToggle id="scroll-acceleration" testId="toggle-scroll-acceleration" checked={settings.acceleration} onChange={(acceleration) => patch({ acceleration })}
             title={t('تسارع الإيماءة', 'Gesture acceleration')}
-            detail={t('الحركة الأسرع تكتسب زيادة محدودة في المسافة، مع حد يمنع القفزات.', 'Faster gestures travel a little farther, with a cap to prevent jumps.')} />
+            detail={t('السحبة السريعة تقطع صفحات أكثر، وتزداد السرعة مع تتابع السحبات؛ السحب البطيء يظل دقيقًا.', 'A fast swipe travels several pages, and quick repeated swipes build speed while slow dragging stays precise.')} />
         </section>
 
         <div className="rounded-xl border border-[hsl(var(--petrol)/0.35)] bg-[hsl(var(--petrol)/0.06)] p-3 text-xs leading-6 text-muted-foreground">

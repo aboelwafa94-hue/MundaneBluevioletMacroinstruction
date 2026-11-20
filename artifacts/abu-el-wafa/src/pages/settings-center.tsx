@@ -15,6 +15,7 @@ import { ToolSizeControl } from '@/components/tool-size-control';
 import { ThemeWallpaperEditor } from '@/components/theme-wallpaper-editor';
 import { StartupPortraitEditor } from '@/components/startup-portrait-editor';
 import { ThemePaletteGallery } from '@/components/theme-palette-gallery';
+import { WhiteboardSettingsEditor } from '@/components/whiteboard-settings-editor';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
@@ -22,7 +23,7 @@ import { useToast } from '@/hooks/use-toast';
 import { ACTIONS, useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
-import { WHITEBOARD_PAPER_SIZE_OPTIONS, WHITEBOARD_TEMPLATE_OPTIONS, type WhiteboardDisplaySettings } from '@/lib/whiteboard-state';
+import type { WhiteboardCustomPreset } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -341,6 +342,7 @@ function normalizeText(value: string) {
 
 function SettingCard({
   id, title, description, children, collapsible = false, defaultExpanded = false,
+  persistExpanded = false, collapsedSummary,
 }: {
   id: string;
   title: string;
@@ -348,13 +350,25 @@ function SettingCard({
   children: ReactNode;
   collapsible?: boolean;
   defaultExpanded?: boolean;
+  persistExpanded?: boolean;
+  collapsedSummary?: ReactNode;
 }) {
   const { t } = useSettings();
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const expandedStorageKey = `aew:settings-card-expanded:${id}`;
+  const [expanded, setExpanded] = useState(() => {
+    if (!persistExpanded) return defaultExpanded;
+    const saved = readJSON<boolean | null>(expandedStorageKey, null);
+    return typeof saved === 'boolean' ? saved : defaultExpanded;
+  });
   const translation = searchEnglish[id];
   const contentId = `setting-card-content-${id}`;
   const heading = translation ? t(translation[0], translation[1]) : title;
   const detail = translation ? t(translation[2], translation[3]) : description;
+  const toggleExpanded = () => {
+    const next = !expanded;
+    setExpanded(next);
+    if (persistExpanded) writeJSON(expandedStorageKey, next);
+  };
   return (
     <section data-setting-id={id} className="scroll-mt-8 rounded-xl border border-border bg-card/70 p-4 text-card-foreground sm:p-5">
       {collapsible ? (
@@ -362,14 +376,19 @@ function SettingCard({
           type="button"
           aria-expanded={expanded}
           aria-controls={contentId}
-          onClick={() => setExpanded((current) => !current)}
+          onClick={toggleExpanded}
           className="mb-3 flex min-h-10 w-full items-center justify-between gap-3 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="min-w-0">
             <span className="block font-semibold">{heading}</span>
-            {detail && (
+            {detail && (!collapsedSummary || expanded) && (
               <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
                 {detail}
+              </span>
+            )}
+            {!expanded && collapsedSummary && (
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                {collapsedSummary}
               </span>
             )}
           </span>
@@ -404,6 +423,63 @@ function SelectField({ label, value, onChange, options, testId }: {
         {options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
       </select>
     </label>
+  );
+}
+
+function MiniPage({ x, y, width, height, active = false }: {
+  x: number; y: number; width: number; height: number; active?: boolean;
+}) {
+  return (
+    <g>
+      <rect x={x} y={y} width={width} height={height} rx="3"
+        fill={active ? 'hsl(var(--primary) / 0.14)' : 'hsl(var(--background))'}
+        stroke={active ? 'hsl(var(--primary))' : 'hsl(var(--border))'} strokeWidth={active ? 2 : 1.5} />
+      <path d={`M${x + width * 0.2} ${y + height * 0.32}h${width * 0.6}M${x + width * 0.2} ${y + height * 0.48}h${width * 0.48}M${x + width * 0.2} ${y + height * 0.64}h${width * 0.58}`}
+        fill="none" stroke="hsl(var(--muted-foreground) / 0.62)" strokeLinecap="round" strokeWidth="1.4" />
+    </g>
+  );
+}
+
+function PageFlowPreview({ variant, title, description, testId }: {
+  variant: 'vertical' | 'horizontal' | 'auto' | 'single' | 'page' | 'spread';
+  title: string;
+  description: string;
+  testId: string;
+}) {
+  return (
+    <div data-testid={testId} className="flex min-h-[64px] items-center gap-3 rounded-lg border border-border/80 bg-background/45 px-3 py-2">
+      <svg aria-hidden="true" viewBox="0 0 100 56" className="h-12 w-[86px] shrink-0">
+        {variant === 'vertical' && <>
+          <MiniPage x={28} y={-22} width={44} height={34} />
+          <MiniPage x={28} y={12} width={44} height={34} active />
+          <MiniPage x={28} y={46} width={44} height={34} />
+        </>}
+        {variant === 'horizontal' && <>
+          <MiniPage x={-38} y={9} width={54} height={38} />
+          <MiniPage x={16} y={9} width={54} height={38} active />
+          <MiniPage x={70} y={9} width={54} height={38} />
+        </>}
+        {variant === 'auto' && <>
+          <MiniPage x={11} y={10} width={27} height={38} active />
+          <path d="M42 28h15m-5-5 5 5-5 5" fill="none" stroke="hsl(var(--primary))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <MiniPage x={62} y={15} width={31} height={26} active />
+        </>}
+        {variant === 'single' && <MiniPage x={31} y={4} width={38} height={48} active />}
+        {variant === 'page' && <>
+          <MiniPage x={31} y={4} width={38} height={48} active />
+          <path d="M23 28h-9m0 0 4-4m-4 4 4 4m62-4h9m0 0-4-4m4 4-4 4"
+            fill="none" stroke="hsl(var(--primary))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </>}
+        {variant === 'spread' && <>
+          <MiniPage x={13} y={9} width={36} height={39} active />
+          <MiniPage x={51} y={9} width={36} height={39} active />
+        </>}
+      </svg>
+      <span className="min-w-0">
+        <span className="block text-xs font-semibold text-foreground">{title}</span>
+        <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{description}</span>
+      </span>
+    </div>
   );
 }
 
@@ -1031,6 +1107,7 @@ export default function SettingsCenterPage() {
         updateSetting('boardRuled', DEFAULT_SETTINGS.boardRuled);
         updateSetting('boardLineSpacing', DEFAULT_SETTINGS.boardLineSpacing);
         updateSetting('boardLineColor', DEFAULT_SETTINGS.boardLineColor);
+        updateSetting('boardLineOpacity', DEFAULT_SETTINGS.boardLineOpacity);
         setWhiteboardScrollSettings({ ...DEFAULT_WHITEBOARD_SCROLL_SETTINGS });
         break;
       case 'appearance':
@@ -1228,101 +1305,85 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
-      case 'whiteboard': return (
-        <div className="space-y-3" data-testid="whiteboard-app-settings">
-          <SettingCard id="whiteboard-display-default" title={t('طريقة عرض السبورة الافتراضية', 'Default whiteboard display')}
-            description={t('تبدأ السبورة بملاءمة العرض، ويمكن تغيير طريقة العرض لكل ملف.', 'New boards start fitted to the available width; each file can use a different display mode.')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.displayMode} testPrefix="whiteboard-display-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, displayMode: value as WhiteboardDisplaySettings['displayMode'] })}
-              options={[
-                { value: 'fit-width', label: t('ملاءمة العرض', 'Fit width') },
-                { value: 'full-screen', label: t('ملء الشاشة', 'Fullscreen') },
-                { value: 'fit-page', label: t('ملاءمة الصفحة', 'Fit page') },
-                { value: 'stretch', label: t('تمديد', 'Stretch') },
-              ]} />
-          </SettingCard>
-          <SettingCard id="whiteboard-orientation-default" title={t('اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.orientation} testPrefix="whiteboard-orientation-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, orientation: value as WhiteboardDisplaySettings['orientation'] })}
-              options={[
-                ...(settings.whiteboardDisplay.paperSize === 'original'
-                  ? [{ value: 'original' as const, label: t('حسب أبعاد الملف', 'Match file') }]
-                  : []),
-                { value: 'portrait', label: t('طولي', 'Portrait') },
-                { value: 'landscape', label: t('عرضي', 'Landscape') },
-              ]} />
-          </SettingCard>
-          <SettingCard id="whiteboard-paper-size-default" title={t('مقاس صفحة السبورة الافتراضي', 'Default whiteboard paper size')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.paperSize} testPrefix="whiteboard-paper-size-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', {
-                ...settings.whiteboardDisplay,
-                paperSize: value as WhiteboardDisplaySettings['paperSize'],
-                orientation: value === 'original'
-                  ? 'original'
-                  : settings.whiteboardDisplay.orientation === 'original' ? 'portrait' : settings.whiteboardDisplay.orientation,
-              })}
-              options={WHITEBOARD_PAPER_SIZE_OPTIONS.map((choice) => ({ value: choice.value, label: t(choice.ar, choice.en) }))} />
-          </SettingCard>
-          <SettingCard id="whiteboard-template-default" title={t('قالب صفحة السبورة الافتراضي', 'Default whiteboard page template')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.template} testPrefix="whiteboard-template-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, template: value as WhiteboardDisplaySettings['template'] })}
-              options={WHITEBOARD_TEMPLATE_OPTIONS.map((choice) => ({ value: choice.value, label: t(choice.ar, choice.en) }))} />
-          </SettingCard>
-          <SettingCard id="whiteboard-axis-default" title={t('اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.scrollAxis} testPrefix="whiteboard-axis-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, scrollAxis: value as WhiteboardDisplaySettings['scrollAxis'] })}
-              options={[
-                { value: 'vertical', label: t('رأسي', 'Vertical') },
-                { value: 'horizontal', label: t('أفقي', 'Horizontal') },
-              ]} />
-          </SettingCard>
-          <SettingCard id="board-background" title={t('خلفية السبورة وخطوط القالب', 'Whiteboard background and template lines')}
-            description={t('إعداد عام للسبورات كلها، منفصل عن صفحات PDF والتعليقات المحفوظة.', 'App-wide whiteboard appearance, separate from PDF pages and saved annotations.')}>
-            <div className="space-y-3">
-              <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
-                options={[{ value: 'light', label: t('بيضاء', 'White') }, { value: 'dark', label: t('سوداء', 'Black') }, { value: 'custom', label: t('مخصصة', 'Custom') }]} />
-              {settings.boardBackground === 'custom' && (
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>{t('لون خلفية مخصص', 'Custom background color')}</span>
-                  <input data-testid="setting-board-custom-color" type="color" value={settings.boardCustomColor}
-                    onChange={(event) => updateSetting('boardCustomColor', event.currentTarget.value)}
-                    aria-label={t('لون خلفية السبورة المخصص', 'Custom whiteboard background color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
-                </label>
-              )}
-              {(settings.whiteboardDisplay.template === 'ruled' || settings.whiteboardDisplay.template === 'grid') && (
-                <RangeField testId="setting-whiteboard-line-spacing" label={t('المسافة بين السطور', 'Line spacing')}
-                  value={settings.boardLineSpacing} min={12} max={72} step={2}
-                  onChange={(value) => updateSetting('boardLineSpacing', value)} suffix=" px" />
-              )}
-              {settings.whiteboardDisplay.template !== 'blank' && (
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>{t('لون خطوط القالب', 'Template line color')}</span>
-                  <input data-testid="setting-whiteboard-line-color" type="color" value={settings.boardLineColor}
-                    onChange={(event) => updateSetting('boardLineColor', event.currentTarget.value)}
-                    aria-label={t('لون خطوط قالب السبورة', 'Whiteboard template line color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
-                </label>
-              )}
-            </div>
-          </SettingCard>
-          <SettingCard id="whiteboard-scroll-default" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
-            description={t('سرعة مستقلة عن تمرير صفحات PDF، وتُطبق على كل الملفات.', 'Separate from PDF scrolling and shared across files.')}>
-            <div className="space-y-3">
-              <ChoiceButtons value={whiteboardScrollSettings.preset} testPrefix="whiteboard-scroll-default"
-                onChange={(value) => updateWhiteboardScroll({ preset: value as ScrollPreset })}
-                options={[
-                  { value: 'slow', label: t('بطيء', 'Slow') },
-                  { value: 'normal', label: t('عادي', 'Normal') },
-                  { value: 'fast', label: t('سريع', 'Fast') },
-                  { value: 'turbo', label: t('توربو', 'Turbo') },
-                ]} />
-              <RangeField testId="setting-whiteboard-scroll-sensitivity" label={t('حساسية إضافية', 'Fine sensitivity')}
-                value={whiteboardScrollSettings.sensitivity} min={50} max={200} step={5}
-                onChange={(value) => updateWhiteboardScroll({ sensitivity: value })} />
-            </div>
-          </SettingCard>
-        </div>
-      );
-      case 'appearance': return (
+      case 'whiteboard': {
+        const editorValues = {
+          whiteboardDisplay: settings.whiteboardDisplay,
+          boardBackground: settings.boardBackground,
+          boardCustomColor: settings.boardCustomColor,
+          boardLineSpacing: settings.boardLineSpacing,
+          boardLineColor: settings.boardLineColor,
+          boardLineOpacity: settings.boardLineOpacity,
+        };
+        return (
+          <div className="space-y-3" data-testid="whiteboard-app-settings">
+            <WhiteboardSettingsEditor
+              values={editorValues}
+              customPresets={settings.whiteboardCustomPresets as WhiteboardCustomPreset[]}
+              onApply={(values) => {
+                updateSetting('whiteboardDisplay', values.whiteboardDisplay);
+                updateSetting('boardBackground', values.boardBackground);
+                updateSetting('boardCustomColor', values.boardCustomColor);
+                updateSetting('boardLineSpacing', values.boardLineSpacing);
+                updateSetting('boardLineColor', values.boardLineColor);
+                updateSetting('boardLineOpacity', values.boardLineOpacity);
+              }}
+              onCustomPresetsChange={(presets) => updateSetting('whiteboardCustomPresets', presets)}
+            />
+            <SettingCard id="whiteboard-scroll-default" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
+              description={t('سرعة مستقلة عن تمرير صفحات PDF، وتُطبق على السبورات الجديدة.', 'Separate from PDF scrolling; used by newly created boards.')}>
+              <div className="space-y-3">
+                <ChoiceButtons value={whiteboardScrollSettings.preset} testPrefix="whiteboard-scroll-default"
+                  onChange={(value) => updateWhiteboardScroll({ preset: value as ScrollPreset })}
+                  options={[
+                    { value: 'slow', label: t('بطيء', 'Slow') },
+                    { value: 'normal', label: t('عادي', 'Normal') },
+                    { value: 'fast', label: t('سريع', 'Fast') },
+                    { value: 'turbo', label: t('توربو', 'Turbo') },
+                  ]} />
+                <RangeField testId="setting-whiteboard-scroll-sensitivity" label={t('حساسية إضافية', 'Fine sensitivity')}
+                  value={whiteboardScrollSettings.sensitivity} min={50} max={200} step={5}
+                  onChange={(value) => updateWhiteboardScroll({ sensitivity: value })} />
+              </div>
+            </SettingCard>
+          </div>
+        );
+      }
+      case 'appearance': {
+        const themeModes = [
+          { theme: 'light', label: t('الثيم الفاتح', 'Light theme') },
+          { theme: 'dark', label: t('الثيم الداكن', 'Dark theme') },
+        ] as const;
+        const customizedThemeModes = themeModes
+          .filter(({ theme }) => (
+            settings.themeSurfaceColors[theme].background !== DEFAULT_SETTINGS.themeSurfaceColors[theme].background
+            || settings.themeSurfaceColors[theme].surface !== DEFAULT_SETTINGS.themeSurfaceColors[theme].surface
+          ))
+          .map(({ theme }) => theme === 'light' ? t('الفاتح', 'Light') : t('الداكن', 'Dark'));
+        const activeThemePalette = settings.themePaletteId
+          ? [...THEME_PALETTE_CATALOG, ...settings.customThemePalettes].find((palette) => palette.id === settings.themePaletteId)
+          : undefined;
+        const themeColorSummary = [
+          activeThemePalette ? `${t('الثيم المختار', 'Selected theme')}: ${t(activeThemePalette.nameAr, activeThemePalette.nameEn)}` : null,
+          customizedThemeModes.length ? `${t('ألوان معدلة', 'Customized colors')}: ${customizedThemeModes.join('، ')}` : null,
+          !activeThemePalette && customizedThemeModes.length === 0 ? t('الألوان الافتراضية للوضعين', 'Default colors for both modes') : null,
+        ].filter(Boolean).join(' · ');
+        const wallpaperSummary = themeModes.map(({ theme }) => {
+          const modeName = theme === 'light' ? t('الفاتح', 'Light') : t('الداكن', 'Dark');
+          const wallpaperState = settingsApi.themeWallpaperUrls[theme]
+            ? t('صورة مخصصة', 'Custom image')
+            : t('الصورة الافتراضية', 'Default image');
+          return `${modeName}: ${wallpaperState}`;
+        }).join(' · ');
+        const startupCaptionCustomized = settings.startupCaptionAr !== DEFAULT_SETTINGS.startupCaptionAr
+          || settings.startupCaptionEn !== DEFAULT_SETTINGS.startupCaptionEn;
+        const startupImageAdjustmentsCustomized = settings.startupPortraitOverlay !== DEFAULT_SETTINGS.startupPortraitOverlay
+          || JSON.stringify(settings.startupPortraitAdjustments) !== JSON.stringify(DEFAULT_SETTINGS.startupPortraitAdjustments);
+        const startupSummary = [
+          settingsApi.startupPortraitUrl ? t('صورة مخصصة', 'Custom image') : t('الصورة الأصلية', 'Original image'),
+          startupCaptionCustomized ? t('كابشن مخصص', 'Custom caption') : t('الكابشن الافتراضي', 'Default caption'),
+          startupImageAdjustmentsCustomized ? t('ضبط صورة مخصص', 'Custom image adjustments') : null,
+        ].filter(Boolean).join(' · ');
+        return (
         <div className="space-y-3">
           <SettingCard id="theme" title="سمة الواجهة" description="تغيير ألوان الواجهة دون تغيير خلفية ملفات PDF.">
             <ChoiceButtons value={settings.themePreference} testPrefix="theme" onChange={(value) => updateSetting('themePreference', value as Settings['themePreference'])}
@@ -1332,7 +1393,7 @@ export default function SettingsCenterPage() {
                 { value: 'system', label: t('حسب الجهاز', 'System') },
               ]} />
           </SettingCard>
-          <SettingCard id="theme-palette-gallery" title={t('معرض ثيمات الواجهة', 'Interface theme gallery')} collapsible
+          <SettingCard id="theme-palette-gallery" title={t('معرض ثيمات الواجهة', 'Interface theme gallery')} collapsible persistExpanded
             description={t('عاين الألوان على الواجهة كاملة قبل تطبيقها. ألوان صفحات PDF والسبورة والحبر والتعليقات مستقلة.', 'Preview a palette across the app before applying it. PDF pages, whiteboard paper, ink, and annotations keep their own colors.')}>
             <ThemePaletteGallery
               palettes={[...THEME_PALETTE_CATALOG, ...settings.customThemePalettes]}
@@ -1384,7 +1445,9 @@ export default function SettingsCenterPage() {
               )}
             </div>
           </SettingCard>
-          <SettingCard id="theme-colors" title="ألوان الثيم" description="تتغير المعاينة فورًا، وتُحفظ الألوان محليًا لكل وضع.">
+          <SettingCard id="theme-colors" title="ألوان الثيم" collapsible persistExpanded
+            collapsedSummary={themeColorSummary}
+            description="تتغير المعاينة فورًا، وتُحفظ الألوان محليًا لكل وضع.">
             <div className="grid gap-4 sm:grid-cols-2">
               {([
                 { theme: 'light', label: 'الثيم الفاتح' },
@@ -1420,7 +1483,9 @@ export default function SettingsCenterPage() {
               ))}
             </div>
           </SettingCard>
-          <SettingCard id="theme-wallpapers" title="صورة خلفية التطبيق" description="تظهر خلف المكتبة والإعدادات فقط. لا تتغير صفحات PDF أو السبورة أو التعليقات. تُحفظ الصور على هذا الجهاز، بحد أقصى 6 ميجابايت للصورة.">
+          <SettingCard id="theme-wallpapers" title="صورة خلفية التطبيق" collapsible persistExpanded
+            collapsedSummary={wallpaperSummary}
+            description="تظهر خلف المكتبة والإعدادات فقط. لا تتغير صفحات PDF أو السبورة أو التعليقات. تُحفظ الصور على هذا الجهاز، بحد أقصى 6 ميجابايت للصورة.">
             <div className="grid gap-3 sm:grid-cols-2">
               {([
                 { theme: 'light', label: 'الثيم الفاتح' },
@@ -1444,7 +1509,8 @@ export default function SettingsCenterPage() {
             </div>
           </SettingCard>
           <SettingCard id="startup-branding" title={t('صورة ونص شاشة البداية', 'Startup screen image and text')}
-            description={t('خصّص الصورة وموضعها ووضوحها، مع بقاء خلفية شاشة البداية والنصوص كما هي. تُحفظ الإعدادات محليًا.', 'Adjust the portrait, position, and appearance while keeping the startup background and captions unchanged. Saved on this device.')}>
+            collapsible persistExpanded collapsedSummary={startupSummary}
+            description={t('خصّص الصورة والكابشن وموضع الصورة ووضوحها، مع بقاء خلفية شاشة البداية كما هي. تُحفظ الإعدادات محليًا.', 'Adjust the portrait, captions, position, and appearance while keeping the startup background unchanged. Saved on this device.')}>
             <StartupPortraitEditor
               imageUrl={settingsApi.startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
               customImage={Boolean(settingsApi.startupPortraitUrl)}
@@ -1503,7 +1569,8 @@ export default function SettingsCenterPage() {
             <RangeField testId="slider-font-scale" label="حجم عناصر الواجهة" value={settings.fontScale} min={90} max={110} step={2} onChange={(v) => updateSetting('fontScale', v)} />
           </SettingCard>
         </div>
-      );
+        );
+      }
       case 'library': return (
         <div className="space-y-3">
           <SettingCard id="library-sort" title="ترتيب الملفات" description="يُستخدم هذا الاختيار في شاشة المكتبة، ويظل زر الترتيب السريع متاحًا هناك.">
@@ -1532,25 +1599,59 @@ export default function SettingsCenterPage() {
           <SettingCard id="continuous" title="اتجاه وطريقة تمرير PDF الافتراضيان"
             description="تؤثر هذه الاختيارات في المستندات الجديدة. المستند المفتوح يحتفظ بتخصيصه، ويمكن إعادته إلى افتراضيات التطبيق من زر «إعادة ضبط» في إعدادات الصفحة.">
             <div className="space-y-3">
-              <SelectField testId="select-default-page-scroll-direction"
-                label={t('اتجاه التمرير', 'Scroll direction')}
-                value={defaultPageSettings.scrollDirection}
-                onChange={(value) => updateDefaultPageSettings({ scrollDirection: value as PageSettings['scrollDirection'] })}
-                options={[
-                  { value: 'vertical', label: t('رأسي', 'Vertical') },
-                  { value: 'horizontal', label: t('أفقي', 'Horizontal'), disabled: isHorizontalPageScrollDisabled(defaultPageSettings.turnMode) },
-                  { value: 'auto', label: t('تلقائي حسب شكل الصفحة', 'Automatic by page shape') },
-                ]} />
-              <SelectField testId="select-default-page-turn-mode"
-                label={t('طريقة تقليب الصفحات', 'Page turning mode')}
-                value={defaultPageSettings.turnMode}
-                onChange={(value) => updateDefaultPageSettings({ turnMode: value as PageSettings['turnMode'] })}
-                options={[
-                  { value: 'continuous', label: t('تمرير متصل', 'Continuous') },
-                  { value: 'single', label: t('صفحة واحدة', 'Single page') },
-                  { value: 'page', label: t('صفحة بصفحة', 'Page by page') },
-                  { value: 'spread', label: t('صفحتان متقابلتان', 'Two-page spread') },
-                ]} />
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,300px)] sm:items-center">
+                <SelectField testId="select-default-page-scroll-direction"
+                  label={t('اتجاه التمرير', 'Scroll direction')}
+                  value={defaultPageSettings.scrollDirection}
+                  onChange={(value) => updateDefaultPageSettings({ scrollDirection: value as PageSettings['scrollDirection'] })}
+                  options={[
+                    { value: 'vertical', label: t('رأسي', 'Vertical') },
+                    { value: 'horizontal', label: t('أفقي', 'Horizontal'), disabled: isHorizontalPageScrollDisabled(defaultPageSettings.turnMode) },
+                    { value: 'auto', label: t('تلقائي حسب شكل الصفحة', 'Automatic by page shape') },
+                  ]} />
+                <PageFlowPreview testId="preview-default-page-scroll-direction"
+                  variant={defaultPageSettings.scrollDirection}
+                  title={defaultPageSettings.scrollDirection === 'vertical'
+                    ? t('صفحات فوق بعضها', 'Pages stacked vertically')
+                    : defaultPageSettings.scrollDirection === 'horizontal'
+                      ? t('صفحات بجوار بعضها', 'Pages side by side')
+                      : t('يتكيف مع شكل الصفحة', 'Adapts to page shape')}
+                  description={defaultPageSettings.scrollDirection === 'vertical'
+                    ? t('تظهر الصفحة الحالية وبينها أجزاء من الصفحات التالية والسابقة.', 'The current page appears between parts of the previous and next pages.')
+                    : defaultPageSettings.scrollDirection === 'horizontal'
+                      ? t('تظهر الصفحات متتابعة أفقيًا.', 'Pages appear in a horizontal sequence.')
+                      : t('يختار الاتجاه حسب أبعاد كل صفحة.', 'The direction follows each page’s dimensions.')} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,300px)] sm:items-center">
+                <SelectField testId="select-default-page-turn-mode"
+                  label={t('طريقة تقليب الصفحات', 'Page turning mode')}
+                  value={defaultPageSettings.turnMode}
+                  onChange={(value) => updateDefaultPageSettings({ turnMode: value as PageSettings['turnMode'] })}
+                  options={[
+                    { value: 'continuous', label: t('تمرير متصل', 'Continuous') },
+                    { value: 'single', label: t('صفحة واحدة', 'Single page') },
+                    { value: 'page', label: t('صفحة بصفحة', 'Page by page') },
+                    { value: 'spread', label: t('صفحتان متقابلتان', 'Two-page spread') },
+                  ]} />
+                <PageFlowPreview testId="preview-default-page-turn-mode"
+                  variant={defaultPageSettings.turnMode === 'continuous'
+                    ? defaultPageSettings.scrollDirection
+                    : defaultPageSettings.turnMode}
+                  title={defaultPageSettings.turnMode === 'continuous'
+                    ? t('عرض متتابع', 'Continuous sequence')
+                    : defaultPageSettings.turnMode === 'single'
+                      ? t('صفحة واحدة', 'One page')
+                      : defaultPageSettings.turnMode === 'page'
+                        ? t('تنقل صفحة بصفحة', 'Step through pages')
+                        : t('صفحتان متقابلتان', 'Two-page spread')}
+                  description={defaultPageSettings.turnMode === 'continuous'
+                    ? t('تبقى الصفحات المتجاورة ظاهرة في اتجاه التمرير المحدد.', 'Neighboring pages remain visible along the selected scroll direction.')
+                    : defaultPageSettings.turnMode === 'single'
+                      ? t('تظهر صفحة واحدة في مساحة العرض.', 'One page is shown in the viewing area.')
+                      : defaultPageSettings.turnMode === 'page'
+                        ? t('صفحة واحدة مع الانتقال للسابق أو التالي.', 'One page at a time, with previous and next navigation.')
+                        : t('تظهر صفحتان متجاورتان ككتاب مفتوح.', 'Two neighboring pages appear as an open book.')} />
+              </div>
               {defaultPageSettings.turnMode === 'spread' && <p role="note" className="rounded-lg border border-[hsl(var(--gold)/.4)] bg-[hsl(var(--gold)/.08)] p-3 text-xs leading-relaxed text-muted-foreground">
                 {t('وضع الصفحتين يرتب الصفحات في صفوف رأسية، لذلك يتعطل التمرير الأفقي في هذا الوضع.', 'Two-page spread arranges pages in vertical rows, so horizontal scrolling is unavailable in this mode.')}
               </p>}
@@ -1568,7 +1669,7 @@ export default function SettingsCenterPage() {
             <div className="mt-3 space-y-3">
               <RangeField testId="slider-scroll-sensitivity" label="الحساسية الإضافية" value={scrollSettings.sensitivity} min={50} max={200} step={5} onChange={(v) => updateScroll({ sensitivity: v })} />
               <ToggleField testId="toggle-scroll-smooth" label="تمرير ناعم" description="تدرج قصير دون انجراف طويل." checked={scrollSettings.smooth} onChange={(v) => updateScroll({ smooth: v })} />
-              <ToggleField testId="toggle-scroll-acceleration" label="تسارع الإيماءة" description="الحركة الأسرع تقطع مسافة أكبر بحدود متوقعة." checked={scrollSettings.acceleration} onChange={(v) => updateScroll({ acceleration: v })} />
+              <ToggleField testId="toggle-scroll-acceleration" label="تسارع الإيماءة" description="السحبة السريعة تقطع صفحات أكثر، وتزداد السرعة مع تتابع السحبات؛ السحب البطيء يظل دقيقًا." checked={scrollSettings.acceleration} onChange={(v) => updateScroll({ acceleration: v })} />
             </div>
           </SettingCard>
         </div>

@@ -5,8 +5,8 @@ import {
 } from './db';
 import { applyAppLanguage, localizeText, normalizeAppLanguage } from './app-language';
 import {
-  DEFAULT_WHITEBOARD_DISPLAY, normalizeWhiteboardDisplaySettings,
-  type WhiteboardDisplaySettings,
+  DEFAULT_WHITEBOARD_DISPLAY, normalizeWhiteboardCustomPresets, normalizeWhiteboardDisplaySettings,
+  type WhiteboardCustomPreset, type WhiteboardDisplaySettings,
 } from './whiteboard-state';
 import {
   DEFAULT_STARTUP_PORTRAIT_ADJUSTMENTS, DEFAULT_STARTUP_PORTRAIT_OVERLAY,
@@ -36,7 +36,9 @@ export interface Settings {
   boardRuled: boolean;
   boardLineSpacing: number;
   boardLineColor: string;
+  boardLineOpacity: number;
   whiteboardDisplay: WhiteboardDisplaySettings;
+  whiteboardCustomPresets: WhiteboardCustomPreset[];
   theme: AppTheme;
   themePreference: ThemePreference;
   themeSurfaceColors: Record<AppTheme, ThemeSurfaceColors>;
@@ -83,7 +85,9 @@ export const DEFAULT_SETTINGS: Settings = {
   boardRuled: false,
   boardLineSpacing: 32,
   boardLineColor: '#c4d5df',
+  boardLineOpacity: 68,
   whiteboardDisplay: { ...DEFAULT_WHITEBOARD_DISPLAY },
+  whiteboardCustomPresets: [],
   theme: 'dark',
   themePreference: 'dark',
   themeSurfaceColors: DEFAULT_THEME_SURFACE_COLORS,
@@ -151,10 +155,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         ? Math.round(Math.max(12, Math.min(72, saved.boardLineSpacing!))) : DEFAULT_SETTINGS.boardLineSpacing,
       boardLineColor: typeof saved.boardLineColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.boardLineColor)
         ? saved.boardLineColor : DEFAULT_SETTINGS.boardLineColor,
+      boardLineOpacity: Number.isFinite(saved.boardLineOpacity)
+        ? Math.round(Math.max(0, Math.min(100, saved.boardLineOpacity!))) : DEFAULT_SETTINGS.boardLineOpacity,
       whiteboardDisplay: normalizeWhiteboardDisplaySettings({
         ...(saved.whiteboardDisplay ?? DEFAULT_SETTINGS.whiteboardDisplay),
         ...(persistedWhiteboard.template == null && persisted.boardRuled === true ? { template: 'ruled' as const } : {}),
       }),
+      whiteboardCustomPresets: normalizeWhiteboardCustomPresets(saved.whiteboardCustomPresets),
       theme: saved.theme === 'light' ? 'light' : 'dark',
       themePreference: saved.themePreference === 'light' || saved.themePreference === 'system'
         ? saved.themePreference
