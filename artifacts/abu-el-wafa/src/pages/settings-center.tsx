@@ -1315,7 +1315,7 @@ export default function SettingsCenterPage() {
           boardLineOpacity: settings.boardLineOpacity,
         };
         return (
-          <div className="space-y-3" data-testid="whiteboard-app-settings">
+          <div className="space-y-2" data-testid="whiteboard-app-settings">
             <WhiteboardSettingsEditor
               values={editorValues}
               customPresets={settings.whiteboardCustomPresets as WhiteboardCustomPreset[]}

@@ -4,6 +4,7 @@ import {
   OrientationOptionCard, PaperOptionCard, TemplateOptionCard, WhiteboardSettingsPreview,
   type TemplateKind,
 } from '@/components/whiteboard-settings-visuals';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { useSettings, type BoardBackground } from '@/lib/settings';
 import {
   normalizeWhiteboardCustomDimensions, validateWhiteboardCustomDimensions, whiteboardDimensionSummary,
@@ -80,9 +81,11 @@ function errorLabel(error: string | null, t: (ar: string, en: string) => string)
   return t(ar, en);
 }
 
-function SettingSection({ id, title, detail, children }: { id: string; title: string; detail?: string; children: React.ReactNode }) {
+function SettingSection({ id, title, detail, children, className = '' }: {
+  id: string; title: string; detail?: string; children: React.ReactNode; className?: string;
+}) {
   return (
-    <section data-setting-id={id} className="space-y-2 rounded-xl border border-[hsl(var(--petrol)/.24)] bg-card/60 p-3 shadow-sm">
+    <section data-setting-id={id} className={`space-y-1.5 rounded-xl border border-[hsl(var(--petrol)/.24)] bg-card/60 p-2.5 shadow-sm ${className}`}>
       <div>
         <h3 className="text-sm font-bold text-foreground">{title}</h3>
         {detail && <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{detail}</p>}
@@ -209,12 +212,17 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
   })), []);
   const selectedTemplate = WHITEBOARD_TEMPLATE_OPTIONS.find((option) => option.value === display.template)
     ?? WHITEBOARD_TEMPLATE_OPTIONS[0]!;
+  const backgroundLabel = draft.boardBackground === 'light' ? t('فاتح', 'Light')
+    : draft.boardBackground === 'dark' ? t('داكن', 'Dark') : t('مخصص', 'Custom');
+  const lineSummary = display.template === 'blank'
+    ? t('بلا خطوط', 'No guide lines')
+    : `${draft.boardLineColor.toUpperCase()} · ${draft.boardLineOpacity}%`;
 
   return (
-    <div className="space-y-2" data-testid="whiteboard-defaults-editor">
+    <div className="space-y-1.5" data-testid="whiteboard-defaults-editor">
       <SettingSection id="whiteboard-orientation-default" title={t('اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation')}
         detail={t('تغيير الافتراضي يؤثر على السبورات الجديدة فقط. استخدم إعدادات الملف لتطبيقه على سبورة موجودة.', 'Default changes affect new boards only. Use the file settings to apply them to an existing board.')}>
-        <div className="grid max-w-[32rem] grid-cols-2 gap-2">
+        <div className="grid w-full grid-cols-2 gap-1.5">
           {([
             { value: 'portrait', label: t('رأسي (طولي)', 'Portrait'), landscape: false },
             { value: 'landscape', label: t('أفقي (عرضي)', 'Landscape'), landscape: true },
@@ -226,7 +234,7 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
       </SettingSection>
 
       <SettingSection id="whiteboard-paper-size-default" title={t('مقاس صفحة السبورة الافتراضي', 'Default whiteboard paper size')}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
           {WHITEBOARD_PAPER_SIZE_OPTIONS.map((option) => {
             const size = whiteboardPageSize(display.orientation, DEFAULT_BOARD_SIZE, option.value, display.customDimensions);
             return (
@@ -353,12 +361,13 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
 
       <SettingSection id="whiteboard-template-default" title={t('قالب صفحة السبورة الافتراضي', 'Default whiteboard page template')}
         detail={t('معاينات مصغرة تُظهر خطوط الصفحة الفعلية قبل الاختيار.', 'Miniature previews show each page guide before selection.')}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
           {templateOptions.map((option) => (
             <TemplateOptionCard key={option.value} value={option.value} label={t(option.ar, option.en)} kind={option.kind}
               selected={display.template === option.value} onSelect={() => updateDisplay({ template: option.value })}
               splitAxis={display.splitAxis} splitRatio={display.splitRatio}
-              backgroundColor={backgroundColor} lineColor={draft.boardLineColor} lineOpacity={draft.boardLineOpacity} />
+              backgroundColor={backgroundColor} lineColor={draft.boardLineColor} lineOpacity={draft.boardLineOpacity}
+              compact />
           ))}
         </div>
       </SettingSection>
@@ -381,61 +390,84 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
         </SettingSection>
       )}
 
-      <SettingSection id="board-background" title={t('خلفية السبورة وخطوط القالب', 'Whiteboard background and template lines')}
-        detail={t('تتغير خلفية السبورة فقط، ولا تتغير صفحات PDF أو ألوان الكتابة المحفوظة.', 'Changes the board background only; PDF pages and saved ink colors are unchanged.')}>
-        <div className="grid grid-cols-3 gap-1.5">
-          {([
-            { value: 'light', label: t('فاتح', 'Light'), color: '#ffffff' },
-            { value: 'dark', label: t('داكن', 'Dark'), color: '#0b111b' },
-            { value: 'custom', label: t('مخصص', 'Custom'), color: draft.boardCustomColor },
-          ] as const).map((choice) => (
-            <button key={choice.value} type="button" data-testid={`board-background-${choice.value}`}
-              aria-pressed={draft.boardBackground === choice.value}
-              onClick={() => setDraft((current) => ({ ...current, boardBackground: choice.value }))}
-              className={`flex min-h-10 items-center justify-center gap-2 rounded-lg border px-2 text-xs ${draft.boardBackground === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.1)] font-semibold' : 'border-border bg-background/50'}`}>
-              <span className="size-5 rounded-full border border-border" style={{ backgroundColor: choice.color }} />{choice.label}
-            </button>
-          ))}
-        </div>
-        {draft.boardBackground === 'custom' && (
-          <label className="flex min-h-10 items-center justify-between gap-3 rounded-lg border border-border px-3 text-sm">
-            <span>{t('لون الخلفية المخصص', 'Custom background color')}</span>
-            <input type="color" value={draft.boardCustomColor}
-              onChange={(event) => setDraft((current) => ({ ...current, boardCustomColor: event.currentTarget.value }))}
-              className="size-9 cursor-pointer rounded-md border border-border bg-transparent p-1" />
-          </label>
-        )}
-        {(display.template === 'ruled' || display.template === 'grid') && (
-          <label className="space-y-2 text-sm">
-            <span className="flex items-center justify-between">
-              <span>{display.template === 'grid' ? t('حجم مربعات الشبكة', 'Grid square size') : t('المسافة بين السطور', 'Line spacing')}</span>
-              <output data-testid="setting-whiteboard-line-spacing-value">{draft.boardLineSpacing} px</output>
-            </span>
-            <input data-testid="setting-whiteboard-line-spacing" type="range" min={12} max={72} step={2} dir="ltr"
-              value={draft.boardLineSpacing} onChange={(event) => setDraft((current) => ({ ...current, boardLineSpacing: Number(event.currentTarget.value) }))}
-              className="w-full accent-[hsl(var(--petrol))]" />
-          </label>
-        )}
-        {display.template !== 'blank' && (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="flex min-h-10 items-center justify-between gap-3 rounded-lg border border-border px-3 text-sm">
-              <span>{t('لون خطوط القالب', 'Guide line color')}</span>
-              <input type="color" value={draft.boardLineColor}
-                onChange={(event) => setDraft((current) => ({ ...current, boardLineColor: event.currentTarget.value }))}
-                className="size-9 cursor-pointer rounded-md border border-border bg-transparent p-1" />
-            </label>
-          <label className="space-y-1 rounded-lg border border-border px-3 py-1.5 text-sm">
-              <span className="flex items-center justify-between">
-                <span>{t('شفافية خطوط القالب', 'Guide line opacity')}</span>
-                <output data-testid="setting-whiteboard-line-opacity-value">{draft.boardLineOpacity}%</output>
+      <Accordion type="single" collapsible className="rounded-xl border border-[hsl(var(--petrol)/.24)] bg-card/60 px-3 shadow-sm"
+        data-testid="accordion-whiteboard-background-lines">
+        <AccordionItem value="background-lines" data-setting-id="board-background" className="border-0">
+          <AccordionTrigger data-testid="toggle-whiteboard-background-lines"
+            className="min-h-12 gap-3 py-2 text-start no-underline hover:no-underline">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold">{t('خلفية السبورة وخطوط القالب', 'Whiteboard background and template lines')}</span>
+              <span data-testid="whiteboard-background-lines-summary" className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-normal leading-tight text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-3 shrink-0 rounded-full border border-border" style={{ backgroundColor }} />
+                  {backgroundLabel}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{lineSummary}</span>
               </span>
-              <input data-testid="setting-whiteboard-line-opacity" type="range" min={10} max={100} step={5} dir="ltr"
-                value={draft.boardLineOpacity} onChange={(event) => setDraft((current) => ({ ...current, boardLineOpacity: Number(event.currentTarget.value) }))}
-                className="w-full accent-[hsl(var(--petrol))]" />
-            </label>
-          </div>
-        )}
-      </SettingSection>
+            </span>
+          </AccordionTrigger>
+          <AccordionContent className="pb-2">
+            <div data-setting-id="board-background-controls" className="space-y-2.5 border-t border-border/70 pt-2.5">
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {t('تتغير خلفية السبورة فقط، ولا تتغير صفحات PDF أو ألوان الكتابة المحفوظة.', 'Changes the board background only; PDF pages and saved ink colors are unchanged.')}
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { value: 'light', label: t('فاتح', 'Light'), color: '#ffffff' },
+                  { value: 'dark', label: t('داكن', 'Dark'), color: '#0b111b' },
+                  { value: 'custom', label: t('مخصص', 'Custom'), color: draft.boardCustomColor },
+                ] as const).map((choice) => (
+                  <button key={choice.value} type="button" data-testid={`board-background-${choice.value}`}
+                    aria-pressed={draft.boardBackground === choice.value}
+                    onClick={() => setDraft((current) => ({ ...current, boardBackground: choice.value }))}
+                    className={`flex min-h-10 items-center justify-center gap-2 rounded-lg border px-2 text-xs ${draft.boardBackground === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.1)] font-semibold' : 'border-border bg-background/50'}`}>
+                    <span className="size-5 rounded-full border border-border" style={{ backgroundColor: choice.color }} />{choice.label}
+                  </button>
+                ))}
+              </div>
+              {draft.boardBackground === 'custom' && (
+                <label className="flex min-h-10 items-center justify-between gap-3 rounded-lg border border-border px-3 text-sm">
+                  <span>{t('لون الخلفية المخصص', 'Custom background color')}</span>
+                  <input type="color" value={draft.boardCustomColor}
+                    onChange={(event) => setDraft((current) => ({ ...current, boardCustomColor: event.currentTarget.value }))}
+                    className="size-9 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+                </label>
+              )}
+              {(display.template === 'ruled' || display.template === 'grid') && (
+                <label className="space-y-1.5 text-sm">
+                  <span className="flex items-center justify-between">
+                    <span>{display.template === 'grid' ? t('حجم مربعات الشبكة', 'Grid square size') : t('المسافة بين السطور', 'Line spacing')}</span>
+                    <output data-testid="setting-whiteboard-line-spacing-value">{draft.boardLineSpacing} px</output>
+                  </span>
+                  <input data-testid="setting-whiteboard-line-spacing" type="range" min={12} max={72} step={2} dir="ltr"
+                    value={draft.boardLineSpacing} onChange={(event) => setDraft((current) => ({ ...current, boardLineSpacing: Number(event.currentTarget.value) }))}
+                    className="w-full accent-[hsl(var(--petrol))]" />
+                </label>
+              )}
+              {display.template !== 'blank' && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="flex min-h-10 items-center justify-between gap-3 rounded-lg border border-border px-3 text-sm">
+                    <span>{t('لون خطوط القالب', 'Guide line color')}</span>
+                    <input type="color" value={draft.boardLineColor}
+                      onChange={(event) => setDraft((current) => ({ ...current, boardLineColor: event.currentTarget.value }))}
+                      className="size-9 cursor-pointer rounded-md border border-border bg-transparent p-1" />
+                  </label>
+                  <label className="space-y-1 rounded-lg border border-border px-3 py-1.5 text-sm">
+                    <span className="flex items-center justify-between">
+                      <span>{t('شفافية خطوط القالب', 'Guide line opacity')}</span>
+                      <output data-testid="setting-whiteboard-line-opacity-value">{draft.boardLineOpacity}%</output>
+                    </span>
+                    <input data-testid="setting-whiteboard-line-opacity" type="range" min={10} max={100} step={5} dir="ltr"
+                      value={draft.boardLineOpacity} onChange={(event) => setDraft((current) => ({ ...current, boardLineOpacity: Number(event.currentTarget.value) }))}
+                      className="w-full accent-[hsl(var(--petrol))]" />
+                  </label>
+                </div>
+              )}
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
 
       <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
         <SettingSection id="whiteboard-display-default" title={t('طريقة العرض الافتراضية', 'Default display mode')}>
@@ -469,11 +501,13 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
         paperLabel={t(...PAPER_LABELS[display.paperSize])}
         dimensions={physicalDimensionsLabel(display.paperSize, display.orientation, display.customDimensions)}
         templateLabel={t(selectedTemplate.ar, selectedTemplate.en)}
+        backgroundLabel={backgroundLabel}
+        lineSummary={lineSummary}
         width={previewSize.width} height={previewSize.height}
         templateKind={TEMPLATE_KINDS[display.template]} splitAxis={display.splitAxis} splitRatio={display.splitRatio}
         backgroundColor={backgroundColor} lineColor={draft.boardLineColor} lineOpacity={draft.boardLineOpacity} />
 
-      <div className="flex flex-col items-start justify-between gap-2 rounded-xl border border-[hsl(var(--gold)/.48)] bg-[hsl(var(--gold)/.08)] p-3 sm:flex-row sm:items-center">
+      <div className="sticky bottom-2 z-10 flex flex-col items-start justify-between gap-2 rounded-xl border border-[hsl(var(--gold)/.52)] bg-background/95 p-2.5 shadow-lg backdrop-blur-sm sm:flex-row sm:items-center">
         <div className="text-xs text-muted-foreground">
           <p className="font-semibold text-foreground">{t('حفظ إعدادات السبورات الجديدة', 'Save settings for new boards')}</p>
           <p className="mt-1">{t('لن تتغير السبورات الموجودة حتى تطبق عليها إعداداتها صراحةً.', 'Existing boards will not change until you explicitly apply their settings.')}</p>

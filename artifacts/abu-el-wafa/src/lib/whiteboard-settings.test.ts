@@ -350,8 +350,12 @@ test('whiteboard defaults use compact previews and a readable save action', asyn
     readFile(new URL('../components/whiteboard-settings-editor.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/whiteboard-settings-visuals/index.tsx', import.meta.url), 'utf8'),
   ]);
-  assert.match(editor, /max-w-\[32rem\] grid-cols-2/);
-  assert.match(editor, /sm:grid-cols-4 xl:grid-cols-6/);
+  assert.match(editor, /grid w-full grid-cols-2 gap-1\.5/);
+  assert.match(editor, /sm:grid-cols-4 lg:grid-cols-6/);
+  assert.match(editor, /Accordion type="single" collapsible/);
+  assert.match(editor, /data-testid="whiteboard-background-lines-summary"/);
+  assert.match(editor, /backgroundLabel=\{backgroundLabel\}/);
+  assert.match(editor, /className="sticky bottom-2/);
   assert.match(editor, /aria-label=\{t\('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة'/);
   assert.match(editor, /<Save className="size-4 shrink-0" strokeWidth=\{2\.5\} \/>/);
   assert.match(editor, /disabled:text-foreground disabled:opacity-100/);
@@ -360,4 +364,5 @@ test('whiteboard defaults use compact previews and a readable save action', asyn
   assert.match(visuals, /min-h-\[64px\]/);
   assert.match(visuals, /h-\[38px\]/);
   assert.match(visuals, /h-\[36px\] w-\[28px\]/);
+  assert.match(visuals, /h-\[32px\] w-\[24px\]/);
 });
