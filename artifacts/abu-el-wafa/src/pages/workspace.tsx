@@ -5068,6 +5068,7 @@ function Workspace({
   const canRedo = redoStack.current.length > 0;
   const currentObjs = cache.current.get(currentKey) ?? [];
   void annTick;
+  const canAccessTeacherTools = meta?.kind === 'pdf' || meta?.kind === 'note';
   const floatingBarExpandedForToolbar = !isFs && tb.style === 'compact' && !tb.hidden && !tb.collapsed;
   const floatingBarContainsMainAction = (item: MainToolbarItem) =>
     floatingBarExpandedForToolbar && toolbarPresentation.barTools.includes(item);
@@ -5198,10 +5199,11 @@ function Workspace({
           testId="button-geometry-lock-draw"
           t={t}
         />}
-        {meta?.kind === 'pdf' && !floatingBarContainsTeacherTools && <div className="shrink-0">
+        {canAccessTeacherTools && !floatingBarContainsTeacherTools && <div className="shrink-0">
           <IconBtn testId="button-open-teacher-tools" label={t('أدوات المعلم: قص السؤال وإخفاء الحل والامتحان', 'Teaching tools: crop, solution cover, exam')}
             active={teacherMenuOpen || !!teacherSelectionMode} expanded={teacherMenuOpen}
-            onClick={() => setTeacherMenuOpen((open) => !open)}><ClipboardCheck className="size-4" /></IconBtn>
+            onClick={() => setTeacherMenuOpen((open) => !open)}
+            className={teacherMenuOpen || !!teacherSelectionMode ? undefined : 'text-foreground'}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
 
         {visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
@@ -5263,7 +5265,7 @@ function Workspace({
                 {item === 'files' && filesOpen && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
                 {item === 'calculator' && calc.open && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
               </DropdownMenuItem>)}
-              {meta?.kind === 'pdf' && !floatingBarContainsTeacherTools && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+              {canAccessTeacherTools && !floatingBarContainsTeacherTools && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 <ClipboardCheck className="size-4" /><span>{t('أدوات المعلم', 'Teaching tools')}</span>
               </DropdownMenuItem>}
               {toolbarViewportWidth < 640 && visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <>
@@ -5310,7 +5312,8 @@ function Workspace({
         onFloatingInputControlVisibleChange={setFloatingInputControlVisible}
         t={t}
       />
-      <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} onClose={() => setTeacherMenuOpen(false)}
+      <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} pdfActionsAvailable={meta?.kind === 'pdf'}
+        onClose={() => setTeacherMenuOpen(false)}
         onSelect={startTeacherAction} onOpenScientificLibrary={() => navigate('/scientific-library')} />
       <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
 
@@ -5652,7 +5655,7 @@ function Workspace({
                 <ArrowLeft className="size-4 rtl:rotate-180" />
               </button>
             </div>
-            {meta?.kind === 'pdf' && <>
+            {canAccessTeacherTools && <>
               <span aria-hidden="true" className="h-9 w-px shrink-0 bg-border/60" />
               <div role="group" aria-label={t('أدوات الدرس والرسم', 'Teaching and drawing tools')}
                 className="flex shrink-0 items-center gap-1.5">
@@ -5663,18 +5666,20 @@ function Workspace({
                   title={t('أدوات المعلم', 'Teaching tools')}>
                   <ClipboardCheck className="size-4" />
                 </button>
-                <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
-                  aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
-                  className={cn('theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80', geometryPanelOpen && 'bg-primary text-primary-foreground')}
-                  title={t('أدوات القياس الهندسية', 'Geometry tools')}>
-                  <Ruler className="size-4" />
-                </button>
-                {geometryTools?.tool && <GeometryToolDrawToggle
-                  state={geometryTools}
-                  onChange={updateGeometryTools}
-                  testId="button-geometry-lock-draw-fullscreen"
-                  t={t}
-                />}
+                {meta?.kind === 'pdf' && <>
+                  <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
+                    aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
+                    className={cn('theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80', geometryPanelOpen && 'bg-primary text-primary-foreground')}
+                    title={t('أدوات القياس الهندسية', 'Geometry tools')}>
+                    <Ruler className="size-4" />
+                  </button>
+                  {geometryTools?.tool && <GeometryToolDrawToggle
+                    state={geometryTools}
+                    onChange={updateGeometryTools}
+                    testId="button-geometry-lock-draw-fullscreen"
+                    t={t}
+                  />}
+                </>}
               </div>
             </>}
           </div>
@@ -6129,7 +6134,7 @@ function Workspace({
             smartDock={smartDock}
             onSmartDock={setSmartDock}
             onOpenCustomizeToolbar={() => goSettings('toolbar-customize')}
-            canUseTeacherTools={meta.kind === 'pdf'}
+            canUseTeacherTools={canAccessTeacherTools}
             teacherToolsActive={teacherMenuOpen || !!teacherSelectionMode}
             onTeacherTools={() => {
               if (presenterOn) { setPresenterOn(false); remote.setPresenter({ visible: false }); }
