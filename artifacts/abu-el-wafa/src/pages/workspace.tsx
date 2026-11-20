@@ -6091,7 +6091,8 @@ function Workspace({
 
         <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')}
           aria-hidden={!filesOpen} inert={!filesOpen}
-          className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[35] flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+          className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+            filesOpen ? 'z-[90]' : 'z-[35]',
             filesPanelSide === 'end' ? 'end-0 border-s' : filesPanelSide === 'left' ? 'left-0 border-e' : 'right-0 border-s',
             filesOpen ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0',
               filesPanelSide === 'left' ? '-translate-x-full'
