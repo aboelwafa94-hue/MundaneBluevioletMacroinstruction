@@ -57,6 +57,7 @@ test('pen strokes drawn after a solution cover stay above it', () => {
 test('crop uses a clipped local canvas region and rotates output without uploading or retaining a source canvas', () => {
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const contexts = [];
+  const canvases = [];
   class Canvas {
     width = 0;
     height = 0;
@@ -66,7 +67,11 @@ test('crop uses a clipped local canvas region and rotates output without uploadi
     getContext() { contexts.push(this.context); return this.context; }
     toDataURL(type) { return `${type}:${this.width}x${this.height}`; }
   }
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => new Canvas() } });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => {
+    const canvas = new Canvas();
+    canvases.push(canvas);
+    return canvas;
+  } } });
   try {
     const source = new Canvas();
     source.width = 400; source.height = 200;
@@ -74,6 +79,13 @@ test('crop uses a clipped local canvas region and rotates output without uploadi
     assert.equal(result, 'image/png:40x80');
     assert.ok(contexts.length >= 2);
     assert.equal(source.width, 400, 'the PDF canvas is not modified');
+    assert.deepEqual(canvases.map(({ width, height }) => [width, height]), [[0, 0], [0, 0]],
+      'both temporary canvases release their pixel buffers after encoding');
+
+    const unrotated = cropCanvasToPng(source, 200, 100, [10, 10, 50, 10, 50, 30, 10, 30]);
+    assert.equal(unrotated, 'image/png:80x40');
+    assert.deepEqual([canvases[2].width, canvases[2].height], [0, 0],
+      'the unrotated temporary crop canvas is also released after encoding');
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else Reflect.deleteProperty(globalThis, 'document');

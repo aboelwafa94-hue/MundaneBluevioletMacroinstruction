@@ -1951,13 +1951,15 @@ function Workspace({
     else if (!remote.presenter.visible) remote.setPresenter({ visible: true });
     else { setPresenterOn(false); remote.setPresenter({ visible: false }); }
   }, [presenterOn, remote.presenter.visible, remote.setPresenter]);
+  const stopPresenter = useCallback(() => {
+    if (!presenterOn && !remote.presenter.visible) return;
+    setPresenterOn(false);
+    remote.setPresenter({ visible: false });
+  }, [presenterOn, remote.presenter.visible, remote.setPresenter]);
   const switchInputMode = useCallback((next: InputMode) => {
-    if (presenterOn || remote.presenter.visible) {
-      setPresenterOn(false);
-      remote.setPresenter({ visible: false });
-    }
+    stopPresenter();
     changeMode(next);
-  }, [changeMode, presenterOn, remote.presenter.visible, remote.setPresenter]);
+  }, [changeMode, stopPresenter]);
   const clearPointer = useCallback(() => remote.setPresenter({ visible: false }), [remote]);
 
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -3755,6 +3757,7 @@ function Workspace({
 
   const startTeacherAction = useCallback((action: TeacherAction) => {
     setTeacherMenuOpen(false);
+    stopPresenter();
     if (meta?.kind !== 'pdf') return;
     if (action === 'exam') {
       if (layer !== 'page') switchLayer('page');
@@ -3763,7 +3766,7 @@ function Workspace({
     }
     if (layer !== 'page') switchLayer('page');
     setTeacherSelectionMode(action);
-  }, [layer, meta?.kind, switchLayer]);
+  }, [layer, meta?.kind, stopPresenter, switchLayer]);
 
   const finishTeacherSelection = useCallback(async (
     purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number,
@@ -4574,11 +4577,15 @@ function Workspace({
 
   const setTool = useCallback((tool: Tool) => {
     setZoomPickMode(null);
-    if (tool !== 'select' && (inputMode !== 'write' || presenterOn || remote.presenter.visible)) switchInputMode('write');
+    if (tool === 'select') {
+      if (presenterOn || remote.presenter.visible) stopPresenter();
+    } else if (inputMode !== 'write' || presenterOn || remote.presenter.visible) {
+      switchInputMode('write');
+    }
     if (prefs.tool !== tool) previousToolRef.current = prefs.tool;
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
     if (tool !== 'select') setSel({ key: '', ids: [] });
-  }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, switchInputMode]);
+  }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
   tactGestureActionRef.current = (action) => {
     if (!shortcutOwner) return;
     switch (action) {
@@ -4743,6 +4750,7 @@ function Workspace({
     updateDrawingProfile(id, { width: nextWidth, quickWidths });
   };
   const pickBrush = (b: Brush) => {
+    if (presenterOn || remote.presenter.visible) switchInputMode('write');
     const profile = drawingToolSettings.profiles[b];
     const level = BRUSH_WIDTHS[b].reduce((best, width, index, list) =>
       Math.abs(width - profile.width) < Math.abs(list[best]! - profile.width) ? index : best, 0);
@@ -4751,6 +4759,7 @@ function Workspace({
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
     if (!preset) return;
+    if (presenterOn || remote.presenter.visible) switchInputMode('write');
     const profile = drawingToolSettings.profiles[preset.brush];
     const quickSlot = closestQuickWidth(preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!, profile.quickWidths);
     const width = preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!;
@@ -4827,6 +4836,7 @@ function Workspace({
     toggleMode: () => switchInputMode(inputMode === 'write' ? 'scroll' : 'write'),
     toolPen: () => {
       if (prefs.tool === 'pen') {
+        if (presenterOn || remote.presenter.visible) switchInputMode('write');
         const brush = BRUSHES[(BRUSHES.indexOf(prefs.brush) + 1) % BRUSHES.length];
         setPrefs((p) => ({ ...p, brush }));
         updateActivePenPreset({ brush });
@@ -6182,7 +6192,7 @@ function Workspace({
             canUseTeacherTools={canAccessTeacherTools}
             teacherToolsActive={teacherMenuOpen || !!teacherSelectionMode}
             onTeacherTools={() => {
-              if (presenterOn) { setPresenterOn(false); remote.setPresenter({ visible: false }); }
+              stopPresenter();
               setTeacherMenuOpen((open) => !open);
             }}
             penPresets={penPresets}
@@ -6210,21 +6220,9 @@ function Workspace({
               else void restoreDocumentAnnotations();
             }}
             onExportAnnotatedPdf={() => setPdfAnnotationExportOpen(true)}
-            onTool={(tool) => {
-              if (presenterOn) {
-                setPresenterOn(false);
-                remote.setPresenter({ visible: false });
-              }
-              setTool(tool);
-            }}
+            onTool={setTool}
             onBrush={pickBrush}
-            onShape={(shape) => {
-              if (presenterOn) {
-                setPresenterOn(false);
-                remote.setPresenter({ visible: false });
-              }
-              setTool(shape);
-            }}
+            onShape={(shape) => setTool(shape)}
             onColor={pickColor}
             onPenColor={pickPenColor}
             onLevel={pickLevel}

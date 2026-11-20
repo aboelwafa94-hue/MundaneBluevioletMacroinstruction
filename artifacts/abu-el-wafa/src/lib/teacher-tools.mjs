@@ -79,6 +79,8 @@ export function scalePointsToBox(points, start, next) {
 export function cropCanvasToPng(source, pageWidth, pageHeight, points, rotation = 0) {
   const region = normalizeSelection(points, pageWidth, pageHeight);
   if (!source || !region || !source.width || !source.height || typeof document === 'undefined') return null;
+  const normalizedRotation = ((Number(rotation) || 0) % 360 + 360) % 360;
+  if (![0, 90, 180, 270].includes(normalizedRotation)) return null;
   const { bounds } = region;
   const sourceScaleX = source.width / pageWidth;
   const sourceScaleY = source.height / pageHeight;
@@ -89,40 +91,45 @@ export function cropCanvasToPng(source, pageWidth, pageHeight, points, rotation 
   const outputHeight = Math.max(1, Math.floor(desiredHeight * downscale));
   const crop = document.createElement('canvas');
   crop.width = outputWidth; crop.height = outputHeight;
-  const context = crop.getContext('2d');
-  if (!context) return null;
-  const sx = sourceScaleX * (outputWidth / (bounds.w * sourceScaleX));
-  const sy = sourceScaleY * (outputHeight / (bounds.h * sourceScaleY));
-  context.beginPath();
-  for (let i = 0; i < region.points.length; i += 2) {
-    const x = (region.points[i] - bounds.x) * sx, y = (region.points[i + 1] - bounds.y) * sy;
-    if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
+  let rotated = null;
+  try {
+    const context = crop.getContext('2d');
+    if (!context) return null;
+    const sx = sourceScaleX * (outputWidth / (bounds.w * sourceScaleX));
+    const sy = sourceScaleY * (outputHeight / (bounds.h * sourceScaleY));
+    context.beginPath();
+    for (let i = 0; i < region.points.length; i += 2) {
+      const x = (region.points[i] - bounds.x) * sx, y = (region.points[i + 1] - bounds.y) * sy;
+      if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
+    }
+    context.closePath();
+    context.clip();
+    context.drawImage(
+      source,
+      bounds.x * sourceScaleX, bounds.y * sourceScaleY, bounds.w * sourceScaleX, bounds.h * sourceScaleY,
+      0, 0, outputWidth, outputHeight,
+    );
+    if (normalizedRotation === 0) return crop.toDataURL('image/png');
+    rotated = document.createElement('canvas');
+    rotated.width = normalizedRotation % 180 === 0 ? crop.width : crop.height;
+    rotated.height = normalizedRotation % 180 === 0 ? crop.height : crop.width;
+    const rotatedContext = rotated.getContext('2d');
+    if (!rotatedContext) return null;
+    if (normalizedRotation === 90) {
+      rotatedContext.translate(rotated.width, 0); rotatedContext.rotate(Math.PI / 2);
+    } else if (normalizedRotation === 180) {
+      rotatedContext.translate(rotated.width, rotated.height); rotatedContext.rotate(Math.PI);
+    } else {
+      rotatedContext.translate(0, rotated.height); rotatedContext.rotate(-Math.PI / 2);
+    }
+    rotatedContext.drawImage(crop, 0, 0);
+    return rotated.toDataURL('image/png');
+  } finally {
+    // The encoded PNG is now the persistent image. Release temporary pixel
+    // buffers immediately instead of waiting for a later garbage collection.
+    crop.width = 0; crop.height = 0;
+    if (rotated) { rotated.width = 0; rotated.height = 0; }
   }
-  context.closePath();
-  context.clip();
-  context.drawImage(
-    source,
-    bounds.x * sourceScaleX, bounds.y * sourceScaleY, bounds.w * sourceScaleX, bounds.h * sourceScaleY,
-    0, 0, outputWidth, outputHeight,
-  );
-  const normalizedRotation = ((Number(rotation) || 0) % 360 + 360) % 360;
-  if (normalizedRotation === 0) return crop.toDataURL('image/png');
-  if (![90, 180, 270].includes(normalizedRotation)) return null;
-  const rotated = document.createElement('canvas');
-  rotated.width = normalizedRotation % 180 === 0 ? crop.width : crop.height;
-  rotated.height = normalizedRotation % 180 === 0 ? crop.height : crop.width;
-  const rotatedContext = rotated.getContext('2d');
-  if (!rotatedContext) return null;
-  if (normalizedRotation === 90) {
-    rotatedContext.translate(rotated.width, 0); rotatedContext.rotate(Math.PI / 2);
-  } else if (normalizedRotation === 180) {
-    rotatedContext.translate(rotated.width, rotated.height); rotatedContext.rotate(Math.PI);
-  } else {
-    rotatedContext.translate(0, rotated.height); rotatedContext.rotate(-Math.PI / 2);
-  }
-  rotatedContext.drawImage(crop, 0, 0);
-  crop.width = 0; crop.height = 0;
-  return rotated.toDataURL('image/png');
 }
 
 export function validateExamQuestion(question, optionLines, correctIndex) {
