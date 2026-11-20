@@ -602,6 +602,20 @@ function isLocalBackup(value: unknown): value is LocalBackup {
     && Array.isArray(backup.blobs);
 }
 
+function isBase64Data(value: string) {
+  if (value.length % 4 !== 0) return false;
+
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const contentEnd = value.length - padding;
+  for (let index = 0; index < contentEnd; index++) {
+    const code = value.charCodeAt(index);
+    const isLetter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    const isDigit = code >= 48 && code <= 57;
+    if (!isLetter && !isDigit && code !== 43 && code !== 47) return false;
+  }
+  return true;
+}
+
 function validateLocalBackup(value: unknown): asserts value is LocalBackup {
   if (!isLocalBackup(value)) throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم');
 
@@ -652,10 +666,9 @@ function validateLocalBackup(value: unknown): asserts value is LocalBackup {
   }
 
   const blobKeys = new Set<string>();
-  const base64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
   for (const blob of value.blobs) {
     if (!blob || typeof blob.key !== 'string' || typeof blob.type !== 'string'
-      || typeof blob.data !== 'string' || !base64Pattern.test(blob.data)) {
+      || typeof blob.data !== 'string' || !isBase64Data(blob.data)) {
       throw new Error('بيانات ملف داخل النسخة الاحتياطية غير صالحة');
     }
     if (blobKeys.has(blob.key)) throw new Error('تحتوي النسخة الاحتياطية على ملف مكرر');

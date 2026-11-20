@@ -63,7 +63,12 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     await db.putFolder({ id: 'biology', name: 'Biology', createdAt: 2, parentId: 'grade-3' });
     const pdfBytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 0, 1]);
     const pptxBytes = new Uint8Array([80, 75, 3, 4, 0, 1, 2, 3, 4]);
+    const largePdfBytes = new Uint8Array(4 * 1024 * 1024).fill(7);
     await db.createDoc(meta('pdf-one', 'pdf', 'Arabic exam', 7, 'biology'), new Blob([pdfBytes], { type: 'application/pdf' }));
+    await db.createDoc(
+      { ...meta('large-pdf', 'pdf', 'Large exam', 2, 'biology'), size: largePdfBytes.byteLength },
+      new Blob([largePdfBytes], { type: 'application/pdf' }),
+    );
     await db.createDoc(meta('presentation-one', 'pptx', 'Biology lesson', 4, 'biology'), new Blob([pptxBytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
     await db.createDoc(meta('note-one', 'note', 'Study note', 1, 'biology'));
     const photoBlobKey = 'aew:whiteboard-photo:local-test-photo';
@@ -131,7 +136,16 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     );
     assert.equal((await db.getDoc('pdf-one'))?.lastPage, 7, 'invalid backup must not clear current document data');
 
+    const invalidBase64 = JSON.parse(await backup.text()) as { blobs: Array<{ data: string }> };
+    invalidBase64.blobs[0].data = `${invalidBase64.blobs[0].data.slice(0, -1)}!`;
+    await assert.rejects(
+      db.importLocalBackup(new File([JSON.stringify(invalidBase64)], 'invalid-base64-backup.json', { type: 'application/json' })),
+      /بيانات ملف داخل النسخة الاحتياطية غير صالحة/,
+    );
+    assert.equal((await db.getDoc('large-pdf'))?.size, largePdfBytes.byteLength, 'invalid base64 must not clear current document data');
+
     await db.deleteDoc('pdf-one');
+    await db.deleteDoc('large-pdf');
     await db.deleteDoc('presentation-one');
     await db.saveAnnotationBatch(sharedBoardOwner, [[sharedBoardPage, []]]);
     await db.deleteBlob(photoBlobKey);
@@ -143,6 +157,7 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
 
     await db.importLocalBackup(new File([backup], 'local-backup.json', { type: 'application/json' }));
     assert.equal((await db.getDoc('pdf-one'))?.lastPage, 7);
+    assert.equal((await db.getDoc('large-pdf'))?.size, largePdfBytes.byteLength);
     assert.equal((await db.getDoc('presentation-one'))?.lastPage, 4);
     assert.equal((await db.getDoc('presentation-one'))?.folderId, 'biology');
     assert.deepEqual((await db.listFolders()).map(({ id, parentId }) => [id, parentId]).sort(), [
@@ -150,6 +165,7 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
       ['grade-3', null],
     ]);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('pdf-one'))!.arrayBuffer()), pdfBytes);
+    assert.deepEqual(new Uint8Array(await (await db.getBlob('large-pdf'))!.arrayBuffer()), largePdfBytes);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('presentation-one'))!.arrayBuffer()), pptxBytes);
     assert.equal((await db.getDoc('note-one'))?.kind, 'note');
     assert.deepEqual((await db.getAnnotations(notePage)).map((item) => item.id), ['note-page-mark']);
