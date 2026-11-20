@@ -14,6 +14,12 @@ test('application PDF settings expose the same direction and page-turn choices a
   assert.match(source, /testId="select-default-page-turn-mode"/);
   assert.match(source, /value: 'continuous', label: t\('تمرير متصل', 'Continuous'\)/);
   assert.match(source, /value: 'spread', label: t\('صفحتان متقابلتان', 'Two-page spread'\)/);
+  assert.match(source, /testId="preview-default-page-scroll-direction"/);
+  assert.match(source, /testId="preview-default-page-turn-mode"/);
+  assert.match(source, /function PageFlowPreview/);
+  assert.match(source, /The current page appears between parts of the previous and next pages/);
+  assert.match(source, /One page at a time, with previous and next navigation/);
+  assert.match(source, /Two neighboring pages appear as an open book/);
 });
 
 test('application PDF choices save to shared defaults for new documents', () => {

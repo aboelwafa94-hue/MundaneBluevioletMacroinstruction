@@ -24,5 +24,7 @@
 - [Radial tool settings access](radial-tool-settings-access.md) — tapping an already-selected radial tool opens its settings; keep the visible arrow as a direct option.
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.
+- [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep slow drags precise while letting fast or repeated swipes cover multiple pages; do not amplify pinch-centering pans.
 - [Crystal-system shape library](crystal-system-shapes.md) — include all seven crystal systems and use one teal-and-gold geometric tool icon across the toolbar and radial menu.
 - [Scientific library access](scientific-library-access.md) — keep a labeled shortcut near Teacher Tools and show counts for each science category.
+- [Whiteboard paper defaults](whiteboard-paper-defaults.md) — defaults belong to new boards; changing an existing board’s size is explicit, confirmed, and must preserve annotations and PDF pages.
