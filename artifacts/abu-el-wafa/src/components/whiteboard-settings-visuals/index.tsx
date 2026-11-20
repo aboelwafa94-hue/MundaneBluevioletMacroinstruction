@@ -32,6 +32,7 @@ export type TemplateOptionCardProps = {
   backgroundColor?: string;
   lineColor?: string;
   lineOpacity?: number;
+  compact?: boolean;
 };
 
 export type WhiteboardSettingsPreviewProps = {
@@ -39,6 +40,8 @@ export type WhiteboardSettingsPreviewProps = {
   paperLabel: string;
   dimensions: string;
   templateLabel: string;
+  backgroundLabel?: string;
+  lineSummary?: string;
   width: number;
   height: number;
   templateKind: TemplateKind;
@@ -181,11 +184,12 @@ export function TemplateOptionCard({
   backgroundColor,
   lineColor,
   lineOpacity,
+  compact = false,
 }: TemplateOptionCardProps) {
   return (
-    <OptionButton value={value} label={label} selected={selected} onSelect={onSelect} className="min-h-[64px]" testId={`whiteboard-template-${value}`}>
-      <span className="flex h-[38px] w-full items-center justify-center">
-        <span className="block h-[36px] w-[28px] overflow-hidden rounded shadow-[0_1px_4px_hsl(220_40%_4%/.24)] ring-1 ring-[hsl(218_26%_66%/.6)] transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
+    <OptionButton value={value} label={label} selected={selected} onSelect={onSelect} className={compact ? 'min-h-[60px] p-1' : 'min-h-[64px]'} testId={`whiteboard-template-${value}`}>
+      <span className={`flex ${compact ? 'h-[34px]' : 'h-[38px]'} w-full items-center justify-center`}>
+        <span className={`block ${compact ? 'h-[32px] w-[24px]' : 'h-[36px] w-[28px]'} overflow-hidden rounded shadow-[0_1px_4px_hsl(220_40%_4%/.24)] ring-1 ring-[hsl(218_26%_66%/.6)] transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0`}>
           <TemplateGuide kind={kind} splitAxis={splitAxis} splitRatio={splitRatio} backgroundColor={backgroundColor} lineColor={lineColor} lineOpacity={lineOpacity} className="block h-full w-full" />
         </span>
       </span>
@@ -199,6 +203,8 @@ export function WhiteboardSettingsPreview({
   paperLabel,
   dimensions,
   templateLabel,
+  backgroundLabel,
+  lineSummary,
   width,
   height,
   templateKind,
@@ -225,6 +231,14 @@ export function WhiteboardSettingsPreview({
           <span dir="ltr" className="font-mono-num text-[11px]">{dimensions}</span>
           <span aria-hidden="true" className="text-[hsl(var(--gold))]">·</span>
           <span>{templateLabel}</span>
+          {backgroundLabel && <>
+            <span aria-hidden="true" className="text-[hsl(var(--gold))]">·</span>
+            <span>{backgroundLabel}</span>
+          </>}
+          {lineSummary && <>
+            <span aria-hidden="true" className="text-[hsl(var(--gold))]">·</span>
+            <span dir="auto">{lineSummary}</span>
+          </>}
         </p>
       </div>
         <div className="flex min-h-[82px] shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/45 px-4 py-2 sm:w-[156px]">
