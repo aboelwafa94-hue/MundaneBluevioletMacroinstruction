@@ -33,7 +33,7 @@ interface CalculatorScanWorkflowProps {
   open: boolean;
   initialStream: MediaStream | null;
   initialError: string | null;
-  getDocumentSource: () => DocumentScanSource | null;
+  getDocumentSource: () => DocumentScanSource | null | Promise<DocumentScanSource | null>;
   requestScreenCapture: () => Promise<MediaStream>;
   onStreamChange: (stream: MediaStream | null) => void;
   onClose: () => void;
@@ -86,6 +86,13 @@ function waitForVideoFrame(video: HTMLVideoElement) {
   });
 }
 
+function documentScanSourceLabel(kind: DocumentScanSource['kind'], english: boolean) {
+  if (kind === 'pptx') return 'PowerPoint';
+  if (kind === 'pdf') return 'PDF';
+  if (kind === 'image-note') return english ? 'Image note' : 'صورة ملاحظة';
+  return english ? 'Whiteboard' : 'السبورة';
+}
+
 export function CalculatorScanWorkflow({
   open,
   initialStream,
@@ -101,6 +108,7 @@ export function CalculatorScanWorkflow({
   const [stream, setStream] = useState<MediaStream | null>(initialStream);
   const [error, setError] = useState<string | null>(initialError);
   const [documentSource, setDocumentSource] = useState<DocumentScanSource | null>(null);
+  const [documentLoading, setDocumentLoading] = useState(false);
   const [sourceMode, setSourceMode] = useState<'document' | 'screen'>('document');
   const [screenSize, setScreenSize] = useState({ width: 0, height: 0 });
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -126,6 +134,8 @@ export function CalculatorScanWorkflow({
   const streamRef = useRef<MediaStream | null>(stream);
   const capturedUrlRef = useRef<string | null>(capturedUrl);
   const captureGenerationRef = useRef(0);
+  const documentSourceRef = useRef<DocumentScanSource | null>(documentSource);
+  const documentSourceGenerationRef = useRef(0);
   const contentRect = useMemo(
     () => fitVideoRect(containerSize.width, containerSize.height, screenSize.width, screenSize.height),
     [containerSize, screenSize],
@@ -184,15 +194,61 @@ export function CalculatorScanWorkflow({
     onStreamChange(null);
   }, [onStreamChange]);
 
+  const releaseDocumentSource = useCallback(() => {
+    const current = documentSourceRef.current;
+    documentSourceRef.current = null;
+    current?.dispose?.();
+    setDocumentSource(null);
+  }, []);
+
+  const loadOpenDocumentSource = useCallback(async () => {
+    const generation = ++documentSourceGenerationRef.current;
+    const previous = documentSourceRef.current;
+    documentSourceRef.current = null;
+    if (previous) previous.dispose?.();
+    setDocumentSource(null);
+    setDocumentLoading(true);
+    setSourceMode('document');
+    setSelection(null);
+    setError(null);
+    setStage('select');
+    stopStream(streamRef.current);
+    try {
+      const next = await getDocumentSource();
+      if (generation !== documentSourceGenerationRef.current) {
+        next?.dispose?.();
+        return;
+      }
+      const previous = documentSourceRef.current as DocumentScanSource | null;
+      if (previous !== next) previous?.dispose?.();
+      documentSourceRef.current = next;
+      setDocumentSource(next);
+      if (!next) setError(t(
+        'لا توجد صفحة PDF أو PowerPoint أو صورة ملاحظة أو سبورة جاهزة للمسح.',
+        'No PDF, PowerPoint, image note, or whiteboard page is ready to scan.',
+      ));
+    } catch (reason) {
+      if (generation !== documentSourceGenerationRef.current) return;
+      setError(reason instanceof Error ? reason.message : t(
+        'تعذر تجهيز الصفحة المفتوحة للمسح. يمكنك اختيار التقاط الشاشة يدويًا.',
+        'Could not prepare the open page for scanning. You can choose screen capture manually.',
+      ));
+    } finally {
+      if (generation === documentSourceGenerationRef.current) setDocumentLoading(false);
+    }
+  }, [getDocumentSource, stopStream, t]);
+
   const closeWorkflow = useCallback(() => {
     terminateWorker();
     stopStream(streamRef.current);
+    documentSourceGenerationRef.current++;
+    releaseDocumentSource();
     if (capturedUrl) URL.revokeObjectURL(capturedUrl);
     setCapturedUrl(null);
     setCapturedCanvas(null);
     setCapturePreparing(false);
     onClose();
-  }, [capturedUrl, onClose, stopStream, terminateWorker]);
+  }, [capturedUrl, onClose, releaseDocumentSource, stopStream, terminateWorker]);
 
   useEffect(() => {
     if (!open) return;
@@ -212,15 +268,20 @@ export function CalculatorScanWorkflow({
       terminateWorker();
       return;
     }
-    setDocumentSource(getDocumentSource());
-    setSourceMode('document');
     setStage('select');
     setSelection(null);
     setExpression('');
     setConfidence(null);
     setRecognitionMode('equation');
     setError(initialError);
-  }, [open, initialError, getDocumentSource, terminateWorker]);
+    void loadOpenDocumentSource();
+    return () => {
+      documentSourceGenerationRef.current++;
+      const current = documentSourceRef.current;
+      documentSourceRef.current = null;
+      current?.dispose?.();
+    };
+  }, [initialError, loadOpenDocumentSource, open, terminateWorker]);
 
   useEffect(() => {
     const source = documentSource?.canvas;
@@ -257,6 +318,8 @@ export function CalculatorScanWorkflow({
   }, [terminateWorker]);
 
   const requestCapture = useCallback(async () => {
+    documentSourceGenerationRef.current++;
+    setDocumentLoading(false);
     terminateWorker();
     setSourceMode('screen');
     setRecognizing(false);
@@ -277,18 +340,7 @@ export function CalculatorScanWorkflow({
     }
   }, [english, onStreamChange, requestScreenCapture, stopStream, terminateWorker]);
 
-  const selectOpenDocument = () => {
-    const source = getDocumentSource();
-    if (!source) {
-      setError(t('لا توجد صفحة PDF أو PowerPoint جاهزة حاليًا. حدّث الملف أو اختر التقاط الشاشة.', 'No rendered PDF or PowerPoint page is ready. Refresh the document source or choose screen capture.'));
-      return;
-    }
-    stopStream(streamRef.current);
-    setDocumentSource(source);
-    setSourceMode('document');
-    setSelection(null);
-    setError(null);
-  };
+  const selectOpenDocument = () => { void loadOpenDocumentSource(); };
 
   const getWorker = useCallback(async () => {
     if (workerRef.current) return workerRef.current;
@@ -517,14 +569,20 @@ export function CalculatorScanWorkflow({
                   ref={documentPreviewRef}
                   className="calculator-scan-document-preview"
                   style={{ left: contentRect.x, top: contentRect.y, width: contentRect.width, height: contentRect.height }}
-                  aria-label={t(`עמוד ${documentSource.pageNumber} מהמסמך הפתוח`, `Page ${documentSource.pageNumber} from the open document`)}
+                  aria-label={t(
+                    `${documentScanSourceLabel(documentSource.kind, false)} · صفحة ${documentSource.pageNumber}`,
+                    `${documentScanSourceLabel(documentSource.kind, true)} · page ${documentSource.pageNumber}`,
+                  )}
                 />
               )}
               {(sourceMode === 'document' ? !!documentSource : !!stream) && screenSize.width > 0 ? (
                 <>
                   <div className="calculator-scan-capture-info">
                     {sourceMode === 'document'
-                      ? t(`${documentSource?.kind === 'pptx' ? 'PowerPoint' : 'PDF'} · صفحة ${documentSource?.pageNumber}`, `${documentSource?.kind === 'pptx' ? 'PowerPoint' : 'PDF'} · page ${documentSource?.pageNumber}`)
+                      ? t(
+                        `${documentSource ? documentScanSourceLabel(documentSource.kind, false) : ''} · صفحة ${documentSource?.pageNumber}`,
+                        `${documentSource ? documentScanSourceLabel(documentSource.kind, true) : ''} · page ${documentSource?.pageNumber}`,
+                      )
                       : `${screenSize.width}×${screenSize.height} px`}
                     <span>{sourceMode === 'document'
                       ? t(`· قص مباشر من الصفحة (${screenSize.width}×${screenSize.height} px)`, `· direct page crop (${screenSize.width}×${screenSize.height} px)`)
@@ -570,14 +628,16 @@ export function CalculatorScanWorkflow({
               ) : (
                 <div className="calculator-scan-empty">
                   <div className="calculator-scan-empty-icon"><Camera className="size-7" /></div>
-                  <p className="font-semibold">{error ?? (sourceMode === 'document'
-                    ? t('لا توجد صفحة PDF أو PowerPoint مفتوحة وجاهزة.', 'No rendered PDF or PowerPoint page is ready.')
+                  <p className="font-semibold">{documentLoading
+                    ? t('جارٍ تجهيز الصفحة المفتوحة…', 'Preparing the open page…')
+                    : error ?? (sourceMode === 'document'
+                    ? t('لا توجد صفحة ملف أو صورة ملاحظة أو سبورة مفتوحة وجاهزة.', 'No open document, image note, or whiteboard page is ready.')
                     : stream ? t('جارٍ تجهيز معاينة الشاشة…', 'Preparing screen preview…') : t('لم تختر التقاط الشاشة.', 'Screen capture has not been selected.'))}</p>
                   <p>{sourceMode === 'document'
-                    ? t('افتح صفحة ملف أو حدّث مصدر الصفحة. يمكنك اختيار التقاط الشاشة يدويًا بدلًا من ذلك.', 'Open a file page or refresh the document source. You may choose screen capture instead.')
+                    ? t('افتح صفحة PDF أو PowerPoint أو صورة ملاحظة أو سبورة، ثم حدّث المصدر. ويمكنك اختيار التقاط الشاشة يدويًا.', 'Open a PDF, PowerPoint, image note, or whiteboard page, then refresh the source. Screen capture is also available.')
                     : t('اختر نافذة أو شاشة من نافذة النظام. لن تُحفَظ صورة الشاشة.', 'Choose a window or display in the system picker. The screenshot is not saved.')}</p>
                   {sourceMode === 'document'
-                    ? <button type="button" className="calculator-scan-secondary-button" onClick={selectOpenDocument}><RefreshCw className="size-4" />{t('تحديث صفحة الملف', 'Refresh open page')}</button>
+                    ? !documentLoading && <button type="button" className="calculator-scan-secondary-button" onClick={selectOpenDocument}><RefreshCw className="size-4" />{t('تحديث الصفحة', 'Refresh page')}</button>
                     : !stream && <button type="button" className="calculator-scan-secondary-button" onClick={() => void requestCapture()}><RefreshCw className="size-4" />{t('اختيار الشاشة', 'Choose screen')}</button>}
                 </div>
               )}
@@ -587,7 +647,7 @@ export function CalculatorScanWorkflow({
                 <span className="calculator-scan-limit">{sourceMode === 'document'
                   ? t('قص مباشر من ملفك المحلي؛ لا يتم تصوير واجهة التطبيق.', 'Direct crop from your local file; the app screen is not captured.')
                   : t('التقاط شاشة اختياري · بالقلم ذي المؤشر الواحد · دون إطار التحديد.', 'Optional screen capture · single-pointer stylus supported · selection frame excluded.')}</span>
-                <button type="button" data-testid="scan-source-document" aria-pressed={sourceMode === 'document'} disabled={!documentSource} onClick={selectOpenDocument} className="calculator-scan-secondary-button">{t('الملف المفتوح', 'Open document')}</button>
+                <button type="button" data-testid="scan-source-document" aria-pressed={sourceMode === 'document'} disabled={!documentSource || documentLoading} onClick={selectOpenDocument} className="calculator-scan-secondary-button">{t('الصفحة المفتوحة', 'Open page')}</button>
                 <button type="button" data-testid="scan-source-screen" aria-pressed={sourceMode === 'screen'} onClick={() => void requestCapture()} className="calculator-scan-secondary-button">{t('التقاط الشاشة', 'Capture screen')}</button>
               </div>
               <div className="flex shrink-0 gap-2">

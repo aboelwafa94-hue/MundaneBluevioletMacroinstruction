@@ -15,8 +15,168 @@ export interface CaptureCrop {
 export interface DocumentScanSource {
   canvas: HTMLCanvasElement;
   pageNumber: number;
-  kind: 'pdf' | 'pptx';
+  kind: 'pdf' | 'pptx' | 'image-note' | 'whiteboard';
   rotation?: number;
+  dispose?: () => void;
+}
+
+export interface WorkspaceScanSurface {
+  kind: 'image-note' | 'whiteboard';
+  pageNumber: number;
+  rotation?: number;
+  image?: HTMLImageElement | null;
+  background?: HTMLElement | null;
+  annotationSvg?: SVGSVGElement | null;
+  overlayCanvas?: HTMLCanvasElement | null;
+}
+
+const MAX_WORKSPACE_SCAN_PIXELS = 16_000_000;
+const MAX_WORKSPACE_SCAN_SIDE = 6_000;
+
+function scanSurfaceDimensions(surface: WorkspaceScanSurface) {
+  const viewBox = surface.annotationSvg?.getAttribute('viewBox')
+    ?.trim().split(/[\s,]+/).map(Number);
+  const viewBoxWidth = viewBox && viewBox.length === 4 && Number.isFinite(viewBox[2]) ? viewBox[2] : 0;
+  const viewBoxHeight = viewBox && viewBox.length === 4 && Number.isFinite(viewBox[3]) ? viewBox[3] : 0;
+  const width = Math.max(
+    0,
+    viewBoxWidth,
+    surface.image?.naturalWidth ?? 0,
+    surface.overlayCanvas?.width ?? 0,
+  );
+  const height = Math.max(
+    0,
+    viewBoxHeight,
+    surface.image?.naturalHeight ?? 0,
+    surface.overlayCanvas?.height ?? 0,
+  );
+  if (!width || !height) return null;
+  const scale = Math.min(
+    1,
+    MAX_WORKSPACE_SCAN_SIDE / width,
+    MAX_WORKSPACE_SCAN_SIDE / height,
+    Math.sqrt(MAX_WORKSPACE_SCAN_PIXELS / (width * height)),
+  );
+  return {
+    width,
+    height,
+    outputWidth: Math.max(1, Math.round(width * scale)),
+    outputHeight: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+async function drawWorkspaceAnnotations(
+  context: CanvasRenderingContext2D,
+  source: SVGSVGElement,
+  width: number,
+  height: number,
+) {
+  const copy = source.cloneNode(false) as SVGSVGElement;
+  copy.removeAttribute('class');
+  copy.removeAttribute('style');
+  copy.removeAttribute('data-testid');
+  copy.removeAttribute('data-annotation-key');
+  copy.removeAttribute('data-tool');
+  copy.removeAttribute('data-interactive');
+  copy.removeAttribute('tabindex');
+  copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  copy.setAttribute('width', String(width));
+  copy.setAttribute('height', String(height));
+  copy.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  copy.setAttribute('preserveAspectRatio', 'none');
+
+  for (const child of Array.from(source.children)) {
+    if (!child.hasAttribute('data-annotation-object-id')) continue;
+    const clonedChild = child.cloneNode(true) as SVGElement;
+    clonedChild.removeAttribute('data-annotation-object-id');
+    copy.append(clonedChild);
+  }
+
+  if (!copy.children.length) return;
+  for (const element of Array.from(copy.querySelectorAll('*'))) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (/^on/i.test(attribute.name) || attribute.name === 'data-testid') {
+        element.removeAttribute(attribute.name);
+      } else if (attribute.name === 'href' || attribute.name === 'xlink:href') {
+        const value = attribute.value.trim();
+        const safeEmbeddedImage = /^data:image\/(?:png|jpeg|webp|gif|bmp|avif);/i.test(value);
+        if (value && !value.startsWith('#') && !value.startsWith('blob:') && !safeEmbeddedImage) {
+          element.removeAttribute(attribute.name);
+        }
+      }
+    }
+  }
+
+  const svgBlob = new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml;charset=utf-8' });
+  try {
+    const bitmap = await createImageBitmap(svgBlob);
+    try { context.drawImage(bitmap, 0, 0, width, height); } finally { bitmap.close(); }
+  } catch {
+    const url = URL.createObjectURL(svgBlob);
+    const image = new Image();
+    try {
+      image.src = url;
+      await image.decode();
+      context.drawImage(image, 0, 0, width, height);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+/**
+ * Builds a temporary in-memory crop source from an image note or whiteboard.
+ * It is never persisted; only the selected crop and recognized text live in
+ * the scan workflow, matching the existing local-only OCR privacy boundary.
+ */
+export async function createWorkspaceScanSource(surface: WorkspaceScanSurface): Promise<DocumentScanSource | null> {
+  if (surface.kind === 'image-note' && !surface.image && !surface.annotationSvg?.querySelector('[data-annotation-object-id]')) return null;
+  if (surface.image && !surface.image.complete) {
+    try { await surface.image.decode(); } catch { return null; }
+  }
+  const dimensions = scanSurfaceDimensions(surface);
+  if (!dimensions) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = dimensions.outputWidth;
+  canvas.height = dimensions.outputHeight;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.scale(canvas.width / dimensions.width, canvas.height / dimensions.height);
+
+  if (surface.kind === 'whiteboard') {
+    const color = surface.background ? getComputedStyle(surface.background).backgroundColor : '#ffffff';
+    context.fillStyle = color && color !== 'rgba(0, 0, 0, 0)' ? color : '#ffffff';
+    context.fillRect(0, 0, dimensions.width, dimensions.height);
+    if (surface.overlayCanvas?.width && surface.overlayCanvas.height) {
+      context.globalAlpha = 0.22;
+      context.drawImage(surface.overlayCanvas, 0, 0, dimensions.width, dimensions.height);
+      context.globalAlpha = 1;
+    }
+  } else {
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, dimensions.width, dimensions.height);
+    if (surface.image?.naturalWidth && surface.image.naturalHeight) {
+      context.drawImage(surface.image, 0, 0, dimensions.width, dimensions.height);
+    }
+  }
+  if (surface.annotationSvg) {
+    try {
+      await drawWorkspaceAnnotations(context, surface.annotationSvg, dimensions.width, dimensions.height);
+    } catch {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
+  }
+
+  return {
+    canvas,
+    pageNumber: surface.pageNumber,
+    kind: surface.kind,
+    rotation: surface.rotation,
+    dispose: () => { canvas.width = 0; canvas.height = 0; },
+  };
 }
 
 /** Mirrors the page-slot rotation so selection coordinates match the visible page. */
@@ -224,8 +384,28 @@ export function enhanceGrayscalePixels(width: number, height: number, input: Uin
     gray[index] = value;
     histogram[value]++;
   }
-  const low = percentile(histogram, pixelCount, 0.04);
-  const high = Math.max(low + 1, percentile(histogram, pixelCount, 0.98));
+  let low = percentile(histogram, pixelCount, 0.04);
+  let high = percentile(histogram, pixelCount, 0.98);
+  if (high - low < 12) {
+    let min = 0;
+    while (min < 255 && histogram[min] === 0) min++;
+    let max = 255;
+    while (max > 0 && histogram[max] === 0) max--;
+    if (max - min < 12) {
+      const grayscale = new Uint8ClampedArray(input.length);
+      for (let index = 0; index < pixelCount; index++) {
+        const offset = index * 4;
+        const value = gray[index];
+        grayscale[offset] = value;
+        grayscale[offset + 1] = value;
+        grayscale[offset + 2] = value;
+        grayscale[offset + 3] = input[offset + 3];
+      }
+      return grayscale;
+    }
+    low = min;
+    high = max;
+  }
   const span = high - low;
   const contrasted = new Uint8Array(pixelCount);
   for (let index = 0; index < pixelCount; index++) {

@@ -33,7 +33,7 @@ import {
   type CalculatorKeyDef as KeyDef,
 } from '@/lib/calculator-keypad';
 import { CalculatorScanWorkflow, requestCalculatorScreenCapture } from './calculator-scan-workflow';
-import type { DocumentScanSource } from '@/lib/calculator-scan';
+import { createWorkspaceScanSource, type DocumentScanSource } from '@/lib/calculator-scan';
 import './calculator.css';
 import { shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 
@@ -48,13 +48,44 @@ interface CalcCtx {
 const Ctx = createContext<CalcCtx | null>(null);
 const CALCULATOR_BUBBLE_PIN_KEY = 'aew:calculator-bubble-pinned';
 
-function getCurrentDocumentScanSource(): DocumentScanSource | null {
+async function getCurrentDocumentScanSource(): Promise<DocumentScanSource | null> {
   const slot = document.querySelector<HTMLElement>('[data-current-page="true"]');
-  if (!slot || !['pdf', 'pptx'].includes(slot.dataset.documentKind ?? '')) return null;
+  if (!slot) return null;
+  const pageNumber = Number(slot.dataset.page);
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) return null;
+  const kind = slot.dataset.documentKind;
+  const pageLayer = slot.dataset.pageLayer;
+
+  if (pageLayer === 'board') {
+    const background = slot.querySelector<HTMLElement>('[data-testid="whiteboard-canvas-background"]');
+    if (!background) return null;
+    const annotationSvg = slot.querySelector<SVGSVGElement>('[data-testid="annotation-surface"]');
+    const overlayCanvas = slot.querySelector<HTMLCanvasElement>('[data-testid="board-source-page-overlay"] canvas');
+    return createWorkspaceScanSource({
+      kind: 'whiteboard',
+      pageNumber,
+      background,
+      annotationSvg,
+      overlayCanvas,
+    });
+  }
+
+  if (kind === 'note' && slot.dataset.imageNote === 'true') {
+    const image = slot.querySelector<HTMLImageElement>('img');
+    const annotationSvg = slot.querySelector<SVGSVGElement>('[data-testid="annotation-surface"]');
+    return createWorkspaceScanSource({
+      kind: 'image-note',
+      pageNumber,
+      rotation: Number(slot.dataset.pageRotation) || 0,
+      image,
+      annotationSvg,
+    });
+  }
+
+  if (!['pdf', 'pptx'].includes(kind ?? '')) return null;
   const canvas = slot.querySelector<HTMLCanvasElement>(
     'canvas[data-testid^="canvas-pdf-page-"], canvas[data-testid^="pptx-slide-canvas-"]',
   );
-  const pageNumber = Number(slot.dataset.page);
   if (!canvas || canvas.width <= 0 || canvas.height <= 0 || !Number.isInteger(pageNumber) || pageNumber < 1) return null;
   return {
     canvas,
@@ -1051,7 +1082,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
               <button type="button" data-testid="calc-tool-sign" aria-label={t('تغيير إشارة التعبير', 'Toggle expression sign')} onMouseDown={(e) => e.preventDefault()} onClick={toggleSign} className="calculator-top-tool calculator-sign-tool" title={t('موجب / سالب', 'Positive / negative')}><span>±</span></button>
               <button type="button" data-testid="calc-tool-angle" aria-label={t('تغيير وحدة الزوايا', 'Toggle angle unit')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-top-tool calculator-angle-tool" title={t('تبديل الدرجات والراديان', 'Switch degrees and radians')}>{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
               <button type="button" data-testid="calc-tool-more" aria-label={t('المزيد من الوظائف', 'More functions')} aria-expanded={showModeMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setModeCategory(null); setShowModeMenu((value) => !value); setShowQuickMenu(false); setShowQuickSettings(false); }} className={cn('calculator-top-tool calculator-more-tool', showModeMenu && 'is-active')} title={t('وظائف ومجموعات علمية', 'Scientific functions and groups')}><MoreHorizontal className="size-4" /><span>MORE</span></button>
-              <button type="button" data-testid="calc-tool-scan" aria-label={t('التعرف من الملف المفتوح', 'Recognize from the open document')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('حدد منطقة من صفحة PDF أو PowerPoint المفتوحة مباشرةً', 'Select a region directly from the open PDF or PowerPoint page')}><ScanLine className="size-4" /><span>SCAN</span></button>
+              <button type="button" data-testid="calc-tool-scan" aria-label={t('التعرف من الصفحة المفتوحة', 'Recognize from the open page')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('حدد منطقة من صفحة PDF أو PowerPoint أو صورة ملاحظة أو سبورة مفتوحة', 'Select an area from the open PDF, PowerPoint, image note, or whiteboard page')}><ScanLine className="size-4" /><span>SCAN</span></button>
             </div>
             {showQuickMenu && (
               <div className="calculator-utility-menu" role="menu" aria-label={t('القائمة السريعة', 'Quick menu')}>

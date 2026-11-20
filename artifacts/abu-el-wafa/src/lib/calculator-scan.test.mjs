@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   cropVideoSelection,
@@ -76,6 +77,24 @@ test('document scan crops the active rendered page canvas directly', () => {
   assert.deepEqual(drawCalls[0], [pageCanvas, 600, 400, 1200, 800, 0, 0, 1200, 800]);
 });
 
+test('open-page scanning includes image notes and whiteboards without saving page images', async () => {
+  const [calculator, workflow, workspace, scanSource] = await Promise.all([
+    readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/calculator-scan-workflow.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('./calculator-scan.ts', import.meta.url), 'utf8'),
+  ]);
+  assert.match(calculator, /pageLayer === 'board'/);
+  assert.match(calculator, /kind === 'note' && slot\.dataset\.imageNote === 'true'/);
+  assert.match(calculator, /createWorkspaceScanSource/);
+  assert.match(workspace, /data-page-layer=\{p\.layer\}/);
+  assert.match(workspace, /data-image-note=\{p\.imageNote \? 'true' : undefined\}/);
+  assert.match(scanSource, /MAX_WORKSPACE_SCAN_PIXELS/);
+  assert.match(scanSource, /drawWorkspaceAnnotations/);
+  assert.match(workflow, /Optional screen capture/);
+  assert.match(workflow, /The image exists only in memory; history stores text only, never the screenshot\./);
+});
+
 test('document scan selection follows the visible 90-degree page rotation', () => {
   const source = { width: 800, height: 600 };
   const transforms = [];
@@ -120,6 +139,27 @@ test('image cleanup produces bounded grayscale output and deskew estimate stays 
     assert.equal(enhanced[index + 3], 255);
   }
   assert.equal(estimateDeskewDegrees(2, 2, enhanced), 0);
+});
+
+test('sparse writing on a mostly white page stays visible after contrast cleanup', () => {
+  const width = 100;
+  const height = 10;
+  const input = new Uint8ClampedArray(width * height * 4);
+  for (let index = 0; index < width * height; index++) {
+    const offset = index * 4;
+    const x = index % width;
+    const value = x === 50 || x === 51 ? 0 : 255;
+    input[offset] = value;
+    input[offset + 1] = value;
+    input[offset + 2] = value;
+    input[offset + 3] = 255;
+  }
+  const enhanced = enhanceGrayscalePixels(width, height, input);
+  const darkPixel = (5 * width + 50) * 4;
+  const whitePixel = (5 * width + 99) * 4;
+  assert.ok(enhanced[darkPixel] < 20);
+  assert.ok(enhanced[whitePixel] > 245);
+  assert.equal(enhanced[whitePixel + 3], 255);
 });
 
 test('local recognition history stores expression text only and supports safe reuse', () => {
