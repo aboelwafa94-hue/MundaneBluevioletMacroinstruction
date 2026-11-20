@@ -82,3 +82,17 @@ test('laser-line style is selectable after pointer activation and saved in point
   assert.match(pointer, /presenter-laser-trail/);
   assert.match(pointer, /laserTrailDurationMs\(currentCfg\.trailDurationSeconds\)/);
 });
+
+test('selecting any tool turns off the active presenter pointer', async () => {
+  const workspace = await readSource('pages/workspace.tsx');
+  assert.match(workspace, /const stopPresenter = useCallback\(\(\) => \{\s*if \(!presenterOn && !remote\.presenter\.visible\) return;\s*setPresenterOn\(false\);\s*remote\.setPresenter\(\{ visible: false \}\);/);
+  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{\s*setZoomPickMode\(null\);\s*if \(tool === 'select'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\) \{\s*switchInputMode\('write'\);/);
+  assert.match(workspace, /toolPen: \(\) => \{\s*if \(prefs\.tool === 'pen'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) switchInputMode\('write'\);/);
+});
+
+test('Smart Dock selects the active tool to exit presenter mode instead of only opening its options', async () => {
+  const toolbar = await readSource('components/floating-toolbar.tsx');
+  assert.match(toolbar, /case 'pen':[\s\S]*?if \(p\.presenterOn\) \{ p\.onTool\('pen'\); afterAction\(true\); \}/);
+  assert.match(toolbar, /case 'highlight':[\s\S]*?if \(p\.presenterOn\) \{ p\.onTool\('highlight'\); afterAction\(true\); \}/);
+  assert.match(toolbar, /case 'shapes':[\s\S]*?p\.onTool\(p\.shape\);\s*afterAction\(true\);/);
+});

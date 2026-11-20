@@ -2370,15 +2370,20 @@ function SmartDockToolbar({ p, fly, setFly }: {
           {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}</TBtn></span>;
       case 'select': return mainButton(entry, metadata.ar, <MousePointer2 className="size-4" />, () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
       case 'pen': return mainButton(entry, metadata.ar, <SmartBrushIcon className="size-4" />, () => {
-        if (p.tool === 'pen') toggleFly('pen');
+        if (p.presenterOn) { p.onTool('pen'); afterAction(true); }
+        else if (p.tool === 'pen') toggleFly('pen');
         else { p.onTool('pen'); afterAction(true); }
       }, 'pen', p.tool === 'pen', shortcut);
       case 'highlight': return mainButton(entry, metadata.ar, <Highlighter className="size-4" />, () => {
-        if (p.tool === 'highlight') toggleFly('highlight');
+        if (p.presenterOn) { p.onTool('highlight'); afterAction(true); }
+        else if (p.tool === 'highlight') toggleFly('highlight');
         else { p.onTool('highlight'); afterAction(true); }
       }, 'highlight', p.tool === 'highlight', shortcut);
       case 'eraser': return mainButton(entry, metadata.ar, <AnnotationEraserIcon className="size-4" />, () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
-      case 'shapes': return mainButton(entry, metadata.ar, <Shapes className="size-4" />, () => { p.onTool(p.shape); afterAction(true); }, 'shape', activeShape, shortcut);
+      case 'shapes': return mainButton(entry, metadata.ar, <Shapes className="size-4" />, () => {
+        p.onTool(p.shape);
+        afterAction(true);
+      }, 'shape', activeShape, shortcut);
       case 'text': return mainButton(entry, metadata.ar, <Type className="size-4" />, () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
       case 'color': return mainButton(entry, metadata.ar, <span className="size-4 rounded-full border border-white/30" style={{ background: p.color }} />, () => toggleFly('color'), 'color');
       case 'width': return mainButton(entry, metadata.ar, <span className="rounded-full bg-current" style={{ width: 4 + p.level * 2, height: 4 + p.level * 2 }} />, () => toggleFly('width'), 'width');

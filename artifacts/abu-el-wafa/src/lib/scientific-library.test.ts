@@ -10,6 +10,7 @@ import {
 } from './scientific-diagram-assets';
 import { SCIENTIFIC_CATEGORIES } from './scientific-library-types';
 import {
+  createScientificLesson,
   createCustomScientificDiagram,
   deleteCustomScientificDiagram,
   duplicateScientificDiagram,
@@ -18,6 +19,7 @@ import {
   importScientificLibraryBackup,
   inspectScientificLibraryBackup,
   listScientificDiagramEntries,
+  listScientificLessons,
   markScientificDiagramOpened,
   saveScientificDiagramMetadata,
   setScientificDiagramFavorite,
@@ -32,6 +34,17 @@ const localStorageMock = {
 } as Storage;
 Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, configurable: true });
 globalThis.File ??= NodeFile;
+
+async function rewriteBackupManifest(backup: Blob, transform: (manifest: Record<string, any>) => void) {
+  const header = new Uint8Array(await backup.slice(0, 12).arrayBuffer());
+  const manifestLength = new DataView(header.buffer).getUint32(8, true);
+  const manifest = JSON.parse(await backup.slice(12, 12 + manifestLength).text()) as Record<string, any>;
+  transform(manifest);
+  const encodedManifest = new TextEncoder().encode(JSON.stringify(manifest));
+  const newHeader = new Uint8Array(header);
+  new DataView(newHeader.buffer).setUint32(8, encodedManifest.byteLength, true);
+  return new Blob([newHeader, encodedManifest, await backup.slice(12 + manifestLength).arrayBuffer()], { type: backup.type });
+}
 
 test('scientific catalog contains a useful original diagram for every subject area', () => {
   assert.equal(SCIENTIFIC_DIAGRAMS.length, 37);
@@ -91,6 +104,7 @@ test('custom diagrams and duplicates persist locally and only remove an unused a
     category: 'biology' as const,
     stage: 'إعدادي',
     grade: 'الثاني',
+    term: '',
     curriculumYear: '',
     chapter: 'الخلية',
     lesson: 'مراجعة',
@@ -126,7 +140,8 @@ test('scientific library backup round-trips custom diagrams, image files, favori
     description: { ar: 'وصف محلي', en: 'Local description' },
     category: 'biology' as const,
     stage: 'إعدادي',
-    grade: 'الثاني',
+    grade: 'الثاني الإعدادي',
+    term: 'الترم الأول',
     curriculumYear: '2026',
     chapter: 'الخلية',
     lesson: 'مراجعة',
@@ -138,10 +153,25 @@ test('scientific library backup round-trips custom diagrams, image files, favori
     'base64',
   ));
   const image = new File([pngBytes], 'portable.png', { type: 'image/png' });
+  assert.equal(createScientificLesson({
+    category: 'biology',
+    stage: 'إعدادي',
+    grade: 'الثاني الإعدادي',
+    term: 'الترم الأول',
+    name: 'تركيب الخلية',
+  }), true);
+  assert.equal(createScientificLesson({
+    category: 'biology',
+    stage: 'إعدادي',
+    grade: 'الثاني الإعدادي',
+    term: 'الترم الأول',
+    name: 'تركيب الخلية',
+  }), false, 'duplicate lesson names in the same class scope are not added twice');
   const sourceId = await createCustomScientificDiagram(image, metadata);
   setScientificDiagramFavorite(sourceId, true);
   setScientificDiagramFavorite('plant-cell', true);
   saveScientificDiagramMetadata('plant-cell', { topic: 'مراجعة الخلية' });
+  saveScientificDiagramMetadata(sourceId, { term: 'الترم الأول' });
   const sourceEntry = listScientificDiagramEntries().find((entry) => entry.id === sourceId);
   assert.ok(sourceEntry?.assetKey);
 
@@ -159,9 +189,11 @@ test('scientific library backup round-trips custom diagrams, image files, favori
   assert.equal(preview.newDiagrams, 1);
   assert.equal(preview.assetCount, 1);
   assert.equal(preview.overridesToMerge, 1);
+  assert.equal(preview.lessonsAdded, 1);
   const imported = await importScientificLibraryBackup(archive);
   assert.equal(imported.importedDiagrams, 1);
   assert.equal(imported.mergedOverrides, 1);
+  assert.equal(imported.lessonsAdded, 1);
   assert.equal(localStorageMock.getItem('aew:settings'), 'keep-target-settings');
   assert.deepEqual(await getBlob('existing-document-id'), existingDocumentBytes);
   const received = listScientificDiagramEntries().find((entry) => entry.id === sourceId);
@@ -169,13 +201,58 @@ test('scientific library backup round-trips custom diagrams, image files, favori
   assert.equal(received?.favorite, true);
   assert.equal((await getScientificDiagramBlob(received!))?.type, 'image/png');
   assert.equal(listScientificDiagramEntries().find((entry) => entry.id === 'plant-cell')?.topic, 'مراجعة الخلية');
+  assert.deepEqual(listScientificLessons(), [{
+    category: 'biology',
+    stage: 'إعدادي',
+    grade: 'الثاني الإعدادي',
+    term: 'الترم الأول',
+    name: 'تركيب الخلية',
+  }]);
+  assert.equal(listScientificDiagramEntries().find((entry) => entry.id === sourceId)?.term, 'الترم الأول');
 
   const secondImport = await importScientificLibraryBackup(archive);
   assert.equal(secondImport.newDiagrams, 0);
   assert.equal(secondImport.alreadyPresent, 1);
   assert.equal(secondImport.importedDiagrams, 0);
+  assert.equal(secondImport.lessonsAdded, 0);
   assert.equal(listScientificDiagramEntries().filter((entry) => entry.id === sourceId).length, 1);
   await deleteBlob('existing-document-id');
+});
+
+test('older library backups without term or lesson fields remain importable', async () => {
+  localStorageMock.clear();
+  const metadata = {
+    title: { ar: 'رسم قديم', en: 'Older diagram' },
+    description: { ar: '', en: '' },
+    category: 'biology' as const,
+    stage: '',
+    grade: '',
+    term: '',
+    curriculumYear: '',
+    chapter: '',
+    lesson: '',
+    topic: '',
+    keywords: [],
+  };
+  const pngBytes = Uint8Array.from(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK3sAAAAASUVORK5CYII=',
+    'base64',
+  ));
+  const id = await createCustomScientificDiagram(new File([pngBytes], 'older.png', { type: 'image/png' }), metadata);
+  const archive = await exportScientificLibraryBackup();
+  const sourceEntry = listScientificDiagramEntries().find((entry) => entry.id === id);
+  assert.ok(sourceEntry?.assetKey);
+  await deleteBlob(sourceEntry.assetKey);
+  const legacyArchive = await rewriteBackupManifest(archive, (manifest) => {
+    delete manifest.lessons;
+    delete manifest.custom[0].entry.term;
+  });
+  localStorageMock.clear();
+  const result = await importScientificLibraryBackup(legacyArchive);
+  assert.equal(result.importedDiagrams, 1);
+  assert.equal(result.lessonsAdded, 0);
+  assert.equal(listScientificDiagramEntries().find((entry) => entry.id === id)?.term, '');
+  assert.deepEqual(listScientificLessons(), []);
 });
 
 test('scientific library imports skip conflicting IDs and reject corrupted images before changing storage', async () => {
@@ -186,6 +263,7 @@ test('scientific library imports skip conflicting IDs and reject corrupted image
     category: 'physics' as const,
     stage: '',
     grade: '',
+    term: '',
     curriculumYear: '',
     chapter: '',
     lesson: '',
@@ -227,6 +305,7 @@ test('scientific library export refuses to create a package with a missing image
     category: 'biology' as const,
     stage: '',
     grade: '',
+    term: '',
     curriculumYear: '',
     chapter: '',
     lesson: '',
@@ -252,6 +331,7 @@ test('failed library metadata commit removes staged image blobs and preserves lo
     category: 'geology' as const,
     stage: '',
     grade: '',
+    term: '',
     curriculumYear: '',
     chapter: '',
     lesson: '',

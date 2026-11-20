@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
-import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Loader2, Pencil, Search, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
 import { useSettings } from '@/lib/settings';
 import {
-  SCIENTIFIC_CATEGORIES, SCIENTIFIC_CATEGORY_LABELS,
-  type ScientificCategory, type ScientificDiagramEntry, type ScientificDiagramMetadata,
+  SCIENTIFIC_CATEGORIES, SCIENTIFIC_CATEGORY_LABELS, SCIENTIFIC_GRADES_BY_STAGE, SCIENTIFIC_STAGES, SCIENTIFIC_TERMS,
+  type ScientificCategory, type ScientificDiagramEntry, type ScientificDiagramMetadata, type ScientificLesson,
 } from '@/lib/scientific-library-types';
 import {
-  exportScientificLibraryBackup, getScientificDiagramBlob, importScientificLibraryBackup,
+  createScientificLesson, exportScientificLibraryBackup, getScientificDiagramBlob, importScientificLibraryBackup, listScientificLessons,
   inspectScientificLibraryBackup, useScientificLibrary,
   type ScientificLibraryTransferSummary,
 } from '@/lib/scientific-library-store';
@@ -25,7 +25,7 @@ type MetadataForm = Omit<ScientificDiagramMetadata, 'keywords'> & { keywords: st
 
 const emptyMetadata: MetadataForm = {
   title: { ar: '', en: '' }, description: { ar: '', en: '' }, category: 'general-science',
-  stage: '', grade: '', curriculumYear: '', chapter: '', lesson: '', topic: '', keywords: '',
+  stage: '', grade: '', term: '', curriculumYear: '', chapter: '', lesson: '', topic: '', keywords: '',
 };
 
 function DiagramArtwork({ entry, language, className = '' }: { entry: ScientificDiagramEntry; language: 'ar' | 'en'; className?: string }) {
@@ -53,7 +53,7 @@ function metadataFromEntry(entry?: ScientificDiagramEntry): MetadataForm {
   if (!entry) return { ...emptyMetadata, title: { ...emptyMetadata.title }, description: { ...emptyMetadata.description } };
   return {
     title: { ...entry.title }, description: { ...entry.description }, category: entry.category,
-    stage: entry.stage, grade: entry.grade, curriculumYear: entry.curriculumYear,
+    stage: entry.stage, grade: entry.grade, term: entry.term, curriculumYear: entry.curriculumYear,
     chapter: entry.chapter, lesson: entry.lesson, topic: entry.topic, keywords: entry.keywords.join(', '),
   };
 }
@@ -76,9 +76,62 @@ export default function ScientificLibrary() {
   const [deleteEntry, setDeleteEntry] = useState<ScientificDiagramEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
+  const [lessonCatalog, setLessonCatalog] = useState<ScientificLesson[]>([]);
+  const [lessonCatalogError, setLessonCatalogError] = useState<string | null>(null);
+  const [lessonDraft, setLessonDraft] = useState('');
+  const [lessonComposerOpen, setLessonComposerOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const libraryBackupInput = useRef<HTMLInputElement>(null);
   const form = useForm<MetadataForm>({ defaultValues: emptyMetadata });
+  const selectedCategory = form.watch('category');
+  const selectedStage = form.watch('stage');
+  const selectedGrade = form.watch('grade');
+  const selectedTerm = form.watch('term');
+  const selectedLesson = form.watch('lesson');
+  useEffect(() => {
+    const refreshLessons = () => {
+      try {
+        setLessonCatalog(listScientificLessons());
+        setLessonCatalogError(null);
+      } catch (reason) {
+        setLessonCatalogError((reason as Error).message);
+      }
+    };
+    refreshLessons();
+    window.addEventListener('aew:scientific-library-change', refreshLessons);
+    window.addEventListener('storage', refreshLessons);
+    return () => {
+      window.removeEventListener('aew:scientific-library-change', refreshLessons);
+      window.removeEventListener('storage', refreshLessons);
+    };
+  }, []);
+  const predefinedGrades = Object.prototype.hasOwnProperty.call(SCIENTIFIC_GRADES_BY_STAGE, selectedStage)
+    ? SCIENTIFIC_GRADES_BY_STAGE[selectedStage as keyof typeof SCIENTIFIC_GRADES_BY_STAGE]
+    : [];
+  const stageOptions: Array<{ value: string; ar: string; en: string }> = [...SCIENTIFIC_STAGES];
+  if (selectedStage && !stageOptions.some((stage) => stage.value === selectedStage)) {
+    stageOptions.push({ value: selectedStage, ar: selectedStage, en: selectedStage });
+  }
+  const gradeOptions: Array<{ value: string; ar: string; en: string }> = [...predefinedGrades];
+  if (selectedGrade && !gradeOptions.some((grade) => grade.value === selectedGrade)) {
+    gradeOptions.push({ value: selectedGrade, ar: selectedGrade, en: selectedGrade });
+  }
+  const termOptions: Array<{ value: string; ar: string; en: string }> = [...SCIENTIFIC_TERMS];
+  if (selectedTerm && !termOptions.some((term) => term.value === selectedTerm)) {
+    termOptions.push({ value: selectedTerm, ar: selectedTerm, en: selectedTerm });
+  }
+  const lessonOptions = Array.from(new Set([
+    ...lessonCatalog
+      .filter((lesson) => lesson.category === selectedCategory && lesson.stage === selectedStage && lesson.grade === selectedGrade && lesson.term === selectedTerm)
+      .map((lesson) => lesson.name),
+    ...entries
+      .filter((entry) => entry.category === selectedCategory && entry.stage === selectedStage && entry.grade === selectedGrade && entry.term === selectedTerm)
+      .map((entry) => entry.lesson)
+      .filter((lesson): lesson is string => Boolean(lesson)),
+  ]));
+  const lessonCreationReady = SCIENTIFIC_STAGES.some((stage) => stage.value === selectedStage)
+    && (predefinedGrades as readonly { value: string }[]).some((grade) => grade.value === selectedGrade)
+    && SCIENTIFIC_TERMS.some((term) => term.value === selectedTerm);
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     return entries.filter((entry) => {
@@ -88,7 +141,7 @@ export default function ScientificLibrary() {
       if (!needle) return true;
       const haystack = [
         entry.title.ar, entry.title.en, entry.description.ar, entry.description.en, entry.topic,
-        entry.chapter, entry.lesson, entry.grade, ...entry.keywords,
+        entry.chapter, entry.lesson, entry.grade, entry.term, ...entry.keywords,
       ].join(' ').toLocaleLowerCase();
       return haystack.includes(needle);
     }).sort((a, b) => {
@@ -104,6 +157,8 @@ export default function ScientificLibrary() {
   const edit = (entry?: ScientificDiagramEntry) => {
     setEditEntry(entry ?? null);
     form.reset(metadataFromEntry(entry));
+    setLessonDraft('');
+    setLessonComposerOpen(false);
     setSelected(null);
   };
   const saveMetadata = form.handleSubmit((values) => {
@@ -124,10 +179,44 @@ export default function ScientificLibrary() {
     } catch (reason) { toast({ title: (reason as Error).message, variant: 'destructive' }); }
   });
 
+  const saveNewLesson = () => {
+    const name = lessonDraft.trim();
+    if (!name) {
+      toast({ title: t('اكتب اسم الدرس أولًا', 'Enter a lesson name first'), variant: 'destructive' });
+      return;
+    }
+    if (!lessonCreationReady || !SCIENTIFIC_CATEGORIES.includes(selectedCategory)) {
+      toast({ title: t('اختر المرحلة والصف والترم أولًا', 'Choose a stage, grade, and term first'), variant: 'destructive' });
+      return;
+    }
+    try {
+      const created = createScientificLesson({
+        category: selectedCategory,
+        stage: selectedStage as ScientificLesson['stage'],
+        grade: selectedGrade,
+        term: selectedTerm as ScientificLesson['term'],
+        name,
+      });
+      setLessonCatalog(listScientificLessons());
+      form.setValue('lesson', name, { shouldDirty: true, shouldValidate: true });
+      setLessonDraft('');
+      setLessonComposerOpen(false);
+      toast({
+        title: created
+          ? t('تم إنشاء الدرس وإضافته للقائمة', 'Lesson created and added to the list')
+          : t('الدرس موجود بالفعل وتم اختياره', 'Lesson already exists and was selected'),
+      });
+    } catch (reason) {
+      toast({ title: (reason as Error).message, variant: 'destructive' });
+    }
+  };
+
   const importSelected = (file?: File) => {
     if (!file) return;
     setImportFile(file);
     setEditEntry(null);
+    setLessonDraft('');
+    setLessonComposerOpen(false);
     form.reset({ ...emptyMetadata, title: { ar: file.name.replace(/\.[^.]+$/, ''), en: file.name.replace(/\.[^.]+$/, '') } });
   };
   const duplicateEntry = (entry: ScientificDiagramEntry) => {
@@ -261,6 +350,7 @@ export default function ScientificLibrary() {
       const description = [
         t(`رسوم جديدة: ${result.importedDiagrams}`, `New diagrams: ${result.importedDiagrams}`),
         t(`تعديلات مدمجة: ${result.mergedOverrides}`, `Merged edits: ${result.mergedOverrides}`),
+        t(`دروس جديدة: ${result.lessonsAdded}`, `New lessons: ${result.lessonsAdded}`),
         t(`تعارضات محفوظة دون استبدال: ${result.conflictingDiagrams + result.conflictingOverrides}`, `Conflicts kept unchanged: ${result.conflictingDiagrams + result.conflictingOverrides}`),
       ].join(' · ');
       toast({ title: t('اكتمل دمج نسخة المكتبة', 'Library backup merged'), description });
@@ -291,6 +381,11 @@ export default function ScientificLibrary() {
         {...form.register(name as 'stage')} />
     </label>;
   };
+  const categoryRegistration = form.register('category');
+  const stageRegistration = form.register('stage');
+  const gradeRegistration = form.register('grade');
+  const termRegistration = form.register('term');
+  const lessonRegistration = form.register('lesson');
 
   return <main dir={direction} className="aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground">
     <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-sm">
@@ -368,6 +463,7 @@ export default function ScientificLibrary() {
               <p className="mt-1 line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">{entry.description[language]}</p>
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {entry.grade && <span data-testid={`text-diagram-grade-${entry.id}`}>{entry.grade}</span>}
+                {entry.term && <span data-testid={`text-diagram-term-${entry.id}`} className="before:content-['·'] before:me-2">{entry.term}</span>}
                 {entry.topic && <span className="before:content-['·'] before:me-2">{entry.topic}</span>}
                 {entry.lastOpenedAt && <span className="ms-auto inline-flex items-center gap-1"><Clock3 className="size-3" />{t('تمت المراجعة', 'Viewed')}</span>}
               </div>
@@ -392,7 +488,7 @@ export default function ScientificLibrary() {
     <Dialog open={!!selected} onOpenChange={(open) => { if (!open) setSelected(null); }}>
       {selected && <DialogContent data-testid="dialog-diagram-preview" className="max-w-4xl p-0">
         <DialogHeader className="px-5 pt-6 pe-12 md:px-7">
-          <div className="text-xs text-[hsl(var(--gold))]">{SCIENTIFIC_CATEGORY_LABELS[selected.category][language]} · {selected.stage} {selected.grade}</div>
+          <div className="text-xs text-[hsl(var(--gold))]">{SCIENTIFIC_CATEGORY_LABELS[selected.category][language]} · {[selected.stage, selected.grade, selected.term].filter(Boolean).join(' · ')}</div>
           <DialogTitle data-testid="text-preview-title" className="font-display text-2xl md:text-3xl">{selected.title[language]}</DialogTitle>
           <DialogDescription>{selected.description[language]}</DialogDescription>
         </DialogHeader>
@@ -429,14 +525,68 @@ export default function ScientificLibrary() {
             {field('title', t('الاسم', 'Title'), true)}
             {field('description', t('الوصف', 'Description'), true)}
             <label className="grid gap-1.5 text-sm"><span className="text-muted-foreground">{t('المادة', 'Subject')}</span>
-              <select data-testid="select-diagram-category" className="h-11 rounded-lg border border-input bg-background px-3" {...form.register('category')}>
+              <select data-testid="select-diagram-category" className="h-11 rounded-lg border border-input bg-background px-3" {...categoryRegistration}
+                onChange={(event) => { categoryRegistration.onChange(event); form.setValue('lesson', '', { shouldDirty: true }); }}>
                 {SCIENTIFIC_CATEGORIES.map((id) => <option value={id} key={id}>{SCIENTIFIC_CATEGORY_LABELS[id][language]}</option>)}
               </select>
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
-              {field('stage', t('المرحلة', 'Stage'))}{field('grade', t('الصف', 'Grade'))}
+              <label className="grid gap-1.5 text-sm"><span className="text-muted-foreground">{t('المرحلة', 'Stage')}</span>
+                <select data-testid="select-diagram-stage" className="h-11 rounded-lg border border-input bg-background px-3" {...stageRegistration}
+                  onChange={(event) => {
+                    stageRegistration.onChange(event);
+                    form.setValue('grade', '', { shouldDirty: true });
+                    form.setValue('term', '', { shouldDirty: true });
+                    form.setValue('lesson', '', { shouldDirty: true });
+                  }}>
+                  <option value="">{t('اختر المرحلة', 'Choose a stage')}</option>
+                  {stageOptions.map((stage) => <option value={stage.value} key={stage.value}>{english ? stage.en : stage.ar}</option>)}
+                </select>
+              </label>
+              <label className="grid gap-1.5 text-sm"><span className="text-muted-foreground">{t('الصف', 'Grade')}</span>
+                <select data-testid="select-diagram-grade" disabled={!selectedStage} className="h-11 rounded-lg border border-input bg-background px-3 disabled:opacity-60" {...gradeRegistration}
+                  onChange={(event) => {
+                    gradeRegistration.onChange(event);
+                    form.setValue('term', '', { shouldDirty: true });
+                    form.setValue('lesson', '', { shouldDirty: true });
+                  }}>
+                  <option value="">{t('اختر الصف', 'Choose a grade')}</option>
+                  {gradeOptions.map((grade) => <option value={grade.value} key={grade.value}>{english ? grade.en : grade.ar}</option>)}
+                </select>
+              </label>
+              <label className="grid gap-1.5 text-sm"><span className="text-muted-foreground">{t('الترم', 'Term')}</span>
+                <select data-testid="select-diagram-term" disabled={!selectedGrade} className="h-11 rounded-lg border border-input bg-background px-3 disabled:opacity-60" {...termRegistration}
+                  onChange={(event) => { termRegistration.onChange(event); form.setValue('lesson', '', { shouldDirty: true }); }}>
+                  <option value="">{t('بدون تحديد ترم', 'Choose a term')}</option>
+                  {termOptions.map((term) => <option value={term.value} key={term.value}>{english ? term.en : term.ar}</option>)}
+                </select>
+              </label>
               {field('curriculumYear', t('السنة الدراسية', 'Curriculum year'))}{field('chapter', t('الباب', 'Chapter'))}
-              {field('lesson', t('الدرس', 'Lesson'))}{field('topic', t('الموضوع', 'Topic'))}
+              {field('topic', t('الموضوع', 'Topic'))}
+            </div>
+            <div className="grid gap-1.5 text-sm">
+              <label htmlFor="select-diagram-lesson" className="text-muted-foreground">{t('الدرس (اختياري)', 'Lesson (optional)')}</label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <select id="select-diagram-lesson" data-testid="select-diagram-lesson" disabled={!selectedTerm} className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 disabled:opacity-60" {...lessonRegistration}>
+                  <option value="">{t('بدون ربط بدرس', 'No lesson selected')}</option>
+                  {lessonOptions.map((name) => <option value={name} key={name}>{name}</option>)}
+                  {selectedLesson && !lessonOptions.includes(selectedLesson) && <option value={selectedLesson}>{selectedLesson}</option>}
+                </select>
+                <Button data-testid="button-create-lesson" type="button" variant="outline" disabled={!lessonCreationReady}
+                  aria-expanded={lessonComposerOpen} aria-controls="scientific-lesson-composer"
+                  onClick={() => { setLessonComposerOpen((open) => !open); setLessonDraft(''); }} className="min-h-11 shrink-0">
+                  <Plus />{t('إنشاء درس', 'Create lesson')}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">{t('اختيار الدرس اختياري. اختر المادة والمرحلة والصف والترم لإضافة درس محفوظ.', 'Lesson selection is optional. Choose a subject, stage, grade, and term to save a reusable lesson.')}</p>
+              {lessonComposerOpen && <div id="scientific-lesson-composer" className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/30 p-3 sm:flex-row">
+                <input data-testid="input-new-scientific-lesson" aria-label={t('اسم الدرس الجديد', 'New lesson name')} value={lessonDraft} onChange={(event) => setLessonDraft(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); saveNewLesson(); } }}
+                  maxLength={120} placeholder={t('اكتب اسم الدرس', 'Enter a lesson name')}
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+                <Button data-testid="button-save-new-lesson" type="button" onClick={saveNewLesson} className="min-h-11"><Check />{t('حفظ الدرس', 'Save lesson')}</Button>
+              </div>}
+              {lessonCatalogError && <p data-testid="status-lesson-catalog-error" role="alert" className="text-xs text-destructive">{lessonCatalogError}</p>}
             </div>
             <label className="grid gap-1.5 text-sm"><span className="text-muted-foreground">{t('كلمات مفتاحية (افصل بينها بفاصلة)', 'Keywords (comma separated)')}</span>
               <input data-testid="input-keywords" className="h-11 rounded-lg border border-input bg-background px-3" {...form.register('keywords')} />
@@ -466,6 +616,7 @@ export default function ScientificLibrary() {
               [t('موجودة بالفعل', 'Already present'), libraryBackupSummary.alreadyPresent],
               [t('تعديلات ستُدمج', 'Edits to merge'), libraryBackupSummary.overridesToMerge],
               [t('مفضلة أو فتحات ستُدمج', 'Favorite/recent updates'), libraryBackupSummary.customUpdates],
+              [t('دروس جديدة', 'New lessons'), libraryBackupSummary.lessonsAdded],
               [t('ملفات صور', 'Image files'), libraryBackupSummary.assetCount],
             ].map(([label, count]) => <div key={String(label)} className="rounded-lg border border-border bg-secondary/40 px-3 py-2">
               <div className="text-xs text-muted-foreground">{label}</div>
@@ -493,7 +644,7 @@ export default function ScientificLibrary() {
           {transferBusy && <p data-testid="status-scientific-backup-progress" role="status" aria-live="polite" className="text-sm text-muted-foreground">{t('جارٍ دمج نسخة المكتبة…', 'Merging library backup…')}</p>}
           <div className="flex flex-wrap justify-end gap-2 pt-1">
             <Button data-testid="button-cancel-scientific-backup" type="button" variant="outline" disabled={busy || transferBusy} onClick={() => { setLibraryBackupFile(null); setLibraryBackupSummary(null); }} className="min-h-11">{t('إلغاء', 'Cancel')}</Button>
-            <Button data-testid="button-confirm-scientific-backup" type="button" disabled={busy || transferBusy || (libraryBackupSummary.newDiagrams === 0 && libraryBackupSummary.overridesToMerge === 0 && libraryBackupSummary.customUpdates === 0)} onClick={confirmLibraryImport} className="min-h-11">
+            <Button data-testid="button-confirm-scientific-backup" type="button" disabled={busy || transferBusy || (libraryBackupSummary.newDiagrams === 0 && libraryBackupSummary.overridesToMerge === 0 && libraryBackupSummary.customUpdates === 0 && libraryBackupSummary.lessonsAdded === 0)} onClick={confirmLibraryImport} className="min-h-11">
               <Upload />{transferBusy ? t('جارٍ الدمج…', 'Merging…') : t('دمج النسخة', 'Merge backup')}
             </Button>
           </div>

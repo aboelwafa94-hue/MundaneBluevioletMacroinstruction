@@ -3,12 +3,16 @@ import { deleteBlob, getBlob, putBlob, uid } from './db';
 import { SCIENTIFIC_DIAGRAMS, renderScientificDiagramSvg } from './scientific-diagram-assets';
 import {
   SCIENTIFIC_CATEGORIES,
+  SCIENTIFIC_GRADES_BY_STAGE,
+  SCIENTIFIC_STAGES,
+  SCIENTIFIC_TERMS,
   type LocalizedText,
   type ScientificCategory,
   type ScientificDiagramEntry,
   type ScientificDiagramMetadata,
   type ScientificDiagramMetadataPatch,
   type ScientificDiagramSeed,
+  type ScientificLesson,
   type ScientificSource,
 } from './scientific-library-types';
 
@@ -42,6 +46,7 @@ type SavedLibrary = {
   version: 1;
   overrides: Record<string, UserOverride>;
   custom: CustomDiagram[];
+  lessons: ScientificLesson[];
 };
 
 type PortableAssetDescriptor = {
@@ -61,6 +66,7 @@ type PortableLibraryManifest = {
   exportedAt: string;
   overrides: Record<string, UserOverride>;
   custom: PortableDiagram[];
+  lessons: ScientificLesson[];
 };
 
 type PreparedPortableDiagram = {
@@ -79,6 +85,7 @@ export type ScientificLibraryTransferSummary = {
   unsupportedOverrides: number;
   assetCount: number;
   assetBytes: number;
+  lessonsAdded: number;
 };
 
 export type ScientificLibraryTransferResult = ScientificLibraryTransferSummary & {
@@ -86,7 +93,7 @@ export type ScientificLibraryTransferResult = ScientificLibraryTransferSummary &
   mergedOverrides: number;
 };
 
-const emptyState = (): SavedLibrary => ({ version: 1, overrides: {}, custom: [] });
+const emptyState = (): SavedLibrary => ({ version: 1, overrides: {}, custom: [], lessons: [] });
 const normalizeLocalized = (value: unknown, fallback: LocalizedText): LocalizedText => {
   if (!value || typeof value !== 'object') return fallback;
   const candidate = value as Partial<LocalizedText>;
@@ -106,6 +113,45 @@ const normalizeCategory = (value: unknown, fallback: ScientificCategory): Scient
 const normalizeText = (value: unknown, fallback: string, max = 120) => (
   typeof value === 'string' ? value.trim().slice(0, max) : fallback
 );
+const lessonStageSet = new Set<string>(SCIENTIFIC_STAGES.map((stage) => stage.value));
+const lessonTermSet = new Set<string>(SCIENTIFIC_TERMS.map((term) => term.value));
+const gradeValuesByStage = new Map<string, Set<string>>(
+  Object.entries(SCIENTIFIC_GRADES_BY_STAGE).map(([stage, grades]) => [stage, new Set(grades.map((grade) => grade.value))]),
+);
+
+function normalizeScientificLesson(value: unknown): ScientificLesson {
+  if (!value || typeof value !== 'object') throw new Error('بيانات الدرس غير صالحة.');
+  const candidate = value as Partial<ScientificLesson>;
+  if (typeof candidate.category !== 'string' || !categorySet.has(candidate.category)) throw new Error('اختر مادة صحيحة للدرس.');
+  if (typeof candidate.stage !== 'string' || !lessonStageSet.has(candidate.stage)) throw new Error('اختر مرحلة صحيحة للدرس.');
+  if (typeof candidate.grade !== 'string' || !gradeValuesByStage.get(candidate.stage)?.has(candidate.grade)) throw new Error('اختر صفًا صحيحًا للدرس.');
+  if (typeof candidate.term !== 'string' || !lessonTermSet.has(candidate.term)) throw new Error('اختر ترمًا صحيحًا للدرس.');
+  const name = normalizeText(candidate.name, '', 120);
+  if (!name) throw new Error('اكتب اسم الدرس.');
+  return {
+    category: candidate.category as ScientificCategory,
+    stage: candidate.stage as ScientificLesson['stage'],
+    grade: candidate.grade,
+    term: candidate.term as ScientificLesson['term'],
+    name,
+  };
+}
+
+function scientificLessonKey(lesson: ScientificLesson) {
+  return [lesson.category, lesson.stage, lesson.grade, lesson.term, lesson.name.toLocaleLowerCase()].join('\u0000');
+}
+
+function normalizeScientificLessons(value: unknown): ScientificLesson[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 5000) throw new Error('قائمة دروس المكتبة العلمية غير صالحة.');
+  const lessons = new Map<string, ScientificLesson>();
+  for (const candidate of value) {
+    const lesson = normalizeScientificLesson(candidate);
+    const key = scientificLessonKey(lesson);
+    if (!lessons.has(key)) lessons.set(key, lesson);
+  }
+  return [...lessons.values()];
+}
 
 function readSavedLibrary(): SavedLibrary {
   if (typeof localStorage === 'undefined') throw new Error('التخزين المحلي غير متاح؛ لم يتم تغيير المكتبة العلمية.');
@@ -132,6 +178,7 @@ function readSavedLibrary(): SavedLibrary {
       (entry.assetKey === null || typeof entry.assetKey === 'string') &&
       (entry.basedOnId === null || typeof entry.basedOnId === 'string')
     )),
+    lessons: normalizeScientificLessons(value.lessons),
   };
 }
 
@@ -156,6 +203,7 @@ function normalizeSeed(seed: ScientificDiagramSeed, saved: SavedLibrary): Scient
     category: normalizeCategory(override.category, seed.category),
     stage: normalizeText(override.stage, seed.stage, 80),
     grade: normalizeText(override.grade, seed.grade, 100),
+    term: normalizeText(override.term, seed.term ?? '', 40),
     curriculumYear: normalizeText(override.curriculumYear, seed.curriculumYear, 80),
     chapter: normalizeText(override.chapter, seed.chapter, 120),
     lesson: normalizeText(override.lesson, seed.lesson, 120),
@@ -183,6 +231,7 @@ function normalizeCustom(entry: CustomDiagram): ScientificDiagramEntry {
     category: normalizeCategory(entry.category, seed?.category ?? 'general-science'),
     stage: normalizeText(entry.stage, seed?.stage ?? '', 80),
     grade: normalizeText(entry.grade, seed?.grade ?? '', 100),
+    term: normalizeText(entry.term, seed?.term ?? '', 40),
     curriculumYear: normalizeText(entry.curriculumYear, seed?.curriculumYear ?? '', 80),
     chapter: normalizeText(entry.chapter, seed?.chapter ?? '', 120),
     lesson: normalizeText(entry.lesson, seed?.lesson ?? '', 120),
@@ -238,6 +287,7 @@ function normalizeMetadataPatch(entry: ScientificDiagramEntry, patch: Scientific
     category: next.category,
     stage: normalizeText(next.stage, '', 80),
     grade: normalizeText(next.grade, '', 100),
+    term: normalizeText(next.term, '', 40),
     curriculumYear: normalizeText(next.curriculumYear, '', 80),
     chapter: normalizeText(next.chapter, '', 120),
     lesson: normalizeText(next.lesson, '', 120),
@@ -252,6 +302,21 @@ export function saveScientificDiagramMetadata(id: string, patch: ScientificDiagr
   const metadata = normalizeMetadataPatch(entry, patch);
   if (entry.isCustom) persistCustomEntry(id, metadata);
   else persistBuiltInOverride(id, metadata);
+}
+
+export function listScientificLessons() {
+  return readSavedLibrary().lessons;
+}
+
+export function createScientificLesson(input: ScientificLesson) {
+  const lesson = normalizeScientificLesson(input);
+  const saved = readSavedLibrary();
+  const key = scientificLessonKey(lesson);
+  if (saved.lessons.some((entry) => scientificLessonKey(entry) === key)) return false;
+  if (saved.lessons.length >= 5000) throw new Error('وصلت إلى الحد الأقصى لعدد الدروس في المكتبة.');
+  saved.lessons.push(lesson);
+  writeSavedLibrary(saved);
+  return true;
 }
 
 export function setScientificDiagramFavorite(id: string, favorite: boolean) {
@@ -362,6 +427,7 @@ function portableDiagramEntry(value: unknown, hasAsset: boolean): Omit<CustomDia
     category,
     stage: portableString(value.stage, 'المرحلة', 80),
     grade: portableString(value.grade, 'الصف', 100),
+    term: portableString(value.term ?? '', 'الترم', 40),
     curriculumYear: portableString(value.curriculumYear, 'السنة الدراسية', 80),
     chapter: portableString(value.chapter, 'الباب', 120),
     lesson: portableString(value.lesson, 'الدرس', 120),
@@ -382,7 +448,7 @@ function portableOverride(id: string, value: unknown): UserOverride | null {
   const seed = seedById.get(id);
   if (!seed) return null;
   const allowedFields = new Set([
-    'title', 'description', 'category', 'stage', 'grade', 'curriculumYear',
+    'title', 'description', 'category', 'stage', 'grade', 'term', 'curriculumYear',
     'chapter', 'lesson', 'topic', 'keywords', 'favorite', 'lastOpenedAt', 'updatedAt',
   ]);
   if (Object.keys(value).some((key) => !allowedFields.has(key))) {
@@ -396,7 +462,7 @@ function portableOverride(id: string, value: unknown): UserOverride | null {
     if (typeof value.category !== 'string' || !categorySet.has(value.category)) throw new Error('فئة تعديل غير صالحة في نسخة المكتبة.');
     result.category = value.category as ScientificCategory;
   }
-  const textLimits = { stage: 80, grade: 100, curriculumYear: 80, chapter: 120, lesson: 120, topic: 120 } as const;
+  const textLimits = { stage: 80, grade: 100, term: 40, curriculumYear: 80, chapter: 120, lesson: 120, topic: 120 } as const;
   for (const [field, max] of Object.entries(textLimits) as Array<[keyof typeof textLimits, number]>) {
     if (field in value) result[field] = portableString(value[field], field, max);
   }
@@ -522,12 +588,14 @@ async function readPortableLibrary(file: Blob): Promise<{
     expectedOffset = end;
   }
   if (expectedOffset !== payloadBytes) throw new Error('تحتوي نسخة المكتبة على بيانات زائدة أو ملف رسم ناقص.');
+  const lessons = normalizeScientificLessons(raw.lessons);
   const manifest: PortableLibraryManifest = {
     format: 'abu-el-wafa-scientific-library',
     version: 1,
     exportedAt: raw.exportedAt,
     overrides,
     custom: [],
+    lessons,
   };
   return { manifest, diagrams, unsupportedOverrides: unsupported, assetBytes };
 }
@@ -540,6 +608,7 @@ function portableEntryContent(entry: CustomDiagram | Omit<CustomDiagram, 'assetK
     category: entry.category,
     stage: entry.stage,
     grade: entry.grade,
+    term: entry.term,
     curriculumYear: entry.curriculumYear,
     chapter: entry.chapter,
     lesson: entry.lesson,
@@ -633,6 +702,14 @@ async function prepareScientificLibraryMerge(file: Blob) {
     }
     conflictingOverrides += result.conflicts;
   }
+  const mergedLessons = [...current.lessons];
+  const lessonKeys = new Set(mergedLessons.map(scientificLessonKey));
+  for (const lesson of portable.manifest.lessons) {
+    const key = scientificLessonKey(lesson);
+    if (lessonKeys.has(key)) continue;
+    lessonKeys.add(key);
+    mergedLessons.push(lesson);
+  }
   const summary: ScientificLibraryTransferSummary = {
     diagramCount: portable.diagrams.length,
     newDiagrams: additions.length,
@@ -644,8 +721,9 @@ async function prepareScientificLibraryMerge(file: Blob) {
     unsupportedOverrides: portable.unsupportedOverrides,
     assetCount: portable.diagrams.filter((diagram) => diagram.asset).length,
     assetBytes: portable.assetBytes,
+    lessonsAdded: mergedLessons.length - current.lessons.length,
   };
-  return { current, additions, duplicateUpdates, mergedOverrides, summary };
+  return { current, additions, duplicateUpdates, mergedOverrides, mergedLessons, summary };
 }
 
 export async function exportScientificLibraryBackup(): Promise<Blob> {
@@ -678,6 +756,7 @@ export async function exportScientificLibraryBackup(): Promise<Blob> {
     exportedAt: new Date().toISOString(),
     overrides: saved.overrides,
     custom,
+    lessons: saved.lessons,
   };
   const encodedManifest = new TextEncoder().encode(JSON.stringify(manifest));
   if (encodedManifest.byteLength > MAX_LIBRARY_BACKUP_MANIFEST_BYTES) throw new Error('بيانات المكتبة تتجاوز حد الفهرس الآمن.');
@@ -699,6 +778,7 @@ export async function importScientificLibraryBackup(file: Blob): Promise<Scienti
     ...plan.current,
     overrides: { ...plan.current.overrides, ...plan.mergedOverrides },
     custom: [...plan.current.custom],
+    lessons: plan.mergedLessons,
   };
   for (const update of plan.duplicateUpdates) {
     const index = next.custom.findIndex((entry) => entry.id === update.id);
@@ -715,7 +795,7 @@ export async function importScientificLibraryBackup(file: Blob): Promise<Scienti
       next.custom.push(addition.entry);
       importedDiagrams++;
     }
-    if (importedDiagrams || Object.keys(plan.mergedOverrides).length || plan.duplicateUpdates.length) {
+    if (importedDiagrams || Object.keys(plan.mergedOverrides).length || plan.duplicateUpdates.length || plan.summary.lessonsAdded) {
       writeSavedLibrary(next);
     }
   } catch (error) {
@@ -853,6 +933,7 @@ export function duplicateScientificDiagram(id: string) {
     category: entry.category,
     stage: entry.stage,
     grade: entry.grade,
+    term: entry.term,
     curriculumYear: entry.curriculumYear,
     chapter: entry.chapter,
     lesson: entry.lesson,
