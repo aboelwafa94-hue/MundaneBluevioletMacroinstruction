@@ -5877,6 +5877,7 @@ function Workspace({
                     pdfRenderScale={meta!.kind === 'pdf' ? layout.renderScales[i] : undefined}
                     layer={layer}
                     kind={meta!.kind}
+                    imageNote={!!meta!.imageNote}
                     imageNoteUrl={meta!.imageNote && meta!.scientificDiagramEditor !== 'vector' ? imageNoteUrl : null}
                     scientificDiagramEditor={meta!.scientificDiagramEditor}
                     onExportScientificDiagram={exportScientificDiagramCopy}
@@ -6555,7 +6556,7 @@ interface SlotProps {
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
   annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number;
   rotation: PageSettings['rotation']; snap: boolean;
-  layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
+  layer: Layer; kind: DocMeta['kind']; imageNote: boolean; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
@@ -6607,6 +6608,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       data-current-page={p.current ? 'true' : undefined}
       data-document-id={p.docId}
       data-document-kind={p.kind}
+      data-page-layer={p.layer}
+      data-image-note={p.imageNote ? 'true' : undefined}
       data-page-rotation={p.rotation}
       aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
       className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
