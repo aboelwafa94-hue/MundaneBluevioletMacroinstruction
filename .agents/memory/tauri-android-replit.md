@@ -6,11 +6,12 @@ description: Replit-specific Android SDK setup and reliable validation of genera
 For Android builds in this workspace:
 - If the Android SDK package is unavailable through the Replit Nix index, use official Android command-line tools in the ignored workspace cache and verify downloads before installation.
 - Tauri's Android build may invoke Vite without the app's required `PORT` and `BASE_PATH`; set them in the build command.
+- Check `rustup toolchain list` before native Cargo validation; this workspace may have no default Rust toolchain, causing Cargo metadata/check commands to stop before compiling.
 - System `unzip -t` can reject a valid Gradle APK because of extra fields in native `.so` ZIP entries. Validate archive contents with Python `zipfile.testzip()`, then verify its signature and package metadata with Android `apksigner` and `aapt`.
 - Name each new APK with its build date and the next sequential revision suffix (`R1`, `R2`, and so on); preserve earlier APKs instead of reusing their names.
 - If an APK is too large for the workspace file card, distribute it inside a separate compressed ZIP and verify the extracted APK hash; never recompress or replace the APK itself.
 
-**Why:** The initial Android build hit missing frontend environment variables, and the standard ZIP check failed on a signed APK that passed Android signature verification.
+**Why:** Native Android/Windows checks can fail before reaching project code when the local Rust toolchain is absent; the initial Android build also needed frontend environment variables, and the standard ZIP check failed on a signed APK that passed Android signature verification.
 
 **Why:** The user asked for date-plus-revision APK names because repeated builds on one date were difficult to distinguish.
 
