@@ -729,6 +729,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     }
     onSelect([...next]);
   };
+  const clearSelectionAndReturnToPen = (hit: AnnObj | null) => {
+    onSelect(hit ? [hit.id] : []);
+    if (!hit) onToolChange('pen');
+  };
   const selectedObjects = objects.filter((object) => !object.hidden && selSet.has(object.id));
   const setDiagramLayerVisible = (layer: NonNullable<AnnObj['diagramLayer']>, visible: boolean) => {
     const next = objectsRef.current.map((object) => {
@@ -1283,8 +1287,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       setLasso(null);
       if (!g.moved) {
         const hit = topHit(g.sx, g.sy);
-        selectHit(hit, e.shiftKey);
-        if (!hit) onToolChange('pen');
+        if (hit) selectHit(hit, e.shiftKey);
+        else clearSelectionAndReturnToPen(hit);
       } else onSelect(lassoSelect(objects.filter((object) => !object.hidden), poly));
     }
   };
@@ -1550,7 +1554,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       </svg>
 
       <div className="pointer-events-none absolute inset-0">
-        {objects.filter((object): object is SolutionCoverObj => object.type === 'solution-cover' && !object.hidden).map((cover) => (
+        {objects.filter((object): object is SolutionCoverObj => object.type === 'solution-cover').filter((cover) => !(cover as AnnObj).hidden).map((cover) => (
           <SolutionCoverRevealControl
             key={cover.id}
             cover={cover}
