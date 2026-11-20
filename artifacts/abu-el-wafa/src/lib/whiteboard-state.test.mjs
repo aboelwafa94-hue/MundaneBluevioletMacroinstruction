@@ -6,6 +6,7 @@ import {
   DEFAULT_WHITEBOARD_DISPLAY,
   layerViewFor,
   normalizeBoardPageReferences,
+  insertBoardPageReferencesAfter,
   normalizeLayerView,
   normalizeWhiteboardDisplaySettings,
   normalizeWhiteboardDisplayOverrides,
@@ -58,6 +59,9 @@ test('board source-page references are independent, optional, and stable while n
   assert.equal(sourcePageForBoardPage(unlinked, 2, 12), null);
   assert.equal(sourcePageForBoardPage(edited, 2, 12), 7);
   assert.deepEqual(normalizeBoardPageReferences({ 1: 3, 2: 900, bad: 1, 4: null }, 12), { 1: 3, 4: null });
+  assert.deepEqual(insertBoardPageReferencesAfter({ 1: 2, 2: 5, 4: null }, 1, 12), {
+    1: 2, 3: 5, 5: null,
+  });
 });
 
 test('whiteboard view settings normalize safe defaults and page selections', () => {

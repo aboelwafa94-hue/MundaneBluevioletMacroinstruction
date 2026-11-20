@@ -300,8 +300,14 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /data-collapse-level=\{readerControls\.collapseLevel\}/);
   assert.match(dock, /const next = nextReaderControlsVisibility\(state\)/);
   assert.match(workspace, /normalizeReaderControlsVisibility\(saved, legacyCollapsed\)/);
-  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?button-reader-controls-zoom-lock[\s\S]*?<\/>\}/);
+  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?layer === 'board' \? \([\s\S]*?button-add-whiteboard-page-quick[\s\S]*?: \([\s\S]*?button-reader-controls-zoom-lock[\s\S]*?<\/>\}/);
   assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
+  assert.match(workspace, /data-testid="button-add-whiteboard-page-gesture"[\s\S]*?onPointerDown=\{startBoardAddGesture\}[\s\S]*?onWheel=\{addPageFromBoardWheel\}/);
+  assert.match(workspace, /gesture\.startY - event\.clientY >= 48/);
+  assert.match(workspace, /event\.deltaY >= 0 \|\| !canAddNextWhiteboardPage/);
+  assert.match(workspace, /pages\.splice\(Math\.min\(activePage, pages\.length\), 0, insertedPage\)/);
+  assert.match(workspace, /insertBoardPageReferencesAfter\(stored, activePage/);
+  assert.match(workspace, /updates\.set\(annotationKeyFor\('board', boardPage\), \[\]\)/);
   assert.match(dock, /fullscreen-reader-controls-surface/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\) !important/s);
@@ -316,11 +322,12 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   visibility = nextReaderControlsVisibility(visibility);
   assert.deepEqual(visibility, { collapseLevel: 2, collapseDirection: 'collapse' });
   visibility = nextReaderControlsVisibility(visibility);
-  assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'collapse' });
-  visibility = nextReaderControlsVisibility(visibility);
   assert.deepEqual(visibility, { collapseLevel: 0, collapseDirection: 'expand' });
   visibility = nextReaderControlsVisibility(visibility);
   assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'expand' });
+  assert.deepEqual(normalizeReaderControlsVisibility({ collapseLevel: 1, collapseDirection: 'collapse' }, false), {
+    collapseLevel: 1, collapseDirection: 'expand',
+  });
 });
 
 test('fullscreen right controls cycle collapsed, page number, all controls, then collapsed', () => {
