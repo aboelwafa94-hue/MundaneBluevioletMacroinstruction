@@ -227,8 +227,8 @@ export function WhiteboardSettingsEditor({ values, customPresets, onApply, onCus
         <button type="button" data-testid="button-apply-whiteboard-defaults" aria-label={t('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة', 'Save whiteboard settings as defaults for new boards')}
           title={t('حفظ إعدادات السبورة كافتراضي للسبورات الجديدة', 'Save whiteboard settings as defaults for new boards')} onClick={saveSettings}
           disabled={!isDirty || Boolean(dimensionError)}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[hsl(var(--petrol))] px-3 text-xs font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[hsl(var(--petrol)/.28)] disabled:text-foreground disabled:opacity-100 disabled:shadow-none">
-          {saved ? <Check className="size-4 shrink-0" strokeWidth={2.5} /> : <Save className="size-4 shrink-0" strokeWidth={2.5} />}
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-primary/70 bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-border disabled:bg-secondary disabled:text-secondary-foreground disabled:opacity-100 disabled:shadow-none">
+          {saved ? <Check className="size-4 shrink-0" strokeWidth={2.75} /> : <Save className="size-4 shrink-0" strokeWidth={2.75} />}
           <span>{saved ? t('تم الحفظ', 'Saved') : t('حفظ الافتراضي', 'Save defaults')}</span>
         </button>
       </div>
