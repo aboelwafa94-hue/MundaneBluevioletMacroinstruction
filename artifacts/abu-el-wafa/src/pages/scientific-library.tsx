@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
-import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Pencil, Search, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Loader2, Pencil, Search, Trash2, Upload, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -17,6 +17,8 @@ import {
 } from '@/lib/scientific-library-store';
 import { scientificDiagramDataUri } from '@/lib/scientific-diagram-assets';
 import { useToast } from '@/hooks/use-toast';
+import { annKey, createDoc, uid, type DocMeta } from '@/lib/db';
+import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 
 type Scope = 'all' | 'favorites' | 'recent';
 type MetadataForm = Omit<ScientificDiagramMetadata, 'keywords'> & { keywords: string };
@@ -142,6 +144,87 @@ export default function ScientificLibrary() {
       toast({ title: t('تمت إزالة الرسم المضاف', 'Added diagram removed') });
       setDeleteEntry(null); setSelected(null); refresh();
     }).catch((reason) => toast({ title: (reason as Error).message, variant: 'destructive' })).finally(() => setBusy(false));
+  };
+  const openDiagramEditor = async (entry: ScientificDiagramEntry) => {
+    setBusy(true);
+    try {
+      const blob = await getScientificDiagramBlob(entry, language);
+      if (!blob) throw new Error('ملف الرسم غير موجود في المكتبة المحلية.');
+      let pageWidth = 0;
+      let pageHeight = 0;
+      let mode: DocMeta['scientificDiagramEditor'] = 'raster';
+      let svgUsesImageFallback = false;
+      let initialObjects = [] as Awaited<ReturnType<typeof parseScientificSvg>>['objects'];
+      if (blob.type === 'image/svg+xml') {
+        try {
+          const parsed = parseScientificSvg(await blob.text());
+          pageWidth = parsed.width;
+          pageHeight = parsed.height;
+          if (parsed.fullySupported) {
+            mode = 'vector';
+            initialObjects = parsed.objects;
+          } else svgUsesImageFallback = true;
+        } catch {
+          // A valid SVG can still be annotated as an image if this browser cannot parse its vector elements.
+          svgUsesImageFallback = true;
+        }
+      }
+      if (!pageWidth || !pageHeight) {
+        const url = URL.createObjectURL(blob);
+        try {
+          const image = new Image();
+          await new Promise<void>((resolve, reject) => {
+            image.onload = () => resolve();
+            image.onerror = () => reject(new Error('تعذر فتح صورة الرسم على هذا الجهاز.'));
+            image.src = url;
+          });
+          pageWidth = image.naturalWidth;
+          pageHeight = image.naturalHeight;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      if (!Number.isFinite(pageWidth) || !Number.isFinite(pageHeight) || pageWidth <= 0 || pageHeight <= 0
+        || pageWidth > 12000 || pageHeight > 12000) {
+        throw new Error('أبعاد الرسم لا يمكن فتحها بأمان في مساحة الشرح.');
+      }
+      const now = Date.now();
+      const id = uid();
+      const meta: DocMeta = {
+        id,
+        kind: 'note',
+        title: `${entry.title[language]} — نسخة شرح`,
+        createdAt: now,
+        updatedAt: now,
+        openedAt: now,
+        favorite: false,
+        folderId: null,
+        pageCount: 1,
+        size: blob.size,
+        thumbnail: null,
+        lastPage: 1,
+        paper: 'plain',
+        pageWidth,
+        pageHeight,
+        imageNote: true,
+        scientificDiagramEditor: mode,
+      };
+      await createDoc(meta, blob, mode === 'vector' ? [[annKey(id, 'page', 1), initialObjects]] : []);
+      setSelected(null);
+      toast({
+        title: t('فُتحت نسخة مستقلة للتحرير', 'An independent editing copy is ready'),
+        description: mode === 'vector'
+          ? t('مكوّنات الرسم قابلة للتحرير، والأصل في المكتبة لم يتغير.', 'Diagram components are editable; the library original is unchanged.')
+          : svgUsesImageFallback
+            ? t('بعض عناصر SVG لا تدعم التحرير المنفصل؛ فُتح الرسم كصورة مع بقاء الأصل في المكتبة دون تغيير.', 'Some SVG elements cannot be separated for editing; opened as an image, with the library original unchanged.')
+            : t('يمكنك التحريك والتكبير وإضافة الشرح. الأصل في المكتبة لم يتغير.', 'You can pan, zoom, and annotate. The library original is unchanged.'),
+      });
+      navigate(`/document/${encodeURIComponent(id)}`);
+    } catch (reason) {
+      toast({ title: t('تعذر فتح الرسم للتحرير', 'Could not open the diagram for editing'), description: (reason as Error).message, variant: 'destructive' });
+    } finally {
+      setBusy(false);
+    }
   };
   const downloadLibraryBackup = () => {
     setTransferBusy(true);
@@ -325,6 +408,10 @@ export default function ScientificLibrary() {
               {selected.source.url && <a data-testid="link-source-url" href={selected.source.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-primary underline underline-offset-2">{selected.source.url}</a>}
             </section>
             <div className="flex flex-wrap gap-2">
+              <Button data-testid="button-open-diagram-editor" disabled={busy} onClick={() => { void openDiagramEditor(selected); }} className="min-h-11">
+                {busy ? <Loader2 className="animate-spin" /> : <Pencil />}
+                {busy ? t('جارٍ فتح نسخة الشرح…', 'Opening editing copy…') : t('فتح للتحرير والشرح', 'Open to edit and annotate')}
+              </Button>
               <Button data-testid="button-edit-metadata" variant="outline" onClick={() => edit(selected)} className="min-h-11"><Pencil />{t('تعديل البيانات', 'Edit details')}</Button>
               <Button data-testid="button-preview-duplicate" variant="secondary" onClick={() => duplicateEntry(selected)} className="min-h-11"><Copy />{t('إنشاء نسخة', 'Duplicate')}</Button>
               {selected.isCustom && <Button data-testid="button-request-remove" variant="destructive" onClick={() => setDeleteEntry(selected)} className="min-h-11"><Trash2 />{t('إزالة', 'Remove')}</Button>}

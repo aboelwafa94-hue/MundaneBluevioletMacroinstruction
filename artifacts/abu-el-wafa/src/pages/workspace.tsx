@@ -88,7 +88,8 @@ import {
   shouldUseSmoothPageJump,
 } from '@/lib/pdf-page-navigation';
 import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
-import { createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
+import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
+import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
@@ -3665,6 +3666,46 @@ function Workspace({
     apply(k, next);
   }, [apply]);
 
+  const exportScientificDiagramCopy = useCallback(async () => {
+    if (!meta?.imageNote || !meta.scientificDiagramEditor) return;
+    try {
+      const key = annotationKeyFor('page', page);
+      const source = meta.scientificDiagramEditor === 'raster' ? await getBlob(docId) : null;
+      if (meta.scientificDiagramEditor === 'raster' && !source) throw new Error('الصورة الأصلية غير موجودة في التخزين المحلي.');
+      const objects = cache.current.get(key) ?? await getAnnotations(key);
+      const dimensions = sizes?.[page - 1] ?? { w: meta.pageWidth ?? NOTE_SIZE.w, h: meta.pageHeight ?? NOTE_SIZE.h };
+      const image = await createAnnotatedImageCopy(source ?? null, objects, dimensions.w, dimensions.h);
+      const name = meta.title.normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().slice(0, 90) || 'رسم علمي';
+      downloadLocalFile(await image.arrayBuffer(), 'image/png', `${name}-مشروح.png`);
+      toast({ title: 'تم حفظ نسخة PNG مشروحة', description: 'بقي الرسم الأصلي في المكتبة دون تغيير.' });
+    } catch (reason) {
+      toast({ title: 'تعذر حفظ النسخة المشروحة', description: (reason as Error).message, variant: 'destructive' });
+    }
+  }, [annotationKeyFor, docId, meta, page, sizes, toast]);
+
+  const restoreScientificDiagramOriginal = useCallback(() => {
+    if (!meta?.scientificDiagramEditor) return;
+    if (!window.confirm('سيُزال الشرح الحالي من نسخة العمل وتعود مكوّنات الرسم إلى حالتها الأصلية. لن يتغير الرسم الموجود في المكتبة. هل تريد المتابعة؟')) return;
+    void (async () => {
+      try {
+        const key = annotationKeyFor('page', page);
+        if (meta.scientificDiagramEditor === 'vector') {
+          const source = await getBlob(docId);
+          if (!source) throw new Error('ملف الرسم الأصلي غير موجود.');
+          const parsed = parseScientificSvg(await source.text());
+          if (!parsed.fullySupported) throw new Error('تعذر إعادة تكوين عناصر الرسم الأصلية بأمان.');
+          commit(key, parsed.objects);
+        } else {
+          commit(key, []);
+        }
+        setSel({ key: '', ids: [] });
+        toast({ title: 'عادت نسخة الشرح إلى أصلها', description: 'الرسم في المكتبة لم يتغير.' });
+      } catch (reason) {
+        toast({ title: 'تعذرت استعادة الأصل', description: (reason as Error).message, variant: 'destructive' });
+      }
+    })();
+  }, [annotationKeyFor, commit, docId, meta, page, toast]);
+
   const commitGroup = useCallback((rawChanges: HistChange[]) => {
     const changes = rawChanges.filter((change) => change.before !== change.after);
     if (!changes.length) return;
@@ -5836,9 +5877,12 @@ function Workspace({
                     pdfRenderScale={meta!.kind === 'pdf' ? layout.renderScales[i] : undefined}
                     layer={layer}
                     kind={meta!.kind}
-                    imageNoteUrl={meta!.imageNote ? imageNoteUrl : null}
+                    imageNoteUrl={meta!.imageNote && meta!.scientificDiagramEditor !== 'vector' ? imageNoteUrl : null}
+                    scientificDiagramEditor={meta!.scientificDiagramEditor}
+                    onExportScientificDiagram={exportScientificDiagramCopy}
+                    onRestoreScientificDiagram={restoreScientificDiagramOriginal}
                     fullscreen={isFs}
-                    paper={meta!.paper ?? 'grid'}
+                    paper={meta!.scientificDiagramEditor === 'vector' ? 'plain' : meta!.paper ?? 'grid'}
                     boardBackground={boardAppearance.background}
                     boardCustomColor={boardAppearance.customColor}
                     boardTemplate={boardAppearance.template}
@@ -6511,7 +6555,9 @@ interface SlotProps {
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
   annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number;
   rotation: PageSettings['rotation']; snap: boolean;
-  layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+  layer: Layer; kind: DocMeta['kind']; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
+  onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
+  pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
@@ -6640,6 +6686,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             drawingProfile={p.drawingProfile}
             highlightBehindInk={p.highlightBehindInk}
             smartShapeSettings={p.smartShapeSettings}
+            scientificDiagramEditor={p.current && p.layer === 'page' ? p.scientificDiagramEditor : undefined}
+            onExportScientificDiagram={p.onExportScientificDiagram}
+            onRestoreScientificDiagram={p.onRestoreScientificDiagram}
             onPressureCapability={p.onPressureCapability}
             onPressureReport={p.onPressureReport}
           />

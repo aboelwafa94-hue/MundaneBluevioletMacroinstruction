@@ -26,6 +26,8 @@ export interface DocMeta {
   sample?: boolean;
   /** A local image imported as a single-page annotation workspace. */
   imageNote?: boolean;
+  /** Marks a local copy opened from the scientific library, without changing its source entry. */
+  scientificDiagramEditor?: 'raster' | 'vector';
   /** Stored PPTX page geometry in the viewer's logical coordinate space. */
   pageWidth?: number;
   pageHeight?: number;

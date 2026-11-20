@@ -88,6 +88,60 @@ async function bitmapFromSvg(svg: string): Promise<ImageBitmap | HTMLImageElemen
   }
 }
 
+async function bitmapFromBlob(blob: Blob): Promise<ImageBitmap | HTMLImageElement> {
+  if (typeof createImageBitmap === 'function') {
+    try { return await createImageBitmap(blob); } catch { /* Use the WebView-compatible image decoder below. */ }
+  }
+  const image = new Image();
+  const url = URL.createObjectURL(blob);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('تعذر فتح الصورة الأصلية للتصدير'));
+      image.src = url;
+    });
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Exports an image-note/diagram and its visible annotations as a separate PNG copy. */
+export async function createAnnotatedImageCopy(
+  source: Blob | null,
+  objects: AnnObj[],
+  width: number,
+  height: number,
+): Promise<Blob> {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > 12000 || height > 12000) {
+    throw new Error('أبعاد الصورة غير صالحة للتصدير.');
+  }
+  const scale = Math.min(1, 8192 / width, 8192 / height, Math.sqrt(32_000_000 / (width * height)));
+  const outWidth = Math.max(1, Math.round(width * scale));
+  const outHeight = Math.max(1, Math.round(height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = outWidth;
+  canvas.height = outHeight;
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) throw new Error('تعذر إنشاء صورة التصدير.');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, outWidth, outHeight);
+  if (source) {
+    const image = await bitmapFromBlob(source);
+    try { context.drawImage(image, 0, 0, outWidth, outHeight); }
+    finally { if ('close' in image && typeof image.close === 'function') image.close(); }
+  }
+  const overlay = await bitmapFromSvg(await svgForAnnotations(objects, width, height));
+  try { context.drawImage(overlay, 0, 0, outWidth, outHeight); }
+  finally { if ('close' in overlay && typeof overlay.close === 'function') overlay.close(); }
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((value) => value ? resolve(value) : reject(new Error('تعذر إنشاء ملف PNG المشروح')), 'image/png');
+  });
+  canvas.width = 0;
+  canvas.height = 0;
+  return blob;
+}
+
 async function renderPage(
   page: WhiteboardExportPage,
   appearance: WhiteboardExportAppearance,
