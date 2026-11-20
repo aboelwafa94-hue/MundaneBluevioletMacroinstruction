@@ -9,5 +9,7 @@ export const modules: ModuleMap = {
   "./components/mockups/calculator-reference/ScientificLayout.tsx": () => import("../components/mockups/calculator-reference/ScientificLayout.tsx"),
   "./components/mockups/eraser-options-panel/Current.tsx": () => import("../components/mockups/eraser-options-panel/Current.tsx"),
   "./components/mockups/settings-navigation/Current.tsx": () => import("../components/mockups/settings-navigation/Current.tsx"),
-  "./components/mockups/settings-navigation/Refined.tsx": () => import("../components/mockups/settings-navigation/Refined.tsx")
+  "./components/mockups/settings-navigation/Refined.tsx": () => import("../components/mockups/settings-navigation/Refined.tsx"),
+  "./components/mockups/startup-splash-contrast/ContrastFix.tsx": () => import("../components/mockups/startup-splash-contrast/ContrastFix.tsx"),
+  "./components/mockups/startup-splash-contrast/Current.tsx": () => import("../components/mockups/startup-splash-contrast/Current.tsx")
 };
