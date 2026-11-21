@@ -80,12 +80,22 @@ export type ScientificLibraryTransferSummary = {
   alreadyPresent: number;
   customUpdates: number;
   conflictingDiagrams: number;
+  conflictingItems: ScientificLibraryTransferConflict[];
+  conflictingItemCount: number;
+  conflictingItemsTruncated: boolean;
   overridesToMerge: number;
   conflictingOverrides: number;
   unsupportedOverrides: number;
   assetCount: number;
   assetBytes: number;
   lessonsAdded: number;
+};
+
+export type ScientificLibraryTransferConflict = {
+  id: string;
+  title: LocalizedText;
+  diagramConflict: boolean;
+  metadataConflict: boolean;
 };
 
 export type ScientificLibraryTransferResult = ScientificLibraryTransferSummary & {
@@ -357,6 +367,7 @@ const MAX_LIBRARY_BACKUP_ASSET_BYTES = 20 * 1024 * 1024;
 const MAX_LIBRARY_BACKUP_PAYLOAD_BYTES = 200 * 1024 * 1024;
 const MAX_LIBRARY_BACKUP_MANIFEST_BYTES = 5 * 1024 * 1024;
 const MAX_LIBRARY_BACKUP_ENTRIES = 500;
+const MAX_REPORTED_LIBRARY_CONFLICTS = 100;
 const portableIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -657,6 +668,35 @@ async function prepareScientificLibraryMerge(file: Blob) {
   const portable = await readPortableLibrary(file);
   const current = readSavedLibrary();
   const currentById = new Map(current.custom.map((entry) => [entry.id, entry]));
+  const conflictDetails = new Map<string, ScientificLibraryTransferConflict>();
+  const seenConflictIds = new Set<string>();
+  let conflictingItemCount = 0;
+  const conflictTitle = (id: string, fallback?: LocalizedText): LocalizedText => {
+    const custom = currentById.get(id);
+    if (custom) return custom.title;
+    const seed = seedById.get(id);
+    if (seed) return normalizeSeed(seed, current).title;
+    return fallback ?? { ar: id, en: id };
+  };
+  const recordConflict = (id: string, title: LocalizedText, kind: 'diagram' | 'metadata') => {
+    const existing = conflictDetails.get(id);
+    if (existing) {
+      if (kind === 'diagram') existing.diagramConflict = true;
+      else existing.metadataConflict = true;
+      return;
+    }
+    if (seenConflictIds.has(id)) return;
+    seenConflictIds.add(id);
+    conflictingItemCount++;
+    if (conflictDetails.size < MAX_REPORTED_LIBRARY_CONFLICTS) {
+      conflictDetails.set(id, {
+        id,
+        title: { ...title },
+        diagramConflict: kind === 'diagram',
+        metadataConflict: kind === 'metadata',
+      });
+    }
+  };
   const additions: Array<{ entry: CustomDiagram; asset: Blob | null }> = [];
   const duplicateUpdates: Array<{ id: string; favorite: boolean; lastOpenedAt: number | null }> = [];
   let alreadyPresent = 0;
@@ -666,12 +706,14 @@ async function prepareScientificLibraryMerge(file: Blob) {
     const existing = currentById.get(incoming.id);
     if (seedById.has(incoming.id)) {
       conflictingDiagrams++;
+      recordConflict(incoming.id, conflictTitle(incoming.id, incoming.title), 'diagram');
       continue;
     }
     if (!existing) {
       const assetKey = diagram.asset ? `${ASSET_KEY_PREFIX}${incoming.id}` : null;
       if (assetKey && await getBlob(assetKey)) {
         conflictingDiagrams++;
+        recordConflict(incoming.id, conflictTitle(incoming.id, incoming.title), 'diagram');
         continue;
       }
       additions.push({ entry: { ...incoming, assetKey }, asset: diagram.asset });
@@ -682,6 +724,7 @@ async function prepareScientificLibraryMerge(file: Blob) {
       && await blobsMatch(currentAsset, diagram.asset);
     if (!sameContent) {
       conflictingDiagrams++;
+      recordConflict(incoming.id, conflictTitle(incoming.id, incoming.title), 'diagram');
       continue;
     }
     alreadyPresent++;
@@ -701,6 +744,7 @@ async function prepareScientificLibraryMerge(file: Blob) {
       overridesToMerge++;
     }
     conflictingOverrides += result.conflicts;
+    if (result.conflicts) recordConflict(id, conflictTitle(id), 'metadata');
   }
   const mergedLessons = [...current.lessons];
   const lessonKeys = new Set(mergedLessons.map(scientificLessonKey));
@@ -716,6 +760,9 @@ async function prepareScientificLibraryMerge(file: Blob) {
     alreadyPresent,
     customUpdates: duplicateUpdates.length,
     conflictingDiagrams,
+    conflictingItems: [...conflictDetails.values()],
+    conflictingItemCount,
+    conflictingItemsTruncated: conflictingItemCount > conflictDetails.size,
     overridesToMerge,
     conflictingOverrides,
     unsupportedOverrides: portable.unsupportedOverrides,

@@ -1,9 +1,7 @@
-#[cfg(target_os = "android")]
 use std::sync::Mutex;
 
 #[cfg(target_os = "android")]
 use tauri::{Emitter, Manager};
-#[cfg(target_os = "android")]
 use tauri_plugin_fs::FsExt;
 
 #[cfg(target_os = "android")]
@@ -19,11 +17,12 @@ fn take_opened_pdf_uris(state: tauri::State<'_, OpenedPdfUris>) -> Vec<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  let builder = tauri::Builder::default();
+  let builder = tauri::Builder::default()
+    .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_fs::init());
 
   #[cfg(target_os = "android")]
   let builder = builder
-    .plugin(tauri_plugin_fs::init())
     .manage(OpenedPdfUris::default())
     .invoke_handler(tauri::generate_handler![take_opened_pdf_uris]);
 
