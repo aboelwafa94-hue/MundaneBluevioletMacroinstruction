@@ -19,6 +19,7 @@ import { scientificDiagramDataUri } from '@/lib/scientific-diagram-assets';
 import { useToast } from '@/hooks/use-toast';
 import { annKey, createDoc, uid, type DocMeta } from '@/lib/db';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
+import { scientificLibraryReturnPath } from '@/lib/scientific-library-navigation';
 
 type Scope = 'all' | 'favorites' | 'recent';
 type MetadataForm = Omit<ScientificDiagramMetadata, 'keywords'> & { keywords: string };
@@ -63,7 +64,11 @@ export default function ScientificLibrary() {
   const { language, t } = useSettings();
   const english = language === 'en';
   const direction = english ? 'ltr' : 'rtl';
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
+  const returnPath = scientificLibraryReturnPath(location);
+  const returnLabel = returnPath.startsWith('/document/')
+    ? t('العودة إلى المستند', 'Back to document')
+    : t('العودة إلى مكتبتي', 'Back to my library');
   const { toast } = useToast();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ScientificCategory | 'all'>('all');
@@ -390,7 +395,7 @@ export default function ScientificLibrary() {
   return <main dir={direction} className="aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground">
     <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-sm">
       <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-4 py-3 md:px-8">
-        <Button data-testid="button-back-library" variant="ghost" size="icon" onClick={() => navigate('/')} aria-label={t('العودة إلى مكتبتي', 'Back to my library')}><ArrowLeft className="rtl:rotate-180" /></Button>
+        <Button data-testid="button-back-library" variant="ghost" size="icon" onClick={() => navigate(returnPath)} aria-label={returnLabel} title={returnLabel}><ArrowLeft className="rtl:rotate-180" /></Button>
         <div className="min-w-0 flex-1">
           <div className="text-[11px] uppercase tracking-[.18em] text-muted-foreground">Abu El Wafa Studio</div>
           <h1 data-testid="text-scientific-library-title" className="font-display text-xl leading-tight md:text-2xl">{t('المكتبة العلمية', 'Scientific library')}</h1>

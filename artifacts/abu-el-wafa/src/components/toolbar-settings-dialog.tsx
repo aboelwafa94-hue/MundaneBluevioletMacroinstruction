@@ -230,7 +230,10 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
                   const radialTools = checked
                     ? presentation.radialTools.filter((candidate) => candidate !== item.id)
                     : [...presentation.radialTools, item.id];
-                  patchPresentation({ radialTools });
+                  const radialOrder = checked || presentation.radialOrder.includes(item.id)
+                    ? presentation.radialOrder
+                    : [...presentation.radialOrder, item.id];
+                  patchPresentation({ radialTools, radialOrder });
                 };
                 return <button key={item.id} type="button" role="checkbox" aria-checked={checked}
                   aria-label={t(item.labelAr, item.labelEn)} disabled={lockedAtMinimum}

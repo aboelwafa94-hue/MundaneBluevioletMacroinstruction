@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
+  BookOpen, Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut,
   Pentagon, Octagon, Diamond, Box, Cuboid, Cylinder, Cone, Pyramid, Star,
@@ -56,7 +56,7 @@ export type RadialOrderItem = RadialToolItem | RadialSeparator;
 export const RADIAL_SEPARATORS: RadialSeparator[] = ['radialSeparator1', 'radialSeparator2', 'radialSeparator3'];
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
 export const RADIAL_MAIN_ACTION_IDS: RadialMainAction[] = [
-  'library', 'whiteboard', 'calculator', 'files', 'fullscreen',
+  'library', 'scientific-library', 'whiteboard', 'calculator', 'files', 'fullscreen',
   'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings',
 ];
 export const RADIAL_UTILITY_ACTION_IDS: RadialUtilityAction[] = [
@@ -83,7 +83,7 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
-  radialOrder: [...RADIAL_TOOL_IDS],
+  radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library'),
   floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'viewControls'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser'],
   barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
@@ -162,6 +162,8 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
   const normalizedRadialOrder = [
     ...radialOrderBase,
     ...DEFAULT_TOOLBAR_PRESENTATION.radialOrder.filter((item) => !radialOrderBase.includes(item)),
+    ...radialTools.filter((item) => !radialOrderBase.includes(item)
+      && !DEFAULT_TOOLBAR_PRESENTATION.radialOrder.includes(item)),
   ];
   const closedRadialItems = normalizeClosedRadialItems(value?.closedRadialItems);
   if (Array.isArray(value?.closedRadialItems) && value?.closedRadialItemsRevision !== 1 && !closedRadialItems.includes('laser')) {
@@ -319,6 +321,7 @@ const RADIAL_ICON_TINTS: Record<string, { dark: string; light: string }> = {
   'previous-page': { dark: '#9edfff', light: '#1669a0' },
   'next-page': { dark: '#9edfff', light: '#1669a0' },
   calculator: { dark: '#75dbc9', light: '#087d72' },
+  'scientific-library': { dark: '#9bd7ff', light: '#236b91' },
   whiteboard: { dark: '#8db7ff', light: '#315fba' },
   files: { dark: '#a9ceff', light: '#315fba' },
   undo: { dark: '#c6a2ff', light: '#7042ad' },
@@ -2394,6 +2397,10 @@ function SmartDockToolbar({ p, fly, setFly }: {
       case 'prevPage': return mainButton(entry, metadata.ar, <ChevronLeft className="size-4" />, () => { p.onPrevPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage <= 1);
       case 'nextPage': return mainButton(entry, metadata.ar, <ChevronRight className="size-4" />, () => { p.onNextPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage >= p.totalPages);
       case 'calculator': return mainButton(entry, metadata.ar, <CalcIcon className="size-4" />, () => { p.onToggleCalculator(); afterAction(true); }, undefined, p.calculatorOpen, shortcut);
+      case 'scientificLibrary': return mainButton(entry, metadata.ar, <BookOpen className="size-4" />, () => {
+        p.onMainToolbarAction('scientific-library');
+        afterAction(true);
+      }, undefined, false, shortcut);
       case 'files': return mainButton(entry, metadata.ar, <PanelRight className="size-4" />, () => { p.onToggleFiles(); afterAction(true); }, undefined, p.filesOpen, shortcut);
       case 'board': return mainButton(entry, metadata.ar, <Presentation className="size-4" />, () => { p.onToggleBoard(); afterAction(true); }, undefined, false, shortcut);
       case 'fullscreen': return mainButton(entry, metadata.ar, p.fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />, () => { p.onFullscreen(); afterAction(true); }, undefined, p.fullscreen, shortcut);
