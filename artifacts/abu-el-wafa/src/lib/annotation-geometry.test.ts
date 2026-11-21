@@ -60,6 +60,21 @@ test('rectangles expose resize and rotation controls without changing the hit-ar
   assert.equal(rotated.rotation, 30);
 });
 
+test('line and arrow endpoint handles move only the endpoint being dragged', () => {
+  for (const type of ['line', 'arrow'] as const) {
+    const shape: ShapeObj = { id: type, type, color: '#000000', width: 2, x1: 10, y1: 20, x2: 90, y2: 60 };
+    assert.deepEqual(
+      geometryHandlePositions(shape).map(({ id, x, y }) => ({ id, x, y })),
+      [{ id: 'start', x: 10, y: 20 }, { id: 'end', x: 90, y: 60 }],
+    );
+
+    const movedStart = resizeGeometryFromHandle(shape, 'start', { x: 7, y: 8 });
+    assert.deepEqual([movedStart.x1, movedStart.y1, movedStart.x2, movedStart.y2], [7, 8, 90, 60]);
+    const movedEnd = resizeGeometryFromHandle(shape, 'end', { x: 101, y: 111 });
+    assert.deepEqual([movedEnd.x1, movedEnd.y1, movedEnd.x2, movedEnd.y2], [10, 20, 101, 111]);
+  }
+});
+
 test('polygon vertex handles move a single vertex and rotation preserves all points', () => {
   const triangle = { id: 't', type: 'triangle' as const, color: '#000000', width: 2, points: [0, 0, 20, 0, 10, 20] };
   const changed = resizeGeometryFromHandle(triangle, 'vertex-1', { x: 30, y: 4 });
