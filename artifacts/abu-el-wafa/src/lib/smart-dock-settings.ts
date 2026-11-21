@@ -6,7 +6,7 @@ export type SmartDockToolId =
   | 'mode' | 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text'
   | 'color' | 'width' | 'undo' | 'redo' | 'laser' | 'clearLaser'
   | 'prevPage' | 'nextPage' | 'calculator' | 'files' | 'board'
-  | 'fullscreen' | 'clear' | 'delete' | 'toggleToolbar' | 'toolbarSettings' | 'penSettings' | 'scrollSettings' | 'teacherTools';
+  | 'scientificLibrary' | 'fullscreen' | 'clear' | 'delete' | 'toggleToolbar' | 'toolbarSettings' | 'penSettings' | 'scrollSettings' | 'teacherTools';
 
 export type SmartDockEntry = SmartDockToolId | 'separator' | 'group';
 
@@ -49,6 +49,7 @@ export const SMART_DOCK_CATALOG: Array<{
   { id: 'calculator', ar: 'الآلة الحاسبة', en: 'Calculator', shortcut: 'calculator' },
   { id: 'files', ar: 'قائمة الملفات', en: 'File sidebar', shortcut: 'toggleFiles' },
   { id: 'board', ar: 'PDF / السبورة', en: 'PDF / whiteboard', shortcut: 'toggleBoard' },
+  { id: 'scientificLibrary', ar: 'المكتبة العلمية', en: 'Scientific library' },
   { id: 'fullscreen', ar: 'ملء الشاشة', en: 'Fullscreen', shortcut: 'fullscreen' },
   { id: 'clear', ar: 'مسح تعليقات الصفحة', en: 'Clear page annotations', shortcut: 'clearPage' },
   { id: 'delete', ar: 'حذف التحديد', en: 'Delete selection', shortcut: 'deleteSelection' },
@@ -80,7 +81,14 @@ const ENTRY_IDS = new Set<string>([...TOOL_IDS, 'separator', 'group']);
 
 export function normalizeSmartDock(value: Partial<SmartDockConfig> | null | undefined): SmartDockConfig {
   const rawItems = Array.isArray(value?.items) ? value.items : [];
-  const items = rawItems.filter((item): item is SmartDockEntry => typeof item === 'string' && ENTRY_IDS.has(item));
+  const seenTools = new Set<SmartDockToolId>();
+  const items = rawItems.filter((item): item is SmartDockEntry => {
+    if (typeof item !== 'string' || !ENTRY_IDS.has(item)) return false;
+    if (item === 'separator' || item === 'group') return true;
+    if (seenTools.has(item as SmartDockToolId)) return false;
+    seenTools.add(item as SmartDockToolId);
+    return true;
+  });
   const position = value?.position;
   return {
     edge: value?.edge === 'bottom' || value?.edge === 'left' || value?.edge === 'right' ? value.edge : 'top',

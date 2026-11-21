@@ -1822,6 +1822,9 @@ export default function SettingsCenterPage() {
       );
       case 'radial': {
         const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
+        const availableRadialOrderTools = isRadialToolbar
+          ? RADIAL_TOOL_CATALOG.filter((item) => !toolbarPresentation.radialOrder.includes(item.id))
+          : [];
         const coreRadialTools = new Set<RadialToolItem>(['select', 'pen', 'highlight', 'eraser', 'shapes', 'text']);
         const selectedCoreRadialCount = toolbarPresentation.radialTools.filter((item) => coreRadialTools.has(item)).length;
         const activeToolbarOrder: Array<ToolbarItem | FloatingBarItem | RadialOrderItem> = toolbar.style === 'compact'
@@ -1991,6 +1994,18 @@ export default function SettingsCenterPage() {
                   </button>}
                 </div>
               </>}
+              {isRadialToolbar && availableRadialOrderTools.length > 0 && <div className="rounded-lg border border-dashed border-border p-3">
+                <h4 className="mb-2 text-xs font-semibold text-muted-foreground">اختصارات متاحة للراديال</h4>
+                <div className="flex flex-wrap gap-2">
+                  {availableRadialOrderTools.map((item) => (
+                    <button key={item.id} type="button" data-testid={`button-add-radial-action-${item.id}`}
+                      onClick={() => updateToolbarPresentation({ radialOrder: [...toolbarPresentation.radialOrder, item.id] })}
+                      className="rounded-lg border border-border px-3 py-2 text-xs hover:border-[hsl(var(--petrol))] hover:bg-secondary">
+                      + {item.labelAr}
+                    </button>
+                  ))}
+                </div>
+              </div>}
               {activeToolbarOrder.map((tool, index) => (
                 <div key={tool} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
                   <span className="min-w-0 flex-1 text-sm">{toolbarOrderLabels[tool]}</span>

@@ -32,6 +32,7 @@ import { Switch } from '@/components/ui/switch';
 
 export type MainToolbarItem =
   | 'library'
+  | 'scientific-library'
   | 'page-nav'
   | 'zoom-controls'
   | 'whiteboard'
@@ -143,6 +144,17 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
     icon: Crosshair,
   },
   {
+    id: 'scientific-library',
+    labelAr: 'المكتبة العلمية',
+    labelEn: 'Scientific library',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'افتح الرسوم والمراجع العلمية أثناء الشرح.',
+    descriptionEn: 'Open scientific diagrams and references while teaching.',
+    icon: BookOpen,
+  },
+  {
     id: 'files',
     labelAr: 'ملفات المكتبة',
     labelEn: 'Library files',
@@ -228,6 +240,8 @@ export type MainToolbarCustomizerProps = {
   onItemsChange(items: MainToolbarItem[]): void;
   floatingInputControlVisible: boolean;
   onFloatingInputControlVisibleChange(visible: boolean): void;
+  showScientificLibraryShortcut: boolean;
+  onShowScientificLibraryShortcutChange(visible: boolean): void;
   t(ar: string, en: string): string;
 };
 
@@ -250,6 +264,8 @@ export function MainToolbarCustomizer({
   onItemsChange,
   floatingInputControlVisible,
   onFloatingInputControlVisibleChange,
+  showScientificLibraryShortcut,
+  onShowScientificLibraryShortcutChange,
   t,
 }: MainToolbarCustomizerProps) {
   const isArabic = t('تخصيص شريط التحكم', 'Customize toolbar') === 'تخصيص شريط التحكم';
@@ -412,6 +428,25 @@ export function MainToolbarCustomizer({
                 checked={floatingInputControlVisible}
                 onCheckedChange={onFloatingInputControlVisibleChange}
                 aria-label={t('إظهار زر وضع القلم العائم', 'Show floating pen-mode button')}
+              />
+            </div>
+          </section>
+
+          <section aria-labelledby="scientific-library-shortcut-heading" className="mb-5 rounded-xl border border-border/80 bg-background/55 p-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h3 id="scientific-library-shortcut-heading" className="text-sm font-semibold">
+                  {t('اختصار المكتبة العلمية أسفل اليسار', 'Bottom-left scientific library shortcut')}
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {t('اختياري، ويظهر مع اختصارات السبورة والحاسبة دون حجز مساحة من المستند.', 'Optional; appears with the whiteboard and calculator shortcuts without reserving document space.')}
+                </p>
+              </div>
+              <Switch
+                data-testid="switch-bottom-left-scientific-library"
+                checked={showScientificLibraryShortcut}
+                onCheckedChange={onShowScientificLibraryShortcutChange}
+                aria-label={t('إظهار اختصار المكتبة العلمية أسفل اليسار', 'Show the bottom-left scientific library shortcut')}
               />
             </div>
           </section>

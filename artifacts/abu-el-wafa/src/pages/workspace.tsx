@@ -142,6 +142,7 @@ import {
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
+import { scientificLibraryHref, SCIENTIFIC_LIBRARY_SHORTCUT_KEY } from '@/lib/scientific-library-navigation';
 import {
   nextFullscreenPageControlsLevel, nextReaderControlsVisibility, normalizeFullscreenPageControlsLevel,
   normalizeReaderControlsVisibility, type FullscreenPageControlsLevel, type ReaderControlsVisibility,
@@ -305,7 +306,7 @@ const viewKey = (docId: string) => `${WORKSPACE_VIEW_PREFIX}${docId}`;
 const SHAPE_TOOLS: Tool[] = [...SHAPES];
 const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
   if (!Array.isArray(value)) return [...DEFAULT_MAIN_TOOLBAR_ITEMS];
-  const allowed = new Set<string>(DEFAULT_MAIN_TOOLBAR_ITEMS);
+  const allowed = new Set<string>(MAIN_TOOLBAR_CATALOG.map((entry) => entry.id));
   return value.filter((item, index): item is MainToolbarItem =>
     typeof item === 'string' && allowed.has(item) && value.indexOf(item) === index,
   );
@@ -431,6 +432,9 @@ export default function WorkspaceRoute() {
   const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() =>
     normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS)),
   );
+  const [showScientificLibraryShortcut, setShowScientificLibraryShortcut] = useState(() =>
+    readJSON<boolean>(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, false),
+  );
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [draggingDivider, setDraggingDivider] = useState(false);
   const [draggingFloating, setDraggingFloating] = useState(false);
@@ -516,6 +520,19 @@ export default function WorkspaceRoute() {
     layout, libraryDocs, snapshotSession.initializationError, snapshotSession.saveLatestSnapshot,
     snapshotSession.sessionId, snapshotSession.startupSnapshot, toast,
   ]);
+  const openScientificLibrary = useCallback(async () => {
+    try {
+      await flushWorkspacePanes();
+      persistSessionSnapshotNow();
+      navigate(scientificLibraryHref(currentLocation));
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل فتح المكتبة العلمية', 'Could not save annotations before opening the scientific library'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+    }
+  }, [currentLocation, flushWorkspacePanes, navigate, persistSessionSnapshotNow, t, toast]);
   useEffect(() => {
     scheduleSessionSnapshotSave();
     return () => {
@@ -542,6 +559,7 @@ export default function WorkspaceRoute() {
   }, [persistSessionSnapshotNow]);
   useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, fileDrawerSettings); }, [fileDrawerSettings]);
   useEffect(() => { writeJSON(MAIN_TOOLBAR_KEY, mainToolbarItems); }, [mainToolbarItems]);
+  useEffect(() => { writeJSON(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, showScientificLibraryShortcut); }, [showScientificLibraryShortcut]);
   useEffect(() => {
     let alive = true;
     const refresh = () => { void listDocs().then((docs) => { if (alive) setLibraryDocs(docs); }).catch(() => undefined); };
@@ -1033,6 +1051,9 @@ export default function WorkspaceRoute() {
         onPrimaryPdfSurfaceInteract={pane === 'primary' ? collapseFloatingWindowsFromPrimaryPdf : undefined}
         onLibraryFileDrag={handleLibraryFileDrag} isLibraryFileDragActive={!!libraryFileDrag}
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
+        showScientificLibraryShortcut={showScientificLibraryShortcut}
+        onShowScientificLibraryShortcutChange={setShowScientificLibraryShortcut}
+        onOpenScientificLibrary={openScientificLibrary}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
       {layout.mode !== 'single' && !isFullscreen && !sharedWhiteboardPane && (
         <div className="theme-chrome absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
@@ -1059,14 +1080,6 @@ export default function WorkspaceRoute() {
         aria-label={t('العودة إلى المكتبة', 'Back to library')} title={t('العودة إلى المكتبة', 'Back to library')}
         className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ArrowLeft className="size-4 rtl:rotate-180" />
-      </button>
-      <button type="button" data-testid="button-workspace-open-scientific-library"
-        onClick={() => navigate('/scientific-library')}
-        aria-label={t('فتح المكتبة العلمية', 'Open scientific library')}
-        title={t('فتح المكتبة العلمية', 'Open scientific library')}
-        className="inline-flex h-10 min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-foreground hover:bg-primary/15 sm:text-xs">
-        <BookOpen className="size-4" />
-        <span>{t('المكتبة العلمية', 'Scientific library')}</span>
       </button>
       <button type="button" data-testid="button-workspace-open-circuit-simulator"
         onClick={async () => {
@@ -1399,7 +1412,8 @@ function Workspace({
   hidePinnedFullscreenExit = false,
   fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
-  onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange, onRegisterFlush,
+  onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
+  showScientificLibraryShortcut, onShowScientificLibraryShortcutChange, onOpenScientificLibrary, onRegisterFlush,
   toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, onWorkspaceWhiteboardChange, sharedWhiteboardId,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
@@ -1416,6 +1430,9 @@ function Workspace({
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
+  showScientificLibraryShortcut: boolean;
+  onShowScientificLibraryShortcutChange(visible: boolean): void;
+  onOpenScientificLibrary(): Promise<void>;
   onRegisterFlush?: (pane: WorkspacePane, flush: (() => Promise<void>) | null) => void;
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
@@ -5356,13 +5373,14 @@ function Workspace({
   );
   const directActionLimit = toolbarViewportWidth < 760 ? 0 : toolbarViewportWidth < 940 ? 1 : toolbarViewportWidth < 1160 ? 2 : toolbarViewportWidth < 1380 ? 3 : 5;
   const directActionItems = toolbarActionIds
-    .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen'].includes(item))
+    .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen', 'scientific-library'].includes(item))
     .slice(0, directActionLimit);
   const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
   const invokeMainToolbarAction = (item: MainToolbarItem) => {
     switch (item) {
       case 'library': back(); break;
+      case 'scientific-library': void onOpenScientificLibrary(); break;
       case 'whiteboard': switchLayer(layer === 'page' ? 'board' : 'page'); break;
       case 'calculator': calc.toggle(); break;
       case 'presenter': togglePresenter(); break;
@@ -5378,6 +5396,7 @@ function Workspace({
   };
   const mainToolbarLabels: Record<MainToolbarItem, string> = {
     library: t('المكتبة', 'Library'),
+    'scientific-library': t('المكتبة العلمية', 'Scientific library'),
     'page-nav': t('التنقل بين الصفحات', 'Page navigation'),
     'zoom-controls': t('التكبير وملاءمة العرض', 'Zoom and fit'),
     whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
@@ -5393,6 +5412,7 @@ function Workspace({
   };
   const mainToolbarIcons: Record<MainToolbarItem, React.ReactNode> = {
     library: <ArrowRight className="size-4" />,
+    'scientific-library': <BookOpen className="size-4" />,
     'page-nav': <FileText className="size-4" />,
     'zoom-controls': <StretchHorizontal className="size-4" />,
     whiteboard: <Presentation className="size-4" />,
@@ -5408,6 +5428,7 @@ function Workspace({
   };
   const mainToolbarTestIds: Record<MainToolbarItem, string> = {
     library: 'button-back',
+    'scientific-library': 'button-main-toolbar-scientific-library',
     'page-nav': 'workspace-page-navigation',
     'zoom-controls': 'workspace-zoom-controls',
     whiteboard: 'button-toggle-whiteboard',
@@ -5497,6 +5518,7 @@ function Workspace({
               {content}
             </div>;
             if (item === 'whiteboard') return ordered(<button type="button" data-testid="button-toggle-whiteboard" onClick={() => invokeMainToolbarAction(item)} aria-pressed={layer === 'board'} title={mainToolbarLabels[item] + hint('toggleBoard')} className={cn('grid h-9 shrink-0 place-items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors sm:flex', layer === 'board' ? 'border-transparent bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)]' : 'border-border/80 hover:bg-secondary')}><Presentation className="size-4" /><span className="hidden xl:inline">{mainToolbarLabels[item]}</span></button>);
+            if (item === 'scientific-library') return ordered(<IconBtn testId="button-main-toolbar-scientific-library" label={mainToolbarLabels[item]} onClick={() => invokeMainToolbarAction(item)}><BookOpen className="size-4" /></IconBtn>);
             if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
             if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
             if (item === 'files') return ordered(<IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => invokeMainToolbarAction(item)}><PanelRight className="size-4" /></IconBtn>);
@@ -5579,11 +5601,13 @@ function Workspace({
         onItemsChange={onMainToolbarItemsChange}
         floatingInputControlVisible={floatingInputControlVisible}
         onFloatingInputControlVisibleChange={setFloatingInputControlVisible}
+        showScientificLibraryShortcut={showScientificLibraryShortcut}
+        onShowScientificLibraryShortcutChange={onShowScientificLibraryShortcutChange}
         t={t}
       />
       <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} pdfActionsAvailable={meta?.kind === 'pdf'}
         onClose={() => setTeacherMenuOpen(false)}
-        onSelect={startTeacherAction} onOpenScientificLibrary={() => navigate('/scientific-library')} />
+        onSelect={startTeacherAction} onOpenScientificLibrary={() => { void onOpenScientificLibrary(); }} />
       <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
 
       {renderError && !isFs && (
@@ -5621,6 +5645,11 @@ function Workspace({
                 {readerControls.collapseLevel >= 1 && <>
                   <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                   <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+                  {showScientificLibraryShortcut && <IconBtn testId="button-open-scientific-library-bottom-left"
+                    label={t('المكتبة العلمية', 'Scientific library')}
+                    onClick={() => { void onOpenScientificLibrary(); }}>
+                    <BookOpen className="size-4" />
+                  </IconBtn>}
                    {layer === 'board' ? (
                      <IconBtn testId="button-add-whiteboard-page-quick" label={isAddingWhiteboardPage ? t('جارٍ إضافة الصفحة', 'Adding page') : t('إضافة صفحة بعد الصفحة الحالية', 'Add a page after the current page')}
                        onClick={addNextWhiteboardPage} disabled={!canAddNextWhiteboardPage || isAddingWhiteboardPage}>

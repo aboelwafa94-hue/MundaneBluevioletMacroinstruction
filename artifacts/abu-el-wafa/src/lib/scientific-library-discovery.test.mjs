@@ -6,11 +6,16 @@ import test from 'node:test';
 const workspace = await readFile(resolve(import.meta.dirname, '../pages/workspace.tsx'), 'utf8');
 const libraryPage = await readFile(resolve(import.meta.dirname, '../pages/scientific-library.tsx'), 'utf8');
 const teacherTools = await readFile(resolve(import.meta.dirname, '../components/teacher-tools.tsx'), 'utf8');
+const toolbarCatalog = await readFile(resolve(import.meta.dirname, '../components/main-toolbar-customizer.tsx'), 'utf8');
 const { SCIENTIFIC_DIAGRAMS, countScientificDiagramsByCategory } = await import('./scientific-diagram-assets.ts');
 
-test('scientific library is reachable from the open-document header', () => {
-  assert.match(workspace, /data-testid="button-workspace-open-scientific-library"[\s\S]*navigate\('\/scientific-library'\)/);
-  assert.match(workspace, /aria-label=\{t\('فتح المكتبة العلمية', 'Open scientific library'\)\}/);
+test('scientific library is an optional toolbar action with a bottom-left shortcut', () => {
+  assert.match(toolbarCatalog, /id: 'scientific-library'[\s\S]*group: 'teaching'/);
+  assert.match(toolbarCatalog, /data-testid="switch-bottom-left-scientific-library"/);
+  assert.match(workspace, /testId="button-open-scientific-library-bottom-left"/);
+  assert.match(workspace, /await flushWorkspacePanes\(\)[\s\S]*persistSessionSnapshotNow\(\)[\s\S]*navigate\(scientificLibraryHref\(currentLocation\)\)/);
+  assert.doesNotMatch(workspace, /button-workspace-open-scientific-library/);
+  assert.match(libraryPage, /onClick=\{\(\) => navigate\(returnPath\)\}/);
   assert.match(teacherTools, /data-testid="teacher-tool-scientific-library"[\s\S]*onOpenScientificLibrary\(\)/);
   assert.match(teacherTools, /المكتبة العلمية[\s\S]*رسوم تعليمية جاهزة/);
 });
