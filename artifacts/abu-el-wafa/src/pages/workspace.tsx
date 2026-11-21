@@ -221,7 +221,7 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
 });
 const DEFAULT_PREFS: ToolPrefs = {
   tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line',
-  eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40,
+  eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: HIGHLIGHT_COLORS[0], shape: INK_COLORS[0], text: INK_COLORS[0] },
 };
@@ -2880,8 +2880,9 @@ function Workspace({
   const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
   const sourcePdfPageCount = meta?.kind === 'pdf' ? pdf?.numPages ?? meta.pageCount : 0;
   const pdfPageScrubberEnabled = meta?.kind === 'pdf' && layer === 'page' && pageCount > 1;
+  const compactPageControls = pdfPageScrubberEnabled || !isFs;
   const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom
-    || (pdfPageScrubberEnabled && fullscreenPageControlsLevel === 1);
+    || (compactPageControls && fullscreenPageControlsLevel === 1);
   const currentPdfSourcePage = Math.max(1, Math.min(
     sourcePdfPageCount || 1,
     layerViewsRef.current.page?.page ?? initialView.layerViews?.page?.page ?? meta?.lastPage ?? 1,
@@ -4718,6 +4719,8 @@ function Workspace({
           : { ...p, ink: c });
     if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
       updateActiveDrawingProfile({ color: c, ...(opacity === undefined ? {} : { opacity }) });
+    } else if (SHAPE_TOOLS.includes(prefs.tool)) {
+      setPrefs((current) => ({ ...current, shapeOpacity: opacity ?? drawingProfile.opacity }));
     }
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
@@ -5475,8 +5478,10 @@ function Workspace({
                     const next = nextReaderControlsVisibility(state);
                     return { ...state, ...next, collapsed: next.collapseLevel < 2 };
                   })}
-                  className="size-12 min-h-12 min-w-12 touch-manipulation rounded-lg bg-[hsl(var(--gold)/0.12)] text-[hsl(var(--gold))] shadow-[inset_0_0_0_1px_hsl(var(--gold)/0.38)] hover:bg-[hsl(var(--gold)/0.22)] focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] focus-visible:ring-offset-1">
-                  {readerControls.collapseLevel < 2 ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
+                   className="group relative size-12 min-h-12 min-w-12 touch-manipulation rounded-lg bg-transparent p-0 text-current hover:bg-transparent focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] focus-visible:ring-offset-1">
+                   <span aria-hidden="true" className="pointer-events-none grid size-8 place-items-center rounded-md border border-[hsl(var(--gold)/0.38)] bg-[hsl(var(--gold)/0.12)] shadow-sm transition-colors group-hover:bg-[hsl(var(--gold)/0.22)]">
+                     {readerControls.collapseLevel < 2 ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
+                   </span>
                 </IconBtn>
                 {readerControls.collapseLevel >= 1 && <>
                   <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
@@ -5656,7 +5661,7 @@ function Workspace({
         )}
         </WorkspaceToolbarPortal>
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
-        {isFs && shortcutOwner && meta?.kind === 'pdf' && (
+        {shortcutOwner && meta?.kind === 'pdf' && (
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
             className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-1 rounded-xl p-1"
@@ -5665,14 +5670,14 @@ function Workspace({
               data-collapse-level={fullscreenPageControlsLevel}
               aria-expanded={fullscreenPageControlsLevel !== 0}
               aria-controls="fullscreen-page-control-tools"
-              aria-label={pdfPageScrubberEnabled
+              aria-label={compactPageControls
                 ? fullscreenPageControlsLevel === 0 ? t('إظهار أدوات التكبير', 'Show zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
                 : fullscreenPageControlsLevel === 0
                   ? t('إظهار رقم الصفحة فقط', 'Show page number only')
                   : fullscreenPageControlsLevel === 1
                     ? t('إظهار أدوات الزوم مع رقم الصفحة', 'Show zoom tools with page number')
                     : t('طي أدوات الزوم ورقم الصفحة', 'Hide zoom and page number')}
-              title={pdfPageScrubberEnabled
+              title={compactPageControls
                 ? fullscreenPageControlsLevel === 0 ? t('أدوات التكبير', 'Zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
                 : fullscreenPageControlsLevel === 0
                   ? t('رقم الصفحة فقط', 'Page number only')
@@ -5680,37 +5685,51 @@ function Workspace({
                     ? t('كل الأدوات مع رقم الصفحة', 'All controls with page number')
                     : t('طي الشريط بالكامل', 'Collapse the right controls')}
               onClick={() => {
-                setFullscreenPageControlsLevel((level) => nextFullscreenPageControlsLevel(level, pdfPageScrubberEnabled));
+                setFullscreenPageControlsLevel((level) => nextFullscreenPageControlsLevel(level, compactPageControls));
                 setFullscreenCounterEditing(false);
                 setFullscreenCounterValue(String(page));
               }}
-              className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]">
+              className="group relative grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]">
+              <span aria-hidden="true" className="pointer-events-none absolute grid size-8 place-items-center rounded-lg border border-border/70 bg-background/50 shadow-sm transition-colors group-hover:bg-secondary group-aria-expanded:border-[hsl(var(--gold)/0.45)] group-aria-expanded:bg-[hsl(var(--gold)/0.12)]">
               {fullscreenPageControlsLevel === 0
-                ? <ChevronRight className="size-4" />
-                : <ChevronLeft className="size-4" />}
+                ? <ChevronRight className="size-3.5" />
+                : <ChevronLeft className="size-3.5" />}
+              </span>
             </button>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
               data-collapse-level={fullscreenPageControlsLevel} className="flex min-w-0 items-center gap-1">
               {fullscreenPageControlsLevel !== 0 && <>
-                {showFullscreenPageZoomControls && isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && (
+                {showFullscreenPageZoomControls && mainToolbarItems.includes('zoom-controls') && (
                   <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-0.5">
                     <button type="button" data-testid="button-fullscreen-zoom-in"
-                      aria-label={zoomPickMode === 'in' ? t('إلغاء وضع التكبير عند نقطة', 'Cancel zoom-in point mode') : t('اختر نقطة لتكبيرها', 'Choose a point to zoom in')}
-                      aria-description={zoomPickMode === 'in' ? t('المس نقطة في الصفحة للتكبير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
-                      aria-pressed={zoomPickMode === 'in'}
-                      title={zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose')}
-                      onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in'))}
+                      aria-label={isPdfFullscreen
+                        ? zoomPickMode === 'in' ? t('إلغاء وضع التكبير عند نقطة', 'Cancel zoom-in point mode') : t('اختر نقطة لتكبيرها', 'Choose a point to zoom in')
+                        : t('تكبير الصفحة', 'Zoom in')}
+                      aria-description={isPdfFullscreen && zoomPickMode === 'in' ? t('المس نقطة في الصفحة للتكبير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
+                      aria-pressed={isPdfFullscreen ? zoomPickMode === 'in' : undefined}
+                      title={isPdfFullscreen
+                        ? zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose')
+                        : t('تكبير الصفحة', 'Zoom in')}
+                      onClick={() => isPdfFullscreen
+                        ? setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in'))
+                        : zoomBy(1.15)}
                       disabled={zoomLocked}
                       className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
                         zoomPickMode === 'in' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
                       <ZoomIn className="size-[22px] fullscreen-page-counter-icon" />
                     </button>
                     <button type="button" data-testid="button-fullscreen-zoom-out"
-                      aria-label={zoomPickMode === 'out' ? t('إلغاء وضع التصغير عند نقطة', 'Cancel zoom-out point mode') : t('اختر نقطة لتصغيرها', 'Choose a point to zoom out')}
-                      aria-description={zoomPickMode === 'out' ? t('المس نقطة في الصفحة للتصغير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
-                      aria-pressed={zoomPickMode === 'out'}
-                      title={zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose')}
-                      onClick={() => setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out'))}
+                      aria-label={isPdfFullscreen
+                        ? zoomPickMode === 'out' ? t('إلغاء وضع التصغير عند نقطة', 'Cancel zoom-out point mode') : t('اختر نقطة لتصغيرها', 'Choose a point to zoom out')
+                        : t('تصغير الصفحة', 'Zoom out')}
+                      aria-description={isPdfFullscreen && zoomPickMode === 'out' ? t('المس نقطة في الصفحة للتصغير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
+                      aria-pressed={isPdfFullscreen ? zoomPickMode === 'out' : undefined}
+                      title={isPdfFullscreen
+                        ? zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose')
+                        : t('تصغير الصفحة', 'Zoom out')}
+                      onClick={() => isPdfFullscreen
+                        ? setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out'))
+                        : zoomBy(1 / 1.15)}
                       disabled={zoomLocked}
                       className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
                         zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
@@ -5719,8 +5738,8 @@ function Workspace({
                     <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />
                     <button type="button" data-testid="button-fullscreen-fit-page"
                       aria-label={t('ملاءمة العرض', 'Fit width')}
-                      title={t('ملاءمة عرض الصفحة الحالية في وضع ملء الشاشة', 'Fit the current page to fullscreen width')}
-                      onClick={fitCurrentPdfWidth}
+                      title={t('ملاءمة عرض الصفحة الحالية', 'Fit the current page to width')}
+                      onClick={() => isPdfFullscreen ? fitCurrentPdfWidth() : applyFitMode('width')}
                       disabled={zoomLocked}
                       className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
                       <ArrowLeftRight className="size-[22px] fullscreen-page-counter-icon" />
@@ -5729,7 +5748,7 @@ function Workspace({
                 )}
                 {showFullscreenPageZoomControls && fullscreenPageControlsShowNumber
                   && (!pdfPageScrubberEnabled || fullscreenCounterEditing)
-                  && isPdfFullscreen && mainToolbarItems.includes('zoom-controls')
+                  && mainToolbarItems.includes('zoom-controls')
                   && <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />}
                 {fullscreenPageControlsShowNumber && (!pdfPageScrubberEnabled || fullscreenCounterEditing) && (fullscreenCounterEditing ? (
                   <form dir="ltr" onSubmit={(event) => {
@@ -6028,6 +6047,7 @@ function Workspace({
                     presenter={presenterOn}
                     penSettings={effectivePenSettings}
                     drawingProfile={drawingProfile}
+                    shapeOpacity={prefs.shapeOpacity}
                     highlightBehindInk={highlightBehindInk}
                     smartShapeSettings={smartShapeSettings}
                     onPressureCapability={setPressureCapability}
@@ -6296,6 +6316,7 @@ function Workspace({
             onQuickColor={pickQuickColor}
             drawingProfile={drawingProfile}
             drawingProfiles={drawingToolSettings.profiles}
+            shapeOpacity={prefs.shapeOpacity}
             onDrawingProfileChange={updateDrawingProfile}
             onProfileQuickSize={pickProfileQuickSize}
             onProfilePreciseWidth={pickProfilePreciseWidth}
@@ -6672,7 +6693,7 @@ interface SlotProps {
   sourcePage: number | null; sourcePageWidth?: number; sourcePageHeight?: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   pptxTransitionFromPage: number | null; pptxTransitionId: number | null; onPptxTransitionComplete: (id: number) => void;
-  penSettings: PenSettings; drawingProfile: DrawingToolProfile; highlightBehindInk: boolean;
+  penSettings: PenSettings; drawingProfile: DrawingToolProfile; shapeOpacity: number; highlightBehindInk: boolean;
   onPressureCapability: (capability: PressureCapability) => void;
   onPressureReport: (report: PressureInputReport) => void;
   smartShapeSettings: SmartShapeSettings;
@@ -6811,6 +6832,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onCommit={commitHere}
             penSettings={p.penSettings}
             drawingProfile={p.drawingProfile}
+            shapeOpacity={p.shapeOpacity}
             highlightBehindInk={p.highlightBehindInk}
             smartShapeSettings={p.smartShapeSettings}
             scientificDiagramEditor={p.current && p.layer === 'page' ? p.scientificDiagramEditor : undefined}

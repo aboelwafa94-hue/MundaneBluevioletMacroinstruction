@@ -18,6 +18,7 @@ const defaults: ToolPreferences = {
   eraserPressureEnabled: false,
   eraserSensitivity: 100,
   highlightOpacity: 40,
+  shapeOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: '#facc15', shape: '#111827', text: '#111827' },
 };
@@ -35,6 +36,13 @@ test('precise sizes are finite and clamped to safe per-tool ranges', () => {
     toolSizes: { highlight: 120, eraser: -1, shape: 1.37, text: Number.NaN },
   }, defaults);
   assert.deepEqual(normalized.toolSizes, { highlight: 80, eraser: 2, shape: 1.4, text: 16 });
+});
+
+test('shape opacity defaults to opaque for legacy preferences and clamps new values', () => {
+  assert.equal(normalizeToolPreferences({}, defaults).shapeOpacity, 100);
+  assert.equal(normalizeToolPreferences({ shapeOpacity: 42 }, defaults).shapeOpacity, 42);
+  assert.equal(normalizeToolPreferences({ shapeOpacity: 180 }, defaults).shapeOpacity, 100);
+  assert.equal(normalizeToolPreferences({ shapeOpacity: Number.NaN }, defaults).shapeOpacity, 100);
 });
 
 test('shape tools survive preference normalization', () => {

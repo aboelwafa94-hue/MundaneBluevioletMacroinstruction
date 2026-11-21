@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { arrowHead, polylineArrowHead, smoothStrokePath } from './annotations.ts';
+import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { arrowHead, normalizeShapeOpacity, polylineArrowHead, smoothStrokePath } from './annotations.ts';
 
 const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 const toolbar = await readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
 const settings = await readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
+globalThis.React = React;
+const { AnnShape, StaticAnnotations } = await import('../components/annotation-layer.tsx');
 
 test('shape recognition waits for a stationary pen contact and does not start after pen-up', () => {
   const move = annotationLayer.slice(annotationLayer.indexOf('const onPointerMove'), annotationLayer.indexOf('const onPointerUp'));
@@ -35,4 +39,43 @@ test('curved arrows use a smooth path and small arrowheads', () => {
     .match(/^M20 0L([-\d.]+) ([-\d.]+)/);
   assert.ok(coordinates);
   assert.ok(Math.hypot(Number(coordinates[1]) - 20, Number(coordinates[2])) < 7);
+});
+
+test('shape opacity defaults old annotations to opaque and safely clamps new values', () => {
+  assert.equal(normalizeShapeOpacity(undefined), 1);
+  assert.equal(normalizeShapeOpacity(Number.NaN), 1);
+  assert.equal(normalizeShapeOpacity(0.42), 0.42);
+  assert.equal(normalizeShapeOpacity(2), 1);
+  assert.equal(normalizeShapeOpacity(-1), 0);
+});
+
+test('quick opacity is stored on created and recognized shapes and applied by the SVG renderer', () => {
+  assert.match(annotationLayer, /opacity: activeShapeOpacity/);
+  assert.match(annotationLayer, /opacity: stroke\.opacity \?\? 1/);
+  assert.match(annotationLayer, /normalizeShapeOpacity\('opacity' in o \? o\.opacity : undefined\)/);
+  assert.match(annotationLayer, /opacity=\{objectOpacity\}/);
+  assert.match(annotationLayer, /opacity=\{objectOpacity \* strokeOpacity\}/);
+  assert.match(annotationLayer, /opacity: construction\.opacity/);
+  assert.match(toolbar, /supportsOpacity=\{p\.tool === 'pen' \|\| p\.tool === 'highlight' \|\| SHAPES\.includes\(p\.tool as ShapeTool\)\}/);
+  assert.match(toolbar, /activeOpacity=\{SHAPES\.includes\(p\.tool as ShapeTool\) \? p\.shapeOpacity : p\.drawingProfile\.opacity\}/);
+});
+
+test('new shape alpha and existing fill/stroke alpha compose in rendered SVG without changing old records', () => {
+  const markup = (o) => renderToStaticMarkup(React.createElement(AnnShape, { o }));
+  assert.match(markup({ id: 'old-line', type: 'line', color: '#112233', width: 2, x1: 1, y1: 2, x2: 20, y2: 30 }), /opacity="1"/);
+  assert.match(markup({
+    id: 'arrow', type: 'arrow', color: '#112233', width: 2, x1: 1, y1: 2, x2: 20, y2: 30, opacity: 0.4, strokeOpacity: 0.5,
+  }), /<g opacity="0\.2">/);
+  assert.match(markup({
+    id: 'rect', type: 'rect', color: '#112233', width: 2, x1: 1, y1: 2, x2: 20, y2: 30, opacity: 0.35, fillOpacity: 0.6, strokeOpacity: 0.7,
+  }), /<g opacity="0\.35"[^>]*>[\s\S]*fill-opacity="0\.6" stroke="#112233" stroke-opacity="0\.7"/);
+  assert.match(markup({
+    id: 'angle', type: 'angle', color: '#112233', width: 2, opacity: 0.25,
+    vertex: { x: 0, y: 0 }, firstEnd: { x: 20, y: 0 }, secondEnd: { x: 0, y: 20 },
+  }), /<g data-testid="editable-angle" opacity="0\.25">/);
+  const saved = JSON.parse(JSON.stringify({
+    id: 'saved-rect', type: 'rect', color: '#112233', width: 2, x1: 1, y1: 2, x2: 20, y2: 30, opacity: 0.35,
+  }));
+  const exportOverlay = renderToStaticMarkup(React.createElement(StaticAnnotations, { objects: [saved], w: 100, h: 100 }));
+  assert.match(exportOverlay, /<svg[^>]*viewBox="0 0 100 100"[\s\S]*<g opacity="0\.35"/);
 });

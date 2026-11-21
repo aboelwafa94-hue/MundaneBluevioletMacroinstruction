@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download, Eye, EyeOff, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, simplifyStroke, smoothStrokePath, strokePath,
-  TEXT_FONT, translate, unionBox, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
@@ -207,6 +207,7 @@ function SolutionCoverShape({ cover, showTeacherControls }: { cover: SolutionCov
 
 export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherControls = false }: { o: AnnObj; onExamChoice?: (id: string, index: number) => void; showTeacherControls?: boolean }) {
   const color = normalizeStoredColor(o.color, o.type === 'highlight' ? '#f2d43b' : '#13213a');
+  const objectOpacity = normalizeShapeOpacity('opacity' in o ? o.opacity : undefined);
   const lineStyle = 'lineStyle' in o ? o.lineStyle : undefined;
   const dash = lineStyle === 'dotted' ? `0 ${Math.max(2, o.width * 2.2)}`
     : lineStyle === 'dashed' ? `${o.width * 3} ${o.width * 2}` : undefined;
@@ -227,32 +228,32 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
           strokeWidth={o.width} strokeLinecap={(o.roundness ?? 100) < 50 ? 'square' : 'round'}
           strokeLinejoin={(o.roundness ?? 100) < 50 ? 'bevel' : 'round'} style={{ mixBlendMode: 'multiply' }} />;
     case 'line':
-      return <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />;
+      return <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} opacity={objectOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />;
     case 'arrow':
       return (
-        <g opacity={strokeOpacity}>
+        <g opacity={objectOpacity * strokeOpacity}>
           <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
           <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />
         </g>
       );
     case 'rect':
-      return <g transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
+      return <g opacity={objectOpacity} transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
         <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)}
           fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />
       </g>;
     case 'ellipse':
-      return <g transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
+      return <g opacity={objectOpacity} transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
         <ellipse cx={(o.x1 + o.x2) / 2} cy={(o.y1 + o.y2) / 2} rx={Math.abs(o.x2 - o.x1) / 2} ry={Math.abs(o.y2 - o.y1) / 2}
           fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap={lineCap} />
       </g>;
     case 'triangle':
-      return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
+      return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
     case 'polyline': {
-      if (o.closed) return <polygon points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
-      if (o.breaks?.length) return <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
+      if (o.closed) return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
+      if (o.breaks?.length) return <path opacity={objectOpacity} d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
       const measuredAngle = angleFromPolyline(o);
       const path = o.smooth ? smoothStrokePath(o.points) : strokePath(o.points);
-      return <g>
+      return <g opacity={objectOpacity}>
         <path d={path} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash}
           strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
         {o.arrowHead && <path d={polylineArrowHead(o)} fill={color} fillOpacity={strokeOpacity}
@@ -261,7 +262,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       </g>;
     }
     case 'angle': {
-      return <g data-testid="editable-angle">
+      return <g data-testid="editable-angle" opacity={objectOpacity}>
         <line x1={o.vertex.x} y1={o.vertex.y} x2={o.firstEnd.x} y2={o.firstEnd.y} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
         <line x1={o.vertex.x} y1={o.vertex.y} x2={o.secondEnd.x} y2={o.secondEnd.y} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
         <AngleMeasurement angle={o} color={color} strokeOpacity={strokeOpacity} showArc={o.showMeasurement !== false} />
@@ -400,6 +401,7 @@ interface Props {
   pressureCapability: PressureCapability;
   color: string;
   width: number;
+  shapeOpacity: number;
   highlightOpacity: number;
   textSize: number;
   brush?: Brush;
@@ -437,6 +439,7 @@ type AngleConstruction = {
   firstEnd: { x: number; y: number };
   color: string;
   width: number;
+  opacity: number;
 };
 
 const RESIZE_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -494,7 +497,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -545,6 +548,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const penHoverReported = useRef(false);
   const eraserScaleX = (scaleX ?? scale) / Math.max(0.0001, scale);
   const eraserScaleY = (scaleY ?? scale) / Math.max(0.0001, scale);
+  const activeShapeOpacity = Math.max(0, Math.min(1, shapeOpacity / 100));
 
   useEffect(() => {
     if (tool === 'polygon' || polygonPoints.current.length === 0) return;
@@ -568,11 +572,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         type: shape.type === 'triangle' ? 'triangle' : 'polyline',
         color: stroke.color,
         width: stroke.width,
+        opacity: stroke.opacity ?? 1,
         points: shape.points ?? [],
       };
     }
     return {
-      id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: stroke.width,
+      id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: stroke.width, opacity: stroke.opacity ?? 1,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
     };
   };
@@ -781,7 +786,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const finishPolygon = () => {
     const points = polygonPoints.current;
     if (points.length >= 6) {
-      const object: AnnObj = { id: uid(), type: 'polyline', color, width, points: [...points], fillColor: null, closed: true };
+      const object: AnnObj = { id: uid(), type: 'polyline', color, width, opacity: activeShapeOpacity, points: [...points], fillColor: null, closed: true };
       commitObjects([...objectsRef.current, object]);
       onSelect([object.id]);
       onToolChange('select');
@@ -838,7 +843,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         return;
       }
       polygonPoints.current = [...points, p.x, p.y];
-      const polygonDraft: AnnObj = { id: 'polygon-draft', type: 'polyline', color, width, points: [...polygonPoints.current], fillColor: null, closed: false };
+      const polygonDraft: AnnObj = { id: 'polygon-draft', type: 'polyline', color, width, opacity: activeShapeOpacity, points: [...polygonPoints.current], fillColor: null, closed: false };
       draftRef.current = polygonDraft;
       setDraft(polygonDraft);
       gesture.current.kind = 'polygon-point';
@@ -851,6 +856,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       gesture.current = { kind: construction ? 'angle-second' : 'angle-first', sx: start.x, sy: start.y, moved: false, pointerType: e.pointerType };
       const line: AnnObj = {
         id: uid(), type: 'line', color: construction?.color ?? color, width: construction?.width ?? width,
+        opacity: construction?.opacity ?? activeShapeOpacity,
         x1: start.x, y1: start.y, x2: p.x, y2: p.y,
       };
       draftRef.current = line;
@@ -863,20 +869,20 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'triangle') {
-      const d: AnnObj = { id: uid(), type: 'triangle', color, width, points: [p.x, p.y, p.x, p.y, p.x, p.y], fillColor: null };
+      const d: AnnObj = { id: uid(), type: 'triangle', color, width, opacity: activeShapeOpacity, points: [p.x, p.y, p.x, p.y, p.x, p.y], fillColor: null };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'curved-arrow') {
-      const d: PolygonObj = { id: uid(), type: 'polyline', color, width, points: [p.x, p.y], arrowHead: true, smooth: true, fillColor: null };
+      const d: PolygonObj = { id: uid(), type: 'polyline', color, width, opacity: activeShapeOpacity, points: [p.x, p.y], arrowHead: true, smooth: true, fillColor: null };
       draftRef.current = d;
       setDraft(d);
     } else if (isParametricShape(pointerTool)) {
       const geometry = createParametricGeometry(pointerTool, p, p);
-      const d: AnnObj = { id: uid(), type: 'polyline', color, width, ...geometry, fillColor: null };
+      const d: AnnObj = { id: uid(), type: 'polyline', color, width, opacity: activeShapeOpacity, ...geometry, fillColor: null };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse' || pointerTool === 'circle') {
-      const d: AnnObj = { id: uid(), type: pointerTool === 'circle' ? 'ellipse' : pointerTool, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      const d: AnnObj = { id: uid(), type: pointerTool === 'circle' ? 'ellipse' : pointerTool, color, width, opacity: activeShapeOpacity, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'eraser') {
@@ -1213,7 +1219,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       draftRef.current = null;
       setDraft(null);
       if (d && d.type === 'line' && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 2 / scale) {
-        setAngleConstruction({ vertex: { x: d.x1, y: d.y1 }, firstEnd: { x: d.x2, y: d.y2 }, color: d.color, width: d.width });
+        setAngleConstruction({ vertex: { x: d.x1, y: d.y1 }, firstEnd: { x: d.x2, y: d.y2 }, color: d.color, width: d.width, opacity: d.opacity ?? activeShapeOpacity });
       }
     } else if (g.kind === 'angle-second') {
       const d = draftRef.current;
@@ -1222,7 +1228,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const construction = angleConstructionRef.current;
       if (construction && d && d.type === 'line' && Math.hypot(d.x2 - construction.vertex.x, d.y2 - construction.vertex.y) > 2 / scale) {
         const angle: AnnObj = {
-          id: uid(), type: 'angle', color: construction.color, width: construction.width,
+          id: uid(), type: 'angle', color: construction.color, width: construction.width, opacity: construction.opacity,
           vertex: construction.vertex, firstEnd: construction.firstEnd, secondEnd: { x: d.x2, y: d.y2 },
           showMeasurement: true,
         };
@@ -1453,7 +1459,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     : null;
   const anglePreviewMetrics = angleSecondRayDraft && angleConstruction
     ? angleMetrics({
-      id: 'angle-preview', type: 'angle', color: angleConstruction.color, width: angleConstruction.width,
+      id: 'angle-preview', type: 'angle', color: angleConstruction.color, width: angleConstruction.width, opacity: angleConstruction.opacity,
       ...angleSecondRayDraft,
     } satisfies AngleObj)
     : null;
@@ -1494,13 +1500,13 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           </g>
         ))}
         {angleConstruction && (
-          <line data-testid="angle-first-ray-preview" x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
+          <line data-testid="angle-first-ray-preview" opacity={angleConstruction.opacity} x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
             x2={angleConstruction.firstEnd.x} y2={angleConstruction.firstEnd.y}
             stroke={angleConstruction.color} strokeWidth={angleConstruction.width}
             strokeDasharray={`${5 / scale} ${4 / scale}`} pointerEvents="none" />
         )}
         {anglePreviewMetrics && angleConstruction && (
-          <g transform={`translate(${anglePreviewMetrics.labelPoint.x} ${anglePreviewMetrics.labelPoint.y})`} pointerEvents="none">
+          <g opacity={angleConstruction.opacity} transform={`translate(${anglePreviewMetrics.labelPoint.x} ${anglePreviewMetrics.labelPoint.y})`} pointerEvents="none">
             <text data-testid="angle-live-measurement" x="0" y="0" textAnchor="middle" dominantBaseline="middle"
               fill={angleConstruction.color} fontSize={Math.max(7, anglePreviewMetrics.label.fontSize * 0.78)}
               fontWeight="500">{anglePreviewMetrics.label.text}</text>

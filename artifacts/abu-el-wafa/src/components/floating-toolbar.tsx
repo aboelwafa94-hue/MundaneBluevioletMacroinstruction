@@ -354,7 +354,7 @@ export interface FloatingToolbarProps {
    quickColors: [string, string, string]; onQuickColors: (colors: [string, string, string]) => void;
    quickColorOpacities: QuickColorOpacities; onQuickColorOpacities: (opacities: QuickColorOpacities) => void;
    onQuickColor: (color: string, opacity?: number) => void;
-  drawingProfile: DrawingToolProfile; drawingProfiles: Record<DrawingProfileId, DrawingToolProfile>;
+  drawingProfile: DrawingToolProfile; drawingProfiles: Record<DrawingProfileId, DrawingToolProfile>; shapeOpacity: number;
   onDrawingProfileChange: (id: DrawingProfileId, patch: Partial<DrawingToolProfile>) => void;
   onProfileQuickSize: (id: DrawingProfileId, index: number) => void;
   onProfilePreciseWidth: (id: DrawingProfileId, width: number) => void;
@@ -2434,7 +2434,8 @@ function SmartDockToolbar({ p, fly, setFly }: {
     >
       <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
         opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
-        activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+        activeOpacity={SHAPES.includes(p.tool as ShapeTool) ? p.shapeOpacity : p.drawingProfile.opacity}
+        supportsOpacity={p.tool === 'pen' || p.tool === 'highlight' || SHAPES.includes(p.tool as ShapeTool)}
         onApply={p.onQuickColor}
         theme={p.presentation.theme}
         activeColor={p.color} orientation={p.smartDock.edge === 'left' || p.smartDock.edge === 'right' ? 'vertical' : 'horizontal'}
@@ -3600,7 +3601,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         <div className="absolute start-[60px] top-1">
           <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
             opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
-            activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+            activeOpacity={SHAPES.includes(p.tool as ShapeTool) ? p.shapeOpacity : p.drawingProfile.opacity}
+            supportsOpacity={p.tool === 'pen' || p.tool === 'highlight' || SHAPES.includes(p.tool as ShapeTool)}
             onApply={p.onQuickColor} activeColor={p.color}
             theme={p.presentation.theme}
             testPrefix="radial-closed" side={p.state.dock === 'bottom' ? 'top' : 'bottom'} />
@@ -3650,7 +3652,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         </div>}
         {fly === 'quickColors' && <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
           opacities={p.quickColorOpacities} onOpacitiesChange={p.onQuickColorOpacities}
-          activeOpacity={p.drawingProfile.opacity} supportsOpacity={p.tool === 'pen' || p.tool === 'highlight'}
+          activeOpacity={SHAPES.includes(p.tool as ShapeTool) ? p.shapeOpacity : p.drawingProfile.opacity}
+          supportsOpacity={p.tool === 'pen' || p.tool === 'highlight' || SHAPES.includes(p.tool as ShapeTool)}
           onApply={p.onQuickColor} activeColor={p.color} theme={p.presentation.theme}
           testPrefix="radial-edit" side="bottom" />}
        {fly === 'pen' && <DrawingToolOptionsPanel p={p} profileKind="pen" />}
