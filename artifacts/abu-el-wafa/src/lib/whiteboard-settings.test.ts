@@ -220,7 +220,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /data-testid="fullscreen-page-controls" data-collapsed=\{readerControls\.collapsed \? 'true' : 'false'\}/);
   assert.match(workspace, /data-testid="fullscreen-mode-status"/);
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
-  assert.match(workspace, /className="group relative size-12 min-h-12 min-w-12 touch-manipulation/);
+  assert.match(workspace, /group relative size-14 min-h-14 min-w-14 touch-manipulation/);
   assert.match(workspace, /safe-area-inset-bottom/);
   assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-3/);
@@ -241,8 +241,9 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /: zoomBy\(1\.15\)/);
   assert.match(workspace, /: zoomBy\(1 \/ 1\.15\)/);
   assert.match(workspace, /: applyFitMode\('width'\)/);
-  assert.match(workspace, /group relative size-12 min-h-12 min-w-12 touch-manipulation[\s\S]*?size-8 place-items-center[\s\S]*?ChevronRight className="size-3\.5"/);
-  assert.match(workspace, /h-14 w-14[\s\S]*?size-8 place-items-center[\s\S]*?ChevronRight className="size-3\.5"/);
+  assert.equal((workspace.match(/'size-4 rounded-none border-0 bg-transparent shadow-none'/g) ?? []).length, 2, 'Both arrows should use a bare icon without a surrounding tile');
+  assert.match(workspace, /group relative size-14 min-h-14 min-w-14 touch-manipulation/);
+  assert.match(workspace, /h-14 w-14 shrink-0 touch-manipulation/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
   assert.match(workspace, /h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num/);
   assert.match(workspace, /className="h-10 w-12 rounded-md border border-input bg-background text-center/);
@@ -254,6 +255,8 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.doesNotMatch(workspace, /fullscreen-page-counter" dir="ltr"\s+className="[^"]*(?:bg-\[hsl\(221_46%_7%\/0\.78\)\]|backdrop-blur-md|shadow-lg)/);
   const appCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
   assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background:\s*hsl\(221 46% 7% \/ \.32\)/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\][^{]*\{[^}]*background:\s*transparent !important/);
   assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.5\)/s);
   assert.doesNotMatch(appCss, /\.fullscreen-page-counter-surface\s*\{[^}]*position:\s*relative/s);
   const scrubber = await readFile(new URL('../components/pdf-page-scrubber.tsx', import.meta.url), 'utf8');
@@ -261,6 +264,8 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(scrubber, /expanded \? 'h-10 w-\[4\.75rem\] [^']+' : 'h-8 w-11/);
   assert.match(scrubber, /inset-y-0 right-0 w-3/);
   assert.match(scrubber, /inset-x-0 bottom-0 h-3/);
+  assert.match(scrubber, /computePdfPageScrubberInsets/);
+  assert.match(scrubber, /button-fullscreen-toggle-pinned/);
   assert.match(appCss, /\.fullscreen-page-counter-icon\s*\{[^}]*color:\s*currentColor;[^}]*filter:\s*none/s);
   assert.match(appCss, /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*inherit;[^}]*font-size:\s*16px;[^}]*font-weight:\s*800;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*text-shadow:\s*none/s);
   assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-total\s*\{[^}]*font-size:\s*13px;[^}]*font-variant-numeric:\s*tabular-nums/s);
@@ -268,6 +273,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /page-number-indicator-surface[^]*bg-card\/95[^]*text-card-foreground/);
   assert.match(workspace, /button-fullscreen-page-counter-submit/);
   assert.match(workspace, /const requestedPage = Number\.parseInt\(fullscreenCounterValue, 10\)/);
+  assert.match(workspace, /PdfPageScrubber[\s\S]*?readerRef=\{containerRef\}[\s\S]*?isFullscreen=\{isFs\}/);
   assert.match(workspace, /testId="button-toggle-whiteboard"/);
   assert.match(workspace, /testId="button-open-calculator"/);
    assert.match(workspace, /pageSettingsTestId="button-open-page-settings-fullscreen"/);
@@ -324,7 +330,12 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(workspace, /updates\.set\(annotationKeyFor\('board', boardPage\), \[\]\)/);
   assert.match(dock, /fullscreen-reader-controls-surface/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-   assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\)/s);
+    assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\)/s);
+   const fullscreenBarRule = dockCss.match(/\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
+   assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface \[data-testid="button-reader-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > button:not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*background:\s*transparent !important/);
   assert.doesNotMatch(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*backdrop-filter:/s);
    const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
     assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.5\)/);
