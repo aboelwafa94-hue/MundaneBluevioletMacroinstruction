@@ -241,6 +241,8 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /ArrowLeftRight className="size-4" strokeWidth=\{2\.9\}/);
   assert.match(workspace, /data-testid="workspace-floating-toolbar-host"/);
   assert.match(workspace, /workspace-whiteboard:/);
+  assert.match(workspace, /const sharedWhiteboardId = layout\.secondaryId[\s\S]*?\[layout\.primaryId, layout\.secondaryId\]\.sort\(\)\.map\(encodeURIComponent\)/);
+  assert.match(workspace, /data-workspace-board-overlay=\{isSharedWhiteboardPane \? 'true' : undefined\}/);
   assert.match(workspace, /data-workspace-board-overlay=/);
   assert.match(workspace, /annotationLayer === 'board' \? sharedWhiteboardIdRef\.current/);
   assert.match(workspace, /const whiteboardScopeId = sharedWhiteboardId \?\? docId/);
