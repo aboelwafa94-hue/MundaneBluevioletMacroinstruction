@@ -3111,15 +3111,11 @@ function Workspace({
       const targetPosition = Math.max(0, Math.min(maxPosition, starts[navTarget.current] - 12));
       if (hasReachedPageScrollTarget(position, targetPosition)) smoothPageNavigation.current = false;
     }
-    const last = starts.length - 1;
-    let vf = lastStart(starts, position);
-    if (starts[vf] + extents[vf] <= position && vf < last) vf++;
+    const visible = getVisiblePdfPageRange(starts, extents, position, viewport, 0.38);
+    let vf = visible.first;
+    let vl = visible.last;
+    let cur = visible.current;
     if (activeTurnMode === 'spread') while (vf > 0 && starts[vf - 1] === starts[vf]) vf--;
-    let vl = lastStart(starts, position + viewport);
-    while (vl < last && starts[vl] + extents[vl] < position + viewport) vl++;
-    const target = position + viewport * 0.38;
-    let cur = lastStart(starts, target);
-    if (starts[cur] + extents[cur] < target && cur < last) cur++;
     if (activeTurnMode === 'spread') {
       const rowStart = Math.floor(cur / 2) * 2;
       const currentRowStart = Math.floor((page - 1) / 2) * 2;
