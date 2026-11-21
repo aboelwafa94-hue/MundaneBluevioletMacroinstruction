@@ -76,7 +76,7 @@ import {
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
-  isInwardEdgeSwipe, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawerActionForEdge,
+  isInwardEdgeSwipe, isWithinWorkspaceEdgeSwipeZone, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceEdgeSwipeTuning, workspaceFileDrawerActionForEdge,
   swapWorkspacePanes, toggleWorkspaceSplitOrientation, workspaceViewStorageKey,
   type WorkspaceFileDrawerAction, type WorkspaceFileDrawerEdge, type WorkspaceFileDrawerSettings,
   type WorkspaceFileDropTarget, type WorkspaceFileRect, type WorkspacePaneViewScope,
@@ -849,6 +849,11 @@ export default function WorkspaceRoute() {
     handle: boolean,
   ) => {
     if (event.pointerType === 'pen' || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (!handle && androidEdgeGestures && event.pointerType === 'touch') {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const { activationWidth } = workspaceEdgeSwipeTuning(fileDrawerSettings, true);
+      if (!isWithinWorkspaceEdgeSwipeZone(edge, event.clientX, bounds.left, bounds.right, activationWidth)) return;
+    }
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     edgeGesture.current = { edge, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, handle, pointerType: event.pointerType };
@@ -859,7 +864,8 @@ export default function WorkspaceRoute() {
     const dx = event.clientX - active.x;
     const dy = event.clientY - active.y;
     const touchEnhancement = androidEdgeGestures && active.pointerType === 'touch';
-    if (!isInwardEdgeSwipe(active.edge, dx, dy, touchEnhancement ? 28 : 38, touchEnhancement ? 1.15 : 1.25)) return;
+    const tuning = workspaceEdgeSwipeTuning(fileDrawerSettings, touchEnhancement);
+    if (!isInwardEdgeSwipe(active.edge, dx, dy, tuning.triggerDistance, tuning.horizontalDominance)) return;
     event.preventDefault();
     event.stopPropagation();
     active.moved = true;
