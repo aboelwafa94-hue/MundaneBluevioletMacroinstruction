@@ -196,17 +196,19 @@ export function PdfPageScrubber({
         onLostPointerCapture={handlePointerCancel}
         onClick={handleClick}
         onKeyDown={handleKeyDown}
-        className={`pointer-events-auto absolute touch-none select-none rounded-full border border-[hsl(var(--gold))] bg-card text-xs font-semibold text-card-foreground shadow-[var(--shadow-md)] backdrop-blur-sm transition-[width,height,background-color,box-shadow] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] ${
+        className={`pointer-events-auto absolute touch-none select-none rounded-full text-xs font-semibold text-card-foreground transition-[width,height,background-color,box-shadow] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] ${
           axis === 'vertical'
-            ? expanded ? 'h-10 w-[4.75rem]' : 'h-11 w-3'
-            : expanded ? 'h-10 w-[4.75rem]' : 'h-3 w-11'
-        } ${dragging ? 'scale-110 bg-[hsl(var(--gold)/0.24)] shadow-[0_0_14px_hsl(var(--gold)/0.52)]' : ''}`}
+            ? expanded ? 'h-10 w-[4.75rem] border border-[hsl(var(--gold))] bg-card shadow-[var(--shadow-md)] backdrop-blur-sm' : 'h-11 w-8 border border-transparent bg-transparent shadow-none'
+            : expanded ? 'h-10 w-[4.75rem] border border-[hsl(var(--gold))] bg-card shadow-[var(--shadow-md)] backdrop-blur-sm' : 'h-8 w-11 border border-transparent bg-transparent shadow-none'
+        } ${dragging && expanded ? 'scale-110 bg-[hsl(var(--gold)/0.24)] shadow-[0_0_14px_hsl(var(--gold)/0.52)]' : ''}`}
         style={positionStyle}
         title={expanded ? label(previewPage, pageCount) : label(page, pageCount)}
       >
         {expanded
           ? <span dir="ltr" className="whitespace-nowrap font-mono-num">{previewPage} / {pageCount}</span>
-          : <span aria-hidden="true" className={`rounded-full bg-[hsl(var(--gold))] ${axis === 'vertical' ? 'h-3.5 w-1' : 'h-1 w-3.5'}`} />}
+          : <span aria-hidden="true" className={`pointer-events-none absolute grid place-items-center rounded-full border border-[hsl(var(--gold))] bg-card shadow-[var(--shadow-md)] ${axis === 'vertical' ? 'inset-y-0 right-0 w-3' : 'inset-x-0 bottom-0 h-3'}`}>
+            <span className={`rounded-full bg-[hsl(var(--gold))] ${axis === 'vertical' ? 'h-3.5 w-1' : 'h-1 w-3.5'}`} />
+          </span>}
       </button>
     </div>
   );
