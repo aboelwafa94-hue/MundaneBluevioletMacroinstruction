@@ -1986,7 +1986,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   flex: 0 1 auto;
 }
 .fullscreen-page-counter-surface {
-  position: relative;
   isolation: isolate;
   border-color: transparent;
   background: transparent;
