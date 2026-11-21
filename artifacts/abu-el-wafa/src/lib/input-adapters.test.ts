@@ -371,6 +371,39 @@ test('Android multi-tap sequences arbitrate double, triple, and three-finger sin
   assert.deepEqual(settleAndroidMultiTouchTapSequence(threeFingerSinglesOnly, secondIncompleteTriple.sequence!), ['fitPage', 'fitPage']);
 });
 
+test('three-finger single, double, and triple actions wait until the tap count is clear', () => {
+  const settings = normalizeAndroidInputPreferences({
+    multiTouchGestures: {
+      threeFingerTap: { enabled: true, action: 'fitPage' },
+      threeFingerDoubleTap: { enabled: true, action: 'undo' },
+      threeFingerTripleTap: { enabled: true, action: 'redo' },
+    },
+  }).multiTouchGestures;
+  const tap = (startedAt: number) => ({
+    fingerCount: 3, x: 120, y: 150, startedAt, endedAt: startedAt + 80, moved: false,
+  });
+
+  const single = advanceAndroidMultiTouchTapSequence(settings, null, tap(1000), 340);
+  assert.deepEqual(single.actions, []);
+  assert.deepEqual(settleAndroidMultiTouchTapSequence(settings, single.sequence!), ['fitPage']);
+
+  const firstDouble = advanceAndroidMultiTouchTapSequence(settings, null, tap(2000), 340);
+  const secondDouble = advanceAndroidMultiTouchTapSequence(settings, firstDouble.sequence, tap(2200), 340);
+  assert.deepEqual(secondDouble.actions, []);
+  assert.deepEqual(settleAndroidMultiTouchTapSequence(settings, secondDouble.sequence!), ['undo']);
+
+  const firstTriple = advanceAndroidMultiTouchTapSequence(settings, null, tap(3000), 340);
+  const secondTriple = advanceAndroidMultiTouchTapSequence(settings, firstTriple.sequence, tap(3200), 340);
+  assert.deepEqual(secondTriple.actions, []);
+  const thirdTriple = advanceAndroidMultiTouchTapSequence(settings, secondTriple.sequence, tap(3400), 340);
+  assert.deepEqual(thirdTriple.actions, ['redo']);
+  assert.equal(thirdTriple.sequence, null);
+
+  const moved = advanceAndroidMultiTouchTapSequence(settings, null, { ...tap(4000), moved: true }, 340);
+  assert.deepEqual(moved.actions, []);
+  assert.equal(moved.sequence, null);
+});
+
 test('Android pen double tap accepts only short nearby stylus taps within the chosen interval', () => {
   const first = { x: 100, y: 80, startedAt: 1000, endedAt: 1050 };
   assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {

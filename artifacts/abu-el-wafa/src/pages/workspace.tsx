@@ -5471,7 +5471,7 @@ function Workspace({
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
-              dir="ltr" className="theme-chrome fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-1 rounded-xl border border-border/50 p-1 shadow-[var(--shadow-md)]">
+              dir="ltr" className="theme-chrome fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border border-transparent p-0 shadow-none">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
                   onClick={() => setReaderControls((state) => {
@@ -5664,7 +5664,7 @@ function Workspace({
         {shortcutOwner && meta?.kind === 'pdf' && (
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
-            className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-1 rounded-xl p-1"
+            className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', right: 'max(0.75rem, env(safe-area-inset-right))' }}>
             <button type="button" data-testid="button-fullscreen-page-controls-toggle"
               data-collapse-level={fullscreenPageControlsLevel}

@@ -224,7 +224,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /safe-area-inset-bottom/);
   assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-3/);
-  assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-1 rounded-xl p-1"/);
+  assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
   assert.match(workspace, /data-testid="button-fullscreen-fit-page"/);
@@ -253,8 +253,13 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /bg-background text-center text-xs font-mono-num text-foreground outline-none/);
   assert.doesNotMatch(workspace, /fullscreen-page-counter" dir="ltr"\s+className="[^"]*(?:bg-\[hsl\(221_46%_7%\/0\.78\)\]|backdrop-blur-md|shadow-lg)/);
   const appCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-  assert.match(appCss, /\.fullscreen-page-counter-surface\s*\{[^}]*background:\s*hsl\(221 46% 7% \/ \.32\);[^}]*color:\s*hsl\(var\(--card-foreground\)\)/s);
-  assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.5\)/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background:\s*hsl\(221 46% 7% \/ \.32\)/s);
+  assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.5\)/s);
+  const scrubber = await readFile(new URL('../components/pdf-page-scrubber.tsx', import.meta.url), 'utf8');
+  assert.match(scrubber, /expanded \? 'h-10 w-\[4\.75rem\] [^']+' : 'h-11 w-8/);
+  assert.match(scrubber, /expanded \? 'h-10 w-\[4\.75rem\] [^']+' : 'h-8 w-11/);
+  assert.match(scrubber, /inset-y-0 right-0 w-3/);
+  assert.match(scrubber, /inset-x-0 bottom-0 h-3/);
   assert.match(appCss, /\.fullscreen-page-counter-icon\s*\{[^}]*color:\s*currentColor;[^}]*filter:\s*none/s);
   assert.match(appCss, /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*inherit;[^}]*font-size:\s*16px;[^}]*font-weight:\s*800;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*text-shadow:\s*none/s);
   assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-total\s*\{[^}]*font-size:\s*13px;[^}]*font-variant-numeric:\s*tabular-nums/s);
@@ -318,10 +323,10 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(workspace, /updates\.set\(annotationKeyFor\('board', boardPage\), \[\]\)/);
   assert.match(dock, /fullscreen-reader-controls-surface/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-   assert.match(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\) !important/s);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\)/s);
   assert.doesNotMatch(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*backdrop-filter:/s);
-  const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface\s*\{([^}]*)\}/)?.[1] ?? '';
-   assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.5\) !important/);
+   const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
+    assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.5\)/);
   assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
   assert.doesNotMatch(dock, /opacity-\d/);
 
