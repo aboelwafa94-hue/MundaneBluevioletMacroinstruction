@@ -54,6 +54,8 @@ export interface CrystalCellSpace {
   parameters?: CrystalLatticeParameters;
   /** Canvas units per lattice unit; absent on older saved cells. */
   projectionScale?: number;
+  /** Optional labels for the lattice axes and angles; omitted means hidden. */
+  showLatticeLabels?: boolean;
 }
 
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */

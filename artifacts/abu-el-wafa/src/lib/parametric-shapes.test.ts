@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { CRYSTAL_CELL_MODELS, hitTest, strokePath, translate, type CrystalCellModel, type PolygonObj } from './annotations';
 import { geometryHandlePositions } from './annotation-geometry';
 import {
-  createParametricGeometry, crystalParameterControls, crystalParametersForCell, crystalVertices, normalizeCrystalParameters,
+  createParametricGeometry, crystalLatticeGuideLabels, crystalParameterControls, crystalParametersForCell, crystalVertices, normalizeCrystalParameters,
   PARAMETRIC_SHAPES, rotateCrystalCell, updateCrystalCellParameters,
 } from './parametric-shapes';
 
@@ -186,6 +186,33 @@ test('editing a crystal previews new proportions while preserving frame, rotatio
   assert.notDeepEqual(updated.points, rotated.points);
   assertInsideFrame(updated.points, updated.crystal.frame, 'edited tetragonal');
   assert.deepEqual(geometryHandlePositions(updated).length, 0, 'crystal lattice vertices are controlled through parameters');
+});
+
+test('crystal axis and angle labels stay hidden by default and follow both rotations inside the frame', () => {
+  for (const model of CRYSTAL_CELL_MODELS) {
+    const geometry = createParametricGeometry(model, start, end);
+    const base: PolygonObj = { id: model, type: 'polyline', color: '#0f6e73', width: 2, ...geometry };
+    assert.deepEqual(crystalLatticeGuideLabels(base), [], `${model} remains a plain wireframe by default`);
+    const labeled: PolygonObj = {
+      ...base,
+      crystal: { ...base.crystal!, showLatticeLabels: true },
+    };
+    const restored = JSON.parse(JSON.stringify(labeled)) as PolygonObj;
+    assert.equal(restored.crystal?.showLatticeLabels, true, `${model} retains the label preference`);
+    const labels = crystalLatticeGuideLabels(labeled);
+    assert.equal(labels.length, 6, model);
+    for (const label of labels) {
+      assert.ok(label.x - label.width / 2 >= labeled.crystal!.frame.x - 1e-6, `${model} ${label.key} left`);
+      assert.ok(label.x + label.width / 2 <= labeled.crystal!.frame.x + labeled.crystal!.frame.width + 1e-6, `${model} ${label.key} right`);
+      assert.ok(label.y - label.height / 2 >= labeled.crystal!.frame.y - 1e-6, `${model} ${label.key} top`);
+      assert.ok(label.y + label.height / 2 <= labeled.crystal!.frame.y + labeled.crystal!.frame.height + 1e-6, `${model} ${label.key} bottom`);
+    }
+    const positions = (shape: PolygonObj) => crystalLatticeGuideLabels(shape).map(({ x, y }) => [x, y]);
+    assert.notDeepEqual(positions(rotateCrystalCell(labeled, 0, 18)), positions(labeled), `${model} follows X rotation`);
+    assert.notDeepEqual(positions(rotateCrystalCell(labeled, 24, 0)), positions(labeled), `${model} follows Y rotation`);
+    const updated = updateCrystalCellParameters(labeled, { a: 1.3 });
+    assert.equal(updated.crystal?.showLatticeLabels, true, `${model} keeps the guide enabled after dimension edits`);
+  }
 });
 
 test('older cells derive lattice values for editing without changing their saved state first', () => {

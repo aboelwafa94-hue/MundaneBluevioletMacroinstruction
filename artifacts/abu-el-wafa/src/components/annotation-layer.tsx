@@ -18,7 +18,7 @@ import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pres
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
 import {
-  createParametricGeometry, crystalParameterControls, crystalParametersForCell, isParametricShape,
+  createParametricGeometry, crystalLatticeGuideLabels, crystalParameterControls, crystalParametersForCell, isParametricShape,
   rotateCrystalCell, updateCrystalCellParameters,
 } from '@/lib/parametric-shapes';
 import {
@@ -253,7 +253,10 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
     case 'polyline': {
       if (o.closed) return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
-      if (o.breaks?.length) return <path opacity={objectOpacity} d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
+      if (o.breaks?.length) return <g opacity={objectOpacity}>
+        <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+        {o.crystal?.showLatticeLabels && <CrystalLatticeGuide object={o} />}
+      </g>;
       const measuredAngle = angleFromPolyline(o);
       const path = o.smooth ? smoothStrokePath(o.points) : strokePath(o.points);
       return <g opacity={objectOpacity}>
@@ -333,6 +336,19 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
     }
   }
 });
+
+function CrystalLatticeGuide({ object }: { object: PolygonObj }) {
+  const labels = crystalLatticeGuideLabels(object);
+  if (!labels.length) return null;
+  return <g data-testid="crystal-lattice-guide" aria-label="تسميات محاور وزوايا الخلية البلورية" pointerEvents="none">
+    {labels.map((label) => <g key={label.key} transform={`translate(${label.x} ${label.y})`}>
+      <rect x={-label.width / 2} y={-label.height / 2} width={label.width} height={label.height} rx={4}
+        fill="rgba(255,255,255,0.94)" stroke="#0f6e73" strokeOpacity={0.7} strokeWidth={0.75} />
+      <text x="0" y="0" textAnchor="middle" dominantBaseline="middle" fill="#123c40"
+        fontFamily={TEXT_FONT} fontSize={label.fontSize} fontWeight="700">{label.text}</text>
+    </g>)}
+  </g>;
+}
 
 function PenStroke({ o }: { o: StrokeObj }) {
   const d = o.brush === 'fountain' || o.widths ? '' : strokePath(o.points, o.breaks);
@@ -1827,6 +1843,9 @@ function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel }: {
     object.type === 'polyline' && object.crystal ? crystalParametersForCell(object.crystal) : null,
   );
   const crystalModel = object.type === 'polyline' ? object.crystal?.model : undefined;
+  const [showCrystalLabels, setShowCrystalLabels] = useState(
+    object.type === 'polyline' && object.crystal?.showLatticeLabels === true,
+  );
   const fillSupported = object.type === 'rect' || object.type === 'ellipse' || object.type === 'triangle' || (object.type === 'polyline' && !!object.closed);
   useEffect(() => {
     setStrokeColor(normalizeStoredColor(object.color));
@@ -1842,12 +1861,18 @@ function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel }: {
       setAngleDegreesValue(angleMetrics(object).degrees);
     }
     setCrystalParameters(object.type === 'polyline' && object.crystal ? crystalParametersForCell(object.crystal) : null);
+    setShowCrystalLabels(object.type === 'polyline' && object.crystal?.showLatticeLabels === true);
   }, [object]);
   const previewCrystalParameter = (key: keyof CrystalLatticeParameters, value: number) => {
     if (object.type !== 'polyline' || !object.crystal) return;
     const next = updateCrystalCellParameters(object, { [key]: value });
     if (next.crystal) setCrystalParameters(crystalParametersForCell(next.crystal));
     onPreview(next);
+  };
+  const previewCrystalLabels = (visible: boolean) => {
+    if (object.type !== 'polyline' || !object.crystal) return;
+    setShowCrystalLabels(visible);
+    onPreview({ ...object, crystal: { ...object.crystal, showLatticeLabels: visible } });
   };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -1930,6 +1955,11 @@ function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel }: {
               </span>
             </div>
             <p className="mb-1 text-[10px] text-muted-foreground">الأطوال نسبية، والزوايا بالدرجات؛ تبقى علاقات النظام محفوظة.</p>
+            <label className="mb-1 flex min-h-10 items-center gap-2 rounded-md border border-border/70 bg-background/70 px-2 text-[11px]">
+              <input type="checkbox" aria-label="إظهار تسميات المحاور والزوايا" data-testid="checkbox-crystal-lattice-labels"
+                checked={showCrystalLabels} onChange={(event) => previewCrystalLabels(event.target.checked)} className="size-4 accent-primary" />
+              <span>إظهار تسميات المحاور والزوايا a / b / c و α / β / γ</span>
+            </label>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {crystalParameterControls(crystalModel).map(({ key, label, kind }) => {
                 const min = kind === 'length' ? 0.35 : 30;
