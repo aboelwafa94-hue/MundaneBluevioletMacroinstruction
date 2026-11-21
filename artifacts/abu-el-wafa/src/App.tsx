@@ -14,6 +14,7 @@ import Library from '@/pages/library';
 import ScientificLibrary from '@/pages/scientific-library';
 import CircuitSimulator from '@/pages/circuit-simulator';
 import AstronomySimulator from '@/pages/astronomy-simulator';
+import ScientificFormulaLibrary from '@/pages/scientific-formula-library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import { StartupSplash } from '@/components/startup-splash';
@@ -78,6 +79,7 @@ function Router() {
         <Route path="/scientific-library" component={ScientificLibrary} />
         <Route path="/circuit-simulator" component={CircuitSimulator} />
         <Route path="/astronomy-simulator" component={AstronomySimulator} />
+        <Route path="/scientific-formulas" component={ScientificFormulaLibrary} />
         <Route path="/document/:id" component={WorkspaceStartupRoute} />
         <Route path="/settings" component={SettingsCenterPage} />
         <Route component={NotFound} />
