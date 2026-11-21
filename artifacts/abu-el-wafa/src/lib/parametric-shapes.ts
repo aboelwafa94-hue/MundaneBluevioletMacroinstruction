@@ -142,6 +142,80 @@ export type CrystalParameterControl = {
   kind: 'length' | 'angle';
 };
 
+export type CrystalLatticeGuideLabel = {
+  key: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+};
+
+function clampedCenter(value: number, start: number, extent: number, halfSize: number) {
+  const low = start + halfSize + 2;
+  const high = start + extent - halfSize - 2;
+  return low > high ? start + extent / 2 : Math.max(low, Math.min(high, value));
+}
+
+/** Returns post-rotation label anchors, clamped to the saved cell frame. */
+export function crystalLatticeGuideLabels(object: PolygonObj): CrystalLatticeGuideLabel[] {
+  if (object.type !== 'polyline' || !object.crystal?.showLatticeLabels) return [];
+  const { edges, frame } = object.crystal;
+  const vertices: Array<ShapePoint | undefined> = [];
+  edges.forEach(([from, to], index) => {
+    const offset = index * 4;
+    const first = { x: object.points[offset]!, y: object.points[offset + 1]! };
+    const second = { x: object.points[offset + 2]!, y: object.points[offset + 3]! };
+    vertices[from] ??= first;
+    vertices[to] ??= second;
+  });
+  if (vertices.length < 8 || vertices.some((point) => !point)) return [];
+  const points = vertices as ShapePoint[];
+  const center = points.reduce((sum, point) => ({ x: sum.x + point.x / points.length, y: sum.y + point.y / points.length }), { x: 0, y: 0 });
+  const normalized = (vector: ShapePoint): ShapePoint => {
+    const length = Math.hypot(vector.x, vector.y);
+    return length > 1e-5 ? { x: vector.x / length, y: vector.y / length } : { x: 0, y: -1 };
+  };
+  const place = (key: string, text: string, point: ShapePoint, preferredWidth: number): CrystalLatticeGuideLabel | null => {
+    const width = Math.min(preferredWidth, Math.max(2, frame.width - 4));
+    const height = Math.min(16, Math.max(2, frame.height - 4));
+    const fontSize = Math.min(9, height * 0.65, width / Math.max(1, text.length * 0.62));
+    if (fontSize < 4) return null;
+    return {
+      key,
+      text,
+      width,
+      height,
+      fontSize,
+      x: clampedCenter(point.x, frame.x, frame.width, width / 2),
+      y: clampedCenter(point.y, frame.y, frame.height, height / 2),
+    };
+  };
+  const edgeLabels = [
+    { key: 'a', from: 0, to: 1 },
+    { key: 'b', from: 0, to: 3 },
+    { key: 'c', from: 0, to: 4 },
+  ].map(({ key, from, to }) => {
+    const midpoint = { x: (points[from]!.x + points[to]!.x) / 2, y: (points[from]!.y + points[to]!.y) / 2 };
+    const outward = normalized({ x: midpoint.x - center.x, y: midpoint.y - center.y });
+    return place(`axis-${key}`, key, { x: midpoint.x + outward.x * 10, y: midpoint.y + outward.y * 10 }, 20);
+  }).filter((label): label is CrystalLatticeGuideLabel => label !== null);
+  const lattice = crystalParametersForCell(object.crystal);
+  const angleLabels = [
+    { key: 'alpha', symbol: 'α', first: 3, second: 4, degrees: lattice.alpha },
+    { key: 'beta', symbol: 'β', first: 1, second: 4, degrees: lattice.beta },
+    { key: 'gamma', symbol: 'γ', first: 1, second: 3, degrees: lattice.gamma },
+  ].map(({ key, symbol, first, second, degrees }) => {
+    const firstDirection = normalized({ x: points[first]!.x - points[0]!.x, y: points[first]!.y - points[0]!.y });
+    const secondDirection = normalized({ x: points[second]!.x - points[0]!.x, y: points[second]!.y - points[0]!.y });
+    const outward = normalized({ x: firstDirection.x + secondDirection.x, y: firstDirection.y + secondDirection.y });
+    const text = `${symbol} ${Math.round(degrees)}°`;
+    return place(`angle-${key}`, text, { x: points[0]!.x + outward.x * 24, y: points[0]!.y + outward.y * 24 }, 40);
+  }).filter((label): label is CrystalLatticeGuideLabel => label !== null);
+  return [...edgeLabels, ...angleLabels];
+}
+
 /** Only exposes independent values; dependent values are derived from symmetry. */
 export function crystalParameterControls(model: CrystalCellModel): CrystalParameterControl[] {
   const length = (key: 'a' | 'b' | 'c'): CrystalParameterControl => ({ key, label: key, kind: 'length' });
