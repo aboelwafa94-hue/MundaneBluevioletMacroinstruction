@@ -927,7 +927,11 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         setResizePreview(resizable);
         return;
       }
-      if (selBox && p.x >= selBox.x && p.x <= selBox.x + selBox.w && p.y >= selBox.y && p.y <= selBox.y + selBox.h) {
+      const insideSelectionBounds = !!selBox
+        && p.x >= selBox.x && p.x <= selBox.x + selBox.w
+        && p.y >= selBox.y && p.y <= selBox.y + selBox.h;
+      const hitsSelectedObject = selectedObjects.some((object) => hitTest(object, p.x, p.y, tol));
+      if (insideSelectionBounds && (selectedObjects.length > 1 || hitsSelectedObject)) {
         gesture.current.kind = 'move';
         setDrag({ dx: 0, dy: 0 });
       } else {
@@ -937,9 +941,34 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           gesture.current.kind = 'move';
           setDrag({ dx: 0, dy: 0 });
         } else {
-          onSelect([]);
-          gesture.current.kind = 'lasso';
-          setLasso([p.x, p.y]);
+          if (e.shiftKey) {
+            onSelect([]);
+            gesture.current.kind = 'lasso';
+            setLasso([p.x, p.y]);
+          } else {
+            // When selection mode came from creating a shape, the first
+            // contact on empty space should begin writing immediately rather
+            // than spending a separate tap to switch tools.
+            onSelect([]);
+            onToolChange('pen');
+            gesture.current.kind = 'pen';
+            const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
+            const stroke: StrokeObj = {
+              id: uid(),
+              type: 'pen',
+              color,
+              width,
+              points: [p.x, p.y],
+              brush,
+              opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
+              roundness: drawingProfile.roundness,
+              ...(trackPressure
+                ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] }
+                : {}),
+            };
+            draftRef.current = stroke;
+            setDraft(stroke);
+          }
         }
       }
     } else if (pointerTool === 'text') {

@@ -6,6 +6,7 @@
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
 - [Smart shape recognition](smart-shape-recognition.md) — keep recognition opt-in, high-confidence, hold-triggered, and reversible to the original freehand stroke.
+- [Selection-to-pen transition](selection-to-pen-transition.md) — a first contact on blank space outside a selected annotation should start ink immediately.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
@@ -25,6 +26,7 @@
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.
 - [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep slow drags precise while letting fast or repeated swipes cover multiple pages; do not amplify pinch-centering pans.
+- [Mixed-size PDF page jumps](pdf-page-geometry-jumps.md) — resolve uncached page dimensions through the destination before calculating its scroll position.
 - [Crystal-system shape library](crystal-system-shapes.md) — include all seven crystal systems and use one teal-and-gold geometric tool icon across the toolbar and radial menu.
 - [Scientific library access](scientific-library-access.md) — keep a labeled shortcut near Teacher Tools and show counts for each science category.
 - [Whiteboard paper defaults](whiteboard-paper-defaults.md) — defaults belong to new boards; changing an existing board’s size is explicit, confirmed, and must preserve annotations and PDF pages.

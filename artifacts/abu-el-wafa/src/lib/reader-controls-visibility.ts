@@ -8,7 +8,9 @@ export function normalizeFullscreenPageControlsLevel(value: unknown): Fullscreen
 
 export function nextFullscreenPageControlsLevel(
   level: FullscreenPageControlsLevel,
+  hasPageScrubber = false,
 ): FullscreenPageControlsLevel {
+  if (hasPageScrubber) return level === 0 ? 2 : 0;
   return ((level + 1) % 3) as FullscreenPageControlsLevel;
 }
 

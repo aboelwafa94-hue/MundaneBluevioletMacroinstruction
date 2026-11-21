@@ -26,6 +26,17 @@ test('finished shape tools select their new shape; empty selection taps return t
   assert.match(source, /onSelect\(hit \? \[hit\.id\] : \[\]\);\s*if \(!hit\) onToolChange\('pen'\)/);
 });
 
+test('the first empty-space contact in selection mode starts a pen stroke immediately', () => {
+  const selection = source.slice(
+    source.indexOf("} else if (pointerTool === 'select')"),
+    source.indexOf("} else if (pointerTool === 'text')"),
+  );
+  assert.match(selection, /onToolChange\('pen'\);\s*gesture\.current\.kind = 'pen'/);
+  assert.match(selection, /draftRef\.current = stroke;\s*setDraft\(stroke\)/);
+  assert.match(selection, /if \(e\.shiftKey\)\s*\{[\s\S]*?gesture\.current\.kind = 'lasso'/);
+  assert.match(selection, /selectedObjects\.some\(\(object\) => hitTest\(object, p\.x, p\.y, tol\)\)/);
+});
+
 test('new angle annotations stay linked so rays, arc, and measurement update together', () => {
   assert.match(source, /id: uid\(\), type: 'angle', color: construction\.color/);
   assert.match(source, /geometryHandlePositions\(displaySelectedGeometry\)/);
