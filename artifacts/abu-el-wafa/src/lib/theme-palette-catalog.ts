@@ -164,6 +164,17 @@ export function resolveThemePaletteId(selectedId: string | null, previewId: stri
   return previewId ?? selectedId;
 }
 
+export function resolveThemePaletteRecord(
+  selectedId: string | null,
+  previewId: string | null,
+  customPalettes: readonly ThemePaletteRecord[],
+  appliedSnapshot: ThemePaletteRecord | null,
+): ThemePaletteRecord | undefined {
+  if (previewId) return findThemePalette(previewId, customPalettes);
+  if (selectedId && appliedSnapshot?.id === selectedId) return appliedSnapshot;
+  return findThemePalette(selectedId, customPalettes);
+}
+
 export function toggleThemePaletteFavoriteIds(current: readonly string[], id: string): string[] {
   return current.includes(id)
     ? current.filter((favoriteId) => favoriteId !== id)

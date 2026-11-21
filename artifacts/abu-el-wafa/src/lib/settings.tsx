@@ -16,7 +16,7 @@ import {
 } from './theme-appearance';
 import {
   findThemePalette, normalizeCustomThemePalettes,
-  resolveThemePaletteId, THEME_PALETTE_CSS_VARIABLE_NAMES, themePaletteCssVariables,
+  resolveThemePaletteRecord, THEME_PALETTE_CSS_VARIABLE_NAMES, themePaletteCssVariables,
   type ThemePaletteRecord,
 } from './theme-palette-catalog';
 
@@ -43,6 +43,7 @@ export interface Settings {
   themePreference: ThemePreference;
   themeSurfaceColors: Record<AppTheme, ThemeSurfaceColors>;
   themePaletteId: string | null;
+  appliedThemePaletteSnapshot: ThemePaletteRecord | null;
   themePaletteFavoriteIds: string[];
   customThemePalettes: ThemePaletteRecord[];
   calculatorFollowsThemePalette: boolean;
@@ -92,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   themePreference: 'dark',
   themeSurfaceColors: DEFAULT_THEME_SURFACE_COLORS,
   themePaletteId: null,
+  appliedThemePaletteSnapshot: null,
   themePaletteFavoriteIds: [],
   customThemePalettes: [],
   calculatorFollowsThemePalette: true,
@@ -142,6 +144,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const persistedWhiteboard = persisted.whiteboardDisplay && typeof persisted.whiteboardDisplay === 'object'
       ? persisted.whiteboardDisplay as Record<string, unknown>
       : {};
+    const customThemePalettes = normalizeCustomThemePalettes(saved.customThemePalettes);
+    const appliedThemePaletteSnapshot = normalizeCustomThemePalettes(
+      saved.appliedThemePaletteSnapshot ? [saved.appliedThemePaletteSnapshot] : [],
+    )[0] ?? null;
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
@@ -171,15 +177,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         light: normalizeThemeSurfaceColors(saved.themeSurfaceColors?.light, 'light'),
       },
       themePaletteId: typeof saved.themePaletteId === 'string'
-        && findThemePalette(saved.themePaletteId, normalizeCustomThemePalettes(saved.customThemePalettes))
+        && findThemePalette(saved.themePaletteId, customThemePalettes)
         ? saved.themePaletteId
+        : null,
+      appliedThemePaletteSnapshot: appliedThemePaletteSnapshot?.id === saved.themePaletteId
+        ? appliedThemePaletteSnapshot
         : null,
       themePaletteFavoriteIds: Array.isArray(saved.themePaletteFavoriteIds)
         ? [...new Set(saved.themePaletteFavoriteIds.filter((id): id is string => typeof id === 'string'))]
-          .filter((id) => findThemePalette(id, normalizeCustomThemePalettes(saved.customThemePalettes)) !== undefined)
+          .filter((id) => findThemePalette(id, customThemePalettes) !== undefined)
           .slice(0, 200)
         : [],
-      customThemePalettes: normalizeCustomThemePalettes(saved.customThemePalettes),
+      customThemePalettes,
       calculatorFollowsThemePalette: saved.calculatorFollowsThemePalette !== false,
       customAccentColor: normalizeHexColor(saved.customAccentColor, DEFAULT_SETTINGS.customAccentColor),
       themeWallpaperOverlay: {
@@ -314,9 +323,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     applyAppLanguage(root, s.language);
     document.title = s.language === 'en' ? 'Abu El Wafa Studio · Study Workspace' : 'استوديو ابوالوفا · Abu El Wafa Studio';
-    const palette = findThemePalette(
-      resolveThemePaletteId(s.themePaletteId, previewThemePaletteId),
+    const palette = resolveThemePaletteRecord(
+      s.themePaletteId,
+      previewThemePaletteId,
       s.customThemePalettes,
+      s.appliedThemePaletteSnapshot,
     );
     const activeTheme = palette?.mode ?? s.theme;
     root.dataset.aewTheme = activeTheme;
@@ -370,7 +381,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--aew-app-wallpaper-blur', `${wallpaper.blur}px`);
     root.style.setProperty('--aew-app-wallpaper-brightness', String(wallpaper.brightness / 100));
     root.dataset.aewWallpaperActive = wallpaperUrl ? 'true' : 'false';
-  }, [s.language, s.theme, s.themePaletteId, s.customThemePalettes, previewThemePaletteId, s.accent, s.customAccentColor, s.themeSurfaceColors, s.density, s.fontScale, s.themeWallpaperOverlay, s.themeWallpaperAdjustments, themeWallpaperUrls]);
+  }, [s.language, s.theme, s.themePaletteId, s.customThemePalettes, s.appliedThemePaletteSnapshot, previewThemePaletteId, s.accent, s.customAccentColor, s.themeSurfaceColors, s.density, s.fontScale, s.themeWallpaperOverlay, s.themeWallpaperAdjustments, themeWallpaperUrls]);
   const setLanguage = useCallback((language: AppLanguage) => setS((p) => ({ ...p, language })), []);
   const setEnglish = useCallback((english: boolean) => setS((p) => ({ ...p, english })), []);
   const setBoardBackground = useCallback((boardBackground: BoardBackground) => setS((p) => ({ ...p, boardBackground })), []);
@@ -386,10 +397,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const theme = preference === 'system'
           ? (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
           : preference;
-        return { ...p, themePreference: preference, theme, themePaletteId: null };
+        return { ...p, themePreference: preference, theme, themePaletteId: null, appliedThemePaletteSnapshot: null };
+      }
+      if (key === 'themePaletteId') {
+        return { ...p, themePaletteId: value as Settings['themePaletteId'], appliedThemePaletteSnapshot: null };
       }
       if (key === 'themeSurfaceColors' || key === 'accent' || key === 'customAccentColor') {
-        return { ...p, [key]: value, themePaletteId: null };
+        return { ...p, [key]: value, themePaletteId: null, appliedThemePaletteSnapshot: null };
       }
       return { ...p, [key]: value };
     });
@@ -402,6 +416,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setS((current) => ({
       ...current,
       themePaletteId: id,
+      appliedThemePaletteSnapshot: palette.isCustom ? palette : null,
       themePreference: palette.mode,
       theme: palette.mode,
     }));

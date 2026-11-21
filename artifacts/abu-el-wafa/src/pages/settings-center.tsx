@@ -1359,11 +1359,21 @@ export default function SettingsCenterPage() {
             || settings.themeSurfaceColors[theme].surface !== DEFAULT_SETTINGS.themeSurfaceColors[theme].surface
           ))
           .map(({ theme }) => theme === 'light' ? t('الفاتح', 'Light') : t('الداكن', 'Dark'));
-        const activeThemePalette = settings.themePaletteId
+        const savedSelectedPalette = settings.themePaletteId
           ? [...THEME_PALETTE_CATALOG, ...settings.customThemePalettes].find((palette) => palette.id === settings.themePaletteId)
           : undefined;
+        const activeThemePalette = settings.appliedThemePaletteSnapshot?.id === settings.themePaletteId
+          ? settings.appliedThemePaletteSnapshot
+          : savedSelectedPalette;
+        const activeCustomPaletteWasEdited = Boolean(
+          settings.appliedThemePaletteSnapshot
+          && savedSelectedPalette
+          && (settings.appliedThemePaletteSnapshot.mode !== savedSelectedPalette.mode
+            || settings.appliedThemePaletteSnapshot.colors.some((color, index) => color !== savedSelectedPalette.colors[index])),
+        );
         const themeColorSummary = [
           activeThemePalette ? `${t('الثيم المختار', 'Selected theme')}: ${t(activeThemePalette.nameAr, activeThemePalette.nameEn)}` : null,
+          activeCustomPaletteWasEdited ? t('المجموعة المحفوظة عُدلت؛ النسخة الحالية لن تتغير حتى تضغط تطبيق.', 'The saved group was edited; the current version stays active until you choose Apply.') : null,
           customizedThemeModes.length ? `${t('ألوان معدلة', 'Customized colors')}: ${customizedThemeModes.join('، ')}` : null,
           !activeThemePalette && customizedThemeModes.length === 0 ? t('الألوان الافتراضية للوضعين', 'Default colors for both modes') : null,
         ].filter(Boolean).join(' · ');
@@ -1394,10 +1404,16 @@ export default function SettingsCenterPage() {
               ]} />
           </SettingCard>
           <SettingCard id="theme-palette-gallery" title={t('معرض ثيمات الواجهة', 'Interface theme gallery')} collapsible persistExpanded
-            description={t('عاين الألوان على الواجهة كاملة قبل تطبيقها. ألوان صفحات PDF والسبورة والحبر والتعليقات مستقلة.', 'Preview a palette across the app before applying it. PDF pages, whiteboard paper, ink, and annotations keep their own colors.')}>
+            description={t('عاين الألوان قبل تطبيقها. المجموعات المخصصة تُحفظ على هذا الجهاز، والخلفيات تبقى مستقلة. ألوان PDF والسبورة والحبر والتعليقات لا تتغير.', 'Preview before applying. Custom groups are saved on this device, wallpapers stay separate, and PDF pages, whiteboard paper, ink, and annotations are untouched.')}>
+            {activeCustomPaletteWasEdited && (
+              <p role="status" className="mb-3 rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.08)] px-3 py-2 text-xs text-foreground">
+                {t('تم حفظ التعديلات على المجموعة. تظل ألوان الواجهة الحالية كما هي حتى تعاين المجموعة وتضغط «تطبيق».', 'Your edits are saved. The current interface colors remain unchanged until you preview and choose Apply.')}
+              </p>
+            )}
             <ThemePaletteGallery
               palettes={[...THEME_PALETTE_CATALOG, ...settings.customThemePalettes]}
               selectedId={settings.themePaletteId ?? ''}
+              pendingEditedId={activeCustomPaletteWasEdited ? settings.themePaletteId : null}
               previewId={settingsApi.previewThemePaletteId}
               favoriteIds={settings.themePaletteFavoriteIds}
               onPreview={settingsApi.previewThemePalette}
@@ -1421,7 +1437,30 @@ export default function SettingsCenterPage() {
                   isCustom: true,
                 };
                 updateSetting('customThemePalettes', [...settings.customThemePalettes, palette]);
-                settingsApi.previewThemePalette(id);
+                markSaved();
+              }}
+              onEditCustom={(id, nameAr, nameEn, colors) => {
+                const previousPalette = settings.customThemePalettes.find((palette) => palette.id === id);
+                if (settings.themePaletteId === id && !settings.appliedThemePaletteSnapshot && previousPalette) {
+                  updateSetting('appliedThemePaletteSnapshot', previousPalette);
+                }
+                updateSetting('customThemePalettes', settings.customThemePalettes.map((palette) => palette.id === id
+                  ? {
+                    ...palette,
+                    nameAr,
+                    nameEn,
+                    colors: colors as unknown as ThemePaletteColors,
+                    mode: themePaletteMode(colors[0]),
+                  }
+                  : palette));
+                markSaved();
+              }}
+              onDeleteCustom={(id) => {
+                if (settingsApi.previewThemePaletteId === id) settingsApi.previewThemePalette(null);
+                updateSetting('customThemePalettes', settings.customThemePalettes.filter((palette) => palette.id !== id));
+                updateSetting('themePaletteFavoriteIds', settings.themePaletteFavoriteIds.filter((favoriteId) => favoriteId !== id));
+                if (settings.themePaletteId === id) updateSetting('themePaletteId', null);
+                markSaved();
               }}
               t={t}
             />
