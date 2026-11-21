@@ -622,6 +622,9 @@ export default function Library() {
               <button data-testid="button-open-circuit-simulator" onClick={() => navigate('/circuit-simulator?from=%2F')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-primary/30 bg-primary/5 hover:bg-primary/10">
                 <Zap className="size-4 text-primary" /><L ar="مختبر الدوائر" en="Circuit lab" inline />
               </button>
+              <button data-testid="button-open-astronomy-simulator" onClick={() => navigate('/astronomy-simulator?from=%2F')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-accent/40 bg-accent/5 hover:bg-accent/10">
+                <Sparkles className="size-4 text-accent" /><L ar="مختبر الفلك" en="Astronomy lab" inline />
+              </button>
               <button data-testid="button-calculator" onClick={calc.toggle} className={cn('hidden md:flex h-10 px-3 rounded-lg items-center gap-2 text-sm border transition-colors', calc.open ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border hover:bg-secondary')} title="Alt+C">
                 <CalcIcon className="size-4" /><L ar="الحاسبة" en="Calculator" inline />
               </button>
