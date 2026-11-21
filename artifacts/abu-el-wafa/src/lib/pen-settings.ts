@@ -1,6 +1,7 @@
 export type PenSpeedPreset = 'fast' | 'balanced' | 'precise';
 export type PenStabilizer = 'low' | 'medium' | 'high';
 export type PenPressureMode = 'auto' | 'off';
+export type HandwritingConversionMode = 'off' | 'manual';
 export type PressureCapability = 'undetected' | 'available' | 'unavailable';
 
 export interface PenSettings {
@@ -9,6 +10,7 @@ export interface PenSettings {
   stabilizer: PenStabilizer;
   lowLatency: boolean;
   handwritingEnhancement: boolean;
+  handwritingConversionMode: HandwritingConversionMode;
   pressureMode: PenPressureMode;
   gapRepair: boolean;
   maxGapPx: number;
@@ -22,6 +24,7 @@ export const DEFAULT_PEN_SETTINGS: PenSettings = {
   stabilizer: 'low',
   lowLatency: true,
   handwritingEnhancement: false,
+  handwritingConversionMode: 'off',
   pressureMode: 'auto',
   gapRepair: false,
   maxGapPx: 24,
@@ -33,6 +36,7 @@ export const TACT_OPTIMIZED_SETTINGS: PenSettings = {
   stabilizer: 'low',
   lowLatency: true,
   handwritingEnhancement: false,
+  handwritingConversionMode: 'off',
   pressureMode: 'auto',
   gapRepair: false,
   maxGapPx: 24,
@@ -48,6 +52,7 @@ export function normalizePenSettings(value: unknown): PenSettings {
       ? input.stabilizer as PenStabilizer : DEFAULT_PEN_SETTINGS.stabilizer,
     lowLatency: typeof input.lowLatency === 'boolean' ? input.lowLatency : DEFAULT_PEN_SETTINGS.lowLatency,
     handwritingEnhancement: typeof input.handwritingEnhancement === 'boolean' ? input.handwritingEnhancement : DEFAULT_PEN_SETTINGS.handwritingEnhancement,
+    handwritingConversionMode: input.handwritingConversionMode === 'manual' ? 'manual' : 'off',
     pressureMode: input.pressureMode === 'off' ? 'off' : 'auto',
     gapRepair: typeof input.gapRepair === 'boolean' ? input.gapRepair : DEFAULT_PEN_SETTINGS.gapRepair,
     maxGapPx: Number.isFinite(input.maxGapPx) ? Math.max(4, Math.min(64, Math.round(input.maxGapPx!))) : DEFAULT_PEN_SETTINGS.maxGapPx,

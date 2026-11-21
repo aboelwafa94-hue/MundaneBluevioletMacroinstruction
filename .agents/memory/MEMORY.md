@@ -33,3 +33,4 @@
 - [Scientific library access](scientific-library-access.md) — keep a labeled shortcut near Teacher Tools and show counts for each science category.
 - [Whiteboard paper defaults](whiteboard-paper-defaults.md) — defaults belong to new boards; changing an existing board’s size is explicit, confirmed, and must preserve annotations and PDF pages.
 - [Workspace drawer input priority](workspace-drawer-input-priority.md) — keep an open file drawer above edge-swipe targets so its visible drag handle can receive pointer input.
+- [Handwriting conversion safety](handwriting-conversion-safety.md) — keep recognition offline and review-only until language-specific samples show reliable results; preserve original ink.

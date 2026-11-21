@@ -49,7 +49,7 @@ import { parsePageSelection } from '@/lib/whiteboard-state';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
+  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, restoreHandwritingSourcesForDeletedText, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
 } from '@/lib/annotations';
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
@@ -4364,7 +4364,9 @@ function Workspace({
   const deleteSelected = useCallback(() => {
     if (!sel.ids.length) return;
     const s = new Set(sel.ids);
-    commit(sel.key, (cache.current.get(sel.key) ?? []).filter((o) => !s.has(o.id)));
+    const current = cache.current.get(sel.key) ?? [];
+    const next = restoreHandwritingSourcesForDeletedText(current, current.filter((object) => !s.has(object.id)));
+    commit(sel.key, next);
     setSel({ key: '', ids: [] });
   }, [sel, commit]);
 

@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, Eye, EyeOff, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
+import { Download, Eye, EyeOff, FileText, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, simplifyStroke, smoothStrokePath, strokePath,
+  arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -24,6 +24,8 @@ import {
 import {
   setAllSolutionCoversProgress, setSolutionCoverProgress, solutionCoverProgress, solutionCoverProgressAfterDrag, toggledSolutionCover,
 } from '@/lib/solution-cover-reveal.mjs';
+import { HandwritingConversionDialog } from '@/components/handwriting-conversion-dialog';
+import { useSettings } from '@/lib/settings';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -518,6 +520,7 @@ type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
 export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, textOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram }: Props) {
+  const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -527,8 +530,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         ? { ...object, diagramLayer: 'explanations' as const }
         : object)
       : next;
-    objectsRef.current = prepared;
-    onCommit(prepared);
+    const recoverable = restoreHandwritingSourcesForDeletedText(objectsRef.current, prepared);
+    objectsRef.current = recoverable;
+    onCommit(recoverable);
   };
   const svgRef = useRef<SVGSVGElement>(null);
   const [draft, setDraft] = useState<AnnObj | null>(null);
@@ -540,6 +544,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const [resizePreview, setResizePreview] = useState<AnnObj | null>(null);
   const [eraserCursor, setEraserCursor] = useState<EraserSample | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [handwritingDialogOpen, setHandwritingDialogOpen] = useState(false);
+  const [handwritingDialogStrokes, setHandwritingDialogStrokes] = useState<StrokeObj[]>([]);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
   const scrollSelectionPointers = useRef(new Set<number>());
@@ -763,6 +769,50 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (!hit) onToolChange('pen');
   };
   const selectedObjects = objects.filter((object) => !object.hidden && selSet.has(object.id));
+  const selectedHandwritingStrokes = selectedObjects.filter(
+    (object): object is StrokeObj => object.type === 'pen' || object.type === 'highlight',
+  );
+  const handwritingSelectionBox = unionBox(selectedHandwritingStrokes);
+  const confirmHandwritingConversion = (text: string) => {
+    const sourceIds = new Set(handwritingDialogStrokes.map((stroke) => stroke.id));
+    const sourceStrokes = objectsRef.current.filter((object): object is StrokeObj =>
+      sourceIds.has(object.id) && !object.hidden && (object.type === 'pen' || object.type === 'highlight'),
+    );
+    const bounds = unionBox(sourceStrokes);
+    if (!sourceIds.size || sourceStrokes.length !== sourceIds.size || !bounds) return false;
+
+    const lineCount = Math.max(1, text.split(/\r?\n/).length);
+    const size = Math.max(12, Math.min(textSize, Math.max(14, bounds.h / lineCount * 0.82)));
+    const textBox = measureText(text, size);
+    const converted: TextObj = {
+      id: uid(),
+      type: 'text',
+      color: sourceStrokes[0]?.color ?? color,
+      size,
+      x: bounds.x,
+      y: bounds.y - size * 0.62,
+      text,
+      width: Math.max(bounds.w, textBox.w + size),
+      handwritingSourceIds: [...sourceIds],
+    };
+    const next = objectsRef.current.map((object) => sourceIds.has(object.id) ? { ...object, hidden: true } : object);
+    commitObjects([...next, converted]);
+    onSelect([converted.id]);
+    return true;
+  };
+  const restoreHandwritingInk = (textObject: TextObj) => {
+    const sourceIds = new Set(textObject.handwritingSourceIds ?? []);
+    const restorableIds = objectsRef.current
+      .filter((object) => sourceIds.has(object.id) && (object.type === 'pen' || object.type === 'highlight'))
+      .map((object) => object.id);
+    if (!restorableIds.length) return;
+    commitObjects(objectsRef.current.filter((object) => object.id !== textObject.id));
+    onSelect(restorableIds);
+  };
+  const changeHandwritingDialogOpen = (open: boolean) => {
+    setHandwritingDialogOpen(open);
+    if (!open) setHandwritingDialogStrokes([]);
+  };
   const setDiagramLayerVisible = (layer: NonNullable<AnnObj['diagramLayer']>, visible: boolean) => {
     const next = objectsRef.current.map((object) => {
       const objectLayer = object.diagramLayer ?? 'explanations';
@@ -793,11 +843,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const duplicateSelected = () => {
     if (!selectedObjects.length) return;
     const groupId = selectedObjects.length > 1 ? uid() : undefined;
-    const copies = selectedObjects.map((object) => ({
-      ...translate(object, 18 / Math.max(scale, 0.5), 18 / Math.max(scale, 0.5)),
-      id: uid(),
-      ...(groupId ? { groupId } : {}),
-    }));
+    const copies = selectedObjects.map((object) => {
+      const translated = translate(object, 18 / Math.max(scale, 0.5), 18 / Math.max(scale, 0.5));
+      if (translated.type === 'text') {
+        const { handwritingSourceIds: _sourceIds, ...standaloneText } = translated;
+        return { ...standaloneText, id: uid(), ...(groupId ? { groupId } : {}) };
+      }
+      return { ...translated, id: uid(), ...(groupId ? { groupId } : {}) };
+    });
     commitObjects([...objectsRef.current, ...copies]);
     onSelect(copies.map((object) => object.id));
   };
@@ -1743,8 +1796,41 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
             </button>
             <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف السؤال</button>
           </>}
+          {selectedTeacher.type === 'text' && !!selectedTeacher.handwritingSourceIds?.length && (
+            <button type="button" data-testid="button-restore-handwriting-ink" onClick={() => restoreHandwritingInk(selectedTeacher)}
+              className="rounded-md px-2 py-1 text-[11px] font-medium text-[hsl(var(--petrol))] hover:bg-secondary">
+              {t('استعادة الحبر الأصلي', 'Restore original ink')}
+            </button>
+          )}
         </div>
       )}
+
+      {tool === 'select' && penSettings.handwritingConversionMode === 'manual' && handwritingSelectionBox && selectedHandwritingStrokes.length > 0 && (
+        <button
+          type="button"
+          data-testid="button-convert-selected-handwriting"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => {
+            setHandwritingDialogStrokes(selectedHandwritingStrokes);
+            setHandwritingDialogOpen(true);
+          }}
+          className="pointer-events-auto absolute z-30 flex min-h-10 items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.55)] bg-card/95 px-3 text-xs font-medium text-foreground shadow-lg backdrop-blur hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          style={{
+            left: Math.max(4, handwritingSelectionBox.x * (scaleX ?? scale)),
+            top: Math.max(4, handwritingSelectionBox.y * (scaleY ?? scale) - 44),
+          }}
+        >
+          <FileText className="size-4 text-[hsl(var(--petrol))]" aria-hidden="true" />
+          {t('مراجعة النص من الحبر', 'Review text from ink')}
+        </button>
+      )}
+
+      <HandwritingConversionDialog
+        open={handwritingDialogOpen}
+        strokes={handwritingDialogStrokes}
+        onOpenChange={changeHandwritingDialogOpen}
+        onConfirm={confirmHandwritingConversion}
+      />
 
       {restoreStroke && (
         <button

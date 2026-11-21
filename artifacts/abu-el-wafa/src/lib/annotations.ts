@@ -71,7 +71,12 @@ export interface AngleObj extends ShapeStyle {
   vertex: { x: number; y: number }; firstEnd: { x: number; y: number }; secondEnd: { x: number; y: number };
   showMeasurement?: boolean;
 }
-export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number; opacity?: number; fontWeight?: string }
+export interface TextObj {
+  id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number;
+  opacity?: number; fontWeight?: string;
+  /** Hidden source strokes are kept in the same record so conversion can be undone or restored. */
+  handwritingSourceIds?: string[];
+}
 export interface ImageObj {
   id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number;
   src: string; assetId?: string; opacity?: number; placement?: 'behind' | 'front'; lockAspectRatio?: boolean;
@@ -96,6 +101,18 @@ export function orderAnnotationsByInkLayer(objects: AnnObj[], highlightBehindInk
 }
 
 export const isStroke = (o: AnnObj): o is StrokeObj => o.type === 'pen' || o.type === 'highlight';
+
+/** If a converted text object is removed, reveal its retained original strokes in the same commit. */
+export function restoreHandwritingSourcesForDeletedText(current: AnnObj[], next: AnnObj[]): AnnObj[] {
+  const nextIds = new Set(next.map((object) => object.id));
+  const sourceIds = new Set<string>();
+  for (const object of current) {
+    if (object.type !== 'text' || nextIds.has(object.id)) continue;
+    for (const sourceId of object.handwritingSourceIds ?? []) sourceIds.add(sourceId);
+  }
+  if (!sourceIds.size) return next;
+  return next.map((object) => sourceIds.has(object.id) && object.hidden ? { ...object, hidden: false } : object);
+}
 
 export interface Box { x: number; y: number; w: number; h: number }
 

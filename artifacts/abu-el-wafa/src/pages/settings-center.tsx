@@ -2393,6 +2393,16 @@ export default function SettingsCenterPage() {
                 options={[{ value: 'low', label: 'تثبيت منخفض' }, { value: 'medium', label: 'متوسط' }, { value: 'high', label: 'مرتفع' }]} />
               <ToggleField testId="toggle-pen-low-latency" label="أقل تأخير" description="يُفضّل استجابة فورية على التنعيم الإضافي." checked={penSettings.lowLatency} onChange={(v) => updatePen({ lowLatency: v })} />
               <ToggleField testId="toggle-pen-handwriting-enhancement" label="تحسين الكتابة" checked={penSettings.handwritingEnhancement} onChange={(v) => updatePen({ handwritingEnhancement: v })} />
+              <div className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
+                <div className="text-sm font-medium">تحويل الخط إلى نص</div>
+                <ChoiceButtons value={penSettings.handwritingConversionMode} testPrefix="handwriting-mode" onChange={(value) => updatePen({ handwritingConversionMode: value })}
+                  options={[{ value: 'off', label: 'إيقاف' }, { value: 'manual', label: 'يدوي مع المراجعة' }]} />
+                <button type="button" data-testid="handwriting-mode-automatic" disabled aria-disabled="true" title="غير متاح حتى تثبت دقة التعرف على الخط اليدوي."
+                  className="min-h-9 cursor-not-allowed rounded-lg border border-border bg-muted/40 px-3 text-sm text-muted-foreground/60">
+                  تلقائي — غير متاح حاليًا
+                </button>
+                <p className="text-xs leading-relaxed text-muted-foreground">دقة التعرّف على الخط العربي والإنجليزي والمختلط غير مثبتة؛ راجع النتيجة قبل التأكيد. الحبر الأصلي يبقى قابلًا للاستعادة.</p>
+              </div>
             </div>
           </SettingCard>
           {!isAndroidTauri && <TactInputShortcutsSettings onSettingsChange={markSaved} />}
@@ -2419,7 +2429,7 @@ export default function SettingsCenterPage() {
               <ToggleField testId="toggle-pen-gap-repair" label="إصلاح الفجوات الصغيرة" description="داخل ضغطة متصلة فقط؛ رفع القلم يبدأ خطًا جديدًا دائمًا." checked={penSettings.gapRepair} onChange={(v) => updatePen({ gapRepair: v })} />
               <RangeField testId="slider-pen-gap-limit" label="أقصى فجوة قبل فصل المسار" value={penSettings.maxGapPx} min={4} max={64} suffix=" px" onChange={(v) => updatePen({ maxGapPx: v })} />
               {!isAndroidTauri && (
-                <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
+                <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS, handwritingConversionMode: penSettings.handwritingConversionMode }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
               )}
             </div>
           </SettingCard>
