@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2,
-  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut,
+  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -334,7 +334,7 @@ function viewAnchor(layout: Layout, scrollTop: number, scrollLeft = 0) {
 export default function WorkspaceRoute() {
   const params = useParams<{ id: string }>();
   const id = params.id ?? '';
-  const [, navigate] = useLocation();
+  const [currentLocation, navigate] = useLocation();
   const { t } = useSettings();
   const snapshotSession = useWorkspaceSnapshotSession();
   const { toast } = useToast();
@@ -442,6 +442,14 @@ export default function WorkspaceRoute() {
   const floatingResizeOrigin = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   const floatingPreview = useRef<WorkspaceLayoutState['floating'] | null>(null);
   const scrollContainers = useRef(new Map<WorkspacePane, HTMLDivElement>());
+  const paneFlushers = useRef(new Map<WorkspacePane, () => Promise<void>>());
+  const registerPaneFlush = useCallback((targetPane: WorkspacePane, flush: (() => Promise<void>) | null) => {
+    if (flush) paneFlushers.current.set(targetPane, flush);
+    else paneFlushers.current.delete(targetPane);
+  }, []);
+  const flushWorkspacePanes = useCallback(async () => {
+    await Promise.all([...paneFlushers.current.values()].map((flush) => flush()));
+  }, []);
   const syncGuard = useRef(false);
   const paneZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
   const pendingSyncedZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
@@ -1009,6 +1017,7 @@ export default function WorkspaceRoute() {
       className={cn('h-full min-h-0 min-w-0 overflow-hidden', isSharedWhiteboardPane ? 'fixed inset-0 z-[50] bg-background' : 'relative')}
       onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={paneKey} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+        onRegisterFlush={registerPaneFlush}
         viewStateScope={viewStateScope}
         isFullscreen={isFullscreen}
         toolbarPortalHost={floatingToolbarHost} toolbarPortalEnabled={layout.mode !== 'single'}
@@ -1058,6 +1067,25 @@ export default function WorkspaceRoute() {
         className="inline-flex h-10 min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-foreground hover:bg-primary/15 sm:text-xs">
         <BookOpen className="size-4" />
         <span>{t('المكتبة العلمية', 'Scientific library')}</span>
+      </button>
+      <button type="button" data-testid="button-workspace-open-circuit-simulator"
+        onClick={async () => {
+          try {
+            await flushWorkspacePanes();
+            navigate(`/circuit-simulator?from=${encodeURIComponent(currentLocation)}`);
+          } catch (error) {
+            toast({
+              title: t('تعذر حفظ التعليقات قبل الانتقال', 'Could not save annotations before leaving'),
+              description: (error as Error).message,
+              variant: 'destructive',
+            });
+          }
+        }}
+        aria-label={t('فتح مختبر الدوائر الكهربائية', 'Open the circuit lab')}
+        title={t('فتح مختبر الدوائر الكهربائية', 'Open the circuit lab')}
+        className="inline-flex h-10 min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-foreground hover:bg-primary/15 sm:text-xs">
+        <Zap className="size-4" />
+        <span>{t('مختبر الدوائر', 'Circuit lab')}</span>
       </button>
       <div ref={workspaceTabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain touch-pan-x scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs"
         onWheel={(event) => {
@@ -1371,7 +1399,7 @@ function Workspace({
   hidePinnedFullscreenExit = false,
   fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
-  onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
+  onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange, onRegisterFlush,
   toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, onWorkspaceWhiteboardChange, sharedWhiteboardId,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
@@ -1388,6 +1416,7 @@ function Workspace({
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
+  onRegisterFlush?: (pane: WorkspacePane, flush: (() => Promise<void>) | null) => void;
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
   const [, navigate] = useLocation();
@@ -3749,6 +3778,16 @@ function Workspace({
   }, [docId]);
   const flushRef = useRef(flush);
   flushRef.current = flush;
+  const flushBeforeLeaving = useCallback(async () => {
+    await flush();
+    if (pending.current.size) {
+      throw new Error(saveError ?? 'تعذر تأكيد حفظ التعليقات. أعد المحاولة قبل مغادرة مساحة العمل.');
+    }
+  }, [flush, saveError]);
+  useEffect(() => {
+    onRegisterFlush?.(pane, flushBeforeLeaving);
+    return () => onRegisterFlush?.(pane, null);
+  }, [flushBeforeLeaving, onRegisterFlush, pane]);
 
   const scheduleSave = useCallback((k: string, objs: AnnObj[]) => {
     pending.current.set(k, objs);

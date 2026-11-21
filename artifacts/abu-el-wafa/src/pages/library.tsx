@@ -6,7 +6,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
-  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers,
+  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -618,6 +618,9 @@ export default function Library() {
             <div className="flex flex-wrap items-center gap-2">
               <button data-testid="button-open-scientific-library" onClick={() => navigate('/scientific-library')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-border hover:bg-secondary">
                 <LibraryIcon className="size-4" /><L ar="المكتبة العلمية" en="Scientific library" inline />
+              </button>
+              <button data-testid="button-open-circuit-simulator" onClick={() => navigate('/circuit-simulator?from=%2F')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-primary/30 bg-primary/5 hover:bg-primary/10">
+                <Zap className="size-4 text-primary" /><L ar="مختبر الدوائر" en="Circuit lab" inline />
               </button>
               <button data-testid="button-calculator" onClick={calc.toggle} className={cn('hidden md:flex h-10 px-3 rounded-lg items-center gap-2 text-sm border transition-colors', calc.open ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border hover:bg-secondary')} title="Alt+C">
                 <CalcIcon className="size-4" /><L ar="الحاسبة" en="Calculator" inline />
