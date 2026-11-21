@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download, Eye, EyeOff, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, simplifyStroke, smoothStrokePath, strokePath,
-  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
@@ -17,7 +17,10 @@ import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
-import { createParametricGeometry, isParametricShape, rotateCrystalCell } from '@/lib/parametric-shapes';
+import {
+  createParametricGeometry, crystalParameterControls, crystalParametersForCell, isParametricShape,
+  rotateCrystalCell, updateCrystalCellParameters,
+} from '@/lib/parametric-shapes';
 import {
   setAllSolutionCoversProgress, setSolutionCoverProgress, solutionCoverProgress, solutionCoverProgressAfterDrag, toggledSolutionCover,
 } from '@/lib/solution-cover-reveal.mjs';
@@ -647,6 +650,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const selBox = useMemo(() => unionBox(objects.filter((o) => !o.hidden && selSet.has(o.id))), [objects, selSet]);
   const selectedTeacher = selected.length === 1 ? objects.find((object) => object.id === selected[0]) : undefined;
   const selectedTeacherBox = teacherResizeBox(selectedTeacher);
+  useEffect(() => {
+    if (resizePreview && !selected.includes(resizePreview.id)) setResizePreview(null);
+  }, [resizePreview, selected]);
 
   const updateSelectedTeacher = (patch: Partial<ImageObj | SolutionCoverObj | ExamQuestionObj>) => {
     if (!selectedTeacher) return;
@@ -1661,7 +1667,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         <GeometryPropertiesPanel
           key={displaySelectedGeometry.id}
           object={displaySelectedGeometry}
-          onApply={(updated) => commitObjects(objectsRef.current.map((object) => object.id === updated.id ? updated : object))}
+          onPreview={setResizePreview}
+          onCancel={() => setResizePreview(null)}
+          onApply={(updated) => {
+            setResizePreview(null);
+            commitObjects(objectsRef.current.map((object) => object.id === updated.id ? updated : object));
+          }}
         />
       )}
       {tool === 'polygon' && polygonPoints.current.length > 0 && (
@@ -1775,7 +1786,32 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   );
 }
 
-function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry; onApply: (next: EditableGeometry) => void }) {
+const CRYSTAL_MODEL_NAMES: Record<CrystalCellModel, string> = {
+  'cubic-cell': 'المكعبي',
+  'tetragonal-cell': 'الرباعي',
+  'orthorhombic-cell': 'المعيني القائم',
+  'monoclinic-cell': 'أحادي الميل',
+  'triclinic-cell': 'ثلاثي الميل',
+  'hexagonal-cell': 'السداسي',
+  'trigonal-cell': 'الثلاثي',
+};
+
+const CRYSTAL_SYMMETRY_SUMMARIES: Record<CrystalCellModel, string> = {
+  'cubic-cell': 'a=b=c · α=β=γ=90°',
+  'tetragonal-cell': 'a=b · α=β=γ=90°',
+  'orthorhombic-cell': 'α=β=γ=90°',
+  'monoclinic-cell': 'α=γ=90°',
+  'triclinic-cell': 'الأطوال والزوايا مستقلة',
+  'hexagonal-cell': 'a=b · α=β=90° · γ=120°',
+  'trigonal-cell': 'a=b=c · α=β=γ',
+};
+
+function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel }: {
+  object: EditableGeometry;
+  onApply: (next: EditableGeometry) => void;
+  onPreview: (next: AnnObj) => void;
+  onCancel: () => void;
+}) {
   const [expanded, setExpanded] = useState(true);
   const [strokeColor, setStrokeColor] = useState(normalizeStoredColor(object.color));
   const [fillColor, setFillColor] = useState(object.fillColor ? normalizeStoredColor(object.fillColor) : '#ffffff');
@@ -1787,6 +1823,10 @@ function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry
   const [rotationDegrees, setRotationDegrees] = useState(String('x1' in object && (object.type === 'rect' || object.type === 'ellipse') ? object.rotation ?? 0 : 0));
   const [showMeasurement, setShowMeasurement] = useState(object.type !== 'angle' || object.showMeasurement !== false);
   const [angleDegrees, setAngleDegreesValue] = useState(object.type === 'angle' ? angleMetrics(object).degrees : 90);
+  const [crystalParameters, setCrystalParameters] = useState<CrystalLatticeParameters | null>(
+    object.type === 'polyline' && object.crystal ? crystalParametersForCell(object.crystal) : null,
+  );
+  const crystalModel = object.type === 'polyline' ? object.crystal?.model : undefined;
   const fillSupported = object.type === 'rect' || object.type === 'ellipse' || object.type === 'triangle' || (object.type === 'polyline' && !!object.closed);
   useEffect(() => {
     setStrokeColor(normalizeStoredColor(object.color));
@@ -1801,7 +1841,14 @@ function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry
       setShowMeasurement(object.showMeasurement !== false);
       setAngleDegreesValue(angleMetrics(object).degrees);
     }
+    setCrystalParameters(object.type === 'polyline' && object.crystal ? crystalParametersForCell(object.crystal) : null);
   }, [object]);
+  const previewCrystalParameter = (key: keyof CrystalLatticeParameters, value: number) => {
+    if (object.type !== 'polyline' || !object.crystal) return;
+    const next = updateCrystalCellParameters(object, { [key]: value });
+    if (next.crystal) setCrystalParameters(crystalParametersForCell(next.crystal));
+    onPreview(next);
+  };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     let next: EditableGeometry = {
@@ -1815,6 +1862,9 @@ function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry
       ...('x1' in object && (object.type === 'rect' || object.type === 'ellipse') ? { rotation: Number(rotationDegrees) || 0 } : {}),
     } as EditableGeometry;
     if (next.type === 'angle') next = setAngleDegrees(next, angleDegrees);
+    if (next.type === 'polyline' && next.crystal && crystalParameters) {
+      next = updateCrystalCellParameters(next, crystalParameters);
+    }
     onApply(next);
   };
   return (
@@ -1871,7 +1921,36 @@ function GeometryPropertiesPanel({ object, onApply }: { object: EditableGeometry
               onChange={(event) => setRotationDegrees(event.target.value)} className="w-14 bg-transparent text-center" /> °
           </label>
         )}
+        {crystalModel && crystalParameters && <>
+          <section data-testid="crystal-lattice-controls" className="w-full rounded-lg border border-primary/25 bg-primary/5 p-2">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2">
+              <strong className="text-[11px]">أبعاد الخلية البلورية · {CRYSTAL_MODEL_NAMES[crystalModel]}</strong>
+              <span data-testid="crystal-symmetry-summary" className="text-[10px] text-muted-foreground">
+                {CRYSTAL_SYMMETRY_SUMMARIES[crystalModel]}
+              </span>
+            </div>
+            <p className="mb-1 text-[10px] text-muted-foreground">الأطوال نسبية، والزوايا بالدرجات؛ تبقى علاقات النظام محفوظة.</p>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              {crystalParameterControls(crystalModel).map(({ key, label, kind }) => {
+                const min = kind === 'length' ? 0.35 : 30;
+                const max = kind === 'length' ? 2.5 : 150;
+                const step = kind === 'length' ? 0.01 : 1;
+                const arLabel = kind === 'length' ? `طول ${label}` : `زاوية ${label}`;
+                return <label key={key} className="grid min-h-12 grid-cols-[1fr_auto] items-center gap-x-2 rounded-md border border-border/70 bg-background/70 px-2 py-1">
+                  <span className="text-[10px]">{arLabel}</span>
+                  <output className="font-mono-num text-[10px] font-semibold" htmlFor={`crystal-${key}`}>{kind === 'length' ? crystalParameters[key].toFixed(2) : `${Math.round(crystalParameters[key])}°`}</output>
+                  <input id={`crystal-${key}`} aria-label={arLabel} data-testid={`crystal-parameter-${key}`}
+                    className="col-span-2 w-full accent-primary" type="range" min={min} max={max} step={step}
+                    value={crystalParameters[key]}
+                    onChange={(event) => previewCrystalParameter(key, Number(event.target.value))} />
+                </label>;
+              })}
+            </div>
+          </section>
+        </>}
         <button type="submit" className="rounded-md bg-primary px-2.5 py-1.5 font-semibold text-primary-foreground">تطبيق</button>
+        {crystalModel && <button type="button" data-testid="button-cancel-crystal-preview" onClick={onCancel}
+          className="rounded-md border px-2.5 py-1.5 hover:bg-secondary">تراجع عن المعاينة</button>}
       </>}
     </form>
   );

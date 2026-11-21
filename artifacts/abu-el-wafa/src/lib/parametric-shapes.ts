@@ -1,4 +1,6 @@
-import { CRYSTAL_CELL_MODELS, type CrystalCellModel, type PolygonObj, type ShapeTool } from './annotations';
+import {
+  CRYSTAL_CELL_MODELS, type CrystalCellModel, type CrystalLatticeParameters, type PolygonObj, type ShapeTool,
+} from './annotations';
 
 export const PARAMETRIC_SHAPES = [
   'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
@@ -68,12 +70,7 @@ const CRYSTAL_EDGES: [number, number][] = [
   [0, 4], [1, 5], [2, 6], [3, 7],
 ];
 
-type LatticeParameters = {
-  a: number; b: number; c: number;
-  alpha: number; beta: number; gamma: number;
-};
-
-const CRYSTAL_LATTICE_PARAMETERS: Record<CrystalCellModel, LatticeParameters> = {
+export const CRYSTAL_LATTICE_PARAMETERS: Record<CrystalCellModel, CrystalLatticeParameters> = {
   'cubic-cell': { a: 1, b: 1, c: 1, alpha: 90, beta: 90, gamma: 90 },
   'tetragonal-cell': { a: 1, b: 1, c: 1.28, alpha: 90, beta: 90, gamma: 90 },
   'orthorhombic-cell': { a: 1, b: 0.8, c: 1.18, alpha: 90, beta: 90, gamma: 90 },
@@ -83,8 +80,10 @@ const CRYSTAL_LATTICE_PARAMETERS: Record<CrystalCellModel, LatticeParameters> = 
   'trigonal-cell': { a: 1, b: 1, c: 1, alpha: 75, beta: 75, gamma: 75 },
 };
 
-function crystalVertices(model: CrystalCellModel): [number, number, number][] {
-  const parameters = CRYSTAL_LATTICE_PARAMETERS[model];
+export function crystalVertices(
+  model: CrystalCellModel,
+  parameters: CrystalLatticeParameters = CRYSTAL_LATTICE_PARAMETERS[model],
+): [number, number, number][] {
   const alpha = parameters.alpha * Math.PI / 180;
   const beta = parameters.beta * Math.PI / 180;
   const gamma = parameters.gamma * Math.PI / 180;
@@ -108,15 +107,136 @@ function crystalVertices(model: CrystalCellModel): [number, number, number][] {
   ];
 }
 
-function projectCrystalCell(crystal: NonNullable<PolygonObj['crystal']>): ParametricGeometry {
-  const { vertices, edges, frame, rotationX, rotationY } = crystal;
+function vectorLength(vector: [number, number, number]) {
+  return Math.hypot(...vector);
+}
+
+function vectorAngleDegrees(a: [number, number, number], b: [number, number, number]) {
+  const denominator = vectorLength(a) * vectorLength(b);
+  if (denominator <= 0) return 90;
+  const cosine = Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / denominator));
+  return Math.acos(cosine) * 180 / Math.PI;
+}
+
+/** Reads the actual lattice vectors so older saved cells remain editable. */
+export function crystalParametersForCell(crystal: NonNullable<PolygonObj['crystal']>): CrystalLatticeParameters {
+  if (crystal.parameters) return { ...crystal.parameters };
+  const origin = crystal.vertices[0];
+  const aPoint = crystal.vertices[1], bPoint = crystal.vertices[3], cPoint = crystal.vertices[4];
+  if (!origin || !aPoint || !bPoint || !cPoint) return { ...CRYSTAL_LATTICE_PARAMETERS[crystal.model] };
+  const vector = (point: [number, number, number]): [number, number, number] =>
+    [point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]];
+  const a = vector(aPoint), b = vector(bPoint), c = vector(cPoint);
+  const result = {
+    a: vectorLength(a), b: vectorLength(b), c: vectorLength(c),
+    alpha: vectorAngleDegrees(b, c),
+    beta: vectorAngleDegrees(a, c),
+    gamma: vectorAngleDegrees(a, b),
+  };
+  return Object.values(result).every(Number.isFinite) ? result : { ...CRYSTAL_LATTICE_PARAMETERS[crystal.model] };
+}
+
+export type CrystalParameterControl = {
+  key: keyof CrystalLatticeParameters;
+  label: string;
+  kind: 'length' | 'angle';
+};
+
+/** Only exposes independent values; dependent values are derived from symmetry. */
+export function crystalParameterControls(model: CrystalCellModel): CrystalParameterControl[] {
+  const length = (key: 'a' | 'b' | 'c'): CrystalParameterControl => ({ key, label: key, kind: 'length' });
+  const angle = (key: 'alpha' | 'beta' | 'gamma', label: string): CrystalParameterControl => ({ key, label, kind: 'angle' });
+  switch (model) {
+    case 'cubic-cell': return [length('a')];
+    case 'tetragonal-cell': return [length('a'), length('c')];
+    case 'orthorhombic-cell': return [length('a'), length('b'), length('c')];
+    case 'monoclinic-cell': return [length('a'), length('b'), length('c'), angle('beta', 'β')];
+    case 'triclinic-cell': return [length('a'), length('b'), length('c'), angle('alpha', 'α'), angle('beta', 'β'), angle('gamma', 'γ')];
+    case 'hexagonal-cell': return [length('a'), length('c')];
+    case 'trigonal-cell': return [length('a'), angle('alpha', 'α')];
+  }
+}
+
+function validTriclinicAngles(parameters: CrystalLatticeParameters) {
+  const alpha = parameters.alpha * Math.PI / 180;
+  const beta = parameters.beta * Math.PI / 180;
+  const gamma = parameters.gamma * Math.PI / 180;
+  const volumeFactor = 1 + 2 * Math.cos(alpha) * Math.cos(beta) * Math.cos(gamma)
+    - Math.cos(alpha) ** 2 - Math.cos(beta) ** 2 - Math.cos(gamma) ** 2;
+  return Number.isFinite(volumeFactor) && volumeFactor > 1e-5 && Math.abs(Math.sin(gamma)) > 1e-4;
+}
+
+export function normalizeCrystalParameters(
+  model: CrystalCellModel,
+  current: CrystalLatticeParameters,
+  changes: Partial<CrystalLatticeParameters>,
+): CrystalLatticeParameters {
+  const clampLength = (value: number) => Math.max(0.35, Math.min(2.5, Number.isFinite(value) ? value : 1));
+  const clampAngle = (value: number) => Math.max(30, Math.min(150, Number.isFinite(value) ? value : 90));
+  const next = {
+    a: clampLength(changes.a ?? current.a),
+    b: clampLength(changes.b ?? current.b),
+    c: clampLength(changes.c ?? current.c),
+    alpha: clampAngle(changes.alpha ?? current.alpha),
+    beta: clampAngle(changes.beta ?? current.beta),
+    gamma: clampAngle(changes.gamma ?? current.gamma),
+  };
+  switch (model) {
+    case 'cubic-cell':
+      next.b = next.a; next.c = next.a;
+      next.alpha = 90; next.beta = 90; next.gamma = 90;
+      break;
+    case 'tetragonal-cell':
+      next.b = next.a;
+      next.alpha = 90; next.beta = 90; next.gamma = 90;
+      break;
+    case 'orthorhombic-cell':
+      next.alpha = 90; next.beta = 90; next.gamma = 90;
+      break;
+    case 'monoclinic-cell':
+      next.alpha = 90; next.gamma = 90;
+      next.beta = Math.max(45, Math.min(150, next.beta));
+      break;
+    case 'triclinic-cell':
+      if (!validTriclinicAngles(next)) {
+        const from = current;
+        let low = 0, high = 1;
+        for (let index = 0; index < 24; index += 1) {
+          const midpoint = (low + high) / 2;
+          const candidate = {
+            ...next,
+            alpha: from.alpha + (next.alpha - from.alpha) * midpoint,
+            beta: from.beta + (next.beta - from.beta) * midpoint,
+            gamma: from.gamma + (next.gamma - from.gamma) * midpoint,
+          };
+          if (validTriclinicAngles(candidate)) low = midpoint;
+          else high = midpoint;
+        }
+        next.alpha = from.alpha + (next.alpha - from.alpha) * low;
+        next.beta = from.beta + (next.beta - from.beta) * low;
+        next.gamma = from.gamma + (next.gamma - from.gamma) * low;
+      }
+      break;
+    case 'hexagonal-cell':
+      next.b = next.a;
+      next.alpha = 90; next.beta = 90; next.gamma = 120;
+      break;
+    case 'trigonal-cell':
+      next.b = next.a; next.c = next.a;
+      next.beta = next.alpha; next.gamma = next.alpha;
+      break;
+  }
+  return next;
+}
+
+function projectVertices(vertices: [number, number, number][], rotationX: number, rotationY: number) {
   const center3d = vertices.reduce(
     (center, point) => [center[0] + point[0] / vertices.length, center[1] + point[1] / vertices.length, center[2] + point[2] / vertices.length],
     [0, 0, 0] as [number, number, number],
   );
   const rx = (-24 + rotationX) * Math.PI / 180;
   const ry = (32 + rotationY) * Math.PI / 180;
-  const projected = vertices.map(([x, y, z]) => {
+  return vertices.map(([x, y, z]) => {
     const px = x - center3d[0], py = y - center3d[1], pz = z - center3d[2];
     const x1 = px;
     const y1 = py * Math.cos(rx) - pz * Math.sin(rx);
@@ -126,13 +246,20 @@ function projectCrystalCell(crystal: NonNullable<PolygonObj['crystal']>): Parame
       y: y1,
     };
   });
+}
+
+function projectCrystalCell(crystal: NonNullable<PolygonObj['crystal']>): ParametricGeometry {
+  const { vertices, edges, frame, rotationX, rotationY } = crystal;
+  const projected = projectVertices(vertices, rotationX, rotationY);
   const minX = Math.min(...projected.map((point) => point.x));
   const maxX = Math.max(...projected.map((point) => point.x));
   const minY = Math.min(...projected.map((point) => point.y));
   const maxY = Math.max(...projected.map((point) => point.y));
   const width = Math.max(maxX - minX, 0.001);
   const height = Math.max(maxY - minY, 0.001);
-  const scale = Math.max(0, Math.min(frame.width / width, frame.height / height) * 0.86);
+  const fitScale = Math.max(0, Math.min(frame.width / width, frame.height / height) * 0.86);
+  const projectionScale = crystal.projectionScale ?? fitScale;
+  const scale = Math.max(0, Math.min(projectionScale, fitScale));
   const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
   const screenPoints = projected.map((point) => ({
     x: center.x + point.x * scale,
@@ -145,7 +272,7 @@ function projectCrystalCell(crystal: NonNullable<PolygonObj['crystal']>): Parame
     ]),
     breaks: edges.slice(1).map((_, index) => (index + 1) * 2),
     closed: false,
-    crystal,
+    crystal: { ...crystal, projectionScale },
   };
 }
 
@@ -159,6 +286,7 @@ function createCrystalCell(model: CrystalCellModel, start: ShapePoint, end: Shap
   return projectCrystalCell({
     model, vertices: crystalVertices(model), edges: CRYSTAL_EDGES,
     frame, rotationX: 0, rotationY: 0,
+    parameters: { ...CRYSTAL_LATTICE_PARAMETERS[model] },
   });
 }
 
@@ -167,7 +295,25 @@ export function rotateCrystalCell(object: PolygonObj, deltaX: number, deltaY: nu
   const rotationX = Math.max(-85, Math.min(85, object.crystal.rotationX + deltaY));
   const rotationY = ((object.crystal.rotationY + deltaX + 180) % 360 + 360) % 360 - 180;
   const crystal = { ...object.crystal, rotationX, rotationY };
-  return { ...object, ...projectCrystalCell(crystal), crystal };
+  const geometry = projectCrystalCell(crystal);
+  return { ...object, ...geometry, crystal: geometry.crystal };
+}
+
+export function updateCrystalCellParameters(
+  object: PolygonObj,
+  changes: Partial<CrystalLatticeParameters>,
+): PolygonObj {
+  if (object.type !== 'polyline' || !object.crystal) return object;
+  const currentParameters = crystalParametersForCell(object.crystal);
+  const parameters = normalizeCrystalParameters(object.crystal.model, currentParameters, changes);
+  const geometry = projectCrystalCell({
+    ...object.crystal,
+    parameters,
+    vertices: crystalVertices(object.crystal.model, parameters),
+    projectionScale: object.crystal.projectionScale
+      ?? projectCrystalCell(object.crystal).crystal?.projectionScale,
+  });
+  return { ...object, ...geometry, crystal: geometry.crystal };
 }
 
 export function createParametricGeometry(

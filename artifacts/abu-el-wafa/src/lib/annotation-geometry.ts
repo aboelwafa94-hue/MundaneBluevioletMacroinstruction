@@ -119,6 +119,9 @@ export function geometryHandlePositions(object: EditableGeometry): GeometryHandl
     { id: 'start', x: object.x1, y: object.y1, kind: 'endpoint' },
     { id: 'end', x: object.x2, y: object.y2, kind: 'endpoint' },
   ];
+  // Crystal vertices are derived from their lattice parameters. Moving a
+  // single wireframe point would break the crystal-system symmetry.
+  if (object.type === 'polyline' && object.crystal) return [];
   if (object.type === 'angle') return [
     { id: 'vertex', x: object.vertex.x, y: object.vertex.y, kind: 'vertex' },
     { id: 'firstEnd', x: object.firstEnd.x, y: object.firstEnd.y, kind: 'endpoint' },

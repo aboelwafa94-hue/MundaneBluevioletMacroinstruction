@@ -9,6 +9,10 @@ export const CRYSTAL_CELL_MODELS = [
   'monoclinic-cell', 'triclinic-cell', 'hexagonal-cell', 'trigonal-cell',
 ] as const;
 export type CrystalCellModel = (typeof CRYSTAL_CELL_MODELS)[number];
+export interface CrystalLatticeParameters {
+  a: number; b: number; c: number;
+  alpha: number; beta: number; gamma: number;
+}
 
 export type ShapeTool =
   | 'line' | 'arrow' | 'curved-arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
@@ -46,6 +50,10 @@ export interface CrystalCellSpace {
   frame: { x: number; y: number; width: number; height: number };
   rotationX: number;
   rotationY: number;
+  /** Optional for compatibility with previously saved cells. */
+  parameters?: CrystalLatticeParameters;
+  /** Canvas units per lattice unit; absent on older saved cells. */
+  projectionScale?: number;
 }
 
 /** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
