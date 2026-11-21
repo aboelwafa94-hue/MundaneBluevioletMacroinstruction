@@ -236,7 +236,7 @@ export const BRUSH_META: Record<Brush, { icon: ToolbarIconComponent; ar: string;
   marker: { icon: BrushIcon, ar: 'قلم عريض (ماركر)', en: 'Marker' },
   fountain: { icon: PenTool, ar: 'قلم ريشة', en: 'Fountain pen' },
 };
-const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string; key: string }> = {
+const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string; key: string; constraint?: string }> = {
   line: { icon: Minus, ar: 'خط', en: 'Line', key: 'L' },
   arrow: { icon: MoveUpRight, ar: 'سهم', en: 'Arrow', key: 'A' },
   'curved-arrow': { icon: MoveUpRight, ar: 'سهم منحني', en: 'Curved arrow', key: '' },
@@ -262,13 +262,13 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   sphere: { icon: Circle, ar: 'كرة', en: 'Sphere', key: '' },
   cylinder: { icon: Cylinder, ar: 'أسطوانة', en: 'Cylinder', key: '' },
   cone: { icon: Cone, ar: 'مخروط', en: 'Cone', key: '' },
-  'cubic-cell': { icon: Cuboid, ar: 'المكعبي', en: 'Cubic', key: '' },
-  'tetragonal-cell': { icon: Cuboid, ar: 'الرباعي', en: 'Tetragonal', key: '' },
-  'orthorhombic-cell': { icon: Cuboid, ar: 'المعيني القائم', en: 'Orthorhombic', key: '' },
-  'monoclinic-cell': { icon: Cuboid, ar: 'أحادي الميل', en: 'Monoclinic', key: '' },
-  'triclinic-cell': { icon: Cuboid, ar: 'ثلاثي الميل', en: 'Triclinic', key: '' },
-  'hexagonal-cell': { icon: Cuboid, ar: 'السداسي', en: 'Hexagonal', key: '' },
-  'trigonal-cell': { icon: Cuboid, ar: 'الثلاثي', en: 'Trigonal', key: '' },
+  'cubic-cell': { icon: Cuboid, ar: 'المكعبي', en: 'Cubic', key: '', constraint: 'a=b=c · الزوايا 90°' },
+  'tetragonal-cell': { icon: Cuboid, ar: 'الرباعي', en: 'Tetragonal', key: '', constraint: 'a=b · الزوايا 90°' },
+  'orthorhombic-cell': { icon: Cuboid, ar: 'المعيني القائم', en: 'Orthorhombic', key: '', constraint: 'الزوايا 90°' },
+  'monoclinic-cell': { icon: Cuboid, ar: 'أحادي الميل', en: 'Monoclinic', key: '', constraint: 'α=γ=90°' },
+  'triclinic-cell': { icon: Cuboid, ar: 'ثلاثي الميل', en: 'Triclinic', key: '', constraint: 'الأطوال والزوايا مستقلة' },
+  'hexagonal-cell': { icon: Cuboid, ar: 'السداسي', en: 'Hexagonal', key: '', constraint: 'a=b · γ=120°' },
+  'trigonal-cell': { icon: Cuboid, ar: 'الثلاثي', en: 'Trigonal', key: '', constraint: 'a=b=c · α=β=γ' },
 };
 const SHAPE_GROUPS: { id: string; ar: string; en: string; tools: ShapeTool[] }[] = [
   { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'curved-arrow', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
@@ -290,7 +290,7 @@ function ShapeToolPicker({ selected, onSelect, testPrefix, t }: {
         {group.tools.map((shape) => {
           const meta = SHAPE_META[shape], Icon = meta.icon;
           return <button key={shape} type="button" data-testid={`${testPrefix}-${shape}`} aria-pressed={selected === shape}
-            title={`${t(meta.ar, meta.en)}${meta.key ? ` · ${meta.key}` : ''}`}
+            title={`${t(meta.ar, meta.en)}${meta.key ? ` · ${meta.key}` : ''}${meta.constraint ? ` · ${meta.constraint}` : ''}`}
             onClick={() => onSelect(shape)}
             className={cn('flex min-h-9 min-w-0 items-center gap-1.5 rounded-lg border border-transparent px-2 text-start text-[11px] transition-colors hover:border-border hover:bg-secondary',
               selected === shape && 'border-[hsl(var(--gold)/.55)] bg-secondary text-[hsl(var(--gold))]')}>

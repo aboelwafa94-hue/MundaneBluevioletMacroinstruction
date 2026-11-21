@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { CRYSTAL_CELL_MODELS, hitTest, strokePath, translate, type CrystalCellModel, type PolygonObj } from './annotations';
-import { createParametricGeometry, PARAMETRIC_SHAPES, rotateCrystalCell } from './parametric-shapes';
+import { geometryHandlePositions } from './annotation-geometry';
+import {
+  createParametricGeometry, crystalParameterControls, crystalParametersForCell, crystalVertices, normalizeCrystalParameters,
+  PARAMETRIC_SHAPES, rotateCrystalCell, updateCrystalCellParameters,
+} from './parametric-shapes';
 
 const start = { x: 20, y: 30 };
 const end = { x: 180, y: 150 };
@@ -78,7 +82,7 @@ test('the picker lists all seven crystal systems with the requested Arabic and E
     ['trigonal-cell', 'الثلاثي', 'Trigonal'],
   ];
   for (const [model, arabic, english] of labels) {
-    assert.ok(toolbar.includes(`'${model}': { icon: Cuboid, ar: '${arabic}', en: '${english}', key: '' }`), model);
+    assert.ok(toolbar.includes(`'${model}': { icon: Cuboid, ar: '${arabic}', en: '${english}', key: '', constraint:`), model);
   }
   const pickerModels = `tools: [${CRYSTAL_CELL_MODELS.map((model) => `'${model}'`).join(', ')}]`;
   assert.ok(toolbar.includes(pickerModels));
@@ -119,6 +123,90 @@ test('every crystal cell rotates on both axes and keeps its wireframe inside the
   }
 });
 
+test('crystal parameter controls expose only independent lattice values', () => {
+  assert.deepEqual(crystalParameterControls('cubic-cell').map(({ key }) => key), ['a']);
+  assert.deepEqual(crystalParameterControls('tetragonal-cell').map(({ key }) => key), ['a', 'c']);
+  assert.deepEqual(crystalParameterControls('orthorhombic-cell').map(({ key }) => key), ['a', 'b', 'c']);
+  assert.deepEqual(crystalParameterControls('monoclinic-cell').map(({ key }) => key), ['a', 'b', 'c', 'beta']);
+  assert.deepEqual(crystalParameterControls('triclinic-cell').map(({ key }) => key), ['a', 'b', 'c', 'alpha', 'beta', 'gamma']);
+  assert.deepEqual(crystalParameterControls('hexagonal-cell').map(({ key }) => key), ['a', 'c']);
+  assert.deepEqual(crystalParameterControls('trigonal-cell').map(({ key }) => key), ['a', 'alpha']);
+});
+
+test('adjusting crystal lengths and angles enforces each system symmetry', () => {
+  const updates: Array<[CrystalCellModel, Record<string, number>, (values: ReturnType<typeof crystalParametersForCell>) => void]> = [
+    ['cubic-cell', { a: 1.4 }, (values) => {
+      assert.deepEqual([values.a, values.b, values.c], [1.4, 1.4, 1.4]);
+      assert.deepEqual([values.alpha, values.beta, values.gamma], [90, 90, 90]);
+    }],
+    ['tetragonal-cell', { a: 1.35 }, (values) => assert.deepEqual([values.a, values.b], [1.35, 1.35])],
+    ['orthorhombic-cell', { b: 1.25 }, (values) => assert.deepEqual([values.alpha, values.beta, values.gamma], [90, 90, 90])],
+    ['monoclinic-cell', { beta: 118 }, (values) => assert.deepEqual([values.alpha, values.beta, values.gamma], [90, 118, 90])],
+    ['hexagonal-cell', { c: 1.6 }, (values) => assert.deepEqual([values.a, values.b, values.gamma], [1, 1, 120])],
+    ['trigonal-cell', { alpha: 83 }, (values) => assert.deepEqual([values.alpha, values.beta, values.gamma], [83, 83, 83])],
+  ];
+  for (const [model, changes, check] of updates) {
+    const original = createParametricGeometry(model, start, end).crystal!;
+    check(normalizeCrystalParameters(model, crystalParametersForCell(original), changes));
+  }
+  const triclinic = createParametricGeometry('triclinic-cell', start, end).crystal!;
+  const valid = normalizeCrystalParameters('triclinic-cell', crystalParametersForCell(triclinic), {
+    alpha: 150, beta: 150, gamma: 150,
+  });
+  const vertices = crystalVertices('triclinic-cell', valid);
+  const [a, b, c] = [
+    [vertices[1]![0] - vertices[0]![0], vertices[1]![1] - vertices[0]![1], vertices[1]![2] - vertices[0]![2]],
+    [vertices[3]![0] - vertices[0]![0], vertices[3]![1] - vertices[0]![1], vertices[3]![2] - vertices[0]![2]],
+    [vertices[4]![0] - vertices[0]![0], vertices[4]![1] - vertices[0]![1], vertices[4]![2] - vertices[0]![2]],
+  ];
+  const cos = (angle: number) => Math.cos(angle * Math.PI / 180);
+  const volumeFactor = 1 + 2 * cos(valid.alpha) * cos(valid.beta) * cos(valid.gamma)
+    - cos(valid.alpha) ** 2 - cos(valid.beta) ** 2 - cos(valid.gamma) ** 2;
+  assert.ok(volumeFactor > 0);
+  assert.ok([a, b, c].flat().every(Number.isFinite));
+  assert.ok(Math.abs(vectorAngleDegrees(b, c) - valid.alpha) < 1e-7);
+  assert.ok(Math.abs(vectorAngleDegrees(a, c) - valid.beta) < 1e-7);
+  assert.ok(Math.abs(vectorAngleDegrees(a, b) - valid.gamma) < 1e-7);
+});
+
+test('editing a crystal previews new proportions while preserving frame, rotation, and annotation identity', () => {
+  const geometry = createParametricGeometry('tetragonal-cell', start, end);
+  const shape: PolygonObj = {
+    id: 'selected-crystal', type: 'polyline', color: '#0f6e73', width: 2, ...geometry,
+  };
+  const rotated = rotateCrystalCell(shape, 24, -16);
+  const updated = updateCrystalCellParameters(rotated, { c: 1.8 });
+  assert.equal(updated.id, shape.id);
+  assert.ok(updated.crystal);
+  assert.deepEqual(updated.crystal.frame, rotated.crystal!.frame);
+  assert.deepEqual([updated.crystal.rotationX, updated.crystal.rotationY], [rotated.crystal!.rotationX, rotated.crystal!.rotationY]);
+  assert.equal(updated.crystal.parameters?.c, 1.8);
+  assert.equal(updated.crystal.parameters?.a, updated.crystal.parameters?.b);
+  assert.deepEqual(updated.crystal.projectionScale, rotated.crystal!.projectionScale);
+  assert.notDeepEqual(updated.points, rotated.points);
+  assertInsideFrame(updated.points, updated.crystal.frame, 'edited tetragonal');
+  assert.deepEqual(geometryHandlePositions(updated).length, 0, 'crystal lattice vertices are controlled through parameters');
+});
+
+test('older cells derive lattice values for editing without changing their saved state first', () => {
+  const geometry = createParametricGeometry('monoclinic-cell', start, end);
+  const vertices: [number, number, number][] = [
+    [0, 0, 0], [1, 0, 0], [1, 0.82, 0], [0, 0.82, 0],
+    [0.34, 0, 1.12], [1.34, 0, 1.12], [1.34, 0.82, 1.12], [0.34, 0.82, 1.12],
+  ];
+  const legacy: PolygonObj = {
+    id: 'legacy-mono', type: 'polyline', color: '#111827', width: 2, ...geometry,
+    crystal: { ...geometry.crystal!, vertices, rotationX: 8, rotationY: -17, projectionScale: undefined, parameters: undefined },
+  };
+  const derived = crystalParametersForCell(legacy.crystal!);
+  assert.ok(Math.abs(derived.a - 1) < 1e-8);
+  assert.ok(Math.abs(derived.b - 0.82) < 1e-8);
+  const edited = updateCrystalCellParameters(legacy, { beta: 115 });
+  assert.equal(edited.crystal?.parameters?.beta, 115);
+  assert.deepEqual([edited.crystal?.rotationX, edited.crystal?.rotationY], [8, -17]);
+  assert.deepEqual(edited.crystal?.frame, legacy.crystal?.frame);
+});
+
 test('moving and serializing each crystal preserves its frame, edges, and editable 3D geometry', () => {
   for (const model of CRYSTAL_CELL_MODELS) {
     const geometry = createParametricGeometry(model, start, end);
@@ -129,6 +217,8 @@ test('moving and serializing each crystal preserves its frame, edges, and editab
     const restored = JSON.parse(JSON.stringify(moved)) as PolygonObj;
     assert.ok(restored.type === 'polyline' && restored.crystal, model);
     assert.deepEqual(restored.crystal.vertices, shape.crystal!.vertices, model);
+    assert.deepEqual(restored.crystal.parameters, shape.crystal!.parameters, model);
+    assert.equal(restored.crystal.projectionScale, shape.crystal!.projectionScale, model);
     assert.deepEqual(restored.breaks, shape.breaks, model);
     assert.equal((strokePath(restored.points, restored.breaks).match(/M/g) ?? []).length, 12, `${model} keeps separate edges`);
     const rotated = rotateCrystalCell(restored, 20, 12);
