@@ -3,11 +3,15 @@ import { ACTIONS, type ActionId } from './remote';
 export type WorkspaceFileDrawerMode = 'handle' | 'edge';
 export type WorkspaceFileDrawerAction = 'library' | 'open-documents' | 'none' | ActionId;
 export type WorkspaceFileDrawerEdge = 'left' | 'right';
+export type AndroidEdgeSwipeZone = 'narrow' | 'balanced' | 'wide';
+export type AndroidEdgeSwipeDistance = 'short' | 'balanced' | 'long';
 
 export type WorkspaceFileDrawerSettings = {
   mode: WorkspaceFileDrawerMode;
   leftAction: WorkspaceFileDrawerAction;
   rightAction: WorkspaceFileDrawerAction;
+  androidTouchZone: AndroidEdgeSwipeZone;
+  androidTouchDistance: AndroidEdgeSwipeDistance;
 };
 
 export const WORKSPACE_EDGE_SHORTCUT_ACTIONS = ACTIONS.filter(
@@ -18,9 +22,13 @@ export const DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS: WorkspaceFileDrawerSettings
   mode: 'edge',
   leftAction: 'open-documents',
   rightAction: 'library',
+  androidTouchZone: 'wide',
+  androidTouchDistance: 'balanced',
 };
 
 const drawerModes = new Set<WorkspaceFileDrawerMode>(['handle', 'edge']);
+const androidTouchZones = new Set<AndroidEdgeSwipeZone>(['narrow', 'balanced', 'wide']);
+const androidTouchDistances = new Set<AndroidEdgeSwipeDistance>(['short', 'balanced', 'long']);
 const drawerActions = new Set<string>([
   'library', 'open-documents', 'none', ...WORKSPACE_EDGE_SHORTCUT_ACTIONS.map((action) => action.id),
 ]);
@@ -37,7 +45,35 @@ export function normalizeWorkspaceFileDrawerSettings(value: unknown): WorkspaceF
     rightAction: drawerActions.has(saved.rightAction ?? '')
       ? saved.rightAction as WorkspaceFileDrawerAction
       : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.rightAction,
+    androidTouchZone: androidTouchZones.has(saved.androidTouchZone as AndroidEdgeSwipeZone)
+      ? saved.androidTouchZone as AndroidEdgeSwipeZone
+      : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.androidTouchZone,
+    androidTouchDistance: androidTouchDistances.has(saved.androidTouchDistance as AndroidEdgeSwipeDistance)
+      ? saved.androidTouchDistance as AndroidEdgeSwipeDistance
+      : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.androidTouchDistance,
   };
+}
+
+export function workspaceEdgeSwipeTuning(settings: WorkspaceFileDrawerSettings, androidTouch: boolean) {
+  if (!androidTouch) {
+    return { activationWidth: 36, triggerDistance: 38, horizontalDominance: 1.25 };
+  }
+  return {
+    activationWidth: settings.androidTouchZone === 'narrow' ? 18 : settings.androidTouchZone === 'balanced' ? 27 : 36,
+    triggerDistance: settings.androidTouchDistance === 'short' ? 20 : settings.androidTouchDistance === 'long' ? 36 : 28,
+    horizontalDominance: 1.15,
+  };
+}
+
+export function isWithinWorkspaceEdgeSwipeZone(
+  edge: WorkspaceFileDrawerEdge,
+  pointerX: number,
+  left: number,
+  right: number,
+  activationWidth: number,
+) {
+  const distanceFromEdge = edge === 'left' ? pointerX - left : right - pointerX;
+  return distanceFromEdge >= 0 && distanceFromEdge <= activationWidth;
 }
 
 export function isInwardEdgeSwipe(

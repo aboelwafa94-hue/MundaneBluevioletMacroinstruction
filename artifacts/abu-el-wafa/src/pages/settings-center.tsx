@@ -2470,6 +2470,47 @@ export default function SettingsCenterPage() {
                   onChange={(leftAction) => setWorkspaceFileDrawer((current) => ({ ...current, leftAction: leftAction as WorkspaceFileDrawerSettings['leftAction'] }))}
                   options={workspaceDrawerActions} />
               </div>
+              {isAndroidTauri && workspaceFileDrawer.mode === 'edge' && (
+                <div data-testid="android-edge-swipe-sensitivity" className="space-y-3 rounded-lg border border-[hsl(var(--petrol)/.3)] bg-[hsl(var(--petrol)/.04)] p-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-sm font-medium">منطقة بدء سحب الإصبع</p>
+                        <p className="text-[11px] text-muted-foreground">اختَر عرض المنطقة قرب الحافة</p>
+                      </div>
+                      <ChoiceButtons value={workspaceFileDrawer.androidTouchZone} testPrefix="android-edge-zone"
+                        onChange={(androidTouchZone) => {
+                          setWorkspaceFileDrawer((current) => ({ ...current, androidTouchZone: androidTouchZone as WorkspaceFileDrawerSettings['androidTouchZone'] }));
+                          markSaved();
+                        }}
+                        options={[
+                          { value: 'narrow', label: 'أضيق · 18 بكسل' },
+                          { value: 'balanced', label: 'متوسط · 27 بكسل' },
+                          { value: 'wide', label: 'أوسع · 36 بكسل' },
+                        ]} />
+                    </div>
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-sm font-medium">مسافة السحب للفتح</p>
+                        <p className="text-[11px] text-muted-foreground">مسافة أقصر تفتح الدرج بحركة أصغر</p>
+                      </div>
+                      <ChoiceButtons value={workspaceFileDrawer.androidTouchDistance} testPrefix="android-edge-distance"
+                        onChange={(androidTouchDistance) => {
+                          setWorkspaceFileDrawer((current) => ({ ...current, androidTouchDistance: androidTouchDistance as WorkspaceFileDrawerSettings['androidTouchDistance'] }));
+                          markSaved();
+                        }}
+                        options={[
+                          { value: 'short', label: 'أقصر · 20 بكسل' },
+                          { value: 'balanced', label: 'متوسطة · 28 بكسل' },
+                          { value: 'long', label: 'أطول · 36 بكسل' },
+                        ]} />
+                    </div>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    تُحفظ هذه الخيارات على هذا الجهاز وتؤثر على سحب الإصبع في Android فقط؛ لا تغيّر القلم أو التمرير الرأسي أو Windows.
+                  </p>
+                </div>
+              )}
               <p className="text-xs leading-relaxed text-muted-foreground">
                 في وضع المقبض يظهر سهم على كل جهة مفعّلة. وفي وضع الحافة ابدأ السحب من أي ارتفاع؛ السحب للداخل ينفذ الإجراء المختار لتلك الجهة.
               </p>
