@@ -47,6 +47,9 @@ test('fullscreen toggle stays at the upper-right to enter and exit', () => {
 
   assert.ok(control, 'expected a persistent fullscreen exit button');
   assert.match(control, /absolute right-3 top-3/);
+  assert.match(control, /z-\[90\]/, 'fullscreen toggle must sit above edge-swipe hit regions');
+  assert.match(control, /right: 'max\(1\.5rem, env\(safe-area-inset-right, 0px\)\)'/);
+  assert.match(control, /androidAutoInputRouting\s*\?\s*'max\(2\.75rem, env\(safe-area-inset-top, 0px\)\)'/);
   assert.match(control, /size-10 touch-manipulation/);
   assert.match(control, /data-testid="fullscreen-exit-expanded-hit-area" className="absolute -inset-2/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);

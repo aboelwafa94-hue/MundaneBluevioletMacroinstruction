@@ -5746,7 +5746,13 @@ function Workspace({
               ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
               : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
             onClick={toggleFullscreen}
-            className="theme-chrome pointer-events-auto absolute right-3 top-3 z-[55] grid size-10 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
+            className="theme-chrome pointer-events-auto absolute right-3 top-3 z-[90] grid size-10 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
+            style={{
+              right: 'max(1.5rem, env(safe-area-inset-right, 0px))',
+              top: androidAutoInputRouting
+                ? 'max(2.75rem, env(safe-area-inset-top, 0px))'
+                : 'max(0.75rem, env(safe-area-inset-top, 0px))',
+            }}>
             <span aria-hidden="true" data-testid="fullscreen-exit-expanded-hit-area" className="absolute -inset-2 rounded-xl" />
             {isFs ? <Minimize2 className="relative z-10 size-4" /> : <Maximize2 className="relative z-10 size-4" />}
           </button>
