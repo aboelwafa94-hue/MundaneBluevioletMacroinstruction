@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { friendlyPptxError } from './pptx';
 import {
+  canStartPptxSwipe,
   createAnnotatedPptxRenderer,
   normalizePptxSlideTransition,
   resolvePptxScrollAxis,
@@ -116,6 +117,33 @@ test('PPTX swipe direction supports either axis and ignores short or diagonal ge
   assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 240), 1);
 });
 
+test('PPTX swipe input routing preserves Android pen and finger writing', () => {
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'touch', inputMode: 'scroll', androidAutoRouting: false,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), true);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'touch', inputMode: 'write', androidAutoRouting: true,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), true);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'touch', inputMode: 'scroll', androidAutoRouting: true,
+    androidFingerWritingEnabled: true, button: 0, buttons: 1,
+  }), false);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'pen', inputMode: 'scroll', androidAutoRouting: true,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), false);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'pen', inputMode: 'write', androidAutoRouting: false,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), false);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'mouse', inputMode: 'scroll', androidAutoRouting: false,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), true);
+});
+
 test('fullscreen single-page PPTX wheel direction follows the selected axis', () => {
   assert.equal(resolvePptxWheelDirection(0, 80, 'vertical'), 1);
   assert.equal(resolvePptxWheelDirection(0, -80, 'vertical'), -1);
@@ -159,9 +187,13 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   assert.match(workspace, /shouldStartPointerDrag\(\{[\s\S]*?allowNonPrimaryPen: windowsDesktopInput/);
   assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
   assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
+  assert.match(workspace, /event\.pointerType !== 'touch'[\s\S]*?setPointerCapture\(event\.pointerId\)/);
+  assert.match(workspace, /pptxTouchSwipeStart\.current\?\.pointerId !== event\.pointerId \|\| event\.pointerType === 'touch'/);
+  assert.match(workspace, /isSelectedAnnotationTarget\(event\.target\)/);
+  assert.match(workspace, /meta\?\.kind === 'pptx' && layer === 'page' && pageSettings\.turnMode !== 'continuous'/);
   assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*'both',\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
   assert.match(workspace, /resolvePptxSwipeDirection\(deltaX,\s*deltaY,\s*'both',\s*64\)/);
-  assert.match(workspace, /activeTurnMode !== 'continuous' && inputMode === 'scroll'/);
+  assert.match(workspace, /canStartPptxSwipe\(\{\s*pointerType: event\.pointerType,[\s\S]*?androidFingerWritingEnabled,/);
   assert.match(workspace, /resolvePptxWheelDirection\(dx, dy, wheelAxis, 0\.5\)/);
   assert.match(workspace, /resolvePptxWheelPageSteps\(signedWheelDelta, gesture\.accumulated\)/);
   assert.match(workspace, /Math\.abs\(toPage - fromPage\) !== 1/);

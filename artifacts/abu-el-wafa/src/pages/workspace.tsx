@@ -37,6 +37,7 @@ import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/li
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import {
+  canStartPptxSwipe,
   resolvePptxScrollAxis,
   resolvePptxSwipeDirection,
   resolvePptxWheelDirection,
@@ -1673,6 +1674,7 @@ function Workspace({
     androidAutoInputRouting,
     windowsDesktopInput,
     isSelectedAnnotationTarget,
+    meta?.kind === 'pptx' && layer === 'page' && pageSettings.turnMode !== 'continuous',
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
   const modeToggleShowsHand = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode !== 'write';
@@ -3635,23 +3637,31 @@ function Workspace({
 
   const pptxTouchSwipeStart = useRef<{ pointerId: number; x: number; y: number; page: number; startedAt: number } | null>(null);
   const beginPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const penTipContact = event.pointerType === 'pen' && (event.button === 0 || (event.buttons & 1) === 1);
-    const canSwipeWithPointer = event.pointerType === 'touch'
-      || (event.pointerType === 'mouse' && event.button === 0)
-      || penTipContact;
-    if (isPptxDocument && activeTurnMode !== 'continuous' && inputMode === 'scroll'
-      && !presenterOn && canSwipeWithPointer && event.isPrimary) {
+    const canSwipe = canStartPptxSwipe({
+      pointerType: event.pointerType,
+      inputMode,
+      androidAutoRouting: androidAutoInputRouting,
+      androidFingerWritingEnabled,
+      button: event.button,
+      buttons: event.buttons,
+    });
+    if (isPptxDocument && activeTurnMode !== 'continuous'
+      && !presenterOn && canSwipe && event.isPrimary && !isSelectedAnnotationTarget(event.target)) {
       pptxTouchSwipeStart.current = {
         pointerId: event.pointerId, x: event.clientX, y: event.clientY,
         page: navigationPageRef.current, startedAt: performance.now(),
       };
-      event.preventDefault();
-      event.stopPropagation();
-      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic input may not support pointer capture. */ }
+      // Let touch contacts reach useInputMode so a second contact can become a
+      // pinch; that hook suppresses only one-finger panning in this mode.
+      if (event.pointerType !== 'touch') {
+        event.preventDefault();
+        event.stopPropagation();
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic input may not support pointer capture. */ }
+      }
     } else {
       pptxTouchSwipeStart.current = null;
     }
-  }, [activeTurnMode, inputMode, isPptxDocument, presenterOn]);
+  }, [activeTurnMode, androidAutoInputRouting, androidFingerWritingEnabled, inputMode, isPptxDocument, isSelectedAnnotationTarget, presenterOn]);
   const finishPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const swipe = pptxTouchSwipeStart.current;
     pptxTouchSwipeStart.current = null;
@@ -6013,7 +6023,7 @@ function Workspace({
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
-          if (pptxTouchSwipeStart.current?.pointerId !== event.pointerId) handleSurfacePointerDownCapture?.(event);
+          if (pptxTouchSwipeStart.current?.pointerId !== event.pointerId || event.pointerType === 'touch') handleSurfacePointerDownCapture?.(event);
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           onPointerUpCapture={(event) => {
             finishPptxTouchSwipe(event);

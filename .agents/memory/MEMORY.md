@@ -27,6 +27,7 @@
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.
 - [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep slow drags precise while letting fast or repeated swipes cover multiple pages; do not amplify pinch-centering pans.
+- [PPTX touch gestures](pptx-touch-gesture-routing.md) — single-touch slide swipes must preserve multi-touch zoom and keep Android stylus writing out of navigation.
 - [Mixed-size PDF page jumps](pdf-page-geometry-jumps.md) — resolve uncached page dimensions through the destination before calculating its scroll position.
 - [Crystal-system shape library](crystal-system-shapes.md) — include all seven crystal systems and use one teal-and-gold geometric tool icon across the toolbar and radial menu.
 - [Scientific library access](scientific-library-access.md) — keep a labeled shortcut near Teacher Tools and show counts for each science category.

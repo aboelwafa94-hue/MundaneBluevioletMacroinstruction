@@ -102,6 +102,31 @@ export function resolvePptxSwipeDirection(
   return primary < 0 ? 1 : -1;
 }
 
+export function canStartPptxSwipe({
+  pointerType,
+  inputMode,
+  androidAutoRouting,
+  androidFingerWritingEnabled,
+  button,
+  buttons,
+}: {
+  pointerType: string;
+  inputMode: 'scroll' | 'write';
+  androidAutoRouting: boolean;
+  androidFingerWritingEnabled: boolean;
+  button: number;
+  buttons: number;
+}): boolean {
+  if (pointerType === 'touch') {
+    return androidAutoRouting ? !androidFingerWritingEnabled : inputMode === 'scroll';
+  }
+  if (inputMode !== 'scroll') return false;
+  if (pointerType === 'mouse') return button === 0;
+  return pointerType === 'pen'
+    && !androidAutoRouting
+    && (button === 0 || (buttons & 1) === 1);
+}
+
 export type SlideAnnotationReader = (pageNumber: number) => Promise<unknown[]>;
 
 export async function renderStaticPptxSlide(

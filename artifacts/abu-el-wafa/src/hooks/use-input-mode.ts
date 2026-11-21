@@ -158,6 +158,7 @@ export function useInputMode(
   androidAutoRouting = false,
   windowsDesktopInput = false,
   isSelectedAnnotationTarget?: (target: EventTarget | null) => boolean,
+  touchNavigationOnly = false,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const [androidInputPreferences, setAndroidInputPreferences] = useState<AndroidInputPreferences>(() => {
@@ -179,6 +180,8 @@ export function useInputMode(
   const screenTouchGesturesAvailable = androidAutoRouting || windowsDesktopInput;
   const modeRef = useRef<InputMode>(mode);
   modeRef.current = mode;
+  const touchNavigationOnlyRef = useRef(touchNavigationOnly);
+  touchNavigationOnlyRef.current = touchNavigationOnly;
   const storedScrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
   const scrollAxis = scrollAxisOverride ?? storedScrollAxis;
   const pan = useRef<{
@@ -744,6 +747,15 @@ export function useInputMode(
       }
       return;
     }
+    if (touchNavigationOnlyRef.current && e.pointerType === 'touch' && pointerMode === 'scroll') {
+      // Single-slide PPTX swipes are resolved on pointerup. Keep the touch in
+      // the gesture stream so a second contact can still start pinch zoom, but
+      // don't let a lone contact pan the slide underneath the swipe.
+      e.preventDefault();
+      e.stopPropagation();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic input may not support pointer capture. */ }
+      return;
+    }
     const primaryButton = e.button === 0 && e.isPrimary;
     const supportsGesture = gestureAvailableRef.current
       && !pan.current
@@ -906,6 +918,18 @@ export function useInputMode(
             pinchCenter.current = { ...center, at: now };
           }
         }
+        return;
+      }
+      if (touchNavigationOnlyRef.current && resolvePointerInteractionMode(
+        modeRef.current,
+        e.pointerType,
+        androidAutoRouting,
+        androidInputPreferencesRef.current.fingerWritingEnabled,
+      ) === 'scroll') {
+        // A single-slide touch is handled by the PPTX swipe recognizer, while
+        // the blocked two-finger path above remains available for pinch zoom.
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
     }
