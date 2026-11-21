@@ -18,10 +18,17 @@ export type ShapeTool =
 export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | ShapeTool;
 export type EraserMode = 'stroke' | 'area' | 'object';
 export interface ShapeStyle {
+  /** Overall alpha for a shape, including its line, fill, arrowhead, and labels. */
+  opacity?: number;
   fillColor?: string | null;
   fillOpacity?: number;
   strokeOpacity?: number;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
+}
+export function normalizeShapeOpacity(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(1, value))
+    : 1;
 }
 export type ScientificDiagramLayer = 'drawing' | 'labels' | 'arrows' | 'explanations';
 export interface AnnotationObjectMetadata {

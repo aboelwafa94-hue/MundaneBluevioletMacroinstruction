@@ -81,10 +81,10 @@ describe('fullscreen PDF point-pick zoom', () => {
     assert.match(workspace, /if \(consumePdfZoomPickPointer\(\{[\s\S]*?isFullscreenPdf: isPdfFullscreen,[\s\S]*?mode: zoomPickMode,[\s\S]*?zoomAtPoint: zoomAtPickedPoint,[\s\S]*?\}\)\) return;/);
   });
 
-  it('keeps the fit button in fullscreen while applying fit-to-width mode', async () => {
+  it('fits the page to width from the normal and fullscreen zoom controls', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
     assert.match(workspace, /const fitCurrentPdfWidth = useCallback\(\(\) => \{\s*if \(!isPdfFullscreen\) return;[\s\S]*?applyFitMode\('width'\);/);
-    assert.match(workspace, /data-testid="button-fullscreen-fit-page"[\s\S]*?onClick=\{fitCurrentPdfWidth\}[\s\S]*?<ArrowLeftRight className="size-\[22px\](?: [^"]*)?"/);
+    assert.match(workspace, /data-testid="button-fullscreen-fit-page"[\s\S]*?onClick=\{\(\) => isPdfFullscreen \? fitCurrentPdfWidth\(\) : applyFitMode\('width'\)\}[\s\S]*?<ArrowLeftRight className="size-\[22px\](?: [^"]*)?"/);
     assert.doesNotMatch(workspace.match(/const fitCurrentPdfWidth = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[[^\n]+/)?.[0] ?? '', /toggleFullscreen/);
   });
 

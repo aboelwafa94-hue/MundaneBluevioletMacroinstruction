@@ -97,7 +97,8 @@ describe('fullscreen reader controls overlay', () => {
     assert.match(workspace, /data-testid="fullscreen-reader-controls"/);
     assert.doesNotMatch(workspace, /readerControls\.collapseLevel, shortcutOwner/);
     assert.match(workspace, /onInputMode=\{switchInputMode\}/);
-    assert.match(workspace, /const switchInputMode = useCallback\(\(next: InputMode\) => \{[\s\S]*?remote\.setPresenter\(\{ visible: false \}\);[\s\S]*?changeMode\(next\);/);
+    assert.match(workspace, /const switchInputMode = useCallback\(\(next: InputMode\) => \{\s*stopPresenter\(\);[\s\S]*?changeMode\(next\);/);
+    assert.match(workspace, /const stopPresenter = useCallback\(\(\) => \{[\s\S]*?remote\.setPresenter\(\{ visible: false \}\);/);
     assert.doesNotMatch(workspace, /scrollSnapStop:/);
     assert.match(workspace, /bottom: toolbarReaderInsets\.bottom/);
     assert.match(workspace, /setBox\(\(current\) => current\.w === width && current\.h === height/);
