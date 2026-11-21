@@ -17,6 +17,7 @@ export interface ToolPreferences {
   eraserSensitivity: number;
   highlightOpacity: number;
   shapeOpacity: number;
+  textOpacity: number;
   toolSizes: {
     highlight: number;
     eraser: number;
@@ -58,6 +59,7 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
   const level = candidate.level;
   const opacity = candidate.highlightOpacity;
   const shapeOpacity = candidate.shapeOpacity;
+  const textOpacity = candidate.textOpacity;
 
   return {
     tool: TOOLS.includes(candidate.tool as Tool) ? candidate.tool as Tool : fallback.tool,
@@ -76,6 +78,9 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     shapeOpacity: typeof shapeOpacity === 'number' && Number.isFinite(shapeOpacity)
       ? Math.max(0, Math.min(100, shapeOpacity))
       : fallback.shapeOpacity,
+    textOpacity: typeof textOpacity === 'number' && Number.isFinite(textOpacity)
+      ? Math.max(0, Math.min(100, textOpacity))
+      : fallback.textOpacity,
     toolSizes: {
       highlight: normalizedSize(candidateSizes.highlight, fallback.toolSizes.highlight, ...SIZE_LIMITS.highlight),
       eraser: normalizedSize(candidateSizes.eraser, fallback.toolSizes.eraser, ...SIZE_LIMITS.eraser),

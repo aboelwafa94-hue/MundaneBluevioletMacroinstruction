@@ -272,7 +272,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       const lines = o.text.split('\n');
       const rtl = isRtlText(o.text);
       return (
-        <text fill={color} fontSize={o.size} fontWeight={o.fontWeight ?? '400'} fontFamily={TEXT_FONT} textAnchor={rtl ? 'end' : 'start'} style={{ whiteSpace: 'pre' }}>
+        <text fill={color} opacity={normalizeShapeOpacity(o.opacity)} fontSize={o.size} fontWeight={o.fontWeight ?? '400'} fontFamily={TEXT_FONT} textAnchor={rtl ? 'end' : 'start'} style={{ whiteSpace: 'pre' }}>
           {lines.map((l, i) => (
             <tspan key={i} x={rtl ? o.x + o.width : o.x} y={o.y + o.size * (i * LINE_HEIGHT + 1.02)}>{l || ' '}</tspan>
           ))}
@@ -402,6 +402,7 @@ interface Props {
   color: string;
   width: number;
   shapeOpacity: number;
+  textOpacity: number;
   highlightOpacity: number;
   textSize: number;
   brush?: Brush;
@@ -425,7 +426,7 @@ interface Props {
   onRestoreScientificDiagram?: () => void;
 }
 
-interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number }
+interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number; opacity?: number }
 interface Gesture {
   kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; fx?: number; fy?: number;
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
@@ -497,7 +498,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, textOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram }: Props) {
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const commitObjects = (next: AnnObj[]) => {
@@ -711,6 +712,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const obj: TextObj = {
       ...(existing ?? {}),
       id: ed.id, type: 'text', x: ed.x, y: ed.y, text, size: ed.size, color: ed.color, width: Math.ceil(w) + 2,
+      ...(!existing && ed.opacity !== undefined ? { opacity: normalizeShapeOpacity(ed.opacity) } : {}),
     };
     if (existing) {
       if (existing.text === obj.text) return;
@@ -983,7 +985,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       if (hit && hit.type === 'text') {
         setEditing({ id: hit.id, x: hit.x, y: hit.y, value: hit.text, isNew: false, color: normalizeStoredColor(hit.color), size: hit.size });
       } else {
-        setEditing({ id: uid(), x: p.x, y: p.y - textSize * 0.7, value: '', isNew: true, color, size: textSize });
+        setEditing({ id: uid(), x: p.x, y: p.y - textSize * 0.7, value: '', isNew: true, color, size: textSize, opacity: normalizeShapeOpacity(textOpacity / 100) });
       }
     }
   };

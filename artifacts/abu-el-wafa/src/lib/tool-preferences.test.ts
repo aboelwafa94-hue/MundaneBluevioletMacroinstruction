@@ -19,6 +19,7 @@ const defaults: ToolPreferences = {
   eraserSensitivity: 100,
   highlightOpacity: 40,
   shapeOpacity: 100,
+  textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: '#facc15', shape: '#111827', text: '#111827' },
 };
@@ -43,6 +44,13 @@ test('shape opacity defaults to opaque for legacy preferences and clamps new val
   assert.equal(normalizeToolPreferences({ shapeOpacity: 42 }, defaults).shapeOpacity, 42);
   assert.equal(normalizeToolPreferences({ shapeOpacity: 180 }, defaults).shapeOpacity, 100);
   assert.equal(normalizeToolPreferences({ shapeOpacity: Number.NaN }, defaults).shapeOpacity, 100);
+});
+
+test('text opacity defaults to opaque for legacy preferences and clamps saved values', () => {
+  assert.equal(normalizeToolPreferences({}, defaults).textOpacity, 100);
+  assert.equal(normalizeToolPreferences({ textOpacity: 42 }, defaults).textOpacity, 42);
+  assert.equal(normalizeToolPreferences({ textOpacity: 180 }, defaults).textOpacity, 100);
+  assert.equal(normalizeToolPreferences({ textOpacity: Number.NaN }, defaults).textOpacity, 100);
 });
 
 test('shape tools survive preference normalization', () => {

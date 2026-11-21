@@ -125,7 +125,7 @@ type CalculatorPreferences = { mode: 'deg' | 'rad'; fraction: boolean; showHist:
 
 const DEFAULT_TOOL_PREFS: ToolPrefs = {
   tool: 'pen', ink: '#17212b', hl: '#facc15', level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke',
-  eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100,
+  eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100, textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: '#facc15', shape: '#17212b', text: '#17212b' },
 };
