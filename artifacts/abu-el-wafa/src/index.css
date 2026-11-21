@@ -264,17 +264,37 @@
   position: absolute;
   z-index: 0;
   inset: 8px 3px;
-  border: 1px solid hsl(var(--border) / .65);
   border-radius: .75rem;
   background-color: hsl(221 46% 7% / .32);
   pointer-events: none;
+}
+.fullscreen-reader-controls-surface[data-collapse-level="0"]::before {
+  display: none;
+}
+.fullscreen-reader-controls-surface [data-testid="button-reader-controls-toggle"] {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.fullscreen-reader-controls-surface [data-testid="button-reader-controls-toggle"]:focus-visible > span,
+.fullscreen-page-counter-surface [data-testid="button-fullscreen-page-controls-toggle"]:focus-visible > span {
+  outline: 2px solid hsl(var(--gold));
+  outline-offset: 3px;
+  border-radius: 9999px;
+}
+.fullscreen-reader-controls-surface > div > button:not([data-testid="button-reader-controls-toggle"]) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.fullscreen-reader-controls-surface > div > button[class*="bg-primary/90"] {
+  color: hsl(var(--primary)) !important;
 }
 .fullscreen-reader-controls-surface > * {
   position: relative;
   z-index: 1;
 }
 :root[data-aew-theme="light"] .fullscreen-reader-controls-surface::before {
-  border-color: hsl(var(--border) / .65);
   background-color: hsl(var(--sidebar) / .5);
 }
 .dock-preview[data-toolbar-theme="dark"] {
@@ -2005,6 +2025,14 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   pointer-events: none;
+}
+.fullscreen-page-counter-surface[data-collapse-level="0"]::before {
+  display: none;
+}
+.fullscreen-page-counter-surface[data-collapse-level="0"] [data-testid="button-fullscreen-page-controls-toggle"] {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 .fullscreen-page-counter-surface > * {
   position: relative;

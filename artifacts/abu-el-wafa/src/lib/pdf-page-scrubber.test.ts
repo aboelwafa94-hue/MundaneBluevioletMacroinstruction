@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pageAtScrubberProgress, pageScrubberProgress } from './pdf-page-scrubber';
+import { computePdfPageScrubberInsets, pageAtScrubberProgress, pageScrubberProgress } from './pdf-page-scrubber';
 
 test('maps page numbers to a stable scrubber position', () => {
   assert.equal(pageScrubberProgress(1, 101), 0);
@@ -17,4 +17,79 @@ test('maps a dragged scrubber position to a bounded page number', () => {
   assert.equal(pageAtScrubberProgress(3, 6), 6);
   assert.equal(pageAtScrubberProgress(Number.NaN, 6), 1);
   assert.equal(pageAtScrubberProgress(0.7, 1), 1);
+});
+
+test('aligns the scrubber with the visible PDF reader area', () => {
+  assert.deepEqual(computePdfPageScrubberInsets({
+    axis: 'vertical',
+    host: { left: 0, top: 80, right: 1000, bottom: 780 },
+    reader: { left: 0, top: 130, right: 960, bottom: 740 },
+    fallback: { top: 0, right: 0, bottom: 0, left: 0 },
+  }), { top: 50, right: 40, bottom: 40, left: 0 });
+});
+
+test('starts below fullscreen and docked toolbar controls that overlap the scrubber edge', () => {
+  assert.deepEqual(computePdfPageScrubberInsets({
+    axis: 'vertical',
+    host: { left: 0, top: 0, right: 1000, bottom: 700 },
+    reader: { left: 0, top: 0, right: 1000, bottom: 700 },
+    fallback: { top: 0, right: 0, bottom: 0, left: 0 },
+    topObstructions: [
+      { left: 950, top: 8, right: 990, bottom: 52 },
+      { left: 0, top: 8, right: 760, bottom: 72 },
+    ],
+  }), { top: 60, right: 0, bottom: 0, left: 0 });
+});
+
+test('ends above bottom-right page controls without shortening for unrelated controls', () => {
+  assert.deepEqual(computePdfPageScrubberInsets({
+    axis: 'vertical',
+    host: { left: 0, top: 0, right: 1000, bottom: 700 },
+    reader: { left: 0, top: 0, right: 1000, bottom: 700 },
+    fallback: { top: 0, right: 0, bottom: 0, left: 0 },
+    bottomObstructions: [
+      { left: 948, top: 640, right: 1000, bottom: 700 },
+      { left: 0, top: 640, right: 800, bottom: 700 },
+    ],
+  }), { top: 0, right: 0, bottom: 68, left: 0 });
+});
+
+test('adds a small gap above a bottom-docked toolbar', () => {
+  assert.deepEqual(computePdfPageScrubberInsets({
+    axis: 'vertical',
+    host: { left: 0, top: 0, right: 1000, bottom: 700 },
+    reader: { left: 0, top: 0, right: 1000, bottom: 620 },
+    fallback: { top: 0, right: 0, bottom: 80, left: 0 },
+    bottomObstructions: [{ left: 940, top: 620, right: 1000, bottom: 700 }],
+  }), { top: 0, right: 0, bottom: 88, left: 0 });
+});
+
+test('never moves the track back over a top control in a short viewport', () => {
+  assert.deepEqual(computePdfPageScrubberInsets({
+    axis: 'vertical',
+    host: { left: 0, top: 0, right: 500, bottom: 100 },
+    reader: { left: 0, top: 0, right: 500, bottom: 100 },
+    fallback: { top: 0, right: 0, bottom: 0, left: 0 },
+    topObstructions: [{ left: 450, top: 0, right: 500, bottom: 90 }],
+  }), { top: 98, right: 0, bottom: 0, left: 0 });
+});
+
+test('uses the reader bounds for horizontal layouts without vertical obstruction offsets', () => {
+  assert.deepEqual(computePdfPageScrubberInsets({
+    axis: 'horizontal',
+    host: { left: 0, top: 0, right: 1000, bottom: 700 },
+    reader: { left: 48, top: 36, right: 952, bottom: 640 },
+    fallback: { top: 0, right: 0, bottom: 0, left: 0 },
+    topObstructions: [{ left: 950, top: 0, right: 1000, bottom: 80 }],
+  }), { top: 36, right: 48, bottom: 60, left: 48 });
+});
+
+test('raises a horizontal scrubber above bottom controls that reach its track', () => {
+  assert.deepEqual(computePdfPageScrubberInsets({
+    axis: 'horizontal',
+    host: { left: 0, top: 0, right: 1000, bottom: 700 },
+    reader: { left: 48, top: 36, right: 952, bottom: 640 },
+    fallback: { top: 0, right: 0, bottom: 0, left: 0 },
+    bottomObstructions: [{ left: 900, top: 590, right: 1000, bottom: 640 }],
+  }), { top: 36, right: 48, bottom: 118, left: 48 });
 });

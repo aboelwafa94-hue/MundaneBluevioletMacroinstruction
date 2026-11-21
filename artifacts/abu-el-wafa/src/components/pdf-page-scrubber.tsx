@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { pageAtScrubberProgress, pageScrubberProgress } from '@/lib/pdf-page-scrubber';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { computePdfPageScrubberInsets, pageAtScrubberProgress, pageScrubberProgress } from '@/lib/pdf-page-scrubber';
 
 type PdfPageScrubberProps = {
   page: number;
@@ -9,6 +9,8 @@ type PdfPageScrubberProps = {
   insetRight: number;
   insetBottom: number;
   insetLeft: number;
+  readerRef: { current: HTMLDivElement | null };
+  isFullscreen: boolean;
   label: (page: number, pageCount: number) => string;
   onNavigate: (page: number) => void;
   onRequestPageInput: (page: number) => void;
@@ -22,6 +24,8 @@ export function PdfPageScrubber({
   insetRight,
   insetBottom,
   insetLeft,
+  readerRef,
+  isFullscreen,
   label,
   onNavigate,
   onRequestPageInput,
@@ -29,6 +33,8 @@ export function PdfPageScrubber({
   const [expanded, setExpanded] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [previewPage, setPreviewPage] = useState(page);
+  const [measuredInsets, setMeasuredInsets] = useState({ top: insetTop, right: insetRight, bottom: insetBottom, left: insetLeft });
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const pointerStartRef = useRef({ x: 0, y: 0 });
@@ -59,6 +65,86 @@ export function PdfPageScrubber({
   }, [page, revealTemporarily]);
 
   useEffect(() => () => clearHideTimer(), [clearHideTimer]);
+
+  useLayoutEffect(() => {
+    const host = hostRef.current?.parentElement;
+    const reader = readerRef.current;
+    if (!host || !reader) return;
+
+    let frame = 0;
+    const topObstructionSelector = [
+      '[data-testid="button-fullscreen-toggle-pinned"]',
+      '[data-testid="floating-toolbar"][data-toolbar-style="compact"]',
+      '[data-testid="fullscreen-top-utility-controls"]',
+    ].join(', ');
+    const bottomObstructionSelector = [
+      '[data-testid="floating-toolbar"][data-toolbar-style="compact"]',
+      '[data-testid="fullscreen-reader-controls"]',
+      '[data-testid="fullscreen-page-counter"]',
+      '[data-testid="button-add-whiteboard-page-gesture"]',
+    ].join(', ');
+    const allObstructionSelectors = `${topObstructionSelector}, ${bottomObstructionSelector}`;
+    const readRects = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
+      .filter((element) => {
+        const style = window.getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+      })
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      });
+    const measure = () => {
+      const hostRect = host.getBoundingClientRect();
+      const readerRect = reader.getBoundingClientRect();
+      const next = computePdfPageScrubberInsets({
+        axis,
+        host: { left: hostRect.left, top: hostRect.top, right: hostRect.right, bottom: hostRect.bottom },
+        reader: { left: readerRect.left, top: readerRect.top, right: readerRect.right, bottom: readerRect.bottom },
+        fallback: { top: insetTop, right: insetRight, bottom: insetBottom, left: insetLeft },
+        topObstructions: readRects(topObstructionSelector),
+        bottomObstructions: readRects(bottomObstructionSelector),
+      });
+      setMeasuredInsets((current) => (
+        Math.abs(current.top - next.top) < 1
+        && Math.abs(current.right - next.right) < 1
+        && Math.abs(current.bottom - next.bottom) < 1
+        && Math.abs(current.left - next.left) < 1
+          ? current
+          : next
+      ));
+    };
+    const scheduleMeasure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const resizeObserver = new ResizeObserver(scheduleMeasure);
+    resizeObserver.observe(host);
+    resizeObserver.observe(reader);
+    document.querySelectorAll<HTMLElement>(allObstructionSelectors).forEach((element) => resizeObserver.observe(element));
+    const onTransitionEnd = (event: Event) => {
+      if (event.target instanceof Element && event.target.matches(allObstructionSelectors)) scheduleMeasure();
+    };
+    window.addEventListener('resize', scheduleMeasure);
+    window.addEventListener('scroll', scheduleMeasure, true);
+    window.addEventListener('pointerup', scheduleMeasure);
+    window.addEventListener('pointercancel', scheduleMeasure);
+    window.addEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
+    document.addEventListener('fullscreenchange', scheduleMeasure);
+    document.addEventListener('transitionend', onTransitionEnd, true);
+    measure();
+    return () => {
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('scroll', scheduleMeasure, true);
+      window.removeEventListener('pointerup', scheduleMeasure);
+      window.removeEventListener('pointercancel', scheduleMeasure);
+      window.removeEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
+      document.removeEventListener('fullscreenchange', scheduleMeasure);
+      document.removeEventListener('transitionend', onTransitionEnd, true);
+    };
+  }, [axis, insetBottom, insetLeft, insetRight, insetTop, isFullscreen, readerRef]);
 
   const pageAtPointer = useCallback((clientX: number, clientY: number) => {
     const track = trackRef.current;
@@ -153,20 +239,25 @@ export function PdfPageScrubber({
     : { left: `${progress}%`, bottom: 0, transform: 'translateX(-50%)' };
   const placementStyle = axis === 'vertical'
     ? {
-      top: insetTop,
-      bottom: insetBottom,
-      right: insetRight,
+      top: measuredInsets.top,
+      bottom: measuredInsets.bottom,
+      right: measuredInsets.right,
     }
     : {
-      left: insetLeft,
-      right: insetRight,
-      bottom: insetBottom,
+      left: measuredInsets.left,
+      right: measuredInsets.right,
+      bottom: measuredInsets.bottom,
     };
 
   return (
     <div
+      ref={hostRef}
       data-testid="pdf-page-scrubber"
       data-axis={axis}
+      data-inset-top={measuredInsets.top}
+      data-inset-right={measuredInsets.right}
+      data-inset-bottom={measuredInsets.bottom}
+      data-inset-left={measuredInsets.left}
       data-expanded={expanded ? 'true' : 'false'}
       data-dragging={dragging ? 'true' : 'false'}
       className={`pointer-events-none absolute z-[48] ${axis === 'vertical' ? 'w-14' : 'h-14'}`}
