@@ -8,6 +8,7 @@
     "check-study-workspace-scroll": "node ./src/check-split-scroll-stability.mjs",
     "check-long-pdf-rendering": "node ./src/check-long-pdf-rendering.mjs",
     "check-split-fullscreen-active-pane": "node ./src/check-split-fullscreen-active-pane.mjs",
+    "check-radial-shortcuts-active-pane": "node ./src/check-radial-shortcuts-active-pane.mjs",
     "check-shared-whiteboard-split-persistence": "node ./src/check-shared-whiteboard-split-persistence.mjs",
     "check-shared-fullscreen-workspace": "node ./src/check-shared-fullscreen-workspace.mjs",
     "check-duplicate-pdf-annotation-sync": "node ./src/check-duplicate-pdf-annotation-sync.mjs",
