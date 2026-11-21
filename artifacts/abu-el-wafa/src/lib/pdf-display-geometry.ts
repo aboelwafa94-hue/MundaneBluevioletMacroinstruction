@@ -169,7 +169,9 @@ export function getVisiblePdfPageRange(
   while (last < lastIndex && tops[last] + heights[last] < end) last++;
   const focus = safeTop + safeHeight * clamp01(activePosition);
   let current = lastPageStartingBefore(tops, focus);
-  if (tops[current] + heights[current] < focus && current < lastIndex) current++;
+  const lastPageEnd = tops[lastIndex] + finiteDimension(heights[lastIndex]);
+  if (end >= lastPageEnd - 2) current = lastIndex;
+  else if (tops[current] + heights[current] < focus && current < lastIndex) current++;
   return {
     first: Math.max(0, Math.min(lastIndex, first)),
     last: Math.max(0, Math.min(lastIndex, last)),
