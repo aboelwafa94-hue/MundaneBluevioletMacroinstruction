@@ -27,7 +27,7 @@ test('fullscreen file, back, teacher, and geometry controls share one responsive
   assert.match(controlGroup, /absolute left-3 top-3[\s\S]*flex-wrap/);
   assert.match(controlGroup, /max-w-\[calc\(100vw-8rem\)\][\s\S]*gap-2/);
   assert.match(controlGroup, /File navigation[\s\S]*items-center gap-1\.5/);
-  assert.match(workspaceSource, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[70\][\s\S]*isFullscreen \? 'top-3' : 'top-14'/);
+  assert.match(workspaceSource, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[90\][\s\S]*isFullscreen \? 'top-3' : 'top-14'/);
   assert.equal(
     (workspaceSource.match(/data-testid="button-open-teacher-tools-fullscreen"/g) ?? []).length,
     1,
@@ -65,4 +65,19 @@ test('floating hidden mode keeps one fullscreen toggle available in normal and f
   );
   assert.match(workspaceSource, /data-testid="button-primary-pdf-fullscreen"[\s\S]*?onClick=\{\(\) => window\.dispatchEvent\(new Event\('aew:toggle-primary-pdf-fullscreen'\)\)\}/);
   assert.match(workspaceSource, /hidePinnedFullscreenExit=\{layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\}/);
+});
+
+test('every workspace reader reflects the route-level fullscreen state', () => {
+  assert.match(workspaceSource, /const \[isFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
+  assert.match(workspaceSource, /document\.addEventListener\('fullscreenchange', onFullscreenChange\)/);
+  assert.match(workspaceSource, /const onFullscreenEscape = \(event: KeyboardEvent\) => \{[\s\S]*?event\.key !== 'Escape'[\s\S]*?document\.exitFullscreen\(\)\.catch\(\(\) => undefined\)/);
+  assert.match(workspaceSource, /\[role="dialog"\]\[data-state="open"\][\s\S]*?\[data-testid="workspace-scroll"\]\[data-zoom-pick-mode\]/);
+  assert.match(workspaceSource, /isFullscreen=\{isFullscreen\}/);
+  assert.match(workspaceSource, /data-workspace-fullscreen=\{isFs \? 'true' : 'false'\}/);
+  assert.match(workspaceSource, /onClick=\{toggleFullscreen\}/);
+  assert.match(workspaceSource, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"[\s\S]*?onClick=\{\(\) => invokeMainToolbarAction\(item\)\}/);
+  assert.match(workspaceSource, /case 'fullscreen': toggleFullscreen\(\); break/);
+  assert.match(workspaceSource, /button-primary-pdf-fullscreen-from-floating[\s\S]*?aria-pressed=\{isFullscreen\}[\s\S]*?aew:toggle-primary-pdf-fullscreen/);
+  assert.match(workspaceSource, /button-primary-pdf-fullscreen[\s\S]*?aria-pressed=\{isFullscreen\}/);
+  assert.match(workspaceSource, /document\.exitFullscreen\(\)\.catch\(\(\) => undefined\)/);
 });

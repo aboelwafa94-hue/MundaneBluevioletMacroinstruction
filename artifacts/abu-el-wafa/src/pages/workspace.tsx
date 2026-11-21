@@ -359,6 +359,18 @@ export default function WorkspaceRoute() {
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
+  useEffect(() => {
+    const onFullscreenEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !document.fullscreenElement) return;
+      if (document.querySelector(
+        '[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [data-testid="workspace-scroll"][data-zoom-pick-mode]',
+      )) return;
+      event.preventDefault();
+      document.exitFullscreen().catch(() => undefined);
+    };
+    document.addEventListener('keydown', onFullscreenEscape, true);
+    return () => document.removeEventListener('keydown', onFullscreenEscape, true);
+  }, []);
   const [layout, setLayout] = useState<WorkspaceLayoutState>(() => {
     const saved = readJSON<Partial<WorkspaceLayoutState>>(WORKSPACE_LAYOUT_STORAGE_KEY, {});
     const ids = Array.isArray(saved.openIds) ? saved.openIds.filter((value): value is string => typeof value === 'string') : [];
@@ -1155,7 +1167,7 @@ export default function WorkspaceRoute() {
       })}
       {!sharedWhiteboardPane && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
         <div data-testid="fullscreen-floating-actions" className={cn(
-          'pointer-events-auto absolute right-3 z-[70] flex items-center gap-2',
+          'pointer-events-auto absolute right-3 z-[90] flex items-center gap-2',
           isFullscreen ? 'top-3' : 'top-14',
         )}>
           <button type="button" data-testid="button-primary-pdf-fullscreen"
@@ -6005,6 +6017,7 @@ function Workspace({
           }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
+          data-workspace-fullscreen={isFs ? 'true' : 'false'}
           data-toolbar-inset-top={toolbarReaderInsets.top || undefined}
           data-toolbar-inset-right={toolbarReaderInsets.right || undefined}
           data-toolbar-inset-bottom={toolbarReaderInsets.bottom || undefined}
