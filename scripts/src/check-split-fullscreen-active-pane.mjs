@@ -55,6 +55,11 @@ const currentPage = async (name) => scrollFor(name)
   .first()
   .getAttribute('data-page');
 const activePane = () => page.evaluate(() => JSON.parse(localStorage.getItem('aew:multi-workspace') || '{}').activePane);
+const readAnnotations = (key) => page.evaluate(async (annotationKey) => {
+  const db = await import('/src/lib/db.ts');
+  return db.getAnnotations(annotationKey);
+}, key);
+const annotationKey = (docId, layer, pageNumber = 1) => `${docId}::${layer}::${pageNumber}`;
 
 async function waitForActivePane(name) {
   await page.waitForFunction((expected) => {
@@ -63,12 +68,88 @@ async function waitForActivePane(name) {
   }, name, { timeout: 10000 });
 }
 
+async function waitForPanesReady() {
+  await page.waitForFunction(() => ['primary', 'secondary'].every((side) =>
+    document.querySelector(`[data-testid="workspace-pane-${side}"] [data-testid="workspace-scroll"]`)
+      ?.getAttribute('data-view-ready') === 'true'
+  ), null, { timeout: 10000 });
+}
+
 async function focusPane(name) {
   if (await activePane() === name) return;
   const box = await pane(name).boundingBox();
   assert.ok(box, `The ${name} split pane should be visible`);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.45);
   await waitForActivePane(name);
+}
+
+async function preparePenForPane(name, surface) {
+  await focusPane(name);
+  if (await surface.getAttribute('data-tool') !== 'pen') {
+    const closedPen = el('radial-closed-tool-pen');
+    if (await closedPen.isVisible().catch(() => false)) {
+      await closedPen.click();
+    } else {
+      const radialOpen = el('button-radial-open');
+      if (await radialOpen.isVisible().catch(() => false)) await radialOpen.click();
+      await el('radial-tool-pen').waitFor({ state: 'visible' });
+      await el('radial-tool-pen').click();
+    }
+  }
+  const modeButton = pane(name).getByTestId('button-pen-scroll-write-toggle');
+  if (await scrollFor(name).getAttribute('data-input-mode') !== 'write') {
+    if (await modeButton.isVisible().catch(() => false)) await modeButton.click();
+    else await page.keyboard.press('v');
+  }
+  await page.waitForFunction(({ paneName, boardMode }) => {
+    const host = document.querySelector(`[data-testid="workspace-pane-${paneName}"]`);
+    const surfaceSelector = boardMode
+      ? '[data-annotation-key*="::board::"]'
+      : '[data-testid="page-slot-1"] [data-testid="annotation-surface"]';
+    const annotation = host?.querySelector(surfaceSelector);
+    return annotation?.getAttribute('data-tool') === 'pen'
+      && annotation.getAttribute('data-interactive') === 'true';
+  }, { paneName: name, boardMode: (await surface.getAttribute('data-annotation-key'))?.includes('::board::') ?? false }, { timeout: 10000 });
+}
+
+async function drawStroke(surface, startX, startY) {
+  const box = await surface.boundingBox();
+  assert.ok(box && box.width > 200 && box.height > 200, 'The annotation surface should be visible and large enough to draw on');
+  const x = box.x + startX;
+  const y = box.y + startY;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 35, y + 20);
+  await page.mouse.move(x + 110, y + 35);
+  await page.mouse.up();
+}
+
+async function waitForAnnotationCount(key, count) {
+  await page.waitForFunction(async ({ annotationKey: key, expectedCount }) => {
+    const db = await import('/src/lib/db.ts');
+    return (await db.getAnnotations(key)).length === expectedCount;
+  }, { annotationKey: key, expectedCount: count }, { timeout: 10000 });
+}
+
+async function openSharedWhiteboardFrom(name) {
+  await focusPane(name);
+  await el('button-toggle-whiteboard').click();
+  await page.waitForFunction((expectedPane) =>
+    document.querySelector(`[data-testid="workspace-pane-${expectedPane}"]`)
+      ?.getAttribute('data-workspace-board-overlay') === 'true',
+  name, { timeout: 10000 });
+  const overlay = pane(name);
+  const surface = overlay.locator('[data-testid="annotation-surface"][data-annotation-key*="::board::"]').first();
+  await surface.waitFor({ state: 'visible' });
+  return { overlay, surface };
+}
+
+async function closeSharedWhiteboardFrom(name, overlay) {
+  await el('button-toggle-whiteboard').click();
+  await page.waitForFunction((expectedPane) =>
+    !document.querySelector(`[data-testid="workspace-pane-${expectedPane}"]`)
+      ?.hasAttribute('data-workspace-board-overlay'),
+  name, { timeout: 10000 });
 }
 
 async function setReadingFraction(name, fraction) {
@@ -370,8 +451,92 @@ try {
       `Exiting fullscreen should restore the ${side} PDF scroll offset`,
     );
   }
+
+  // A shared whiteboard belongs to the open document pair, not either PDF.
+  for (const side of ['primary', 'secondary']) {
+    await scrollFor(side).evaluate((node) => { node.scrollTop = 0; node.scrollLeft = 0; });
+  }
+  await page.waitForFunction(() => ['primary', 'secondary'].every((side) =>
+    document.querySelector(`[data-testid="workspace-pane-${side}"] [data-current-page="true"]`)?.getAttribute('data-page') === '1'
+  ), null, { timeout: 10000 });
+  const pdfAnnotationKeys = {
+    primary: annotationKey(primaryDoc.id, 'page'),
+    secondary: annotationKey(secondaryDoc.id, 'page'),
+  };
+  for (const side of ['primary', 'secondary']) {
+    const pdfSurface = pane(side).getByTestId('page-slot-1').getByTestId('annotation-surface');
+    await preparePenForPane(side, pdfSurface);
+    await drawStroke(pdfSurface, 120, 140);
+    await waitForAnnotationCount(pdfAnnotationKeys[side], 1);
+  }
+  const originalPdfAnnotations = {
+    primary: await readAnnotations(pdfAnnotationKeys.primary),
+    secondary: await readAnnotations(pdfAnnotationKeys.secondary),
+  };
+  const pdfPagesBeforeBoard = {
+    primary: await currentPage('primary'),
+    secondary: await currentPage('secondary'),
+  };
+  assert.deepEqual(pdfPagesBeforeBoard, { primary: '1', secondary: '1' });
+  const expectedSharedBoardId = `workspace-whiteboard:${[primaryDoc.id, secondaryDoc.id].sort().map(encodeURIComponent).join(':')}`;
+  const expectedSharedBoardKey = annotationKey(expectedSharedBoardId, 'board');
+
+  const primaryBoard = await openSharedWhiteboardFrom('primary');
+  const initialBoardKey = await primaryBoard.surface.getAttribute('data-annotation-key');
+  assert.equal(initialBoardKey, expectedSharedBoardKey, 'The board opened from the primary pane should use the sorted document-pair scope');
+  await preparePenForPane('primary', primaryBoard.surface);
+  await drawStroke(primaryBoard.surface, 150, 160);
+  await waitForAnnotationCount(expectedSharedBoardKey, 1);
+  const boardAnnotationsBeforeSwap = await readAnnotations(expectedSharedBoardKey);
+  assert.equal(boardAnnotationsBeforeSwap.length, 1, 'Drawing on the shared board should save exactly one board annotation');
+  await closeSharedWhiteboardFrom('primary', primaryBoard.overlay);
+  assert.deepEqual(await readAnnotations(pdfAnnotationKeys.primary), originalPdfAnnotations.primary,
+    'Drawing on the shared board must not change the primary PDF annotations');
+  assert.deepEqual(await readAnnotations(pdfAnnotationKeys.secondary), originalPdfAnnotations.secondary,
+    'Drawing on the shared board must not change the secondary PDF annotations');
+  assert.deepEqual({
+    primary: await currentPage('primary'),
+    secondary: await currentPage('secondary'),
+  }, pdfPagesBeforeBoard, 'Opening the board must not change either PDF page');
+
+  const secondaryBoard = await openSharedWhiteboardFrom('secondary');
+  assert.equal(await secondaryBoard.surface.getAttribute('data-annotation-key'), initialBoardKey,
+    'Opening the board from the secondary pane should show the same shared board');
+  assert.deepEqual(await readAnnotations(expectedSharedBoardKey), boardAnnotationsBeforeSwap,
+    'The board opened from either pane should show the same saved marks');
+  await closeSharedWhiteboardFrom('secondary', secondaryBoard.overlay);
+
+  await el('button-swap-panes').click();
+  await waitForPanesReady();
+  assert.equal(await pane('primary').getByTestId('text-doc-title').textContent(), 'Fullscreen Secondary');
+  assert.equal(await pane('secondary').getByTestId('text-doc-title').textContent(), 'Fullscreen Primary');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => document.querySelector('[data-testid="multi-pdf-workspace"]')?.getAttribute('data-workspace-mode') === 'split');
+  await waitForPanesReady();
+  const reloadedPrimaryBoard = await openSharedWhiteboardFrom('primary');
+  assert.equal(await reloadedPrimaryBoard.surface.getAttribute('data-annotation-key'), initialBoardKey,
+    'Reopening the swapped workspace should retain the same shared-board key');
+  assert.deepEqual(await readAnnotations(expectedSharedBoardKey), boardAnnotationsBeforeSwap,
+    'The shared-board annotation should survive swapping documents and reloading the split layout');
+  await closeSharedWhiteboardFrom('primary', reloadedPrimaryBoard.overlay);
+  const reloadedSecondaryBoard = await openSharedWhiteboardFrom('secondary');
+  assert.equal(await reloadedSecondaryBoard.surface.getAttribute('data-annotation-key'), initialBoardKey,
+    'The shared board should remain available from the other PDF after reopening the workspace');
+  assert.deepEqual(await readAnnotations(expectedSharedBoardKey), boardAnnotationsBeforeSwap);
+  await closeSharedWhiteboardFrom('secondary', reloadedSecondaryBoard.overlay);
+
+  assert.deepEqual(await readAnnotations(pdfAnnotationKeys.primary), originalPdfAnnotations.primary,
+    'The primary PDF annotations should remain unchanged after swapping and reopening the workspace');
+  assert.deepEqual(await readAnnotations(pdfAnnotationKeys.secondary), originalPdfAnnotations.secondary,
+    'The secondary PDF annotations should remain unchanged after swapping and reopening the workspace');
+  assert.deepEqual({
+    primary: await currentPage('primary'),
+    secondary: await currentPage('secondary'),
+  }, { primary: pdfPagesBeforeBoard.secondary, secondary: pdfPagesBeforeBoard.primary },
+  'Swapping and reopening the layout should preserve the PDFs without moving their page annotations');
+
   assert.deepEqual(errors, [], 'Split fullscreen should not produce browser errors');
-  console.log('PASS split PDFs stay together in fullscreen, active-pane controls follow focus, and both reading positions restore on exit');
+  console.log('PASS split PDFs restore their positions; shared-board marks stay pair-scoped through pane access, swaps, and reloads');
 } finally {
   await context.close();
   await browser.close();
