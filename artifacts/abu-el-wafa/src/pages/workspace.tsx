@@ -6243,7 +6243,7 @@ function Workspace({
           <div
             data-testid="pptx-edge-navigation"
             dir="ltr"
-            className="pointer-events-none absolute z-30 flex items-center justify-between"
+            className="pointer-events-none absolute z-[90] flex items-center justify-between"
             style={{
               top: (!isFs && !sharedPaneLayout ? 48 : 0) + toolbarReaderInsets.top,
               right: toolbarReaderInsets.right,
