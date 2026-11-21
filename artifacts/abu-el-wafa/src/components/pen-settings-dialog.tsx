@@ -54,7 +54,7 @@ export function PenSettingsDialog({ open, onOpenChange, settings, onSettings, pr
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">{t('سريع، أقل تأخير، بلا تنعيم إضافي أو إصلاح تلقائي للفجوات. تقدر تعدّل كل اختيار بعد التطبيق.', 'Fast, low-latency, with no extra smoothing or automatic gap repair. You can adjust every setting afterward.')}</p>
             </div>
-            <button type="button" data-testid="button-tact-optimized" onClick={() => onSettings({ ...TACT_OPTIMIZED_SETTINGS })}
+            <button type="button" data-testid="button-tact-optimized" onClick={() => onSettings({ ...TACT_OPTIMIZED_SETTINGS, handwritingConversionMode: settings.handwritingConversionMode })}
               className="h-9 shrink-0 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
               {t('تطبيق وضع TACT', 'Apply TACT preset')}
             </button>
@@ -103,6 +103,48 @@ export function PenSettingsDialog({ open, onOpenChange, settings, onSettings, pr
               <ToggleRow id="pen-low-latency" testId="toggle-pen-low-latency" checked={settings.lowLatency} onChange={(value) => patch({ lowLatency: value })} title={t('أقل تأخير', 'Low latency')} detail={t('أولوية للاستجابة السريعة؛ إيقافه يضيف تنعيمًا بسيطًا.', 'Prioritizes immediate response; turning it off adds a little smoothing.')} />
               <ToggleRow id="pen-handwriting-enhancement" testId="toggle-pen-handwriting-enhancement" checked={settings.handwritingEnhancement} onChange={(value) => patch({ handwritingEnhancement: value })} title={t('تحسين الكتابة', 'Handwriting enhancement')} detail={t('تنظيف خفيف للارتجاجات الصغيرة عند حفظ الخط.', 'Applies light cleanup to small jitters when saving strokes.')} />
             </div>
+
+            <section className="space-y-2 rounded-xl border border-border bg-background/30 p-3">
+              <h3 className="text-sm font-semibold">{t('تحويل الخط إلى نص', 'Handwriting to text')}</h3>
+              <p className="text-xs text-muted-foreground">
+                {t('الوضع اليدوي يفتح نتيجة OCR المحلية للمراجعة والتصحيح قبل التبديل. الحبر الأصلي يبقى قابلًا للاستعادة.', 'Manual mode opens local OCR for review and correction before replacing the strokes. Original ink remains recoverable.')}
+              </p>
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label={t('وضع تحويل الخط', 'Handwriting conversion mode')}>
+                {([
+                  { id: 'off', label: t('إيقاف', 'Off') },
+                  { id: 'manual', label: t('يدوي', 'Manual') },
+                ] as const).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    data-testid={`handwriting-mode-${option.id}`}
+                    aria-pressed={settings.handwritingConversionMode === option.id}
+                    onClick={() => patch({ handwritingConversionMode: option.id })}
+                    className={cn(
+                      'min-h-10 rounded-lg border px-2 text-sm transition-colors',
+                      settings.handwritingConversionMode === option.id
+                        ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/0.16)] font-semibold text-foreground'
+                        : 'border-border bg-background/50 text-muted-foreground hover:bg-secondary',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  data-testid="handwriting-mode-automatic"
+                  aria-disabled="true"
+                  disabled
+                  title={t('غير متاح حتى تثبت دقة التعرف على الكتابة اليدوية.', 'Unavailable until handwriting recognition accuracy is validated.')}
+                  className="min-h-10 cursor-not-allowed rounded-lg border border-border bg-muted/40 px-2 text-sm text-muted-foreground/60"
+                >
+                  {t('تلقائي', 'Automatic')}
+                </button>
+              </div>
+              <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                {t('دقة التعرف على الخط العربي والإنجليزي والمختلط غير مثبتة؛ راجع كل كلمة. التحويل التلقائي معطل.', 'Arabic, English, and mixed handwriting accuracy is not validated; review every word. Automatic conversion is disabled.')}
+              </p>
+            </section>
 
             <section className="space-y-2 rounded-xl border border-border bg-background/30 p-3">
               <h3 className="text-sm font-semibold">{t('ضغط القلم', 'Pen pressure')}</h3>
