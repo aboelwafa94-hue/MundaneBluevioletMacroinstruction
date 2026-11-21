@@ -24,6 +24,11 @@ import {
   saveScientificDiagramMetadata,
   setScientificDiagramFavorite,
 } from './scientific-library-store';
+import {
+  SCIENTIFIC_LIBRARY_BACKUP_MIME,
+  saveScientificLibraryBackupFile,
+  scientificLibraryBackupFilename,
+} from './scientific-library-backup-file';
 
 const storageValues = new Map<string, string>();
 const localStorageMock = {
@@ -45,6 +50,96 @@ async function rewriteBackupManifest(backup: Blob, transform: (manifest: Record<
   new DataView(newHeader.buffer).setUint32(8, encodedManifest.byteLength, true);
   return new Blob([newHeader, encodedManifest, await backup.slice(12 + manifestLength).arrayBuffer()], { type: backup.type });
 }
+
+function makeAssetFreeBackup(diagramCount: number) {
+  const manifest = {
+    format: 'abu-el-wafa-scientific-library',
+    version: 1,
+    exportedAt: new Date(0).toISOString(),
+    overrides: {},
+    custom: Array.from({ length: diagramCount }, (_, index) => ({
+      entry: {
+        id: `portable-conflict-${index}`,
+        title: { ar: `رسم ${index}`, en: `Diagram ${index}` },
+        description: { ar: '', en: '' },
+        category: 'biology',
+        stage: '',
+        grade: '',
+        term: '',
+        curriculumYear: '',
+        chapter: '',
+        lesson: '',
+        topic: '',
+        keywords: [],
+        keyPoints: [{ ar: 'نقطة', en: 'Point' }],
+        source: { title: 'مصدر', license: 'مرخص', attribution: 'منسوب للمصدر' },
+        basedOnId: 'plant-cell',
+        favorite: false,
+        lastOpenedAt: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      asset: null,
+    })),
+    lessons: [],
+  };
+  const encoded = new TextEncoder().encode(JSON.stringify(manifest));
+  const header = new Uint8Array(12);
+  header.set(new TextEncoder().encode('AEWSLIB1'), 0);
+  new DataView(header.buffer).setUint32(8, encoded.byteLength, true);
+  return new Blob([header, encoded], { type: SCIENTIFIC_LIBRARY_BACKUP_MIME });
+}
+
+test('scientific library backup saver preserves its extension and handles native cancellation', async () => {
+  const filename = scientificLibraryBackupFilename(new Date('2026-11-21T10:30:00.000Z'));
+  assert.equal(filename, 'abu-el-wafa-scientific-library-2026-11-21.aewlibrary');
+  const data = new Blob(['portable library bytes'], { type: SCIENTIFIC_LIBRARY_BACKUP_MIME });
+  let selectedOptions: { defaultPath: string; filters: Array<{ extensions: string[] }> } | undefined;
+  let writtenPath = '';
+  let writtenBytes: Uint8Array | undefined;
+  const nativeEnvironment = {
+    platform: 'tauri' as const,
+    android: true,
+    saveNative: async (options: { title: string; defaultPath: string; filters: Array<{ name: string; extensions: string[] }> }) => {
+      selectedOptions = options;
+      return 'content://downloads/document/backup';
+    },
+    writeNative: async (path: string, bytes: Uint8Array) => { writtenPath = path; writtenBytes = bytes; },
+  };
+  assert.equal(await saveScientificLibraryBackupFile(data, nativeEnvironment), 'saved');
+  assert.equal(selectedOptions?.defaultPath.endsWith('.aewlibrary'), true);
+  assert.deepEqual(selectedOptions?.filters[0]?.extensions, [SCIENTIFIC_LIBRARY_BACKUP_MIME]);
+  assert.equal(writtenPath, 'content://downloads/document/backup');
+  assert.deepEqual([...writtenBytes ?? []], [...new Uint8Array(await data.arrayBuffer())]);
+
+  let cancelledWriteCalled = false;
+  assert.equal(await saveScientificLibraryBackupFile(data, {
+    platform: 'tauri',
+    saveNative: async () => null,
+    writeNative: async () => { cancelledWriteCalled = true; },
+  }), 'cancelled');
+  assert.equal(cancelledWriteCalled, false);
+});
+
+test('scientific library backup saver uses Android sharing and browser downloads when needed', async () => {
+  const data = new Blob(['portable library bytes'], { type: SCIENTIFIC_LIBRARY_BACKUP_MIME });
+  let sharedFilename = '';
+  assert.equal(await saveScientificLibraryBackupFile(data, {
+    platform: 'web',
+    android: true,
+    canShareFile: (file) => file.type === SCIENTIFIC_LIBRARY_BACKUP_MIME,
+    shareFile: async (file) => { sharedFilename = file.name; },
+  }), 'shared');
+  assert.ok(sharedFilename.endsWith('.aewlibrary'));
+
+  let downloaded: { blob: Blob; filename: string } | undefined;
+  assert.equal(await saveScientificLibraryBackupFile(data, {
+    platform: 'web',
+    download: (blob, filename) => { downloaded = { blob, filename }; },
+  }), 'downloaded');
+  assert.equal(downloaded?.blob, data);
+  assert.ok(downloaded?.filename.endsWith('.aewlibrary'));
+});
 
 test('scientific catalog contains a useful original diagram for every subject area', () => {
   assert.equal(SCIENTIFIC_DIAGRAMS.length, 37);
@@ -275,18 +370,26 @@ test('scientific library imports skip conflicting IDs and reject corrupted image
     'base64',
   ));
   const id = await createCustomScientificDiagram(new File([pngBytes], 'conflict.png', { type: 'image/png' }), metadata);
+  saveScientificDiagramMetadata('plant-cell', { topic: 'تعديل من الجهاز المصدر' });
   const archive = await exportScientificLibraryBackup();
   const saved = JSON.parse(localStorageMock.getItem('aew:scientific-library:v1')!);
   saved.custom[0].topic = 'تعديل محلي لا يستبدل';
   localStorageMock.setItem('aew:scientific-library:v1', JSON.stringify(saved));
+  saveScientificDiagramMetadata('plant-cell', { topic: 'تعديل محلي مختلف' });
   const conflict = await inspectScientificLibraryBackup(archive);
   assert.equal(conflict.newDiagrams, 0);
   assert.equal(conflict.conflictingDiagrams, 1);
+  assert.equal(conflict.conflictingOverrides, 1);
+  assert.deepEqual(
+    conflict.conflictingItems.map((item) => item.title.ar).sort(),
+    ['الخلية النباتية', 'رسم تعارض'].sort(),
+  );
   const before = localStorageMock.getItem('aew:scientific-library:v1');
   const result = await importScientificLibraryBackup(archive);
   assert.equal(result.importedDiagrams, 0);
   assert.equal(localStorageMock.getItem('aew:scientific-library:v1'), before);
   assert.equal(listScientificDiagramEntries().find((entry) => entry.id === id)?.topic, 'تعديل محلي لا يستبدل');
+  assert.equal(listScientificDiagramEntries().find((entry) => entry.id === 'plant-cell')?.topic, 'تعديل محلي مختلف');
 
   const bytes = new Uint8Array(await archive.arrayBuffer());
   const manifestBytes = new DataView(bytes.buffer).getUint32(8, true);
@@ -295,6 +398,24 @@ test('scientific library imports skip conflicting IDs and reject corrupted image
   const storageBeforeCorruptionCheck = localStorageMock.getItem('aew:scientific-library:v1');
   await assert.rejects(importScientificLibraryBackup(corrupted), /لا يطابق صيغتها/);
   assert.equal(localStorageMock.getItem('aew:scientific-library:v1'), storageBeforeCorruptionCheck);
+});
+
+test('scientific library conflict preview caps long lists and reports the full number', async () => {
+  localStorageMock.clear();
+  const archive = makeAssetFreeBackup(120);
+  const imported = await importScientificLibraryBackup(archive);
+  assert.equal(imported.importedDiagrams, 120);
+
+  const saved = JSON.parse(localStorageMock.getItem('aew:scientific-library:v1')!);
+  saved.custom = saved.custom.map((entry: { topic: string }) => ({ ...entry, topic: 'تعديل محلي' }));
+  localStorageMock.setItem('aew:scientific-library:v1', JSON.stringify(saved));
+
+  const summary = await inspectScientificLibraryBackup(archive);
+  assert.equal(summary.conflictingDiagrams, 120);
+  assert.equal(summary.conflictingItemCount, 120);
+  assert.equal(summary.conflictingItems.length, 100);
+  assert.equal(summary.conflictingItemsTruncated, true);
+  assert.equal(summary.conflictingItems[0]?.title.ar, 'رسم 0');
 });
 
 test('scientific library export refuses to create a package with a missing image file', async () => {

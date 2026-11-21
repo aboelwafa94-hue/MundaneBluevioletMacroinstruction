@@ -15,6 +15,7 @@ import {
   inspectScientificLibraryBackup, useScientificLibrary,
   type ScientificLibraryTransferSummary,
 } from '@/lib/scientific-library-store';
+import { saveScientificLibraryBackupFile } from '@/lib/scientific-library-backup-file';
 import { scientificDiagramDataUri } from '@/lib/scientific-diagram-assets';
 import { useToast } from '@/hooks/use-toast';
 import { annKey, createDoc, uid, type DocMeta } from '@/lib/db';
@@ -322,15 +323,19 @@ export default function ScientificLibrary() {
   };
   const downloadLibraryBackup = () => {
     setTransferBusy(true);
-    void exportScientificLibraryBackup().then((blob) => {
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `abu-el-wafa-scientific-library-${new Date().toISOString().slice(0, 10)}.aewlibrary`;
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      toast({ title: t('تم تنزيل نسخة المكتبة العلمية', 'Scientific library backup downloaded') });
+    void exportScientificLibraryBackup().then(async (blob) => {
+      const outcome = await saveScientificLibraryBackupFile(blob);
+      if (outcome === 'cancelled') return;
+      toast({
+        title: outcome === 'shared'
+          ? t('اختيرت وجهة مشاركة النسخة', 'Backup share destination selected')
+          : outcome === 'downloaded'
+            ? t('تم تنزيل نسخة المكتبة العلمية', 'Scientific library backup downloaded')
+            : t('تم حفظ نسخة المكتبة العلمية', 'Scientific library backup saved'),
+        description: outcome === 'shared'
+          ? t('اختر تطبيقًا أو مكانًا لحفظ ملف النسخة.', 'Choose an app or destination to keep the backup file.')
+          : undefined,
+      });
     }).catch((reason) => toast({ title: (reason as Error).message, variant: 'destructive' }))
       .finally(() => setTransferBusy(false));
   };
@@ -640,12 +645,29 @@ export default function ScientificLibrary() {
               ? `${(libraryBackupSummary.assetBytes / (1024 * 1024)).toFixed(1)} MB`
               : `${Math.ceil(libraryBackupSummary.assetBytes / 1024)} KB`}
           </p>
-          {(libraryBackupSummary.conflictingDiagrams > 0 || libraryBackupSummary.conflictingOverrides > 0) && <p data-testid="status-scientific-backup-conflicts" role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm leading-6">
+          {(libraryBackupSummary.conflictingDiagrams > 0 || libraryBackupSummary.conflictingOverrides > 0) && <div data-testid="status-scientific-backup-conflicts" role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm leading-6">
             {t(
               `هناك ${libraryBackupSummary.conflictingDiagrams + libraryBackupSummary.conflictingOverrides} تعارض. سيبقى المحتوى الموجود دون تغيير، وستُستورد العناصر غير المتعارضة فقط.`,
               `${libraryBackupSummary.conflictingDiagrams + libraryBackupSummary.conflictingOverrides} conflicts were found. Existing content stays unchanged; only non-conflicting items will be imported.`,
             )}
-          </p>}
+            {libraryBackupSummary.conflictingItems.length > 0 && <ul data-testid="list-scientific-backup-conflict-items" className="mt-2 max-h-40 space-y-1 overflow-y-auto border-t border-amber-500/20 pt-2">
+              {libraryBackupSummary.conflictingItems.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-2">
+                <span className="font-medium">{item.title[language] || item.title.ar || item.title.en}</span>
+                <span className="text-xs text-muted-foreground">
+                  {[
+                    item.diagramConflict ? t('الرسم محفوظ كما هو', 'Diagram kept unchanged') : null,
+                    item.metadataConflict ? t('تعديل البيانات لم يُدمج', 'Metadata edit not merged') : null,
+                  ].filter(Boolean).join(' · ')}
+                </span>
+              </li>)}
+            </ul>}
+            {libraryBackupSummary.conflictingItemsTruncated && <p className="mt-2 text-xs text-muted-foreground">
+              {t(
+                `عُرضت أول ${libraryBackupSummary.conflictingItems.length} أسماء من أصل ${libraryBackupSummary.conflictingItemCount}.`,
+                `Showing the first ${libraryBackupSummary.conflictingItems.length} names out of ${libraryBackupSummary.conflictingItemCount}.`,
+              )}
+            </p>}
+          </div>}
           {libraryBackupSummary.unsupportedOverrides > 0 && <p className="rounded-lg border border-border bg-secondary/40 p-3 text-sm leading-6">
             {t(
               `سيتم تخطي ${libraryBackupSummary.unsupportedOverrides} تعديل لا يقابله رسم في إصدار التطبيق الحالي.`,
