@@ -173,6 +173,21 @@ describe('PDF display geometry', () => {
     assert.ok(layout.total > layout.hs.reduce((sum, height) => sum + height, 0));
   });
 
+  it('keeps PDF page spacing at 2px after zoom, independent from whiteboard spacing', () => {
+    const layout = computePdfContinuousPageLayout({
+      pages: [{ w: 595, h: 842 }, { w: 842, h: 595 }, { w: 595, h: 842 }],
+      referencePage: 0,
+      viewportWidth: 960,
+      viewportHeight: 640,
+      mode: 'manual',
+      manualScale: 1.65,
+      gap: 2,
+    });
+    for (let index = 0; index < layout.tops.length - 1; index += 1) {
+      assert.equal(layout.tops[index + 1] - layout.tops[index] - layout.hs[index], 2);
+    }
+  });
+
   it('supports a nearly invisible divider between continuous pages', () => {
     const layout = computePdfContinuousPageLayout({
       pages: [{ w: 600, h: 800 }, { w: 600, h: 800 }],
