@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Check, Eye, Heart, Palette, Plus, Search, X } from 'lucide-react';
+import { Check, Eye, Heart, Palette, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ConfirmDialog } from '@/components/dialogs';
 
 export type ThemePaletteCategory = 'modern' | 'special' | 'calculator';
 export type ThemePaletteMode = 'light' | 'dark';
@@ -27,17 +28,28 @@ export type ThemePaletteGalleryFilter =
 export interface ThemePaletteGalleryProps {
   palettes: readonly ThemePalette[];
   selectedId: string;
+  pendingEditedId?: string | null;
   previewId: string | null;
   favoriteIds: readonly string[];
   onPreview: (id: string | null) => void;
   onApply: (id: string) => void;
   onToggleFavorite: (id: string) => void;
   onSaveCustom: (nameAr: string, nameEn: string, colors: readonly string[]) => void;
+  onEditCustom: (id: string, nameAr: string, nameEn: string, colors: readonly string[]) => void;
+  onDeleteCustom: (id: string) => void;
   t: (ar: string, en: string) => string;
 }
 
 const INITIAL_COLORS = ['#0e2730', '#23606a', '#d2a95c', '#e8dfc9', '#8fae9d', '#f8f6ef'];
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const COLOR_ROLES = [
+  ['الخلفية', 'Background'],
+  ['السطح', 'Surface'],
+  ['أساسي', 'Primary'],
+  ['ثانوي', 'Secondary'],
+  ['إبراز', 'Accent'],
+  ['حدود', 'Border'],
+] as const;
 
 function normalizeColor(value: string, fallback: string) {
   const trimmed = value.trim();
@@ -62,12 +74,15 @@ function PaletteSwatches({ colors, label }: { colors: readonly string[]; label: 
 export function ThemePaletteGallery({
   palettes,
   selectedId,
+  pendingEditedId = null,
   previewId,
   favoriteIds,
   onPreview,
   onApply,
   onToggleFavorite,
   onSaveCustom,
+  onEditCustom,
+  onDeleteCustom,
   t,
 }: ThemePaletteGalleryProps) {
   const [filter, setFilter] = useState<ThemePaletteGalleryFilter>('all');
@@ -77,6 +92,8 @@ export function ThemePaletteGallery({
   const [nameEn, setNameEn] = useState('');
   const [colors, setColors] = useState<string[]>([...INITIAL_COLORS]);
   const [editorError, setEditorError] = useState('');
+  const [editingPaletteId, setEditingPaletteId] = useState<string | null>(null);
+  const [deletePalette, setDeletePalette] = useState<ThemePalette | null>(null);
 
   const filters: { id: ThemePaletteGalleryFilter; ar: string; en: string }[] = [
     { id: 'all', ar: 'سمات حديثة', en: 'Modern Themes' },
@@ -110,6 +127,31 @@ export function ThemePaletteGallery({
     setEditorError('');
   };
 
+  const closeEditor = () => {
+    setEditorOpen(false);
+    setEditingPaletteId(null);
+    setEditorError('');
+  };
+
+  const startNewPalette = () => {
+    setEditingPaletteId(null);
+    setNameAr('');
+    setNameEn('');
+    setColors([...INITIAL_COLORS]);
+    setEditorError('');
+    setEditorOpen(true);
+  };
+
+  const editPalette = (palette: ThemePalette) => {
+    setEditingPaletteId(palette.id);
+    setNameAr(palette.nameAr);
+    setNameEn(palette.nameEn);
+    setColors([...palette.colors]);
+    setEditorError('');
+    setEditorOpen(true);
+    setFilter('custom');
+  };
+
   const saveCustom = () => {
     const cleanedAr = nameAr.trim();
     const cleanedEn = nameEn.trim();
@@ -117,12 +159,15 @@ export function ThemePaletteGallery({
       setEditorError(t('أدخل الاسمين وتأكد من صحة الألوان الستة.', 'Add both names and enter six valid hex colors.'));
       return;
     }
-    onSaveCustom(cleanedAr, cleanedEn, colors.map((color) => color.toLowerCase()));
+    const normalizedColors = colors.map((color) => color.toLowerCase());
+    if (editingPaletteId) onEditCustom(editingPaletteId, cleanedAr, cleanedEn, normalizedColors);
+    else onSaveCustom(cleanedAr, cleanedEn, normalizedColors);
     setNameAr('');
     setNameEn('');
     setColors([...INITIAL_COLORS]);
     setEditorError('');
     setEditorOpen(false);
+    setEditingPaletteId(null);
     setFilter('custom');
   };
 
@@ -143,12 +188,12 @@ export function ThemePaletteGallery({
         </div>
         <button
           type="button"
-          onClick={() => setEditorOpen((open) => !open)}
+          onClick={() => editorOpen ? closeEditor() : startNewPalette()}
           aria-expanded={editorOpen}
           className={`${controlClass} inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.08)] px-3 text-xs font-semibold text-foreground transition-colors hover:bg-[hsl(var(--petrol)/.14)]`}
         >
           {editorOpen ? <X aria-hidden="true" className="size-4" /> : <Plus aria-hidden="true" className="size-4" />}
-          {editorOpen ? t('إغلاق المحرر', 'Close editor') : t('إنشاء سمة', 'Create palette')}
+          {editorOpen ? t('إغلاق المحرر', 'Close editor') : t('إنشاء مجموعة ألوان', 'Create color group')}
         </button>
       </header>
 
@@ -177,7 +222,9 @@ export function ThemePaletteGallery({
         <section aria-labelledby="palette-editor-title" className="rounded-xl border border-[hsl(var(--petrol)/.28)] bg-card p-3.5 shadow-sm sm:p-4">
           <div className="mb-3 flex items-start justify-between gap-3">
             <div>
-              <h4 id="palette-editor-title" className="text-sm font-semibold">{t('سمة جديدة', 'New palette')}</h4>
+              <h4 id="palette-editor-title" className="text-sm font-semibold">
+                {editingPaletteId ? t('تعديل مجموعة الألوان', 'Edit color group') : t('مجموعة ألوان جديدة', 'New color group')}
+              </h4>
               <p className="mt-0.5 text-[11px] text-muted-foreground">{t('اختر اسمًا وستة ألوان بالترتيب الذي تريده.', 'Name it and set its six colors in sequence.')}</p>
             </div>
             <PaletteSwatches colors={colors.map((color, i) => normalizeColor(color, INITIAL_COLORS[i]))} label={t('معاينة الألوان الستة', 'Six-color preview')} />
@@ -193,29 +240,34 @@ export function ThemePaletteGallery({
             </label>
           </div>
           <fieldset className="mt-3">
-            <legend className="mb-2 text-xs font-medium">{t('ألوان السمة', 'Palette colors')}</legend>
+            <legend className="mb-2 text-xs font-medium">
+              {t('الألوان بالترتيب: الخلفية، السطح، الأساسي، الثانوي، الإبراز، الحدود', 'Colors in order: background, surface, primary, secondary, accent, border')}
+            </legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
               {colors.map((color, index) => {
                 const valid = HEX_COLOR.test(color);
                 return (
-                  <label key={index} className="flex min-w-0 items-center gap-2 rounded-lg border border-border/80 bg-background/55 p-2">
-                    <input
-                      type="color"
-                      value={normalizeColor(color, INITIAL_COLORS[index])}
-                      onChange={(event) => updateColor(index, event.currentTarget.value)}
-                      aria-label={t(`اللون ${index + 1}`, `Color ${index + 1}`)}
-                      className="size-8 shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-0"
-                    />
-                    <input
-                      type="text"
-                      value={color}
-                      onChange={(event) => updateColor(index, event.currentTarget.value)}
-                      aria-label={t(`رمز اللون ${index + 1}`, `Color ${index + 1} hex value`)}
-                      aria-invalid={!valid}
-                      maxLength={7}
-                      spellCheck={false}
-                      className="min-w-0 w-full bg-transparent font-mono text-[11px] text-foreground outline-none"
-                    />
+                  <label key={index} className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/80 bg-background/55 p-2">
+                    <span className="truncate text-[10px] text-muted-foreground">{t(COLOR_ROLES[index][0], COLOR_ROLES[index][1])}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <input
+                        type="color"
+                        value={normalizeColor(color, INITIAL_COLORS[index])}
+                        onChange={(event) => updateColor(index, event.currentTarget.value)}
+                        aria-label={t(`لون ${COLOR_ROLES[index][0]}`, `${COLOR_ROLES[index][1]} color`)}
+                        className="size-8 shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-0"
+                      />
+                      <input
+                        type="text"
+                        value={color}
+                        onChange={(event) => updateColor(index, event.currentTarget.value)}
+                        aria-label={t(`رمز لون ${COLOR_ROLES[index][0]}`, `${COLOR_ROLES[index][1]} color hex value`)}
+                        aria-invalid={!valid}
+                        maxLength={7}
+                        spellCheck={false}
+                        className="min-w-0 w-full bg-transparent font-mono text-[11px] text-foreground outline-none"
+                      />
+                    </span>
                   </label>
                 );
               })}
@@ -223,9 +275,16 @@ export function ThemePaletteGallery({
           </fieldset>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p role="alert" className="min-h-4 text-[11px] text-destructive">{editorError}</p>
-            <button type="button" onClick={saveCustom} className={`${controlClass} min-h-9 rounded-lg bg-[hsl(var(--petrol))] px-4 text-xs font-semibold text-[hsl(var(--primary-foreground))] hover:opacity-90`}>
-              {t('حفظ السمة', 'Save palette')}
-            </button>
+            <div className="flex gap-2">
+              {editingPaletteId && (
+                <button type="button" onClick={closeEditor} className={`${controlClass} min-h-9 rounded-lg border border-border px-3 text-xs font-medium hover:bg-secondary`}>
+                  {t('إلغاء', 'Cancel')}
+                </button>
+              )}
+              <button type="button" onClick={saveCustom} className={`${controlClass} min-h-9 rounded-lg bg-[hsl(var(--petrol))] px-4 text-xs font-semibold text-[hsl(var(--primary-foreground))] hover:opacity-90`}>
+                {editingPaletteId ? t('حفظ التعديلات', 'Save changes') : t('حفظ المجموعة', 'Save group')}
+              </button>
+            </div>
           </div>
         </section>
       )}
@@ -275,7 +334,7 @@ export function ThemePaletteGallery({
       {visiblePalettes.length ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {visiblePalettes.map((palette) => {
-            const selected = palette.id === selectedId;
+            const selected = palette.id === selectedId && palette.id !== pendingEditedId;
             const previewing = palette.id === previewId;
             const favorite = favoriteIds.includes(palette.id);
             return (
@@ -312,7 +371,29 @@ export function ThemePaletteGallery({
                 <PaletteSwatches colors={palette.colors} label={t(`ألوان ${palette.nameAr}`, `Colors for ${palette.nameEn}`)} />
                 <div className="mt-2.5 flex items-center justify-between gap-2">
                   <span className="truncate text-[10px] text-muted-foreground">{t(palette.mode === 'light' ? 'فاتح' : 'داكن', palette.mode === 'light' ? 'Light' : 'Dark')}</span>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {palette.isCustom && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => editPalette(palette)}
+                          aria-label={t(`تعديل مجموعة ${palette.nameAr}`, `Edit ${palette.nameEn}`)}
+                          className={`${controlClass} inline-flex min-h-8 items-center gap-1 rounded-md border border-border px-2 text-[11px] font-medium hover:bg-secondary`}
+                        >
+                          <Pencil aria-hidden="true" className="size-3.5" />
+                          {t('تعديل', 'Edit')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletePalette(palette)}
+                          aria-label={t(`حذف مجموعة ${palette.nameAr}`, `Delete ${palette.nameEn}`)}
+                          className={`${controlClass} inline-flex min-h-8 items-center gap-1 rounded-md border border-destructive/35 px-2 text-[11px] font-medium text-destructive hover:bg-destructive/10`}
+                        >
+                          <Trash2 aria-hidden="true" className="size-3.5" />
+                          {t('حذف', 'Delete')}
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => onPreview(previewing ? null : palette.id)}
@@ -344,6 +425,22 @@ export function ThemePaletteGallery({
           <p className="mt-1 text-xs text-muted-foreground">{t('جرّب فئة أخرى أو غيّر عبارة البحث.', 'Try another category or adjust your search.')}</p>
         </div>
       )}
+      <ConfirmDialog
+        open={!!deletePalette}
+        onOpenChange={(open) => { if (!open) setDeletePalette(null); }}
+        title={t('حذف مجموعة الألوان؟', 'Delete this color group?')}
+        description={deletePalette && selectedId === deletePalette.id
+          ? t('ستُحذف المجموعة المحفوظة، وسيعود التطبيق إلى ألوان الوضع المحفوظة قبل تطبيقها. صور الخلفية لن تتغير.', 'This saved group will be removed and the app will return to the underlying colors for this mode. Wallpapers will not change.')
+          : t('ستُحذف هذه المجموعة من الألوان المحفوظة على هذا الجهاز فقط.', 'This group will be removed from the saved color groups on this device.')}
+        confirmLabel={t('حذف المجموعة', 'Delete group')}
+        onConfirm={() => {
+          if (deletePalette) {
+            if (editingPaletteId === deletePalette.id) closeEditor();
+            onDeleteCustom(deletePalette.id);
+          }
+          setDeletePalette(null);
+        }}
+      />
     </section>
   );
 }

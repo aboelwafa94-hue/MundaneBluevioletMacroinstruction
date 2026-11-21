@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
   findThemePalette,
   normalizeCustomThemePalettes,
+  resolveThemePaletteRecord,
   resolveThemePaletteId,
   THEME_PALETTE_CATALOG,
   THEME_PALETTE_COUNTS,
@@ -83,6 +84,7 @@ test('palette role colors always receive readable foregrounds', () => {
     }
     assert.equal(variables['--paper'], undefined, 'the app palette must not recolor whiteboard paper');
     assert.equal(variables['--ink'], undefined, 'the app palette must not recolor document ink');
+    assert.equal(variables['--aew-app-wallpaper'], undefined, 'the app palette must not overwrite wallpaper assets');
   }
 });
 
@@ -144,6 +146,26 @@ test('custom palettes are validated and remain resolvable without altering the s
   assert.equal(THEME_PALETTE_CATALOG.length, 97);
 });
 
+test('editing a saved custom palette does not replace the applied version until preview or apply', () => {
+  const original = normalizeCustomThemePalettes([{
+    id: 'custom-editable',
+    nameAr: 'ألوان أصلية',
+    nameEn: 'Original colors',
+    colors: ['#111111', '#eeeeee', '#222222', '#333333', '#dd4444', '#55aa88'],
+  }])[0]!;
+  const edited = normalizeCustomThemePalettes([{
+    ...original,
+    nameAr: 'ألوان معدلة',
+    nameEn: 'Edited colors',
+    colors: ['#f4f1ea', '#fffdf7', '#3e3a33', '#6b6459', '#b4462f', '#2f7d4f'],
+  }])[0]!;
+
+  assert.equal(resolveThemePaletteRecord(original.id, null, [edited], original), original);
+  assert.equal(resolveThemePaletteRecord(original.id, edited.id, [edited], original), edited);
+  assert.equal(resolveThemePaletteRecord(edited.id, null, [edited], edited), edited);
+  assert.equal(resolveThemePaletteRecord(null, null, [edited], original), undefined);
+});
+
 test('favorites, selected palettes, and custom palettes survive local settings storage', () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map<string, string>();
@@ -164,12 +186,19 @@ test('favorites, selected palettes, and custom palettes survive local settings s
         nameEn: 'Saved palette',
         colors: ['#111111', '#eeeeee', '#222222', '#333333', '#dd4444', '#55aa88'],
       }],
+      appliedThemePaletteSnapshot: {
+        id: 'custom-saved',
+        nameAr: 'ألواني',
+        nameEn: 'Saved palette',
+        colors: ['#111111', '#eeeeee', '#222222', '#333333', '#dd4444', '#55aa88'],
+      },
     };
     writeJSON('aew:settings', preferences);
     assert.deepEqual(readJSON('aew:settings', {
       themePaletteId: null,
       themePaletteFavoriteIds: [],
       customThemePalettes: [],
+      appliedThemePaletteSnapshot: null,
     }), preferences);
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);

@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
 import { CALCULATOR_THEMES, normalizeCalculatorTheme, type CalculatorTheme } from '@/lib/calculator-theme';
-import { findThemePalette, resolveThemePaletteId, themePaletteCalculatorCssVariables } from '@/lib/theme-palette-catalog';
+import { resolveThemePaletteRecord, themePaletteCalculatorCssVariables } from '@/lib/theme-palette-catalog';
 import {
   calculatorContentScale,
   constrainCalculatorSize,
@@ -260,15 +260,18 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
   const appSettings = useSettings();
   const { t, english } = appSettings;
   const appThemePalette = useMemo(() => appSettings.calculatorFollowsThemePalette
-    ? findThemePalette(
-      resolveThemePaletteId(appSettings.themePaletteId, appSettings.previewThemePaletteId),
+    ? resolveThemePaletteRecord(
+      appSettings.themePaletteId,
+      appSettings.previewThemePaletteId,
       appSettings.customThemePalettes,
+      appSettings.appliedThemePaletteSnapshot,
     )
     : undefined, [
     appSettings.calculatorFollowsThemePalette,
     appSettings.previewThemePaletteId,
     appSettings.themePaletteId,
     appSettings.customThemePalettes,
+    appSettings.appliedThemePaletteSnapshot,
   ]);
   const appThemeCalculatorStyle = useMemo(
     () => appThemePalette ? themePaletteCalculatorCssVariables(appThemePalette.colors) : {},
