@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
-import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Loader2, Pencil, Plus, Search, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -396,6 +396,9 @@ export default function ScientificLibrary() {
           <h1 data-testid="text-scientific-library-title" className="font-display text-xl leading-tight md:text-2xl">{t('المكتبة العلمية', 'Scientific library')}</h1>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <Button data-testid="button-open-astronomy-simulator" aria-label={t('فتح مختبر الفلك', 'Open astronomy lab')} title={t('فتح مختبر الفلك', 'Open astronomy lab')} variant="outline" onClick={() => navigate('/astronomy-simulator?from=%2Fscientific-library')} className="min-h-11 px-2 md:px-3">
+            <Sparkles className="size-4 text-accent" /><span className="hidden sm:inline">{t('مختبر الفلك', 'Astronomy lab')}</span>
+          </Button>
           <Button data-testid="button-import-diagram" aria-label={t('إضافة رسم', 'Add diagram')} title={t('إضافة رسم', 'Add diagram')} onClick={() => fileInput.current?.click()} className="min-h-11 px-3 md:px-4"><ImagePlus /><span className="hidden xl:inline">{t('إضافة رسم', 'Add diagram')}</span></Button>
           <Button data-testid="button-export-scientific-backup" variant="outline" aria-label={t('تصدير نسخة المكتبة', 'Export library backup')} title={t('تصدير نسخة المكتبة', 'Export library backup')} disabled={busy || transferBusy} onClick={downloadLibraryBackup} className="min-h-11 min-w-11 shrink-0 px-2 md:px-3"><Download /><span className="hidden xl:inline">{t('تصدير', 'Export')}</span></Button>
           <Button data-testid="button-import-scientific-backup" variant="outline" aria-label={t('استيراد نسخة المكتبة', 'Import library backup')} title={t('استيراد نسخة المكتبة', 'Import library backup')} disabled={busy || transferBusy} onClick={() => libraryBackupInput.current?.click()} className="min-h-11 min-w-11 shrink-0 px-2 md:px-3"><Upload /><span className="hidden xl:inline">{t('استيراد', 'Import')}</span></Button>
