@@ -8,6 +8,7 @@
     "check-study-workspace-scroll": "node ./src/check-split-scroll-stability.mjs",
     "check-long-pdf-rendering": "node ./src/check-long-pdf-rendering.mjs",
     "check-split-fullscreen-active-pane": "node ./src/check-split-fullscreen-active-pane.mjs",
+    "check-shared-whiteboard-split-persistence": "node ./src/check-shared-whiteboard-split-persistence.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
