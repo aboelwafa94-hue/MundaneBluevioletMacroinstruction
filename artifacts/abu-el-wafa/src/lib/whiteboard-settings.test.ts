@@ -255,6 +255,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   const appCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
   assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background:\s*hsl\(221 46% 7% \/ \.32\)/s);
   assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.5\)/s);
+  assert.doesNotMatch(appCss, /\.fullscreen-page-counter-surface\s*\{[^}]*position:\s*relative/s);
   const scrubber = await readFile(new URL('../components/pdf-page-scrubber.tsx', import.meta.url), 'utf8');
   assert.match(scrubber, /expanded \? 'h-10 w-\[4\.75rem\] [^']+' : 'h-11 w-8/);
   assert.match(scrubber, /expanded \? 'h-10 w-\[4\.75rem\] [^']+' : 'h-8 w-11/);
