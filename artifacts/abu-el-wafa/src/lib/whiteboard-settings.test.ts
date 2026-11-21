@@ -235,7 +235,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
    assert.match(workspace, /data-testid="button-fullscreen-page-controls-toggle"/);
    assert.match(workspace, /data-testid="fullscreen-page-control-tools"/);
    assert.match(workspace, /fullscreenPageControlsShowNumber && \(/);
-   assert.match(workspace, /fullscreenPageControlsShowZoom && isPdfFullscreen/);
+   assert.match(workspace, /showFullscreenPageZoomControls && isPdfFullscreen/);
    assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
    assert.match(workspace, /h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num/);
    assert.match(workspace, /className="h-10 w-12 rounded-md border border-input bg-background text-center/);
@@ -259,7 +259,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
    assert.match(workspace, /pageSettingsTestId="button-open-page-settings-fullscreen"/);
   assert.doesNotMatch(workspace, /fullscreen-collapsed-page/);
   assert.match(workspace, /readerControls\.collapseLevel === 2 && \(\s*<>/);
-  assert.match(workspace, /!isFs && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
+   assert.match(workspace, /!isFs && !pdfPageScrubberEnabled && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
   assert.doesNotMatch(workspace, /bottomStatusCollapsed/);
 });
 
@@ -343,6 +343,13 @@ test('fullscreen right controls cycle collapsed, page number, all controls, then
   assert.equal(level, 2, 'second tap reveals zoom controls and keeps the page counter');
   level = nextFullscreenPageControlsLevel(level);
   assert.equal(level, 0, 'third tap collapses the right-side controls completely');
+
+  let pdfLevel: 0 | 1 | 2 = 0;
+  pdfLevel = nextFullscreenPageControlsLevel(pdfLevel, true);
+  assert.equal(pdfLevel, 2, 'a PDF scrubber makes the first tap reveal zoom controls');
+  pdfLevel = nextFullscreenPageControlsLevel(pdfLevel, true);
+  assert.equal(pdfLevel, 0, 'the next tap hides the zoom controls');
+  assert.equal(nextFullscreenPageControlsLevel(1, true), 0, 'legacy page-only state also returns to collapsed');
 });
 
 test('whiteboard defaults use compact previews and a readable save action', async () => {

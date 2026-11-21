@@ -209,4 +209,13 @@ describe('PDF display geometry', () => {
       first: 1, last: 2, current: 2,
     });
   });
+
+  it('keeps the final short page active at the end of a mixed-size document', () => {
+    const tops = [0, 610, 1220];
+    const heights = [600, 600, 300];
+    assert.equal(getVisiblePdfPageRange(tops, heights, 600, 800).current, 1);
+    assert.deepEqual(getVisiblePdfPageRange(tops, heights, 720, 800), {
+      first: 1, last: 2, current: 2,
+    });
+  });
 });

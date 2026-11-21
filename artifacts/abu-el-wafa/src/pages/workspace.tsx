@@ -17,6 +17,7 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
+import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
 import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardPageManager } from '@/components/whiteboard-page-manager';
@@ -2023,6 +2024,7 @@ function Workspace({
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
   const navigationPageRef = useRef(initialPage);
+  const pageGeometryJumpRef = useRef(0);
   const pendingBoardNavigation = useRef<number | null>(null);
   const previousPageForMotion = useRef(initialPage);
   const pageMotionDirection = page < previousPageForMotion.current ? 'previous' : 'next';
@@ -2877,6 +2879,9 @@ function Workspace({
   layoutRef.current = layout;
   const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
   const sourcePdfPageCount = meta?.kind === 'pdf' ? pdf?.numPages ?? meta.pageCount : 0;
+  const pdfPageScrubberEnabled = meta?.kind === 'pdf' && layer === 'page' && pageCount > 1;
+  const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom
+    || (pdfPageScrubberEnabled && fullscreenPageControlsLevel === 1);
   const currentPdfSourcePage = Math.max(1, Math.min(
     sourcePdfPageCount || 1,
     layerViewsRef.current.page?.page ?? initialView.layerViews?.page?.page ?? meta?.lastPage ?? 1,
@@ -3323,6 +3328,7 @@ function Workspace({
     const el = containerRef.current, Lo = layoutRef.current;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo?.tops.length ?? pageCount);
     const previousTarget = navigationPageRef.current;
+    const geometryJumpToken = ++pageGeometryJumpRef.current;
     navigationPageRef.current = next;
     if (!Lo) {
       pendingLayoutPage.current = next - 1;
@@ -3369,6 +3375,84 @@ function Workspace({
       });
       return;
     }
+    const needsPdfGeometry = meta?.kind === 'pdf' && !!pdf
+      && Array.from({ length: next }, (_, index) => index).some((index) => known.current[index] !== 1);
+    if (needsPdfGeometry && el && pdf) {
+      setPage(next);
+      setPageInput(String(next));
+      navTarget.current = next - 1;
+      navLock.current = performance.now() + 60_000;
+      smoothPageNavigation.current = false;
+      pendingLayoutPage.current = null;
+      cancelWheelMotion();
+      void (async () => {
+        try {
+          const missingPages = Array.from({ length: next }, (_, index) => index)
+            .filter((index) => known.current[index] !== 1);
+          for (let offset = 0; offset < missingPages.length; offset += 8) {
+            if (geometryJumpToken !== pageGeometryJumpRef.current) return;
+            const batch = missingPages.slice(offset, offset + 8);
+            await Promise.all(batch.map(async (index) => {
+              const pageProxy = await pdf.getPage(index + 1);
+              const viewport = pageProxy.getViewport({ scale: 1 });
+              reportSize(index + 1, viewport.width, viewport.height);
+            }));
+          }
+          if (geometryJumpToken !== pageGeometryJumpRef.current) return;
+          if (sizeFlushTimer.current !== null) {
+            window.clearTimeout(sizeFlushTimer.current);
+            sizeFlushTimer.current = null;
+          }
+          applySizes();
+          await new Promise<void>((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
+          if (geometryJumpToken !== pageGeometryJumpRef.current) return;
+          const measuredLayout = layoutRef.current;
+          const scrollElement = containerRef.current;
+          if (!measuredLayout || !scrollElement) return;
+          const horizontal = measuredLayout.horizontal;
+          const position = horizontal ? measuredLayout.lefts[next - 1] : measuredLayout.tops[next - 1];
+          const extent = horizontal ? measuredLayout.totalWidth : measuredLayout.total;
+          const viewport = horizontal ? scrollElement.clientWidth : scrollElement.clientHeight;
+          const target = Math.min(Math.max(0, position - 12), Math.max(0, extent - viewport));
+          scrollElement.scrollTo({ [horizontal ? 'left' : 'top']: target, behavior: 'auto' });
+          anchor.current = { i: next - 1, off: 0 };
+          navigationPageRef.current = next;
+          navTarget.current = next - 1;
+          navLock.current = performance.now() + 750;
+          viewDataRef.current = {
+            ...viewDataRef.current,
+            page: next,
+            scrollTop: horizontal ? scrollElement.scrollTop : target,
+            scrollLeft: horizontal ? target : scrollElement.scrollLeft,
+            anchorPage: next,
+            anchorOffset: 0,
+          };
+          rememberLayerView({
+            page: next,
+            scrollTop: viewDataRef.current.scrollTop,
+            scrollLeft: viewDataRef.current.scrollLeft,
+            anchorPage: next,
+            anchorOffset: 0,
+          });
+          measure();
+          requestAnimationFrame(() => {
+            const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
+            if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
+          });
+        } catch (error) {
+          if (geometryJumpToken === pageGeometryJumpRef.current) {
+            navTarget.current = null;
+            navLock.current = performance.now();
+            toast({
+              title: t('تعذر حساب موضع الصفحة', 'Could not calculate the page position'),
+              description: (error as Error)?.message,
+              variant: 'destructive',
+            });
+          }
+        }
+      })();
+      return;
+    }
     const horizontal = Lo.horizontal;
     const position = horizontal ? Lo.lefts[next - 1] : Lo.tops[next - 1];
     const extent = horizontal ? Lo.totalWidth : Lo.total;
@@ -3394,7 +3478,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [cancelWheelMotion, docId, isFullscreenPptx, isPdfFullscreen, meta?.kind, page, pageCount, rememberLayerView, requestPptxTransition]);
+  }, [applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfFullscreen, measure, meta?.kind, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     onWorkspaceWhiteboardChange?.(pane, nextLayer === 'board');
@@ -5581,18 +5665,22 @@ function Workspace({
               data-collapse-level={fullscreenPageControlsLevel}
               aria-expanded={fullscreenPageControlsLevel !== 0}
               aria-controls="fullscreen-page-control-tools"
-              aria-label={fullscreenPageControlsLevel === 0
-                ? t('إظهار رقم الصفحة فقط', 'Show page number only')
-                : fullscreenPageControlsLevel === 1
-                  ? t('إظهار أدوات الزوم مع رقم الصفحة', 'Show zoom tools with page number')
-                  : t('طي أدوات الزوم ورقم الصفحة', 'Hide zoom and page number')}
-              title={fullscreenPageControlsLevel === 0
-                ? t('رقم الصفحة فقط', 'Page number only')
-                : fullscreenPageControlsLevel === 1
-                  ? t('كل الأدوات مع رقم الصفحة', 'All controls with page number')
-                  : t('طي الشريط بالكامل', 'Collapse the right controls')}
+              aria-label={pdfPageScrubberEnabled
+                ? fullscreenPageControlsLevel === 0 ? t('إظهار أدوات التكبير', 'Show zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
+                : fullscreenPageControlsLevel === 0
+                  ? t('إظهار رقم الصفحة فقط', 'Show page number only')
+                  : fullscreenPageControlsLevel === 1
+                    ? t('إظهار أدوات الزوم مع رقم الصفحة', 'Show zoom tools with page number')
+                    : t('طي أدوات الزوم ورقم الصفحة', 'Hide zoom and page number')}
+              title={pdfPageScrubberEnabled
+                ? fullscreenPageControlsLevel === 0 ? t('أدوات التكبير', 'Zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
+                : fullscreenPageControlsLevel === 0
+                  ? t('رقم الصفحة فقط', 'Page number only')
+                  : fullscreenPageControlsLevel === 1
+                    ? t('كل الأدوات مع رقم الصفحة', 'All controls with page number')
+                    : t('طي الشريط بالكامل', 'Collapse the right controls')}
               onClick={() => {
-                setFullscreenPageControlsLevel((level) => nextFullscreenPageControlsLevel(level));
+                setFullscreenPageControlsLevel((level) => nextFullscreenPageControlsLevel(level, pdfPageScrubberEnabled));
                 setFullscreenCounterEditing(false);
                 setFullscreenCounterValue(String(page));
               }}
@@ -5604,7 +5692,7 @@ function Workspace({
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
               data-collapse-level={fullscreenPageControlsLevel} className="flex min-w-0 items-center gap-1">
               {fullscreenPageControlsLevel !== 0 && <>
-                {fullscreenPageControlsShowZoom && isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && (
+                {showFullscreenPageZoomControls && isPdfFullscreen && mainToolbarItems.includes('zoom-controls') && (
                   <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-0.5">
                     <button type="button" data-testid="button-fullscreen-zoom-in"
                       aria-label={zoomPickMode === 'in' ? t('إلغاء وضع التكبير عند نقطة', 'Cancel zoom-in point mode') : t('اختر نقطة لتكبيرها', 'Choose a point to zoom in')}
@@ -5639,10 +5727,11 @@ function Workspace({
                     </button>
                   </div>
                 )}
-                {fullscreenPageControlsShowZoom && fullscreenPageControlsShowNumber
+                {showFullscreenPageZoomControls && fullscreenPageControlsShowNumber
+                  && (!pdfPageScrubberEnabled || fullscreenCounterEditing)
                   && isPdfFullscreen && mainToolbarItems.includes('zoom-controls')
                   && <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />}
-                {fullscreenPageControlsShowNumber && (fullscreenCounterEditing ? (
+                {fullscreenPageControlsShowNumber && (!pdfPageScrubberEnabled || fullscreenCounterEditing) && (fullscreenCounterEditing ? (
                   <form dir="ltr" onSubmit={(event) => {
                     event.preventDefault();
                     const requestedPage = Number.parseInt(fullscreenCounterValue, 10);
@@ -5968,6 +6057,34 @@ function Workspace({
             </div>
           )}
         </div>
+
+        {pdfPageScrubberEnabled && (
+          <PdfPageScrubber
+            page={page}
+            pageCount={pageCount}
+            axis={layout?.horizontal ? 'horizontal' : 'vertical'}
+            insetTop={toolbarReaderInsets.top}
+            insetRight={toolbarReaderInsets.right}
+            insetBottom={toolbarReaderInsets.bottom}
+            insetLeft={toolbarReaderInsets.left}
+            label={(currentPage, totalPages) => t(
+              `مقبض الصفحات: الصفحة ${currentPage} من ${totalPages}. اسحبه للتنقل أو اضغط عليه لإدخال رقم.`,
+              `Page scrubber: page ${currentPage} of ${totalPages}. Drag to navigate or activate to enter a page.`,
+            )}
+            onNavigate={goPage}
+            onRequestPageInput={(requestedPage) => {
+              if (isPdfFullscreen && isFs) {
+                setFullscreenCounterValue(String(requestedPage));
+                setFullscreenCounterEditing(true);
+                setFullscreenPageControlsLevel(2);
+              } else {
+                document.querySelector<HTMLInputElement>(
+                  '[data-testid="main-document-toolbar"] [data-testid="input-page-number"]',
+                )?.focus();
+              }
+            }}
+          />
+        )}
 
         {canAddNextWhiteboardPage && (
           <button
@@ -6306,7 +6423,7 @@ function Workspace({
         )}
         <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
 
-        {!isFs && pageSettings.pageNumberPosition !== 'hidden' && layout && (
+        {!isFs && !pdfPageScrubberEnabled && pageSettings.pageNumberPosition !== 'hidden' && layout && (
           <div data-testid="page-number-indicator" aria-live="polite"
             className={cn('page-number-indicator-surface pointer-events-none absolute start-4 z-20 rounded-full border border-border/80 bg-card/95 px-3 py-1.5 text-xs font-mono-num text-card-foreground shadow-md backdrop-blur-sm',
               pageSettings.pageNumberPosition === 'top' ? 'top-14' : 'bottom-14')}>
