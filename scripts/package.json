@@ -9,6 +9,7 @@
     "check-long-pdf-rendering": "node ./src/check-long-pdf-rendering.mjs",
     "check-split-fullscreen-active-pane": "node ./src/check-split-fullscreen-active-pane.mjs",
     "check-shared-whiteboard-split-persistence": "node ./src/check-shared-whiteboard-split-persistence.mjs",
+    "check-shared-fullscreen-workspace": "node ./src/check-shared-fullscreen-workspace.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
