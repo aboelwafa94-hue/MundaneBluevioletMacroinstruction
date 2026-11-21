@@ -221,7 +221,7 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
 });
 const DEFAULT_PREFS: ToolPrefs = {
   tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line',
-  eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100,
+  eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100, textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: HIGHLIGHT_COLORS[0], shape: INK_COLORS[0], text: INK_COLORS[0] },
 };
@@ -4715,7 +4715,7 @@ function Workspace({
       : SHAPE_TOOLS.includes(p.tool)
         ? { ...p, ink: c, toolColors: { ...p.toolColors, shape: c } }
         : p.tool === 'text'
-          ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
+          ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c }, textOpacity: opacity ?? 100 }
           : { ...p, ink: c });
     if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
       updateActiveDrawingProfile({ color: c, ...(opacity === undefined ? {} : { opacity }) });
@@ -6048,6 +6048,7 @@ function Workspace({
                     penSettings={effectivePenSettings}
                     drawingProfile={drawingProfile}
                     shapeOpacity={prefs.shapeOpacity}
+                    textOpacity={prefs.textOpacity}
                     highlightBehindInk={highlightBehindInk}
                     smartShapeSettings={smartShapeSettings}
                     onPressureCapability={setPressureCapability}
@@ -6317,6 +6318,7 @@ function Workspace({
             drawingProfile={drawingProfile}
             drawingProfiles={drawingToolSettings.profiles}
             shapeOpacity={prefs.shapeOpacity}
+            textOpacity={prefs.textOpacity}
             onDrawingProfileChange={updateDrawingProfile}
             onProfileQuickSize={pickProfileQuickSize}
             onProfilePreciseWidth={pickProfilePreciseWidth}
@@ -6706,7 +6708,7 @@ interface SlotProps {
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
-  tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textSize: number; selected: string[];
+  tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void; onToolChange: (tool: Tool) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
 }
@@ -6833,6 +6835,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             penSettings={p.penSettings}
             drawingProfile={p.drawingProfile}
             shapeOpacity={p.shapeOpacity}
+            textOpacity={p.textOpacity}
             highlightBehindInk={p.highlightBehindInk}
             smartShapeSettings={p.smartShapeSettings}
             scientificDiagramEditor={p.current && p.layer === 'page' ? p.scientificDiagramEditor : undefined}

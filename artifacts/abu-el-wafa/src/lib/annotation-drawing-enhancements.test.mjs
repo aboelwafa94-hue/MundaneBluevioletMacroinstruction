@@ -8,6 +8,7 @@ import { arrowHead, normalizeShapeOpacity, polylineArrowHead, smoothStrokePath }
 const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 const toolbar = await readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
 const settings = await readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
+const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 globalThis.React = React;
 const { AnnShape, StaticAnnotations } = await import('../components/annotation-layer.tsx');
 
@@ -56,8 +57,8 @@ test('quick opacity is stored on created and recognized shapes and applied by th
   assert.match(annotationLayer, /opacity=\{objectOpacity\}/);
   assert.match(annotationLayer, /opacity=\{objectOpacity \* strokeOpacity\}/);
   assert.match(annotationLayer, /opacity: construction\.opacity/);
-  assert.match(toolbar, /supportsOpacity=\{p\.tool === 'pen' \|\| p\.tool === 'highlight' \|\| SHAPES\.includes\(p\.tool as ShapeTool\)\}/);
-  assert.match(toolbar, /activeOpacity=\{SHAPES\.includes\(p\.tool as ShapeTool\) \? p\.shapeOpacity : p\.drawingProfile\.opacity\}/);
+  assert.match(toolbar, /supportsOpacity=\{p\.tool === 'pen' \|\| p\.tool === 'highlight' \|\| p\.tool === 'text' \|\| SHAPES\.includes\(p\.tool as ShapeTool\)\}/);
+  assert.match(toolbar, /activeOpacity=\{SHAPES\.includes\(p\.tool as ShapeTool\) \? p\.shapeOpacity : p\.tool === 'text' \? p\.textOpacity : p\.drawingProfile\.opacity\}/);
 });
 
 test('new shape alpha and existing fill/stroke alpha compose in rendered SVG without changing old records', () => {
@@ -78,4 +79,25 @@ test('new shape alpha and existing fill/stroke alpha compose in rendered SVG wit
   }));
   const exportOverlay = renderToStaticMarkup(React.createElement(StaticAnnotations, { objects: [saved], w: 100, h: 100 }));
   assert.match(exportOverlay, /<svg[^>]*viewBox="0 0 100 100"[\s\S]*<g opacity="0\.35"/);
+});
+
+test('quick-color opacity is saved on new text, keeps old text opaque, and survives SVG export', () => {
+  const markup = (o) => renderToStaticMarkup(React.createElement(AnnShape, { o }));
+  const legacyText = { id: 'legacy-text', type: 'text', color: '#112233', size: 20, x: 2, y: 4, text: 'Old note', width: 70 };
+  const translucentText = { ...legacyText, id: 'translucent-text', text: 'New note', opacity: 0.42 };
+  assert.match(markup(legacyText), /<text[^>]*opacity="1"/);
+  assert.match(markup(translucentText), /<text[^>]*opacity="0\.42"/);
+
+  const exportObjects = [legacyText, translucentText];
+  const beforeExport = structuredClone(exportObjects);
+  const exportOverlay = renderToStaticMarkup(React.createElement(StaticAnnotations, { objects: exportObjects, w: 100, h: 100 }));
+  assert.match(exportOverlay, /<text[^>]*opacity="1"/);
+  assert.match(exportOverlay, /<text[^>]*opacity="0\.42"/);
+  assert.deepEqual(exportObjects, beforeExport);
+
+  assert.match(annotationLayer, /opacity: normalizeShapeOpacity\(ed\.opacity\)/);
+  assert.match(annotationLayer, /normalizeShapeOpacity\(o\.opacity\)/);
+  assert.match(workspace, /textOpacity: opacity \?\? 100/);
+  assert.match(toolbar, /p\.tool === 'text' \? p\.textOpacity/);
+  assert.match(toolbar, /p\.tool === 'text' \|\| SHAPES\.includes/);
 });

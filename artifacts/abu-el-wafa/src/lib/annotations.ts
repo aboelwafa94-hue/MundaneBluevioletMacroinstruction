@@ -61,7 +61,7 @@ export interface AngleObj extends ShapeStyle {
   vertex: { x: number; y: number }; firstEnd: { x: number; y: number }; secondEnd: { x: number; y: number };
   showMeasurement?: boolean;
 }
-export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number; fontWeight?: string }
+export interface TextObj { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number; opacity?: number; fontWeight?: string }
 export interface ImageObj {
   id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number;
   src: string; assetId?: string; opacity?: number; placement?: 'behind' | 'front'; lockAspectRatio?: boolean;
