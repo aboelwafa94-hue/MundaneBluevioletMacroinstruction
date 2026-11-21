@@ -176,6 +176,21 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
     readFile(new URL('./whiteboard-export.ts', import.meta.url), 'utf8'),
     readFile(new URL('../index.css', import.meta.url), 'utf8'),
   ]);
+  assert.match(workspace, /const currentAnchor = capturePageFlowAnchor\(currentLayout, element\.scrollTop, element\.scrollLeft\)/);
+  assert.match(workspace, /pendingWhiteboardAxisPersist\.current = true/);
+  assert.match(workspace, /pageFlowScrollPosition\(layout, \{ anchorPage: i \+ 1, anchorOffset: offset \}\)/);
+  assert.match(workspace, /pendingWhiteboardAxisPersist\.current = false;\s*persistViewNow\(true\)/);
+  assert.match(workspace, /onScrollAxisChange=\{updateWhiteboardAxis\}/);
+  assert.match(workspace, /whiteboardDisplaySettingsKey\(whiteboardScopeId\)/);
+  assert.match(workspace, /writeJSON\(key, \{ version: 2, overrides: whiteboardSettingsState\.value \}\)/);
+  assert.match(workspace, /writeJSON\(viewStorageKey, saved\)/);
+  assert.match(workspace, /Number\.isFinite\(initialLayerView\.anchorPage\)/);
+  const axisChangeHandler = workspace.match(
+    /const updateWhiteboardAxis = useCallback\(\(scrollAxis: 'vertical' \| 'horizontal'\) => \{[\s\S]*?\}, \[[^\]]+\]\);/,
+  )?.[0];
+  assert.ok(axisChangeHandler);
+  assert.match(axisChangeHandler, /updateWhiteboardDisplay\(\{ scrollAxis \}\)/);
+  assert.doesNotMatch(axisChangeHandler, /setZoom|setFit|setPage|setAnnotation|commit\(/);
   assert.match(workspace, /layer === 'board' && \(/);
   assert.match(workspace, /onOrientationChange=\{changeWhiteboardOrientation\}/);
   assert.match(workspace, /onDisplayModeChange=\{changeWhiteboardDisplayMode\}/);

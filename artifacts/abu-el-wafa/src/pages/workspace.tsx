@@ -75,6 +75,7 @@ import {
   type WhiteboardPageInfo, type WhiteboardPageState, type WhiteboardTemplate, type WhiteboardPhotoAsset,
 } from '@/lib/whiteboard-state';
 import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from '@/lib/whiteboard-page-layout';
+import { capturePageFlowAnchor, pageFlowScrollPosition } from '@/lib/page-flow-anchor';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -326,20 +327,8 @@ interface Layout {
 interface HistChange { key: string; before: AnnObj[]; after: AnnObj[] }
 interface HistEntry extends HistChange { grouped?: HistChange[] }
 
-/** Largest index whose top <= y (0 if none). */
-function lastStart(tops: number[], y: number) {
-  let lo = 0, hi = tops.length - 1, ans = 0;
-  while (lo <= hi) { const m = (lo + hi) >> 1; if (tops[m] <= y) { ans = m; lo = m + 1; } else hi = m - 1; }
-  return ans;
-}
 function viewAnchor(layout: Layout, scrollTop: number, scrollLeft = 0) {
-  const starts = layout.horizontal ? layout.lefts : layout.tops;
-  const extents = layout.horizontal ? layout.ws : layout.hs;
-  const position = layout.horizontal ? scrollLeft : scrollTop;
-  let index = lastStart(starts, position);
-  if (starts[index] + extents[index] <= position && index < starts.length - 1) index++;
-  const offset = Math.max(0, Math.min(1, (position - starts[index]) / Math.max(1, extents[index])));
-  return { anchorPage: index + 1, anchorOffset: offset };
+  return capturePageFlowAnchor(layout, scrollTop, scrollLeft);
 }
 export default function WorkspaceRoute() {
   const params = useParams<{ id: string }>();
@@ -1502,8 +1491,23 @@ function Workspace({
     setWhiteboardSettingsState({ docId: whiteboardScopeId, value: {} });
   }, [whiteboardScopeId]);
   const updateWhiteboardAxis = useCallback((scrollAxis: 'vertical' | 'horizontal') => {
+    if (layer === 'board' && scrollAxis !== whiteboardDisplay.scrollAxis) {
+      const element = containerRef.current;
+      const currentLayout = layoutRef.current;
+      if (element && currentLayout && viewReadyRef.current) {
+        const currentAnchor = capturePageFlowAnchor(currentLayout, element.scrollTop, element.scrollLeft);
+        anchor.current = { i: currentAnchor.anchorPage - 1, off: currentAnchor.anchorOffset };
+        viewDataRef.current = {
+          ...viewDataRef.current,
+          scrollTop: element.scrollTop,
+          scrollLeft: element.scrollLeft,
+          ...currentAnchor,
+        };
+        pendingWhiteboardAxisPersist.current = true;
+      }
+    }
     updateWhiteboardDisplay({ scrollAxis });
-  }, [updateWhiteboardDisplay]);
+  }, [layer, whiteboardDisplay.scrollAxis, updateWhiteboardDisplay]);
   useEffect(() => {
     if (whiteboardSettingsState.docId !== whiteboardScopeId) return;
     const key = whiteboardDisplaySettingsKey(whiteboardScopeId);
@@ -3118,6 +3122,7 @@ function Workspace({
 
   /* ---------- scroll tracking: visible range + active page ---------- */
   const anchor = useRef({ i: 0, off: 0 });
+  const pendingWhiteboardAxisPersist = useRef(false);
   const pendingLayoutPage = useRef<number | null>(null);
   const navLock = useRef(0);
   const navTarget = useRef<number | null>(null);
@@ -3298,8 +3303,8 @@ function Workspace({
         : 0;
       const starts = layout.horizontal ? layout.lefts : layout.tops;
       const extents = layout.horizontal ? layout.ws : layout.hs;
-      const savedPosition = savedAnchorPage >= 0
-        ? starts[savedAnchorPage] + savedAnchorOffset * extents[savedAnchorPage]
+       const savedPosition = savedAnchorPage >= 0
+        ? pageFlowScrollPosition(layout, { anchorPage: savedAnchorPage + 1, anchorOffset: savedAnchorOffset })
         : layout.horizontal
           ? initialLayerView.scrollLeft ?? Math.max(0, layout.lefts[startPage.current - 1] - 12)
           : initialScrollTop.current > 0 ? initialScrollTop.current : Math.max(0, layout.tops[startPage.current - 1] - 12);
@@ -3382,16 +3387,18 @@ function Workspace({
       const i = pending == null ? Math.min(a.i, layout.tops.length - 1) : Math.min(Math.max(0, pending), layout.tops.length - 1);
       const offset = pending == null ? a.off : 0;
       pendingLayoutPage.current = null;
-      const starts = layout.horizontal ? layout.lefts : layout.tops;
-      const extents = layout.horizontal ? layout.ws : layout.hs;
-      const position = starts[i] + offset * extents[i];
+      const position = pageFlowScrollPosition(layout, { anchorPage: i + 1, anchorOffset: offset });
       if (layout.horizontal) el.scrollLeft = position;
       else el.scrollTop = position;
     }
     measure();
     const position = viewAnchor(layout, el.scrollTop, el.scrollLeft);
     viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft, ...position };
-  }, [layout, box.h, box.w, measure, isPdfFullscreen, page, activeTurnMode, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft, fit, normalRestoreReady]);
+    if (pendingWhiteboardAxisPersist.current) {
+      pendingWhiteboardAxisPersist.current = false;
+      persistViewNow(true);
+    }
+  }, [layout, box.h, box.w, measure, isPdfFullscreen, page, activeTurnMode, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft, fit, normalRestoreReady, persistViewNow]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;

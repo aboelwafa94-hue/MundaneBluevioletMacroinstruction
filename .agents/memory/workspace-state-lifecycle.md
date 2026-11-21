@@ -13,6 +13,12 @@ Keep the existing whiteboard entry action and page geometry/size stable when add
 
 Keep PDF and whiteboard page, zoom, fit, scroll axis, and normalized scroll anchor in separate per-document layer states. Whiteboard orientation and Stretch affect presentation geometry only; keep annotations stored in their existing document/layer/page coordinate space and map them at render/export time rather than rewriting strokes.
 
+Before changing the whiteboard scroll axis, capture the current page-relative anchor from the old layout, apply the same page and normalized offset to the new axis, then persist the view after the new layout is applied.
+
+**Why:** A raw vertical scroll offset does not identify the same reading position in a horizontal flow, and a stale anchor can restore another page after switching or reopening.
+
+**How to apply:** Test vertical-to-horizontal and horizontal-to-vertical changes at a nonzero within-page offset, reload the same document, and confirm page, zoom, PDF view data, and annotations remain unchanged.
+
 Keep split-pane zoom linking explicitly optional and separate from scroll synchronization. When zoom linking is off, each document retains its own zoom and reading anchor; when on, the active pane controls the other pane without replacing either document's saved view.
 
 Dropping a second library document into a single-reader workspace should open a side-by-side split. In split/compare mode, the center divider should offer document swapping and orientation switching; swapping exchanges which document occupies each pane size, while orientation changes preserve the current ratio.

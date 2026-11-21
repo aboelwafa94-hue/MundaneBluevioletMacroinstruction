@@ -26,6 +26,8 @@ import {
   whiteboardTemplateDividers,
   withLayerView,
 } from './whiteboard-state.ts';
+import { computeWhiteboardPageFlow } from './whiteboard-page-layout.ts';
+import { capturePageFlowAnchor, pageFlowScrollPosition } from './page-flow-anchor.ts';
 
 test('PDF and whiteboard keep independent page, zoom, fit, and scroll anchors', () => {
   let stored = withLayerView({}, 'page', {
@@ -39,6 +41,70 @@ test('PDF and whiteboard keep independent page, zoom, fit, and scroll anchors', 
   assert.equal(layerViewFor(stored, 'board').page, 2);
   assert.equal(layerViewFor(stored, 'board').zoom, 0.82);
   assert.equal(layerViewFor(stored, 'board').anchorOffset, 0.6);
+});
+
+test('whiteboard keeps the same page-relative reading position across axis changes and reopening', () => {
+  const source = { width: 595, height: 842 };
+  const pages = [
+    whiteboardPageSize('portrait', source, 'a4'),
+    whiteboardPageSize('landscape', source, 'a3'),
+    whiteboardPageSize('landscape', source, 'original'),
+  ];
+  const zoom = 1.35;
+  const scaledPages = pages.map(({ width, height }) => ({
+    w: Math.round(width * zoom),
+    h: Math.round(height * zoom),
+  }));
+  const makeFlow = (axis) => ({
+    ...computeWhiteboardPageFlow(scaledPages, axis),
+    horizontal: axis === 'horizontal',
+    ws: scaledPages.map(({ w }) => w),
+    hs: scaledPages.map(({ h }) => h),
+  });
+  const vertical = makeFlow('vertical');
+  const horizontal = makeFlow('horizontal');
+  const pageIndex = 1;
+  const offset = 0.42;
+  const initialScrollTop = vertical.tops[pageIndex] + vertical.hs[pageIndex] * offset;
+  const anchor = capturePageFlowAnchor(vertical, initialScrollTop, 0);
+
+  assert.equal(anchor.anchorPage, pageIndex + 1);
+  assert.ok(Math.abs(anchor.anchorOffset - offset) < 1e-10);
+
+  const horizontalScrollLeft = pageFlowScrollPosition(horizontal, anchor);
+  const afterAxisChange = capturePageFlowAnchor(horizontal, 0, horizontalScrollLeft);
+  assert.equal(afterAxisChange.anchorPage, pageIndex + 1);
+  assert.ok(Math.abs(afterAxisChange.anchorOffset - offset) < 1e-10);
+
+  const pdfView = {
+    page: 4, zoom: 1.8, fit: 'width', scrollTop: 1200, scrollLeft: 0, anchorPage: 4, anchorOffset: 0.3,
+  };
+  let stored = withLayerView({}, 'page', pdfView);
+  stored = withLayerView(stored, 'board', {
+    page: pageIndex + 1,
+    zoom,
+    fit: null,
+    scrollTop: initialScrollTop,
+    scrollLeft: 0,
+    anchorPage: anchor.anchorPage,
+    anchorOffset: anchor.anchorOffset,
+  });
+  const reopenedBoard = layerViewFor(stored, 'board');
+  const reopenedScrollLeft = pageFlowScrollPosition(horizontal, {
+    anchorPage: reopenedBoard.anchorPage,
+    anchorOffset: reopenedBoard.anchorOffset,
+  });
+  const reopenedAnchor = capturePageFlowAnchor(horizontal, 0, reopenedScrollLeft);
+
+  assert.equal(reopenedBoard.page, pageIndex + 1);
+  assert.equal(reopenedBoard.zoom, zoom);
+  assert.equal(reopenedAnchor.anchorPage, pageIndex + 1);
+  assert.ok(Math.abs(reopenedAnchor.anchorOffset - offset) < 1e-10);
+  assert.deepEqual(layerViewFor(stored, 'page'), pdfView);
+
+  const savedDisplaySettings = normalizeWhiteboardDisplayOverrides({ scrollAxis: 'horizontal' });
+  const reopenedDisplaySettings = normalizeWhiteboardDisplaySettings(savedDisplaySettings);
+  assert.equal(reopenedDisplaySettings.scrollAxis, 'horizontal');
 });
 
 test('legacy view state still opens on its saved layer and initializes the other layer safely', () => {
