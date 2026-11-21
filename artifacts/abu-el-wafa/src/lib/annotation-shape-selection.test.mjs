@@ -37,6 +37,18 @@ test('the first empty-space contact in selection mode starts a pen stroke immedi
   assert.match(selection, /selectedObjects\.some\(\(object\) => hitTest\(object, p\.x, p\.y, tol\)\)/);
 });
 
+test('selecting another object keeps selection active', () => {
+  const selection = source.slice(
+    source.indexOf("} else if (pointerTool === 'select')"),
+    source.indexOf("} else if (pointerTool === 'text')"),
+  );
+  const hitBranchStart = selection.indexOf('const hit = topHit');
+  const hitBranchEnd = selection.indexOf('\n        } else {', hitBranchStart);
+  const hitBranch = selection.slice(hitBranchStart, hitBranchEnd);
+  assert.match(hitBranch, /if \(hit\) \{\s*selectHit\(hit, e\.shiftKey\);\s*gesture\.current\.kind = 'move';/);
+  assert.doesNotMatch(hitBranch, /onToolChange/);
+});
+
 test('new angle annotations stay linked so rays, arc, and measurement update together', () => {
   assert.match(source, /id: uid\(\), type: 'angle', color: construction\.color/);
   assert.match(source, /geometryHandlePositions\(displaySelectedGeometry\)/);
