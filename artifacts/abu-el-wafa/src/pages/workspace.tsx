@@ -74,6 +74,7 @@ import {
   type WhiteboardDisplaySettings, type WhiteboardFileSettingsOverrides, type WhiteboardOrientation, type WhiteboardPageAppearance,
   type WhiteboardPageInfo, type WhiteboardPageState, type WhiteboardTemplate, type WhiteboardPhotoAsset,
 } from '@/lib/whiteboard-state';
+import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from '@/lib/whiteboard-page-layout';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -159,7 +160,6 @@ import {
 
 const NOTE_SIZE = { w: 595, h: 842 };
 const GAP = 30;
-const WHITEBOARD_PAGE_GAP = 4;
 const PDF_CONTINUOUS_PAGE_GAP = 2;
 async function imageFileDimensions(file: Blob) {
   if (typeof createImageBitmap === 'function') {
@@ -2865,16 +2865,18 @@ function Workspace({
       return { ...continuous, horizontal: false };
     }
     if (horizontal) {
+      const flow = layer === 'board'
+        ? computeWhiteboardPageFlow(ws.map((w, i) => ({ w, h: hs[i] })), 'horizontal')
+        : null;
       const maxH = Math.max(...hs, 1);
-      const horizontalPageGap = layer === 'board' ? WHITEBOARD_PAGE_GAP : GAP;
       let x = 12;
       for (let i = 0; i < layoutSizes.length; i++) {
-        lefts[i] = x;
-        tops[i] = pagePad + Math.round((maxH - hs[i]) / 2);
-        x += ws[i] + horizontalPageGap;
+        lefts[i] = flow ? 12 + flow.lefts[i] : x;
+        tops[i] = pagePad + (flow ? flow.tops[i] : Math.round((maxH - hs[i]) / 2));
+        x += ws[i] + (flow ? WHITEBOARD_PAGE_GAP : GAP);
         maxPtW = Math.max(maxPtW, pages[i].w);
       }
-      maxW = x - horizontalPageGap - 12;
+      maxW = flow ? flow.width : x - GAP - 12;
       totalWidth = maxW + 24;
       total = maxH + pagePad + bottomPad;
     } else if (spread) {
@@ -2901,16 +2903,26 @@ function Workspace({
       maxW += 24;
       totalWidth = maxW;
     } else {
-      const pageGap = layer === 'page' ? PDF_CONTINUOUS_PAGE_GAP : WHITEBOARD_PAGE_GAP;
-      let y = pagePad;
-      for (let i = 0; i < layoutSizes.length; i++) {
-        tops[i] = y;
-        y += hs[i] + pageGap;
-        maxW = Math.max(maxW, ws[i]);
-        maxPtW = Math.max(maxPtW, pages[i].w);
+      if (layer === 'board') {
+        const flow = computeWhiteboardPageFlow(ws.map((w, i) => ({ w, h: hs[i] })), 'vertical');
+        for (let i = 0; i < layoutSizes.length; i++) {
+          tops[i] = pagePad + flow.tops[i];
+          maxW = Math.max(maxW, ws[i]);
+          maxPtW = Math.max(maxPtW, pages[i].w);
+        }
+        total = flow.height + pagePad + bottomPad;
+        totalWidth = flow.width + 24;
+      } else {
+        let y = pagePad;
+        for (let i = 0; i < layoutSizes.length; i++) {
+          tops[i] = y;
+          y += hs[i] + PDF_CONTINUOUS_PAGE_GAP;
+          maxW = Math.max(maxW, ws[i]);
+          maxPtW = Math.max(maxPtW, pages[i].w);
+        }
+        total = y - PDF_CONTINUOUS_PAGE_GAP + bottomPad;
+        totalWidth = maxW + 24;
       }
-      total = y - pageGap + bottomPad;
-      totalWidth = maxW + 24;
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
   }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);

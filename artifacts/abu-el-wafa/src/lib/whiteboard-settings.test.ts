@@ -11,7 +11,9 @@ import {
   resolveWhiteboardDisplaySettings,
   sourcePageForBoardPage,
   whiteboardDisplaySettingsKey,
+  whiteboardPageSize,
 } from './whiteboard-state';
+import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from './whiteboard-page-layout';
 import {
   nextFullscreenPageControlsLevel, nextReaderControlsVisibility,
   normalizeFullscreenPageControlsLevel, normalizeReaderControlsVisibility,
@@ -115,14 +117,51 @@ test('whiteboard scrolling has independent local settings and does not alter PDF
 
 test('whiteboard pages use a 4px gap on both axes without changing PDF or other layouts', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /const GAP = 30;\s*const WHITEBOARD_PAGE_GAP = 4;\s*const PDF_CONTINUOUS_PAGE_GAP = 2;/);
-  assert.match(workspace, /const horizontalPageGap = layer === 'board' \? WHITEBOARD_PAGE_GAP : GAP;/);
-  assert.match(workspace, /x \+= ws\[i\] \+ horizontalPageGap/);
-  assert.match(workspace, /maxW = x - horizontalPageGap - 12/);
-  assert.match(workspace, /const pageGap = layer === 'page' \? PDF_CONTINUOUS_PAGE_GAP : WHITEBOARD_PAGE_GAP/);
-  assert.match(workspace, /y \+= hs\[i\] \+ pageGap/);
+  assert.equal(WHITEBOARD_PAGE_GAP, 4);
+  assert.match(workspace, /const GAP = 30;\s*const PDF_CONTINUOUS_PAGE_GAP = 2;/);
+  assert.match(workspace, /computeWhiteboardPageFlow\(ws\.map\(\(w, i\) => \(\{ w, h: hs\[i\] \}\)\), 'horizontal'\)/);
+  assert.match(workspace, /computeWhiteboardPageFlow\(ws\.map\(\(w, i\) => \(\{ w, h: hs\[i\] \}\)\), 'vertical'\)/);
   assert.match(workspace, /gap: PDF_CONTINUOUS_PAGE_GAP/);
+  assert.match(workspace, /y \+= hs\[i\] \+ PDF_CONTINUOUS_PAGE_GAP/);
   assert.match(workspace, /y \+= row\.height \+ GAP/);
+});
+
+test('whiteboard spacing stays at 4px across A4, A3, current dimensions, axes, zoom and refit', () => {
+  const current = { width: 595, height: 842 };
+  const pageProfiles = [
+    whiteboardPageSize('portrait', current, 'a4'),
+    whiteboardPageSize('landscape', current, 'a4'),
+    whiteboardPageSize('portrait', current, 'a3'),
+    whiteboardPageSize('landscape', current, 'a3'),
+    whiteboardPageSize('portrait', current, 'original'),
+    whiteboardPageSize('landscape', current, 'original'),
+  ];
+  const viewport = { width: 1360, height: 760 };
+  const widest = Math.max(...pageProfiles.map(({ width }) => width));
+  const tallest = Math.max(...pageProfiles.map(({ height }) => height));
+  const zooms = [
+    0.55,
+    1,
+    1.7,
+    viewport.width / widest,
+    Math.min(viewport.width / widest, viewport.height / tallest),
+  ];
+
+  for (const zoom of zooms) {
+    const scaledPages = pageProfiles.map(({ width, height }) => ({
+      w: Math.round(width * zoom),
+      h: Math.round(height * zoom),
+    }));
+    for (const axis of ['vertical', 'horizontal'] as const) {
+      const flow = computeWhiteboardPageFlow(scaledPages, axis);
+      for (let index = 0; index < scaledPages.length - 1; index += 1) {
+        const visibleGap = axis === 'vertical'
+          ? flow.tops[index + 1] - flow.tops[index] - scaledPages[index].h
+          : flow.lefts[index + 1] - flow.lefts[index] - scaledPages[index].w;
+        assert.equal(visibleGap, 4, `${axis} flow at zoom ${zoom}, page ${index + 1}`);
+      }
+    }
+  }
 });
 
 test('whiteboard settings are reachable in the workspace bar and apply to the board surface only', async () => {
