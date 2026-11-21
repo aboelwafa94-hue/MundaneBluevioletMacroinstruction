@@ -3676,8 +3676,11 @@ function Workspace({
         (detail?.docId !== docId && !(sharedWhiteboardIdRef.current && typeof detail?.key === 'string'
           && detail.key.startsWith(`${sharedWhiteboardIdRef.current}::board::`)))
         || typeof detail.key !== 'string' || !Array.isArray(detail.objects)
-        || !cache.current.has(detail.key) || pending.current.has(detail.key)
       ) return;
+      // A duplicated PDF pane can receive an update before its lazy page load
+      // has populated this cache. Store the complete update now; ensureLoaded
+      // won't replace it when its in-flight read later resolves.
+      if (pending.current.has(detail.key)) pending.current.set(detail.key, detail.objects);
       cache.current.set(detail.key, detail.objects);
       setAnnTick((tick) => tick + 1);
     };

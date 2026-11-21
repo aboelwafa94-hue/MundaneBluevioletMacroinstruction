@@ -29,6 +29,12 @@ The same PDF may occupy both split panes using one document/library ID. Keep pag
 
 **How to apply:** Drag the open PDF to a split edge, navigate and zoom each pane independently, switch the active pane and confirm its toolbar state, then close either pane and reopen the layout to verify the surviving view is restored.
 
+When the same PDF is mounted in two panes, apply annotation-update events to the receiving pane's cache even if its lazy page read has not completed yet. If that pane already has a pending write for the page, replace its pending value with the latest complete annotation list so an older queued version cannot overwrite an undo or deletion.
+
+**Why:** A page can finish loading after its paired pane has already drawn, undone, or deleted a mark; ignoring that event leaves one pane stale.
+
+**How to apply:** In a same-PDF split, draw in one pane and verify the other updates immediately; then undo and delete from the first pane, wait for persistence, and reopen the same library entry to confirm the final annotation state.
+
 Keep a fullscreen toggle visible at the upper-right in normal and fullscreen views, using the same compact icon treatment with an expanded touch target. In normal view, dock the floating toolbar just below the workspace header rather than leaving a large top gap.
 
 When the optional Floating Bar view/navigation group is enabled, keep page navigation, zoom, fit, and its fullscreen shortcut inside the horizontally scrollable bar; hide matching top-left toolbar items but retain the persistent upper-right fullscreen toggle.
