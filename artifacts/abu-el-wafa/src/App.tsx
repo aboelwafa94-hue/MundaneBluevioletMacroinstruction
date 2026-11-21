@@ -12,6 +12,7 @@ import { WorkspaceSnapshotSessionProvider, useWorkspaceSnapshotSession } from '@
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import ScientificLibrary from '@/pages/scientific-library';
+import CircuitSimulator from '@/pages/circuit-simulator';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import { StartupSplash } from '@/components/startup-splash';
@@ -74,6 +75,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Library} />
         <Route path="/scientific-library" component={ScientificLibrary} />
+        <Route path="/circuit-simulator" component={CircuitSimulator} />
         <Route path="/document/:id" component={WorkspaceStartupRoute} />
         <Route path="/settings" component={SettingsCenterPage} />
         <Route component={NotFound} />
