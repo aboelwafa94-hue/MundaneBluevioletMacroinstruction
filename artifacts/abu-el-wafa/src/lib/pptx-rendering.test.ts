@@ -182,6 +182,7 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   const canvas = await readFile(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /requestPptxTransition\(previousTarget, next\)/);
   assert.match(workspace, /data-testid="pptx-edge-navigation"/);
+  assert.match(workspace, /data-testid="pptx-edge-navigation"[\s\S]*?z-\[90\]/);
   assert.match(workspace, /data-testid="button-pptx-next-slide-edge"/);
   assert.match(workspace, /data-testid="button-pptx-previous-slide-edge"/);
   assert.match(workspace, /shouldStartPointerDrag\(\{[\s\S]*?allowNonPrimaryPen: windowsDesktopInput/);
