@@ -683,8 +683,8 @@ export default function Library() {
         </div>
 
         <div className="px-4 md:px-10 pt-6 md:pt-9 pb-16 max-w-[1500px]">
-          <header className="flex flex-wrap items-end gap-4 mb-6">
-            <div className="min-w-0 flex-1">
+          <header className="flex flex-wrap items-center gap-4 mb-6">
+            <div className="min-w-[10rem] max-w-full flex-1">
               {(canGoBack || activeFolder) && <div className="mb-1 flex min-w-0 items-center gap-2">
                 {canGoBack && <button type="button" data-testid="button-library-back" onClick={goBack}
                   aria-label={t('رجوع', 'Back')} title={t('رجوع', 'Back')}
@@ -706,46 +706,48 @@ export default function Library() {
               {scope === 'workspaces' ? t('حفظ محلي لترتيب اللوحات ومواقع القراءة', 'Local saves of pane layout and reading positions') : showFolderGrid ? t(`${folders.filter((f) => (f.parentId ?? null) === folderId).length} مجلدات`, `${folders.filter((f) => (f.parentId ?? null) === folderId).length} folders`) : t(`${visible.length} من ${docs.length} ملفات`, `${visible.length} of ${docs.length} files`)}
               </p>
             </div>
+            {scope !== 'workspaces' && <div data-testid="library-kind-filters" className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex max-w-full flex-wrap p-1 rounded-xl bg-card border border-border">
+                {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['pptx', 'عروض PPTX', 'PPTX', Presentation], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
+                  <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'all' || id === 'folders' || id === 'pdf') { setFolderId(null); setScope('library'); } }}
+                    className={cn('h-8 shrink-0 whitespace-nowrap px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70')}>
+                    <Icon className="size-3.5" /><L ar={a} en={e} inline />
+                  </button>
+                ))}
+              </div>
+            </div>}
+            {scope !== 'workspaces' && <>
+              <div data-testid="library-search-control" className="relative min-w-[9rem] max-w-[18rem] grow shrink basis-48">
+                <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <input data-testid="input-search" aria-label={t('البحث في الملفات والمجلدات', 'Search documents and folders')} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث باسم الملف أو المجلد…', 'Search by file or folder name…')}
+                  className="w-full h-10 rounded-xl bg-card border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors placeholder:text-muted-foreground" />
+                {query && <button data-testid="button-clear-search" aria-label={t('مسح البحث', 'Clear search')} onClick={() => setQuery('')} className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-secondary"><X className="size-3.5" /></button>}
+              </div>
+              {scope !== 'recent' && !showFolderGrid && (
+                <DropdownMenu dir="rtl">
+                  <DropdownMenuTrigger asChild>
+                    <button data-testid="button-sort" className="h-10 shrink-0 px-3 rounded-xl border border-border text-sm flex items-center gap-2 hover:bg-secondary"><ArrowDownUp className="size-4" />{t('ترتيب', 'Sort')}</button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel>{t('ترتيب حسب', 'Sort by')}</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as Sort)}>
+                      <DropdownMenuRadioItem value="opened">{t('آخر فتح', 'Last opened')}</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="updated">{t('آخر تعديل', 'Last edited')}</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="created">{t('تاريخ الإضافة', 'Date added')}</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="name">{t('الاسم', 'Name')}</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="size">{t('الحجم', 'Size')}</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </>}
             <div className="flex flex-wrap items-center gap-2">
               {activeFolder && !query.trim() && <button data-testid="button-new-child-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-border hover:bg-secondary"><FolderPlus className="size-4" /><L ar="مجلد فرعي" en="Subfolder" inline /></button>}
             </div>
           </header>
 
           {/* Toolbar */}
-          {scope !== 'workspaces' && <div className="flex flex-wrap items-center gap-2 mb-7">
-            <div className="flex p-1 rounded-xl bg-card border border-border">
-              {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['pptx', 'عروض PPTX', 'PPTX', Presentation], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
-                <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'all' || id === 'folders' || id === 'pdf') { setFolderId(null); setScope('library'); } }}
-                  className={cn('h-8 px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70')}>
-                  <Icon className="size-3.5" /><L ar={a} en={e} inline />
-                </button>
-              ))}
-            </div>
-            <div className="relative flex-1 min-w-[200px] max-w-md">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <input data-testid="input-search" aria-label={t('البحث في الملفات والمجلدات', 'Search documents and folders')} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث باسم الملف أو المجلد…', 'Search by file or folder name…')}
-                className="w-full h-10 rounded-xl bg-card border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors placeholder:text-muted-foreground" />
-              {query && <button data-testid="button-clear-search" aria-label={t('مسح البحث', 'Clear search')} onClick={() => setQuery('')} className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-secondary"><X className="size-3.5" /></button>}
-            </div>
-            {scope !== 'recent' && !showFolderGrid && (
-              <DropdownMenu dir="rtl">
-                <DropdownMenuTrigger asChild>
-                  <button data-testid="button-sort" className="h-10 px-3 rounded-xl border border-border text-sm flex items-center gap-2 hover:bg-secondary"><ArrowDownUp className="size-4" />{t('ترتيب', 'Sort')}</button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuLabel>{t('ترتيب حسب', 'Sort by')}</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as Sort)}>
-                    <DropdownMenuRadioItem value="opened">{t('آخر فتح', 'Last opened')}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="updated">{t('آخر تعديل', 'Last edited')}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="created">{t('تاريخ الإضافة', 'Date added')}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="name">{t('الاسم', 'Name')}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="size">{t('الحجم', 'Size')}</DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {/* Mobile scope chips */}
-            <div className="md:hidden flex gap-1.5 w-full overflow-x-auto">
+          {scope !== 'workspaces' && <div className="md:hidden flex gap-1.5 w-full overflow-x-auto mb-7">
               {([['library', 'الكل', LibraryIcon], ['favorites', 'المفضلة', Star], ['recent', 'الأخيرة', Clock], ['workspaces', 'مساحات العمل', Layers]] as const).map(([id, a, Icon]) => (
                 <button key={id} data-testid={`scope-${id}`} onClick={() => { setScope(id); setFolderId(null); if (id === 'workspaces') { setKind('all'); setQuery(''); } }} className={cn('h-8 px-3 rounded-full text-xs flex items-center gap-1.5 border shrink-0', scope === id ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground')}>
                   <Icon className="size-3.5" />{a}
@@ -756,7 +758,6 @@ export default function Library() {
                   <FolderIcon className="size-3.5" />{f.name}
                 </button>
               ))}
-            </div>
           </div>}
 
           {importing.length > 0 && (
