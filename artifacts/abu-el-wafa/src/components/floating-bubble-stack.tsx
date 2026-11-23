@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { Calculator, FileText, X } from 'lucide-react';
+import { BookOpen, Calculator, FileText, X } from 'lucide-react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import type { CalculatorTheme } from '@/lib/calculator-theme';
@@ -14,6 +14,7 @@ export type FloatingBubbleRegistration = {
   visible: boolean;
   onOpen: () => void;
   visualTheme?: CalculatorTheme;
+  thumbnail?: string | null;
 };
 
 type Point = { x: number; y: number };
@@ -58,15 +59,13 @@ function readBubbleLayout(): BubbleLayout {
   };
 }
 
-function iconFor(kind: FloatingBubbleKind) {
-  return kind === 'calculator' ? Calculator : FileText;
-}
-
 function BubbleVisual({ bubble }: { bubble: FloatingBubbleRegistration }) {
-  if (bubble.kind !== 'calculator') {
-    const Icon = iconFor(bubble.kind);
-    return <Icon aria-hidden="true" className="size-5 text-[hsl(var(--gold))]" />;
-  }
+  if (bubble.kind === 'pdf') return bubble.thumbnail
+    ? <span aria-hidden="true" className="floating-mini-document-cover">
+        <img src={bubble.thumbnail} alt="" draggable={false} />
+      </span>
+    : <BookOpen aria-hidden="true" className="size-7 text-[hsl(var(--gold))]" />;
+  if (bubble.kind !== 'calculator') return <FileText aria-hidden="true" className="size-5 text-[hsl(var(--gold))]" />;
   return (
     <span aria-hidden="true" className="floating-bubble-visual">
       <span className="floating-mini-calculator" data-calculator-theme={bubble.visualTheme ?? 'neutral'}>
@@ -97,7 +96,7 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
       const existing = current[bubble.id];
       if (existing?.kind === bubble.kind && existing.label === bubble.label
         && existing.visible === bubble.visible && existing.onOpen === bubble.onOpen
-        && existing.visualTheme === bubble.visualTheme) return current;
+        && existing.visualTheme === bubble.visualTheme && existing.thumbnail === bubble.thumbnail) return current;
       return { ...current, [bubble.id]: bubble };
     });
   }, []);
@@ -269,6 +268,8 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
         const bubbleEdge = point.x + BUBBLE_SIZE / 2 < viewport.width / 2 ? 'left' : 'right';
         const dockedSide = point.x <= 32 ? 'left' : point.x + BUBBLE_SIZE >= viewport.width - 32 ? 'right' : 'false';
         const isCalculatorBubble = bubble.kind === 'calculator';
+        const isPdfBubble = bubble.kind === 'pdf';
+        const isEdgeBubble = isCalculatorBubble || isPdfBubble;
         return (
           <button key={bubble.id} type="button" data-testid={`floating-bubble-${bubble.id}`}
             data-bubble-kind={bubble.kind}
@@ -285,17 +286,21 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
               restoreBubble(bubble);
             }}
             className={cn(
-              'theme-chrome floating-bubble-button fixed z-[100] grid size-12 touch-none place-items-center rounded-full text-foreground',
-              isCalculatorBubble
+              'floating-bubble-button fixed z-[100] grid size-12 touch-none place-items-center rounded-full text-foreground',
+              !isEdgeBubble && 'theme-chrome',
+              isEdgeBubble
                 ? 'overflow-visible border-transparent bg-transparent shadow-none'
                 : 'overflow-hidden border border-[hsl(var(--gold)/.55)] bg-[hsl(221_46%_8%/.94)] shadow-xl backdrop-blur-sm transition-[box-shadow,transform] hover:scale-105 hover:shadow-2xl',
-              mergeTargetId === bubble.id && (isCalculatorBubble
+              mergeTargetId === bubble.id && (isEdgeBubble
                 ? 'ring-4 ring-[hsl(var(--gold)/.35)]'
                 : 'scale-110 ring-4 ring-[hsl(var(--gold)/.35)]'),
             )}
             style={{ left: point.x, top: point.y }}
           >
-            <span className={cn(isCalculatorBubble && 'floating-bubble-shell-calculator')}>
+            <span className={cn(
+              isCalculatorBubble && 'floating-bubble-shell-calculator',
+              isPdfBubble && 'floating-bubble-shell-pdf',
+            )}>
               <BubbleVisual bubble={bubble} />
             </span>
           </button>
@@ -311,5 +316,5 @@ export function useFloatingBubble(bubble: FloatingBubbleRegistration) {
   useEffect(() => {
     context.register(bubble);
     return () => context.unregister(bubble.id);
-  }, [context, bubble.id, bubble.kind, bubble.label, bubble.visible, bubble.onOpen]);
+  }, [context, bubble.id, bubble.kind, bubble.label, bubble.visible, bubble.onOpen, bubble.visualTheme, bubble.thumbnail]);
 }

@@ -435,14 +435,6 @@ export default function WorkspaceRoute() {
       return { ...current, floating: { ...current.floating, hidden: true } };
     });
   }, []);
-  const pdfBubble = useMemo(() => ({
-    id: 'pdf' as const,
-    kind: 'pdf' as const,
-    label: t('ملف PDF عائم', 'Floating PDF'),
-    visible: layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden,
-    onOpen: restoreFloatingPdf,
-  }), [layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
-  useFloatingBubble(pdfBubble);
   const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() =>
     normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS)),
   );
@@ -597,6 +589,15 @@ export default function WorkspaceRoute() {
   }, [id, layout.primaryId]);
 
   const docsById = useMemo(() => new Map(libraryDocs.map((doc) => [doc.id, doc])), [libraryDocs]);
+  const pdfBubble = useMemo(() => ({
+    id: 'pdf' as const,
+    kind: 'pdf' as const,
+    label: t('ملف PDF عائم', 'Floating PDF'),
+    visible: layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden,
+    onOpen: restoreFloatingPdf,
+    thumbnail: layout.secondaryId ? docsById.get(layout.secondaryId)?.thumbnail ?? null : null,
+  }), [docsById, layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
+  useFloatingBubble(pdfBubble);
   const sharedWhiteboardId = layout.secondaryId
     ? `workspace-whiteboard:${[layout.primaryId, layout.secondaryId].sort().map(encodeURIComponent).join(':')}`
     : undefined;

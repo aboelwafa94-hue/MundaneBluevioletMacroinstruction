@@ -20,6 +20,22 @@ test('floating bubbles remain reachable inside the viewport', () => {
   );
 });
 
+test('floating PDF bubble uses the document first-page preview and docks without a colored circle', async () => {
+  const [workspace, bubbles, styles] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/floating-bubble-stack.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/calculator.css', import.meta.url), 'utf8'),
+  ]);
+  assert.match(workspace, /thumbnail: layout\.secondaryId \? docsById\.get\(layout\.secondaryId\)\?\.thumbnail \?\? null : null/);
+  assert.match(bubbles, /bubble\.thumbnail\s*\?\s*<span[^>]*floating-mini-document-cover/);
+  assert.match(bubbles, /<img src=\{bubble\.thumbnail\} alt="" draggable=\{false\}/);
+  assert.match(bubbles, /: <BookOpen aria-hidden="true"/);
+  assert.match(bubbles, /!isEdgeBubble && 'theme-chrome'/);
+  assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="pdf"\]\[data-bubble-docked="right"\] \.floating-bubble-shell-pdf/);
+  assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="pdf"\]\s*\{[^}]*background:\s*transparent !important/s);
+  assert.match(styles, /\.floating-mini-document-cover img\s*\{[^}]*object-fit:\s*cover/s);
+});
+
 test('bubbles group only when the dragged bubble reaches the merge target', () => {
   assert.equal(floatingBubblesShouldGroup({ x: 100, y: 100 }, { x: 150, y: 100 }), true);
   assert.equal(floatingBubblesShouldGroup({ x: 100, y: 100 }, { x: 160, y: 100 }), false);

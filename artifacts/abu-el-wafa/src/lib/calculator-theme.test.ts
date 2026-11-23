@@ -35,11 +35,13 @@ test('each calculator theme is selectable and scoped to the calculator', async (
   assert.match(floatingBubbles, /data-bubble-kind=\{bubble\.kind\}/);
   assert.match(floatingBubbles, /data-bubble-docked=\{dockedSide\}/);
   assert.match(floatingBubbles, /floating-bubble-shell-calculator/);
+  assert.match(floatingBubbles, /!isEdgeBubble && 'theme-chrome'/);
   assert.match(floatingBubbles, /size-12 touch-none place-items-center rounded-full/);
+  assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="calculator"\],\s*\.floating-bubble-button\[data-bubble-kind="pdf"\]\s*\{[^}]*background:\s*transparent !important/s);
   assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="calculator"\]\[data-bubble-docked="left"\] \.floating-bubble-shell-calculator/);
   assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="calculator"\]\[data-bubble-docked="right"\] \.floating-bubble-shell-calculator/);
   assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="calculator"\]:hover \.floating-bubble-shell-calculator/);
-  assert.match(styles, /\.floating-bubble-shell-calculator\s*\{[^}]*inset:\s*8px[^}]*background:\s*hsl\(var\(--primary\) \/ \.06\)/s);
+  assert.match(styles, /\.floating-bubble-shell-calculator\s*\{[^}]*inset:\s*8px[^}]*border:\s*0[^}]*background:\s*transparent[^}]*pointer-events:\s*none/s);
 
   for (const { id } of CALCULATOR_THEMES) {
     assert.match(styles, new RegExp(`\\.calculator-shell\\[data-calculator-theme="${id}"\\]`));

@@ -557,7 +557,7 @@ export default function Library() {
           sidebarCollapsed ? 'w-[68px]' : 'w-[268px]',
         )}
       >
-        <div className={cn('pt-6 pb-5 flex items-center gap-3', sidebarCollapsed ? 'justify-center px-2' : 'px-5')}>
+        <div className={cn('shrink-0 pt-6 pb-5 flex items-center gap-3', sidebarCollapsed ? 'justify-center px-2' : 'px-5')}>
           <BrandMark className="size-10 shrink-0" />
           {!sidebarCollapsed && <>
             <div className="min-w-0">
@@ -572,6 +572,7 @@ export default function Library() {
             </button>
           </>}
         </div>
+        <div data-testid="library-sidebar-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
         <nav className="px-3 space-y-0.5">
           <div className={cn('mb-2 flex', sidebarCollapsed ? 'justify-center' : 'justify-end')}>
             <button
@@ -616,7 +617,7 @@ export default function Library() {
             title={t('مجلد جديد', 'New folder')}
           ><FolderPlus className="size-4" /></button>
         </div>
-        <div className="mt-1.5 flex-1 overflow-y-auto space-y-0.5 px-3">
+        <div className="mt-1.5 space-y-0.5 px-3 pb-3">
           {folders.length === 0 && !sidebarCollapsed && <p className="px-2 py-2 text-xs text-muted-foreground/80 leading-relaxed">{t('رتّب كتبك حسب المادة: رياضيات، فيزياء، كيمياء…', 'Group books by subject.')}</p>}
           {folders.map((f) => (
             <div key={f.id} onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
@@ -640,7 +641,8 @@ export default function Library() {
             </div>
           ))}
         </div>
-        <div className="p-3 border-t border-sidebar-border space-y-2">
+        </div>
+        <div className="shrink-0 p-3 border-t border-sidebar-border space-y-2">
           {!sidebarCollapsed && <LocalStatus />}
           {sidebarCollapsed && <div className="flex justify-center py-1 text-muted-foreground" title={t('محفوظ على هذا الجهاز', 'Stored on this device')}><HardDrive className="size-4" /></div>}
           <SidebarAction testId="button-open-settings" icon={Settings} ar="الإعدادات" en="Settings" collapsed={sidebarCollapsed} onClick={() => navigate('/settings?section=general&from=%2F')} />
