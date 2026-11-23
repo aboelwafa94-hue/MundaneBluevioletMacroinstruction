@@ -47,6 +47,15 @@ test('active tabs always expose a large touch target for management options', ()
   assert.match(workspace, /Close this file/);
 });
 
+test('compact workspace tabs keep lazy cover thumbnails and horizontal touch scrolling', () => {
+  assert.match(workspace, /overflow-x-auto overscroll-x-contain touch-pan-x scrollbar-none/);
+  assert.match(workspace, /doc\?\.thumbnail/);
+  assert.match(workspace, /loading="lazy" decoding="async" draggable=\{false\}/);
+  assert.match(workspace, /max-w-\[clamp\(6\.25rem,14vw,12rem\)\]/);
+  assert.match(workspace, /workspace-tab-close-\$\{docId\}[\s\S]*?size-8 shrink-0 touch-manipulation/);
+  assert.match(workspace, /role="tab" aria-selected=\{selected\} aria-label=.*workspace-tab-\$\{docId\}/);
+});
+
 test('closing other tabs flushes annotations and only updates open-tab layout', () => {
   const action = workspace.match(/const closeOtherDocuments = async \(keepDocId: string\) => \{([\s\S]*?)\n  \};\n  const splitTabWithDocument/)?.[1] ?? '';
   assert.match(action, /await flushWorkspacePanes\(\)/);

@@ -27,6 +27,10 @@ import { friendlyPptxError, inspectPptx, isPptxFilename } from '@/lib/pptx';
 import { isLibraryQuickActionAvailable, runLibraryQuickAction } from '@/lib/library-quick-actions.mjs';
 import { matchesLibrarySearch, normalizeLibrarySearchText } from '@/lib/library-search';
 import type { AnnObj } from '@/lib/annotations';
+import {
+  LIBRARY_PREFERENCES_KEY, libraryGridStyle, normalizeLibraryDensity,
+  type LibraryDensity,
+} from '@/lib/library-display';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
 import { useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
@@ -136,8 +140,14 @@ export default function Library() {
   const [scope, setScope] = useState<Scope>(initialNavigation.scope);
   const [folderId, setFolderId] = useState<string | null>(initialNavigation.folderId);
   const [query, setQuery] = useState(initialNavigation.query);
-  const [sort, setSort] = useState<Sort>(() => readJSON('aew:library', { sort: 'opened' as Sort }).sort);
-  useEffect(() => writeJSON('aew:library', { sort }), [sort]);
+  const [sort, setSort] = useState<Sort>(() => readJSON<{ sort?: Sort }>(LIBRARY_PREFERENCES_KEY, { sort: 'opened' }).sort ?? 'opened');
+  const [libraryDensity, setLibraryDensity] = useState<LibraryDensity>(() =>
+    normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_PREFERENCES_KEY, {}).density));
+  useEffect(() => writeJSON(LIBRARY_PREFERENCES_KEY, {
+    ...readJSON<Record<string, unknown>>(LIBRARY_PREFERENCES_KEY, {}),
+    sort,
+    density: libraryDensity,
+  }), [sort, libraryDensity]);
   useEffect(() => writeJSON(LIBRARY_NAVIGATION_KEY, { kind, scope, folderId, query }), [kind, scope, folderId, query]);
   useEffect(() => {
     if (loading || !folderId || folders.some((folder) => folder.id === folderId)) return;
@@ -878,12 +888,13 @@ export default function Library() {
                   </p>
                 </div>
               ) : visible.length > 0 ? (
-                <Grid>
+                <LibraryGrid density={libraryDensity}>
                   {visible.map((d, i) => (
                     <DocCard
                       key={d.id}
                       doc={d}
                       index={i}
+                      density={libraryDensity}
                       folders={folders}
                       onOpen={() => openDocument(d.id)}
                       onFav={() => toggleFav(d)}
@@ -900,7 +911,7 @@ export default function Library() {
                       dropActive={dropTarget === `doc-${d.id}`}
                     />
                   ))}
-                </Grid>
+                </LibraryGrid>
               ) : null}
             </>
           )}
@@ -1073,6 +1084,19 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-5 gap-y-7">{children}</div>;
 }
 
+function LibraryGrid({ children, density }: { children: React.ReactNode; density: LibraryDensity }) {
+  return (
+    <div
+      className="grid min-w-0"
+      data-testid="library-document-grid"
+      data-library-density={density}
+      style={libraryGridStyle(density)}
+    >
+      {children}
+    </div>
+  );
+}
+
 function NavItem({ icon: Icon, ar, en, active, count, onClick, testId, collapsed = false }: { icon: typeof Star; ar: string; en: string; active: boolean; count?: number; onClick: () => void; testId: string; collapsed?: boolean }) {
   const { t } = useSettings();
   const label = t(ar, en);
@@ -1154,8 +1178,8 @@ function MiniThumb({ doc }: { doc: DocMeta }) {
   );
 }
 
-function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive }: {
-  doc: DocMeta; index: number; folders: Folder[]; onOpen: () => void; onFav: () => void; onRename: () => void; onDelete: () => void; onMove: (fid: string | null) => void; onNewFolder: () => void;
+function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive }: {
+  doc: DocMeta; index: number; density: LibraryDensity; folders: Folder[]; onOpen: () => void; onFav: () => void; onRename: () => void; onDelete: () => void; onMove: (fid: string | null) => void; onNewFolder: () => void;
   draggable: boolean; onDragStart: (event: React.DragEvent<HTMLDivElement>) => void; onDragEnd: () => void; onDrop: (event: React.DragEvent<HTMLDivElement>) => void; onDragOver: (event: React.DragEvent<HTMLDivElement>) => void; onDragLeave: () => void; dropActive: boolean;
 }) {
   const { t } = useSettings();
@@ -1168,10 +1192,10 @@ function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMov
     return parts.join(' / ');
   })();
   return (
-    <div className={cn('group rise rounded-xl', dropActive && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }} data-testid={`card-doc-${doc.id}`}
+    <div className={cn('group rise rounded-xl', dropActive && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }} data-testid={`card-doc-${doc.id}`} data-library-density={density}
       draggable={draggable} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="relative">
-        <button data-testid={`button-open-${doc.id}`} onClick={onOpen} className="block w-full aspect-[3/4] rounded-lg overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring">
+        <button data-testid={`button-open-${doc.id}`} aria-label={doc.title} onClick={onOpen} title={doc.title} className="block w-full aspect-[3/4] rounded-lg overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring">
           {doc.thumbnail ? (
             <img src={doc.thumbnail} alt={doc.title} loading="lazy" className="w-full h-full object-cover object-top" />
           ) : doc.kind === 'pptx' ? (
@@ -1197,15 +1221,17 @@ function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMov
           </span>
           {doc.sample && <span className="absolute top-2 start-2 text-[10px] px-1.5 py-0.5 rounded bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] font-semibold">{t('عينة مدمجة', 'Built-in sample')}</span>}
         </button>
-        <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite} title={t('مفضلة', 'Favorite')}
+        <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite}
+          aria-label={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
+          title={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
           className={cn('absolute top-2 end-2 size-8 rounded-full grid place-items-center transition-all duration-200', doc.favorite ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))] opacity-100' : 'bg-[hsl(220_45%_12%/0.7)] text-[hsl(40_30%_90%)] opacity-0 group-hover:opacity-100 focus:opacity-100')}>
           <Star className={cn('size-4 transition-transform', doc.favorite && 'fill-current scale-110')} />
         </button>
       </div>
-      <div className="mt-2.5 flex items-start gap-1">
+      <div className="mt-2 flex items-start gap-1">
         <div className="min-w-0 flex-1">
-          <button onClick={onOpen} className="block w-full text-start text-sm font-medium truncate hover:text-[hsl(var(--gold))] transition-colors" title={doc.title}>{doc.title}</button>
-          <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5 truncate">
+          <button onClick={onOpen} aria-label={doc.title} className="line-clamp-2 min-h-[2.5em] w-full text-start text-[13px] font-medium hover:text-[hsl(var(--gold))] transition-colors" title={doc.title}>{doc.title}</button>
+          <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
             <span className="font-mono-num">{doc.pageCount}</span> {t('صفحة', 'pp')}
             {doc.size > 0 && <><span>·</span><span dir="ltr" className="font-mono-num">{formatBytes(doc.size)}</span></>}
             {folder && <><span>·</span><FolderIcon className="size-3" /><span className="truncate" title={location}>{location}</span></>}
@@ -1213,9 +1239,11 @@ function DocCard({ doc, index, folders, onOpen, onFav, onRename, onDelete, onMov
         </div>
         <DropdownMenu dir="rtl">
           <DropdownMenuTrigger asChild>
-            <button data-testid={`button-doc-menu-${doc.id}`} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary"><MoreHorizontal className="size-4" /></button>
+            <button type="button" data-testid={`button-doc-menu-${doc.id}`} aria-label={t(`خيارات ${doc.title}`, `Options for ${doc.title}`)} title={t('خيارات الملف', 'File options')} className="grid size-9 min-h-9 min-w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="size-4" /></button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuLabel className="whitespace-normal text-start">{doc.title}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onOpen}><BookOpen className="size-4" />{t('فتح', 'Open')}</DropdownMenuItem>
             <DropdownMenuItem onClick={onFav}><Star className="size-4" />{doc.favorite ? t('إزالة من المفضلة', 'Unfavorite') : t('إضافة للمفضلة', 'Favorite')}</DropdownMenuItem>
             <DropdownMenuItem onClick={onRename}><Pencil className="size-4" />{t('إعادة تسمية', 'Rename')}</DropdownMenuItem>
