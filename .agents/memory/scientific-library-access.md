@@ -8,3 +8,9 @@ Keep a labeled shortcut to the scientific library available beside Teacher Tools
 **Why:** The user reported being unable to find the scientific library and not knowing what it contains.
 
 **How to apply:** Preserve the workspace shortcut and category counts when revising navigation, teacher tools, or the science library catalog. Keep the shortcut a navigation action rather than an annotation tool.
+
+When a diagram is inserted onto a whiteboard, give the board its own image asset and annotation instead of making it depend on the library entry.
+
+**Why:** A board image must keep working if the source entry is later removed or edited.
+
+**How to apply:** Copy the selected image into document storage, create a separately selectable board annotation, and leave the library source unchanged.

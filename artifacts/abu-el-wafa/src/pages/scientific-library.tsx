@@ -20,7 +20,7 @@ import { scientificDiagramDataUri } from '@/lib/scientific-diagram-assets';
 import { useToast } from '@/hooks/use-toast';
 import { annKey, createDoc, uid, type DocMeta } from '@/lib/db';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
-import { scientificLibraryReturnPath } from '@/lib/scientific-library-navigation';
+import { scientificDiagramInsertHref, scientificLibraryReturnPath, scientificLibraryTarget } from '@/lib/scientific-library-navigation';
 
 type Scope = 'all' | 'favorites' | 'recent';
 type MetadataForm = Omit<ScientificDiagramMetadata, 'keywords'> & { keywords: string };
@@ -67,6 +67,7 @@ export default function ScientificLibrary() {
   const direction = english ? 'ltr' : 'rtl';
   const [location, navigate] = useLocation();
   const returnPath = scientificLibraryReturnPath(location);
+  const insertionTarget = scientificLibraryTarget(location);
   const returnLabel = returnPath.startsWith('/document/')
     ? t('العودة إلى المستند', 'Back to document')
     : t('العودة إلى مكتبتي', 'Back to my library');
@@ -330,6 +331,51 @@ export default function ScientificLibrary() {
       navigate(`/document/${encodeURIComponent(id)}`);
     } catch (reason) {
       toast({ title: t('تعذر فتح الرسم للتحرير', 'Could not open the diagram for editing'), description: (reason as Error).message, variant: 'destructive' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addDiagramToBoard = async (entry: ScientificDiagramEntry) => {
+    setBusy(true);
+    try {
+      const blob = await getScientificDiagramBlob(entry, language);
+      if (!blob) throw new Error(t('الرسم غير موجود في المكتبة المحلية.', 'This diagram is missing from the local library.'));
+
+      let destination: string;
+      if (returnPath.startsWith('/document/')) {
+        destination = scientificDiagramInsertHref(returnPath, entry.id, insertionTarget);
+      } else {
+        const now = Date.now();
+        const id = uid();
+        await createDoc({
+          id,
+          kind: 'note',
+          title: `${t('سبورة جديدة', 'New whiteboard')} — ${entry.title[language]}`,
+          createdAt: now,
+          updatedAt: now,
+          openedAt: now,
+          favorite: false,
+          folderId: null,
+          pageCount: 1,
+          size: 0,
+          thumbnail: null,
+          lastPage: 1,
+          paper: 'plain',
+          pageWidth: 595,
+          pageHeight: 842,
+        });
+        destination = scientificDiagramInsertHref(`/document/${encodeURIComponent(id)}`, entry.id);
+      }
+
+      markOpened(entry.id);
+      setSelected(null);
+      navigate(destination);
+    } catch (reason) {
+      toast({
+        title: t('تعذر إضافة الرسم إلى السبورة', 'Could not add the diagram to the whiteboard'),
+        description: (reason as Error).message,
+        variant: 'destructive',
+      });
     } finally {
       setBusy(false);
     }
@@ -599,6 +645,10 @@ export default function ScientificLibrary() {
               {selected.source.url && <a data-testid="link-source-url" href={selected.source.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-primary underline underline-offset-2">{selected.source.url}</a>}
             </section>
             <div className="flex flex-wrap gap-2">
+              <Button data-testid="button-add-diagram-to-board" disabled={busy} onClick={() => { void addDiagramToBoard(selected); }} className="min-h-11">
+                {busy ? <Loader2 className="animate-spin" /> : <ImagePlus />}
+                {busy ? t('جارٍ تجهيز السبورة…', 'Preparing the whiteboard…') : t('إضافة إلى السبورة', 'Add to whiteboard')}
+              </Button>
               <Button data-testid="button-open-diagram-editor" disabled={busy} onClick={() => { void openDiagramEditor(selected); }} className="min-h-11">
                 {busy ? <Loader2 className="animate-spin" /> : <Pencil />}
                 {busy ? t('جارٍ فتح نسخة الشرح…', 'Opening editing copy…') : t('فتح للتحرير والشرح', 'Open to edit and annotate')}

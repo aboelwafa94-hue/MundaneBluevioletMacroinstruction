@@ -95,6 +95,8 @@ import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
+import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
+import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { fitImageToPage, localImageDimensionsError, localImageFileError } from '@/lib/local-image-placement';
@@ -530,7 +532,9 @@ export default function WorkspaceRoute() {
     try {
       await flushWorkspacePanes();
       persistSessionSnapshotNow();
-      navigate(scientificLibraryHref(currentLocation));
+      const targetPane = layout.activePane === 'secondary' && layout.secondaryId ? 'secondary' : 'primary';
+      const targetDocumentId = targetPane === 'secondary' ? layout.secondaryId : layout.primaryId;
+      navigate(scientificLibraryHref(currentLocation, targetDocumentId ? { pane: targetPane, documentId: targetDocumentId } : undefined));
     } catch (error) {
       toast({
         title: t('تعذر حفظ التعليقات قبل فتح المكتبة العلمية', 'Could not save annotations before opening the scientific library'),
@@ -538,7 +542,10 @@ export default function WorkspaceRoute() {
         variant: 'destructive',
       });
     }
-  }, [currentLocation, flushWorkspacePanes, navigate, persistSessionSnapshotNow, t, toast]);
+  }, [
+    currentLocation, flushWorkspacePanes, layout.activePane, layout.primaryId, layout.secondaryId, navigate,
+    persistSessionSnapshotNow, t, toast,
+  ]);
   useEffect(() => {
     scheduleSessionSnapshotSave();
     return () => {
@@ -1450,7 +1457,12 @@ function Workspace({
   onRegisterFlush?: (pane: WorkspacePane, flush: (() => Promise<void>) | null) => void;
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
-  const [, navigate] = useLocation();
+  const [workspaceLocation, navigate] = useLocation();
+  const scientificInsertRequest = useMemo(
+    () => scientificDiagramInsertRequest(workspaceLocation),
+    [workspaceLocation],
+  );
+  const handledScientificInsert = useRef<string | null>(null);
   const runtimeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
   const androidAutoInputRouting = runtimeInputEnvironment.platform === 'android' && runtimeInputEnvironment.runtime === 'tauri';
   const windowsDesktopInput = runtimeInputEnvironment.platform === 'windows' && runtimeInputEnvironment.runtime === 'tauri';
@@ -1459,7 +1471,7 @@ function Workspace({
     navigate('/');
   };
   const {
-    t, boardBackground, boardCustomColor, boardLineSpacing, boardLineColor, boardLineOpacity,
+    t, language, boardBackground, boardCustomColor, boardLineSpacing, boardLineColor, boardLineOpacity,
     theme, whiteboardDisplay: globalWhiteboardDisplay, whiteboardCustomPresets,
   } = useSettings();
   const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
@@ -4809,6 +4821,78 @@ function Workspace({
     }
     await flush();
   }, [annotationKeyFor, commit, flush, loadAnnotationRecord, page, t, whiteboardPages]);
+
+  useEffect(() => {
+    const request = scientificInsertRequest;
+    if (!request || request.targetDocumentId !== docId || request.targetPane !== pane
+      || handledScientificInsert.current === `${request.documentId}:${request.targetPane}:${request.diagramId}`) return;
+    if (!meta || !viewReady || hydratedWhiteboardScope !== whiteboardScopeId || !whiteboardPages.length) return;
+
+    handledScientificInsert.current = `${request.documentId}:${request.targetPane}:${request.diagramId}`;
+    void (async () => {
+      try {
+        const entry = listScientificDiagramEntries().find((candidate) => candidate.id === request.diagramId);
+        if (!entry) throw new Error(t('الرسم لم يعد موجودًا في المكتبة العلمية.', 'This diagram is no longer in the scientific library.'));
+        const blob = await getScientificDiagramBlob(entry, language);
+        if (!blob) throw new Error(t('تعذر قراءة ملف الرسم من المكتبة المحلية.', 'Could not read the diagram from the local library.'));
+        const imageFileError = localImageFileError({ type: blob.type, size: blob.size, name: 'scientific-diagram.svg' });
+        if (imageFileError) throw new Error(imageFileError);
+        const dimensions = await imageFileDimensions(blob);
+        const dimensionsError = localImageDimensionsError(dimensions);
+        if (dimensionsError) throw new Error(dimensionsError);
+
+        const boardPage = Math.max(1, Math.min(
+          whiteboardPages.length,
+          layerViewsRef.current.board?.page ?? (layer === 'board' ? page : 1),
+        ));
+        if (layer !== 'board') switchLayer('board');
+
+        const assetId = `aew:scientific-library-insert:${uid()}`;
+        await putBlob(assetId, blob);
+        try {
+          const pageSize = whiteboardPages[boardPage - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
+          const placement = fitImageToPage(dimensions, pageSize, 0.82);
+          const image: ImageObj = {
+            id: uid(),
+            type: 'image',
+            color: '#13213a',
+            src: '',
+            assetId,
+            ...placement,
+            opacity: 1,
+            placement: 'front',
+            lockAspectRatio: true,
+          };
+          const key = annotationKeyFor('board', boardPage);
+          const current = await loadAnnotationRecord(key);
+          commit(key, [...current, image]);
+          setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
+          setSel({ key, ids: [image.id] });
+          await flush();
+        } catch (error) {
+          await deleteBlob(assetId).catch(() => undefined);
+          throw error;
+        }
+
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete(SCIENTIFIC_DIAGRAM_INSERT_PARAM);
+        window.history.replaceState(window.history.state, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+        toast({
+          title: t('تمت إضافة الرسم إلى السبورة', 'Diagram added to the whiteboard'),
+          description: t('أُضيفت نسخة مستقلة قابلة للتحريك وتغيير الحجم، مع بقاء الرسم الأصلي في المكتبة.', 'A separate movable and resizable copy was added; the library original remains unchanged.'),
+        });
+      } catch (error) {
+        toast({
+          title: t('تعذر إضافة الرسم إلى السبورة', 'Could not add the diagram to the whiteboard'),
+          description: error instanceof Error ? error.message : t('حدث خطأ غير متوقع.', 'An unexpected error occurred.'),
+          variant: 'destructive',
+        });
+      }
+    })();
+  }, [
+    annotationKeyFor, commit, docId, flush, hydratedWhiteboardScope, language, layer, loadAnnotationRecord, pane,
+    meta, page, scientificInsertRequest, setPrefs, setSel, switchLayer, t, toast, viewReady, whiteboardPages, whiteboardScopeId,
+  ]);
 
   const importPdfPagesToWhiteboard = useCallback(async (requestedPages: number[]) => {
     if (!pdf || meta?.kind !== 'pdf' || hydratedWhiteboardScope !== whiteboardScopeId) {
