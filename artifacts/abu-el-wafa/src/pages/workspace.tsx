@@ -1921,7 +1921,9 @@ function Workspace({
   const activeScrollSettings = scrollSettingsForLayer(layer, scrollSettings, effectiveWhiteboardScrollSettings);
   activeScrollSettingsRef.current = activeScrollSettings;
   const [tactInputShortcuts] = useTactInputShortcutSettings();
-  const tactGestureActionRef = useRef<(action: TactGestureAction) => void>(() => undefined);
+  const tactGestureActionRef = useRef<
+    (action: TactGestureAction, temporary?: boolean) => void | (() => void)
+  >(() => undefined);
   const [modeButtonPosition, setModeButtonPosition] = useState(() => readInputModeButtonPosition(
     typeof window === 'undefined' ? null : window.localStorage,
   ));
@@ -2471,8 +2473,13 @@ function Workspace({
   ));
   const previousToolRef = useRef<Tool | null>(null);
   const observedToolRef = useRef(prefs.tool);
+  const temporaryTactToolRef = useRef<{ tool: Tool; shape: ShapeTool } | null>(null);
   useEffect(() => {
     if (observedToolRef.current === prefs.tool) return;
+    if (temporaryTactToolRef.current) {
+      observedToolRef.current = prefs.tool;
+      return;
+    }
     previousToolRef.current = observedToolRef.current;
     observedToolRef.current = prefs.tool;
   }, [prefs.tool]);
@@ -2612,8 +2619,13 @@ function Workspace({
     if (!viewReadyRef.current || (isPdfFullscreenRef.current && !force)) return;
     const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
     const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
+    const temporaryTool = temporaryTactToolRef.current;
     const current = normalizeLayerView({
-      ...viewDataRef.current, scrollTop, scrollLeft,
+      ...viewDataRef.current,
+      prefs: temporaryTool
+        ? { ...viewDataRef.current.prefs, tool: temporaryTool.tool, shape: temporaryTool.shape }
+        : viewDataRef.current.prefs,
+      scrollTop, scrollLeft,
       ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}),
     }, DEFAULT_LAYER_VIEW);
     const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
@@ -2659,7 +2671,10 @@ function Workspace({
     }
   }, [docId, viewStorageKey]);
   useEffect(() => {
-    writeJSON(documentSettingKey(PREFS_KEY, docId), prefs);
+    const temporaryTool = temporaryTactToolRef.current;
+    writeJSON(documentSettingKey(PREFS_KEY, docId), temporaryTool
+      ? { ...prefs, tool: temporaryTool.tool, shape: temporaryTool.shape }
+      : prefs);
   }, [prefs, docId]);
   useEffect(() => {
     writeJSON(zoomLockStorageKey, zoomLocks);
@@ -5404,8 +5419,32 @@ function Workspace({
     setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
-  tactGestureActionRef.current = (action) => {
+  tactGestureActionRef.current = (action, temporary = false) => {
     if (!shortcutOwner) return;
+    if (temporary) {
+      const originalTool = prefs.tool;
+      const originalShape = prefs.shape;
+      const previousTool = previousToolRef.current;
+      temporaryTactToolRef.current = { tool: originalTool, shape: originalShape };
+      const alternateTool: Tool = action === 'eraser'
+        ? 'eraser'
+        : action === 'togglePenEraser'
+          ? (prefs.tool === 'eraser' ? 'pen' : 'eraser')
+          : action === 'togglePreviousTool'
+            ? toggleLastSelectedTool(prefs.tool, previousToolRef.current).tool
+            : prefs.tool;
+      setPrefs((current) => ({
+        ...current,
+        tool: alternateTool,
+        ...(SHAPE_TOOLS.includes(alternateTool) ? { shape: alternateTool as ShapeTool } : {}),
+      }));
+      return () => {
+        temporaryTactToolRef.current = null;
+        observedToolRef.current = originalTool;
+        setPrefs((current) => ({ ...current, tool: originalTool, shape: originalShape }));
+        previousToolRef.current = previousTool;
+      };
+    }
     switch (action) {
       case 'toggleMode': switchInputMode(inputMode === 'write' ? 'scroll' : 'write'); break;
       case 'eraser': setTool('eraser'); break;
@@ -5420,6 +5459,7 @@ function Workspace({
       case 'fitPage': applyFitMode('page'); break;
       case 'calculator': calc.toggle(); break;
     }
+    return undefined;
   };
   const updateGeometryTools = (next: GeometryToolState | null) => {
     if (next?.tool && (inputMode !== 'write' || presenterOn || remote.presenter.visible)) switchInputMode('write');
