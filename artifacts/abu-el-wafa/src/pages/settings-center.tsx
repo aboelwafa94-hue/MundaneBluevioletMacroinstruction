@@ -14,7 +14,7 @@ import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { ToolSizeControl } from '@/components/tool-size-control';
 import { ThemeWallpaperEditor } from '@/components/theme-wallpaper-editor';
-import { StartupPortraitEditor } from '@/components/startup-portrait-editor';
+import { StartupScreenEditor } from '@/components/startup-screen-editor';
 import { ThemePaletteGallery } from '@/components/theme-palette-gallery';
 import { WhiteboardSettingsEditor } from '@/components/whiteboard-settings-editor';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
@@ -85,6 +85,9 @@ import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
 import { normalizeHexColor, readableForeground } from '@/lib/theme-appearance';
+import {
+  createDefaultStartupSplashDesign, normalizeStartupSplashDesign, type StartupSplashDesign,
+} from '@/lib/startup-splash-design';
 import {
   isHorizontalPageScrollDisabled, normalizePageSettings,
   readDefaultPageSettings, saveDefaultPageSettings, type PageSettings,
@@ -244,7 +247,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   theme: ['السمة الفاتحة أو الداكنة', 'Theme appearance', 'اختيار السمة الفاتحة أو الداكنة أو متابعة إعداد الجهاز.', 'Choose light, dark, or follow your device.'],
   'theme-colors': ['ألوان الثيم', 'Theme colors', 'تخصيص لون الخلفية واللوحات لكل وضع.', 'Customize the background and surface colors for each mode.'],
   'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية وضبطها للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose and adjust a local wallpaper for the library and settings.'],
-  'startup-branding': ['صورة ونص شاشة البداية', 'Startup screen image and text', 'تغيير الصورة والنص التعريفي مع الحفاظ على الخلفية.', 'Change the portrait and caption while keeping the background.'],
+  'startup-branding': ['محرر شاشة البداية', 'Startup screen editor', 'تخصيص الخلفية والصورة والنصوص والتخطيطات محليًا.', 'Customize the background, portrait, text, and layout locally.'],
   accent: ['لون الواجهة', 'Interface accent', 'اختيار لون جاهز أو لون مخصص.', 'Choose a preset or custom color.'],
   density: ['كثافة الواجهة', 'Interface density', 'اختيار المسافات المريحة أو المدمجة.', 'Choose comfortable or compact spacing.'],
   'font-scale': ['حجم النص', 'Text size', 'تكبير أو تصغير عناصر الواجهة النصية.', 'Increase or decrease interface text size.'],
@@ -301,7 +304,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'اختيار الفاتح أو الداكن أو حسب إعداد الجهاز.' },
   { id: 'theme-colors', categoryId: 'appearance', title: 'ألوان الثيم', description: 'تخصيص لون الخلفية واللوحات لكل وضع.' },
   { id: 'theme-wallpapers', categoryId: 'appearance', title: 'صورة خلفية لكل سمة', description: 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.' },
-  { id: 'startup-branding', categoryId: 'appearance', title: 'صورة ونص شاشة البداية', description: 'تغيير الصورة والكابشن مع الحفاظ على الخلفية.' },
+  { id: 'startup-branding', categoryId: 'appearance', title: 'محرر شاشة البداية', description: 'تخصيص الخلفية والصورة والنصوص والتخطيطات محليًا.' },
   { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
   { id: 'density', categoryId: 'appearance', title: 'كثافة الواجهة', description: 'اختيار المسافات المريحة أو المدمجة.' },
   { id: 'font-scale', categoryId: 'appearance', title: 'حجم النص', description: 'تكبير أو تصغير عناصر الواجهة النصية.' },
@@ -650,7 +653,7 @@ export default function SettingsCenterPage() {
   const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
   const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
   const [query, setQuery] = useState('');
-  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<string | null>(() => params.get('focus'));
   const [saveAt, setSaveAt] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
@@ -660,7 +663,13 @@ export default function SettingsCenterPage() {
   const [storageBusy, setStorageBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
-  const [startupPortraitSaving, setStartupPortraitSaving] = useState(false);
+  const [startupSplashSaving, setStartupSplashSaving] = useState(false);
+  const [pendingStartupBackground, setPendingStartupBackground] = useState<File | null>(null);
+  const [pendingStartupPortrait, setPendingStartupPortrait] = useState<File | null>(null);
+  const [startupBackgroundPreviewUrl, setStartupBackgroundPreviewUrl] = useState<string | null>(null);
+  const [startupPortraitPreviewUrl, setStartupPortraitPreviewUrl] = useState<string | null>(null);
+  const [startupBackgroundCleared, setStartupBackgroundCleared] = useState(false);
+  const [startupPortraitCleared, setStartupPortraitCleared] = useState(false);
 
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
@@ -901,7 +910,14 @@ export default function SettingsCenterPage() {
       setWallpaperSaving(null);
     }
   };
-  const saveStartupPortraitFile = async (file: File) => {
+  useEffect(() => () => {
+    if (startupBackgroundPreviewUrl) URL.revokeObjectURL(startupBackgroundPreviewUrl);
+  }, [startupBackgroundPreviewUrl]);
+  useEffect(() => () => {
+    if (startupPortraitPreviewUrl) URL.revokeObjectURL(startupPortraitPreviewUrl);
+  }, [startupPortraitPreviewUrl]);
+
+  const stageStartupImageFile = async (file: File, kind: 'background' | 'portrait') => {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       toast({ title: 'صيغة صورة غير مدعومة', description: 'اختر صورة PNG أو JPG أو WebP.', variant: 'destructive' });
       return;
@@ -910,7 +926,6 @@ export default function SettingsCenterPage() {
       toast({ title: 'الصورة أكبر من الحد المسموح', description: 'الحد الأقصى لصورة شاشة البداية 6 ميجابايت.', variant: 'destructive' });
       return;
     }
-    setStartupPortraitSaving(true);
     try {
       if (typeof createImageBitmap === 'function') {
         const bitmap = await createImageBitmap(file);
@@ -918,26 +933,89 @@ export default function SettingsCenterPage() {
         bitmap.close();
         if (pixelCount > 24_000_000) throw new Error('أبعاد الصورة كبيرة جدًا. اختر صورة أصغر من 24 ميجابكسل.');
       }
-      await settingsApi.saveStartupPortrait(file);
-      markSaved();
-      toast({ title: 'تم حفظ صورة شاشة البداية محليًا' });
+      const previewUrl = URL.createObjectURL(file);
+      if (kind === 'background') {
+        setPendingStartupBackground(file);
+        setStartupBackgroundPreviewUrl(previewUrl);
+        setStartupBackgroundCleared(false);
+      } else {
+        setPendingStartupPortrait(file);
+        setStartupPortraitPreviewUrl(previewUrl);
+        setStartupPortraitCleared(false);
+      }
     } catch (error) {
       toast({
-        title: 'تعذر حفظ الصورة',
-        description: error instanceof Error ? error.message : 'حدث خطأ أثناء الحفظ المحلي.',
+        title: 'تعذر معاينة الصورة',
+        description: error instanceof Error ? error.message : 'تعذر فتح الصورة المختارة.',
         variant: 'destructive',
       });
-    } finally { setStartupPortraitSaving(false); }
+    }
   };
-  const removeStartupPortrait = async () => {
-    setStartupPortraitSaving(true);
+  const clearStartupBackgroundDraft = () => {
+    setPendingStartupBackground(null);
+    setStartupBackgroundPreviewUrl(null);
+    setStartupBackgroundCleared(true);
+  };
+  const restoreStartupPortraitDraft = () => {
+    setPendingStartupPortrait(null);
+    setStartupPortraitPreviewUrl(null);
+    setStartupPortraitCleared(true);
+  };
+  const resetStartupSplashDraft = () => {
+    setPendingStartupBackground(null);
+    setPendingStartupPortrait(null);
+    setStartupBackgroundPreviewUrl(null);
+    setStartupPortraitPreviewUrl(null);
+    setStartupBackgroundCleared(true);
+    setStartupPortraitCleared(true);
+  };
+  const saveStartupSplashDraft = async (design: StartupSplashDesign) => {
+    setStartupSplashSaving(true);
     try {
-      await settingsApi.clearStartupPortrait();
+      if (pendingStartupBackground) await settingsApi.saveStartupBackground(pendingStartupBackground);
+      else if (startupBackgroundCleared) await settingsApi.clearStartupBackground();
+      if (pendingStartupPortrait) await settingsApi.saveStartupPortrait(pendingStartupPortrait);
+      else if (startupPortraitCleared) await settingsApi.clearStartupPortrait();
+
+      const normalizedDesign = normalizeStartupSplashDesign(design, {
+        theme: settings.theme,
+        captionAr: settings.startupCaptionAr,
+        captionEn: settings.startupCaptionEn,
+        portraitAdjustments: settings.startupPortraitAdjustments,
+        portraitOverlay: settings.startupPortraitOverlay,
+      });
+      updateSetting('startupSplashDesign', normalizedDesign);
+      updateSetting('startupCaptionAr', normalizedDesign.texts.description.textAr.slice(0, 180));
+      updateSetting('startupCaptionEn', normalizedDesign.texts.description.textEn.slice(0, 180));
+      updateSetting('startupPortraitOverlay', normalizedDesign.portrait.overlayOpacity);
+      updateSetting('startupPortraitAdjustments', {
+        ...settings.startupPortraitAdjustments,
+        fit: normalizedDesign.portrait.fit,
+        x: normalizedDesign.portrait.cropX,
+        y: normalizedDesign.portrait.cropY,
+        zoom: normalizedDesign.portrait.zoom,
+        opacity: normalizedDesign.portrait.opacity,
+        blur: normalizedDesign.portrait.blur,
+        brightness: normalizedDesign.portrait.brightness,
+        overlayColor: normalizedDesign.portrait.overlayColor,
+      });
       markSaved();
-      toast({ title: 'تمت استعادة الصورة الأصلية' });
-    } catch {
-      toast({ title: 'تعذر استعادة الصورة الأصلية', variant: 'destructive' });
-    } finally { setStartupPortraitSaving(false); }
+      setPendingStartupBackground(null);
+      setPendingStartupPortrait(null);
+      setStartupBackgroundPreviewUrl(null);
+      setStartupPortraitPreviewUrl(null);
+      setStartupBackgroundCleared(false);
+      setStartupPortraitCleared(false);
+      toast({ title: t('تم حفظ تصميم شاشة البداية على هذا الجهاز', 'Startup screen design saved on this device') });
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ تصميم شاشة البداية', 'Could not save the startup screen design'),
+        description: error instanceof Error ? error.message : undefined,
+        variant: 'destructive',
+      });
+    } finally {
+      setStartupSplashSaving(false);
+    }
   };
   const updateScroll = (patch: Partial<typeof scrollSettings>) => {
     setScrollSettings({ ...scrollSettings, ...patch });
@@ -1127,8 +1205,18 @@ export default function SettingsCenterPage() {
         updateSetting('startupPortraitOverlay', DEFAULT_SETTINGS.startupPortraitOverlay);
         updateSetting('startupCaptionAr', DEFAULT_SETTINGS.startupCaptionAr);
         updateSetting('startupCaptionEn', DEFAULT_SETTINGS.startupCaptionEn);
+        updateSetting('startupSplashDesign', DEFAULT_SETTINGS.startupSplashDesign);
+        setPendingStartupBackground(null);
+        setPendingStartupPortrait(null);
+        setStartupBackgroundPreviewUrl(null);
+        setStartupPortraitPreviewUrl(null);
+        setStartupBackgroundCleared(false);
+        setStartupPortraitCleared(false);
         void settingsApi.clearStartupPortrait().catch(() => {
           toast({ title: 'تعذر استعادة صورة شاشة البداية', variant: 'destructive' });
+        });
+        void settingsApi.clearStartupBackground().catch(() => {
+          toast({ title: 'تعذر استعادة خلفية شاشة البداية', variant: 'destructive' });
         });
         updateSetting('accent', DEFAULT_SETTINGS.accent);
         updateSetting('density', DEFAULT_SETTINGS.density);
@@ -1398,15 +1486,20 @@ export default function SettingsCenterPage() {
             : t('الصورة الافتراضية', 'Default image');
           return `${modeName}: ${wallpaperState}`;
         }).join(' · ');
-        const startupCaptionCustomized = settings.startupCaptionAr !== DEFAULT_SETTINGS.startupCaptionAr
-          || settings.startupCaptionEn !== DEFAULT_SETTINGS.startupCaptionEn;
-        const startupImageAdjustmentsCustomized = settings.startupPortraitOverlay !== DEFAULT_SETTINGS.startupPortraitOverlay
-          || JSON.stringify(settings.startupPortraitAdjustments) !== JSON.stringify(DEFAULT_SETTINGS.startupPortraitAdjustments);
+        const startupDefaultDesign = createDefaultStartupSplashDesign(settings.theme);
+        const startupDesignCustomized = JSON.stringify(settings.startupSplashDesign) !== JSON.stringify(startupDefaultDesign);
         const startupSummary = [
-          settingsApi.startupPortraitUrl ? t('صورة مخصصة', 'Custom image') : t('الصورة الأصلية', 'Original image'),
-          startupCaptionCustomized ? t('كابشن مخصص', 'Custom caption') : t('الكابشن الافتراضي', 'Default caption'),
-          startupImageAdjustmentsCustomized ? t('ضبط صورة مخصص', 'Custom image adjustments') : null,
+          settingsApi.startupBackgroundUrl ? t('خلفية محلية', 'Local background image') : t('خلفية لونية', 'Color background'),
+          settingsApi.startupPortraitUrl ? t('صورة شخصية مخصصة', 'Custom portrait') : t('الصورة الأصلية', 'Original portrait'),
+          startupDesignCustomized ? t('تصميم مخصص', 'Custom design') : t('التصميم الافتراضي', 'Default design'),
         ].filter(Boolean).join(' · ');
+        const startupEditorBackgroundUrl = startupBackgroundCleared
+          ? null
+          : startupBackgroundPreviewUrl ?? settingsApi.startupBackgroundUrl;
+        const defaultPortraitUrl = `${import.meta.env.BASE_URL}branding/portrait-crop.webp`;
+        const startupEditorPortraitUrl = startupPortraitCleared
+          ? defaultPortraitUrl
+          : startupPortraitPreviewUrl ?? settingsApi.startupPortraitUrl ?? defaultPortraitUrl;
         return (
         <div className="space-y-3">
           <SettingCard id="theme" title="سمة الواجهة" description="تغيير ألوان الواجهة دون تغيير خلفية ملفات PDF.">
@@ -1561,42 +1654,26 @@ export default function SettingsCenterPage() {
               })}
             </div>
           </SettingCard>
-          <SettingCard id="startup-branding" title={t('صورة ونص شاشة البداية', 'Startup screen image and text')}
-            collapsible persistExpanded collapsedSummary={startupSummary}
-            description={t('خصّص الصورة والكابشن وموضع الصورة ووضوحها، مع بقاء خلفية شاشة البداية كما هي. تُحفظ الإعدادات محليًا.', 'Adjust the portrait, captions, position, and appearance while keeping the startup background unchanged. Saved on this device.')}>
-            <StartupPortraitEditor
-              imageUrl={settingsApi.startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
-              customImage={Boolean(settingsApi.startupPortraitUrl)}
-              adjustments={settings.startupPortraitAdjustments}
-              overlayOpacity={settings.startupPortraitOverlay}
-              saving={startupPortraitSaving}
-              onUpload={(file) => void saveStartupPortraitFile(file)}
-              onRestore={() => void removeStartupPortrait()}
-              onApply={(startupPortraitOverlay, startupPortraitAdjustments) => {
-                updateSetting('startupPortraitOverlay', startupPortraitOverlay);
-                updateSetting('startupPortraitAdjustments', startupPortraitAdjustments);
-                markSaved();
-              }}
+          <SettingCard id="startup-branding" title={t('محرر شاشة البداية', 'Startup screen editor')}
+            collapsible defaultExpanded={focusTarget === 'startup-branding'}
+            persistExpanded={focusTarget !== 'startup-branding'} collapsedSummary={startupSummary}
+            description={t('حرّر الخلفية والصورة والنصوص مستقلًا، وعاين النتيجة قبل حفظها محليًا. الصور لا تُرفع إلى الشبكة.', 'Edit the background, portrait, and text independently. Preview before saving locally; images are never uploaded.')}>
+            <StartupScreenEditor
+              design={settings.startupSplashDesign}
+              defaultDesign={startupDefaultDesign}
+              backgroundUrl={startupEditorBackgroundUrl}
+              portraitUrl={startupEditorPortraitUrl}
+              saving={startupSplashSaving}
+              language={settings.language}
+              onSave={(design) => void saveStartupSplashDraft(design)}
+              onReset={resetStartupSplashDraft}
+              onUploadBackground={(file) => void stageStartupImageFile(file, 'background')}
+              onClearBackground={clearStartupBackgroundDraft}
+              onUploadPortrait={(file) => void stageStartupImageFile(file, 'portrait')}
+              onRestorePortrait={restoreStartupPortraitDraft}
             />
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1.5 text-xs">
-                <span>{t('الكابشن بالعربية', 'Arabic caption')}</span>
-                <textarea data-testid="input-startup-caption-ar" rows={2} maxLength={180}
-                  value={settings.startupCaptionAr}
-                  onChange={(event) => updateSetting('startupCaptionAr', event.currentTarget.value)}
-                  className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
-              </label>
-              <label className="block space-y-1.5 text-xs">
-                <span>{t('الكابشن بالإنجليزية', 'English caption')}</span>
-                <textarea data-testid="input-startup-caption-en" rows={2} maxLength={180}
-                  value={settings.startupCaptionEn}
-                  onChange={(event) => updateSetting('startupCaptionEn', event.currentTarget.value)}
-                  dir="auto"
-                  className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-6 text-foreground" />
-              </label>
-            </div>
             <p className="mt-3 text-[11px] text-muted-foreground">
-              {t('PNG أو JPG أو WebP، بحد أقصى 6 ميجابايت. تغيير الصورة لا يغيّر خلفية شاشة البداية.', 'PNG, JPG, or WebP up to 6 MB. Changing the portrait does not change the startup background.')}
+              {t('خلفية وصورة PNG أو JPG أو WebP حتى 6 ميجابايت لكل صورة. تبقى الملفات على هذا الجهاز فقط.', 'Background and portrait images may be PNG, JPG, or WebP up to 6 MB each. Files stay on this device.')}
             </p>
           </SettingCard>
           <SettingCard id="accent" title="لون الواجهة">

@@ -1,0 +1,182 @@
+.aew-startup-stage-shell {
+  width: 100%;
+}
+
+.aew-startup-stage-shell--preview {
+  overflow: hidden;
+  border: 1px solid hsl(var(--border, 218 30% 24%));
+  border-radius: 1rem;
+  background: #0c2528;
+  box-shadow: 0 16px 42px rgba(7, 22, 26, .2);
+}
+
+.aew-startup-stage-shell--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100dvh;
+}
+
+.aew-startup-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+  background: var(--stage-background, #102c31);
+  color: #f7f2e8;
+  touch-action: none;
+}
+
+.aew-startup-stage-shell--fullscreen .aew-startup-stage {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.aew-startup-stage__background-image,
+.aew-startup-stage__pattern,
+.aew-startup-stage__background-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.aew-startup-stage__background-image {
+  z-index: -2;
+}
+
+.aew-startup-stage__pattern {
+  z-index: -1;
+  pointer-events: none;
+  opacity: .65;
+  background-image: var(--stage-pattern);
+  background-size: var(--pattern-size);
+  mask-image: linear-gradient(120deg, black, transparent 86%);
+}
+
+.aew-startup-stage__background-overlay {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.aew-startup-stage__portrait,
+.aew-startup-stage__text {
+  position: absolute;
+  z-index: 1;
+}
+
+.aew-startup-stage__portrait {
+  overflow: hidden;
+  transform-origin: center;
+}
+
+.aew-startup-stage__portrait > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.aew-startup-stage__portrait-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.aew-startup-stage__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-shadow: 0 1px 16px rgba(4, 17, 20, .14);
+}
+
+.aew-startup-stage__portrait.is-interactive,
+.aew-startup-stage__text.is-interactive {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.aew-startup-stage__portrait.is-interactive:active,
+.aew-startup-stage__text.is-interactive:active {
+  cursor: grabbing;
+}
+
+.aew-startup-stage__portrait.is-selected,
+.aew-startup-stage__text.is-selected {
+  outline: 1px dashed rgba(237, 201, 120, .95);
+  outline-offset: 5px;
+}
+
+.aew-startup-stage__selection-tag {
+  position: absolute;
+  top: -1.7rem;
+  inset-inline-start: 0;
+  padding: .2rem .45rem;
+  border-radius: .35rem;
+  background: #b89752;
+  color: #172728;
+  font: 600 10px/1.2 var(--app-font-sans, sans-serif);
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+
+.aew-startup-stage__loader {
+  position: absolute;
+  z-index: 20;
+  left: 50%;
+  bottom: 5%;
+  width: clamp(24px, 2.5cqw, 38px);
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.aew-startup-stage__loader-ring {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.aew-startup-stage__loader-ring > i {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: #d5b568;
+  border-bottom-color: #d5b568;
+  clip-path: inset(0 50% 0 0);
+  animation: aew-startup-spin 1.05s linear infinite;
+}
+
+.aew-startup-stage__loader-ring > i:nth-child(2) {
+  border-top-color: #70bcb2;
+  border-bottom-color: #70bcb2;
+  clip-path: inset(0 0 0 50%);
+  animation-direction: reverse;
+}
+
+.aew-startup-stage__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes aew-startup-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aew-startup-stage__loader-ring { animation-duration: 2.5s; }
+}

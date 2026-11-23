@@ -46,6 +46,7 @@ export type Layer = 'page' | 'board';
 const DB_NAME = 'abu-el-wafa-studio';
 const THEME_WALLPAPER_KEY = 'aew:theme-wallpaper:';
 const STARTUP_PORTRAIT_KEY = 'aew:startup-splash:portrait';
+const STARTUP_BACKGROUND_KEY = 'aew:startup-splash:background';
 export type ThemeWallpaper = 'dark' | 'light';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -202,6 +203,15 @@ export async function saveStartupPortrait(blob: Blob): Promise<void> {
 }
 export async function deleteStartupPortrait(): Promise<void> {
   await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(STARTUP_PORTRAIT_KEY)));
+}
+export async function getStartupBackground(): Promise<Blob | undefined> {
+  return getBlob(STARTUP_BACKGROUND_KEY);
+}
+export async function saveStartupBackground(blob: Blob): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').put(blob, STARTUP_BACKGROUND_KEY)));
+}
+export async function deleteStartupBackground(): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(STARTUP_BACKGROUND_KEY)));
 }
 
 /* ---------- folders ---------- */
@@ -513,7 +523,11 @@ export async function clearAllData() {
     const blobs = tx.objectStore('blobs');
     const keys = await req(blobs.getAllKeys());
     for (const key of keys) {
-      if (typeof key !== 'string' || (!key.startsWith(THEME_WALLPAPER_KEY) && key !== STARTUP_PORTRAIT_KEY)) {
+      if (typeof key !== 'string' || (
+        !key.startsWith(THEME_WALLPAPER_KEY)
+        && key !== STARTUP_PORTRAIT_KEY
+        && key !== STARTUP_BACKGROUND_KEY
+      )) {
         await req(blobs.delete(key));
       }
     }
