@@ -112,3 +112,12 @@ test('highlighter ordering is stable and only changes when requested', () => {
   assert.deepEqual(orderAnnotationsByInkLayer(items).map((item) => item.id), ['ink-before', 'highlight-a', 'ink-after', 'highlight-b']);
   assert.deepEqual(orderAnnotationsByInkLayer(items, true).map((item) => item.id), ['highlight-a', 'highlight-b', 'ink-before', 'ink-after']);
 });
+
+test('newly inserted images remain below both existing and later user ink', () => {
+  const items: AnnObj[] = [
+    { id: 'old-ink', type: 'pen', brush: 'pen', color: '#111111', width: 2, points: [0, 0, 1, 1] },
+    { id: 'inserted-image', type: 'image', color: '#13213a', x: 0, y: 0, width: 20, height: 20, src: '', placement: 'behind' },
+    { id: 'new-ink', type: 'pen', brush: 'pen', color: '#222222', width: 2, points: [2, 2, 3, 3] },
+  ];
+  assert.deepEqual(orderAnnotationsByInkLayer(items).map((item) => item.id), ['inserted-image', 'old-ink', 'new-ink']);
+});

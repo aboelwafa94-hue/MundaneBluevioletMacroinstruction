@@ -176,6 +176,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
     readFile(new URL('./whiteboard-export.ts', import.meta.url), 'utf8'),
     readFile(new URL('../index.css', import.meta.url), 'utf8'),
   ]);
+  assert.match(workspace, /scrollbarGutter: layer === 'board' \? 'stable' : 'auto'/);
   assert.match(workspace, /const currentAnchor = capturePageFlowAnchor\(currentLayout, element\.scrollTop, element\.scrollLeft\)/);
   assert.match(workspace, /pendingWhiteboardAxisPersist\.current = true/);
   assert.match(workspace, /pageFlowScrollPosition\(layout, \{ anchorPage: i \+ 1, anchorOffset: offset \}\)/);
@@ -223,8 +224,8 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /rasterizePdfPage\(pdf, sourcePage\)/);
   assert.match(workspace, /pageInfo\.width/);
   assert.match(workspace, /await getAnnotations\(annotationKeyFor\('board', boardPage\)\)/);
-  assert.match(exporter, /object\.assetId/);
-  assert.match(exporter, /getBlob\(object\.assetId\)/);
+  assert.match(exporter, /resolveLocalImageAssets\(objects, 'إحدى صور السبورة غير موجودة في التخزين المحلي'\)/);
+  assert.match(exporter, /objects: AnnObj\[\]/);
   assert.match(workspace, /<WhiteboardExportDialog/);
   assert.match(workspace, /layerViews: nextViews/);
   assert.match(workspace, /if \(!meta \|\| layer !== 'page' \|\| \(viewStateScope && !shortcutOwner\)\) return/);
