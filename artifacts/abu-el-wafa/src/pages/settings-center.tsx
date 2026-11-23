@@ -8,6 +8,10 @@ import {
 } from 'lucide-react';
 import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearchResult } from '@/components/settings-center-shell';
 import { scientificDocumentIdFromLocation, scientificLibraryHref } from '@/lib/scientific-library-navigation';
+import {
+  DEFAULT_LIBRARY_DENSITY, LIBRARY_PREFERENCES_KEY, normalizeLibraryDensity,
+  type LibraryDensity,
+} from '@/lib/library-display';
 import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
@@ -103,7 +107,7 @@ const TOOLBAR_PRESENTATION_KEY = 'aew:toolbar-presentation';
 const TOOL_PREFS_KEY = 'aew:tools';
 const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
-const LIBRARY_KEY = 'aew:library';
+const LIBRARY_KEY = LIBRARY_PREFERENCES_KEY;
 const WORKSPACE_KEY = 'aew:multi-workspace';
 const PERFORMANCE_KEY = 'aew:performance';
 const INPUT_MODE_KEY = 'aew:input-mode';
@@ -252,6 +256,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   density: ['كثافة الواجهة', 'Interface density', 'اختيار المسافات المريحة أو المدمجة.', 'Choose comfortable or compact spacing.'],
   'font-scale': ['حجم النص', 'Text size', 'تكبير أو تصغير عناصر الواجهة النصية.', 'Increase or decrease interface text size.'],
   'library-sort': ['ترتيب الملفات', 'Sort files', 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.', 'Sort by opened, modified, added, name, or size.'],
+  'library-density': ['كثافة بطاقات المكتبة', 'Library card density', 'اختيار حجم بطاقات الكتب مع حفظه مستقلًا عن كثافة التطبيق.', 'Choose library card size independently from the app-wide density.'],
   'library-import': ['استيراد PDF والمجلدات', 'Import PDFs and folders', 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.', 'Open the library to add a file or folder.'],
   zoom: ['تكبير المستند', 'Document zoom', 'تعديل مستوى التكبير للمستند الحالي.', 'Adjust zoom for the current document.'],
   continuous: ['اتجاه وطريقة تمرير PDF الافتراضيان', 'Default PDF scroll direction and mode', 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.', 'These defaults apply to new documents; each document can be customized separately.'],
@@ -309,6 +314,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'density', categoryId: 'appearance', title: 'كثافة الواجهة', description: 'اختيار المسافات المريحة أو المدمجة.' },
   { id: 'font-scale', categoryId: 'appearance', title: 'حجم النص', description: 'تكبير أو تصغير عناصر الواجهة النصية.' },
   { id: 'library-sort', categoryId: 'library', title: 'ترتيب الملفات', description: 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.' },
+  { id: 'library-density', categoryId: 'library', title: 'كثافة بطاقات المكتبة', description: 'حجم بطاقات الكتب والمسافات بينها.' },
   { id: 'library-import', categoryId: 'library', title: 'استيراد PDF والمجلدات', description: 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.' },
   { id: 'zoom', categoryId: 'pdf', title: 'تكبير المستند', description: 'تعديل مستوى التكبير للمستند الحالي.' },
   { id: 'continuous', categoryId: 'pdf', title: 'اتجاه وطريقة تمرير PDF الافتراضيان', description: 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.' },
@@ -727,6 +733,8 @@ export default function SettingsCenterPage() {
   });
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
   const [librarySort, setLibrarySort] = useState(() => readJSON<{ sort?: string }>(LIBRARY_KEY, { sort: 'opened' }).sort ?? 'opened');
+  const [libraryDensity, setLibraryDensity] = useState<LibraryDensity>(() =>
+    normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_KEY, {}).density));
   const [performance, setPerformance] = useState<PerformanceSettings>(() => ({
     ...DEFAULT_PERFORMANCE, ...readJSON<Partial<PerformanceSettings>>(PERFORMANCE_KEY, {}),
   }));
@@ -815,7 +823,7 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(SMART_DOCK_KEY, smartDock); }, [smartDock]);
   useEffect(() => { writeJSON(PEN_PRESETS_KEY, penPresets); }, [penPresets]);
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
-  useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort }); }, [librarySort]);
+  useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort, density: libraryDensity }); }, [librarySort, libraryDensity]);
   useEffect(() => { writeJSON(PERFORMANCE_KEY, performance); }, [performance]);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
@@ -1222,7 +1230,10 @@ export default function SettingsCenterPage() {
         updateSetting('density', DEFAULT_SETTINGS.density);
         updateSetting('fontScale', DEFAULT_SETTINGS.fontScale);
         break;
-      case 'library': setLibrarySort('opened'); break;
+      case 'library':
+        setLibrarySort('opened');
+        setLibraryDensity(DEFAULT_LIBRARY_DENSITY);
+        break;
       case 'pdf':
         updateScroll(DEFAULT_SCROLL_SETTINGS);
         if (viewState) updateView({ zoom: 1, fit: 'width' });
@@ -1703,6 +1714,18 @@ export default function SettingsCenterPage() {
       }
       case 'library': return (
         <div className="space-y-3">
+          <SettingCard id="library-density" title={t('كثافة بطاقات المكتبة', 'Library card density')} description={t('يتغير حجم أغلفة الكتب والمسافات بينها فقط، مع بقاء بقية واجهة التطبيق كما هي. الوضع المتوسط هو الافتراضي.', 'Changes book cover size and spacing only. The rest of the app keeps its own density. Medium is the default.')}>
+            <ChoiceButtons<LibraryDensity>
+              value={libraryDensity}
+              testPrefix="library-density"
+              onChange={setLibraryDensity}
+              options={[
+                { value: 'large', label: t('كبيرة', 'Large') },
+                { value: 'medium', label: t('متوسطة', 'Medium') },
+                { value: 'compact', label: t('مضغوطة', 'Compact') },
+              ]}
+            />
+          </SettingCard>
           <SettingCard id="library-sort" title="ترتيب الملفات" description="يُستخدم هذا الاختيار في شاشة المكتبة، ويظل زر الترتيب السريع متاحًا هناك.">
             <SelectField testId="select-library-sort" label="الترتيب الافتراضي" value={librarySort} onChange={setLibrarySort} options={[
               { value: 'opened', label: 'آخر فتح' }, { value: 'updated', label: 'آخر تعديل' }, { value: 'created', label: 'تاريخ الإضافة' },
