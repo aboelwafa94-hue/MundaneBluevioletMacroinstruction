@@ -400,6 +400,8 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
    assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none !important;/);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface \[data-testid="button-reader-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
+   assert.match(dock, /dataHandleOnly=\{readerControls\.collapseLevel === 0\}/);
+   assert.match(dockCss, /\[data-testid="button-reader-controls-toggle"\]\[data-handle-only="true"\] > \.fullscreen-collapse-handle\s*\{[^}]*background:\s*transparent !important/);
     assert.match(dockCss, /\.fullscreen-collapse-handle\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.34\)/s);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface:not\(\[data-collapse-level="0"\]\) \[data-testid="button-reader-controls-toggle"\]:hover \.fullscreen-collapse-handle/);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\] \.fullscreen-collapse-handle\s*\{[^}]*background:\s*transparent !important;[^}]*box-shadow:\s*none !important/s);
