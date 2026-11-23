@@ -271,6 +271,18 @@
 .fullscreen-reader-controls-surface[data-collapse-level="0"]::before {
   display: none !important;
 }
+.fullscreen-reader-controls-surface [data-testid="button-reader-controls-toggle"][data-handle-only="true"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.fullscreen-reader-controls-surface [data-testid="button-reader-controls-toggle"][data-handle-only="true"] > .fullscreen-collapse-handle {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 .fullscreen-reader-controls-surface [data-testid="button-reader-controls-toggle"] {
   background: transparent !important;
   border: 0 !important;

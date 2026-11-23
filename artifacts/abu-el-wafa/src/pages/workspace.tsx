@@ -6010,6 +6010,7 @@ function Workspace({
                dir="ltr" className="theme-chrome fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border-0 p-0 shadow-none">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
+                  dataHandleOnly={readerControls.collapseLevel === 0}
                   onClick={() => setReaderControls((state) => {
                     const next = nextReaderControlsVisibility(state);
                     return { ...state, ...next, collapsed: next.collapseLevel < 2 };
@@ -7470,9 +7471,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   );
 });
 
-function IconBtn({ children, label, onClick, disabled, active, testId, expanded, className }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean; className?: string }) {
+function IconBtn({ children, label, onClick, disabled, active, testId, expanded, dataHandleOnly, className }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean; dataHandleOnly?: boolean; className?: string }) {
   return (
-    <button type="button" data-testid={testId} title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled}
+    <button type="button" data-testid={testId} data-handle-only={dataHandleOnly ? 'true' : undefined} title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled}
       className={cn('size-8 grid place-items-center rounded-md transition-colors disabled:opacity-30 disabled:pointer-events-none',
         active ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary', className)}>
       {children}
