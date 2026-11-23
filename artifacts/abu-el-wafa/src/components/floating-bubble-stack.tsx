@@ -39,6 +39,12 @@ type BubbleContextValue = {
 const LAYOUT_KEY = 'aew:floating-bubble-layout';
 const BUBBLE_SIZE = 48;
 const CONTEXT = createContext<BubbleContextValue | null>(null);
+const MINI_CALCULATOR_KEYS = [
+  'function', 'function', 'function', 'operator',
+  'clear', 'function', 'number', 'operator',
+  'number', 'number', 'number', 'operator',
+  'number', 'number', 'number', 'equal',
+] as const;
 
 function readBubbleLayout(): BubbleLayout {
   const saved = readJSON<Partial<BubbleLayout>>(LAYOUT_KEY, {});
@@ -68,10 +74,23 @@ function BubbleVisual({ bubble }: { bubble: FloatingBubbleRegistration }) {
   if (bubble.kind !== 'calculator') return <FileText aria-hidden="true" className="size-5 text-[hsl(var(--gold))]" />;
   return (
     <span aria-hidden="true" className="floating-bubble-visual">
-      <span className="floating-mini-calculator" data-calculator-theme={bubble.visualTheme ?? 'neutral'}>
-        <span className="floating-mini-calculator-screen"><span>123</span></span>
+      <span
+        className="floating-mini-calculator"
+        data-testid="floating-mini-calculator"
+        data-calculator-theme={bubble.visualTheme ?? 'neutral'}
+      >
+        <span className="floating-mini-calculator-topline">
+          <span className="floating-mini-calculator-brand-mark" />
+          <span className="floating-mini-calculator-status-dots"><i /><i /><i /></span>
+        </span>
+        <span className="floating-mini-calculator-screen">
+          <span className="floating-mini-calculator-mode">DEG</span>
+          <span className="floating-mini-calculator-reading">123</span>
+        </span>
         <span className="floating-mini-calculator-keys">
-          {Array.from({ length: 12 }, (_, index) => <span key={index} />)}
+          {MINI_CALCULATOR_KEYS.map((kind, index) => (
+            <span key={index} className={`floating-mini-calculator-key is-${kind}`} />
+          ))}
         </span>
       </span>
     </span>
