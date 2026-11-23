@@ -71,6 +71,8 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     );
     await db.createDoc(meta('presentation-one', 'pptx', 'Biology lesson', 4, 'biology'), new Blob([pptxBytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
     await db.createDoc(meta('note-one', 'note', 'Study note', 1, 'biology'));
+    await db.saveStartupPortrait(new Blob(['saved startup portrait'], { type: 'image/jpeg' }));
+    await db.saveStartupBackground(new Blob(['saved startup background'], { type: 'image/webp' }));
     const photoBlobKey = 'aew:whiteboard-photo:local-test-photo';
     const photoBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
     await db.putBlob(photoBlobKey, new Blob([photoBytes], { type: 'image/png' }));
@@ -149,6 +151,8 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     await db.deleteDoc('presentation-one');
     await db.saveAnnotationBatch(sharedBoardOwner, [[sharedBoardPage, []]]);
     await db.deleteBlob(photoBlobKey);
+    await db.deleteStartupPortrait();
+    await db.deleteStartupBackground();
     storage.removeItem(whiteboardPhotoLibraryKey);
     await db.deleteFolder('biology');
     await db.deleteFolder('grade-3');
@@ -167,6 +171,8 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     assert.deepEqual(new Uint8Array(await (await db.getBlob('pdf-one'))!.arrayBuffer()), pdfBytes);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('large-pdf'))!.arrayBuffer()), largePdfBytes);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('presentation-one'))!.arrayBuffer()), pptxBytes);
+    assert.equal(await (await db.getStartupPortrait())?.text(), 'saved startup portrait');
+    assert.equal(await (await db.getStartupBackground())?.text(), 'saved startup background');
     assert.equal((await db.getDoc('note-one'))?.kind, 'note');
     assert.deepEqual((await db.getAnnotations(notePage)).map((item) => item.id), ['note-page-mark']);
     assert.deepEqual((await db.getAnnotations(noteBoard)).map((item) => item.id), ['note-board-mark']);

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  deleteStartupPortrait, deleteThemeWallpaper, getStartupPortrait, getThemeWallpaper,
-  saveStartupPortrait, saveThemeWallpaper, type ThemeWallpaper,
+  deleteStartupBackground, deleteStartupPortrait, deleteThemeWallpaper, getStartupBackground,
+  getStartupPortrait, getThemeWallpaper, saveStartupBackground, saveStartupPortrait, saveThemeWallpaper,
+  type ThemeWallpaper,
 } from './db';
 import { applyAppLanguage, localizeText, normalizeAppLanguage } from './app-language';
 import {
@@ -19,6 +20,9 @@ import {
   resolveThemePaletteRecord, THEME_PALETTE_CSS_VARIABLE_NAMES, themePaletteCssVariables,
   type ThemePaletteRecord,
 } from './theme-palette-catalog';
+import {
+  createDefaultStartupSplashDesign, normalizeStartupSplashDesign, type StartupSplashDesign,
+} from './startup-splash-design';
 
 export type BoardBackground = 'light' | 'dark' | 'custom';
 export type { AppTheme, ThemePreference, ThemeSurfaceColors, ThemeWallpaperAdjustments } from './theme-appearance';
@@ -54,6 +58,7 @@ export interface Settings {
   startupPortraitOverlay: number;
   startupCaptionAr: string;
   startupCaptionEn: string;
+  startupSplashDesign: StartupSplashDesign;
   accent: AppAccent;
   density: InterfaceDensity;
   fontScale: number;
@@ -70,6 +75,9 @@ interface Ctx extends Settings {
   startupPortraitUrl: string | null;
   saveStartupPortrait: (blob: Blob) => Promise<void>;
   clearStartupPortrait: () => Promise<void>;
+  startupBackgroundUrl: string | null;
+  saveStartupBackground: (blob: Blob) => Promise<void>;
+  clearStartupBackground: () => Promise<void>;
   setValue: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   previewThemePaletteId: string | null;
   previewThemePalette: (id: string | null) => void;
@@ -104,6 +112,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startupPortraitOverlay: DEFAULT_STARTUP_PORTRAIT_OVERLAY,
   startupCaptionAr: 'مساحة هادئة للشرح، والقراءة، وإضافة الملاحظات على ملفاتك التعليمية.',
   startupCaptionEn: 'A focused workspace for teaching, reading, and annotating your study materials.',
+  startupSplashDesign: createDefaultStartupSplashDesign('dark'),
   accent: 'petrol',
   density: 'comfortable',
   fontScale: 100,
@@ -213,6 +222,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       startupCaptionEn: typeof saved.startupCaptionEn === 'string'
         ? saved.startupCaptionEn.slice(0, 180)
         : DEFAULT_SETTINGS.startupCaptionEn,
+      startupSplashDesign: normalizeStartupSplashDesign(saved.startupSplashDesign, {
+        theme: saved.theme === 'light' ? 'light' : 'dark',
+        captionAr: typeof saved.startupCaptionAr === 'string' ? saved.startupCaptionAr : DEFAULT_SETTINGS.startupCaptionAr,
+        captionEn: typeof saved.startupCaptionEn === 'string' ? saved.startupCaptionEn : DEFAULT_SETTINGS.startupCaptionEn,
+        portraitAdjustments: saved.startupPortraitAdjustments,
+        portraitOverlay: saved.startupPortraitOverlay,
+      }),
       accent: saved.accent === 'blue' || saved.accent === 'gold' || saved.accent === 'custom' ? saved.accent : 'petrol',
       density: saved.density === 'compact' ? 'compact' : 'comfortable',
       fontScale: Number.isFinite(saved.fontScale) ? Math.max(90, Math.min(110, saved.fontScale!)) : 100,
@@ -227,6 +243,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [startupPortraitUrl, setStartupPortraitUrl] = useState<string | null>(null);
   const startupPortraitUrlRef = useRef<string | null>(null);
   const startupPortraitRequestRef = useRef(0);
+  const [startupBackgroundUrl, setStartupBackgroundUrl] = useState<string | null>(null);
+  const startupBackgroundUrlRef = useRef<string | null>(null);
+  const startupBackgroundRequestRef = useRef(0);
   const replaceWallpaperUrl = useCallback((theme: AppTheme, nextUrl: string | null) => {
     const previousUrl = wallpaperUrlsRef.current[theme];
     if (previousUrl && previousUrl !== nextUrl) URL.revokeObjectURL(previousUrl);
@@ -262,9 +281,27 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     });
     return () => { startupPortraitRequestRef.current += 1; };
   }, [replaceStartupPortraitUrl]);
+  const replaceStartupBackgroundUrl = useCallback((nextUrl: string | null) => {
+    const previousUrl = startupBackgroundUrlRef.current;
+    if (previousUrl && previousUrl !== nextUrl) URL.revokeObjectURL(previousUrl);
+    startupBackgroundUrlRef.current = nextUrl;
+    setStartupBackgroundUrl(nextUrl);
+  }, []);
+  useEffect(() => {
+    const requestId = ++startupBackgroundRequestRef.current;
+    void getStartupBackground().then((blob) => {
+      if (requestId === startupBackgroundRequestRef.current && blob) {
+        replaceStartupBackgroundUrl(URL.createObjectURL(blob));
+      }
+    }).catch(() => {
+      // A missing or unavailable custom background must not delay startup.
+    });
+    return () => { startupBackgroundRequestRef.current += 1; };
+  }, [replaceStartupBackgroundUrl]);
   useEffect(() => () => {
     for (const url of Object.values(wallpaperUrlsRef.current)) if (url) URL.revokeObjectURL(url);
     if (startupPortraitUrlRef.current) URL.revokeObjectURL(startupPortraitUrlRef.current);
+    if (startupBackgroundUrlRef.current) URL.revokeObjectURL(startupBackgroundUrlRef.current);
     const root = document.documentElement;
     root.style.removeProperty('--aew-app-wallpaper');
     root.style.removeProperty('--aew-app-wallpaper-overlay');
@@ -307,6 +344,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await deleteStartupPortrait();
     if (requestId === startupPortraitRequestRef.current) replaceStartupPortraitUrl(null);
   }, [replaceStartupPortraitUrl]);
+  const persistStartupBackground = useCallback(async (blob: Blob) => {
+    const requestId = ++startupBackgroundRequestRef.current;
+    await saveStartupBackground(blob);
+    if (requestId === startupBackgroundRequestRef.current) {
+      replaceStartupBackgroundUrl(URL.createObjectURL(blob));
+    }
+  }, [replaceStartupBackgroundUrl]);
+  const removeStartupBackground = useCallback(async () => {
+    const requestId = ++startupBackgroundRequestRef.current;
+    await deleteStartupBackground();
+    if (requestId === startupBackgroundRequestRef.current) replaceStartupBackgroundUrl(null);
+  }, [replaceStartupBackgroundUrl]);
   useEffect(() => writeJSON(KEY, s), [s]);
   useEffect(() => {
     if (s.themePreference !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
@@ -429,6 +478,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     previewThemePaletteId, previewThemePalette, applyThemePalette,
     themeWallpaperUrls, saveThemeWallpaper: persistThemeWallpaper, clearThemeWallpaper: removeThemeWallpaper,
     startupPortraitUrl, saveStartupPortrait: persistStartupPortrait, clearStartupPortrait: removeStartupPortrait,
+    startupBackgroundUrl, saveStartupBackground: persistStartupBackground, clearStartupBackground: removeStartupBackground,
   }}>{children}</SettingsCtx.Provider>;
 }
 
