@@ -76,6 +76,7 @@ import {
   type WhiteboardPageInfo, type WhiteboardPageState, type WhiteboardTemplate, type WhiteboardPhotoAsset,
 } from '@/lib/whiteboard-state';
 import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from '@/lib/whiteboard-page-layout';
+import { shouldUpdateWhiteboardFitZoom } from '@/lib/whiteboard-fit-stability.mjs';
 import { capturePageFlowAnchor, pageFlowScrollPosition } from '@/lib/page-flow-anchor';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
@@ -3342,11 +3343,15 @@ function Workspace({
   useEffect(() => {
     if (!fit || !sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
+    const updateFittedZoom = (target: number) => setZoom((current) =>
+      layer !== 'board' || shouldUpdateWhiteboardFitZoom(current, target, fitApplied.current, explicitlyRequested)
+        ? target
+        : current);
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
     if (layer === 'page' && !isFs && preserveZoomOnResize && pageSettings.preserveViewOnResize
       && fitApplied.current && !explicitlyRequested && !toolbarInsetReflowPending.current) return;
     if (isPdfFullscreen && fit === 'stretch') {
-      setZoom(1);
+      updateFittedZoom(1);
     } else if (isPdfFullscreen) {
       const source = sizes[fullscreenFitReferencePage.current - 1] ?? sizes[0];
       const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
@@ -3354,16 +3359,16 @@ function Workspace({
       const pageHeight = rotated ? source.w : source.h;
       const displayMode: PdfDisplayFit = fit === 'width' || fit === 'page' || fit === 'fill' ? fit : 'fill';
       const geometry = computePdfDisplayGeometry(pageWidth, pageHeight, box.w, box.h, displayMode);
-      setZoom(Math.max(0.2, Math.min(12, geometry.scale)));
+      updateFittedZoom(Math.max(0.2, Math.min(12, geometry.scale)));
     } else if (fit === 'width') {
       const horizontalInset = isFs ? 0 : 24;
-      setZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / maxPtW)));
+      updateFittedZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / maxPtW)));
     } else {
       const s = layer === 'board'
         ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
         : sizes[pageRef.current - 1] ?? sizes[0];
       const horizontalFitInset = isFullscreenPptx ? 0 : 24;
-      setZoom(Math.max(0.2, Math.min(4, Math.min((box.w - horizontalFitInset) / s.w, (box.h - pagePad - bottomPad) / s.h))));
+      updateFittedZoom(Math.max(0.2, Math.min(4, Math.min((box.w - horizontalFitInset) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
@@ -5164,7 +5169,7 @@ function Workspace({
         assetId: asset.blobKey,
         ...placement,
         opacity: 1,
-        placement: 'front',
+        placement: 'behind',
         lockAspectRatio: true,
       };
       const key = annotationKeyFor(layer, page);
@@ -5275,7 +5280,7 @@ function Workspace({
             assetId,
             ...placement,
             opacity: 1,
-            placement: 'front',
+            placement: 'behind',
             lockAspectRatio: true,
           };
           const key = annotationKeyFor(layer, targetPage);
@@ -6784,6 +6789,7 @@ function Workspace({
             bottom: toolbarReaderInsets.bottom,
             left: toolbarReaderInsets.left,
             touchAction: 'none',
+            scrollbarGutter: layer === 'board' ? 'stable' : 'auto',
             cursor: surfaceCursor,
             scrollSnapType: isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
           }}
