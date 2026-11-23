@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ClipboardPaste, Copy, Download, Eye, EyeOff, FileText, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
+  arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -152,6 +152,7 @@ function SolutionCoverRevealControl({ cover, pageW, pageH, scaleX, scaleY, toPag
 }
 
 function ImageAnnotation({ object }: { object: ImageObj }) {
+  const cropId = `image-crop-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [src, setSrc] = useState(object.src);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
@@ -181,9 +182,22 @@ function ImageAnnotation({ object }: { object: ImageObj }) {
         fill="#9f1239">تعذر تحميل الصورة</text>
     </g>;
   }
-  return <image href={src} x={object.x} y={object.y} width={object.width} height={object.height}
-    opacity={Math.max(0.05, Math.min(1, object.opacity ?? 1))}
-    preserveAspectRatio="none" />;
+  const crop = normalizeImageCrop(object.crop);
+  const content = imageContentRect(object);
+  const hasCrop = crop.left + crop.top + crop.right + crop.bottom > 0;
+  const centerX = object.x + object.width / 2;
+  const centerY = object.y + object.height / 2;
+  return <g transform={object.rotation ? `rotate(${object.rotation} ${centerX} ${centerY})` : undefined}>
+    {hasCrop && <defs>
+      <clipPath id={cropId} clipPathUnits="userSpaceOnUse">
+        <rect x={object.x} y={object.y} width={object.width} height={object.height} />
+      </clipPath>
+    </defs>}
+    <image href={src} x={content.x} y={content.y} width={content.w} height={content.h}
+      opacity={Math.max(0.05, Math.min(1, object.opacity ?? 1))}
+      clipPath={hasCrop ? `url(#${cropId})` : undefined}
+      preserveAspectRatio="none" />
+  </g>;
 }
 
 function SolutionCoverShape({ cover, showTeacherControls }: { cover: SolutionCoverObj; showTeacherControls: boolean }) {
@@ -479,12 +493,23 @@ type AngleConstruction = {
 const RESIZE_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 function teacherResizeBox(object: AnnObj | undefined): Box | null {
   if (!object) return null;
-  if (object.type === 'image') return { x: object.x, y: object.y, w: object.width, h: object.height };
+  if (object.type === 'image') return bbox(object);
   if (object.type === 'solution-cover') return selectionBounds(object.points);
   return null;
 }
 function resizeTeacherObject(object: AnnObj, start: Box, next: Box): AnnObj {
-  if (object.type === 'image') return { ...object, x: next.x, y: next.y, width: next.w, height: next.h };
+  if (object.type === 'image') {
+    const quarterTurned = Math.abs(Math.round((object.rotation ?? 0) / 90)) % 2 === 1;
+    const width = quarterTurned ? next.h : next.w;
+    const height = quarterTurned ? next.w : next.h;
+    return {
+      ...object,
+      x: next.x + next.w / 2 - width / 2,
+      y: next.y + next.h / 2 - height / 2,
+      width,
+      height,
+    };
+  }
   if (object.type === 'solution-cover') return { ...object, points: scalePointsToBox(object.points, start, next) };
   return object;
 }
@@ -558,6 +583,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const [editing, setEditing] = useState<Editing | null>(null);
   const [handwritingDialogOpen, setHandwritingDialogOpen] = useState(false);
   const [handwritingDialogStrokes, setHandwritingDialogStrokes] = useState<StrokeObj[]>([]);
+  const [imageCropPanelOpen, setImageCropPanelOpen] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
   const scrollSelectionPointers = useRef(new Set<number>());
@@ -689,6 +715,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const selBox = useMemo(() => unionBox(objects.filter((o) => !o.hidden && selSet.has(o.id))), [objects, selSet]);
   const selectedTeacher = selected.length === 1 ? objects.find((object) => object.id === selected[0]) : undefined;
   const selectedTeacherBox = teacherResizeBox(selectedTeacher);
+  useEffect(() => { setImageCropPanelOpen(false); }, [selectedTeacher?.id]);
   useEffect(() => {
     if (resizePreview && !selected.includes(resizePreview.id)) setResizePreview(null);
   }, [resizePreview, selected]);
@@ -696,6 +723,20 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const updateSelectedTeacher = (patch: Partial<ImageObj | SolutionCoverObj | ExamQuestionObj>) => {
     if (!selectedTeacher) return;
     commitObjects(objectsRef.current.map((object) => object.id === selectedTeacher.id ? { ...object, ...patch } as AnnObj : object));
+  };
+  const moveSelectedImageStack = (direction: -1 | 1) => {
+    if (selectedTeacher?.type !== 'image') return;
+    const next = [...objectsRef.current];
+    const placement = selectedTeacher.placement ?? 'regular';
+    const peerIndexes = next.flatMap((object, index) =>
+      object.type === 'image' && (object.placement ?? 'regular') === placement ? [index] : [],
+    );
+    const currentPosition = peerIndexes.findIndex((index) => next[index]?.id === selectedTeacher.id);
+    const neighborIndex = peerIndexes[currentPosition + direction];
+    if (currentPosition < 0 || neighborIndex == null) return;
+    const currentIndex = peerIndexes[currentPosition]!;
+    [next[currentIndex], next[neighborIndex]] = [next[neighborIndex]!, next[currentIndex]!];
+    commitObjects(next);
   };
   const removeSelectedTeacher = () => {
     if (!selectedTeacher) return;
@@ -1886,12 +1927,59 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
             <button type="button" data-testid="button-teacher-image-ratio" aria-pressed={!!selectedTeacher.lockAspectRatio}
               onClick={() => updateSelectedTeacher({ lockAspectRatio: !selectedTeacher.lockAspectRatio })}
               className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{selectedTeacher.lockAspectRatio ? 'حرر النسبة' : 'ثبّت النسبة'}</button>
+            <button type="button" data-testid="button-teacher-image-rotate"
+              onClick={() => updateSelectedTeacher({ rotation: ((selectedTeacher.rotation ?? 0) + 90) % 360 })}
+              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-[11px] hover:bg-secondary">
+              <RotateCcw className="size-3.5" />تدوير 90°
+            </button>
+            <button type="button" data-testid="button-teacher-image-crop" aria-expanded={imageCropPanelOpen}
+              onClick={() => setImageCropPanelOpen((open) => !open)}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{imageCropPanelOpen ? 'إخفاء القص' : 'قص الصورة'}</button>
+            <button type="button" data-testid="button-teacher-image-placement-behind"
+              aria-pressed={selectedTeacher.placement === 'behind'}
+              onClick={() => updateSelectedTeacher({ placement: 'behind' })}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">خلف الكتابة</button>
+            <button type="button" data-testid="button-teacher-image-placement-front"
+              aria-pressed={selectedTeacher.placement !== 'behind'}
+              onClick={() => updateSelectedTeacher({ placement: 'front' })}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">أمام الكتابة</button>
+            <button type="button" data-testid="button-teacher-image-layer-up" title="تقديم الصورة بين الصور في طبقتها"
+              onClick={() => moveSelectedImageStack(1)}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">تقديم الصورة</button>
+            <button type="button" data-testid="button-teacher-image-layer-down" title="تأخير الصورة بين الصور في طبقتها"
+              onClick={() => moveSelectedImageStack(-1)}
+              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">تأخير الصورة</button>
             <button type="button" data-testid="button-teacher-image-duplicate" onClick={() => {
               const copy: ImageObj = { ...selectedTeacher, id: uid(), x: selectedTeacher.x + 12 / Math.max(scale, 0.5), y: selectedTeacher.y + 12 / Math.max(scale, 0.5) };
               commitObjects([...objectsRef.current, copy]);
               onSelect([copy.id]);
             }} className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">تكرار</button>
             <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف القصاصة</button>
+            {imageCropPanelOpen && (
+              <div data-testid="teacher-image-crop-controls" className="basis-full space-y-1 border-t border-border/70 px-2 pt-2">
+                {([
+                  ['left', 'قص من اليسار'],
+                  ['top', 'قص من الأعلى'],
+                  ['right', 'قص من اليمين'],
+                  ['bottom', 'قص من الأسفل'],
+                ] as const).map(([side, label]) => {
+                  const crop = normalizeImageCrop(selectedTeacher.crop);
+                  return <label key={side} className="grid grid-cols-[90px_1fr_32px] items-center gap-2 text-[10px] text-muted-foreground">
+                    <span>{label}</span>
+                    <input data-testid={`teacher-image-crop-${side}`} type="range" min={0} max={45} step={1}
+                      value={Math.round(crop[side] * 100)}
+                      onChange={(event) => updateSelectedTeacher({
+                        crop: normalizeImageCrop({ ...crop, [side]: Number(event.currentTarget.value) / 100 }),
+                      })}
+                      className="w-full accent-[hsl(var(--petrol))]" />
+                    <output>{Math.round(crop[side] * 100)}%</output>
+                  </label>;
+                })}
+                <button type="button" data-testid="button-teacher-image-reset-crop"
+                  onClick={() => updateSelectedTeacher({ crop: { left: 0, top: 0, right: 0, bottom: 0 } })}
+                  className="min-h-8 rounded-md border border-border/70 px-2 text-[10px] hover:bg-secondary">إلغاء القص</button>
+              </div>
+            )}
           </>}
           {selectedTeacher.type === 'solution-cover' && <>
             <button type="button" data-testid="button-teacher-object-delete" aria-label="حذف الغطاء" title="حذف الغطاء"
