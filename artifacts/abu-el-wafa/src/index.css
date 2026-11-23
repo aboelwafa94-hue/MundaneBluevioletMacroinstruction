@@ -458,6 +458,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   pointer-events: none;
 }
 :root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface::before {
+  /* Anchor to the viewport so route content height cannot rescale the wallpaper. */
+  position: fixed;
   inset: -24px;
   background-image: var(--aew-app-wallpaper, none);
   background-repeat: no-repeat;
@@ -469,6 +471,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   transform-origin: var(--aew-app-wallpaper-position, 50% 50%);
 }
 :root[data-aew-wallpaper-active="true"] .aew-app-wallpaper-surface::after {
+  position: fixed;
   inset: 0;
   background: var(--aew-app-wallpaper-overlay, transparent);
 }
