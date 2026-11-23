@@ -693,8 +693,8 @@ export default function Library() {
         </div>
 
         <div className="px-4 md:px-10 pt-6 md:pt-9 pb-16 max-w-[1500px]">
-          <header className="flex flex-wrap items-center gap-4 mb-6">
-            <div className="min-w-[10rem] max-w-full flex-1">
+          <header className="mb-5 flex flex-wrap items-center gap-x-2.5 gap-y-3 lg:flex-nowrap">
+            <div className={cn('min-w-0 max-w-full', scope === 'library' && !activeFolder && !query.trim() ? 'w-[7rem] flex-none' : 'min-w-[10rem] flex-1')}>
               {(canGoBack || activeFolder) && <div className="mb-1 flex min-w-0 items-center gap-2">
                 {canGoBack && <button type="button" data-testid="button-library-back" onClick={goBack}
                   aria-label={t('رجوع', 'Back')} title={t('رجوع', 'Back')}
@@ -711,23 +711,23 @@ export default function Library() {
                   </span>)}
                 </nav>}
               </div>}
-              <h1 data-testid="text-view-title" className="font-display text-3xl md:text-[40px] leading-[1.15] truncate">{heading}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
+              <h1 data-testid="text-view-title" className="truncate font-display text-3xl leading-[1.15]">{heading}</h1>
+              <p className="mt-1 text-xs text-muted-foreground">
               {scope === 'workspaces' ? t('حفظ محلي لترتيب اللوحات ومواقع القراءة', 'Local saves of pane layout and reading positions') : showFolderGrid ? t(`${folders.filter((f) => (f.parentId ?? null) === folderId).length} مجلدات`, `${folders.filter((f) => (f.parentId ?? null) === folderId).length} folders`) : t(`${visible.length} من ${docs.length} ملفات`, `${visible.length} of ${docs.length} files`)}
               </p>
             </div>
-            {scope !== 'workspaces' && <div data-testid="library-kind-filters" className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">
-              <div className="flex max-w-full flex-wrap p-1 rounded-xl bg-card border border-border">
+            {scope !== 'workspaces' && <div data-testid="library-kind-filters" className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto lg:w-auto lg:shrink-0">
+              <div className="flex w-fit max-w-full flex-nowrap overflow-x-auto rounded-xl border border-border bg-card p-1 scrollbar-none">
                 {([['all', 'الكل', 'All', LayoutGrid], ['pdf', 'PDF', 'PDF', FileText], ['pptx', 'عروض PPTX', 'PPTX', Presentation], ['note', 'ملاحظات', 'Notes', PenLine], ['folders', 'مجلدات', 'Folders', FolderIcon]] as const).map(([id, a, e, Icon]) => (
                   <button key={id} data-testid={`filter-${id}`} onClick={() => { setKind(id); if (id === 'all' || id === 'folders' || id === 'pdf') { setFolderId(null); setScope('library'); } }}
-                    className={cn('h-8 shrink-0 whitespace-nowrap px-3 rounded-lg text-sm flex items-center gap-1.5 transition-colors', kind === id ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70')}>
-                    <Icon className="size-3.5" /><L ar={a} en={e} inline />
+                    className={cn('flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs transition-colors sm:px-2.5', kind === id ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground')}>
+                    <Icon className="size-3.5 shrink-0" /><L ar={a} en={e} inline />
                   </button>
                 ))}
               </div>
             </div>}
             {scope !== 'workspaces' && <>
-              <div data-testid="library-search-control" className="relative min-w-[9rem] max-w-[18rem] grow shrink basis-48">
+              <div data-testid="library-search-control" className="relative min-w-[8rem] max-w-[18rem] grow shrink basis-40 lg:min-w-0 lg:basis-28 xl:basis-40">
                 <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <input data-testid="input-search" aria-label={t('البحث في الملفات والمجلدات', 'Search documents and folders')} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('ابحث باسم الملف أو المجلد…', 'Search by file or folder name…')}
                   className="w-full h-10 rounded-xl bg-card border border-border ps-9 pe-9 text-sm outline-none focus:border-ring transition-colors placeholder:text-muted-foreground" />
@@ -736,7 +736,7 @@ export default function Library() {
               {scope !== 'recent' && !showFolderGrid && (
                 <DropdownMenu dir="rtl">
                   <DropdownMenuTrigger asChild>
-                    <button data-testid="button-sort" className="h-10 shrink-0 px-3 rounded-xl border border-border text-sm flex items-center gap-2 hover:bg-secondary"><ArrowDownUp className="size-4" />{t('ترتيب', 'Sort')}</button>
+                    <button data-testid="button-sort" className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border px-2.5 text-sm hover:bg-secondary"><ArrowDownUp className="size-4 shrink-0" />{t('ترتيب', 'Sort')}</button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuLabel>{t('ترتيب حسب', 'Sort by')}</DropdownMenuLabel>
@@ -1192,10 +1192,10 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
     return parts.join(' / ');
   })();
   return (
-    <div className={cn('group rise rounded-xl', dropActive && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }} data-testid={`card-doc-${doc.id}`} data-library-density={density}
+    <div className={cn('group rise rounded-xl', density === 'compact' && 'rounded-lg', dropActive && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }} data-testid={`card-doc-${doc.id}`} data-library-density={density}
       draggable={draggable} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="relative">
-        <button data-testid={`button-open-${doc.id}`} aria-label={doc.title} onClick={onOpen} title={doc.title} className="block w-full aspect-[3/4] rounded-lg overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring">
+        <button data-testid={`button-open-${doc.id}`} aria-label={doc.title} onClick={onOpen} title={doc.title} className={cn('block w-full aspect-[3/4] overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring', density === 'compact' ? 'rounded-md' : 'rounded-lg')}>
           {doc.thumbnail ? (
             <img src={doc.thumbnail} alt={doc.title} loading="lazy" className="w-full h-full object-cover object-top" />
           ) : doc.kind === 'pptx' ? (
@@ -1224,14 +1224,14 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
         <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite}
           aria-label={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
           title={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
-          className={cn('absolute top-2 end-2 size-8 rounded-full grid place-items-center transition-all duration-200', doc.favorite ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))] opacity-100' : 'bg-[hsl(220_45%_12%/0.7)] text-[hsl(40_30%_90%)] opacity-0 group-hover:opacity-100 focus:opacity-100')}>
+          className={cn('absolute end-2 top-2 grid size-10 place-items-center rounded-full transition-all duration-200', doc.favorite ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))] opacity-100' : 'bg-[hsl(220_45%_12%/0.7)] text-[hsl(40_30%_90%)] opacity-100')}>
           <Star className={cn('size-4 transition-transform', doc.favorite && 'fill-current scale-110')} />
         </button>
       </div>
-      <div className="mt-2 flex items-start gap-1">
+      <div className="mt-1.5 flex items-start gap-1">
         <div className="min-w-0 flex-1">
-          <button onClick={onOpen} aria-label={doc.title} className="line-clamp-2 min-h-[2.5em] w-full text-start text-[13px] font-medium hover:text-[hsl(var(--gold))] transition-colors" title={doc.title}>{doc.title}</button>
-          <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+          <button onClick={onOpen} aria-label={doc.title} className={cn('line-clamp-2 min-h-[2.5em] w-full text-start font-medium transition-colors hover:text-[hsl(var(--gold))]', density === 'large' ? 'text-sm' : density === 'compact' ? 'text-xs' : 'text-[13px]')} title={doc.title}>{doc.title}</button>
+          <div className={cn('mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground', density === 'compact' ? 'text-[10px]' : density === 'large' ? 'text-xs' : 'text-[11px]')}>
             <span className="font-mono-num">{doc.pageCount}</span> {t('صفحة', 'pp')}
             {doc.size > 0 && <><span>·</span><span dir="ltr" className="font-mono-num">{formatBytes(doc.size)}</span></>}
             {folder && <><span>·</span><FolderIcon className="size-3" /><span className="truncate" title={location}>{location}</span></>}
