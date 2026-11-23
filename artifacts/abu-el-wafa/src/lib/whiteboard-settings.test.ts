@@ -398,11 +398,11 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
     assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\)/s);
    const fullscreenBarRule = dockCss.match(/\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
    assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
-   assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none !important;/);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface \[data-testid="button-reader-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
     assert.match(dockCss, /\.fullscreen-collapse-handle\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.34\)/s);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface:not\(\[data-collapse-level="0"\]\) \[data-testid="button-reader-controls-toggle"\]:hover \.fullscreen-collapse-handle/);
-   assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\] \.fullscreen-collapse-handle\s*\{[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/s);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\] \.fullscreen-collapse-handle\s*\{[^}]*background:\s*transparent !important;[^}]*box-shadow:\s*none !important/s);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > button:not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*background:\s*transparent !important/);
   assert.doesNotMatch(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*backdrop-filter:/s);
    const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';

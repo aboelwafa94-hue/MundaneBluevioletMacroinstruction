@@ -62,6 +62,12 @@
 }
 
 .calculator-shell:not([hidden]) { display: flex; }
+.floating-bubble-button[data-bubble-kind="calculator"],
+.floating-bubble-button[data-bubble-kind="pdf"] {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
 .floating-bubble-button .floating-bubble-visual {
   display: grid;
   width: 34px;
@@ -78,9 +84,8 @@
   inset: 8px;
   display: grid;
   place-items: center;
-  border: 1px solid hsl(var(--primary) / .12);
-  border-radius: 9999px;
-  background: hsl(var(--primary) / .06);
+  border: 0;
+  background: transparent;
   pointer-events: none;
   transition: transform 180ms ease;
 }
@@ -89,6 +94,37 @@
 .floating-bubble-button[data-bubble-kind="calculator"]:hover .floating-bubble-shell-calculator,
 .floating-bubble-button[data-bubble-kind="calculator"]:focus-visible .floating-bubble-shell-calculator,
 .floating-bubble-button[data-bubble-kind="calculator"]:active .floating-bubble-shell-calculator { transform: translateX(0); }
+.floating-bubble-shell-pdf {
+  position: absolute;
+  inset: 3px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transition: transform 180ms ease;
+}
+.floating-bubble-button[data-bubble-kind="pdf"][data-bubble-docked="left"] .floating-bubble-shell-pdf { transform: translateX(-24px); }
+.floating-bubble-button[data-bubble-kind="pdf"][data-bubble-docked="right"] .floating-bubble-shell-pdf { transform: translateX(24px); }
+.floating-bubble-button[data-bubble-kind="pdf"]:hover .floating-bubble-shell-pdf,
+.floating-bubble-button[data-bubble-kind="pdf"]:focus-visible .floating-bubble-shell-pdf,
+.floating-bubble-button[data-bubble-kind="pdf"]:active .floating-bubble-shell-pdf { transform: translateX(0); }
+.floating-mini-document-cover {
+  box-sizing: border-box;
+  display: block;
+  width: 31px;
+  height: 42px;
+  overflow: hidden;
+  border: 1px solid rgb(20 35 40 / 35%);
+  border-inline-start: 3px solid rgb(20 35 40 / 48%);
+  border-radius: 3px;
+  background: white;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 28%);
+}
+.floating-mini-document-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .floating-mini-calculator {
   --mini-body: #d7d8d6;
   --mini-edge: #a5a8a6;
