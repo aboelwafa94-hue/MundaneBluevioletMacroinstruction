@@ -1,5 +1,8 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ClipboardPaste, Copy, Download, Eye, EyeOff, FileText, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowDown, ArrowUp, BringToFront, ClipboardPaste, Copy, CopyPlus, Crop, Download, Eye, EyeOff,
+  FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
+} from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
@@ -9,6 +12,7 @@ import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapab
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
+import { positionImageToolbar } from '@/lib/image-toolbar-position';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
@@ -25,6 +29,10 @@ import {
   setAllSolutionCoversProgress, setSolutionCoverProgress, solutionCoverProgress, solutionCoverProgressAfterDrag, toggledSolutionCover,
 } from '@/lib/solution-cover-reveal.mjs';
 import { HandwritingConversionDialog } from '@/components/handwriting-conversion-dialog';
+import {
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useSettings } from '@/lib/settings';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
@@ -53,6 +61,108 @@ function localImageUrl(assetId: string) {
     localImageUrlCache.set(assetId, cached);
   }
   return cached;
+}
+
+const IMAGE_TOOLBAR_LABELS_KEY = 'aew:image-toolbar-labels';
+const IMAGE_TOOLBAR_LABELS_CHANGE_EVENT = 'aew:image-toolbar-labels-change';
+
+function ImageToolbarButton({
+  icon, label, testId, onActivate, showLabel, pressed, destructive = false,
+}: {
+  icon: ReactNode;
+  label: string;
+  testId: string;
+  onActivate: () => void;
+  showLabel: boolean;
+  pressed?: boolean;
+  destructive?: boolean;
+}) {
+  const [longPressLabelVisible, setLongPressLabelVisible] = useState(false);
+  const longPressTimer = useRef<number | null>(null);
+  const resetLabelTimer = useRef<number | null>(null);
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+  const clearLongPressTimer = () => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+  };
+  const clearResetTimer = () => {
+    if (resetLabelTimer.current !== null) window.clearTimeout(resetLabelTimer.current);
+    resetLabelTimer.current = null;
+  };
+  useEffect(() => () => {
+    clearLongPressTimer();
+    clearResetTimer();
+  }, []);
+
+  return (
+    <button type="button" data-testid={testId} aria-label={label} aria-pressed={pressed} title={label}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        if (event.pointerType === 'mouse') return;
+        pointerStart.current = { x: event.clientX, y: event.clientY };
+        clearLongPressTimer();
+        clearResetTimer();
+        suppressClick.current = false;
+        longPressTimer.current = window.setTimeout(() => {
+          suppressClick.current = true;
+          setLongPressLabelVisible(true);
+        }, 550);
+      }}
+      onPointerMove={(event) => {
+        const start = pointerStart.current;
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+          clearLongPressTimer();
+          pointerStart.current = null;
+        }
+      }}
+      onPointerUp={(event) => {
+        event.stopPropagation();
+        clearLongPressTimer();
+        pointerStart.current = null;
+        if (suppressClick.current) {
+          resetLabelTimer.current = window.setTimeout(() => {
+            suppressClick.current = false;
+            setLongPressLabelVisible(false);
+          }, 900);
+        }
+      }}
+      onPointerCancel={(event) => {
+        event.stopPropagation();
+        clearLongPressTimer();
+        pointerStart.current = null;
+        suppressClick.current = false;
+        setLongPressLabelVisible(false);
+      }}
+      onContextMenu={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          clearResetTimer();
+          setLongPressLabelVisible(false);
+          return;
+        }
+        onActivate();
+      }}
+      className={[
+        'relative inline-flex min-h-11 min-w-11 touch-manipulation items-center justify-center rounded-md border border-transparent px-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        showLabel ? 'max-w-[84px] flex-col gap-0.5 py-1' : '',
+        pressed ? 'bg-primary/10 text-primary' : '',
+        destructive ? 'text-destructive hover:bg-destructive/10 hover:text-destructive' : '',
+      ].filter(Boolean).join(' ')}
+      style={{ touchAction: 'manipulation' }}
+    >
+      {icon}
+      {showLabel && <span className="max-w-full truncate text-[9px] leading-none">{label}</span>}
+      {longPressLabelVisible && (
+        <span role="tooltip" data-testid={`tooltip-${testId}`}
+          className="pointer-events-none absolute bottom-[calc(100%+0.35rem)] left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[11px] text-popover-foreground shadow-lg">
+          {label}
+        </span>
+      )}
+    </button>
+  );
 }
 
 function SolutionCoverRevealControl({ cover, pageW, pageH, scaleX, scaleY, toPage, onProgressChange, onToggle }: {
@@ -584,6 +694,35 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const [handwritingDialogOpen, setHandwritingDialogOpen] = useState(false);
   const [handwritingDialogStrokes, setHandwritingDialogStrokes] = useState<StrokeObj[]>([]);
   const [imageCropPanelOpen, setImageCropPanelOpen] = useState(false);
+  const [showImageToolbarLabels, setShowImageToolbarLabels] = useState(() => {
+    try {
+      return localStorage.getItem(IMAGE_TOOLBAR_LABELS_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(IMAGE_TOOLBAR_LABELS_KEY, String(showImageToolbarLabels));
+    } catch {
+      // The toolbar remains usable if local settings storage is unavailable.
+    }
+  }, [showImageToolbarLabels]);
+  useEffect(() => {
+    const syncLabels = (event: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail === 'boolean') {
+        setShowImageToolbarLabels(event.detail);
+        return;
+      }
+      try {
+        setShowImageToolbarLabels(localStorage.getItem(IMAGE_TOOLBAR_LABELS_KEY) === 'true');
+      } catch {
+        setShowImageToolbarLabels(false);
+      }
+    };
+    window.addEventListener(IMAGE_TOOLBAR_LABELS_CHANGE_EVENT, syncLabels);
+    return () => window.removeEventListener(IMAGE_TOOLBAR_LABELS_CHANGE_EVENT, syncLabels);
+  }, []);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
   const scrollSelectionPointers = useRef(new Set<number>());
@@ -737,6 +876,17 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const currentIndex = peerIndexes[currentPosition]!;
     [next[currentIndex], next[neighborIndex]] = [next[neighborIndex]!, next[currentIndex]!];
     commitObjects(next);
+  };
+  const duplicateSelectedImage = () => {
+    if (selectedTeacher?.type !== 'image') return;
+    const copy: ImageObj = {
+      ...selectedTeacher,
+      id: uid(),
+      x: selectedTeacher.x + 12 / Math.max(scale, 0.5),
+      y: selectedTeacher.y + 12 / Math.max(scale, 0.5),
+    };
+    commitObjects([...objectsRef.current, copy]);
+    onSelect([copy.id]);
   };
   const removeSelectedTeacher = () => {
     if (!selectedTeacher) return;
@@ -1657,6 +1807,34 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const displaySelectedGeometry = isEditableGeometry(displaySelectedTeacher) ? displaySelectedTeacher : null;
   const rotationHandlePoint = displaySelectedGeometry ? geometryRotationHandle(displaySelectedGeometry, scale) : null;
   const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
+  const teacherToolbarPosition = (() => {
+    if (!teacherToolbarBox) return undefined;
+    const sx = scaleX ?? scale;
+    const sy = scaleY ?? scale;
+    const pageWidth = pageW * sx;
+    const pageHeight = pageH * sy;
+    if (selectedTeacher?.type !== 'image') {
+      return {
+        left: Math.max(0, teacherToolbarBox.x * sx),
+        top: Math.max(0, teacherToolbarBox.y * sy - 38),
+      };
+    }
+    const toolbarHeight = imageCropPanelOpen ? 196 : 48;
+    return {
+      ...positionImageToolbar({
+        box: {
+          x: teacherToolbarBox.x * sx,
+          y: teacherToolbarBox.y * sy,
+          w: teacherToolbarBox.w * sx,
+          h: teacherToolbarBox.h * sy,
+        },
+        pageWidth,
+        pageHeight,
+        toolbarWidth: showImageToolbarLabels ? 480 : 340,
+        toolbarHeight,
+      }),
+    };
+  })();
   const angleSecondRayDraft = angleConstruction && draft?.type === 'line' && gesture.current?.kind === 'angle-second'
     ? { vertex: angleConstruction.vertex, firstEnd: angleConstruction.firstEnd, secondEnd: { x: draft.x2, y: draft.y2 } }
     : null;
@@ -1807,7 +1985,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         ))}
       </div>
 
-      {tool === 'select' && selectedObjects.length > 0 && selBox && (
+      {tool === 'select' && selectedObjects.length > 0 && selBox && selectedTeacher?.type !== 'image' && (
         <div data-testid="selected-annotation-clipboard" dir="rtl"
           className="absolute z-30 flex items-center gap-1 rounded-lg border border-border/80 bg-card/95 p-1 text-foreground shadow-lg backdrop-blur"
           style={{
@@ -1920,41 +2098,75 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       )}
 
       {selectedTeacher && teacherToolbarBox && (
-        <div data-testid="teacher-object-controls" dir="rtl" className="absolute z-20 flex max-w-[min(96%,480px)] flex-wrap items-center gap-1 rounded-lg border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur"
-          style={{ left: Math.max(0, teacherToolbarBox.x * (scaleX ?? scale)), top: Math.max(0, teacherToolbarBox.y * (scaleY ?? scale) - 38) }}
+        <div data-testid="teacher-object-controls" dir="rtl" className="absolute z-30 flex max-w-[min(96%,480px)] flex-wrap items-center gap-1 rounded-xl border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur"
+          style={teacherToolbarPosition}
           onPointerDown={(event) => event.stopPropagation()}>
           {selectedTeacher.type === 'image' && <>
-            <button type="button" data-testid="button-teacher-image-ratio" aria-pressed={!!selectedTeacher.lockAspectRatio}
-              onClick={() => updateSelectedTeacher({ lockAspectRatio: !selectedTeacher.lockAspectRatio })}
-              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{selectedTeacher.lockAspectRatio ? 'حرر النسبة' : 'ثبّت النسبة'}</button>
-            <button type="button" data-testid="button-teacher-image-rotate"
-              onClick={() => updateSelectedTeacher({ rotation: ((selectedTeacher.rotation ?? 0) + 90) % 360 })}
-              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-[11px] hover:bg-secondary">
-              <RotateCcw className="size-3.5" />تدوير 90°
-            </button>
-            <button type="button" data-testid="button-teacher-image-crop" aria-expanded={imageCropPanelOpen}
-              onClick={() => setImageCropPanelOpen((open) => !open)}
-              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">{imageCropPanelOpen ? 'إخفاء القص' : 'قص الصورة'}</button>
-            <button type="button" data-testid="button-teacher-image-placement-behind"
-              aria-pressed={selectedTeacher.placement === 'behind'}
-              onClick={() => updateSelectedTeacher({ placement: 'behind' })}
-              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">خلف الكتابة</button>
-            <button type="button" data-testid="button-teacher-image-placement-front"
-              aria-pressed={selectedTeacher.placement !== 'behind'}
-              onClick={() => updateSelectedTeacher({ placement: 'front' })}
-              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">أمام الكتابة</button>
-            <button type="button" data-testid="button-teacher-image-layer-up" title="تقديم الصورة بين الصور في طبقتها"
-              onClick={() => moveSelectedImageStack(1)}
-              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">تقديم الصورة</button>
-            <button type="button" data-testid="button-teacher-image-layer-down" title="تأخير الصورة بين الصور في طبقتها"
-              onClick={() => moveSelectedImageStack(-1)}
-              className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">تأخير الصورة</button>
-            <button type="button" data-testid="button-teacher-image-duplicate" onClick={() => {
-              const copy: ImageObj = { ...selectedTeacher, id: uid(), x: selectedTeacher.x + 12 / Math.max(scale, 0.5), y: selectedTeacher.y + 12 / Math.max(scale, 0.5) };
-              commitObjects([...objectsRef.current, copy]);
-              onSelect([copy.id]);
-            }} className="rounded-md px-2 py-1 text-[11px] hover:bg-secondary">تكرار</button>
-            <button type="button" data-testid="button-teacher-object-delete" onClick={removeSelectedTeacher} className="rounded-md px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10">حذف القصاصة</button>
+            <div role="group" aria-label={t('تعديل الصورة', 'Image editing')} className="flex items-center gap-0.5">
+              <ImageToolbarButton icon={<Crop className="size-4" />} label={t('قص الصورة', 'Crop image')}
+                testId="button-teacher-image-crop" showLabel={showImageToolbarLabels} pressed={imageCropPanelOpen}
+                onActivate={() => setImageCropPanelOpen((open) => !open)} />
+              <ImageToolbarButton icon={<RotateCw className="size-4" />} label={t('تدوير 90 درجة', 'Rotate 90 degrees')}
+                testId="button-teacher-image-rotate" showLabel={showImageToolbarLabels}
+                onActivate={() => updateSelectedTeacher({ rotation: ((selectedTeacher.rotation ?? 0) + 90) % 360 })} />
+              <ImageToolbarButton icon={<Ratio className="size-4" />}
+                label={selectedTeacher.lockAspectRatio ? t('تحرير نسبة الأبعاد', 'Unlock aspect ratio') : t('تثبيت نسبة الأبعاد', 'Lock aspect ratio')}
+                testId="button-teacher-image-ratio" showLabel={showImageToolbarLabels} pressed={!!selectedTeacher.lockAspectRatio}
+                onActivate={() => updateSelectedTeacher({ lockAspectRatio: !selectedTeacher.lockAspectRatio })} />
+            </div>
+            <span aria-hidden="true" className="mx-0.5 h-7 w-px shrink-0 bg-border/80" />
+            <DropdownMenu dir="rtl">
+              <DropdownMenuTrigger asChild>
+                <button type="button" data-testid="button-teacher-image-layers" aria-label={t('أدوات إضافية للصورة', 'More image tools')}
+                  title={t('أدوات إضافية للصورة', 'More image tools')}
+                  className={`inline-flex min-h-11 min-w-11 touch-manipulation items-center justify-center rounded-md border border-transparent px-1 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${showImageToolbarLabels ? 'max-w-[84px] flex-col gap-0.5 py-1' : ''}`}>
+                  <MoreVertical className="size-4" />
+                  {showImageToolbarLabels && <span className="max-w-full truncate text-[9px] leading-none">{t('الطبقات', 'Layers')}</span>}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" sideOffset={5} className="theme-chrome min-w-56">
+                <DropdownMenuLabel className="text-xs">{t('الطبقات والأدوات الإضافية', 'Layers and more tools')}</DropdownMenuLabel>
+                <DropdownMenuItem data-testid="button-teacher-image-placement-behind" onSelect={() => updateSelectedTeacher({ placement: 'behind' })} className="min-h-11">
+                  <SendToBack className="size-4" />{t('إرسال خلف الكتابة', 'Send behind writing')}
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-teacher-image-placement-front" onSelect={() => updateSelectedTeacher({ placement: 'front' })} className="min-h-11">
+                  <BringToFront className="size-4" />{t('تقديم أمام الكتابة', 'Bring in front of writing')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem data-testid="button-teacher-image-layer-up" onSelect={() => moveSelectedImageStack(1)} className="min-h-11">
+                  <ArrowUp className="size-4" />{t('تقديم الصورة في طبقتها', 'Move image forward')}
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-teacher-image-layer-down" onSelect={() => moveSelectedImageStack(-1)} className="min-h-11">
+                  <ArrowDown className="size-4" />{t('تأخير الصورة في طبقتها', 'Move image backward')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem data-testid="button-teacher-image-duplicate" onSelect={duplicateSelectedImage} className="min-h-11">
+                  <CopyPlus className="size-4" />{t('تكرار الصورة', 'Duplicate image')}
+                </DropdownMenuItem>
+                {isCurrentPage && canPasteSelection && (
+                  <DropdownMenuItem data-testid="button-teacher-image-paste" onSelect={() => onPasteSelection(pageNumber)} className="min-h-11">
+                    <ClipboardPaste className="size-4" />{t('لصق الصورة المنسوخة', 'Paste copied image')}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem checked={showImageToolbarLabels}
+                  onCheckedChange={(checked) => {
+                    const next = checked === true;
+                    setShowImageToolbarLabels(next);
+                    window.dispatchEvent(new CustomEvent(IMAGE_TOOLBAR_LABELS_CHANGE_EVENT, { detail: next }));
+                  }}
+                  className="min-h-11">
+                  {t('إظهار أسماء الأدوات', 'Show tool labels')}
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <span aria-hidden="true" className="mx-0.5 h-7 w-px shrink-0 bg-border/80" />
+            <ImageToolbarButton icon={<Copy className="size-4" />} label={t('نسخ الصورة', 'Copy image')}
+              testId="button-teacher-image-copy" showLabel={showImageToolbarLabels}
+              onActivate={() => onCopySelection(pageNumber, [selectedTeacher.id])} />
+            <ImageToolbarButton icon={<Trash2 className="size-4" />} label={t('حذف القصاصة', 'Delete image')}
+              testId="button-teacher-object-delete" showLabel={showImageToolbarLabels} destructive
+              onActivate={removeSelectedTeacher} />
             {imageCropPanelOpen && (
               <div data-testid="teacher-image-crop-controls" className="basis-full space-y-1 border-t border-border/70 px-2 pt-2">
                 {([

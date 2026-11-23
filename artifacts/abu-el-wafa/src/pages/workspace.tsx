@@ -400,6 +400,7 @@ export default function WorkspaceRoute() {
       floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
     };
   });
+  const [showCircuitLabShortcut, setShowCircuitLabShortcut] = useState(true);
   const [floatingToolbarHost, setFloatingToolbarHost] = useState<HTMLDivElement | null>(null);
   const [sharedWhiteboardPane, setSharedWhiteboardPane] = useState<WorkspacePane | null>(null);
   const [fileDrawerSettings, setFileDrawerSettings] = useState<WorkspaceFileDrawerSettings>(() =>
@@ -1271,25 +1272,36 @@ export default function WorkspaceRoute() {
         className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ArrowLeft className="size-4 rtl:rotate-180" />
       </button>
-      <button type="button" data-testid="button-workspace-open-circuit-simulator"
-        onClick={async () => {
-          try {
-            await flushWorkspacePanes();
-            navigate(`/circuit-simulator?from=${encodeURIComponent(currentLocation)}`);
-          } catch (error) {
-            toast({
-              title: t('تعذر حفظ التعليقات قبل الانتقال', 'Could not save annotations before leaving'),
-              description: (error as Error).message,
-              variant: 'destructive',
-            });
-          }
-        }}
-        aria-label={t('فتح مختبر الدوائر الكهربائية', 'Open the circuit lab')}
-        title={t('فتح مختبر الدوائر الكهربائية', 'Open the circuit lab')}
-        className="inline-flex h-10 min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-foreground hover:bg-primary/15 sm:text-xs">
-        <Zap className="size-4" />
-        <span>{t('مختبر الدوائر', 'Circuit lab')}</span>
-      </button>
+      {showCircuitLabShortcut && (
+        <div data-testid="workspace-circuit-lab-shortcut" className="inline-flex h-10 shrink-0 items-center rounded-md border border-primary/30 bg-primary/10">
+          <button type="button" data-testid="button-workspace-open-circuit-simulator"
+            onClick={async () => {
+              try {
+                await flushWorkspacePanes();
+                navigate(`/circuit-simulator?from=${encodeURIComponent(currentLocation)}`);
+              } catch (error) {
+                toast({
+                  title: t('تعذر حفظ التعليقات قبل الانتقال', 'Could not save annotations before leaving'),
+                  description: (error as Error).message,
+                  variant: 'destructive',
+                });
+              }
+            }}
+            aria-label={t('فتح مختبر الدوائر الكهربائية', 'Open the circuit lab')}
+            title={t('فتح مختبر الدوائر الكهربائية', 'Open the circuit lab')}
+            className="inline-flex h-10 min-h-10 shrink-0 items-center gap-1.5 rounded-s-md px-2 text-[10px] font-medium text-foreground hover:bg-primary/15 sm:text-xs">
+            <Zap className="size-4" />
+            <span>{t('مختبر الدوائر', 'Circuit lab')}</span>
+          </button>
+          <button type="button" data-testid="button-close-workspace-circuit-shortcut"
+            onClick={() => setShowCircuitLabShortcut(false)}
+            aria-label={t('إغلاق اختصار مختبر الدوائر', 'Close circuit lab shortcut')}
+            title={t('إغلاق الاختصار', 'Close shortcut')}
+            className="grid size-8 shrink-0 touch-manipulation place-items-center rounded-e-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
       <div ref={workspaceTabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain touch-pan-x scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs"
         onPointerDownCapture={beginWorkspaceTabPointer}
         onPointerMoveCapture={moveWorkspaceTabPointer}
