@@ -17,6 +17,7 @@ import AstronomySimulator from '@/pages/astronomy-simulator';
 import ScientificFormulaLibrary from '@/pages/scientific-formula-library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
+import LocalSyncPage from '@/pages/local-sync';
 import { StartupSplash } from '@/components/startup-splash';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
 
@@ -82,6 +83,7 @@ function Router() {
         <Route path="/scientific-formulas" component={ScientificFormulaLibrary} />
         <Route path="/document/:id" component={WorkspaceStartupRoute} />
         <Route path="/settings" component={SettingsCenterPage} />
+        <Route path="/local-sync" component={LocalSyncPage} />
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>

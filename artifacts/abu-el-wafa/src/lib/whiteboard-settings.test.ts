@@ -278,7 +278,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /safe-area-inset-bottom/);
   assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-3/);
-  assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0"/);
+  assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
   assert.match(workspace, /data-testid="button-fullscreen-fit-page"/);
@@ -290,12 +290,12 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /data-testid="fullscreen-page-control-tools"/);
   assert.match(workspace, /fullscreenPageControlsShowNumber && \(/);
   assert.match(workspace, /showFullscreenPageZoomControls && mainToolbarItems\.includes\('zoom-controls'\)/);
-  assert.match(workspace, /\{shortcutOwner && meta\?\.kind === 'pdf' && \(\s*<div data-testid="fullscreen-page-counter"/);
+   assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter"/);
   assert.match(workspace, /const compactPageControls = pdfPageScrubberEnabled \|\| !isFs/);
   assert.match(workspace, /: zoomBy\(1\.15\)/);
   assert.match(workspace, /: zoomBy\(1 \/ 1\.15\)/);
   assert.match(workspace, /: applyFitMode\('width'\)/);
-  assert.equal((workspace.match(/'size-4 rounded-none border-0 bg-transparent shadow-none'/g) ?? []).length, 2, 'Both arrows should use a bare icon without a surrounding tile');
+  assert.equal((workspace.match(/'fullscreen-collapse-handle size-8 rounded-full'/g) ?? []).length, 2, 'Both bottom arrows should use the same compact circular handle');
   assert.match(workspace, /group relative size-14 min-h-14 min-w-14 touch-manipulation/);
   assert.match(workspace, /h-14 w-14 shrink-0 touch-manipulation/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
@@ -400,6 +400,9 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
    assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface \[data-testid="button-reader-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
+    assert.match(dockCss, /\.fullscreen-collapse-handle\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.34\)/s);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface:not\(\[data-collapse-level="0"\]\) \[data-testid="button-reader-controls-toggle"\]:hover \.fullscreen-collapse-handle/);
+   assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\] \.fullscreen-collapse-handle\s*\{[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/s);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > button:not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*background:\s*transparent !important/);
   assert.doesNotMatch(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*backdrop-filter:/s);
    const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Calculator, FileText, X } from 'lucide-react';
 import { readJSON, writeJSON } from '@/lib/settings';
 import { cn } from '@/lib/utils';
+import type { CalculatorTheme } from '@/lib/calculator-theme';
 import { clampFloatingBubblePosition, floatingBubblesShouldGroup, separateFloatingBubblePositions } from '@/lib/floating-bubble-layout.mjs';
 
 export type FloatingBubbleId = 'calculator' | 'pdf';
@@ -12,6 +13,7 @@ export type FloatingBubbleRegistration = {
   label: string;
   visible: boolean;
   onOpen: () => void;
+  visualTheme?: CalculatorTheme;
 };
 
 type Point = { x: number; y: number };
@@ -60,6 +62,23 @@ function iconFor(kind: FloatingBubbleKind) {
   return kind === 'calculator' ? Calculator : FileText;
 }
 
+function BubbleVisual({ bubble }: { bubble: FloatingBubbleRegistration }) {
+  if (bubble.kind !== 'calculator') {
+    const Icon = iconFor(bubble.kind);
+    return <Icon aria-hidden="true" className="size-5 text-[hsl(var(--gold))]" />;
+  }
+  return (
+    <span aria-hidden="true" className="floating-bubble-visual">
+      <span className="floating-mini-calculator" data-calculator-theme={bubble.visualTheme ?? 'neutral'}>
+        <span className="floating-mini-calculator-screen"><span>123</span></span>
+        <span className="floating-mini-calculator-keys">
+          {Array.from({ length: 12 }, (_, index) => <span key={index} />)}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
   const [bubbles, setBubbles] = useState<Partial<Record<FloatingBubbleId, FloatingBubbleRegistration>>>({});
   const [layout, setLayout] = useState<BubbleLayout>(readBubbleLayout);
@@ -77,7 +96,8 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
     setBubbles((current) => {
       const existing = current[bubble.id];
       if (existing?.kind === bubble.kind && existing.label === bubble.label
-        && existing.visible === bubble.visible && existing.onOpen === bubble.onOpen) return current;
+        && existing.visible === bubble.visible && existing.onOpen === bubble.onOpen
+        && existing.visualTheme === bubble.visualTheme) return current;
       return { ...current, [bubble.id]: bubble };
     });
   }, []);
@@ -106,7 +126,7 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
   const clamp = useCallback((point: Point): Point =>
     clampFloatingBubblePosition(point, viewport, BUBBLE_SIZE, 8), [viewport]);
   const defaultPosition = useCallback((id: FloatingBubbleId): Point => clamp({
-    x: id === 'calculator' ? 16 : viewport.width - BUBBLE_SIZE - 16,
+    x: id === 'calculator' ? 8 : viewport.width - BUBBLE_SIZE - 16,
     y: viewport.height - BUBBLE_SIZE - 22,
   }), [clamp, viewport.height, viewport.width]);
   const positionFor = useCallback((id: FloatingBubbleId): Point => {
@@ -209,12 +229,11 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
               style={{ left: expandedLeft, top: expandedTop }}
             >
               {visibleBubbles.map((bubble) => {
-                const Icon = iconFor(bubble.kind);
                 return (
                   <button key={bubble.id} type="button" data-testid={`floating-bubble-open-${bubble.id}`}
                     onClick={() => restoreBubble(bubble)}
                     className="grid min-w-14 place-items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] hover:bg-secondary">
-                    <span className="grid size-10 place-items-center rounded-full border border-border bg-secondary/70"><Icon className="size-5 text-[hsl(var(--gold))]" /></span>
+                    <span className="grid size-10 place-items-center rounded-full border border-border bg-secondary/70"><BubbleVisual bubble={bubble} /></span>
                     <span className="max-w-20 truncate">{bubble.label}</span>
                   </button>
                 );
@@ -246,10 +265,15 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
           )}
         </>
       ) : visibleBubbles.map((bubble) => {
-        const Icon = iconFor(bubble.kind);
         const point = dragRef.current?.id === bubble.id && dragPosition ? dragPosition : positionFor(bubble.id);
+        const bubbleEdge = point.x + BUBBLE_SIZE / 2 < viewport.width / 2 ? 'left' : 'right';
+        const dockedSide = point.x <= 32 ? 'left' : point.x + BUBBLE_SIZE >= viewport.width - 32 ? 'right' : 'false';
+        const isCalculatorBubble = bubble.kind === 'calculator';
         return (
           <button key={bubble.id} type="button" data-testid={`floating-bubble-${bubble.id}`}
+            data-bubble-kind={bubble.kind}
+            data-bubble-edge={bubbleEdge}
+            data-bubble-docked={dockedSide}
             data-bubble-merge-target={mergeTargetId === bubble.id ? 'true' : 'false'}
             aria-label={`استعادة ${bubble.label}`} title={`${bubble.label} · اسحب لنقل الفقاعة`}
             onPointerDown={(event) => startDrag(bubble.id, event)}
@@ -260,11 +284,20 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
               if (ignoreClickRef.current) return;
               restoreBubble(bubble);
             }}
-            className={cn('theme-chrome fixed z-[100] grid size-12 touch-none place-items-center rounded-full border border-[hsl(var(--gold)/.55)] bg-[hsl(221_46%_8%/.94)] text-foreground shadow-xl backdrop-blur-sm transition-[box-shadow,transform] hover:scale-105 hover:shadow-2xl',
-              mergeTargetId === bubble.id && 'scale-110 ring-4 ring-[hsl(var(--gold)/.35)]')}
+            className={cn(
+              'theme-chrome floating-bubble-button fixed z-[100] grid size-12 touch-none place-items-center rounded-full text-foreground',
+              isCalculatorBubble
+                ? 'overflow-visible border-transparent bg-transparent shadow-none'
+                : 'overflow-hidden border border-[hsl(var(--gold)/.55)] bg-[hsl(221_46%_8%/.94)] shadow-xl backdrop-blur-sm transition-[box-shadow,transform] hover:scale-105 hover:shadow-2xl',
+              mergeTargetId === bubble.id && (isCalculatorBubble
+                ? 'ring-4 ring-[hsl(var(--gold)/.35)]'
+                : 'scale-110 ring-4 ring-[hsl(var(--gold)/.35)]'),
+            )}
             style={{ left: point.x, top: point.y }}
           >
-            <Icon className="size-5 text-[hsl(var(--gold))]" />
+            <span className={cn(isCalculatorBubble && 'floating-bubble-shell-calculator')}>
+              <BubbleVisual bubble={bubble} />
+            </span>
           </button>
         );
       })}

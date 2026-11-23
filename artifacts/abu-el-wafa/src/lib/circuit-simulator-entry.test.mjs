@@ -36,3 +36,9 @@ test('the simulator exposes component placement, wiring, rotation, deletion, pre
     'row-reading-${part.id}',
   ]) assert.ok(simulator.includes(marker), `missing simulator control ${marker}`);
 });
+
+test('the circuit lab exposes a return-to-library action and a fullscreen toggle', () => {
+  assert.match(simulator, /data-testid="button-back-circuit-simulator"/);
+  assert.match(simulator, /testId="button-toggle-circuit-fullscreen"/);
+  assert.match(simulator, /useFullscreenContainer/);
+});

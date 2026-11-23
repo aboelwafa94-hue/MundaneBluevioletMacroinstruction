@@ -62,6 +62,102 @@
 }
 
 .calculator-shell:not([hidden]) { display: flex; }
+.floating-bubble-button .floating-bubble-visual {
+  display: grid;
+  width: 34px;
+  height: 42px;
+  place-items: center;
+  transition: transform 180ms ease;
+}
+.floating-bubble-button:not([data-bubble-kind="calculator"])[data-bubble-edge="left"] .floating-bubble-visual { transform: translateX(-12px); }
+.floating-bubble-button:not([data-bubble-kind="calculator"])[data-bubble-edge="right"] .floating-bubble-visual { transform: translateX(12px); }
+.floating-bubble-button:not([data-bubble-kind="calculator"]):hover .floating-bubble-visual,
+.floating-bubble-button:not([data-bubble-kind="calculator"]):focus-visible .floating-bubble-visual { transform: translateX(0); }
+.floating-bubble-shell-calculator {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  border: 1px solid hsl(var(--primary) / .12);
+  border-radius: 9999px;
+  background: hsl(var(--primary) / .06);
+  pointer-events: none;
+  transition: transform 180ms ease;
+}
+.floating-bubble-button[data-bubble-kind="calculator"][data-bubble-docked="left"] .floating-bubble-shell-calculator { transform: translateX(-24px); }
+.floating-bubble-button[data-bubble-kind="calculator"][data-bubble-docked="right"] .floating-bubble-shell-calculator { transform: translateX(24px); }
+.floating-bubble-button[data-bubble-kind="calculator"]:hover .floating-bubble-shell-calculator,
+.floating-bubble-button[data-bubble-kind="calculator"]:focus-visible .floating-bubble-shell-calculator,
+.floating-bubble-button[data-bubble-kind="calculator"]:active .floating-bubble-shell-calculator { transform: translateX(0); }
+.floating-mini-calculator {
+  --mini-body: #d7d8d6;
+  --mini-edge: #a5a8a6;
+  --mini-screen: #ecece8;
+  --mini-screen-ink: #26292c;
+  --mini-function: #575a5d;
+  --mini-number: #f7f8f5;
+  --mini-number-edge: #a9acab;
+  --mini-equal: #b28432;
+  box-sizing: border-box;
+  display: flex;
+  width: 27px;
+  height: 39px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--mini-edge);
+  border-radius: 5px;
+  background: var(--mini-body);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 30%);
+}
+.floating-mini-calculator-screen {
+  display: flex;
+  height: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+  border: 1px solid var(--mini-edge);
+  border-radius: 2px;
+  background: var(--mini-screen);
+  padding-inline: 2px;
+  color: var(--mini-screen-ink);
+}
+.floating-mini-calculator-screen span {
+  font: 700 5px/1 ui-monospace, monospace;
+}
+.floating-mini-calculator-keys {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 1.5px;
+}
+.floating-mini-calculator-keys span {
+  border: 1px solid var(--mini-number-edge);
+  border-radius: 1.5px;
+  background: var(--mini-number);
+}
+.floating-mini-calculator-keys span:nth-child(3n + 1) { background: var(--mini-function); }
+.floating-mini-calculator-keys span:last-child { background: var(--mini-equal); }
+.floating-mini-calculator[data-calculator-theme="neutral"] {
+  --mini-body: #d7d8d6; --mini-edge: #a5a8a6; --mini-screen: #ecece8; --mini-screen-ink: #26292c;
+  --mini-function: #575a5d; --mini-number: #f7f8f5; --mini-number-edge: #a9acab; --mini-equal: #b28432;
+}
+.floating-mini-calculator[data-calculator-theme="violet"] {
+  --mini-body: #281431; --mini-edge: #62486c; --mini-screen: #f4e9f7; --mini-screen-ink: #2a1734;
+  --mini-function: #61356f; --mini-number: #eadcf2; --mini-number-edge: #694a73; --mini-equal: #70dfaa;
+}
+.floating-mini-calculator[data-calculator-theme="clear-teal"] {
+  --mini-body: #08757b; --mini-edge: #0b5156; --mini-screen: #e3f7f4; --mini-screen-ink: #093f43;
+  --mini-function: #075d65; --mini-number: #13aaa4; --mini-number-edge: #12656a; --mini-equal: #b3e936;
+}
+.floating-mini-calculator[data-calculator-theme="indigo-charcoal"] {
+  --mini-body: #1d1f2a; --mini-edge: #393d4d; --mini-screen: #dfe6f2; --mini-screen-ink: #242a3a;
+  --mini-function: #303342; --mini-number: #3d4151; --mini-number-edge: #45495a; --mini-equal: #465fe0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .floating-bubble-visual { transition: none; }
+}
 .calculator-content {
   position: absolute;
   top: 0;

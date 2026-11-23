@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, Eye, EyeOff, FileText, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
+import { ClipboardPaste, Copy, Download, Eye, EyeOff, FileText, GripVertical, Layers, RotateCcw, Trash2, Ungroup, X } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, isRtlText, lassoSelect, LINE_HEIGHT, measureText, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
@@ -445,6 +445,18 @@ interface Props {
   scientificDiagramEditor?: 'raster' | 'vector';
   onExportScientificDiagram?: () => void;
   onRestoreScientificDiagram?: () => void;
+  pageNumber: number;
+  isCurrentPage: boolean;
+  canPasteSelection: boolean;
+  onCopySelection: (pageNumber: number, ids: string[]) => void;
+  onPasteSelection: (pageNumber: number) => void;
+  onMoveSelectionAcrossPages?: (input: {
+    sourcePage: number;
+    objects: AnnObj[];
+    sourceAnchor: Point2;
+    clientX: number;
+    clientY: number;
+  }) => boolean;
 }
 
 interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number; opacity?: number }
@@ -519,7 +531,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, textOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, textOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
@@ -549,6 +561,11 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
   const scrollSelectionPointers = useRef(new Set<number>());
+  const selectionAutoScrollFrame = useRef<number | null>(null);
+  const selectionAutoScrollPoint = useRef<Point2 | null>(null);
+  useEffect(() => () => {
+    if (selectionAutoScrollFrame.current != null) cancelAnimationFrame(selectionAutoScrollFrame.current);
+  }, []);
   const activeShapeHoldTimer = useRef<{ timer: number; strokeId: string; x: number; y: number } | null>(null);
   const recognizedShapePreview = useRef<{ stroke: StrokeObj; shape: RecognizedShape } | null>(null);
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
@@ -724,6 +741,53 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const toPage = (e: { clientX: number; clientY: number }) => {
     const r = svgRef.current!.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * pageW, y: ((e.clientY - r.top) / r.height) * pageH };
+  };
+  const stopSelectionAutoScroll = () => {
+    if (selectionAutoScrollFrame.current != null) cancelAnimationFrame(selectionAutoScrollFrame.current);
+    selectionAutoScrollFrame.current = null;
+    selectionAutoScrollPoint.current = null;
+  };
+  const scheduleSelectionAutoScroll = (clientX: number, clientY: number) => {
+    selectionAutoScrollPoint.current = { x: clientX, y: clientY };
+    if (selectionAutoScrollFrame.current != null) return;
+    const tick = () => {
+      selectionAutoScrollFrame.current = null;
+      if (gesture.current?.kind !== 'move' || !activePointer.current) return;
+      const scroller = svgRef.current?.closest<HTMLElement>('[data-testid="workspace-scroll"]');
+      const pointer = selectionAutoScrollPoint.current;
+      if (!scroller || !pointer) return;
+      const bounds = scroller.getBoundingClientRect();
+      const threshold = 64;
+      const stepFor = (position: number, start: number, end: number) => {
+        if (position < start + threshold) return -Math.max(2, Math.min(18, Math.ceil((start + threshold - position) * 0.32)));
+        if (position > end - threshold) return Math.max(2, Math.min(18, Math.ceil((position - (end - threshold)) * 0.32)));
+        return 0;
+      };
+      const axis = scroller.dataset.scrollAxis === 'horizontal' ? 'horizontal' : 'vertical';
+      const step = axis === 'horizontal'
+        ? stepFor(pointer.x, bounds.left, bounds.right)
+        : stepFor(pointer.y, bounds.top, bounds.bottom);
+      let moved = false;
+      if (step) {
+        if (axis === 'horizontal') {
+          const previous = scroller.scrollLeft;
+          scroller.scrollLeft = Math.max(0, Math.min(scroller.scrollWidth - scroller.clientWidth, previous + step));
+          moved = scroller.scrollLeft !== previous;
+        } else {
+          const previous = scroller.scrollTop;
+          scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, previous + step));
+          moved = scroller.scrollTop !== previous;
+        }
+      }
+      if (!moved) return;
+      const point = toPage({ clientX: pointer.x, clientY: pointer.y });
+      const currentGesture = gesture.current;
+      if (!currentGesture || currentGesture.kind !== 'move') return;
+      currentGesture.moved = true;
+      setDrag({ dx: point.x - currentGesture.sx, dy: point.y - currentGesture.sy });
+      selectionAutoScrollFrame.current = requestAnimationFrame(tick);
+    };
+    selectionAutoScrollFrame.current = requestAnimationFrame(tick);
   };
   const tol = 6 / scale;
 
@@ -1251,12 +1315,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       } as AnnObj);
     } else if (g.kind === 'move') {
       setDrag({ dx: p.x - g.sx, dy: p.y - g.sy });
+      if (onMoveSelectionAcrossPages) scheduleSelectionAutoScroll(e.clientX, e.clientY);
     } else if (g.kind === 'lasso') {
       setLasso((l) => (l ? [...l, p.x, p.y] : l));
     }
   };
 
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    stopSelectionAutoScroll();
     if (activePointer.current?.id !== e.pointerId) {
       scrollSelectionPointers.current.delete(e.pointerId);
       return;
@@ -1391,9 +1457,27 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       setResizePreview(null);
       if (preview) commitObjects(objectsRef.current.map((object) => object.id === preview.id ? preview : object));
     } else if (g.kind === 'move') {
-      const d = drag;
+      const finalPoint = toPage(e);
+      const d = { dx: finalPoint.x - g.sx, dy: finalPoint.y - g.sy };
       setDrag(null);
-      if (d && g.moved && (d.dx || d.dy)) commitObjects(objectsRef.current.map((o) => (selSet.has(o.id) ? translate(o, d.dx, d.dy) : o)));
+      if (g.moved && (d.dx || d.dy)) {
+        const movedObjects = objectsRef.current
+          .filter((object) => selSet.has(object.id))
+          .map((object) => translate(object, d.dx, d.dy));
+        const movedAcrossPages = onMoveSelectionAcrossPages?.({
+          sourcePage: pageNumber,
+          objects: movedObjects,
+          sourceAnchor: finalPoint,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        }) ?? false;
+        if (!movedAcrossPages) {
+          const movedIds = new Set(movedObjects.map((object) => object.id));
+          commitObjects(objectsRef.current.map((object) =>
+            movedIds.has(object.id) ? translate(object, d.dx, d.dy) : object,
+          ));
+        }
+      }
     } else if (g.kind === 'lasso') {
       const poly = lasso ?? [];
       setLasso(null);
@@ -1406,6 +1490,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   };
 
   const cancelPointer = (e: React.PointerEvent<SVGSVGElement>) => {
+    stopSelectionAutoScroll();
     scrollSelectionPointers.current.delete(e.pointerId);
     if (activePointer.current?.id !== e.pointerId) return;
     clearActiveShapeHoldTimer();
@@ -1680,6 +1765,37 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           />
         ))}
       </div>
+
+      {tool === 'select' && selectedObjects.length > 0 && selBox && (
+        <div data-testid="selected-annotation-clipboard" dir="rtl"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-border/80 bg-card/95 p-1 text-foreground shadow-lg backdrop-blur"
+          style={{
+            left: Math.max(4, Math.min(pageW * (scaleX ?? scale) - 112, selBox.x * (scaleX ?? scale))),
+            top: Math.max(4, selBox.y * (scaleY ?? scale) - 40),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}>
+          <button type="button" data-testid="button-copy-selected-annotations"
+            onClick={() => onCopySelection(pageNumber, selectedObjects.map((object) => object.id))}
+            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
+            <Copy className="size-3.5" />نسخ
+          </button>
+          {isCurrentPage && canPasteSelection && (
+            <button type="button" data-testid="button-paste-annotations"
+              onClick={() => onPasteSelection(pageNumber)}
+              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
+              <ClipboardPaste className="size-3.5" />لصق
+            </button>
+          )}
+        </div>
+      )}
+      {isCurrentPage && canPasteSelection && !(tool === 'select' && selectedObjects.length > 0) && (
+        <button type="button" data-testid="button-paste-annotations"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => onPasteSelection(pageNumber)}
+          className="absolute start-2 bottom-12 z-30 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-card/95 px-3 text-xs text-foreground shadow-lg backdrop-blur hover:bg-secondary">
+          <ClipboardPaste className="size-4" />لصق
+        </button>
+      )}
 
       {scientificDiagramEditor && (
         <section data-testid="scientific-diagram-editor-panel" dir="rtl"

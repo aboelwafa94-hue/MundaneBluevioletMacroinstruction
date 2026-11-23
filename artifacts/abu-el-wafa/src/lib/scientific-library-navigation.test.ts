@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { normalizeSmartDock, DEFAULT_SMART_DOCK } from './smart-dock-settings';
 import {
-  scientificDiagramInsertHref, scientificDiagramInsertRequest, scientificLibraryHref, scientificLibraryReturnPath,
-  scientificLibraryTarget,
+  scientificDiagramInsertHref, scientificDiagramInsertRequest, scientificLibraryActiveWorkspace, scientificLibraryHref,
+  scientificLibraryReturnPath, scientificLibraryTarget,
 } from './scientific-library-navigation';
 
 test('scientific library shortcut safely returns to the open document route', () => {
@@ -53,6 +54,50 @@ test('scientific library returns an insert to the active document pane without d
     targetPane: 'secondary',
     diagramId: 'diagram-1',
   });
+});
+
+test('scientific library falls back to the currently active document pane, not a new blank board', () => {
+  assert.deepEqual(scientificLibraryActiveWorkspace({
+    openIds: ['primary-doc', 'active-doc'],
+    primaryId: 'primary-doc',
+    secondaryId: 'active-doc',
+    activePane: 'secondary',
+  }), {
+    location: '/document/primary-doc',
+    target: { pane: 'secondary', documentId: 'active-doc' },
+  });
+  assert.deepEqual(scientificLibraryActiveWorkspace({
+    openIds: ['only-doc'],
+    primaryId: 'only-doc',
+    secondaryId: null,
+    activePane: 'secondary',
+  }), {
+    location: '/document/only-doc',
+    target: { pane: 'primary', documentId: 'only-doc' },
+  });
+  assert.equal(scientificLibraryActiveWorkspace({ openIds: [], primaryId: 'stale', secondaryId: null }), null);
+  assert.equal(scientificLibraryActiveWorkspace({ openIds: ['different'], primaryId: 'stale', activePane: 'primary' }), null);
+});
+
+test('scientific diagram insertion keeps the current layer and refuses to create a blank document', async () => {
+  const [library, workspace] = await Promise.all([
+    readFile(new URL('../pages/scientific-library.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+  ]);
+  const addStart = library.indexOf('const addDiagramToBoard = async');
+  const addEnd = library.indexOf('const downloadLibraryBackup', addStart);
+  const addFlow = library.slice(addStart, addEnd);
+  assert.match(addFlow, /scientificLibraryActiveWorkspace/);
+  assert.match(addFlow, /افتح السبورة أو الملف الذي تريد الإضافة إليه أولًا/);
+  assert.doesNotMatch(addFlow, /await createDoc/);
+
+  const insertStart = workspace.indexOf('const request = scientificInsertRequest;');
+  const insertEnd = workspace.indexOf('const importPdfPagesToWhiteboard', insertStart);
+  const insertFlow = workspace.slice(insertStart, insertEnd);
+  assert.match(insertFlow, /const key = annotationKeyFor\(layer, targetPage\)/);
+  assert.doesNotMatch(insertFlow, /switchLayer\('board'\)/);
+  assert.match(workspace, /const browserWorkspaceLocation = `\$\{window\.location\.pathname\}\$\{window\.location\.search\}/);
+  assert.match(library, /const libraryLocation = `\$\{window\.location\.pathname\}\$\{window\.location\.search\}/);
 });
 
 test('Smart Dock keeps the scientific library optional and removes duplicate tools', () => {

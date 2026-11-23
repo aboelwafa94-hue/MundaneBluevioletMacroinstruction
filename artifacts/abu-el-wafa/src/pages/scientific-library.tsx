@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
-import { useSettings } from '@/lib/settings';
+import { readJSON, useSettings } from '@/lib/settings';
 import {
   SCIENTIFIC_CATEGORIES, SCIENTIFIC_CATEGORY_LABELS, SCIENTIFIC_GRADES_BY_STAGE, SCIENTIFIC_STAGES, SCIENTIFIC_TERMS,
   type ScientificCategory, type ScientificDiagramEntry, type ScientificDiagramMetadata, type ScientificLesson,
@@ -20,7 +20,10 @@ import { scientificDiagramDataUri } from '@/lib/scientific-diagram-assets';
 import { useToast } from '@/hooks/use-toast';
 import { annKey, createDoc, uid, type DocMeta } from '@/lib/db';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
-import { scientificDiagramInsertHref, scientificLibraryReturnPath, scientificLibraryTarget } from '@/lib/scientific-library-navigation';
+import { WORKSPACE_LAYOUT_STORAGE_KEY } from '@/lib/workspace-snapshots';
+import {
+  scientificDiagramInsertHref, scientificLibraryActiveWorkspace, scientificLibraryReturnPath, scientificLibraryTarget,
+} from '@/lib/scientific-library-navigation';
 
 type Scope = 'all' | 'favorites' | 'recent';
 type MetadataForm = Omit<ScientificDiagramMetadata, 'keywords'> & { keywords: string };
@@ -65,9 +68,10 @@ export default function ScientificLibrary() {
   const { language, t } = useSettings();
   const english = language === 'en';
   const direction = english ? 'ltr' : 'rtl';
-  const [location, navigate] = useLocation();
-  const returnPath = scientificLibraryReturnPath(location);
-  const insertionTarget = scientificLibraryTarget(location);
+  const [, navigate] = useLocation();
+  const libraryLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const returnPath = scientificLibraryReturnPath(libraryLocation);
+  const insertionTarget = scientificLibraryTarget(libraryLocation);
   const returnLabel = returnPath.startsWith('/document/')
     ? t('العودة إلى المستند', 'Back to document')
     : t('العودة إلى مكتبتي', 'Back to my library');
@@ -341,31 +345,20 @@ export default function ScientificLibrary() {
       const blob = await getScientificDiagramBlob(entry, language);
       if (!blob) throw new Error(t('الرسم غير موجود في المكتبة المحلية.', 'This diagram is missing from the local library.'));
 
-      let destination: string;
-      if (returnPath.startsWith('/document/')) {
-        destination = scientificDiagramInsertHref(returnPath, entry.id, insertionTarget);
-      } else {
-        const now = Date.now();
-        const id = uid();
-        await createDoc({
-          id,
-          kind: 'note',
-          title: `${t('سبورة جديدة', 'New whiteboard')} — ${entry.title[language]}`,
-          createdAt: now,
-          updatedAt: now,
-          openedAt: now,
-          favorite: false,
-          folderId: null,
-          pageCount: 1,
-          size: 0,
-          thumbnail: null,
-          lastPage: 1,
-          paper: 'plain',
-          pageWidth: 595,
-          pageHeight: 842,
-        });
-        destination = scientificDiagramInsertHref(`/document/${encodeURIComponent(id)}`, entry.id);
+      const savedWorkspace = readJSON<unknown>(WORKSPACE_LAYOUT_STORAGE_KEY, null);
+      const activeWorkspace = scientificLibraryActiveWorkspace(savedWorkspace);
+      const targetDocument = returnPath.startsWith('/document/')
+        ? { location: returnPath, target: insertionTarget }
+        : activeWorkspace
+          ? activeWorkspace
+          : null;
+      if (!targetDocument) {
+        throw new Error(t(
+          'افتح السبورة أو الملف الذي تريد الإضافة إليه أولًا، ثم افتح المكتبة العلمية.',
+          'Open the whiteboard or document you want to add to, then open the scientific library.',
+        ));
       }
+      const destination = scientificDiagramInsertHref(targetDocument.location, entry.id, targetDocument.target);
 
       markOpened(entry.id);
       setSelected(null);

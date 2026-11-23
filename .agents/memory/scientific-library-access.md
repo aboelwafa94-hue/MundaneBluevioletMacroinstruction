@@ -14,3 +14,9 @@ When a diagram is inserted onto a whiteboard, give the board its own image asset
 **Why:** A board image must keep working if the source entry is later removed or edited.
 
 **How to apply:** Copy the selected image into document storage, create a separately selectable board annotation, and leave the library source unchanged.
+
+Insert a scientific-library diagram into the currently active document pane, page, and layer. Do not create a new blank note when no active document target is available; ask the user to open a document first.
+
+**Why:** The user expects library graphics to go into the board or file already being used, not a separate white page.
+
+**How to apply:** Preserve the active workspace route and pane, then write the image annotation to the current PDF/page or whiteboard layer without switching layers or changing the source file.

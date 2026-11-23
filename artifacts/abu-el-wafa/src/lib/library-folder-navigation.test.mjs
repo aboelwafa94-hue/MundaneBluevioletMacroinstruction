@@ -14,6 +14,12 @@ test('folders expose a visible back button and a library breadcrumb', () => {
   assert.match(library, /if \(folderId\) \{\s*const parentId = activeFolder\?\.parentId \?\? null;\s*openFolder\(parentId, parentId \? 'all' : 'folders'\);/);
 });
 
+test('the library keeps a visible action that returns to the main file list', () => {
+  assert.match(library, /data-testid="button-main-library"/);
+  assert.match(library, /data-testid="button-main-library-mobile"/);
+  assert.match(library, /setScope\('library'\);[\s\S]*setFolderId\(null\);[\s\S]*setKind\('all'\);/);
+});
+
 test('folder cards preview up to three documents, including nested-folder contents', () => {
   assert.match(library, /const folderPreviewDocs = useMemo\(\(\) => \{[\s\S]*?let parentId = doc\.folderId;[\s\S]*?if \(preview\.length < 3\)/);
   assert.equal((library.match(/data-testid=\{`folder-preview-\$\{f\.id\}`\}/g) ?? []).length, 2);
