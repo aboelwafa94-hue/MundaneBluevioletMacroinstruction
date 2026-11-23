@@ -3,6 +3,7 @@ export type PdfZoomPickMode = 'in' | 'out' | null;
 export interface PdfZoomPickPointerEvent {
   isPrimary: boolean;
   button: number;
+  buttons?: number;
   pointerType?: string;
   clientX: number;
   clientY: number;
@@ -22,13 +23,19 @@ export function consumePdfZoomPickPointer(input: {
   isFullscreenPdf: boolean;
   mode: PdfZoomPickMode;
   event: PdfZoomPickPointerEvent;
+  allowNonPrimaryPen?: boolean;
   zoomAtPoint(point: { clientX: number; clientY: number }): void;
 }): boolean {
-  const { isFullscreenPdf, mode, event, zoomAtPoint } = input;
+  const { isFullscreenPdf, mode, event, allowNonPrimaryPen = false, zoomAtPoint } = input;
   if (!isFullscreenPdf || !mode) return false;
   event.preventDefault();
   event.stopPropagation();
-  if (event.isPrimary && event.button === 0) {
+  const standardPrimaryContact = event.isPrimary && event.button === 0;
+  const windowsPenTipContact = allowNonPrimaryPen
+    && event.pointerType === 'pen'
+    && (event.button === 0 || event.button === -1)
+    && ((event.buttons ?? 0) & 1) === 1;
+  if (standardPrimaryContact || windowsPenTipContact) {
     zoomAtPoint({ clientX: event.clientX, clientY: event.clientY });
   }
   return true;
