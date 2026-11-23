@@ -6476,6 +6476,7 @@ function Workspace({
             isFullscreenPdf: isPdfFullscreen,
             mode: zoomPickMode,
             event,
+            allowNonPrimaryPen: windowsDesktopInput,
             zoomAtPoint: zoomAtPickedPoint,
           })) return;
           beginPptxTouchSwipe(event);

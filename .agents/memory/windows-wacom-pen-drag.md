@@ -9,4 +9,4 @@ Pointer Events do not reliably identify the pen manufacturer, and other tracked 
 
 **Why:** The user reported that Wacom taps and tool changes worked while dragging toolbar controls and calculator resize handles failed, and explicitly asked to avoid Android regressions.
 
-**How to apply:** Reuse the Windows-scoped contact rule for UI drag handles, toolbar panning, teacher selection, and the floating Scroll/Write control. Keep Windows touch acceptance limited to the teacher cover workflow; validate with touch-only tests as well as physical Wacom and TACT devices when available.
+**How to apply:** Reuse the Windows-scoped contact rule for UI drag handles, toolbar panning, teacher selection, floating Scroll/Write controls, and canvas point-pick actions such as fullscreen PDF zoom. Keep Windows touch acceptance limited to the teacher cover workflow; validate with touch-only tests as well as physical Wacom and TACT devices when available.

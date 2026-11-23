@@ -55,6 +55,52 @@ describe('fullscreen PDF point-pick zoom', () => {
     }
   });
 
+  it('accepts Windows Wacom pen-tip contact reported as non-primary or button -1', () => {
+    for (const event of [
+      { isPrimary: false, button: 0, buttons: 1 },
+      { isPrimary: false, button: -1, buttons: 1 },
+    ]) {
+      let zoomed = false;
+      const consumed = consumePdfZoomPickPointer({
+        isFullscreenPdf: true,
+        mode: 'in',
+        allowNonPrimaryPen: true,
+        event: {
+          ...event,
+          pointerType: 'pen',
+          clientX: 120,
+          clientY: 240,
+          preventDefault: () => undefined,
+          stopPropagation: () => undefined,
+        },
+        zoomAtPoint: () => { zoomed = true; },
+      });
+      assert.equal(consumed, true);
+      assert.equal(zoomed, true);
+    }
+  });
+
+  it('does not accept non-primary pen contact outside the Windows fallback', () => {
+    let zoomed = false;
+    consumePdfZoomPickPointer({
+      isFullscreenPdf: true,
+      mode: 'in',
+      allowNonPrimaryPen: false,
+      event: {
+        isPrimary: false,
+        button: -1,
+        buttons: 1,
+        pointerType: 'pen',
+        clientX: 120,
+        clientY: 240,
+        preventDefault: () => undefined,
+        stopPropagation: () => undefined,
+      },
+      zoomAtPoint: () => { zoomed = true; },
+    });
+    assert.equal(zoomed, false);
+  });
+
   it('blocks a secondary press without applying a zoom step', () => {
     let stopped = false;
     let zoomed = false;
