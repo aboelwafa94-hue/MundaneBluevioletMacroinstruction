@@ -7,6 +7,7 @@ import {
   layerViewFor,
   normalizeBoardPageReferences,
   insertBoardPageReferencesAfter,
+  insertSharedBoardPageReferencesAfter,
   normalizeLayerView,
   normalizeWhiteboardDisplaySettings,
   normalizeWhiteboardDisplayOverrides,
@@ -128,6 +129,29 @@ test('board source-page references are independent, optional, and stable while n
   assert.deepEqual(insertBoardPageReferencesAfter({ 1: 2, 2: 5, 4: null }, 1, 12), {
     1: 2, 3: 5, 5: null,
   });
+});
+
+test('inserting a shared whiteboard page shifts references for every linked document independently', () => {
+  const documents = [
+    {
+      documentId: 'biology',
+      pdfPageCount: 6,
+      references: { 1: 1, 2: 6, 4: null, 5: 8 },
+    },
+    {
+      documentId: 'chemistry',
+      pdfPageCount: 3,
+      references: { 1: 3, 2: 2, 3: 1 },
+    },
+  ];
+  const original = structuredClone(documents);
+  const shifted = insertSharedBoardPageReferencesAfter(documents, 1);
+
+  assert.deepEqual(shifted, {
+    biology: { 1: 1, 3: 6, 5: null },
+    chemistry: { 1: 3, 3: 2, 4: 1 },
+  });
+  assert.deepEqual(documents, original, 'PDF page counts and source references are not mutated');
 });
 
 test('whiteboard view settings normalize safe defaults and page selections', () => {
