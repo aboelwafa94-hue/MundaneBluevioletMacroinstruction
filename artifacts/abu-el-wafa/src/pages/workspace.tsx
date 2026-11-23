@@ -49,7 +49,7 @@ import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLib
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, restoreHandwritingSourcesForDeletedText, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
+  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
 } from '@/lib/annotations';
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
@@ -336,6 +336,13 @@ interface Layout {
 }
 interface HistChange { key: string; before: AnnObj[]; after: AnnObj[] }
 interface HistEntry extends HistChange { grouped?: HistChange[] }
+interface AnnotationClipboard {
+  documentId: string;
+  sourcePageWidth: number;
+  sourcePageHeight: number;
+  anchor: { x: number; y: number };
+  objects: AnnObj[];
+}
 
 function viewAnchor(layout: Layout, scrollTop: number, scrollLeft = 0) {
   return capturePageFlowAnchor(layout, scrollTop, scrollLeft);
@@ -420,7 +427,6 @@ export default function WorkspaceRoute() {
     setLayout((current) => ({ ...current, floating: { ...current.floating, hidden: false } }));
   }, []);
   const collapseFloatingWindowsFromPrimaryPdf = useCallback(() => {
-    calculator.minimizeIfUnpinned();
     setLayout((current) => {
       if (!shouldAutoCollapseFloatingWindow({
         primaryPdf: current.mode === 'floating' && !!current.secondaryId,
@@ -428,7 +434,7 @@ export default function WorkspaceRoute() {
       }) || current.floating.hidden) return current;
       return { ...current, floating: { ...current.floating, hidden: true } };
     });
-  }, [calculator.minimizeIfUnpinned]);
+  }, []);
   const pdfBubble = useMemo(() => ({
     id: 'pdf' as const,
     kind: 'pdf' as const,
@@ -1458,9 +1464,10 @@ function Workspace({
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
   const [workspaceLocation, navigate] = useLocation();
+  const browserWorkspaceLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const scientificInsertRequest = useMemo(
-    () => scientificDiagramInsertRequest(workspaceLocation),
-    [workspaceLocation],
+    () => scientificDiagramInsertRequest(browserWorkspaceLocation),
+    [browserWorkspaceLocation, workspaceLocation],
   );
   const handledScientificInsert = useRef<string | null>(null);
   const runtimeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
@@ -2310,6 +2317,8 @@ function Workspace({
   const pagePad = isFullscreenPptx ? 0 : 12;
   const bottomPad = isFullscreenPptx ? 0 : 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
+  const [hasAnnotationClipboard, setHasAnnotationClipboard] = useState(false);
+  const annotationClipboardRef = useRef<AnnotationClipboard | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [annTick, setAnnTick] = useState(0);
@@ -4020,6 +4029,147 @@ function Workspace({
     setAnnTick((n) => n + 1);
     return objects;
   }, []);
+  const copyAnnotationSelection = useCallback((sourcePage: number, ids: string[]) => {
+    if (meta?.kind !== 'pdf' || layer !== 'page' || !ids.length) return;
+    const sourceKey = annotationKeyFor('page', sourcePage);
+    const sourceObjects = cache.current.get(sourceKey) ?? [];
+    const selectedObjects = sourceObjects.filter((object) => ids.includes(object.id) && !object.hidden);
+    const bounds = unionBox(selectedObjects);
+    const dimensions = sizes?.[sourcePage - 1];
+    if (!bounds || !dimensions || !selectedObjects.length) return;
+    try {
+      annotationClipboardRef.current = {
+        documentId: docId,
+        sourcePageWidth: dimensions.w,
+        sourcePageHeight: dimensions.h,
+        anchor: { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 },
+        objects: JSON.parse(JSON.stringify(selectedObjects)) as AnnObj[],
+      };
+      setHasAnnotationClipboard(true);
+    } catch (error) {
+      toast({ title: 'تعذر نسخ التحديد', description: (error as Error).message, variant: 'destructive' });
+    }
+  }, [annotationKeyFor, docId, layer, meta?.kind, sizes, toast]);
+  const pasteAnnotationClipboard = useCallback(async (targetPage: number) => {
+    const clipboard = annotationClipboardRef.current;
+    if (!clipboard || clipboard.documentId !== docId || meta?.kind !== 'pdf' || layer !== 'page') return;
+    const destinationSize = sizes?.[targetPage - 1];
+    if (!destinationSize || targetPage < 1 || targetPage > pageCount) return;
+    const destinationKey = annotationKeyFor('page', targetPage);
+    try {
+      const existing = await loadAnnotationRecord(destinationKey);
+      const destinationAnchor = targetPage === page
+        ? { x: clipboard.anchor.x + 24 / Math.max(zoom, 0.5), y: clipboard.anchor.y + 24 / Math.max(zoom, 0.5) }
+        : { x: destinationSize.w / 2, y: destinationSize.h / 2 };
+      const scaleX = destinationSize.w / clipboard.sourcePageWidth;
+      const scaleY = destinationSize.h / clipboard.sourcePageHeight;
+      const groupIds = new Map<string, string>();
+      const copies = clipboard.objects.map((original) => {
+        const cloned = JSON.parse(JSON.stringify(original)) as AnnObj;
+        const oldGroupId = cloned.groupId;
+        const groupId = oldGroupId
+          ? groupIds.get(oldGroupId) ?? (() => {
+            const nextId = uid();
+            groupIds.set(oldGroupId, nextId);
+            return nextId;
+          })()
+          : undefined;
+        const copy = cloned.type === 'text'
+          ? (() => {
+            const { handwritingSourceIds: _sourceIds, ...text } = cloned;
+            return { ...text, id: uid(), ...(groupId ? { groupId } : {}) };
+          })()
+          : { ...cloned, id: uid(), ...(groupId ? { groupId } : {}) };
+        return mapAnnotationBetweenPages(
+          copy,
+          clipboard.anchor,
+          destinationAnchor,
+          scaleX,
+          scaleY,
+        );
+      });
+      commit(destinationKey, [...existing, ...copies]);
+      setSel({ key: destinationKey, ids: copies.map((object) => object.id) });
+      setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
+      toast({ title: 'تم لصق العناصر في الصفحة' });
+    } catch (error) {
+      toast({ title: 'تعذر لصق العناصر', description: (error as Error).message, variant: 'destructive' });
+    }
+  }, [annotationKeyFor, commit, docId, layer, loadAnnotationRecord, meta?.kind, page, pageCount, setPrefs, sizes, toast, zoom]);
+  const moveSelectionAcrossPdfPages = useCallback((input: {
+    sourcePage: number;
+    objects: AnnObj[];
+    sourceAnchor: { x: number; y: number };
+    clientX: number;
+    clientY: number;
+  }) => {
+    if (meta?.kind !== 'pdf' || layer !== 'page') return false;
+    const pageSlots = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="page-slot-"]'))
+      .filter((slot) => slot.dataset.documentId === docId && slot.dataset.pageLayer === 'page' && slot.dataset.documentKind === 'pdf');
+    const destinationSlot = pageSlots.find((slot) => {
+      const rect = slot.getBoundingClientRect();
+      return input.clientX >= rect.left && input.clientX < rect.right
+        && input.clientY >= rect.top && input.clientY < rect.bottom;
+    });
+    const sourceSlot = pageSlots.find((slot) => Number(slot.dataset.page) === input.sourcePage);
+    const destinationPage = Number(destinationSlot?.dataset.page);
+    if (!destinationSlot || !sourceSlot || !Number.isInteger(destinationPage) || destinationPage === input.sourcePage) return false;
+    const sourceSize = sizes?.[input.sourcePage - 1];
+    const destinationSize = sizes?.[destinationPage - 1];
+    const sourceRect = sourceSlot.getBoundingClientRect();
+    const destinationRect = destinationSlot.getBoundingClientRect();
+    if (!sourceSize || !destinationSize || sourceRect.width <= 0 || sourceRect.height <= 0
+      || destinationRect.width <= 0 || destinationRect.height <= 0) return false;
+    const destinationAnchor = {
+      x: ((input.clientX - destinationRect.left) / destinationRect.width) * destinationSize.w,
+      y: ((input.clientY - destinationRect.top) / destinationRect.height) * destinationSize.h,
+    };
+    const scaleX = (sourceRect.width / sourceSize.w) / (destinationRect.width / destinationSize.w);
+    const scaleY = (sourceRect.height / sourceSize.h) / (destinationRect.height / destinationSize.h);
+    const movedObjects = input.objects.map((object) =>
+      mapAnnotationBetweenPages(object, input.sourceAnchor, destinationAnchor, scaleX, scaleY),
+    );
+    const sourceKey = annotationKeyFor('page', input.sourcePage);
+    const destinationKey = annotationKeyFor('page', destinationPage);
+    const movedIds = new Set(movedObjects.map((object) => object.id));
+    void (async () => {
+      const [sourceObjects, destinationObjects] = await Promise.all([
+        loadAnnotationRecord(sourceKey),
+        loadAnnotationRecord(destinationKey),
+      ]);
+      if (movedObjects.some((object) => !sourceObjects.some((source) => source.id === object.id))) {
+        throw new Error('لم تعد العناصر المحددة موجودة في الصفحة الأصلية.');
+      }
+      commitGroup([
+        { key: sourceKey, before: sourceObjects, after: sourceObjects.filter((object) => !movedIds.has(object.id)) },
+        { key: destinationKey, before: destinationObjects, after: [...destinationObjects, ...movedObjects] },
+      ]);
+      setSel({ key: destinationKey, ids: movedObjects.map((object) => object.id) });
+    })().catch((error: unknown) => {
+      toast({ title: 'تعذر نقل العناصر إلى الصفحة الأخرى', description: (error as Error).message, variant: 'destructive' });
+    });
+    return true;
+  }, [annotationKeyFor, commitGroup, docId, layer, loadAnnotationRecord, meta?.kind, sizes, toast]);
+  useEffect(() => {
+    const onClipboardShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || isTypingTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'c' && sel.ids.length) {
+        const [selectedDocument, selectedLayer, selectedPage] = sel.key.split('::');
+        if (selectedDocument !== docId || selectedLayer !== 'page') return;
+        const sourcePage = Number(selectedPage);
+        if (!Number.isInteger(sourcePage) || sourcePage < 1) return;
+        event.preventDefault();
+        copyAnnotationSelection(sourcePage, sel.ids);
+      } else if (key === 'v' && meta?.kind === 'pdf' && layer === 'page'
+        && annotationClipboardRef.current?.documentId === docId) {
+        event.preventDefault();
+        void pasteAnnotationClipboard(page);
+      }
+    };
+    window.addEventListener('keydown', onClipboardShortcut);
+    return () => window.removeEventListener('keydown', onClipboardShortcut);
+  }, [copyAnnotationSelection, docId, layer, meta?.kind, page, pasteAnnotationClipboard, sel]);
   const commitGeometryObject = useCallback((input: AnnObj | AnnObj[]) => {
     const key = annotationKeyFor('page', page);
     const additions = Array.isArray(input) ? input : [input];
@@ -4841,16 +4991,23 @@ function Workspace({
         const dimensionsError = localImageDimensionsError(dimensions);
         if (dimensionsError) throw new Error(dimensionsError);
 
-        const boardPage = Math.max(1, Math.min(
-          whiteboardPages.length,
-          layerViewsRef.current.board?.page ?? (layer === 'board' ? page : 1),
+        const targetPageCount = layer === 'board'
+          ? whiteboardPages.length
+          : Math.max(1, meta.pageCount ?? sizes?.length ?? 1);
+        const targetPage = Math.max(1, Math.min(
+          targetPageCount,
+          layer === 'board' ? layerViewsRef.current.board?.page ?? page : page,
         ));
-        if (layer !== 'board') switchLayer('board');
 
         const assetId = `aew:scientific-library-insert:${uid()}`;
         await putBlob(assetId, blob);
         try {
-          const pageSize = whiteboardPages[boardPage - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
+          const pageSize = layer === 'board'
+            ? whiteboardPages[targetPage - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h }
+            : {
+                width: sizes?.[targetPage - 1]?.w ?? meta.pageWidth ?? NOTE_SIZE.w,
+                height: sizes?.[targetPage - 1]?.h ?? meta.pageHeight ?? NOTE_SIZE.h,
+              };
           const placement = fitImageToPage(dimensions, pageSize, 0.82);
           const image: ImageObj = {
             id: uid(),
@@ -4863,7 +5020,7 @@ function Workspace({
             placement: 'front',
             lockAspectRatio: true,
           };
-          const key = annotationKeyFor('board', boardPage);
+          const key = annotationKeyFor(layer, targetPage);
           const current = await loadAnnotationRecord(key);
           commit(key, [...current, image]);
           setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
@@ -4876,9 +5033,13 @@ function Workspace({
 
         const cleanUrl = new URL(window.location.href);
         cleanUrl.searchParams.delete(SCIENTIFIC_DIAGRAM_INSERT_PARAM);
+        cleanUrl.searchParams.delete('insertTargetPane');
+        cleanUrl.searchParams.delete('insertTargetDocument');
         window.history.replaceState(window.history.state, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
         toast({
-          title: t('تمت إضافة الرسم إلى السبورة', 'Diagram added to the whiteboard'),
+          title: layer === 'board'
+            ? t('تمت إضافة الرسم إلى السبورة الحالية', 'Diagram added to the current whiteboard')
+            : t('تمت إضافة الرسم إلى الصفحة الحالية', 'Diagram added to the current page'),
           description: t('أُضيفت نسخة مستقلة قابلة للتحريك وتغيير الحجم، مع بقاء الرسم الأصلي في المكتبة.', 'A separate movable and resizable copy was added; the library original remains unchanged.'),
         });
       } catch (error) {
@@ -4891,7 +5052,7 @@ function Workspace({
     })();
   }, [
     annotationKeyFor, commit, docId, flush, hydratedWhiteboardScope, language, layer, loadAnnotationRecord, pane,
-    meta, page, scientificInsertRequest, setPrefs, setSel, switchLayer, t, toast, viewReady, whiteboardPages, whiteboardScopeId,
+    meta, page, scientificInsertRequest, setPrefs, setSel, sizes, t, toast, viewReady, whiteboardPages, whiteboardScopeId,
   ]);
 
   const importPdfPagesToWhiteboard = useCallback(async (requestedPages: number[]) => {
@@ -5858,9 +6019,9 @@ function Workspace({
                    )}>
                    <span aria-hidden="true" className={cn(
                      'pointer-events-none grid place-items-center transition-colors',
-                    'size-4 rounded-none border-0 bg-transparent shadow-none',
+                     'fullscreen-collapse-handle size-8 rounded-full',
                    )}>
-                     {readerControls.collapseLevel < 2 ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
+                      {readerControls.collapseLevel < 2 ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
                    </span>
                 </IconBtn>
                 {readerControls.collapseLevel >= 1 && <>
@@ -6050,7 +6211,7 @@ function Workspace({
         )}
         </WorkspaceToolbarPortal>
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
-        {shortcutOwner && meta?.kind === 'pdf' && (
+        {shortcutOwner && (layer === 'board' || meta?.kind === 'pdf' || meta?.kind === 'pptx') && (
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
             className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0"
@@ -6084,11 +6245,11 @@ function Workspace({
                )}>
                <span aria-hidden="true" className={cn(
                  'pointer-events-none absolute grid place-items-center transition-colors',
-                 'size-4 rounded-none border-0 bg-transparent shadow-none',
+                  'fullscreen-collapse-handle size-8 rounded-full',
                )}>
               {fullscreenPageControlsLevel === 0
-                ? <ChevronRight className="size-3.5" />
-                : <ChevronLeft className="size-3.5" />}
+                 ? <ChevronRight className="size-4" />
+                 : <ChevronLeft className="size-4" />}
               </span>
             </button>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
@@ -6344,6 +6505,7 @@ function Workspace({
           }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
+          data-scroll-axis={layout?.horizontal ? 'horizontal' : 'vertical'}
           data-workspace-fullscreen={isFs ? 'true' : 'false'}
           data-toolbar-inset-top={toolbarReaderInsets.top || undefined}
           data-toolbar-inset-right={toolbarReaderInsets.right || undefined}
@@ -6468,6 +6630,12 @@ function Workspace({
                     geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' ? geometryTools : null}
                     onGeometryChange={updateGeometryTools}
                     onGeometryCommit={commitGeometryObject}
+                    canPasteSelection={meta!.kind === 'pdf' && layer === 'page'
+                      && hasAnnotationClipboard
+                      && annotationClipboardRef.current?.documentId === docId}
+                    onCopySelection={copyAnnotationSelection}
+                    onPasteSelection={(pageNumber) => { void pasteAnnotationClipboard(pageNumber); }}
+                    onMoveSelectionAcrossPages={moveSelectionAcrossPdfPages}
                   />
                 );
               })}
@@ -7106,6 +7274,16 @@ interface SlotProps {
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
+  canPasteSelection: boolean;
+  onCopySelection: (pageNumber: number, ids: string[]) => void;
+  onPasteSelection: (pageNumber: number) => void;
+  onMoveSelectionAcrossPages: (input: {
+    sourcePage: number;
+    objects: AnnObj[];
+    sourceAnchor: { x: number; y: number };
+    clientX: number;
+    clientY: number;
+  }) => boolean;
   tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void; onToolChange: (tool: Tool) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
@@ -7239,6 +7417,12 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             scientificDiagramEditor={p.current && p.layer === 'page' ? p.scientificDiagramEditor : undefined}
             onExportScientificDiagram={p.onExportScientificDiagram}
             onRestoreScientificDiagram={p.onRestoreScientificDiagram}
+            pageNumber={p.n}
+            isCurrentPage={p.current}
+            canPasteSelection={p.canPasteSelection}
+            onCopySelection={p.onCopySelection}
+            onPasteSelection={p.onPasteSelection}
+            onMoveSelectionAcrossPages={p.layer === 'page' && p.kind === 'pdf' ? p.onMoveSelectionAcrossPages : undefined}
             onPressureCapability={p.onPressureCapability}
             onPressureReport={p.onPressureReport}
           />

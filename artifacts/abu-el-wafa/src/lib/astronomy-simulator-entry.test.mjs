@@ -20,6 +20,12 @@ test('the back action returns only to a supported local source page', () => {
   assert.ok(simulator.includes('navigate(returnTo)'));
 });
 
+test('the astronomy lab exposes a return action and a fullscreen toggle', () => {
+  assert.match(simulator, /data-testid="button-back-library"/);
+  assert.match(simulator, /testId="button-toggle-astronomy-fullscreen"/);
+  assert.match(simulator, /useFullscreenContainer/);
+});
+
 test('the solar-system view exposes scale, animation, selection, and comparison controls', () => {
   for (const control of [
     'button-toggle-orbits', 'button-toggle-names', 'button-play-pause', 'select-animation-speed',

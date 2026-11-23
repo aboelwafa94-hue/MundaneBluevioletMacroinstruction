@@ -5,6 +5,65 @@ export interface CalculatorSize {
   h: number;
 }
 
+export type CalculatorSizeMode = 'windowed' | 'fullscreen';
+export interface CalculatorSizePreference {
+  size: CalculatorSize | null;
+  customized: boolean;
+}
+export type CalculatorSizePreferences = Record<CalculatorSizeMode, CalculatorSizePreference>;
+
+export function normalizeCalculatorSizePreference(value: unknown): CalculatorSize | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.w !== 'number' || !Number.isFinite(candidate.w) || candidate.w <= 0
+    || typeof candidate.h !== 'number' || !Number.isFinite(candidate.h) || candidate.h <= 0
+  ) return null;
+  return { w: Math.round(candidate.w), h: Math.round(candidate.h) };
+}
+
+export function resolveCalculatorSizePreference(
+  savedPreference: unknown,
+  legacySize: unknown,
+  legacyCustomized: unknown,
+): { size: CalculatorSize | null; customized: boolean } {
+  const preference = savedPreference && typeof savedPreference === 'object' && !Array.isArray(savedPreference)
+    ? savedPreference as Record<string, unknown>
+    : {};
+  const size = normalizeCalculatorSizePreference(preference.size)
+    ?? normalizeCalculatorSizePreference(legacySize);
+  const customized = typeof preference.customized === 'boolean'
+    ? preference.customized
+    : typeof legacyCustomized === 'boolean'
+      ? legacyCustomized
+      : size !== null;
+  return { size, customized };
+}
+
+export function resolveCalculatorSizePreferences(
+  savedPreferences: unknown,
+  legacySize: unknown,
+  legacyCustomized: unknown,
+): CalculatorSizePreferences {
+  const saved = savedPreferences && typeof savedPreferences === 'object' && !Array.isArray(savedPreferences)
+    ? savedPreferences as Record<string, unknown>
+    : {};
+  const hasModePreferences = Object.prototype.hasOwnProperty.call(saved, 'windowed')
+    || Object.prototype.hasOwnProperty.call(saved, 'fullscreen');
+  if (!hasModePreferences) {
+    const migrated = resolveCalculatorSizePreference(savedPreferences, legacySize, legacyCustomized);
+    return { windowed: { ...migrated }, fullscreen: { ...migrated } };
+  }
+
+  const legacyFallback = resolveCalculatorSizePreference(null, legacySize, legacyCustomized);
+  const resolveMode = (value: unknown): CalculatorSizePreference =>
+    resolveCalculatorSizePreference(value, legacyFallback.size, legacyFallback.customized);
+  return {
+    windowed: resolveMode(saved.windowed),
+    fullscreen: resolveMode(saved.fullscreen),
+  };
+}
+
 export type CalculatorResizeAxis = 'horizontal' | 'vertical' | 'corner';
 
 export function resolveCalculatorKeypadMode(

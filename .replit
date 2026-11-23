@@ -21,4 +21,4 @@ timeoutMs = 20000
 
 [nix]
 channel = "stable-25_05"
-packages = ["rustup"]
+packages = ["rustup", "pkg-config", "glib", "gtk3", "webkitgtk_4_1"]

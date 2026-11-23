@@ -33,11 +33,15 @@ test('automatic floating-window collapse happens on the primary PDF unless pinne
   assert.equal(shouldAutoCollapseFloatingWindow({ primaryPdf: false }), false);
 });
 
-test('primary PDF pointer interaction wires to auto-collapse and both windows expose pin controls', async () => {
+test('document-surface interaction auto-collapses the calculator and primary PDFs collapse floating windows', async () => {
   const [workspace, calculator] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8'),
   ]);
+  assert.match(calculator, /document\.addEventListener\('pointerdown', minimizeFromDocumentSurface, true\)/);
+  assert.match(calculator, /target\.closest\('\[data-testid="calculator"\]'\)/);
+  assert.match(calculator, /target\.closest\('\[data-testid="workspace-scroll"\]'\)/);
+  assert.match(calculator, /minimizeIfUnpinned\(\)/);
   assert.match(workspace, /onPrimaryPdfSurfaceInteract=\{pane === 'primary' \? collapseFloatingWindowsFromPrimaryPdf : undefined\}/);
   assert.match(workspace, /meta\?\.kind === 'pdf' && layer === 'page'\) onPrimaryPdfSurfaceInteract\?\.\(\)/);
   assert.match(workspace, /data-testid="button-pin-floating"/);

@@ -224,6 +224,88 @@ export function translate(o: AnnObj, dx: number, dy: number): AnnObj {
   return o;
 }
 
+/**
+ * Repositions an annotation from one PDF page to another. The anchors refer
+ * to the same visual point (normally the dragged cursor); the scales preserve
+ * the object's on-screen size when source and destination pages differ.
+ */
+export function mapAnnotationBetweenPages(
+  object: AnnObj,
+  sourceAnchor: { x: number; y: number },
+  destinationAnchor: { x: number; y: number },
+  scaleX: number,
+  scaleY: number,
+): AnnObj {
+  const sx = Number.isFinite(scaleX) && scaleX > 0 ? scaleX : 1;
+  const sy = Number.isFinite(scaleY) && scaleY > 0 ? scaleY : 1;
+  const averageScale = Math.sqrt(sx * sy);
+  const x = (value: number) => destinationAnchor.x + (value - sourceAnchor.x) * sx;
+  const y = (value: number) => destinationAnchor.y + (value - sourceAnchor.y) * sy;
+  const mapPoints = (points: number[]) => points.map((value, index) => index % 2 === 0 ? x(value) : y(value));
+
+  if (isStroke(object)) {
+    return {
+      ...object,
+      points: mapPoints(object.points),
+      width: object.width * averageScale,
+      ...(object.widths ? { widths: object.widths.map((value) => value * averageScale) } : {}),
+    };
+  }
+  if (object.type === 'text') {
+    return { ...object, x: x(object.x), y: y(object.y), width: object.width * sx, size: object.size * averageScale };
+  }
+  if (object.type === 'image' || object.type === 'exam-question') {
+    return {
+      ...object,
+      x: x(object.x),
+      y: y(object.y),
+      width: object.width * sx,
+      height: object.height * sy,
+    };
+  }
+  if (object.type === 'angle') {
+    return {
+      ...object,
+      vertex: { x: x(object.vertex.x), y: y(object.vertex.y) },
+      firstEnd: { x: x(object.firstEnd.x), y: y(object.firstEnd.y) },
+      secondEnd: { x: x(object.secondEnd.x), y: y(object.secondEnd.y) },
+      width: object.width * averageScale,
+    };
+  }
+  if (object.type === 'triangle' || object.type === 'polyline' || object.type === 'solution-cover') {
+    return {
+      ...object,
+      points: mapPoints(object.points),
+      width: object.width * averageScale,
+      ...(object.type === 'polyline' && object.crystal ? {
+        crystal: {
+          ...object.crystal,
+          frame: {
+            x: x(object.crystal.frame.x),
+            y: y(object.crystal.frame.y),
+            width: object.crystal.frame.width * sx,
+            height: object.crystal.frame.height * sy,
+          },
+          ...(object.crystal.projectionScale === undefined
+            ? {}
+            : { projectionScale: object.crystal.projectionScale * averageScale }),
+        },
+      } : {}),
+    };
+  }
+  if ('x1' in object) {
+    return {
+      ...object,
+      x1: x(object.x1),
+      y1: y(object.y1),
+      x2: x(object.x2),
+      y2: y(object.y2),
+      width: object.width * averageScale,
+    };
+  }
+  return object;
+}
+
 function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
   const dx = bx - ax, dy = by - ay;
   const l2 = dx * dx + dy * dy;

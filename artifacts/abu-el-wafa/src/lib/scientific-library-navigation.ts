@@ -51,6 +51,32 @@ export function scientificLibraryTarget(libraryLocation: string): ScientificLibr
   return { pane, documentId };
 }
 
+export function scientificLibraryActiveWorkspace(layout: unknown): {
+  location: string;
+  target: ScientificLibraryTarget;
+} | null {
+  if (!layout || typeof layout !== 'object' || Array.isArray(layout)) return null;
+  const saved = layout as Record<string, unknown>;
+  const hasOpenIds = Array.isArray(saved.openIds);
+  const openIds = Array.isArray(saved.openIds)
+    ? saved.openIds.filter((value): value is string => typeof value === 'string' && validDocumentId(value))
+    : [];
+  const primaryId = typeof saved.primaryId === 'string' && validDocumentId(saved.primaryId)
+    ? saved.primaryId
+    : openIds[0];
+  const secondaryId = typeof saved.secondaryId === 'string' && validDocumentId(saved.secondaryId)
+    ? saved.secondaryId
+    : null;
+  const pane = saved.activePane === 'secondary' && secondaryId ? 'secondary' : 'primary';
+  const documentId = pane === 'secondary' ? secondaryId : primaryId;
+  if (!documentId || (hasOpenIds && !openIds.includes(documentId))) return null;
+  const routeDocumentId = primaryId ?? documentId;
+  return {
+    location: `/document/${encodeURIComponent(routeDocumentId)}`,
+    target: { pane, documentId },
+  };
+}
+
 export function scientificDiagramInsertHref(
   documentLocation: string,
   diagramId: string,

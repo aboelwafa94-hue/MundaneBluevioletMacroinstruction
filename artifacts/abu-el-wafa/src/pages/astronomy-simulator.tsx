@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useLocation } from 'wouter';
+import { FullscreenToggleButton } from '@/components/fullscreen-toggle-button';
+import { useFullscreenContainer } from '@/hooks/use-fullscreen-container';
 import {
   ArrowLeft, BookOpen, ChevronDown, CircleHelp, Gauge, Globe2, Minus, Pause,
   Play, RotateCcw, Sun, Telescope, ZoomIn, ZoomOut,
@@ -43,6 +45,7 @@ function Sphere({ color, size, className = '' }: { color: string; size: number; 
 export default function AstronomySimulator() {
   const { language, t } = useSettings();
   const [location, navigate] = useLocation();
+  const { containerRef, isFullscreen, cssFullscreen, toggleFullscreen } = useFullscreenContainer<HTMLElement>();
   const [lesson, setLesson] = useState<Lesson>('system');
   const [selectedId, setSelectedId] = useState<PlanetId>('earth');
   const [mode, setMode] = useState<SolarScaleMode>('simplified');
@@ -169,9 +172,13 @@ export default function AstronomySimulator() {
   const backToLibrary = () => navigate(returnTo);
   const sharedButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm transition-colors hover:border-primary/60 hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40';
 
-  return <main dir={direction} className="aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground">
+  return <main
+    ref={containerRef}
+    dir={direction}
+    className={`aew-app-wallpaper-surface bg-background text-foreground ${cssFullscreen ? 'fixed inset-0 z-[100] h-[100dvh] overflow-y-auto' : 'min-h-[100dvh]'}`}
+  >
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1500px] items-center gap-3 px-3 py-2.5 sm:px-5 lg:px-8">
+      <div className={`mx-auto flex items-center gap-3 px-3 py-2.5 sm:px-5 lg:px-8 ${isFullscreen ? 'w-full max-w-none' : 'max-w-[1500px]'}`}>
         <button type="button" data-testid="button-back-library" aria-label={text('العودة إلى المكتبة', 'Back to library')}
           onClick={backToLibrary} className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <ArrowLeft className="size-4 rtl:rotate-180" />
@@ -180,14 +187,23 @@ export default function AstronomySimulator() {
           <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.2em] text-[hsl(var(--gold))]"><Telescope className="size-3.5" /> Abu El Wafa Studio</div>
           <h1 data-testid="text-astronomy-title" className="truncate font-display text-lg leading-tight sm:text-xl">{text('مختبر الفلك', 'Astronomy lab')}</h1>
         </div>
-        <div className="hidden items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-primary-foreground/80 sm:flex">
-          <span className="size-1.5 rounded-full bg-[hsl(var(--gold))]" />
-          {text('يعمل دون اتصال', 'Works offline')}
+        <div className="flex items-center gap-2">
+          <FullscreenToggleButton
+            isFullscreen={isFullscreen}
+            onToggle={toggleFullscreen}
+            enterLabel={text('ملء الشاشة', 'Fullscreen')}
+            exitLabel={text('إنهاء ملء الشاشة', 'Exit fullscreen')}
+            testId="button-toggle-astronomy-fullscreen"
+          />
+          <div className="hidden items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-primary-foreground/80 sm:flex">
+            <span className="size-1.5 rounded-full bg-[hsl(var(--gold))]" />
+            {text('يعمل دون اتصال', 'Works offline')}
+          </div>
         </div>
       </div>
     </header>
 
-    <div className="mx-auto max-w-[1500px] px-3 pb-14 pt-5 sm:px-5 sm:pt-7 lg:px-8">
+    <div className={`mx-auto px-3 pb-14 pt-5 sm:px-5 sm:pt-7 lg:px-8 ${isFullscreen ? 'w-full max-w-none' : 'max-w-[1500px]'}`}>
       <section className="mb-5 grid gap-4 border-b border-border pb-5 md:grid-cols-[1fr_auto] md:items-end">
         <div>
           <div className="mb-2 flex items-center gap-2 text-[11px] uppercase tracking-[.17em] text-muted-foreground"><span className="font-mono-num text-[hsl(var(--gold))]">AEW / 07</span><span className="h-px w-8 bg-border" />{text('استكشف بالحركة والقياس', 'Explore through motion & measurement')}</div>

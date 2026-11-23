@@ -4,6 +4,8 @@ import {
   RotateCw, RotateCcw, RotateCcw as Reset, Trash2, Zap,
 } from 'lucide-react';
 import { useLocation } from 'wouter';
+import { FullscreenToggleButton } from '@/components/fullscreen-toggle-button';
+import { useFullscreenContainer } from '@/hooks/use-fullscreen-container';
 import { L, useSettings } from '@/lib/settings';
 import {
   calculateCircuit, CIRCUIT_PRESETS, createCircuitPreset,
@@ -115,6 +117,7 @@ function PartGlyph({ part, selected, showLabels, language, lit, onSelect, onStar
 export default function CircuitSimulator() {
   const { language, t } = useSettings();
   const [location, navigate] = useLocation();
+  const { containerRef, isFullscreen, cssFullscreen, toggleFullscreen } = useFullscreenContainer<HTMLElement>();
   const isEnglish = language === 'en';
   const direction = isEnglish ? 'ltr' : 'rtl';
   const returnTo = useMemo(() => {
@@ -218,8 +221,14 @@ export default function CircuitSimulator() {
   };
 
   return (
-    <main className="aew-app-wallpaper-surface min-h-[100dvh] px-4 pb-10 pt-5 text-foreground md:px-7 md:pt-7" dir={direction}>
-      <div className="mx-auto max-w-[1500px]">
+    <main
+      ref={containerRef}
+      className={`aew-app-wallpaper-surface text-foreground ${cssFullscreen
+        ? 'fixed inset-0 z-[100] h-[100dvh] overflow-y-auto bg-background px-4 pb-6 pt-4'
+        : 'min-h-[100dvh] px-4 pb-10 pt-5 md:px-7 md:pt-7'}`}
+      dir={direction}
+    >
+      <div className={`mx-auto ${isFullscreen ? 'w-full max-w-none' : 'max-w-[1500px]'}`}>
         <header className="mb-6 flex flex-col justify-between gap-4 border-b border-border/80 pb-5 md:flex-row md:items-end">
           <div>
             <div className="mb-2 flex items-center gap-2 text-xs font-semibold tracking-[.17em] text-[hsl(var(--gold))]">
@@ -241,6 +250,13 @@ export default function CircuitSimulator() {
             <button data-testid="button-reset-circuit" onClick={() => loadPreset('closed')} className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
               <Reset className="size-4" /><L ar="إعادة الضبط" en="Reset" inline />
             </button>
+            <FullscreenToggleButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              enterLabel={t('ملء الشاشة', 'Fullscreen')}
+              exitLabel={t('إنهاء ملء الشاشة', 'Exit fullscreen')}
+              testId="button-toggle-circuit-fullscreen"
+            />
           </div>
         </header>
 
@@ -287,7 +303,7 @@ export default function CircuitSimulator() {
                 <span data-testid="text-connect-instruction"><L ar={pendingPort ? 'اختر منفذاً ثانياً لإكمال السلك' : 'اختر نقطتي توصيل لرسم سلك'} en={pendingPort ? 'Choose another port to finish the wire' : 'Choose two ports to draw a wire'} inline /></span>
               </div>
             </div>
-            <div className="relative min-h-[310px] touch-none bg-[hsl(var(--background)/.45)] sm:min-h-[390px]">
+            <div className={`relative min-h-[310px] touch-none bg-[hsl(var(--background)/.45)] sm:min-h-[390px] ${isFullscreen ? 'min-h-[calc(100dvh-20rem)] sm:min-h-[calc(100dvh-17rem)]' : ''}`}>
               <svg
                 ref={boardRef} viewBox={`0 0 ${boardWidth} ${boardHeight}`} preserveAspectRatio="none"
                 className="absolute inset-0 h-full w-full touch-none"

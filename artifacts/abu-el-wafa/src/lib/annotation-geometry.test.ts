@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AngleObj, ShapeObj } from './annotations';
-import { bbox, hitTest, translate } from './annotations';
+import { bbox, hitTest, mapAnnotationBetweenPages, translate } from './annotations';
 import {
   angleFromPolyline, angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees,
 } from './annotation-geometry';
@@ -94,4 +94,21 @@ test('new editable annotations remain vector-shaped and old annotation records s
   const oldShape = JSON.parse(JSON.stringify({ id: 'old', type: 'rect', color: '#000000', width: 2, x1: 1, y1: 2, x2: 20, y2: 30 }));
   assert.ok(bbox(oldShape).w > 0);
   assert.equal(hitTest({ ...oldShape, fillColor: '#ff0000' }, 10, 10, 2), true);
+});
+
+test('page transfer keeps an annotation attached to the dragged point and preserves display size', () => {
+  const image = {
+    id: 'image', type: 'image' as const, color: '#123456', x: 10, y: 20, width: 40, height: 30, src: '',
+  };
+  const transferred = mapAnnotationBetweenPages(image, { x: 20, y: 30 }, { x: 100, y: 120 }, 2, 0.5);
+  assert.deepEqual(
+    { x: transferred.x, y: transferred.y, width: transferred.width, height: transferred.height },
+    { x: 80, y: 115, width: 80, height: 15 },
+  );
+  const line: ShapeObj = {
+    id: 'line', type: 'line', color: '#123456', width: 4, x1: 5, y1: 10, x2: 15, y2: 20,
+  };
+  const movedLine = mapAnnotationBetweenPages(line, { x: 5, y: 10 }, { x: 50, y: 60 }, 2, 3);
+  assert.deepEqual([movedLine.x1, movedLine.y1, movedLine.x2, movedLine.y2], [50, 60, 70, 90]);
+  assert.equal(movedLine.width, 4 * Math.sqrt(6));
 });

@@ -11,6 +11,7 @@
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
 - [Calculator fractions](calculator-fractions.md) — only the fraction key creates a stack; ordinary division stays inline, with bounded expression previews.
+- [Calculator size persistence](calculator-size-persistence.md) — preserve the user’s last chosen calculator dimensions across app restarts while fitting within the current screen.
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
 - [Solution-cover reveal](solution-cover-reveal.md) — keep a persistent edge handle for quarter-step vertical reveals; eye toggles full reveal/cover, deletion stays separate, and ink is untouched.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.

@@ -7,6 +7,7 @@ import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
   Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap,
+  PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -123,10 +124,12 @@ let startupRestoreConsumed = false;
 export default function Library() {
   const { docs, folders, loading, error, reload } = useLibrary();
   const [, navigate] = useLocation();
-  const { t, confirmBeforeDelete, startupBehavior } = useSettings();
+  const { t, language, confirmBeforeDelete, startupBehavior } = useSettings();
   const snapshotSession = useWorkspaceSnapshotSession();
   const { toast } = useToast();
   const calc = useCalculator();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readJSON('aew:library-sidebar-collapsed', false));
+  useEffect(() => writeJSON('aew:library-sidebar-collapsed', sidebarCollapsed), [sidebarCollapsed]);
 
   const [initialNavigation] = useState(readLibraryNavigation);
   const [kind, setKind] = useState<Kind>(initialNavigation.kind);
@@ -228,6 +231,13 @@ export default function Library() {
     } else if (kind !== 'all') {
       setKind('all');
     }
+  };
+  const goToMainLibrary = () => {
+    setScope('library');
+    setFolderId(null);
+    setKind('all');
+    setQuery('');
+    navigate('/');
   };
   const folderDepth = (folder: Folder) => {
     let depth = 0, parentId = folder.parentId ?? null;
@@ -538,44 +548,102 @@ export default function Library() {
       <input ref={imageRef} data-testid="input-image-only" type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void importImages(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
 
       {/* Sidebar */}
-      <aside className="hidden md:flex w-[268px] shrink-0 flex-col bg-sidebar border-e border-sidebar-border sticky top-0 h-[100dvh] z-10">
-        <div className="px-5 pt-6 pb-5 flex items-center gap-3">
-          <BrandMark className="size-10" />
-          <div>
-            <div className="font-display text-[19px] leading-tight">استوديو ابوالوفا</div>
-            <div dir="ltr" className="text-[10.5px] tracking-[0.18em] uppercase text-muted-foreground text-end">Abu El Wafa Studio</div>
-          </div>
+      <aside
+        data-testid="library-sidebar"
+        data-collapsed={sidebarCollapsed}
+        aria-label={t('القائمة الجانبية', 'Sidebar')}
+        className={cn(
+          'hidden md:flex shrink-0 flex-col bg-sidebar border-e border-sidebar-border sticky top-0 h-[100dvh] z-10 transition-[width] duration-200',
+          sidebarCollapsed ? 'w-[68px]' : 'w-[268px]',
+        )}
+      >
+        <div className={cn('pt-6 pb-5 flex items-center gap-3', sidebarCollapsed ? 'justify-center px-2' : 'px-5')}>
+          <BrandMark className="size-10 shrink-0" />
+          {!sidebarCollapsed && <>
+            <div className="min-w-0">
+              <div className="font-display text-[19px] leading-tight">استوديو ابوالوفا</div>
+              <div dir="ltr" className="text-[10.5px] tracking-[0.18em] uppercase text-muted-foreground text-end">Abu El Wafa Studio</div>
+            </div>
+            <button type="button" data-testid="button-main-library" onClick={goToMainLibrary}
+              aria-label={t('العودة إلى القائمة الرئيسية', 'Back to main library')}
+              title={t('العودة إلى القائمة الرئيسية', 'Back to main library')}
+              className="ms-auto grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <ArrowLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
+            </button>
+          </>}
         </div>
         <nav className="px-3 space-y-0.5">
-          <NavItem testId="nav-library" icon={LibraryIcon} ar="المكتبة" en="Library" active={scope === 'library' && !folderId && kind !== 'folders'} count={docs.length} onClick={() => { setScope('library'); setFolderId(null); setKind('all'); }} />
-          <NavItem testId="nav-favorites" icon={Star} ar="المفضلة" en="Favorites" active={scope === 'favorites'} count={docs.filter((d) => d.favorite).length} onClick={() => { setScope('favorites'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
-          <NavItem testId="nav-recent" icon={Clock} ar="الأخيرة" en="Recent" active={scope === 'recent'} onClick={() => { setScope('recent'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
-          <NavItem testId="nav-workspaces" icon={Layers} ar="مساحات العمل" en="Workspaces" active={scope === 'workspaces'} onClick={() => { setScope('workspaces'); setFolderId(null); setKind('all'); setQuery(''); }} />
+          <div className={cn('mb-2 flex', sidebarCollapsed ? 'justify-center' : 'justify-end')}>
+            <button
+              type="button"
+              data-testid="button-toggle-library-sidebar"
+              aria-label={sidebarCollapsed ? t('توسيع القائمة الجانبية', 'Expand sidebar') : t('طي القائمة الجانبية', 'Collapse sidebar')}
+              aria-expanded={!sidebarCollapsed}
+              title={sidebarCollapsed ? t('توسيع القائمة الجانبية', 'Expand sidebar') : t('طي القائمة الجانبية', 'Collapse sidebar')}
+              onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+              className="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
+            </button>
+          </div>
+          <NavItem collapsed={sidebarCollapsed} testId="nav-library" icon={LibraryIcon} ar="المكتبة" en="Library" active={scope === 'library' && !folderId && kind !== 'folders'} count={docs.length} onClick={() => { setScope('library'); setFolderId(null); setKind('all'); }} />
+          <NavItem collapsed={sidebarCollapsed} testId="nav-favorites" icon={Star} ar="المفضلة" en="Favorites" active={scope === 'favorites'} count={docs.filter((d) => d.favorite).length} onClick={() => { setScope('favorites'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
+          <NavItem collapsed={sidebarCollapsed} testId="nav-recent" icon={Clock} ar="الأخيرة" en="Recent" active={scope === 'recent'} count={docs.filter((d) => d.openedAt).length} onClick={() => { setScope('recent'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
+          <NavItem collapsed={sidebarCollapsed} testId="nav-workspaces" icon={Layers} ar="مساحات العمل" en="Workspaces" active={scope === 'workspaces'} onClick={() => { setScope('workspaces'); setFolderId(null); setKind('all'); setQuery(''); }} />
         </nav>
-        <div className="mt-6 px-5 flex items-center justify-between text-[11px] uppercase tracking-wider text-muted-foreground">
-          <L ar="المجلدات" en="Folders" inline />
-          <button data-testid="button-sidebar-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="p-1 rounded hover:bg-sidebar-accent hover:text-foreground" title={t('مجلد جديد', 'New folder')}><FolderPlus className="size-4" /></button>
+
+        <div className={cn('mt-4 mb-1', sidebarCollapsed ? 'mx-3 border-t border-sidebar-border' : 'px-5 text-[11px] uppercase tracking-wider text-muted-foreground')}>
+          {!sidebarCollapsed && <L ar="التطبيقات والأدوات" en="Apps and tools" inline />}
         </div>
-        <div className="px-3 mt-1.5 flex-1 overflow-y-auto space-y-0.5">
-          {folders.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground/80 leading-relaxed">{t('رتّب كتبك حسب المادة: رياضيات، فيزياء، كيمياء…', 'Group books by subject.')}</p>}
+        <nav aria-label={t('التطبيقات والأدوات', 'Apps and tools')} className="px-3 space-y-0.5">
+          <SidebarAction testId="button-open-scientific-library" icon={LibraryIcon} ar="المكتبة العلمية" en="Scientific library" collapsed={sidebarCollapsed} onClick={() => navigate('/scientific-library')} />
+          <SidebarAction testId="button-open-local-sync" icon={ArrowDownUp} ar="مزامنة الملفات" en="Local file sync" collapsed={sidebarCollapsed} onClick={() => navigate('/local-sync')} />
+          <SidebarAction testId="button-open-circuit-simulator" icon={Zap} ar="مختبر الدوائر" en="Circuit lab" collapsed={sidebarCollapsed} onClick={() => navigate('/circuit-simulator?from=%2F')} />
+          <SidebarAction testId="button-open-astronomy-simulator" icon={Sparkles} ar="مختبر الفلك" en="Astronomy lab" collapsed={sidebarCollapsed} onClick={() => navigate('/astronomy-simulator?from=%2F')} />
+          <SidebarAction testId="button-calculator" icon={CalcIcon} ar="الحاسبة" en="Calculator" collapsed={sidebarCollapsed} active={calc.open} onClick={calc.toggle} />
+          <SidebarAction testId="button-new-note" icon={PenLine} ar="ملاحظة جديدة" en="New note" collapsed={sidebarCollapsed} onClick={() => setNoteOpen(true)} />
+          <SidebarAction testId="button-import-pdf" icon={Upload} ar="استيراد PDF أو PPTX" en="Import PDF or PPTX" collapsed={sidebarCollapsed} prominent onClick={() => fileRef.current?.click()} />
+        </nav>
+
+        <div className={cn('mt-4 flex items-center text-[11px] uppercase tracking-wider text-muted-foreground', sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-5')}>
+          {!sidebarCollapsed && <L ar="المجلدات" en="Folders" inline />}
+          <button
+            type="button"
+            data-testid="button-sidebar-new-folder"
+            aria-label={t('مجلد جديد', 'New folder')}
+            onClick={() => setFolderDialog({ mode: 'create' })}
+            className="grid size-8 place-items-center rounded-lg hover:bg-sidebar-accent hover:text-foreground"
+            title={t('مجلد جديد', 'New folder')}
+          ><FolderPlus className="size-4" /></button>
+        </div>
+        <div className="mt-1.5 flex-1 overflow-y-auto space-y-0.5 px-3">
+          {folders.length === 0 && !sidebarCollapsed && <p className="px-2 py-2 text-xs text-muted-foreground/80 leading-relaxed">{t('رتّب كتبك حسب المادة: رياضيات، فيزياء، كيمياء…', 'Group books by subject.')}</p>}
           {folders.map((f) => (
             <div key={f.id} onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
               onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}
               className={cn('group flex items-center rounded-lg transition-colors', folderId === f.id ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60', dropTarget === `folder-${f.id}` && 'ring-2 ring-[hsl(var(--gold))]')}>
-              <button data-testid={`nav-folder-${f.id}`} onClick={() => openFolder(f.id)} style={{ paddingInlineStart: `${10 + folderDepth(f) * 14}px` }} className="flex-1 min-w-0 flex items-center gap-2.5 pe-2.5 h-9 text-sm">
+              <button
+                data-testid={`nav-folder-${f.id}`}
+                aria-label={f.name}
+                title={f.name}
+                onClick={() => openFolder(f.id)}
+                style={sidebarCollapsed ? undefined : { paddingInlineStart: `${10 + folderDepth(f) * 14}px` }}
+                className={cn('flex-1 min-w-0 flex items-center gap-2.5 pe-2.5 h-9 text-sm', sidebarCollapsed && 'justify-center px-0')}
+              >
                 {folderId === f.id ? <FolderOpen className="size-4 text-[hsl(var(--gold))]" /> : <FolderIcon className="size-4 text-muted-foreground" />}
-                <span className="truncate">{f.name}</span>
-                <span className="ms-auto text-[11px] text-muted-foreground font-mono-num">{folderCounts.get(f.id) ?? 0}</span>
+                {!sidebarCollapsed && <>
+                  <span className="truncate">{f.name}</span>
+                  <span className="ms-auto text-[11px] text-muted-foreground font-mono-num">{folderCounts.get(f.id) ?? 0}</span>
+                </>}
               </button>
-              <FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} />
+              {!sidebarCollapsed && <FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} />}
             </div>
           ))}
         </div>
         <div className="p-3 border-t border-sidebar-border space-y-2">
-          <LocalStatus />
-          <button data-testid="button-open-settings" onClick={() => navigate('/settings?section=general&from=%2F')} className="w-full h-9 rounded-lg flex items-center gap-2 px-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors">
-            <Settings className="size-4" /><L ar="الإعدادات" en="Settings" inline />
-          </button>
+          {!sidebarCollapsed && <LocalStatus />}
+          {sidebarCollapsed && <div className="flex justify-center py-1 text-muted-foreground" title={t('محفوظ على هذا الجهاز', 'Stored on this device')}><HardDrive className="size-4" /></div>}
+          <SidebarAction testId="button-open-settings" icon={Settings} ar="الإعدادات" en="Settings" collapsed={sidebarCollapsed} onClick={() => navigate('/settings?section=general&from=%2F')} />
         </div>
       </aside>
 
@@ -586,7 +654,28 @@ export default function Library() {
           <BrandMark className="size-8" />
           <span className="font-display text-lg">استوديو ابوالوفا</span>
           <div className="ms-auto flex gap-1">
-            <button data-testid="button-calculator-mobile" onClick={calc.toggle} className="p-2 rounded-lg hover:bg-secondary"><CalcIcon className="size-5" /></button>
+            <button type="button" data-testid="button-main-library-mobile" onClick={goToMainLibrary}
+              aria-label={t('العودة إلى القائمة الرئيسية', 'Back to main library')}
+              title={t('العودة إلى القائمة الرئيسية', 'Back to main library')}
+              className="p-2 rounded-lg hover:bg-secondary"><ArrowLeft className="size-4 rtl:rotate-180" /></button>
+            <DropdownMenu dir={language === 'en' ? 'ltr' : 'rtl'}>
+              <DropdownMenuTrigger asChild>
+                <button type="button" data-testid="button-library-apps-mobile" aria-label={t('التطبيقات والأدوات', 'Apps and tools')} title={t('التطبيقات والأدوات', 'Apps and tools')} className="p-2 rounded-lg hover:bg-secondary">
+                  <MoreHorizontal className="size-5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>{t('التطبيقات والأدوات', 'Apps and tools')}</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => navigate('/scientific-library')}><LibraryIcon className="size-4" /><L ar="المكتبة العلمية" en="Scientific library" inline /></DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => navigate('/local-sync')}><ArrowDownUp className="size-4" /><L ar="مزامنة الملفات" en="Local file sync" inline /></DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => navigate('/circuit-simulator?from=%2F')}><Zap className="size-4" /><L ar="مختبر الدوائر" en="Circuit lab" inline /></DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => navigate('/astronomy-simulator?from=%2F')}><Sparkles className="size-4" /><L ar="مختبر الفلك" en="Astronomy lab" inline /></DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem data-testid="button-calculator-mobile" onSelect={calc.toggle}><CalcIcon className="size-4" /><L ar="الحاسبة" en="Calculator" inline /></DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setNoteOpen(true)}><PenLine className="size-4" /><L ar="ملاحظة جديدة" en="New note" inline /></DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => fileRef.current?.click()}><Upload className="size-4" /><L ar="استيراد PDF أو PPTX" en="Import PDF or PPTX" inline /></DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <button data-testid="button-settings-mobile" aria-label={t('الإعدادات', 'Settings')} title={t('الإعدادات', 'Settings')} onClick={() => navigate('/settings?section=general&from=%2F')} className="p-2 rounded-lg hover:bg-secondary"><Settings className="size-5" /></button>
           </div>
         </div>
@@ -616,24 +705,6 @@ export default function Library() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button data-testid="button-open-scientific-library" onClick={() => navigate('/scientific-library')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-border hover:bg-secondary">
-                <LibraryIcon className="size-4" /><L ar="المكتبة العلمية" en="Scientific library" inline />
-              </button>
-              <button data-testid="button-open-circuit-simulator" onClick={() => navigate('/circuit-simulator?from=%2F')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-primary/30 bg-primary/5 hover:bg-primary/10">
-                <Zap className="size-4 text-primary" /><L ar="مختبر الدوائر" en="Circuit lab" inline />
-              </button>
-              <button data-testid="button-open-astronomy-simulator" onClick={() => navigate('/astronomy-simulator?from=%2F')} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-accent/40 bg-accent/5 hover:bg-accent/10">
-                <Sparkles className="size-4 text-accent" /><L ar="مختبر الفلك" en="Astronomy lab" inline />
-              </button>
-              <button data-testid="button-calculator" onClick={calc.toggle} className={cn('hidden md:flex h-10 px-3 rounded-lg items-center gap-2 text-sm border transition-colors', calc.open ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border hover:bg-secondary')} title="Alt+C">
-                <CalcIcon className="size-4" /><L ar="الحاسبة" en="Calculator" inline />
-              </button>
-              <button data-testid="button-new-note" onClick={() => setNoteOpen(true)} className="h-10 px-3.5 rounded-lg flex items-center gap-2 text-sm bg-secondary hover:bg-secondary/75 transition-colors">
-                <PenLine className="size-4" /><L ar="ملاحظة جديدة" en="New note" inline />
-              </button>
-              <button data-testid="button-import-pdf" onClick={() => fileRef.current?.click()} className="h-10 px-4 rounded-lg flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:bg-[hsl(184_64%_37%)] shadow-[0_6px_20px_-8px_hsl(184_64%_33%)] transition-colors">
-                <Upload className="size-4" /><L ar="استيراد PDF أو PPTX" en="Import PDF or PPTX" inline />
-              </button>
               {activeFolder && !query.trim() && <button data-testid="button-new-child-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="h-10 px-3 rounded-lg flex items-center gap-2 text-sm border border-border hover:bg-secondary"><FolderPlus className="size-4" /><L ar="مجلد فرعي" en="Subfolder" inline /></button>}
             </div>
           </header>
@@ -999,13 +1070,40 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-5 gap-y-7">{children}</div>;
 }
 
-function NavItem({ icon: Icon, ar, en, active, count, onClick, testId }: { icon: typeof Star; ar: string; en: string; active: boolean; count?: number; onClick: () => void; testId: string }) {
+function NavItem({ icon: Icon, ar, en, active, count, onClick, testId, collapsed = false }: { icon: typeof Star; ar: string; en: string; active: boolean; count?: number; onClick: () => void; testId: string; collapsed?: boolean }) {
+  const { t } = useSettings();
+  const label = t(ar, en);
   return (
-    <button data-testid={testId} onClick={onClick} className={cn('relative w-full flex items-center gap-3 px-3 h-10 rounded-lg text-sm transition-colors', active ? 'bg-sidebar-accent text-foreground' : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-foreground')}>
+    <button data-testid={testId} onClick={onClick} aria-label={label} title={collapsed ? label : undefined} className={cn('relative w-full flex items-center gap-3 px-3 h-10 rounded-lg text-sm transition-colors', collapsed && 'justify-center px-0', active ? 'bg-sidebar-accent text-foreground' : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-foreground')}>
       {active && <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-full bg-[hsl(var(--gold))]" />}
       <Icon className={cn('size-4', active && 'text-[hsl(var(--gold))]')} />
-      <L ar={ar} en={en} inline />
-      {count !== undefined && <span className="ms-auto text-[11px] font-mono-num text-muted-foreground">{count}</span>}
+      {!collapsed && <L ar={ar} en={en} inline />}
+      {!collapsed && count !== undefined && <span className="ms-auto text-[11px] font-mono-num text-muted-foreground">{count}</span>}
+    </button>
+  );
+}
+
+function SidebarAction({ icon: Icon, ar, en, onClick, testId, collapsed, active = false, prominent = false }: {
+  icon: typeof Star; ar: string; en: string; onClick: () => void; testId: string; collapsed: boolean; active?: boolean; prominent?: boolean;
+}) {
+  const { t } = useSettings();
+  const label = t(ar, en);
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        'w-full h-10 rounded-lg flex items-center gap-3 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        collapsed && 'justify-center px-0',
+        active ? 'bg-sidebar-accent text-foreground' : prominent ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-foreground',
+      )}
+    >
+      <Icon className="size-4 shrink-0" />
+      {!collapsed && <span className="min-w-0 truncate"><L ar={ar} en={en} inline /></span>}
     </button>
   );
 }
