@@ -8,6 +8,24 @@ test('the All filter returns from a folder to the library root', () => {
   assert.match(library, /data-testid=\{`filter-\$\{id\}`\} onClick=\{\(\) => \{ setKind\(id\); if \(id === 'all' \|\| id === 'folders' \|\| id === 'pdf'\) \{ setFolderId\(null\); setScope\('library'\); \} \}/);
 });
 
+test('library heading, search, sorting, and document filters share the top control row', () => {
+  const headerStart = library.indexOf('<header className="flex flex-wrap items-center gap-4 mb-6">');
+  const headerEnd = library.indexOf('</header>', headerStart);
+  const searchStart = library.indexOf('data-testid="library-search-control"', headerStart);
+  const sortStart = library.indexOf('data-testid="button-sort"', headerStart);
+  const filtersStart = library.indexOf('data-testid="library-kind-filters"', headerStart);
+  const toolbarStart = library.indexOf('{/* Toolbar */}', headerEnd);
+  const searchInputStart = library.indexOf('data-testid="input-search"', searchStart);
+
+  assert.ok(headerStart >= 0 && headerEnd > headerStart);
+  assert.ok(filtersStart > headerStart && searchStart > filtersStart && searchInputStart > searchStart && sortStart > searchInputStart && sortStart < headerEnd);
+  assert.ok(toolbarStart > headerEnd);
+  assert.equal(library.indexOf('data-testid="input-search"', headerEnd), -1);
+  assert.equal(library.indexOf('data-testid="button-sort"', headerEnd), -1);
+  assert.match(library.slice(searchStart, searchInputStart), /min-w-\[9rem\] max-w-\[18rem\] grow shrink basis-48/);
+  assert.match(library.slice(filtersStart, headerEnd), /flex w-full min-w-0 max-w-full flex-wrap[^"]*sm:w-auto/);
+});
+
 test('folders expose a visible back button and a library breadcrumb', () => {
   assert.match(library, /data-testid="button-library-back"[\s\S]*?aria-label=\{t\('رجوع', 'Back'\)\}/);
   assert.match(library, /data-testid="button-breadcrumb-library" onClick=\{\(\) => openFolder\(null, 'folders'\)\}/);

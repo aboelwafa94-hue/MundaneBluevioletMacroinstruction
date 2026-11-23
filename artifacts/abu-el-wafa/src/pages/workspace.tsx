@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus,
-  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
+  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -119,6 +119,9 @@ import {
   type PdfDisplayFit, type PdfPageAnchor,
 } from '@/lib/pdf-display-geometry';
 import { applyPdfZoomPick, consumePdfZoomPickPointer, togglePdfZoomPickMode, type PdfZoomPickMode } from '@/lib/pdf-zoom-pick';
+import {
+  isSecondWorkspaceTabTap, isWorkspaceTabTap, isWorkspaceTabTapContact,
+} from '@/lib/workspace-tab-gestures';
 import { DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, normalizePenSettings, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import {
   mergeDevicePressureInputReport, mergePressureInputReport, normalizeDevicePressureInputReports,
@@ -406,6 +409,10 @@ export default function WorkspaceRoute() {
   const [libraryFileDrag, setLibraryFileDrag] = useState<{ id: string; x: number; y: number; target: WorkspaceFileDropTarget } | null>(null);
   const openDocumentPointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressOpenDocumentClick = useRef(false);
+  const workspaceTabPointer = useRef<{ docId: string; pointerId: number; x: number; y: number; startedAt: number; moved: boolean } | null>(null);
+  const lastWorkspaceTabTap = useRef<{ docId: string; at: number } | null>(null);
+  const [tabManagementMenuDocId, setTabManagementMenuDocId] = useState<string | null>(null);
+  const [tabDocumentChooser, setTabDocumentChooser] = useState<{ action: 'split' | 'float'; activeDocId: string } | null>(null);
   useEffect(() => {
     if (!openDocumentsDrawer) return;
     const closeDrawerFromDocumentSurface = (event: PointerEvent) => {
@@ -697,6 +704,103 @@ export default function WorkspaceRoute() {
     }
     setLayout(next);
     if (next.primaryId !== layout.primaryId) navigate(`/document/${encodeURIComponent(next.primaryId)}`);
+  };
+  const closeOtherDocuments = async (keepDocId: string) => {
+    try {
+      await flushWorkspacePanes();
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل إغلاق التبويبات الأخرى', 'Could not save annotations before closing other tabs'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (!layout.openIds.includes(keepDocId)) return;
+    const sourcePane: WorkspacePane = layout.mode !== 'single' && layout.secondaryId === keepDocId ? 'secondary' : 'primary';
+    setLayout((current) => current.openIds.includes(keepDocId) ? ({
+      ...current,
+      openIds: [keepDocId],
+      primaryId: keepDocId,
+      secondaryId: null,
+      mode: 'single',
+      activePane: 'primary',
+      maximizedPane: null,
+      primaryViewSource: sourcePane === 'secondary' ? 'secondary' : null,
+    }) : current);
+    setTabManagementMenuDocId(null);
+    navigate(`/document/${encodeURIComponent(keepDocId)}`);
+  };
+  const closeTabFromManagement = async (docId: string) => {
+    try {
+      await flushWorkspacePanes();
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل إغلاق الملف', 'Could not save annotations before closing the file'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    setTabManagementMenuDocId(null);
+    closeDocument(docId);
+  };
+  const splitTabWithDocument = async (activeDocId: string, otherDocId: string) => {
+    if (activeDocId === otherDocId) return;
+    try {
+      await flushWorkspacePanes();
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل تقسيم الشاشة', 'Could not save annotations before splitting the screen'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    setLayout((current) => {
+      if (!current.openIds.includes(activeDocId) || !current.openIds.includes(otherDocId)) return current;
+      return {
+        ...current,
+        primaryId: activeDocId,
+        secondaryId: otherDocId,
+        mode: 'split',
+        activePane: 'primary',
+        maximizedPane: null,
+        primaryViewSource: null,
+      };
+    });
+    setTabManagementMenuDocId(null);
+    setTabDocumentChooser(null);
+    navigate(`/document/${encodeURIComponent(activeDocId)}`);
+  };
+  const floatTabWithDocument = async (floatingDocId: string, mainDocId: string) => {
+    if (floatingDocId === mainDocId) return;
+    try {
+      await flushWorkspacePanes();
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل فتح النافذة العائمة', 'Could not save annotations before opening the floating window'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    setLayout((current) => {
+      if (!current.openIds.includes(floatingDocId) || !current.openIds.includes(mainDocId)) return current;
+      return {
+        ...current,
+        primaryId: mainDocId,
+        secondaryId: floatingDocId,
+        mode: 'floating',
+        activePane: 'secondary',
+        maximizedPane: null,
+        primaryViewSource: null,
+        floating: { ...current.floating, hidden: false },
+      };
+    });
+    setTabManagementMenuDocId(null);
+    setTabDocumentChooser(null);
+    navigate(`/document/${encodeURIComponent(mainDocId)}`);
   };
   const closePane = (pane: WorkspacePane) => {
     const next = closeDuplicatePdfPane(layout, pane);
@@ -1096,6 +1200,65 @@ export default function WorkspaceRoute() {
   const closeSecondary = () => { if (layout.secondaryId) closePane('secondary'); };
   const mainTabId = layout.mode === 'single' || layout.activePane === 'primary' ? layout.primaryId : (layout.secondaryId ?? layout.primaryId);
   const workspaceTabsRef = useRef<HTMLDivElement | null>(null);
+  const beginWorkspaceTabPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element
+      ? event.target.closest<HTMLElement>('[role="tab"][data-workspace-tab-id]')
+      : null;
+    const docId = target?.dataset.workspaceTabId;
+    if (!docId || !isWorkspaceTabTapContact(event)) {
+      workspaceTabPointer.current = null;
+      return;
+    }
+    workspaceTabPointer.current = {
+      docId,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      startedAt: event.timeStamp,
+      moved: false,
+    };
+  };
+  const moveWorkspaceTabPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pointer = workspaceTabPointer.current;
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+    if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 12) {
+      pointer.moved = true;
+      lastWorkspaceTabTap.current = null;
+    }
+  };
+  const finishWorkspaceTabPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pointer = workspaceTabPointer.current;
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+    workspaceTabPointer.current = null;
+    const elapsedMs = event.timeStamp - pointer.startedAt;
+    if (pointer.moved || !isWorkspaceTabTap({
+      startX: pointer.x,
+      startY: pointer.y,
+      endX: event.clientX,
+      endY: event.clientY,
+      elapsedMs,
+    })) {
+      lastWorkspaceTabTap.current = null;
+      return;
+    }
+    const previous = lastWorkspaceTabTap.current;
+    if (isSecondWorkspaceTabTap({
+      docId: pointer.docId,
+      selectedDocId: mainTabId,
+      previousDocId: previous?.docId ?? null,
+      elapsedMs: previous ? event.timeStamp - previous.at : -1,
+    }) && tabManagementMenuDocId !== pointer.docId) {
+      setTabManagementMenuDocId(pointer.docId);
+      lastWorkspaceTabTap.current = null;
+      return;
+    }
+    lastWorkspaceTabTap.current = { docId: pointer.docId, at: event.timeStamp };
+  };
+  const cancelWorkspaceTabPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (workspaceTabPointer.current?.pointerId !== event.pointerId) return;
+    workspaceTabPointer.current = null;
+    lastWorkspaceTabTap.current = null;
+  };
   useEffect(() => {
     const selectedTab = workspaceTabsRef.current?.querySelector<HTMLElement>(`[data-testid="workspace-tab-${mainTabId}"]`);
     selectedTab?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
@@ -1128,6 +1291,10 @@ export default function WorkspaceRoute() {
         <span>{t('مختبر الدوائر', 'Circuit lab')}</span>
       </button>
       <div ref={workspaceTabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain touch-pan-x scrollbar-none" role="tablist" aria-label={t('ملفات مساحة العمل', 'Workspace documents')} data-testid="workspace-tabs"
+        onPointerDownCapture={beginWorkspaceTabPointer}
+        onPointerMoveCapture={moveWorkspaceTabPointer}
+        onPointerUpCapture={finishWorkspaceTabPointer}
+        onPointerCancelCapture={cancelWorkspaceTabPointer}
         onWheel={(event) => {
           if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
           const direction = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
@@ -1137,9 +1304,32 @@ export default function WorkspaceRoute() {
           const doc = docsById.get(docId);
           const selected = docId === mainTabId;
           const title = doc?.title ?? docId;
-          return <div key={docId} className={cn('aew-motion-document-tab group flex h-7 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
-          <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} onClick={() => activateTab(docId)} className={cn('max-w-[clamp(5.5rem,18vw,14rem)] truncate px-2.5 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{title}</button>
+          return <div key={docId} role="presentation" className={cn('aew-motion-document-tab group flex h-10 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
+          <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} data-workspace-tab-id={docId} onClick={() => activateTab(docId)} className={cn('min-h-10 max-w-[clamp(5.5rem,18vw,14rem)] touch-manipulation truncate px-2.5 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{title}</button>
             {layout.openIds.length > 1 && <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${title}`} title={`${t('إغلاق', 'Close')} ${title}`} onClick={() => closeDocument(docId)} className="me-0.5 grid size-5 place-items-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="size-3" /></button>}
+            {selected && <DropdownMenu open={tabManagementMenuDocId === docId} onOpenChange={(open) => setTabManagementMenuDocId(open ? docId : null)}>
+              <DropdownMenuTrigger asChild>
+                <button type="button" data-testid={`workspace-tab-manage-${docId}`}
+                  aria-label={t(`إدارة التبويبات للملف ${title}`, `Manage tabs for ${title}`)}
+                  title={t('إدارة التبويبات', 'Manage tabs')}
+                  className="me-0.5 grid size-10 shrink-0 touch-manipulation place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <MoreVertical className="size-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="bottom" className="theme-chrome w-64 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
+                <DropdownMenuLabel className="text-xs">{t('إدارة التبويبات', 'Tab management')}</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={layout.openIds.length < 2} onSelect={() => { void closeOtherDocuments(docId); }}
+                  className="min-h-11 whitespace-normal">{t('الاحتفاظ بهذا الملف وإغلاق الباقي', 'Keep this file and close the others')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={layout.openIds.length < 2} onSelect={() => setTabDocumentChooser({ action: 'split', activeDocId: docId })}
+                  className="min-h-11 whitespace-normal">{t('تقسيم الشاشة مع ملف آخر', 'Split screen with another file')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={layout.openIds.length < 2} onSelect={() => setTabDocumentChooser({ action: 'float', activeDocId: docId })}
+                  className="min-h-11 whitespace-normal">{t('فتح هذا الملف كنافذة عائمة', 'Open this file as a floating window')}</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => { void closeTabFromManagement(docId); }}
+                  className="min-h-11 text-destructive focus:bg-destructive/10 focus:text-destructive">{t('إغلاق هذا الملف', 'Close this file')}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>}
           </div>;
         })}
       </div>
@@ -1183,6 +1373,34 @@ export default function WorkspaceRoute() {
         {layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
       </button>}
     </header>}
+    <Dialog open={tabDocumentChooser !== null} onOpenChange={(open) => { if (!open) setTabDocumentChooser(null); }}>
+      <DialogContent className="theme-chrome w-[min(28rem,calc(100vw-2rem))] max-h-[80dvh] overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
+        <DialogHeader>
+          <DialogTitle>{tabDocumentChooser?.action === 'float'
+            ? t('اختر الملف الذي سيبقى في مساحة العمل', 'Choose the file to keep in the workspace')
+            : t('اختر الملف الذي سيظهر بجانب الملف الحالي', 'Choose the file to show beside the current document')}</DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-1.5">
+          {layout.openIds.filter((docId) => docId !== tabDocumentChooser?.activeDocId).map((docId) => (
+            <button key={docId} type="button" data-testid={`workspace-tab-${tabDocumentChooser?.action}-with-${docId}`}
+              onClick={() => {
+                const chooser = tabDocumentChooser;
+                if (!chooser) return;
+                if (chooser.action === 'float') void floatTabWithDocument(chooser.activeDocId, docId);
+                else void splitTabWithDocument(chooser.activeDocId, docId);
+              }}
+              className="flex min-h-12 w-full touch-manipulation items-center gap-3 rounded-lg border border-border/60 px-3 text-start text-sm transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <FileText className="size-4 shrink-0 text-[hsl(var(--petrol))]" />
+              <span className="min-w-0 flex-1 truncate">{docsById.get(docId)?.title ?? docId}</span>
+            </button>
+          ))}
+          {layout.openIds.filter((docId) => docId !== tabDocumentChooser?.activeDocId).length === 0
+            && <p className="px-2 py-4 text-center text-sm text-muted-foreground">{tabDocumentChooser?.action === 'float'
+              ? t('افتح ملفًا آخر أولًا لتبقى مساحة العمل خلف النافذة العائمة.', 'Open another file first to keep a workspace behind the floating window.')
+              : t('افتح ملفًا آخر أولًا لتقسيم الشاشة.', 'Open another file before splitting the screen.')}</p>}
+        </div>
+      </DialogContent>
+    </Dialog>
     <div
       ref={bodyRef}
       onPointerMove={(event) => { moveFloatingDrag(event); moveFloatingResize(event); }}
@@ -6007,10 +6225,9 @@ function Workspace({
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
-               dir="ltr" className="theme-chrome fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border-0 p-0 shadow-none">
+               dir="ltr" className="fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border-0 p-0 shadow-none">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
-                  dataHandleOnly={readerControls.collapseLevel === 0}
                   onClick={() => setReaderControls((state) => {
                     const next = nextReaderControlsVisibility(state);
                     return { ...state, ...next, collapsed: next.collapseLevel < 2 };
@@ -7472,9 +7689,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   );
 });
 
-function IconBtn({ children, label, onClick, disabled, active, testId, expanded, dataHandleOnly, className }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean; dataHandleOnly?: boolean; className?: string }) {
+function IconBtn({ children, label, onClick, disabled, active, testId, expanded, className }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean; className?: string }) {
   return (
-    <button type="button" data-testid={testId} data-handle-only={dataHandleOnly ? 'true' : undefined} title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled}
+    <button type="button" data-testid={testId} title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled}
       className={cn('size-8 grid place-items-center rounded-md transition-colors disabled:opacity-30 disabled:pointer-events-none',
         active ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary', className)}>
       {children}
