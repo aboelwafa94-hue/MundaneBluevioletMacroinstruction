@@ -68,7 +68,7 @@ import { cn } from '@/lib/utils';
 import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, layerViewFor, normalizeBoardPageReferences,
   normalizeLayerView, normalizeWhiteboardFileSettingsOverrides, normalizeWhiteboardPageAppearance,
-  normalizeWhiteboardPageState, insertBoardPageReferencesAfter, patchWhiteboardFileSettingsOverrides, resolveWhiteboardDisplaySettings,
+  normalizeWhiteboardPageState, insertSharedBoardPageReferencesAfter, patchWhiteboardFileSettingsOverrides, resolveWhiteboardDisplaySettings,
   resolveWhiteboardPageAppearance, setBoardPageReference, sourcePageForBoardPage, whiteboardPageStateKey,
   whiteboardDisplaySettingsKey, whiteboardPageSize,
   type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode,
@@ -587,6 +587,12 @@ export default function WorkspaceRoute() {
   const sharedWhiteboardId = layout.secondaryId
     ? `workspace-whiteboard:${[layout.primaryId, layout.secondaryId].sort().map(encodeURIComponent).join(':')}`
     : undefined;
+  const sharedWhiteboardDocuments = layout.secondaryId
+    ? [...new Set([layout.primaryId, layout.secondaryId])].map((sharedDocId) => ({
+      id: sharedDocId,
+      pageCount: docsById.get(sharedDocId)?.pageCount ?? null,
+    }))
+    : [];
   const patchLayout = (patch: Partial<WorkspaceLayoutState>) => setLayout((current) => ({ ...current, ...patch }));
   const persistPaneView = (docId: string, pane: WorkspacePane) => {
     window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', { detail: { docId, pane } }));
@@ -1048,6 +1054,7 @@ export default function WorkspaceRoute() {
         sharedPaneLayout={layout.mode === 'split' || layout.mode === 'compare'}
         onWorkspaceWhiteboardChange={handleSharedWhiteboardChange}
         sharedWhiteboardId={layout.mode === 'single' ? undefined : sharedWhiteboardId}
+         sharedWhiteboardDocuments={layout.mode === 'single' ? [] : sharedWhiteboardDocuments}
         hidePinnedFullscreenExit={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
         preserveZoomOnResize={layout.mode !== 'single'}
         fitOnResizeRevision={layout.mode === 'floating' && pane === 'secondary' ? floatingFitRevision : 0}
@@ -1420,7 +1427,7 @@ function Workspace({
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
   showScientificLibraryShortcut, onShowScientificLibraryShortcutChange, onOpenScientificLibrary, onRegisterFlush,
-  toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, onWorkspaceWhiteboardChange, sharedWhiteboardId,
+  toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, onWorkspaceWhiteboardChange, sharedWhiteboardId, sharedWhiteboardDocuments,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
   isFullscreen: boolean;
@@ -1432,6 +1439,7 @@ function Workspace({
   isLibraryFileDragActive?: boolean;
   onWorkspaceWhiteboardChange?: (pane: WorkspacePane, open: boolean) => void;
   sharedWhiteboardId?: string;
+  sharedWhiteboardDocuments?: Array<{ id: string; pageCount: number | null }>;
   onScrollContainer?: (pane: WorkspacePane, node: HTMLDivElement | null) => void;
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
@@ -1617,10 +1625,23 @@ function Workspace({
     return () => window.removeEventListener('aew:whiteboard-pages-updated', onPagesUpdated);
   }, [whiteboardFileDefaults, whiteboardScopeId]);
   useEffect(() => {
-    if (sourceReferencesState.docId === sourceReferenceScopeId) {
-      writeJSON(boardPageReferencesKey(sourceReferenceScopeId), normalizeBoardPageReferences(sourceReferencesState.value, meta?.pageCount ?? 0));
-    }
+    if (sourceReferencesState.docId !== sourceReferenceScopeId || !meta?.pageCount) return;
+    writeJSON(boardPageReferencesKey(sourceReferenceScopeId), normalizeBoardPageReferences(sourceReferencesState.value, meta.pageCount));
   }, [meta?.pageCount, sourceReferenceScopeId, sourceReferencesState]);
+  useEffect(() => {
+    const onSharedSourceReferencesUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ scopeId?: string; value?: unknown }>).detail;
+      if (detail?.scopeId !== sourceReferenceScopeId || detail.value === undefined) return;
+      setSourceReferencesState({
+        docId: sourceReferenceScopeId,
+        value: meta?.pageCount
+          ? normalizeBoardPageReferences(detail.value, meta.pageCount)
+          : detail.value,
+      });
+    };
+    window.addEventListener('aew:whiteboard-source-pages-updated', onSharedSourceReferencesUpdated);
+    return () => window.removeEventListener('aew:whiteboard-source-pages-updated', onSharedSourceReferencesUpdated);
+  }, [meta?.pageCount, sourceReferenceScopeId]);
   const [pageSettingsState, setPageSettingsState] = useState(() => ({ docId, value: readDocumentPageSettings(docId) }));
   useLayoutEffect(() => {
     if (shortcutOwner && viewStateScope) {
@@ -4553,15 +4574,29 @@ function Workspace({
           setAnnTick((tick) => tick + 1);
         }
 
-        setSourceReferencesState((current) => {
-          const stored = current.docId === sourceReferenceScopeId
-            ? current.value
-            : readJSON<unknown>(boardPageReferencesKey(sourceReferenceScopeId), {});
-          return {
-            docId: sourceReferenceScopeId,
-            value: insertBoardPageReferencesAfter(stored, activePage, meta?.pageCount ?? 0),
-          };
+        const referenceDocuments = new Map((sharedWhiteboardId ? sharedWhiteboardDocuments ?? [] : [])
+          .map((sharedDoc) => [sharedDoc.id, sharedDoc]));
+        referenceDocuments.set(docId, {
+          id: docId,
+          pageCount: meta?.pageCount ?? referenceDocuments.get(docId)?.pageCount ?? 0,
         });
+        const shiftedReferences = insertSharedBoardPageReferencesAfter(
+          [...referenceDocuments.values()].map((sharedDoc) => {
+            const scopeId = sharedWhiteboardId ? `${sharedWhiteboardId}:${sharedDoc.id}` : whiteboardScopeId;
+            const references = scopeId === sourceReferenceScopeId && sourceReferencesState.docId === scopeId
+              ? sourceReferencesState.value
+              : readJSON<unknown>(boardPageReferencesKey(scopeId), {});
+            return { documentId: sharedDoc.id, references, pdfPageCount: sharedDoc.pageCount };
+          }),
+          activePage,
+        );
+        for (const [sharedDocId, references] of Object.entries(shiftedReferences)) {
+          const scopeId = sharedWhiteboardId ? `${sharedWhiteboardId}:${sharedDocId}` : whiteboardScopeId;
+          writeJSON(boardPageReferencesKey(scopeId), references);
+          window.dispatchEvent(new CustomEvent('aew:whiteboard-source-pages-updated', {
+            detail: { scopeId, value: references },
+          }));
+        }
         const insertedPage: WhiteboardPageInfo = {
           width: currentBoardInfo?.width ?? NOTE_SIZE.w,
           height: currentBoardInfo?.height ?? NOTE_SIZE.h,
@@ -4593,7 +4628,7 @@ function Workspace({
   }, [
     annotationKeyFor, canAddNextWhiteboardPage, currentBoardAppearance, currentBoardInfo?.height, currentBoardInfo?.width,
     docId, flush, hydratedWhiteboardScope, meta?.pageCount, navigationPageRef, page, sharedWhiteboardId,
-    sourceReferenceScopeId, t, toast, whiteboardFileDefaults, whiteboardPages, whiteboardScopeId,
+    sourceReferenceScopeId, sourceReferencesState, sharedWhiteboardDocuments, t, toast, whiteboardFileDefaults, whiteboardPages, whiteboardScopeId,
   ]);
   const boardAddPointer = useRef<{ pointerId: number; startX: number; startY: number; didSwipe: boolean } | null>(null);
   const suppressBoardAddClick = useRef(false);

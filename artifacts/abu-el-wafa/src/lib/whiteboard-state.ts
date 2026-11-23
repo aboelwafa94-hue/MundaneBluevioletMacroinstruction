@@ -537,6 +537,22 @@ export function insertBoardPageReferencesAfter(
   return shifted;
 }
 
+export function insertSharedBoardPageReferencesAfter(
+  documents: Array<{ documentId: string; references: unknown; pdfPageCount: number | null }>,
+  activeBoardPage: number,
+): Record<string, BoardPageReferences> {
+  const shifted: Record<string, BoardPageReferences> = {};
+  for (const document of documents) {
+    if (!document.documentId || Object.prototype.hasOwnProperty.call(shifted, document.documentId)) continue;
+    shifted[document.documentId] = insertBoardPageReferencesAfter(
+      document.references,
+      activeBoardPage,
+      document.pdfPageCount ?? Number.MAX_SAFE_INTEGER,
+    );
+  }
+  return shifted;
+}
+
 /** Unset and explicit-null references are both unlinked until the user chooses a source page. */
 export function sourcePageForBoardPage(
   references: BoardPageReferences,
