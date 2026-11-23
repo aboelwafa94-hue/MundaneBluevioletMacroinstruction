@@ -90,3 +90,9 @@ test('floating chooser keeps the selected file in a visible floating pane', () =
   assert.match(action, /activePane: 'secondary'/);
   assert.match(action, /floating: \{ \.\.\.current\.floating, hidden: false \}/);
 });
+
+test('the circuit-lab shortcut has its own close button without becoming a document tab', () => {
+  assert.match(workspace, /const \[showCircuitLabShortcut, setShowCircuitLabShortcut\] = useState\(true\)/);
+  assert.match(workspace, /data-testid="button-close-workspace-circuit-shortcut"[\s\S]*?setShowCircuitLabShortcut\(false\)/);
+  assert.match(workspace, /data-testid="button-workspace-open-circuit-simulator"[\s\S]*?navigate\(`\/circuit-simulator/);
+});
