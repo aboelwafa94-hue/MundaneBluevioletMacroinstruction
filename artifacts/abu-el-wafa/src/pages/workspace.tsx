@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus,
-  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
+  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -13,6 +13,9 @@ import { ConfirmDialog } from '@/components/dialogs';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
+import { AdvicePresentationDialog } from '@/components/advice-presentation-dialog';
+import { InspirationFloatingButton } from '@/components/inspiration-floating-button';
+import { chooseAdviceForDisplay, rememberAdviceForDisplay, type AdviceItem } from '@/lib/advice-library';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
@@ -55,6 +58,10 @@ import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
+import {
+  defaultShapeToolSettings, normalizeShapeToolSettings, shapeToolStyle, SHAPE_TOOL_SETTINGS_KEY,
+  type ShapeToolSettings, type ShapeToolStyle,
+} from '@/lib/shape-tool-settings';
 import {
   DEFAULT_QUICK_COLOR_OPACITIES, DEFAULT_QUICK_COLORS, normalizeQuickColorOpacities, normalizeQuickColors,
   QUICK_COLOR_OPACITIES_KEY, QUICK_COLORS_KEY, type QuickColorOpacities,
@@ -209,6 +216,7 @@ const FULLSCREEN_PAGE_CONTROLS_KEY = 'aew:fullscreen-page-controls';
 const ZOOM_LOCK_KEY = 'aew:zoom-lock';
 const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
+const MAIN_TOOLBAR_ITEMS_REVISION_KEY = 'aew:main-document-toolbar-revision';
 const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control';
 const documentSettingKey = (key: string, docId: string) => `${key}:${docId}`;
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' } & ReaderControlsVisibility;
@@ -444,9 +452,21 @@ export default function WorkspaceRoute() {
       return { ...current, floating: { ...current.floating, hidden: true } };
     });
   }, []);
-  const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() =>
-    normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS)),
-  );
+  const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() => {
+    const items = normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS));
+    const revision = readJSON<number>(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 0);
+    if (revision < 2) {
+      const migrated: MainToolbarItem[] = [
+        ...items,
+        ...(revision < 1 && !items.includes('inspiration') ? ['inspiration' as MainToolbarItem] : []),
+        ...(!items.includes('insert-image') ? ['insert-image' as MainToolbarItem] : []),
+      ];
+      writeJSON(MAIN_TOOLBAR_KEY, migrated);
+      writeJSON(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 2);
+      return migrated;
+    }
+    return items;
+  });
   const [showScientificLibraryShortcut, setShowScientificLibraryShortcut] = useState(() =>
     readJSON<boolean>(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, false),
   );
@@ -1732,6 +1752,47 @@ function Workspace({
     globalWhiteboardDisplay, whiteboardScrollSettings.preset, whiteboardScrollSettings.sensitivity,
   ]);
   const { toast } = useToast();
+  const [adviceItem, setAdviceItem] = useState<AdviceItem | null>(null);
+  const [advicePresentationOpen, setAdvicePresentationOpen] = useState(false);
+  const [adviceHistory, setAdviceHistory] = useState<AdviceItem[]>([]);
+  const chooseAdvice = async () => {
+    try {
+      const next = await chooseAdviceForDisplay();
+      if (!next) {
+        toast({ title: t('لا توجد نصائح مفعّلة للعرض.', 'No active advice is available.') });
+        return;
+      }
+      setAdviceHistory([]);
+      setAdviceItem(next);
+      setAdvicePresentationOpen(true);
+    } catch (error) {
+      toast({ title: t('تعذر فتح النصيحة', 'Could not open advice'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+  const chooseAnotherAdvice = async (category?: string) => {
+    try {
+      const next = await chooseAdviceForDisplay(10, category);
+      if (!next) {
+        toast({ title: category ? t('لا توجد نصائح مفعّلة في هذا التصنيف.', 'No enabled items in this category.') : t('لا توجد نصائح مفعّلة للعرض.', 'No active advice is available.') });
+        return;
+      }
+      setAdviceHistory((history) => adviceItem && adviceItem.id !== next.id ? [...history, adviceItem].slice(-50) : history);
+      setAdviceItem(next);
+    } catch (error) {
+      toast({ title: t('تعذر اختيار نصيحة أخرى', 'Could not select another tip'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+  const previousAdvice = () => {
+    const previous = adviceHistory.at(-1);
+    if (!previous) return;
+    setAdviceItem(previous);
+    setAdviceHistory((history) => history.slice(0, -1));
+  };
+  const selectAdvice = (selected: AdviceItem) => {
+    rememberAdviceForDisplay(selected.id);
+    setAdviceHistory((history) => adviceItem && adviceItem.id !== selected.id ? [...history, adviceItem].slice(-50) : history);
+    setAdviceItem(selected);
+  };
   const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
   const renderNeighborPages = performanceSettings.renderNeighbors === true;
@@ -2484,6 +2545,26 @@ function Workspace({
     readJSON<Partial<ToolPrefs>>(documentSettingKey(PREFS_KEY, docId), initialView.prefs ?? readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
     DEFAULT_PREFS,
   ));
+  const [shapeToolSettings, setShapeToolSettings] = useState<ShapeToolSettings>(() =>
+    normalizeShapeToolSettings(readJSON<unknown>(SHAPE_TOOL_SETTINGS_KEY, null),
+      defaultShapeToolSettings({ color: prefs.toolColors.shape, width: prefs.toolSizes.shape })),
+  );
+  useEffect(() => { writeJSON(SHAPE_TOOL_SETTINGS_KEY, shapeToolSettings); }, [shapeToolSettings]);
+  const updateShapeToolStyle = (shape: ShapeTool, patch: Partial<ShapeToolStyle>) => {
+    setShapeToolSettings((current) => normalizeShapeToolSettings({
+      ...current,
+      tools: {
+        ...current.tools,
+        [shape]: { ...shapeToolStyle(current, shape), ...patch },
+      },
+    }, current));
+  };
+  const setShapeStyleAsDefault = (style: ShapeToolStyle) => {
+    setShapeToolSettings((current) => normalizeShapeToolSettings({ ...current, defaultStyle: style }, current));
+  };
+  const applyShapeStyleToAll = (style: ShapeToolStyle) => {
+    setShapeToolSettings((current) => normalizeShapeToolSettings({ defaultStyle: style, tools: {} }, current));
+  };
   const previousToolRef = useRef<Tool | null>(null);
   const observedToolRef = useRef(prefs.tool);
   const temporaryTactToolRef = useRef<{ tool: Tool; shape: ShapeTool } | null>(null);
@@ -5375,7 +5456,7 @@ function Workspace({
   const isShape = SHAPE_TOOLS.includes(prefs.tool);
   const drawingProfileId: DrawingProfileId = prefs.tool === 'highlight' ? 'highlight' : prefs.brush;
   const drawingProfile = drawingToolSettings.profiles[drawingProfileId];
-  const activeColor = isShape ? prefs.toolColors.shape
+  const activeColor = isShape ? shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool).color
     : prefs.tool === 'text' ? prefs.toolColors.text
       : (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.color : prefs.ink;
   const widths = (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.quickWidths
@@ -5385,7 +5466,7 @@ function Workspace({
           : BRUSH_WIDTHS[prefs.brush];
   const preciseWidth = (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.width
     : prefs.tool === 'eraser' ? prefs.toolSizes.eraser
-      : isShape ? prefs.toolSizes.shape
+      : isShape ? shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool).width
         : prefs.tool === 'text' ? prefs.toolSizes.text
           : BRUSH_WIDTHS[prefs.brush][prefs.level];
   const [widthMin, widthMax] = prefs.tool === 'highlight' ? [1, 80]
@@ -5501,6 +5582,7 @@ function Workspace({
         : p.tool === 'text'
           ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
           : { ...p, ink: c });
+    if (SHAPE_TOOLS.includes(prefs.tool)) updateShapeToolStyle(prefs.tool as ShapeTool, { color: c });
     if (prefs.tool === 'pen' || prefs.tool === 'highlight') updateActiveDrawingProfile({ color: c });
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
@@ -5512,6 +5594,7 @@ function Workspace({
         : p.tool === 'text'
           ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c }, textOpacity: opacity ?? 100 }
           : { ...p, ink: c });
+    if (SHAPE_TOOLS.includes(prefs.tool)) updateShapeToolStyle(prefs.tool as ShapeTool, { color: c });
     if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
       updateActiveDrawingProfile({ color: c, ...(opacity === undefined ? {} : { opacity }) });
     } else if (SHAPE_TOOLS.includes(prefs.tool)) {
@@ -5569,6 +5652,9 @@ function Workspace({
       else if (p.tool === 'text') toolSizes.text = SIZE_LEVELS.text[lv]!;
       return { ...p, level: lv, toolSizes };
     });
+    if (SHAPE_TOOLS.includes(prefs.tool)) {
+      updateShapeToolStyle(prefs.tool as ShapeTool, { width: SIZE_LEVELS.shape[lv]! });
+    }
   };
   const pickPreciseWidth = (rawWidth: number) => {
     const nextWidth = Math.round(Math.max(widthMin, Math.min(widthMax, rawWidth)) * 10) / 10;
@@ -5612,6 +5698,7 @@ function Workspace({
               : { shape: nextWidth }),
       },
     }));
+    if (SHAPE_TOOLS.includes(prefs.tool)) updateShapeToolStyle(prefs.tool as ShapeTool, { width: nextWidth });
   };
   const pickProfileQuickSize = (id: DrawingProfileId, index: number) => {
     if ((prefs.tool === 'pen' && id === prefs.brush) || (prefs.tool === 'highlight' && id === 'highlight')) {
@@ -6022,7 +6109,7 @@ function Workspace({
   );
   const directActionLimit = toolbarViewportWidth < 760 ? 0 : toolbarViewportWidth < 940 ? 1 : toolbarViewportWidth < 1160 ? 2 : toolbarViewportWidth < 1380 ? 3 : 5;
   const directActionItems = toolbarActionIds
-    .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen', 'scientific-library'].includes(item))
+     .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen', 'scientific-library', 'inspiration', 'insert-image'].includes(item))
     .slice(0, directActionLimit);
   const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
@@ -6030,6 +6117,10 @@ function Workspace({
     switch (item) {
       case 'library': back(); break;
       case 'scientific-library': void onOpenScientificLibrary(); break;
+      case 'inspiration': void chooseAdvice(); break;
+      case 'insert-image':
+        if (meta && !imageInsertBusy) imageImportInputRef.current?.click();
+        break;
       case 'whiteboard': switchLayer(layer === 'page' ? 'board' : 'page'); break;
       case 'calculator': calc.toggle(); break;
       case 'presenter': togglePresenter(); break;
@@ -6046,6 +6137,8 @@ function Workspace({
   const mainToolbarLabels: Record<MainToolbarItem, string> = {
     library: t('المكتبة', 'Library'),
     'scientific-library': t('المكتبة العلمية', 'Scientific library'),
+    inspiration: t('لحظة إلهام', 'Inspiration moment'),
+    'insert-image': t('إدراج صورة', 'Insert image'),
     'page-nav': t('التنقل بين الصفحات', 'Page navigation'),
     'zoom-controls': t('التكبير وملاءمة العرض', 'Zoom and fit'),
     whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
@@ -6062,6 +6155,8 @@ function Workspace({
   const mainToolbarIcons: Record<MainToolbarItem, React.ReactNode> = {
     library: <ArrowRight className="size-4" />,
     'scientific-library': <BookOpen className="size-4" />,
+    inspiration: <Sparkles className="size-4" />,
+    'insert-image': <ImagePlus className="size-4" />,
     'page-nav': <FileText className="size-4" />,
     'zoom-controls': <StretchHorizontal className="size-4" />,
     whiteboard: <Presentation className="size-4" />,
@@ -6078,6 +6173,8 @@ function Workspace({
   const mainToolbarTestIds: Record<MainToolbarItem, string> = {
     library: 'button-back',
     'scientific-library': 'button-main-toolbar-scientific-library',
+    inspiration: 'button-main-toolbar-inspiration',
+    'insert-image': 'button-insert-image-current-page',
     'page-nav': 'workspace-page-navigation',
     'zoom-controls': 'workspace-zoom-controls',
     whiteboard: 'button-toggle-whiteboard',
@@ -6158,14 +6255,6 @@ function Workspace({
             onClick={() => setTeacherMenuOpen((open) => !open)}
             className={teacherMenuOpen || !!teacherSelectionMode ? undefined : 'text-foreground'}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
-        <div className="shrink-0">
-          <IconBtn testId="button-insert-image-current-page" label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
-            disabled={!meta || imageInsertBusy}
-            onClick={() => imageImportInputRef.current?.click()}>
-            {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
-          </IconBtn>
-        </div>
-
         {visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
           <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{zoomLabel}</span>
@@ -6189,6 +6278,11 @@ function Workspace({
             </div>;
             if (item === 'whiteboard') return ordered(<button type="button" data-testid="button-toggle-whiteboard" onClick={() => invokeMainToolbarAction(item)} aria-pressed={layer === 'board'} title={mainToolbarLabels[item] + hint('toggleBoard')} className={cn('grid h-9 shrink-0 place-items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors sm:flex', layer === 'board' ? 'border-transparent bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)]' : 'border-border/80 hover:bg-secondary')}><Presentation className="size-4" /><span className="hidden xl:inline">{mainToolbarLabels[item]}</span></button>);
             if (item === 'scientific-library') return ordered(<IconBtn testId="button-main-toolbar-scientific-library" label={mainToolbarLabels[item]} onClick={() => invokeMainToolbarAction(item)}><BookOpen className="size-4" /></IconBtn>);
+            if (item === 'insert-image') return ordered(<IconBtn testId="button-insert-image-current-page"
+              label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
+              disabled={!meta || imageInsertBusy} onClick={() => invokeMainToolbarAction(item)}>
+              {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+            </IconBtn>);
             if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
             if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
             if (item === 'files') return ordered(<IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => invokeMainToolbarAction(item)}><PanelRight className="size-4" /></IconBtn>);
@@ -6221,7 +6315,9 @@ function Workspace({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="theme-chrome max-h-[75dvh] w-64 overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
               <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('أدوات وإعدادات أخرى', 'More tools and settings')}</DropdownMenuLabel>
-              {overflowActionItems.map((item) => <DropdownMenuItem key={item} data-testid={mainToolbarTestIds[item]} onSelect={() => invokeMainToolbarAction(item)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+              {overflowActionItems.map((item) => <DropdownMenuItem key={item} data-testid={mainToolbarTestIds[item]}
+                disabled={item === 'insert-image' && (!meta || imageInsertBusy)}
+                onSelect={() => invokeMainToolbarAction(item)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 {mainToolbarIcons[item]}<span>{mainToolbarLabels[item]}</span>
                 {item === 'files' && filesOpen && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
                 {item === 'calculator' && calc.open && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
@@ -6279,6 +6375,15 @@ function Workspace({
         onClose={() => setTeacherMenuOpen(false)}
         onSelect={startTeacherAction} onOpenScientificLibrary={() => { void onOpenScientificLibrary(); }} />
       <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
+      <AdvicePresentationDialog
+        open={advicePresentationOpen}
+        item={adviceItem}
+        onOpenChange={setAdvicePresentationOpen}
+        onAnother={chooseAnotherAdvice}
+        onPrevious={adviceHistory.length ? previousAdvice : undefined}
+        onSelectItem={selectAdvice}
+      />
+      {shortcutOwner && <InspirationFloatingButton hidden={advicePresentationOpen} onOpen={() => { void chooseAdvice(); }} />}
 
       {renderError && !isFs && (
         <div className="shrink-0 flex items-center gap-2 px-4 py-2 text-sm bg-[hsl(5_45%_16%)] text-[hsl(5_70%_80%)]">
@@ -6896,6 +7001,8 @@ function Workspace({
                     penSettings={effectivePenSettings}
                     drawingProfile={drawingProfile}
                     shapeOpacity={prefs.shapeOpacity}
+                    shapeToolSettings={shapeToolSettings}
+                    onSetShapeDefault={setShapeStyleAsDefault}
                     textOpacity={prefs.textOpacity}
                     highlightBehindInk={highlightBehindInk}
                     smartShapeSettings={smartShapeSettings}
@@ -7175,6 +7282,10 @@ function Workspace({
             drawingProfiles={drawingToolSettings.profiles}
             shapeOpacity={prefs.shapeOpacity}
             textOpacity={prefs.textOpacity}
+            shapeToolSettings={shapeToolSettings}
+            onShapeToolStyleChange={updateShapeToolStyle}
+            onSetShapeDefault={setShapeStyleAsDefault}
+            onApplyShapeStyleToAll={applyShapeStyleToAll}
             onDrawingProfileChange={updateDrawingProfile}
             onProfileQuickSize={pickProfileQuickSize}
             onProfilePreciseWidth={pickProfilePreciseWidth}
@@ -7275,6 +7386,7 @@ function Workspace({
             onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
             whiteboardOpen={layer === 'board'}
             onMainToolbarAction={invokeMainToolbarAction}
+            imageInsertBusy={imageInsertBusy}
             quickControlCenterProps={{
               inputMode,
               onInputMode: switchInputMode,
@@ -7551,7 +7663,7 @@ interface SlotProps {
   sourcePage: number | null; sourcePageWidth?: number; sourcePageHeight?: number;
   pptxRenderer: PptxRenderer | null; pptxAnnotationsVisible: boolean;
   pptxTransitionFromPage: number | null; pptxTransitionId: number | null; onPptxTransitionComplete: (id: number) => void;
-  penSettings: PenSettings; drawingProfile: DrawingToolProfile; shapeOpacity: number; highlightBehindInk: boolean;
+  penSettings: PenSettings; drawingProfile: DrawingToolProfile; shapeOpacity: number; shapeToolSettings: ShapeToolSettings; onSetShapeDefault: (style: ShapeToolStyle) => void; highlightBehindInk: boolean;
   onPressureCapability: (capability: PressureCapability) => void;
   onPressureReport: (report: PressureInputReport) => void;
   smartShapeSettings: SmartShapeSettings;
@@ -7701,6 +7813,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             penSettings={p.penSettings}
             drawingProfile={p.drawingProfile}
             shapeOpacity={p.shapeOpacity}
+            shapeToolSettings={p.shapeToolSettings}
+            onSetShapeDefault={p.onSetShapeDefault}
             textOpacity={p.textOpacity}
             highlightBehindInk={p.highlightBehindInk}
             smartShapeSettings={p.smartShapeSettings}

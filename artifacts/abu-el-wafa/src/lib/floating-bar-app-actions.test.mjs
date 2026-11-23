@@ -21,11 +21,20 @@ test('Floating Bar can add or remove every main toolbar action, including Whiteb
   assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
   assert.match(mainToolbarCatalog, /id: 'whiteboard'/);
   assert.match(mainToolbarCatalog, /id: 'calculator'/);
+  assert.match(mainToolbarCatalog, /id: 'inspiration'/);
+  assert.match(mainToolbarCatalog, /id: 'insert-image'/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'inspiration'\]/);
+  assert.match(floatingToolbar, /value\?\.barToolsRevision === 2[\s\S]*?'insert-image' as FloatingBarTool/);
+  assert.match(floatingToolbar, /radialTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'\]/);
+  assert.match(floatingToolbar, /'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image'/);
   assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
   assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
   assert.match(settingsCenter, /MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \[item\.id, item\.labelAr\]\)/);
   assert.match(workspace, /whiteboardOpen=\{layer === 'board'\}/);
   assert.match(workspace, /onMainToolbarAction=\{invokeMainToolbarAction\}/);
+  assert.match(workspace, /case 'inspiration': void chooseAdvice\(\); break/);
+  assert.match(workspace, /case 'insert-image':[\s\S]*?imageImportInputRef\.current\?\.click\(\)/);
+  assert.match(workspace, /onSelectItem=\{selectAdvice\}/);
 });
 
 test('page navigation, zoom, and quick controls remain functional as optional Floating Bar groups', () => {

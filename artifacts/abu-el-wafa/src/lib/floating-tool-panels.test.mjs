@@ -94,7 +94,7 @@ test('tool popovers have a visible heading without changing their dialog label',
   assert.match(source, /<h3 className="min-w-0 flex-1 text-xs font-semibold">\{label\}<\/h3>/);
 });
 
-test('drawing tool settings use a safe-area side panel with a fixed header and scrolling content', async () => {
+test('drawing tool settings open beside their trigger with a fixed header and scrolling content', async () => {
   const [source, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
     readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
@@ -106,8 +106,10 @@ test('drawing tool settings use a safe-area side panel with a fixed header and s
   assert.match(source, /radialToolSettings\s*\?\s*'radial-tool-settings-popover w-\[min\(380px,calc\(100vw-16px\)\)\]'/);
   assert.match(source, /className="tool-settings-scroll"/);
   assert.match(source, /data-testid="button-close-tool-settings"/);
-  assert.match(css, /\.tool-settings-side-panel\s*\{[^}]*inset-block:\s*max\(8px,\s*env\(safe-area-inset-top,\s*0px\)\)\s*max\(8px,\s*env\(safe-area-inset-bottom,\s*0px\)\)[^}]*inset-inline-start:\s*max\(8px,\s*env\(safe-area-inset-left,\s*0px\)\)[^}]*width:\s*min\(380px,\s*calc\(100vw\s*-\s*16px\)\)/s);
-  assert.match(css, /\.tool-settings-side-panel\[dir="rtl"\]\s*\{[^}]*inset-inline-start:\s*max\(8px,\s*env\(safe-area-inset-right,\s*0px\)\)/s);
+  assert.match(source, /const anchorToSource = anchorToTrigger \|\| toolSettings/);
+  assert.match(source, /toolSettings\s*\?\s*'tool-settings-anchored-popover w-\[min\(380px,calc\(100vw-16px\)\)\]'/);
+  assert.match(source, /style=\{anchorToSource \? anchorPosition : style\}/);
+  assert.match(css, /\.tool-settings-anchored-popover\s*\{[^}]*position:\s*fixed[^}]*max-height:\s*min\(82dvh,\s*680px\)[^}]*overflow:\s*hidden/s);
   assert.match(css, /\.tool-settings-heading\s*\{[^}]*flex:\s*0\s+0\s+auto/s);
   assert.match(css, /\.tool-settings-scroll\s*\{[^}]*flex:\s*1\s+1\s+auto[^}]*overflow-y:\s*auto/s);
   assert.match(css, /\.radial-tool-settings-popover\s*\{[^}]*height:\s*min\(82dvh,\s*680px\)[^}]*max-height:\s*calc\(100dvh\s*-\s*16px\)/s);

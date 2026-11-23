@@ -8,3 +8,9 @@ For a radial entry that has settings, the first tap selects the tool and a later
 **Why:** The user approved the repeat-tap behavior to make settings easier to reach with the TACT stylus while preserving a clear direct affordance.
 
 **How to apply:** When handling a radial entry with an `option`, open its settings only if it is already active; otherwise select it normally. Preserve the toolbar's existing auto-close preference.
+
+Anchor tool settings near the control that opened them and flip/clamp them within the viewport instead of pinning them to a distant screen edge.
+
+**Why:** A far-edge settings sheet separates the controls from the selected pen or tool and is harder to follow while teaching.
+
+**How to apply:** Use the trigger's live screen position, keep the panel's header visible, and scroll only its contents when the panel is tall.

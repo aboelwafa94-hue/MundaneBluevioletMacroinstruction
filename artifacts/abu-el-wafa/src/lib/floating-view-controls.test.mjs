@@ -25,7 +25,7 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
   ]) {
     assert.ok(floatingToolbar.includes(`testId="${id}"`), `${id} must be available in the scroll group`);
   }
-  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'\]/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'inspiration'\]/);
 });
 
 test('moving view controls hides their top-left copies and keeps the pinned fullscreen button', () => {

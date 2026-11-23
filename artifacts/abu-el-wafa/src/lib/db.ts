@@ -47,6 +47,7 @@ const DB_NAME = 'abu-el-wafa-studio';
 const THEME_WALLPAPER_KEY = 'aew:theme-wallpaper:';
 const STARTUP_PORTRAIT_KEY = 'aew:startup-splash:portrait';
 const STARTUP_BACKGROUND_KEY = 'aew:startup-splash:background';
+const ADVICE_IMAGE_BLOB_PREFIX = 'aew:advice-image:';
 export type ThemeWallpaper = 'dark' | 'light';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -527,6 +528,7 @@ export async function clearAllData() {
         !key.startsWith(THEME_WALLPAPER_KEY)
         && key !== STARTUP_PORTRAIT_KEY
         && key !== STARTUP_BACKGROUND_KEY
+        && !key.startsWith(ADVICE_IMAGE_BLOB_PREFIX)
       )) {
         await req(blobs.delete(key));
       }

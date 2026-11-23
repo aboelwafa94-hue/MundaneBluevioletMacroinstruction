@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
-  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
 import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
@@ -34,6 +34,7 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useSettings } from '@/lib/settings';
+import { shapeAnnotationStyle, shapeSupportsFill, type ShapeToolSettings, type ShapeToolStyle } from '@/lib/shape-tool-settings';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -547,6 +548,8 @@ interface Props {
   color: string;
   width: number;
   shapeOpacity: number;
+  shapeToolSettings: ShapeToolSettings;
+  onSetShapeDefault: (style: ShapeToolStyle) => void;
   textOpacity: number;
   highlightOpacity: number;
   textSize: number;
@@ -598,6 +601,8 @@ type AngleConstruction = {
   color: string;
   width: number;
   opacity: number;
+  lineStyle: 'solid' | 'dashed' | 'dotted';
+  strokeOpacity: number;
 };
 
 const RESIZE_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -666,7 +671,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, textOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
@@ -757,6 +762,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const eraserScaleX = (scaleX ?? scale) / Math.max(0.0001, scale);
   const eraserScaleY = (scaleY ?? scale) / Math.max(0.0001, scale);
   const activeShapeOpacity = Math.max(0, Math.min(1, shapeOpacity / 100));
+  const shapeStyleFor = (shape: ShapeTool) => shapeAnnotationStyle(shapeToolSettings, shape, activeShapeOpacity);
 
   useEffect(() => {
     if (tool === 'polygon' || polygonPoints.current.length === 0) return;
@@ -1024,6 +1030,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (!hit) onToolChange('pen');
   };
   const selectedObjects = objects.filter((object) => !object.hidden && selSet.has(object.id));
+  const selectedEditableGeometries = selectedObjects.filter((object): object is EditableGeometry => isEditableGeometry(object));
   const selectedHandwritingStrokes = selectedObjects.filter(
     (object): object is StrokeObj => object.type === 'pen' || object.type === 'highlight',
   );
@@ -1115,10 +1122,31 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     commitObjects(objectsRef.current.filter((object) => !ids.has(object.id)));
     onSelect([]);
   };
+  const applySelectedGeometryStyle = (patch: Partial<ShapeToolStyle>) => {
+    const ids = new Set(selectedEditableGeometries.map((object) => object.id));
+    if (!ids.size) return;
+    commitObjects(objectsRef.current.map((object) => {
+      if (!ids.has(object.id) || !isEditableGeometry(object)) return object;
+      const next = { ...object };
+      if (patch.color !== undefined) next.color = patch.color;
+      if (patch.width !== undefined) next.width = patch.width;
+      if (patch.lineStyle !== undefined) next.lineStyle = patch.lineStyle;
+      if (patch.strokeOpacity !== undefined) next.strokeOpacity = patch.strokeOpacity;
+      const supportsFill = object.type === 'rect' || object.type === 'ellipse' || object.type === 'triangle'
+        || (object.type === 'polyline' && !!object.closed);
+      if (supportsFill) {
+        if (patch.fillOpacity !== undefined) next.fillOpacity = patch.fillOpacity;
+        if (patch.filled === false) next.fillColor = null;
+        else if (patch.filled === true) next.fillColor = patch.fillColor ?? object.fillColor ?? '#ffffff';
+        else if (patch.fillColor !== undefined && object.fillColor) next.fillColor = patch.fillColor;
+      }
+      return next;
+    }));
+  };
   const finishPolygon = () => {
     const points = polygonPoints.current;
     if (points.length >= 6) {
-      const object: AnnObj = { id: uid(), type: 'polyline', color, width, opacity: activeShapeOpacity, points: [...points], fillColor: null, closed: true };
+      const object: AnnObj = { id: uid(), type: 'polyline', ...shapeStyleFor('polygon'), points: [...points], closed: true };
       commitObjects([...objectsRef.current, object]);
       onSelect([object.id]);
       onToolChange('select');
@@ -1175,7 +1203,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         return;
       }
       polygonPoints.current = [...points, p.x, p.y];
-      const polygonDraft: AnnObj = { id: 'polygon-draft', type: 'polyline', color, width, opacity: activeShapeOpacity, points: [...polygonPoints.current], fillColor: null, closed: false };
+      const polygonDraft: AnnObj = { id: 'polygon-draft', type: 'polyline', ...shapeStyleFor('polygon'), points: [...polygonPoints.current], fillColor: null, closed: false };
       draftRef.current = polygonDraft;
       setDraft(polygonDraft);
       gesture.current.kind = 'polygon-point';
@@ -1186,9 +1214,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const construction = angleConstructionRef.current;
       const start = construction?.vertex ?? p;
       gesture.current = { kind: construction ? 'angle-second' : 'angle-first', sx: start.x, sy: start.y, moved: false, pointerType: e.pointerType };
+      const angleStyle = shapeStyleFor('angle');
       const line: AnnObj = {
-        id: uid(), type: 'line', color: construction?.color ?? color, width: construction?.width ?? width,
-        opacity: construction?.opacity ?? activeShapeOpacity,
+        id: uid(), type: 'line', color: construction?.color ?? angleStyle.color, width: construction?.width ?? angleStyle.width,
+        opacity: construction?.opacity ?? angleStyle.opacity,
+        lineStyle: construction?.lineStyle ?? angleStyle.lineStyle,
+        strokeOpacity: construction?.strokeOpacity ?? angleStyle.strokeOpacity,
         x1: start.x, y1: start.y, x2: p.x, y2: p.y,
       };
       draftRef.current = line;
@@ -1201,20 +1232,23 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'triangle') {
-      const d: AnnObj = { id: uid(), type: 'triangle', color, width, opacity: activeShapeOpacity, points: [p.x, p.y, p.x, p.y, p.x, p.y], fillColor: null };
+      const d: AnnObj = { id: uid(), type: 'triangle', ...shapeStyleFor('triangle'), points: [p.x, p.y, p.x, p.y, p.x, p.y] };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'curved-arrow') {
-      const d: PolygonObj = { id: uid(), type: 'polyline', color, width, opacity: activeShapeOpacity, points: [p.x, p.y], arrowHead: true, smooth: true, fillColor: null };
+      const d: PolygonObj = { id: uid(), type: 'polyline', ...shapeStyleFor('curved-arrow'), points: [p.x, p.y], arrowHead: true, smooth: true, fillColor: null };
       draftRef.current = d;
       setDraft(d);
     } else if (isParametricShape(pointerTool)) {
       const geometry = createParametricGeometry(pointerTool, p, p);
-      const d: AnnObj = { id: uid(), type: 'polyline', color, width, opacity: activeShapeOpacity, ...geometry, fillColor: null };
+      const d: AnnObj = { id: uid(), type: 'polyline', ...shapeStyleFor(pointerTool), ...geometry };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'line' || pointerTool === 'arrow' || pointerTool === 'rect' || pointerTool === 'ellipse' || pointerTool === 'circle') {
-      const d: AnnObj = { id: uid(), type: pointerTool === 'circle' ? 'ellipse' : pointerTool, color, width, opacity: activeShapeOpacity, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      const d: AnnObj = {
+        id: uid(), type: pointerTool === 'circle' ? 'ellipse' : pointerTool, ...shapeStyleFor(pointerTool),
+        x1: p.x, y1: p.y, x2: p.x, y2: p.y,
+      };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'eraser') {
@@ -1553,7 +1587,11 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       draftRef.current = null;
       setDraft(null);
       if (d && d.type === 'line' && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 2 / scale) {
-        setAngleConstruction({ vertex: { x: d.x1, y: d.y1 }, firstEnd: { x: d.x2, y: d.y2 }, color: d.color, width: d.width, opacity: d.opacity ?? activeShapeOpacity });
+         setAngleConstruction({
+           vertex: { x: d.x1, y: d.y1 }, firstEnd: { x: d.x2, y: d.y2 },
+           color: d.color, width: d.width, opacity: d.opacity ?? activeShapeOpacity,
+           lineStyle: d.lineStyle ?? 'solid', strokeOpacity: d.strokeOpacity ?? 1,
+         });
       }
     } else if (g.kind === 'angle-second') {
       const d = draftRef.current;
@@ -1562,7 +1600,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const construction = angleConstructionRef.current;
       if (construction && d && d.type === 'line' && Math.hypot(d.x2 - construction.vertex.x, d.y2 - construction.vertex.y) > 2 / scale) {
         const angle: AnnObj = {
-          id: uid(), type: 'angle', color: construction.color, width: construction.width, opacity: construction.opacity,
+          id: uid(), type: 'angle', ...construction,
           vertex: construction.vertex, firstEnd: construction.firstEnd, secondEnd: { x: d.x2, y: d.y2 },
           showMeasurement: true,
         };
@@ -1840,7 +1878,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     : null;
   const anglePreviewMetrics = angleSecondRayDraft && angleConstruction
     ? angleMetrics({
-      id: 'angle-preview', type: 'angle', color: angleConstruction.color, width: angleConstruction.width, opacity: angleConstruction.opacity,
+      id: 'angle-preview', type: 'angle', color: angleConstruction.color, width: angleConstruction.width,
+      opacity: angleConstruction.opacity, lineStyle: angleConstruction.lineStyle, strokeOpacity: angleConstruction.strokeOpacity,
       ...angleSecondRayDraft,
     } satisfies AngleObj)
     : null;
@@ -1881,10 +1920,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           </g>
         ))}
         {angleConstruction && (
-          <line data-testid="angle-first-ray-preview" opacity={angleConstruction.opacity} x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
+          <line data-testid="angle-first-ray-preview" opacity={angleConstruction.opacity * angleConstruction.strokeOpacity} x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
             x2={angleConstruction.firstEnd.x} y2={angleConstruction.firstEnd.y}
             stroke={angleConstruction.color} strokeWidth={angleConstruction.width}
-            strokeDasharray={`${5 / scale} ${4 / scale}`} pointerEvents="none" />
+            strokeDasharray={angleConstruction.lineStyle === 'dotted' ? `0 ${Math.max(2, angleConstruction.width * 2.2) / scale}`
+              : angleConstruction.lineStyle === 'dashed' ? `${angleConstruction.width * 3 / scale} ${angleConstruction.width * 2 / scale}` : undefined}
+            strokeLinecap={angleConstruction.lineStyle === 'dotted' ? 'round' : undefined} pointerEvents="none" />
         )}
         {anglePreviewMetrics && angleConstruction && (
           <g opacity={angleConstruction.opacity} transform={`translate(${anglePreviewMetrics.labelPoint.x} ${anglePreviewMetrics.labelPoint.y})`} pointerEvents="none">
@@ -2005,6 +2046,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
               <ClipboardPaste className="size-3.5" />لصق
             </button>
           )}
+          <button type="button" data-testid="button-duplicate-selected-annotations" onClick={duplicateSelected}
+            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
+            <CopyPlus className="size-3.5" />تكرار
+          </button>
+          <button type="button" data-testid="button-delete-selected-annotations" onClick={deleteSelectedDiagramObjects}
+            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] text-destructive hover:bg-destructive/10">
+            <Trash2 className="size-3.5" />حذف
+          </button>
         </div>
       )}
       {isCurrentPage && canPasteSelection && !(tool === 'select' && selectedObjects.length > 0) && (
@@ -2073,10 +2122,26 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           object={displaySelectedGeometry}
           onPreview={setResizePreview}
           onCancel={() => setResizePreview(null)}
+          position={{
+            left: Math.max(4, Math.min(pageW * (scaleX ?? scale) - 420, selBox!.x * (scaleX ?? scale))),
+            top: Math.max(4, Math.min(pageH * (scaleY ?? scale) - 180, selBox!.y * (scaleY ?? scale) + selBox!.h * (scaleY ?? scale) + 8)),
+          }}
+          onSetDefault={onSetShapeDefault}
           onApply={(updated) => {
             setResizePreview(null);
             commitObjects(objectsRef.current.map((object) => object.id === updated.id ? updated : object));
           }}
+        />
+      )}
+      {tool === 'select' && selectedEditableGeometries.length > 1 && selBox && (
+        <MultiGeometryPropertiesPanel
+          key={selectedEditableGeometries.map((object) => object.id).join(':')}
+          objects={selectedEditableGeometries}
+          position={{
+            left: Math.max(4, Math.min(pageW * (scaleX ?? scale) - 390, selBox.x * (scaleX ?? scale))),
+            top: Math.max(4, Math.min(pageH * (scaleY ?? scale) - 210, selBox.y * (scaleY ?? scale) + selBox.h * (scaleY ?? scale) + 8)),
+          }}
+          onApply={applySelectedGeometryStyle}
         />
       )}
       {tool === 'polygon' && polygonPoints.current.length > 0 && (
@@ -2324,11 +2389,106 @@ const CRYSTAL_SYMMETRY_SUMMARIES: Record<CrystalCellModel, string> = {
   'trigonal-cell': 'a=b=c · α=β=γ',
 };
 
-function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel }: {
+function MultiGeometryPropertiesPanel({ objects, position, onApply }: {
+  objects: EditableGeometry[];
+  position: { left: number; top: number };
+  onApply: (patch: Partial<ShapeToolStyle>) => void;
+}) {
+  const first = objects[0]!;
+  const [strokeColor, setStrokeColor] = useState(normalizeStoredColor(first.color));
+  const [lineWidth, setLineWidth] = useState(first.width);
+  const [lineStyle, setLineStyle] = useState<'solid' | 'dashed' | 'dotted'>(first.lineStyle ?? 'solid');
+  const [strokeOpacity, setStrokeOpacity] = useState(Math.round((first.strokeOpacity ?? 1) * 100));
+  const [filled, setFilled] = useState(!!first.fillColor);
+  const [fillColor, setFillColor] = useState(first.fillColor ? normalizeStoredColor(first.fillColor) : '#ffffff');
+  const [fillOpacity, setFillOpacity] = useState(Math.round((first.fillOpacity ?? 0.22) * 100));
+  const [dirty, setDirty] = useState<Set<keyof ShapeToolStyle>>(() => new Set());
+  const supportsFill = objects.some((object) => object.type === 'rect' || object.type === 'ellipse'
+    || object.type === 'triangle' || (object.type === 'polyline' && !!object.closed));
+  const mark = (key: keyof ShapeToolStyle) => setDirty((current) => new Set(current).add(key));
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const patch: Partial<ShapeToolStyle> = {};
+    if (dirty.has('color')) patch.color = strokeColor;
+    if (dirty.has('width')) patch.width = lineWidth;
+    if (dirty.has('lineStyle')) patch.lineStyle = lineStyle;
+    if (dirty.has('strokeOpacity')) patch.strokeOpacity = strokeOpacity / 100;
+    if (dirty.has('filled')) {
+      patch.filled = filled;
+      if (filled) patch.fillColor = fillColor;
+    }
+    if (dirty.has('fillColor')) patch.fillColor = fillColor;
+    if (dirty.has('fillOpacity')) patch.fillOpacity = fillOpacity / 100;
+    if (Object.keys(patch).length) onApply(patch);
+  };
+  return <form data-testid="multi-geometry-properties" dir="rtl"
+    className="absolute z-30 grid w-[min(390px,calc(100vw-1rem))] grid-cols-2 gap-1.5 rounded-xl border border-border/80 bg-card/95 p-2 text-xs text-foreground shadow-lg backdrop-blur"
+    style={position} onPointerDown={(event) => event.stopPropagation()} onSubmit={submit}>
+    <strong className="col-span-2 text-[11px]">خصائص {objects.length} أشكال محددة</strong>
+    <label className="flex min-h-9 items-center justify-between gap-1 rounded-md border px-2 text-[10px]">
+      <span>لون الحد</span>
+      <input aria-label="لون الحد للأشكال المحددة" data-testid="multi-shape-stroke-color" type="color" value={strokeColor}
+        onChange={(event) => { setStrokeColor(event.currentTarget.value); mark('color'); }}
+        className="size-7 cursor-pointer rounded border-0 bg-transparent p-0" />
+    </label>
+    <label className="flex min-h-9 items-center justify-between gap-1 rounded-md border px-2 text-[10px]">
+      <span>السُمك</span>
+      <input aria-label="سمك الأشكال المحددة" data-testid="multi-shape-width" type="number" min="0.5" max="30" step="0.5" value={lineWidth}
+        onChange={(event) => { setLineWidth(Number(event.currentTarget.value)); mark('width'); }}
+        className="w-14 rounded bg-transparent text-center" />
+    </label>
+    <label className="col-span-2 flex min-h-9 items-center justify-between gap-2 rounded-md border px-2 text-[10px]">
+      <span>نمط الحدود</span>
+      <select aria-label="نمط حدود الأشكال المحددة" data-testid="multi-shape-line-style" value={lineStyle}
+        onChange={(event) => { setLineStyle(event.currentTarget.value as typeof lineStyle); mark('lineStyle'); }}
+        className="min-h-8 rounded bg-transparent px-1">
+        <option value="solid">متصلة</option><option value="dashed">متقطعة</option><option value="dotted">منقطة</option>
+      </select>
+    </label>
+    <label className="col-span-2 grid min-h-10 grid-cols-[auto_1fr_auto] items-center gap-2 rounded-md border px-2 text-[10px]">
+      <span>شفافية الحد</span>
+      <input aria-label="شفافية حدود الأشكال المحددة" data-testid="multi-shape-stroke-opacity" type="range" min="0" max="100" value={strokeOpacity}
+        onChange={(event) => { setStrokeOpacity(Number(event.currentTarget.value)); mark('strokeOpacity'); }}
+        className="w-full accent-primary" />
+      <output>{strokeOpacity}%</output>
+    </label>
+    {supportsFill && <>
+      <label className="col-span-2 flex min-h-9 items-center gap-2 rounded-md border px-2 text-[10px]">
+        <input aria-label="تعبئة الأشكال المحددة" data-testid="multi-shape-filled" type="checkbox" checked={filled}
+          onChange={(event) => { setFilled(event.currentTarget.checked); mark('filled'); }}
+          className="size-4 accent-primary" />
+        <span>تعبئة الأشكال</span>
+      </label>
+      {filled && <>
+        <label className="flex min-h-9 items-center justify-between gap-1 rounded-md border px-2 text-[10px]">
+          <span>لون التعبئة</span>
+          <input aria-label="لون تعبئة الأشكال المحددة" data-testid="multi-shape-fill-color" type="color" value={fillColor}
+            onChange={(event) => { setFillColor(event.currentTarget.value); mark('fillColor'); }}
+            className="size-7 cursor-pointer rounded border-0 bg-transparent p-0" />
+        </label>
+        <label className="grid min-h-10 grid-cols-[auto_1fr_auto] items-center gap-1 rounded-md border px-2 text-[10px]">
+          <span>شفافية التعبئة</span>
+          <input aria-label="شفافية تعبئة الأشكال المحددة" data-testid="multi-shape-fill-opacity" type="range" min="0" max="100" value={fillOpacity}
+            onChange={(event) => { setFillOpacity(Number(event.currentTarget.value)); mark('fillOpacity'); }}
+            className="w-full accent-primary" />
+          <output>{fillOpacity}%</output>
+        </label>
+      </>}
+    </>}
+    <button type="submit" data-testid="button-apply-multi-shape-properties" disabled={dirty.size === 0}
+      className="col-span-2 min-h-9 rounded-md bg-primary px-3 text-[11px] font-semibold text-primary-foreground disabled:opacity-40">
+      تطبيق الخصائص المختارة
+    </button>
+  </form>;
+}
+
+function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel, onSetDefault, position }: {
   object: EditableGeometry;
   onApply: (next: EditableGeometry) => void;
   onPreview: (next: AnnObj) => void;
   onCancel: () => void;
+  onSetDefault: (style: ShapeToolStyle) => void;
+  position: { left: number; top: number };
 }) {
   const [expanded, setExpanded] = useState(true);
   const [strokeColor, setStrokeColor] = useState(normalizeStoredColor(object.color));
@@ -2396,7 +2556,8 @@ function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel }: {
   };
   return (
     <form data-testid="geometry-properties" dir="rtl"
-      className="absolute z-20 start-2 top-2 flex max-w-[min(96%,420px)] flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-card/95 p-2 text-xs text-foreground shadow-lg backdrop-blur"
+      className="absolute z-30 flex max-h-[min(70dvh,34rem)] max-w-[min(96%,420px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-card/95 p-2 text-xs text-foreground shadow-lg backdrop-blur"
+      style={position}
       onPointerDown={(event) => event.stopPropagation()} onSubmit={submit}>
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
         className="rounded-md border px-2 py-1 font-semibold hover:bg-secondary">خصائص الشكل</button>
@@ -2481,6 +2642,17 @@ function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel }: {
           </section>
         </>}
         <button type="submit" className="rounded-md bg-primary px-2.5 py-1.5 font-semibold text-primary-foreground">تطبيق</button>
+        <button type="button" data-testid="button-set-selected-shape-as-default"
+          onClick={() => onSetDefault({
+            color: strokeColor,
+            width: Math.max(0.5, Math.min(30, Number(lineWidth) || 1)),
+            lineStyle,
+            strokeOpacity: Math.max(0, Math.min(1, strokeOpacity / 100)),
+            filled: fillSupported && filled,
+            fillColor,
+            fillOpacity: Math.max(0, Math.min(1, fillOpacity / 100)),
+          })}
+          className="min-h-9 rounded-md border border-[hsl(var(--gold)/.45)] px-2.5 text-[10px] font-semibold hover:bg-secondary">تعيين كإعداد افتراضي</button>
         {crystalModel && <button type="button" data-testid="button-cancel-crystal-preview" onClick={onCancel}
           className="rounded-md border px-2.5 py-1.5 hover:bg-secondary">تراجع عن المعاينة</button>}
       </>}

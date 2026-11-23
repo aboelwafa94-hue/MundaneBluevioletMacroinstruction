@@ -34,6 +34,9 @@ import { MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-to
 import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { RADIAL_MODERN_3D_ASSET_NAMES, radialModern3DIconIsMirrored } from '@/lib/radial-modern-3d-assets';
 import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
+import {
+  shapeSupportsFill, shapeToolStyle, type ShapeLineStyle, type ShapeToolSettings, type ShapeToolStyle,
+} from '@/lib/shape-tool-settings';
 
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -57,7 +60,7 @@ export const RADIAL_SEPARATORS: RadialSeparator[] = ['radialSeparator1', 'radial
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
 export const RADIAL_MAIN_ACTION_IDS: RadialMainAction[] = [
   'library', 'scientific-library', 'whiteboard', 'calculator', 'files', 'fullscreen',
-  'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings',
+  'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image',
 ];
 export const RADIAL_UTILITY_ACTION_IDS: RadialUtilityAction[] = [
   'previous-page', 'next-page', 'undo', 'redo', 'zoom-in', 'zoom-out',
@@ -75,8 +78,8 @@ export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; locked: boolean; autoClose: boolean;
   theme: ToolbarTheme; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
   floatingBarAutoCollapse: boolean; floatingBarAutoCollapseDelay: number;
-  animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialOrder: RadialOrderItem[]; floatingBarOrder: FloatingBarItem[]; radialTools: RadialToolItem[]; barTools: FloatingBarTool[]; barVisibleCount: number;
-  iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[]; closedRadialItemsRevision?: number; barVisibleCountRevision?: number;
+  animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialOrder: RadialOrderItem[]; floatingBarOrder: FloatingBarItem[]; radialTools: RadialToolItem[]; barTools: FloatingBarTool[]; barVisibleCount: number; barToolsRevision?: number;
+  iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[]; closedRadialItemsRevision?: number; barVisibleCountRevision?: number; radialToolsRevision?: number;
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'dark', radialIconStyle: 'classic', animationSpeed: 'normal',
@@ -84,11 +87,13 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library'),
-  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'viewControls'],
-  radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser'],
-  barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text'],
+  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'inspiration', 'viewControls'],
+  radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'],
+  barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'inspiration'],
   barVisibleCount: 8,
   barVisibleCountRevision: 0,
+  barToolsRevision: 2,
+  radialToolsRevision: 1,
   closedRadialItems: ['quickColor1', 'quickColor2', 'quickColor3', 'inputMode', 'laser'],
   closedRadialItemsRevision: 1,
   iconSizes: DEFAULT_TOOLBAR_ICON_SIZES,
@@ -177,6 +182,16 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     : storedBarVisibleCount === 6 ? 8
       : storedBarVisibleCount === 10 ? 12
         : storedBarVisibleCount;
+  const migratedBarTools: FloatingBarTool[] = value?.barToolsRevision === 2
+    ? (hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools])
+    : [...(hasBarTools ? barTools : DEFAULT_TOOLBAR_PRESENTATION.barTools),
+        ...(Number(value?.barToolsRevision ?? 0) < 1 ? ['inspiration' as FloatingBarTool] : []),
+        'insert-image' as FloatingBarTool]
+      .filter((item, index, items) => items.indexOf(item) === index);
+  const migratedRadialTools: RadialToolItem[] = value?.radialToolsRevision === 1
+    ? (hasRadialTools ? radialTools : [...DEFAULT_TOOLBAR_PRESENTATION.radialTools])
+    : [...(hasRadialTools ? radialTools : DEFAULT_TOOLBAR_PRESENTATION.radialTools), 'insert-image' as RadialToolItem]
+      .filter((item, index, items) => items.indexOf(item) === index);
   return {
     opacity: Number.isFinite(value?.opacity) ? Math.max(0, Math.min(100, Number(value!.opacity))) : DEFAULT_TOOLBAR_PRESENTATION.opacity,
     size: value?.size === 'small' || value?.size === 'large' ? value.size : DEFAULT_TOOLBAR_PRESENTATION.size,
@@ -211,9 +226,11 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     radialOrder: normalizedRadialOrder,
     floatingBarOrder: normalizedFloatingBarOrder,
     radialTools: hasRadialTools
-      ? hasRadialOrder ? radialTools : [...radialTools, 'laser']
-      : [...DEFAULT_TOOLBAR_PRESENTATION.radialTools],
-    barTools: hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools],
+      ? hasRadialOrder ? migratedRadialTools : [...new Set([...migratedRadialTools, 'laser' as RadialToolItem])]
+      : [...migratedRadialTools],
+    barTools: migratedBarTools,
+    barToolsRevision: 2,
+    radialToolsRevision: 1,
     barVisibleCount: Math.max(3, Math.min(12, updatedBarVisibleCount)),
     barVisibleCountRevision: 2,
     closedRadialItems,
@@ -279,12 +296,17 @@ const SHAPE_GROUPS: { id: string; ar: string; en: string; tools: ShapeTool[] }[]
   { id: 'crystal', ar: 'خلايا الأنظمة البلورية', en: 'Crystal system cells', tools: ['cubic-cell', 'tetragonal-cell', 'orthorhombic-cell', 'monoclinic-cell', 'triclinic-cell', 'hexagonal-cell', 'trigonal-cell'] },
 ];
 
-function ShapeToolPicker({ selected, onSelect, testPrefix, t }: {
+function ShapeToolPicker({ selected, onSelect, testPrefix, t, settings, onStyleChange, onSetAsDefault, onApplyToAll }: {
   selected: ShapeTool;
   onSelect(shape: ShapeTool): void;
   testPrefix: string;
   t(ar: string, en: string): string;
+  settings: ShapeToolSettings;
+  onStyleChange(shape: ShapeTool, patch: Partial<ShapeToolStyle>): void;
+  onSetAsDefault(style: ShapeToolStyle): void;
+  onApplyToAll(style: ShapeToolStyle): void;
 }) {
+  const style = shapeToolStyle(settings, selected);
   return <div data-testid={`shape-picker-${testPrefix}`} className="max-h-[min(56dvh,24rem)] w-[min(19rem,calc(100vw-2rem))] space-y-2 overflow-y-auto overscroll-contain pe-1">
     {SHAPE_GROUPS.map((group) => <section key={group.id} className="space-y-1">
       <h4 className="px-1 text-[10px] font-semibold text-muted-foreground">{t(group.ar, group.en)}</h4>
@@ -301,6 +323,79 @@ function ShapeToolPicker({ selected, onSelect, testPrefix, t }: {
         })}
       </div>
     </section>)}
+    <section data-testid={`${testPrefix}-shape-default-settings`} dir="rtl" className="space-y-2 rounded-lg border border-border/80 bg-background/45 p-2">
+      <div>
+        <h4 className="text-[11px] font-semibold text-foreground">{t('خصائص الشكل الجديد', 'New shape style')}</h4>
+        <p className="text-[10px] leading-4 text-muted-foreground">{t('تُحفظ لهذا النوع، وتُستخدم عند رسمه من أي شريط.', 'Saved for this shape and used when drawing it from any toolbar.')}</p>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <label className="flex min-h-9 items-center justify-between gap-1 rounded-md border px-2 text-[10px]">
+          <span>{t('لون الحد', 'Stroke color')}</span>
+          <input aria-label={t('لون الحد الافتراضي', 'Default stroke color')} data-testid={`${testPrefix}-shape-stroke-color`}
+            type="color" value={style.color} onChange={(event) => onStyleChange(selected, { color: event.currentTarget.value })}
+            className="size-7 cursor-pointer rounded border-0 bg-transparent p-0" />
+        </label>
+        <label className="flex min-h-9 items-center justify-between gap-1 rounded-md border px-2 text-[10px]">
+          <span>{t('السُمك', 'Width')}</span>
+          <input aria-label={t('سمك الشكل الافتراضي', 'Default shape width')} data-testid={`${testPrefix}-shape-width`}
+            type="number" min="0.5" max="30" step="0.5" value={style.width}
+            onChange={(event) => onStyleChange(selected, { width: Number(event.currentTarget.value) })}
+            className="w-14 rounded bg-transparent text-center" />
+        </label>
+        <label className="col-span-2 flex min-h-9 items-center justify-between gap-2 rounded-md border px-2 text-[10px]">
+          <span>{t('نمط الحدود', 'Border style')}</span>
+          <select aria-label={t('نمط الحدود الافتراضي', 'Default border style')} data-testid={`${testPrefix}-shape-line-style`}
+            value={style.lineStyle} onChange={(event) => onStyleChange(selected, { lineStyle: event.currentTarget.value as ShapeLineStyle })}
+            className="min-h-8 rounded bg-transparent px-1">
+            <option value="solid">{t('متصلة', 'Solid')}</option>
+            <option value="dashed">{t('متقطعة', 'Dashed')}</option>
+            <option value="dotted">{t('منقطة', 'Dotted')}</option>
+          </select>
+        </label>
+        <label className="col-span-2 grid min-h-10 grid-cols-[auto_1fr_auto] items-center gap-2 rounded-md border px-2 text-[10px]">
+          <span>{t('شفافية الحد', 'Stroke opacity')}</span>
+          <input aria-label={t('شفافية الحد الافتراضية', 'Default stroke opacity')} data-testid={`${testPrefix}-shape-stroke-opacity`}
+            type="range" min="0" max="100" value={Math.round(style.strokeOpacity * 100)}
+            onChange={(event) => onStyleChange(selected, { strokeOpacity: Number(event.currentTarget.value) / 100 })}
+            className="w-full accent-[hsl(var(--petrol))]" />
+          <output>{Math.round(style.strokeOpacity * 100)}%</output>
+        </label>
+        {shapeSupportsFill(selected) && <>
+          <label className="col-span-2 flex min-h-9 items-center gap-2 rounded-md border px-2 text-[10px]">
+            <input aria-label={t('تعبئة الشكل افتراضيًا', 'Fill shapes by default')} data-testid={`${testPrefix}-shape-filled`}
+              type="checkbox" checked={style.filled} onChange={(event) => onStyleChange(selected, { filled: event.currentTarget.checked })}
+              className="size-4 accent-[hsl(var(--petrol))]" />
+            <span>{t('تعبئة الشكل', 'Fill shape')}</span>
+          </label>
+          {style.filled && <>
+            <label className="flex min-h-9 items-center justify-between gap-1 rounded-md border px-2 text-[10px]">
+              <span>{t('لون التعبئة', 'Fill color')}</span>
+              <input aria-label={t('لون التعبئة الافتراضي', 'Default fill color')} data-testid={`${testPrefix}-shape-fill-color`}
+                type="color" value={style.fillColor} onChange={(event) => onStyleChange(selected, { fillColor: event.currentTarget.value })}
+                className="size-7 cursor-pointer rounded border-0 bg-transparent p-0" />
+            </label>
+            <label className="col-span-2 grid min-h-10 grid-cols-[auto_1fr_auto] items-center gap-2 rounded-md border px-2 text-[10px]">
+              <span>{t('شفافية التعبئة', 'Fill opacity')}</span>
+              <input aria-label={t('شفافية التعبئة الافتراضية', 'Default fill opacity')} data-testid={`${testPrefix}-shape-fill-opacity`}
+                type="range" min="0" max="100" value={Math.round(style.fillOpacity * 100)}
+                onChange={(event) => onStyleChange(selected, { fillOpacity: Number(event.currentTarget.value) / 100 })}
+                className="w-full accent-[hsl(var(--petrol))]" />
+              <output>{Math.round(style.fillOpacity * 100)}%</output>
+            </label>
+          </>}
+        </>}
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <button type="button" data-testid={`${testPrefix}-set-shape-default`} onClick={() => onSetAsDefault(style)}
+          className="min-h-9 rounded-md border border-[hsl(var(--gold)/.45)] px-2 text-[10px] font-medium hover:bg-secondary">
+          {t('تعيين كافتراضي', 'Set as default')}
+        </button>
+        <button type="button" data-testid={`${testPrefix}-apply-shape-to-all`} onClick={() => onApplyToAll(style)}
+          className="min-h-9 rounded-md bg-[hsl(var(--petrol))] px-2 text-[10px] font-medium text-white hover:brightness-110">
+          {t('تطبيق على الكل', 'Apply to all')}
+        </button>
+      </div>
+    </section>
   </div>;
 }
 const RADIAL_ICON_TINTS: Record<string, { dark: string; light: string }> = {
@@ -358,6 +453,10 @@ export interface FloatingToolbarProps {
    quickColorOpacities: QuickColorOpacities; onQuickColorOpacities: (opacities: QuickColorOpacities) => void;
    onQuickColor: (color: string, opacity?: number) => void;
   drawingProfile: DrawingToolProfile; drawingProfiles: Record<DrawingProfileId, DrawingToolProfile>; shapeOpacity: number; textOpacity: number;
+  shapeToolSettings: ShapeToolSettings;
+  onShapeToolStyleChange: (shape: ShapeTool, patch: Partial<ShapeToolStyle>) => void;
+  onSetShapeDefault: (style: ShapeToolStyle) => void;
+  onApplyShapeStyleToAll: (style: ShapeToolStyle) => void;
   onDrawingProfileChange: (id: DrawingProfileId, patch: Partial<DrawingToolProfile>) => void;
   onProfileQuickSize: (id: DrawingProfileId, index: number) => void;
   onProfilePreciseWidth: (id: DrawingProfileId, width: number) => void;
@@ -392,6 +491,7 @@ export interface FloatingToolbarProps {
   onToggleBoard: () => void;
   whiteboardOpen: boolean;
   onMainToolbarAction: (item: MainToolbarItem) => void;
+  imageInsertBusy: boolean;
   quickControlCenterProps?: QuickControlCenterProps;
   androidRuntime: boolean;
   onOpenScrollSettings: () => void;
@@ -1651,6 +1751,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           {fly === 'shape' && (
             <Flyout theme={toolbarTheme} style={flyPos} label={t('مكتبة الأشكال', 'Shape library')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
               <ShapeToolPicker selected={p.shape} testPrefix="tool" t={t}
+                settings={p.shapeToolSettings} onStyleChange={p.onShapeToolStyleChange}
+                onSetAsDefault={p.onSetShapeDefault} onApplyToAll={p.onApplyShapeStyleToAll}
                 onSelect={(shape) => { p.onShape(shape); setFly(null); }} />
               <p className="text-[10.5px] text-muted-foreground mt-1.5 text-center">{t('Shift لتقييد الزاوية والنسبة', 'Shift constrains angle / ratio')}</p>
             </Flyout>
@@ -1752,7 +1854,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           return (
             <div key={action.id} className="relative shrink-0" style={order}>
               <TBtn side={tipSide} testId={`floating-bar-app-${action.id}`} label={label} active={active}
-                onClick={() => { setFly(null); p.onMainToolbarAction(action.id); }}>
+                onClick={() => { setFly(null); p.onMainToolbarAction(action.id); }}
+                disabled={action.id === 'insert-image' && p.imageInsertBusy}>
                 {action.id === 'whiteboard'
                   ? floatingBarIcon('whiteboard', <Icon className="size-[18px] toolbar-scalable-icon" />)
                   : <Icon className="size-[18px] toolbar-scalable-icon" />}
@@ -2005,9 +2108,10 @@ function Flyout({
   const anchorMarkerRef = useRef<HTMLSpanElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [anchorPosition, setAnchorPosition] = useState<CSSProperties>({ top: 8, left: 8, visibility: 'hidden' });
+  const anchorToSource = anchorToTrigger || toolSettings;
 
   useLayoutEffect(() => {
-    if (!anchorToTrigger || toolSettings) return;
+    if (!anchorToSource) return;
     const updatePosition = () => {
       const anchor = anchorMarkerRef.current?.parentElement?.getBoundingClientRect();
       if (!anchor) return;
@@ -2036,18 +2140,22 @@ function Flyout({
       window.removeEventListener('scroll', updatePosition, true);
       observer?.disconnect();
     };
-  }, [anchorToTrigger, children, label, style, theme, toolSettings]);
+  }, [anchorToSource, children, label, style, theme, toolSettings]);
 
   const content = (
     <div
       ref={panelRef}
       role="dialog"
       aria-label={label}
-      data-toolbar-flyout={anchorToTrigger ? 'compact' : portal ? 'smart-dock' : undefined}
+      data-toolbar-flyout={anchorToSource ? (portal ? 'smart-dock' : 'compact') : undefined}
       data-toolbar-tool-settings={toolSettings ? 'true' : undefined}
-      className={cn(toolSettings ? 'tool-settings-side-panel' : anchorToTrigger ? 'fixed z-[1300]' : `absolute ${portal ? 'z-[1300]' : 'z-40'}`)}
+      className={cn(
+        toolSettings
+          ? 'tool-settings-anchored-popover w-[min(380px,calc(100vw-16px))]'
+          : anchorToTrigger ? 'fixed z-[1300]' : `absolute ${portal ? 'z-[1300]' : 'z-40'}`,
+      )}
       dir={toolSettings ? 'rtl' : undefined}
-      style={toolSettings ? undefined : anchorToTrigger ? anchorPosition : style}
+      style={anchorToSource ? anchorPosition : style}
     >
       <div data-toolbar-theme={theme} className={cn('toolbar-popover-surface rounded-xl border shadow-xl', toolSettings ? 'tool-settings-panel-surface' : 'rise max-h-[calc(100dvh-20px)] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain p-2')}>
         <div data-testid="toolbar-popover-heading" className={cn('flex items-center gap-2 border-b border-border/70 pb-1.5', toolSettings ? 'tool-settings-heading' : 'mb-2')}>
@@ -2059,7 +2167,7 @@ function Flyout({
       </div>
     </div>
   );
-  if (anchorToTrigger) {
+  if (anchorToSource) {
     return <>
       <span ref={anchorMarkerRef} aria-hidden="true" className="pointer-events-none absolute size-px opacity-0" />
       {createPortal(content, document.body)}
@@ -2313,6 +2421,8 @@ function SmartDockToolbar({ p, fly, setFly }: {
     if (kind === 'highlight') return <DrawingToolOptionsPanel p={p} profileKind="highlight" />;
     if (kind === 'eraser') return <EraserOptionsPanel p={p} onClose={() => setFly(null)} />;
     if (kind === 'shape') return <ShapeToolPicker selected={p.shape} testPrefix="smart-dock-shape" t={t}
+      settings={p.shapeToolSettings} onStyleChange={p.onShapeToolStyleChange}
+      onSetAsDefault={p.onSetShapeDefault} onApplyToAll={p.onApplyShapeStyleToAll}
       onSelect={(shape) => { p.onShape(shape); afterAction(); }} />;
     if (kind === 'color') return <div className="space-y-2"><div className="grid w-36 grid-cols-5 gap-1">{(p.tool === 'pen' ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" aria-label={color} aria-pressed={(p.tool === 'pen' ? p.penColor : p.color) === color}
       data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => (p.tool === 'pen' ? p.onPenColor(color) : p.onColor(color))}
@@ -2809,6 +2919,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (RADIAL_MAIN_ACTION_IDS.includes(tool as RadialMainAction)) {
       const action = tool as RadialMainAction;
       entry.onClick = () => p.onMainToolbarAction(action);
+      entry.disabled = action === 'insert-image' && p.imageInsertBusy;
       entry.active = tool === 'whiteboard' ? p.whiteboardOpen
         : tool === 'calculator' ? p.calculatorOpen
           : tool === 'files' ? p.filesOpen
@@ -3668,9 +3779,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         {fly === 'eraser' && <EraserOptionsPanel p={p} onClose={close} />}
         {fly === 'shape' && <div className="space-y-3">
           <ShapeToolPicker selected={p.shape} testPrefix="radial-shape" t={t}
+            settings={p.shapeToolSettings} onStyleChange={p.onShapeToolStyleChange}
+            onSetAsDefault={p.onSetShapeDefault} onApplyToAll={p.onApplyShapeStyleToAll}
             onSelect={(shape) => { p.onShape(shape); if (p.presentation.autoClose) close(); }} />
           {colorOptions('radial')}
-          {widths}
         </div>}
         {fly === 'pointer' && <PresenterPointerOptionsPanel p={p} testPrefix="radial"
           onOpenSettings={() => { setFly(null); p.onOpenSettings(); }} />}
