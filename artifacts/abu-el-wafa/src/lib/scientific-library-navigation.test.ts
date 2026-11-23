@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSmartDock, DEFAULT_SMART_DOCK } from './smart-dock-settings';
-import { scientificLibraryHref, scientificLibraryReturnPath } from './scientific-library-navigation';
+import {
+  scientificDiagramInsertHref, scientificDiagramInsertRequest, scientificLibraryHref, scientificLibraryReturnPath,
+  scientificLibraryTarget,
+} from './scientific-library-navigation';
 
 test('scientific library shortcut safely returns to the open document route', () => {
   const documentLocation = '/document/doc-123?pane=primary';
@@ -16,6 +19,40 @@ test('scientific library return path rejects non-document and unsafe destination
   assert.equal(scientificLibraryReturnPath('/scientific-library?from=https%3A%2F%2Fevil.example'), '/');
   assert.equal(scientificLibraryReturnPath('/scientific-library?from=%2F%2Fevil.example'), '/');
   assert.equal(scientificLibraryReturnPath('/scientific-library'), '/');
+});
+
+test('scientific diagram insertion returns to the same document and preserves its other query state', () => {
+  const href = scientificDiagramInsertHref('/document/doc-123?pane=secondary#board', 'custom-diagram-1');
+  assert.equal(href, '/document/doc-123?pane=secondary&addScientificDiagram=custom-diagram-1#board');
+  assert.deepEqual(scientificDiagramInsertRequest(href), {
+    documentId: 'doc-123',
+    targetDocumentId: 'doc-123',
+    targetPane: 'primary',
+    diagramId: 'custom-diagram-1',
+  });
+  assert.equal(scientificDiagramInsertRequest('/scientific-library?addScientificDiagram=x'), null);
+  assert.equal(scientificDiagramInsertRequest('/document/doc-123?addScientificDiagram='), null);
+  assert.throws(() => scientificDiagramInsertHref('/settings', 'diagram'), /مستند/);
+});
+
+test('scientific library returns an insert to the active document pane without duplicating it in duplicate panes', () => {
+  const libraryLocation = scientificLibraryHref('/document/primary?pane=primary', {
+    pane: 'secondary',
+    documentId: 'secondary',
+  });
+  const target = scientificLibraryTarget(libraryLocation);
+  assert.deepEqual(target, { pane: 'secondary', documentId: 'secondary' });
+  const returnWithInsert = scientificDiagramInsertHref(
+    scientificLibraryReturnPath(libraryLocation),
+    'diagram-1',
+    target,
+  );
+  assert.deepEqual(scientificDiagramInsertRequest(returnWithInsert), {
+    documentId: 'primary',
+    targetDocumentId: 'secondary',
+    targetPane: 'secondary',
+    diagramId: 'diagram-1',
+  });
 });
 
 test('Smart Dock keeps the scientific library optional and removes duplicate tools', () => {

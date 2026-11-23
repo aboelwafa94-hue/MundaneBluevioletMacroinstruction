@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
 import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearchResult } from '@/components/settings-center-shell';
+import { scientificDocumentIdFromLocation, scientificLibraryHref } from '@/lib/scientific-library-navigation';
 import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
@@ -161,6 +162,7 @@ const navGroups: SettingsNavigationSection[] = [
     items: [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
+      { id: 'scientific-library', label: 'المكتبة العلمية', description: 'الرسوم والصور العلمية وإدراجها في السبورة', icon: Sigma },
       { id: 'radial', label: 'الشريط العائم والراديال', description: 'التخطيط والحجم والشفافية وترتيب الراديال', icon: SlidersHorizontal },
       { id: 'toolbar-customize', label: 'تخصيص Smart Dock', description: 'تثبيت الحواف وإدارة الأدوات والترتيب', icon: LayoutGrid },
       { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
@@ -200,6 +202,7 @@ const navEnglish: Record<string, [string, string]> = {
   library: ['المكتبة والملفات', 'Library & files'],
   pdf: ['عارض PDF', 'PDF viewer'],
   annotation: ['أدوات التعليق', 'Annotation tools'],
+  'scientific-library': ['المكتبة العلمية', 'Scientific library'],
   radial: ['الشريط العائم والراديال', 'Floating toolbar & radial'],
   'toolbar-customize': ['تخصيص Smart Dock', 'Customize Smart Dock'],
   tact: ['قلم TACT', 'Pen settings'],
@@ -217,6 +220,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   library: ['الترتيب والمجلدات والاستيراد', 'Sorting, folders, and import'],
   pdf: ['التكبير والتمرير وعرض الصفحات', 'Zoom, scrolling, and page display'],
   annotation: ['أقلام وألوان وسماكة وأشكال', 'Pens, colors, thickness, and shapes'],
+  'scientific-library': ['الرسوم والصور العلمية وإدراجها في السبورة', 'Browse scientific diagrams and add them to the whiteboard'],
   radial: ['التخطيط والحجم والشفافية وترتيب الراديال', 'Layout, size, opacity, and radial order'],
   'toolbar-customize': ['تثبيت الحواف وإدارة الأدوات والترتيب', 'Docking, tools, and ordering'],
   tact: ['السرعة والتنعيم واختبار القلم', 'Speed, smoothing, and pen test'],
@@ -640,7 +644,7 @@ export default function SettingsCenterPage() {
     });
   }, [isAndroidTauri, t]);
   const validSections = useMemo(
-    () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id))),
+    () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id)).filter((id) => id !== 'scientific-library')),
     [localizedNavGroups],
   );
   const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
@@ -1248,7 +1252,17 @@ export default function SettingsCenterPage() {
   const searchProps = {
     navigationSections: localizedNavGroups,
     activeSectionId: activeSection,
-    onActiveSectionChange: (sectionId: string) => { setActiveSection(sectionId); setFocusTarget(null); },
+    onActiveSectionChange: (sectionId: string) => {
+      if (sectionId === 'scientific-library') {
+        const routeDocumentId = scientificDocumentIdFromLocation(returnTo);
+        const targetDocumentId = routeDocumentId && (docId || routeDocumentId);
+        const targetPane = docId && routeDocumentId && docId !== routeDocumentId ? 'secondary' : 'primary';
+        navigate(scientificLibraryHref(returnTo, targetDocumentId ? { pane: targetPane, documentId: targetDocumentId } : undefined));
+        return;
+      }
+      setActiveSection(sectionId);
+      setFocusTarget(null);
+    },
     searchQuery: query,
     onSearchQueryChange: setQuery,
     searchResults: filteredResults,
