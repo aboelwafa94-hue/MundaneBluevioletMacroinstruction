@@ -314,6 +314,98 @@ test('scientific library backup round-trips custom diagrams, image files, favori
   await deleteBlob('existing-document-id');
 });
 
+test('selected library export carries only chosen diagrams and merges their assets without touching other data', async () => {
+  localStorageMock.clear();
+  const pngBytes = Uint8Array.from(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK3sAAAAASUVORK5CYII=',
+    'base64',
+  ));
+  const image = new File([pngBytes], 'selected.png', { type: 'image/png' });
+  const makeMetadata = (title: string) => ({
+    title: { ar: title, en: title },
+    description: { ar: `وصف ${title}`, en: `Description ${title}` },
+    category: 'biology' as const,
+    stage: '',
+    grade: '',
+    term: '',
+    curriculumYear: '',
+    chapter: '',
+    lesson: '',
+    topic: '',
+    keywords: [title],
+  });
+  const selectedOne = await createCustomScientificDiagram(image, makeMetadata('مختار ١'));
+  const selectedTwo = await createCustomScientificDiagram(image, makeMetadata('مختار ٢'));
+  const omittedSource = await createCustomScientificDiagram(image, makeMetadata('غير محدد'));
+  saveScientificDiagramMetadata('plant-cell', { topic: 'تعديل المصدر' });
+  createScientificLesson({
+    category: 'biology', stage: 'إعدادي', grade: 'الثاني الإعدادي', term: 'الترم الأول', name: 'درس المصدر',
+  });
+
+  await assert.rejects(exportScientificLibraryBackup([]), /حدد رسمًا واحدًا/);
+  await assert.rejects(exportScientificLibraryBackup(['plant-cell']), /الرسوم التي أُضيفت/);
+  const sourceEntries = listScientificDiagramEntries().filter((entry) => entry.isCustom);
+  const sourceAssetKeys = sourceEntries.map((entry) => entry.assetKey).filter((key): key is string => Boolean(key));
+  const archive = await exportScientificLibraryBackup([selectedOne, selectedTwo]);
+  const header = new Uint8Array(await archive.slice(0, 12).arrayBuffer());
+  const manifestLength = new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(8, true);
+  const manifest = JSON.parse(await archive.slice(12, 12 + manifestLength).text()) as {
+    custom: Array<{ entry: { id: string }; asset: { length: number } | null }>;
+    overrides: Record<string, unknown>;
+    lessons: unknown[];
+  };
+  assert.deepEqual(manifest.custom.map((diagram) => diagram.entry.id).sort(), [selectedOne, selectedTwo].sort());
+  assert.ok(manifest.custom.every((diagram) => diagram.asset?.length === pngBytes.byteLength));
+  assert.deepEqual(manifest.overrides, {});
+  assert.deepEqual(manifest.lessons, []);
+  const selectedSummary = await inspectScientificLibraryBackup(archive);
+  assert.equal(selectedSummary.diagramCount, 2);
+  assert.equal(selectedSummary.assetCount, 2);
+  assert.equal(selectedSummary.overridesToMerge, 0);
+  assert.equal(selectedSummary.lessonsAdded, 0);
+
+  await Promise.all(sourceAssetKeys.map((key) => deleteBlob(key)));
+  localStorageMock.clear();
+  const targetOnly = await createCustomScientificDiagram(image, makeMetadata('موجود على الجهاز الآخر'));
+  saveScientificDiagramMetadata('plant-cell', { topic: 'تعديل الجهاز الآخر' });
+  createScientificLesson({
+    category: 'biology', stage: 'إعدادي', grade: 'الثاني الإعدادي', term: 'الترم الأول', name: 'درس محلي',
+  });
+  localStorageMock.setItem('aew:settings', 'target-settings');
+  const existingDocumentBytes = new Blob(['untouched PDF bytes'], { type: 'application/pdf' });
+  await putBlob('selected-export-existing-document', existingDocumentBytes);
+
+  const imported = await importScientificLibraryBackup(archive);
+  assert.equal(imported.importedDiagrams, 2);
+  assert.equal(imported.mergedOverrides, 0);
+  assert.equal(imported.lessonsAdded, 0);
+  const receivedEntries = listScientificDiagramEntries().filter((entry) => entry.isCustom);
+  assert.deepEqual(new Set(receivedEntries.map((entry) => entry.id)), new Set([selectedOne, selectedTwo, targetOnly]));
+  assert.equal(receivedEntries.find((entry) => entry.id === omittedSource), undefined);
+  for (const id of [selectedOne, selectedTwo]) {
+    const received = receivedEntries.find((entry) => entry.id === id);
+    assert.equal((await getScientificDiagramBlob(received!))?.size, pngBytes.byteLength);
+  }
+  assert.equal(receivedEntries.find((entry) => entry.id === targetOnly)?.title.en, 'موجود على الجهاز الآخر');
+  assert.equal(listScientificDiagramEntries().find((entry) => entry.id === 'plant-cell')?.topic, 'تعديل الجهاز الآخر');
+  assert.deepEqual(listScientificLessons().map((lesson) => lesson.name), ['درس محلي']);
+  assert.equal(localStorageMock.getItem('aew:settings'), 'target-settings');
+  assert.deepEqual(await getBlob('selected-export-existing-document'), existingDocumentBytes);
+
+  const repeatedImport = await importScientificLibraryBackup(archive);
+  assert.equal(repeatedImport.importedDiagrams, 0);
+  assert.equal(repeatedImport.alreadyPresent, 2);
+  assert.equal(listScientificDiagramEntries().filter((entry) => entry.id === selectedOne).length, 1);
+  saveScientificDiagramMetadata(selectedOne, { topic: 'تعديل محلي يحفظ عند التعارض' });
+  const conflict = await inspectScientificLibraryBackup(archive);
+  assert.equal(conflict.conflictingDiagrams, 1);
+  assert.equal(conflict.alreadyPresent, 1);
+  await importScientificLibraryBackup(archive);
+  assert.equal(listScientificDiagramEntries().find((entry) => entry.id === selectedOne)?.topic, 'تعديل محلي يحفظ عند التعارض');
+  assert.equal(listScientificDiagramEntries().filter((entry) => entry.id === selectedOne).length, 1);
+  await deleteBlob('selected-export-existing-document');
+});
+
 test('older library backups without term or lesson fields remain importable', async () => {
   localStorageMock.clear();
   const metadata = {

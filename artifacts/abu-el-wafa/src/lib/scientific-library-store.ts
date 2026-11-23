@@ -773,13 +773,25 @@ async function prepareScientificLibraryMerge(file: Blob) {
   return { current, additions, duplicateUpdates, mergedOverrides, mergedLessons, summary };
 }
 
-export async function exportScientificLibraryBackup(): Promise<Blob> {
+export async function exportScientificLibraryBackup(selectedDiagramIds?: readonly string[]): Promise<Blob> {
   const saved = readSavedLibrary();
-  if (saved.custom.length > MAX_LIBRARY_BACKUP_ENTRIES) throw new Error('عدد الرسوم المخصصة يتجاوز الحد الآمن للتصدير.');
+  let diagramsToExport = saved.custom;
+  const selectedOnly = selectedDiagramIds !== undefined;
+  if (selectedOnly) {
+    const selectedIds = new Set(selectedDiagramIds);
+    if (selectedIds.size === 0) throw new Error('حدد رسمًا واحدًا على الأقل للتصدير.');
+    if (selectedIds.size > MAX_LIBRARY_BACKUP_ENTRIES) throw new Error('عدد الرسوم المحددة يتجاوز الحد الآمن للتصدير.');
+    const customIds = new Set(saved.custom.map((entry) => entry.id));
+    if ([...selectedIds].some((id) => !customIds.has(id))) {
+      throw new Error('يمكن تصدير الرسوم التي أُضيفت إلى المكتبة فقط.');
+    }
+    diagramsToExport = saved.custom.filter((entry) => selectedIds.has(entry.id));
+  }
+  if (diagramsToExport.length > MAX_LIBRARY_BACKUP_ENTRIES) throw new Error('عدد الرسوم المخصصة يتجاوز الحد الآمن للتصدير.');
   const assets: Blob[] = [];
   const custom: PortableDiagram[] = [];
   let offset = 0;
-  for (const entry of saved.custom) {
+  for (const entry of diagramsToExport) {
     const { assetKey, ...portableEntry } = entry;
     let descriptor: PortableAssetDescriptor | null = null;
     if (assetKey) {
@@ -801,9 +813,9 @@ export async function exportScientificLibraryBackup(): Promise<Blob> {
     format: 'abu-el-wafa-scientific-library',
     version: 1,
     exportedAt: new Date().toISOString(),
-    overrides: saved.overrides,
+    overrides: selectedOnly ? {} : saved.overrides,
     custom,
-    lessons: saved.lessons,
+    lessons: selectedOnly ? [] : saved.lessons,
   };
   const encodedManifest = new TextEncoder().encode(JSON.stringify(manifest));
   if (encodedManifest.byteLength > MAX_LIBRARY_BACKUP_MANIFEST_BYTES) throw new Error('بيانات المكتبة تتجاوز حد الفهرس الآمن.');
