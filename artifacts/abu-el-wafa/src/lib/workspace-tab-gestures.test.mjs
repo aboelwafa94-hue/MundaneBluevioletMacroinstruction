@@ -47,11 +47,14 @@ test('active tabs always expose a large touch target for management options', ()
   assert.match(workspace, /Close this file/);
 });
 
-test('compact workspace tabs keep lazy cover thumbnails and horizontal touch scrolling', () => {
+test('compact workspace tabs keep lazy covers, horizontal touch scrolling, and accessible target sizes', () => {
   assert.match(workspace, /overflow-x-auto overscroll-x-contain touch-pan-x scrollbar-none/);
   assert.match(workspace, /doc\?\.thumbnail/);
   assert.match(workspace, /loading="lazy" decoding="async" draggable=\{false\}/);
-  assert.match(workspace, /max-w-\[clamp\(6\.25rem,14vw,12rem\)\]/);
+  assert.match(workspace, /max-w-\[clamp\(6rem,11vw,10rem\)\]/);
+  assert.match(workspace, /className="h-7 w-5 shrink-0 rounded-sm/);
+  assert.match(workspace, /flex min-h-10 min-w-0 max-w-\[clamp/);
+  assert.match(workspace, /grid size-10 shrink-0 touch-manipulation place-items-center/);
   assert.match(workspace, /workspace-tab-close-\$\{docId\}[\s\S]*?size-8 shrink-0 touch-manipulation/);
   assert.match(workspace, /role="tab" aria-selected=\{selected\} aria-label=.*workspace-tab-\$\{docId\}/);
 });

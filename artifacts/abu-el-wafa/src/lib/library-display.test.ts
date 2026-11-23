@@ -64,3 +64,22 @@ test('library display setting offers all modes and persists beside existing sort
   assert.match(settingsSource, /density: libraryDensity/);
   assert.match(librarySource, /sort,\s*density: libraryDensity/);
 });
+
+test('library controls keep the requested title-filter-search-sort order and compact search on desktop', () => {
+  const header = librarySource.match(/<header className="mb-5[\s\S]*?<\/header>/)?.[0] ?? '';
+  const titleIndex = header.indexOf('data-testid="text-view-title"');
+  const filtersIndex = header.indexOf('data-testid="library-kind-filters"');
+  const searchIndex = header.indexOf('data-testid="library-search-control"');
+  const sortIndex = header.indexOf('data-testid="button-sort"');
+  assert.ok(titleIndex >= 0 && titleIndex < filtersIndex);
+  assert.ok(filtersIndex < searchIndex && searchIndex < sortIndex);
+  assert.match(header, /lg:flex-nowrap/);
+  assert.match(header, /lg:basis-28/);
+  assert.match(header, /flex-nowrap overflow-x-auto/);
+});
+
+test('compact cards reduce metadata and keep common actions visible to touch users', () => {
+  assert.match(librarySource, /density === 'compact' \? 'text-xs'/);
+  assert.match(librarySource, /density === 'compact' \? 'text-\[10px\]'/);
+  assert.match(librarySource, /size-10 place-items-center rounded-full[\s\S]*opacity-100/);
+});

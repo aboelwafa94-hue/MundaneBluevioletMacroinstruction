@@ -1305,10 +1305,10 @@ export default function WorkspaceRoute() {
           const selected = docId === mainTabId;
           const title = doc?.title ?? docId;
           return <div key={docId} role="presentation" className={cn('aew-motion-document-tab group flex h-10 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
-          <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} data-workspace-tab-id={docId} onClick={() => activateTab(docId)} className={cn('flex min-h-10 min-w-0 max-w-[clamp(6.25rem,14vw,12rem)] touch-manipulation items-center gap-1.5 truncate px-2 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
-            {doc?.thumbnail
-              ? <img src={doc.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-8 w-6 shrink-0 rounded-sm border border-border/60 object-cover object-top" />
-              : <span aria-hidden="true" className="grid h-8 w-6 shrink-0 place-items-center rounded-sm bg-primary/10 text-[7px] font-bold text-primary">{doc?.kind === 'pptx' ? 'PPTX' : doc?.kind === 'note' ? 'TXT' : 'PDF'}</span>}
+           <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} data-workspace-tab-id={docId} onClick={() => activateTab(docId)} className={cn('flex min-h-10 min-w-0 max-w-[clamp(6rem,11vw,10rem)] touch-manipulation items-center gap-1.5 truncate px-2 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
+             {doc?.thumbnail
+               ? <img src={doc.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-7 w-5 shrink-0 rounded-sm border border-border/60 object-cover object-top" />
+               : <span aria-hidden="true" className="grid h-7 w-5 shrink-0 place-items-center rounded-sm bg-primary/10 text-[6px] font-bold text-primary">{doc?.kind === 'pptx' ? 'PPTX' : doc?.kind === 'note' ? 'TXT' : 'PDF'}</span>}
             <span className="min-w-0 truncate">{title}</span>
           </button>
             {layout.openIds.length > 1 && <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${title}`} title={`${t('إغلاق', 'Close')} ${title}`} onClick={() => closeDocument(docId)} className="me-0.5 grid size-8 shrink-0 touch-manipulation place-items-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="size-3" /></button>}
