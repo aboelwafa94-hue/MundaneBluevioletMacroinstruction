@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Crosshair,
   FileText,
+  ImagePlus,
   Keyboard,
   Maximize2,
   MoveVertical,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Settings2,
   SlidersHorizontal,
+  Sparkles,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -44,7 +46,9 @@ export type MainToolbarItem =
   | 'scroll-settings'
   | 'pen-settings'
   | 'shortcuts'
-  | 'toolbar-settings';
+  | 'toolbar-settings'
+  | 'inspiration'
+  | 'insert-image';
 
 type MainToolbarGroup = 'navigation' | 'view' | 'teaching' | 'workspace' | 'settings';
 
@@ -66,6 +70,8 @@ export const DEFAULT_MAIN_TOOLBAR_ITEMS: MainToolbarItem[] = [
   'zoom-controls',
   'whiteboard',
   'calculator',
+  'insert-image',
+  'inspiration',
   'presenter',
   'files',
   'fullscreen',
@@ -142,6 +148,28 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
     descriptionAr: 'أبرز موضعًا على الصفحة للطلاب.',
     descriptionEn: 'Point out a location on the page.',
     icon: Crosshair,
+  },
+  {
+    id: 'inspiration',
+    labelAr: 'لحظة إلهام',
+    labelEn: 'Inspiration moment',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'اعرض مقولة أو صورة تحفيزية للطلاب.',
+    descriptionEn: 'Present a motivational quote or image to students.',
+    icon: Sparkles,
+  },
+  {
+    id: 'insert-image',
+    labelAr: 'إدراج صورة',
+    labelEn: 'Insert image',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'اختر صورة لإضافتها إلى الصفحة أو السبورة الحالية.',
+    descriptionEn: 'Choose an image to add to the current page or whiteboard.',
+    icon: ImagePlus,
   },
   {
     id: 'scientific-library',

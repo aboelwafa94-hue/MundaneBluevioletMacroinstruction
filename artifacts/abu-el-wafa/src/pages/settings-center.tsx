@@ -88,6 +88,10 @@ import {
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
+import {
+  DEFAULT_ADVICE_DISPLAY_SETTINGS, readAdviceDisplaySettings, saveAdviceDisplaySettings,
+  type AdviceDisplaySettings,
+} from '@/lib/advice-library';
 import { normalizeHexColor, readableForeground } from '@/lib/theme-appearance';
 import {
   createDefaultStartupSplashDesign, normalizeStartupSplashDesign, type StartupSplashDesign,
@@ -162,6 +166,7 @@ const navGroups: SettingsNavigationSection[] = [
       { id: 'general', label: 'عام', description: 'اللغة وبدء التشغيل والتأكيدات', icon: Settings2 },
       { id: 'appearance', label: 'المظهر والتخصيص', description: 'السمة والألوان وكثافة الواجهة', icon: Palette },
       { id: 'library', label: 'المكتبة والملفات', description: 'الترتيب والمجلدات والاستيراد', icon: BookOpen },
+      { id: 'advice', label: 'إدارة النصائح', description: 'مكتبة النصائح والصور والعرض أثناء الشرح', icon: WandSparkles },
     ],
   },
   {
@@ -207,6 +212,7 @@ const navEnglish: Record<string, [string, string]> = {
   general: ['عام', 'General'],
   appearance: ['المظهر والتخصيص', 'Appearance & customization'],
   library: ['المكتبة والملفات', 'Library & files'],
+  advice: ['إدارة النصائح', 'Advice library'],
   pdf: ['عارض PDF', 'PDF viewer'],
   annotation: ['أدوات التعليق', 'Annotation tools'],
   'scientific-library': ['المكتبة العلمية', 'Scientific library'],
@@ -225,6 +231,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   general: ['اللغة وبدء التشغيل والتأكيدات', 'Language, startup, and confirmations'],
   appearance: ['السمة والألوان وكثافة الواجهة', 'Theme, colors, and interface density'],
   library: ['الترتيب والمجلدات والاستيراد', 'Sorting, folders, and import'],
+  advice: ['النصائح والصور والعرض أثناء الشرح', 'Advice, images, and classroom display'],
   pdf: ['التكبير والتمرير وعرض الصفحات', 'Zoom, scrolling, and page display'],
   annotation: ['أقلام وألوان وسماكة وأشكال', 'Pens, colors, thickness, and shapes'],
   'scientific-library': ['الرسوم والصور العلمية وإدراجها في السبورة', 'Browse scientific diagrams and add them to the whiteboard'],
@@ -240,6 +247,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   about: ['الإصدار والتخزين والعمل دون اتصال', 'Version, storage, and offline use'],
 };
 const searchEnglish: Record<string, [string, string, string, string]> = {
+  'advice-library': ['إدارة النصائح', 'Manage advice', 'إضافة النصائح والصور وتصنيفها وتصديرها.', 'Add, categorize, manage, and export advice and images.'],
   language: ['لغة التطبيق', 'App language', 'التبديل بين العربية والإنجليزية لكل الواجهة.', 'Switch the interface between Arabic and English.'],
   english: ['تسميات إنجليزية مساعدة / English labels', 'Secondary English labels', 'إظهار الإنجليزية أسفل النصوص العربية.', 'Show English beside Arabic labels.'],
   startup: ['استعادة آخر مستند عند بدء التشغيل', 'Restore last document on startup', 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.', 'Open the library or resume the last document.'],
@@ -298,6 +306,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
 };
 
 const searchIndex: SettingsSearchResult[] = [
+  { id: 'advice-library', categoryId: 'advice', title: 'إدارة النصائح', description: 'إضافة النصائح والصور وتصنيفها وتصديرها.' },
   { id: 'language', categoryId: 'general', title: 'لغة التطبيق', description: 'التبديل بين العربية والإنجليزية لكل الواجهة.' },
   { id: 'english', categoryId: 'general', title: 'تسميات إنجليزية مساعدة / English labels', description: 'إظهار الإنجليزية أسفل النصوص العربية.' },
   { id: 'startup', categoryId: 'general', title: 'استعادة آخر مستند عند بدء التشغيل', description: 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.' },
@@ -584,6 +593,10 @@ export default function SettingsCenterPage() {
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
   const [defaultPageSettings, setDefaultPageSettings] = useState<PageSettings>(() => readDefaultPageSettings());
+  const [adviceSettings, setAdviceSettings] = useState<AdviceDisplaySettings>(() => readAdviceDisplaySettings());
+  const updateAdviceSettings = (patch: Partial<AdviceDisplaySettings>) => {
+    setAdviceSettings((current) => saveAdviceDisplaySettings({ ...current, ...patch }));
+  };
   const updateDefaultPageSettings = (patch: Partial<PageSettings>) => {
     const requested = { ...defaultPageSettings, ...patch };
     const next = normalizePageSettings(requested);
@@ -1234,6 +1247,9 @@ export default function SettingsCenterPage() {
         setLibrarySort('opened');
         setLibraryDensity(DEFAULT_LIBRARY_DENSITY);
         break;
+      case 'advice':
+        updateAdviceSettings({ ...DEFAULT_ADVICE_DISPLAY_SETTINGS });
+        break;
       case 'pdf':
         updateScroll(DEFAULT_SCROLL_SETTINGS);
         if (viewState) updateView({ zoom: 1, fit: 'width' });
@@ -1287,7 +1303,8 @@ export default function SettingsCenterPage() {
     const documentKeys: Array<[string, string]> = [];
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index);
-      if (key && (key.startsWith('aew:view:') || key.startsWith('aew:tools:') || key.startsWith('aew:psz:'))) {
+      if (key && (key.startsWith('aew:view:') || key.startsWith('aew:tools:') || key.startsWith('aew:psz:')
+        || key === 'aew:advice-library:v1')) {
         const value = localStorage.getItem(key);
         if (value !== null) documentKeys.push([key, value]);
       }
@@ -1380,6 +1397,7 @@ export default function SettingsCenterPage() {
     whiteboard: 'تُستخدم هذه القيم افتراضيًا في كل الملفات. إعدادات العرض التي تغيّرها من الملف نفسه تبقى خاصة به.',
     appearance: 'خصص ألوان ومسافات الواجهة. تتطبق التغييرات فورًا وتحفظ محليًا.',
     library: 'إعدادات المكتبة لا تغيّر ملفاتك؛ أنشئ المجلدات واستورد PDF من شاشة المكتبة.',
+    advice: 'إدارة النصائح والصور محليًا، واختيار ظهورها وحركتها أثناء الشرح.',
     pdf: docId ? 'إعدادات العرض التالية تخص المستند المفتوح حاليًا فقط؛ رقم الصفحة وموضع التمرير يبقيان محفوظين.' : 'إعدادات موضع الصفحة والتكبير محفوظة لكل PDF على حدة. افتح مستندًا لتعديل عرضه هنا.',
     annotation: docId ? 'إعدادات الأداة لهذه الوثيقة منفصلة عن التعليقات المحفوظة عليها.' : 'الإعدادات العامة للأقلام تحفظ على الجهاز، بينما ألوان وأدوات كل مستند تبقى مرتبطة به.',
     radial: 'اختر تخطيطًا دائريًا أو أفقيًا. إعدادات Smart Dock وترتيبه مستقلة ولا تتغير عند التبديل.',
@@ -1712,6 +1730,82 @@ export default function SettingsCenterPage() {
         </div>
         );
       }
+      case 'advice': return (
+        <div className="space-y-3">
+          <SettingCard id="advice-library" title={t('مكتبة النصائح', 'Advice library')} description={t('أضف النصوص والصور وصنّفها، وأنشئ مجموعات خاصة بطلابك. تبدأ المكتبة بـ50 نصيحة محفوظة محليًا ويمكنك تعديلها أو حذفها.', 'Manage text and image advice, categories, and teacher groups. The library starts with 50 locally stored tips you can edit or remove.')}>
+            <button type="button" data-testid="button-manage-advice" onClick={() => navigate('/advice-library?from=%2Fsettings%3Fsection%3Dadvice')}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90">
+              <WandSparkles className="size-4" />{t('فتح إدارة النصائح', 'Open advice manager')}
+            </button>
+          </SettingCard>
+          <SettingCard id="inspiration-access" title={t('أماكن تشغيل لحظة إلهام', 'Inspiration Mode shortcuts')}
+            description={t('اختصار نجمة مستقل يمكن نقله باللمس أو قلم TACT بعيدًا عن مساحة الكتابة.', 'A separate star shortcut that you can move by touch or pen away from writing areas.')}>
+            <div className="space-y-3">
+              <ToggleField testId="toggle-inspiration-floating-button" label={t('إظهار الزر العائم المستقل', 'Show the independent floating button')}
+                checked={adviceSettings.floatingButtonEnabled} onChange={(value) => updateAdviceSettings({ floatingButtonEnabled: value })} />
+              <RangeField testId="slider-inspiration-button-size" label={t('حجم أيقونة النجمة', 'Star icon size')} value={adviceSettings.floatingButtonSize} min={36} max={64} step={4}
+                onChange={(value) => updateAdviceSettings({ floatingButtonSize: value })} suffix="px" />
+              <RangeField testId="slider-inspiration-button-opacity" label={t('شفافية أيقونة النجمة', 'Star icon opacity')} value={adviceSettings.floatingButtonOpacity} min={25} max={100} step={5}
+                onChange={(value) => updateAdviceSettings({ floatingButtonOpacity: value })} />
+              <ToggleField testId="toggle-inspiration-long-press-label" label={t('إظهار اسم الأداة بالضغط المطول', 'Show the tool name on long press')}
+                checked={adviceSettings.floatingButtonLongPressLabel} onChange={(value) => updateAdviceSettings({ floatingButtonLongPressLabel: value })} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" data-testid="button-inspiration-floating-bar-settings" onClick={() => setActiveSection('radial')}
+                  className="min-h-10 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
+                  {t('تخصيص Floating Bar', 'Customize Floating Bar')}
+                </button>
+                <button type="button" data-testid="button-reset-inspiration-position" disabled={!adviceSettings.floatingButtonPosition}
+                  onClick={() => updateAdviceSettings({ floatingButtonPosition: null })}
+                  className="min-h-10 rounded-lg border border-border px-3 text-sm disabled:opacity-40 hover:bg-secondary">
+                  {t('إعادة موضع الزر', 'Reset button position')}
+                </button>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t('اسحب النجمة نفسها باللمس أو القلم؛ تُحفظ الإحداثيات بالنسبة إلى الشاشة وتعود بعد تشغيل التطبيق.', 'Drag the star itself by touch or pen. Its normalized screen position is saved and restored after restart.')}
+              </p>
+            </div>
+          </SettingCard>
+          <SettingCard id="advice-startup" title={t('نصيحة عند بدء التشغيل', 'Startup advice')} description={t('تظهر نصيحة متغيرة مرة واحدة عند بدء الجلسة، ويمكن اختيار نصيحة أخرى أو عرضها للطلاب بحجم كبير.', 'Show a changing tip once per session, with options to choose another or present it to students.')}>
+            <ToggleField testId="toggle-advice-startup" label={t('إظهار نصيحة عند بدء التشغيل', 'Show advice on startup')} checked={adviceSettings.showOnStartup} onChange={(value) => updateAdviceSettings({ showOnStartup: value })} />
+          </SettingCard>
+          <SettingCard id="advice-animation" title={t('حركة بطاقة النصيحة', 'Advice card animation')} description={t('الحركة هادئة، ويُحترم إعداد تقليل الحركة في الجهاز حتى لو كانت الحركة مفعّلة هنا.', 'Motion stays subtle and the device Reduce Motion setting takes priority.')}>
+            <div className="space-y-4">
+              <ToggleField testId="toggle-advice-animation" label={t('تفعيل الحركة', 'Enable animation')} checked={adviceSettings.animationsEnabled} onChange={(value) => updateAdviceSettings({ animationsEnabled: value })} />
+              <SelectField testId="select-advice-animation-style" label={t('نمط الانتقال', 'Transition style')} value={adviceSettings.animationStyle}
+                onChange={(value) => updateAdviceSettings({ animationStyle: value as AdviceDisplaySettings['animationStyle'] })}
+                options={[
+                  { value: 'zoom-fade', label: t('تكبير وتلاشي خفيف', 'Soft zoom and fade') },
+                  { value: 'fade', label: t('تلاشي', 'Fade') },
+                  { value: 'slide', label: t('انزلاق ناعم', 'Soft slide') },
+                ]} />
+              <SelectField testId="select-advice-animation-speed" label={t('سرعة الحركة', 'Animation speed')} value={adviceSettings.animationSpeed}
+                onChange={(value) => updateAdviceSettings({ animationSpeed: value as AdviceDisplaySettings['animationSpeed'] })}
+                options={[
+                  { value: 'slow', label: t('بطيئة', 'Slow') },
+                  { value: 'normal', label: t('متوسطة', 'Normal') },
+                  { value: 'fast', label: t('سريعة', 'Fast') },
+                ]} />
+            </div>
+          </SettingCard>
+          <SettingCard id="advice-student-display" title={t('عرض النصيحة للطلاب', 'Student presentation')}
+            description={t('في العرض الكامل تختفي أدوات المكتبة والمفضلة، ويمكن إظهار أزرار التنقل باللمس.', 'Fullscreen presentation hides library and favorite controls; touch to show navigation.')}>
+            <div className="space-y-4">
+              <ToggleField testId="toggle-advice-controls-auto-hide" label={t('إخفاء أدوات التنقل تلقائيًا', 'Auto-hide navigation controls')}
+                checked={adviceSettings.studentControlsAutoHide} onChange={(value) => updateAdviceSettings({ studentControlsAutoHide: value })} />
+              <SelectField testId="select-advice-controls-hide-delay" label={t('مدة إخفاء الأدوات', 'Hide controls after')} value={String(adviceSettings.studentControlsHideDelay)}
+                onChange={(value) => updateAdviceSettings({ studentControlsHideDelay: Number(value) as AdviceDisplaySettings['studentControlsHideDelay'] })}
+                options={[
+                  { value: '3', label: t('3 ثوانٍ', '3 seconds') },
+                  { value: '4', label: t('4 ثوانٍ', '4 seconds') },
+                  { value: '5', label: t('5 ثوانٍ', '5 seconds') },
+                ]} />
+              <RangeField testId="slider-advice-presentation-font-scale" label={t('حجم خط العرض', 'Presentation font size')}
+                value={adviceSettings.presentationFontScale} min={70} max={160} step={5}
+                onChange={(value) => updateAdviceSettings({ presentationFontScale: value })} />
+            </div>
+          </SettingCard>
+        </div>
+      );
       case 'library': return (
         <div className="space-y-3">
           <SettingCard id="library-density" title={t('كثافة بطاقات المكتبة', 'Library card density')} description={t('يتغير حجم أغلفة الكتب والمسافات بينها فقط، مع بقاء بقية واجهة التطبيق كما هي. الوضع المتوسط هو الافتراضي.', 'Changes book cover size and spacing only. The rest of the app keeps its own density. Medium is the default.')}>

@@ -159,7 +159,7 @@ test('docked Floating Bar fills top and bottom edges; floating mode stays compac
 });
 
 test('Floating Bar ordering stays independent from radial ordering', () => {
-  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'viewControls'\]/);
+  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'inspiration', 'viewControls'\]/);
   assert.match(component, /const barOrder = p\.presentation\.floatingBarOrder/);
   assert.match(settingsCenter, /const activeToolbarOrder:[^=]+=\s*toolbar\.style === 'compact'\s*\? toolbarPresentation\.floatingBarOrder\s*:\s*isRadialToolbar \? toolbarPresentation\.radialOrder : toolbarPresentation\.order/);
   assert.match(component, /radialOrder:\s*RADIAL_TOOL_IDS\.filter\(\(item\) => item !== 'scientific-library'\)/);

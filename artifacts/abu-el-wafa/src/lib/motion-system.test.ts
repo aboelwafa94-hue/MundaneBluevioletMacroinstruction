@@ -60,9 +60,9 @@ test('floating toolbar motion follows its speed setting and keeps reduced-motion
   assert.match(css, /\.floating-toolbar-root\[data-animation-speed="fast"\]/);
   assert.match(css, /\.floating-toolbar-root\[data-animation-speed="slow"\]/);
   assert.match(css, /\.floating-toolbar-root:not\(\[data-toolbar-dragging="true"\]\)\s*\{[^}]*transition-duration:\s*var\(--toolbar-motion-duration/s);
-  assert.match(css, /\.tool-settings-side-panel\s*\{[^}]*animation:\s*tool-settings-enter var\(--studio-motion-sheet\) var\(--studio-motion-ease\) both/s);
+  assert.match(css, /\.tool-settings-anchored-popover\s*\{[^}]*animation:\s*tool-settings-enter var\(--studio-motion-sheet\) var\(--studio-motion-ease\) both/s);
   assert.match(css, /@keyframes tool-settings-enter/);
-  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.tool-settings-side-panel[\s\S]*?animation:\s*none/s);
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.tool-settings-anchored-popover[\s\S]*?animation:\s*none/s);
   assert.match(css, /\.toolbar-action\[aria-pressed="true"\] > :is\(svg, \.floating-bar-3d-icon\)/);
   assert.match(toolbar, /animationMs = p\.presentation\.animationSpeed === 'fast' \? 180 : p\.presentation\.animationSpeed === 'slow' \? 460 : 300/);
 });

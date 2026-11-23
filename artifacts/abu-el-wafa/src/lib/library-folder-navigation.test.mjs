@@ -9,7 +9,7 @@ test('the All filter returns from a folder to the library root', () => {
 });
 
 test('library heading, search, sorting, and document filters share the top control row', () => {
-  const headerStart = library.indexOf('<header className="flex flex-wrap items-center gap-4 mb-6">');
+  const headerStart = library.indexOf('<header className="mb-5 flex flex-wrap items-center gap-x-2.5 gap-y-3 lg:flex-nowrap">');
   const headerEnd = library.indexOf('</header>', headerStart);
   const searchStart = library.indexOf('data-testid="library-search-control"', headerStart);
   const sortStart = library.indexOf('data-testid="button-sort"', headerStart);
@@ -22,8 +22,8 @@ test('library heading, search, sorting, and document filters share the top contr
   assert.ok(toolbarStart > headerEnd);
   assert.equal(library.indexOf('data-testid="input-search"', headerEnd), -1);
   assert.equal(library.indexOf('data-testid="button-sort"', headerEnd), -1);
-  assert.match(library.slice(searchStart, searchInputStart), /min-w-\[9rem\] max-w-\[18rem\] grow shrink basis-48/);
-  assert.match(library.slice(filtersStart, headerEnd), /flex w-full min-w-0 max-w-full flex-wrap[^"]*sm:w-auto/);
+  assert.match(library.slice(searchStart, searchInputStart), /min-w-\[8rem\] max-w-\[18rem\] grow shrink basis-40/);
+  assert.match(library.slice(filtersStart, headerEnd), /flex w-full min-w-0 max-w-full flex-wrap[^"]*sm:w-auto lg:w-auto lg:shrink-0/);
 });
 
 test('folders expose a visible back button and a library breadcrumb', () => {
@@ -32,10 +32,22 @@ test('folders expose a visible back button and a library breadcrumb', () => {
   assert.match(library, /if \(folderId\) \{\s*const parentId = activeFolder\?\.parentId \?\? null;\s*openFolder\(parentId, parentId \? 'all' : 'folders'\);/);
 });
 
-test('the library keeps a visible action that returns to the main file list', () => {
-  assert.match(library, /data-testid="button-main-library"/);
+test('the main sidebar removes its back arrow while the mobile back action remains', () => {
+  assert.doesNotMatch(library, /data-testid="button-main-library"/);
   assert.match(library, /data-testid="button-main-library-mobile"/);
   assert.match(library, /setScope\('library'\);[\s\S]*setFolderId\(null\);[\s\S]*setKind\('all'\);/);
+});
+
+test('the sidebar uses a hamburger toggle in its header and keeps the list scrollable', () => {
+  const sidebarStart = library.indexOf('<aside');
+  const sidebarEnd = library.indexOf('</aside>', sidebarStart);
+  const sidebar = library.slice(sidebarStart, sidebarEnd);
+  const toggle = sidebar.indexOf('data-testid="button-toggle-library-sidebar"');
+  const scroll = sidebar.indexOf('data-testid="library-sidebar-scroll"');
+  assert.ok(toggle >= 0 && toggle < scroll);
+  assert.match(sidebar.slice(0, scroll), /<Menu aria-hidden="true" className="size-5" \/>/);
+  assert.match(sidebar.slice(scroll), /min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y/);
+  assert.equal((sidebar.match(/data-testid="button-toggle-library-sidebar"/g) ?? []).length, 1);
 });
 
 test('the entire library sidebar navigation scrolls while settings stay reachable', () => {
@@ -53,6 +65,13 @@ test('folder cards preview up to three documents, including nested-folder conten
   assert.match(library, /const folderPreviewDocs = useMemo\(\(\) => \{[\s\S]*?let parentId = doc\.folderId;[\s\S]*?if \(preview\.length < 3\)/);
   assert.equal((library.match(/data-testid=\{`folder-preview-\$\{f\.id\}`\}/g) ?? []).length, 2);
   assert.match(library, /folderPreviewDocs\.get\(f\.id\)[\s\S]*?<MiniThumb key=\{doc\.id\} doc=\{doc\} \/>/);
+});
+
+test('library card actions keep touch targets while reducing favorite badge size', () => {
+  assert.match(library, /data-testid=\{`button-favorite-\$\{doc\.id\}`\}[\s\S]*?size-11[\s\S]*?before:inset-1/);
+  assert.match(library, /mt-1\.5 flex items-start gap-1 rounded-lg border border-border\/30 bg-card\/65/);
+  assert.match(library, /line-clamp-2[^"]*title=\{doc\.title\}/);
+  assert.match(library, /gap-x-4 gap-y-5/);
 });
 
 test('external file-drop overlay resets when leaving, dropping, or ending a drag', () => {

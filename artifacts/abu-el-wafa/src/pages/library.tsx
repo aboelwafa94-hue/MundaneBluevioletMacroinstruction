@@ -5,9 +5,8 @@ import { ar as arLocale } from 'date-fns/locale';
 import { isTauri } from '@tauri-apps/api/core';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
-  HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
+  HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, Menu, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
   Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap,
-  PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -567,36 +566,28 @@ export default function Library() {
           sidebarCollapsed ? 'w-[68px]' : 'w-[268px]',
         )}
       >
-        <div className={cn('shrink-0 pt-6 pb-5 flex items-center gap-3', sidebarCollapsed ? 'justify-center px-2' : 'px-5')}>
-          <BrandMark className="size-10 shrink-0" />
+        <div className={cn('shrink-0 py-3 flex items-center gap-3', sidebarCollapsed ? 'justify-center px-2' : 'px-5')}>
           {!sidebarCollapsed && <>
+            <BrandMark className="size-10 shrink-0" />
             <div className="min-w-0">
               <div className="font-display text-[19px] leading-tight">استوديو ابوالوفا</div>
               <div dir="ltr" className="text-[10.5px] tracking-[0.18em] uppercase text-muted-foreground text-end">Abu El Wafa Studio</div>
             </div>
-            <button type="button" data-testid="button-main-library" onClick={goToMainLibrary}
-              aria-label={t('العودة إلى القائمة الرئيسية', 'Back to main library')}
-              title={t('العودة إلى القائمة الرئيسية', 'Back to main library')}
-              className="ms-auto grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <ArrowLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
-            </button>
           </>}
+          <button
+            type="button"
+            data-testid="button-toggle-library-sidebar"
+            aria-label={sidebarCollapsed ? t('توسيع القائمة الجانبية', 'Expand sidebar') : t('طي القائمة الجانبية', 'Collapse sidebar')}
+            aria-expanded={!sidebarCollapsed}
+            title={sidebarCollapsed ? t('توسيع القائمة الجانبية', 'Expand sidebar') : t('طي القائمة الجانبية', 'Collapse sidebar')}
+            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+            className={cn('grid size-10 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', !sidebarCollapsed && 'ms-auto')}
+          >
+            <Menu aria-hidden="true" className="size-5" />
+          </button>
         </div>
         <div data-testid="library-sidebar-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
         <nav className="px-3 space-y-0.5">
-          <div className={cn('mb-2 flex', sidebarCollapsed ? 'justify-center' : 'justify-end')}>
-            <button
-              type="button"
-              data-testid="button-toggle-library-sidebar"
-              aria-label={sidebarCollapsed ? t('توسيع القائمة الجانبية', 'Expand sidebar') : t('طي القائمة الجانبية', 'Collapse sidebar')}
-              aria-expanded={!sidebarCollapsed}
-              title={sidebarCollapsed ? t('توسيع القائمة الجانبية', 'Expand sidebar') : t('طي القائمة الجانبية', 'Collapse sidebar')}
-              onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-              className="grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
-            </button>
-          </div>
           <NavItem collapsed={sidebarCollapsed} testId="nav-library" icon={LibraryIcon} ar="المكتبة" en="Library" active={scope === 'library' && !folderId && kind !== 'folders'} count={docs.length} onClick={() => { setScope('library'); setFolderId(null); setKind('all'); }} />
           <NavItem collapsed={sidebarCollapsed} testId="nav-favorites" icon={Star} ar="المفضلة" en="Favorites" active={scope === 'favorites'} count={docs.filter((d) => d.favorite).length} onClick={() => { setScope('favorites'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
           <NavItem collapsed={sidebarCollapsed} testId="nav-recent" icon={Clock} ar="الأخيرة" en="Recent" active={scope === 'recent'} count={docs.filter((d) => d.openedAt).length} onClick={() => { setScope('recent'); setFolderId(null); if (kind === 'folders') setKind('all'); }} />
@@ -804,7 +795,7 @@ export default function Library() {
             <EmptyLibrary onImport={() => fileRef.current?.click()} onNote={() => setNoteOpen(true)} onSample={createSample} />
           ) : showFolderGrid ? (
             <Grid>
-              <button data-testid="button-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="rounded-xl border border-dashed border-input hover:border-[hsl(var(--gold))] hover:text-[hsl(var(--gold))] text-muted-foreground min-h-[150px] flex flex-col items-center justify-center gap-2 transition-colors">
+              <button data-testid="button-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="rounded-xl border border-dashed border-input hover:border-[hsl(var(--gold))] hover:text-[hsl(var(--gold))] text-muted-foreground min-h-[136px] flex flex-col items-center justify-center gap-2 transition-colors">
                 <FolderPlus className="size-6" /><L ar={folderId ? 'مجلد فرعي جديد' : 'مجلد جديد'} en={folderId ? 'New subfolder' : 'New folder'} />
               </button>
               {folders.filter((f) => (f.parentId ?? null) === folderId && normalizeLibrarySearchText(f.name).includes(normalizeLibrarySearchText(query.trim()))).map((f, i) => {
@@ -813,11 +804,11 @@ export default function Library() {
                   <div key={f.id} className={cn('group relative rise', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')} style={{ animationDelay: `${i * 30}ms` }}
                     onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
                     onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}>
-                    <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-4 min-h-[150px] hover:border-[hsl(184_40%_35%)] transition-colors">
-                      <div data-testid={`folder-preview-${f.id}`} className="flex -space-x-4 space-x-reverse mb-4 h-14">
+                    <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-3 min-h-[136px] hover:border-[hsl(184_40%_35%)] transition-colors">
+                      <div data-testid={`folder-preview-${f.id}`} className="flex -space-x-4 space-x-reverse mb-3 h-14">
                         {inside.length ? inside.map((d) => <MiniThumb key={d.id} doc={d} />) : <div className="size-14 rounded-lg grid place-items-center bg-secondary"><FolderIcon className="size-6 text-muted-foreground" /></div>}
                       </div>
-                      <div className="font-semibold truncate">{f.name}</div>
+                      <div title={f.name} className="font-semibold truncate">{f.name}</div>
                       <div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}{folders.some((child) => child.parentId === f.id) ? ` · ${folders.filter((child) => child.parentId === f.id).length} ${t('مجلدات', 'folders')}` : ''}</div>
                     </button>
                     <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} /></div>
@@ -862,8 +853,8 @@ export default function Library() {
                       <div key={f.id} className={cn('group relative', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')}
                         onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
                         onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}>
-                        <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-4 min-h-[150px] hover:border-[hsl(184_40%_35%)] transition-colors">
-                          <div className="flex items-center justify-between gap-3 mb-4">
+                        <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-3 min-h-[136px] hover:border-[hsl(184_40%_35%)] transition-colors">
+                          <div className="flex items-center justify-between gap-3 mb-3">
                             <div data-testid={`folder-preview-${f.id}`} className="flex -space-x-4 space-x-reverse h-14">
                               {(folderPreviewDocs.get(f.id) ?? []).length
                                 ? (folderPreviewDocs.get(f.id) ?? []).map((doc) => <MiniThumb key={doc.id} doc={doc} />)
@@ -871,7 +862,7 @@ export default function Library() {
                             </div>
                             <span className="text-xs text-muted-foreground">{folders.filter((child) => child.parentId === f.id).length} {t('مجلدات فرعية', 'subfolders')}</span>
                           </div>
-                          <div className="font-semibold truncate">{f.name}</div><div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</div>
+                          <div title={f.name} className="font-semibold truncate">{f.name}</div><div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</div>
                         </button>
                         <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} /></div>
                       </div>
@@ -1081,7 +1072,7 @@ function LibraryQuickActions({
 }
 
 function Grid({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-5 gap-y-7">{children}</div>;
+  return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-4 gap-y-5">{children}</div>;
 }
 
 function LibraryGrid({ children, density }: { children: React.ReactNode; density: LibraryDensity }) {
@@ -1224,11 +1215,11 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
         <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite}
           aria-label={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
           title={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
-          className={cn('absolute end-2 top-2 grid size-10 place-items-center rounded-full transition-all duration-200', doc.favorite ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))] opacity-100' : 'bg-[hsl(220_45%_12%/0.7)] text-[hsl(40_30%_90%)] opacity-100')}>
-          <Star className={cn('size-4 transition-transform', doc.favorite && 'fill-current scale-110')} />
+          className={cn('absolute end-1 top-1 grid size-11 place-items-center rounded-full transition-all duration-200 before:absolute before:inset-1 before:rounded-full', doc.favorite ? 'text-[hsl(var(--gold))] before:bg-[hsl(220_45%_12%/0.85)]' : 'text-[hsl(40_30%_90%)] before:bg-[hsl(220_45%_12%/0.7)]')}>
+          <Star className={cn('relative z-[1] size-4 transition-transform', doc.favorite && 'fill-current scale-110')} />
         </button>
       </div>
-      <div className="mt-1.5 flex items-start gap-1">
+      <div className="mt-1.5 flex items-start gap-1 rounded-lg border border-border/30 bg-card/65 px-2 py-1.5 backdrop-blur-sm">
         <div className="min-w-0 flex-1">
           <button onClick={onOpen} aria-label={doc.title} className={cn('line-clamp-2 min-h-[2.5em] w-full text-start font-medium transition-colors hover:text-[hsl(var(--gold))]', density === 'large' ? 'text-sm' : density === 'compact' ? 'text-xs' : 'text-[13px]')} title={doc.title}>{doc.title}</button>
           <div className={cn('mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground', density === 'compact' ? 'text-[10px]' : density === 'large' ? 'text-xs' : 'text-[11px]')}>

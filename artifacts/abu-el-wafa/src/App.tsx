@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -19,7 +19,16 @@ import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import LocalSyncPage from '@/pages/local-sync';
 import { StartupSplash } from '@/components/startup-splash';
+import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
+
+const AdviceLibraryPage = lazy(() => import('@/pages/advice-library'));
+
+function AdviceLibraryRoute() {
+  return <Suspense fallback={<div dir="rtl" className="grid min-h-[100dvh] place-items-center bg-background text-sm text-muted-foreground">جارٍ فتح مكتبة النصائح…</div>}>
+    <AdviceLibraryPage />
+  </Suspense>;
+}
 
 function AndroidIncomingPdfBridge() {
   const [location, navigate] = useLocation();
@@ -83,6 +92,7 @@ function Router() {
         <Route path="/scientific-formulas" component={ScientificFormulaLibrary} />
         <Route path="/document/:id" component={WorkspaceStartupRoute} />
         <Route path="/settings" component={SettingsCenterPage} />
+        <Route path="/advice-library" component={AdviceLibraryRoute} />
         <Route path="/local-sync" component={LocalSyncPage} />
         <Route component={NotFound} />
       </Switch>
@@ -111,6 +121,7 @@ function RoutedApplication() {
             </WorkspaceSnapshotSessionProvider>
           </CalculatorProvider>
         </RemoteProvider>
+        <StartupAdviceNotice />
         <Toaster />
         <StartupSplash />
       </TooltipProvider>
