@@ -100,8 +100,9 @@ export function TactInputShortcutsSettings({ onSettingsChange }: { onSettingsCha
       </header>
       <div className="space-y-4" data-testid="tact-input-shortcuts-settings">
         <div className="rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.06)] p-3 text-xs leading-relaxed text-muted-foreground">
-          <p className="font-semibold text-foreground">تعمل الإيماءات في وضع SCROLL فقط، ولا تعمل أثناء WRITE.</p>
-          <p className="mt-1">هذا يمنع تحويل ضربة كتابة أو خط يدوي إلى أمر. استخدم زر WRITE/SCROLL العائم الموجود دائمًا للعودة إلى وضع SCROLL. الحركة التي تتجاوز 8 بكسل تُعامل كسحب وليست إيماءة.</p>
+          <p className="font-semibold text-foreground">الضغط المطوّل يبدّل الأداة مؤقتًا في WRITE، ويعمل كأمر في SCROLL.</p>
+          <p className="mt-1">في WRITE اختر الممحاة أو التبديل بين القلم والممحاة أو الأداة السابقة. إذا تحرك القلم أكثر من 8 بكسل يبدأ الرسم فورًا بالأداة الحالية؛ وإذا ظل ثابتًا حتى انتهاء المدة، تعمل الأداة البديلة حتى رفع القلم ثم تعود الأداة الأصلية. النقر المزدوج يعمل في SCROLL فقط.</p>
+          <p className="mt-1">الأزرار واللمس العادي لا يشغّلان اختصار القلم. يعتمد التطبيق على نوع المؤشر وحالة الأزرار التي يبلّغ عنها النظام، ولا يفترض نوعًا أو ضغطًا معينًا لقلم TACT.</p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
