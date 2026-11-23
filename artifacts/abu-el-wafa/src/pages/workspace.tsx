@@ -4269,12 +4269,15 @@ function Workspace({
     return objects;
   }, []);
   const copyAnnotationSelection = useCallback((sourcePage: number, ids: string[]) => {
-    if (meta?.kind !== 'pdf' || layer !== 'page' || !ids.length) return;
-    const sourceKey = annotationKeyFor('page', sourcePage);
+    if (!ids.length || !(layer === 'board' || (meta?.kind === 'pdf' && layer === 'page'))) return;
+    const sourceKey = annotationKeyFor(layer, sourcePage);
     const sourceObjects = cache.current.get(sourceKey) ?? [];
     const selectedObjects = sourceObjects.filter((object) => ids.includes(object.id) && !object.hidden);
     const bounds = unionBox(selectedObjects);
-    const dimensions = sizes?.[sourcePage - 1];
+    const boardSize = layer === 'board' ? whiteboardPages[sourcePage - 1] : undefined;
+    const dimensions = layer === 'board'
+      ? (boardSize ? { w: boardSize.width, h: boardSize.height } : undefined)
+      : sizes?.[sourcePage - 1];
     if (!bounds || !dimensions || !selectedObjects.length) return;
     try {
       annotationClipboardRef.current = {
@@ -4288,13 +4291,17 @@ function Workspace({
     } catch (error) {
       toast({ title: 'تعذر نسخ التحديد', description: (error as Error).message, variant: 'destructive' });
     }
-  }, [annotationKeyFor, docId, layer, meta?.kind, sizes, toast]);
+  }, [annotationKeyFor, docId, layer, meta?.kind, sizes, toast, whiteboardPages]);
   const pasteAnnotationClipboard = useCallback(async (targetPage: number) => {
     const clipboard = annotationClipboardRef.current;
-    if (!clipboard || clipboard.documentId !== docId || meta?.kind !== 'pdf' || layer !== 'page') return;
-    const destinationSize = sizes?.[targetPage - 1];
+    if (!clipboard || clipboard.documentId !== docId
+      || !(layer === 'board' || (meta?.kind === 'pdf' && layer === 'page'))) return;
+    const boardDestinationSize = layer === 'board' ? whiteboardPages[targetPage - 1] : undefined;
+    const destinationSize = layer === 'board'
+      ? (boardDestinationSize ? { w: boardDestinationSize.width, h: boardDestinationSize.height } : undefined)
+      : sizes?.[targetPage - 1];
     if (!destinationSize || targetPage < 1 || targetPage > pageCount) return;
-    const destinationKey = annotationKeyFor('page', targetPage);
+    const destinationKey = annotationKeyFor(layer, targetPage);
     try {
       const existing = await loadAnnotationRecord(destinationKey);
       const destinationAnchor = targetPage === page
@@ -4330,11 +4337,11 @@ function Workspace({
       commit(destinationKey, [...existing, ...copies]);
       setSel({ key: destinationKey, ids: copies.map((object) => object.id) });
       setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
-      toast({ title: 'تم لصق العناصر في الصفحة' });
+      toast({ title: layer === 'board' ? 'تم لصق العناصر في السبورة' : 'تم لصق العناصر في الصفحة' });
     } catch (error) {
       toast({ title: 'تعذر لصق العناصر', description: (error as Error).message, variant: 'destructive' });
     }
-  }, [annotationKeyFor, commit, docId, layer, loadAnnotationRecord, meta?.kind, page, pageCount, setPrefs, sizes, toast, zoom]);
+  }, [annotationKeyFor, commit, docId, layer, loadAnnotationRecord, meta?.kind, page, pageCount, setPrefs, sizes, toast, whiteboardPages, zoom]);
   const moveSelectionAcrossPdfPages = useCallback((input: {
     sourcePage: number;
     objects: AnnObj[];
@@ -4395,12 +4402,12 @@ function Workspace({
       const key = event.key.toLowerCase();
       if (key === 'c' && sel.ids.length) {
         const [selectedDocument, selectedLayer, selectedPage] = sel.key.split('::');
-        if (selectedDocument !== docId || selectedLayer !== 'page') return;
+        if (selectedDocument !== docId || (selectedLayer !== 'page' && selectedLayer !== 'board')) return;
         const sourcePage = Number(selectedPage);
         if (!Number.isInteger(sourcePage) || sourcePage < 1) return;
         event.preventDefault();
         copyAnnotationSelection(sourcePage, sel.ids);
-      } else if (key === 'v' && meta?.kind === 'pdf' && layer === 'page'
+      } else if (key === 'v' && (layer === 'board' || (meta?.kind === 'pdf' && layer === 'page'))
         && annotationClipboardRef.current?.documentId === docId) {
         event.preventDefault();
         void pasteAnnotationClipboard(page);
@@ -6895,7 +6902,7 @@ function Workspace({
                     geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' ? geometryTools : null}
                     onGeometryChange={updateGeometryTools}
                     onGeometryCommit={commitGeometryObject}
-                    canPasteSelection={meta!.kind === 'pdf' && layer === 'page'
+                    canPasteSelection={(layer === 'board' || (meta!.kind === 'pdf' && layer === 'page'))
                       && hasAnnotationClipboard
                       && annotationClipboardRef.current?.documentId === docId}
                     onCopySelection={copyAnnotationSelection}

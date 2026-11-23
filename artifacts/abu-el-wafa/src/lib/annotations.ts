@@ -80,6 +80,53 @@ export interface TextObj {
 export interface ImageObj {
   id: string; type: 'image'; color: string; x: number; y: number; width: number; height: number;
   src: string; assetId?: string; opacity?: number; placement?: 'behind' | 'front'; lockAspectRatio?: boolean;
+  /** Non-destructive crop margins, each stored as a fraction of the source. */
+  crop?: ImageCropInsets;
+  /** Clockwise quarter-turns are stored as degrees. */
+  rotation?: number;
+}
+export interface ImageCropInsets { left: number; top: number; right: number; bottom: number }
+
+export function normalizeImageCrop(value: unknown): ImageCropInsets {
+  const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const clamp = (item: unknown) => typeof item === 'number' && Number.isFinite(item)
+    ? Math.max(0, Math.min(0.45, item))
+    : 0;
+  const limitPair = (first: number, second: number): [number, number] => {
+    const total = first + second;
+    return total > 0.9 ? [first * 0.9 / total, second * 0.9 / total] : [first, second];
+  };
+  const [left, right] = limitPair(clamp(record.left), clamp(record.right));
+  const [top, bottom] = limitPair(clamp(record.top), clamp(record.bottom));
+  return { left, top, right, bottom };
+}
+
+export function imageContentRect(image: ImageObj): Box {
+  const crop = normalizeImageCrop(image.crop);
+  const sourceWidth = Math.max(0.1, 1 - crop.left - crop.right);
+  const sourceHeight = Math.max(0.1, 1 - crop.top - crop.bottom);
+  const width = image.width / sourceWidth;
+  const height = image.height / sourceHeight;
+  return {
+    x: image.x - width * crop.left,
+    y: image.y - height * crop.top,
+    w: width,
+    h: height,
+  };
+}
+
+function normalizedImageRotation(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return ((value % 360) + 360) % 360;
+}
+
+function imageRotatedBounds(image: ImageObj): Box {
+  const radians = normalizedImageRotation(image.rotation) * Math.PI / 180;
+  const width = Math.abs(image.width * Math.cos(radians)) + Math.abs(image.height * Math.sin(radians));
+  const height = Math.abs(image.width * Math.sin(radians)) + Math.abs(image.height * Math.cos(radians));
+  const centerX = image.x + image.width / 2;
+  const centerY = image.y + image.height / 2;
+  return { x: centerX - width / 2, y: centerY - height / 2, w: width, h: height };
 }
 export interface SolutionCoverObj {
   id: string; type: 'solution-cover'; color: string; width: number; points: number[];
@@ -144,7 +191,8 @@ export function bbox(o: AnnObj): Box {
     const lines = o.text.split('\n').length;
     return { x: o.x, y: o.y, w: o.width, h: lines * o.size * LINE_HEIGHT };
   }
-  if (o.type === 'image' || o.type === 'exam-question') return { x: o.x, y: o.y, w: o.width, h: o.height };
+  if (o.type === 'image') return imageRotatedBounds(o);
+  if (o.type === 'exam-question') return { x: o.x, y: o.y, w: o.width, h: o.height };
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < o.points.length; i += 2) {
@@ -318,7 +366,15 @@ const inBox = (x: number, y: number, b: Box, pad = 0) =>
 
 export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
   if (!inBox(x, y, bbox(o), tol)) return false;
-  if (o.type === 'text' || o.type === 'image' || o.type === 'exam-question') return true;
+  if (o.type === 'image') {
+    const angle = -normalizedImageRotation(o.rotation) * Math.PI / 180;
+    const centerX = o.x + o.width / 2, centerY = o.y + o.height / 2;
+    const dx = x - centerX, dy = y - centerY;
+    const localX = centerX + dx * Math.cos(angle) - dy * Math.sin(angle);
+    const localY = centerY + dx * Math.sin(angle) + dy * Math.cos(angle);
+    return inBox(localX, localY, { x: o.x, y: o.y, w: o.width, h: o.height }, tol);
+  }
+  if (o.type === 'text' || o.type === 'exam-question') return true;
   if (isStroke(o)) {
     const r = tol + o.width / 2;
     const p = o.points;

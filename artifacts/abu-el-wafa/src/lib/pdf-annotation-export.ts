@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PDFDocument } from 'pdf-lib';
 import { StaticAnnotations } from '@/components/annotation-layer';
 import type { AnnObj } from '@/lib/annotations';
+import { resolveLocalImageAssets } from '@/lib/local-image-assets';
 import type { PDFDocumentProxy } from '@/lib/pdf';
 
 export interface RasterPdfPage {
@@ -12,8 +13,9 @@ export interface RasterPdfPage {
   format: 'jpg' | 'png';
 }
 
-function annotationSvg(objects: AnnObj[], width: number, height: number, highlightBehindInk = false) {
-  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects, w: width, h: height, highlightBehindInk }));
+async function annotationSvg(objects: AnnObj[], width: number, height: number, highlightBehindInk = false) {
+  const exportObjects = await resolveLocalImageAssets(objects, 'إحدى الصور المحلية غير موجودة في التخزين');
+  const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects: exportObjects, w: width, h: height, highlightBehindInk }));
   return markup.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" `);
 }
 
@@ -61,7 +63,7 @@ export async function renderAnnotatedPdfPage(
   try {
     await page.render({ canvas, viewport }).promise;
     if (objects.length) {
-       const overlay = await svgImage(annotationSvg(objects, logicalViewport.width, logicalViewport.height, highlightBehindInk));
+       const overlay = await svgImage(await annotationSvg(objects, logicalViewport.width, logicalViewport.height, highlightBehindInk));
       context.drawImage(overlay, 0, 0, canvas.width, canvas.height);
       if ('close' in overlay && typeof overlay.close === 'function') overlay.close();
     }

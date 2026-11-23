@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AngleObj, ShapeObj } from './annotations';
-import { bbox, hitTest, mapAnnotationBetweenPages, translate } from './annotations';
+import type { AngleObj, ImageObj, ShapeObj } from './annotations';
+import { bbox, hitTest, imageContentRect, mapAnnotationBetweenPages, normalizeImageCrop, translate } from './annotations';
 import {
   angleFromPolyline, angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees,
 } from './annotation-geometry';
@@ -111,4 +111,32 @@ test('page transfer keeps an annotation attached to the dragged point and preser
   const movedLine = mapAnnotationBetweenPages(line, { x: 5, y: 10 }, { x: 50, y: 60 }, 2, 3);
   assert.deepEqual([movedLine.x1, movedLine.y1, movedLine.x2, movedLine.y2], [50, 60, 70, 90]);
   assert.equal(movedLine.width, 4 * Math.sqrt(6));
+});
+
+test('local image crop is bounded, preview geometry fills the crop frame, and rotation has a matching hit area', () => {
+  const image: ImageObj = {
+    id: 'image-edit', type: 'image', color: '#123456', x: 10, y: 20, width: 80, height: 20, src: '',
+    crop: { left: 0.2, top: 0.1, right: 0.1, bottom: 0.2 }, rotation: 90,
+  };
+  const bounds = bbox(image);
+  assert.deepEqual([bounds.x, bounds.y, Math.round(bounds.w), bounds.h], [40, -10, 20, 80]);
+  assert.equal(hitTest(image, 50, -5, 0), true);
+  assert.equal(hitTest(image, 20, 20, 0), false);
+
+  const content = imageContentRect(image);
+  assert.ok(content.x < image.x && content.y < image.y);
+  assert.ok(content.w > image.width && content.h > image.height);
+  assert.deepEqual(normalizeImageCrop({ left: 0.5, right: 0.5, top: -2, bottom: 0.2 }), {
+    left: 0.45, right: 0.45, top: 0, bottom: 0.2,
+  });
+});
+
+test('page transfer preserves the image crop and rotation settings', () => {
+  const image: ImageObj = {
+    id: 'image-edit', type: 'image', color: '#123456', x: 10, y: 20, width: 40, height: 30, src: '',
+    crop: { left: 0.1, top: 0.2, right: 0.05, bottom: 0 }, rotation: 270,
+  };
+  const moved = mapAnnotationBetweenPages(image, { x: 10, y: 20 }, { x: 100, y: 120 }, 2, 0.5);
+  assert.deepEqual(moved.crop, image.crop);
+  assert.equal(moved.rotation, 270);
 });

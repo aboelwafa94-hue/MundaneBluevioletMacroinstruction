@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticAnnotations } from '@/components/annotation-layer';
 import type { AnnObj } from '@/lib/annotations';
-import { getBlob } from '@/lib/db';
+import { resolveLocalImageAssets } from '@/lib/local-image-assets';
 import { makeImagePdf, makeZip } from './whiteboard-export-core.mjs';
 import {
   whiteboardTemplateDividers,
@@ -44,26 +44,8 @@ export interface WhiteboardExportResult {
 type ImageFormat = 'png' | 'jpg';
 type OutputFormat = 'pdf' | ImageFormat;
 
-function blobAsDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(reader.error ?? new Error('تعذر تجهيز الصورة للتصدير'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function resolveImageAssets(objects: AnnObj[]) {
-  return Promise.all(objects.map(async (object) => {
-    if (object.type !== 'image' || !object.assetId || object.src) return object;
-    const blob = await getBlob(object.assetId);
-    if (!blob) throw new Error('إحدى صور السبورة غير موجودة في التخزين المحلي');
-    return { ...object, src: await blobAsDataUrl(blob), assetId: undefined };
-  }));
-}
-
 async function svgForAnnotations(objects: AnnObj[], width: number, height: number, highlightBehindInk = false) {
-  const exportObjects = await resolveImageAssets(objects);
+  const exportObjects = await resolveLocalImageAssets(objects, 'إحدى صور السبورة غير موجودة في التخزين المحلي');
   const markup = renderToStaticMarkup(createElement(StaticAnnotations, { objects: exportObjects, w: width, h: height, highlightBehindInk }));
   return markup.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" `);
 }
