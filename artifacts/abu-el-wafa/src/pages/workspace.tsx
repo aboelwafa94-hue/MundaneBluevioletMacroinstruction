@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, X, MoveVertical, MoreHorizontal, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -45,7 +45,7 @@ import {
 } from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
-import { parsePageSelection } from '@/lib/whiteboard-state';
+import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLibraryKey } from '@/lib/whiteboard-state';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
@@ -97,6 +97,7 @@ import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
+import { fitImageToPage, localImageDimensionsError, localImageFileError } from '@/lib/local-image-placement';
 import { isTauri } from '@tauri-apps/api/core';
 import { useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
 import {
@@ -166,9 +167,14 @@ const GAP = 30;
 const PDF_CONTINUOUS_PAGE_GAP = 2;
 async function imageFileDimensions(file: Blob) {
   if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(file);
-    try { return { width: bitmap.width, height: bitmap.height }; }
-    finally { bitmap.close(); }
+    try {
+      const bitmap = await createImageBitmap(file);
+      try { return { width: bitmap.width, height: bitmap.height }; }
+      finally { bitmap.close(); }
+    } catch {
+      // Some WebViews cannot decode SVG and a few device image formats through
+      // createImageBitmap; the HTML image fallback handles supported formats.
+    }
   }
   const url = URL.createObjectURL(file);
   try {
@@ -1850,6 +1856,7 @@ function Workspace({
   );
   const [toolbarViewportWidth, setToolbarViewportWidth] = useState(1440);
   const mainToolbarRef = useRef<HTMLElement>(null);
+  const imageImportInputRef = useRef<HTMLInputElement>(null);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
     const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
     const legacyCollapsed = saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false);
@@ -2082,6 +2089,7 @@ function Workspace({
   const [whiteboardExportOpen, setWhiteboardExportOpen] = useState(false);
   const [whiteboardExportBusy, setWhiteboardExportBusy] = useState(false);
   const [whiteboardPageManagerOpen, setWhiteboardPageManagerOpen] = useState(false);
+  const [imageInsertBusy, setImageInsertBusy] = useState(false);
   const [whiteboardPdfImportProgress, setWhiteboardPdfImportProgress] = useState<{ done: number; total: number } | null>(null);
   const [pdfAnnotationExportOpen, setPdfAnnotationExportOpen] = useState(false);
   const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
@@ -4643,8 +4651,11 @@ function Workspace({
     if (boardAddWheelTimer.current != null) window.clearTimeout(boardAddWheelTimer.current);
   }, []);
 
-  const saveWhiteboardPhoto = useCallback(async (file: File): Promise<WhiteboardPhotoAsset> => {
-    const dimensions = await imageFileDimensions(file);
+  const saveWhiteboardPhoto = useCallback(async (
+    file: File,
+    knownDimensions?: { width: number; height: number },
+  ): Promise<WhiteboardPhotoAsset> => {
+    const dimensions = knownDimensions ?? await imageFileDimensions(file);
     const id = uid();
     const blobKey = `aew:whiteboard-photo:${id}`;
     await putBlob(blobKey, file);
@@ -4657,6 +4668,76 @@ function Workspace({
       createdAt: Date.now(),
     };
   }, [t]);
+
+  const insertImageOnActivePage = useCallback(async (file: File) => {
+    setImageInsertBusy(true);
+    try {
+      const fileError = localImageFileError(file);
+      if (fileError) {
+        const english: Record<string, string> = {
+          'اختر ملف صورة صالحًا.': 'Choose a valid image file.',
+          'ملف الصورة فارغ أو غير صالح.': 'The image file is empty or invalid.',
+          'حجم الصورة أكبر من 30 ميجابايت.': 'The image is larger than 30 MB.',
+        };
+        throw new Error(t(fileError, english[fileError] ?? fileError));
+      }
+      if (!meta) throw new Error(t('افتح صفحة قبل إدراج الصورة.', 'Open a page before inserting an image.'));
+
+      const dimensions = await imageFileDimensions(file);
+      const dimensionsError = localImageDimensionsError(dimensions);
+      if (dimensionsError) {
+        const english: Record<string, string> = {
+          'تعذر قراءة أبعاد الصورة.': 'Could not read the image dimensions.',
+          'أبعاد الصورة أكبر من الحد الآمن للإدراج.': 'The image dimensions exceed the safe insertion limit.',
+        };
+        throw new Error(t(dimensionsError, english[dimensionsError] ?? dimensionsError));
+      }
+
+      const asset = await saveWhiteboardPhoto(file, dimensions);
+      const pageDimensions = layer === 'board'
+        ? whiteboardPages[page - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h }
+        : {
+            width: sizes?.[page - 1]?.w ?? meta.pageWidth ?? NOTE_SIZE.w,
+            height: sizes?.[page - 1]?.h ?? meta.pageHeight ?? NOTE_SIZE.h,
+          };
+      const placement = fitImageToPage(dimensions, pageDimensions);
+      const image: ImageObj = {
+        id: uid(),
+        type: 'image',
+        color: '#13213a',
+        src: '',
+        assetId: asset.blobKey,
+        ...placement,
+        opacity: 1,
+        placement: 'front',
+        lockAspectRatio: true,
+      };
+      const key = annotationKeyFor(layer, page);
+      const current = await loadAnnotationRecord(key);
+      commit(key, [...current, image]);
+      setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
+      setSel({ key, ids: [image.id] });
+
+      const photoLibrary = normalizeWhiteboardPhotoLibrary(readJSON<unknown>(whiteboardPhotoLibraryKey, []));
+      writeJSON(whiteboardPhotoLibraryKey, [asset, ...photoLibrary.filter((photo) => photo.id !== asset.id)]);
+      await flush();
+      toast({
+        title: t('تم إدراج الصورة في الصفحة الحالية', 'Image inserted on the current page'),
+        description: t('أُضيفت كعنصر مستقل يمكنك تحريكه وتغيير حجمه، دون تعديل ملف PDF الأصلي.', 'The image is a separate movable and resizable annotation; the original document remains unchanged.'),
+      });
+    } catch (error) {
+      toast({
+        title: t('تعذر إدراج الصورة', 'Could not insert the image'),
+        description: error instanceof Error ? error.message : t('حدث خطأ غير متوقع.', 'An unexpected error occurred.'),
+        variant: 'destructive',
+      });
+    } finally {
+      setImageInsertBusy(false);
+    }
+  }, [
+    annotationKeyFor, commit, flush, layer, loadAnnotationRecord, meta, page, saveWhiteboardPhoto,
+    setPrefs, setSel, sizes, t, toast, whiteboardPages,
+  ]);
 
   const applyWhiteboardPhoto = useCallback(async (
     asset: WhiteboardPhotoAsset,
@@ -5445,6 +5526,20 @@ function Workspace({
 
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
+      <input
+        ref={imageImportInputRef}
+        type="file"
+        accept="image/*"
+        data-testid="input-insert-image-current-page"
+        className="hidden"
+        tabIndex={-1}
+        onChange={(event) => {
+          const input = event.currentTarget;
+          const file = input.files?.[0];
+          input.value = '';
+          if (file) void insertImageOnActivePage(file);
+        }}
+      />
       {/* Header */}
       {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'} hidden={!mainToolbarVisible} style={mainToolbarToggleAvailable ? { paddingLeft: 48 } : undefined} className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
         <div id="main-toolbar-controls" className="contents">
@@ -5495,6 +5590,13 @@ function Workspace({
             onClick={() => setTeacherMenuOpen((open) => !open)}
             className={teacherMenuOpen || !!teacherSelectionMode ? undefined : 'text-foreground'}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
+        <div className="shrink-0">
+          <IconBtn testId="button-insert-image-current-page" label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
+            disabled={!meta || imageInsertBusy}
+            onClick={() => imageImportInputRef.current?.click()}>
+            {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+          </IconBtn>
+        </div>
 
         {visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
@@ -5664,6 +5766,10 @@ function Workspace({
                 </>}
                 {readerControls.collapseLevel === 2 && (
                   <>
+                    <IconBtn testId="button-insert-image-current-page" label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
+                      disabled={!meta || imageInsertBusy} onClick={() => imageImportInputRef.current?.click()}>
+                      {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+                    </IconBtn>
                     <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
                     <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
                       <PageNumberInput testId="input-page-number" label={t('رقم الصفحة', 'Page number')}
