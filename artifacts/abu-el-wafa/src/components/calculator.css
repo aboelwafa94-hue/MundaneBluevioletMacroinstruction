@@ -130,69 +130,139 @@
   --mini-edge: #a5a8a6;
   --mini-screen: #ecece8;
   --mini-screen-ink: #26292c;
-  --mini-function: #575a5d;
-  --mini-number: #f7f8f5;
+  --mini-function-top: #575a5d;
+  --mini-function-bottom: #3e4144;
+  --mini-number-top: #f7f8f5;
+  --mini-number-bottom: #d5d7d4;
   --mini-number-edge: #a9acab;
-  --mini-equal: #b28432;
+  --mini-operator: #54575a;
+  --mini-clear: #e3e5e2;
+  --mini-equal-top: #b28432;
+  --mini-equal-bottom: #956b24;
+  --mini-equal-ink: #fff;
+  --mini-mark: #6b6d6b;
   box-sizing: border-box;
   display: flex;
-  width: 27px;
-  height: 39px;
+  width: 29px;
+  height: 40px;
   flex-direction: column;
-  gap: 3px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--mini-edge);
-  border-radius: 5px;
+  border-radius: 5px 5px 4px 4px;
   background: var(--mini-body);
-  box-shadow: 0 2px 5px rgb(0 0 0 / 30%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%), 0 2px 5px rgb(0 0 0 / 30%);
+}
+.floating-mini-calculator-topline {
+  display: flex;
+  height: 3px;
+  flex: 0 0 3px;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 1px;
+}
+.floating-mini-calculator-brand-mark {
+  width: 7px;
+  height: 1px;
+  border-radius: 2px;
+  background: var(--mini-mark);
+  opacity: .8;
+}
+.floating-mini-calculator-status-dots {
+  display: flex;
+  gap: 1px;
+}
+.floating-mini-calculator-status-dots i {
+  width: 1px;
+  height: 1px;
+  border-radius: 50%;
+  background: var(--mini-mark);
 }
 .floating-mini-calculator-screen {
   display: flex;
-  height: 8px;
+  height: 9px;
+  flex: 0 0 9px;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   overflow: hidden;
   border: 1px solid var(--mini-edge);
   border-radius: 2px;
   background: var(--mini-screen);
-  padding-inline: 2px;
+  padding-inline: 1px;
   color: var(--mini-screen-ink);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 10%);
 }
-.floating-mini-calculator-screen span {
+.floating-mini-calculator-mode {
+  font: 700 3px/1 ui-sans-serif, sans-serif;
+  letter-spacing: -.02em;
+  opacity: .72;
+}
+.floating-mini-calculator-reading {
   font: 700 5px/1 ui-monospace, monospace;
 }
 .floating-mini-calculator-keys {
   display: grid;
   flex: 1;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-height: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: repeat(4, minmax(0, 1fr));
-  gap: 1.5px;
+  gap: 1px;
 }
-.floating-mini-calculator-keys span {
+.floating-mini-calculator-key {
+  min-width: 0;
   border: 1px solid var(--mini-number-edge);
   border-radius: 1.5px;
-  background: var(--mini-number);
+  background: linear-gradient(180deg, var(--mini-number-top), var(--mini-number-bottom));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%);
 }
-.floating-mini-calculator-keys span:nth-child(3n + 1) { background: var(--mini-function); }
-.floating-mini-calculator-keys span:last-child { background: var(--mini-equal); }
+.floating-mini-calculator-key.is-function {
+  border-color: var(--mini-edge);
+  background: linear-gradient(180deg, var(--mini-function-top), var(--mini-function-bottom));
+}
+.floating-mini-calculator-key.is-operator {
+  border-color: var(--mini-operator);
+  background: var(--mini-operator);
+}
+.floating-mini-calculator-key.is-clear {
+  border-color: var(--mini-edge);
+  background: var(--mini-clear);
+}
+.floating-mini-calculator-key.is-equal {
+  border-color: var(--mini-edge);
+  background: linear-gradient(180deg, var(--mini-equal-top), var(--mini-equal-bottom));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%);
+}
 .floating-mini-calculator[data-calculator-theme="neutral"] {
   --mini-body: #d7d8d6; --mini-edge: #a5a8a6; --mini-screen: #ecece8; --mini-screen-ink: #26292c;
-  --mini-function: #575a5d; --mini-number: #f7f8f5; --mini-number-edge: #a9acab; --mini-equal: #b28432;
+  --mini-function-top: #575a5d; --mini-function-bottom: #3e4144;
+  --mini-number-top: #f7f8f5; --mini-number-bottom: #d5d7d4; --mini-number-edge: #a9acab;
+  --mini-operator: #54575a; --mini-clear: #e3e5e2; --mini-equal-top: #b28432; --mini-equal-bottom: #956b24;
+  --mini-mark: #6b6d6b;
 }
 .floating-mini-calculator[data-calculator-theme="violet"] {
   --mini-body: #281431; --mini-edge: #62486c; --mini-screen: #f4e9f7; --mini-screen-ink: #2a1734;
-  --mini-function: #61356f; --mini-number: #eadcf2; --mini-number-edge: #694a73; --mini-equal: #70dfaa;
+  --mini-function-top: #61356f; --mini-function-bottom: #3a1b48;
+  --mini-number-top: #eadcf2; --mini-number-bottom: #c9a9dd; --mini-number-edge: #694a73;
+  --mini-operator: #593864; --mini-clear: #edabd0; --mini-equal-top: #70dfaa; --mini-equal-bottom: #3dbb83;
+  --mini-equal-ink: #153b2a; --mini-mark: #d2bddb;
 }
 .floating-mini-calculator[data-calculator-theme="clear-teal"] {
   --mini-body: #08757b; --mini-edge: #0b5156; --mini-screen: #e3f7f4; --mini-screen-ink: #093f43;
-  --mini-function: #075d65; --mini-number: #13aaa4; --mini-number-edge: #12656a; --mini-equal: #b3e936;
+  --mini-function-top: #075d65; --mini-function-bottom: #03494f;
+  --mini-number-top: #13aaa4; --mini-number-bottom: #08737c; --mini-number-edge: #12656a;
+  --mini-operator: #075d65; --mini-clear: #e75f35; --mini-equal-top: #b3e936; --mini-equal-bottom: #91cf24;
+  --mini-equal-ink: #243914; --mini-mark: #c8f4ed;
 }
 .floating-mini-calculator[data-calculator-theme="indigo-charcoal"] {
-  --mini-body: #1d1f2a; --mini-edge: #393d4d; --mini-screen: #dfe6f2; --mini-screen-ink: #242a3a;
-  --mini-function: #303342; --mini-number: #3d4151; --mini-number-edge: #45495a; --mini-equal: #465fe0;
+  --mini-body: #242633; --mini-edge: #393d4d; --mini-screen: #dfe6f2; --mini-screen-ink: #242a3a;
+  --mini-function-top: #303342; --mini-function-bottom: #1f222e;
+  --mini-number-top: #3d4151; --mini-number-bottom: #292c39; --mini-number-edge: #45495a;
+  --mini-operator: #333747; --mini-clear: #45495a; --mini-equal-top: #465fe0; --mini-equal-bottom: #3149c5;
+  --mini-equal-ink: #fff; --mini-mark: #aeb5ca;
 }
 @media (prefers-reduced-motion: reduce) {
   .floating-bubble-visual { transition: none; }
+  .floating-bubble-shell-calculator { transition: none; }
 }
 .calculator-content {
   position: absolute;
