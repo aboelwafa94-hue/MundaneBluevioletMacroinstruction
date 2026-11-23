@@ -74,6 +74,7 @@ export default function ScientificLibrary() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ScientificCategory | 'all'>('all');
   const [scope, setScope] = useState<Scope>('all');
+  const [selectedExportIds, setSelectedExportIds] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<ScientificDiagramEntry | null>(null);
   const [editEntry, setEditEntry] = useState<ScientificDiagramEntry | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -155,6 +156,18 @@ export default function ScientificLibrary() {
       return a.title[language].localeCompare(b.title[language], language === 'ar' ? 'ar' : 'en');
     });
   }, [entries, query, category, scope, language]);
+  const visibleCustomEntries = visible.filter((entry) => entry.isCustom);
+  const selectedExportEntries = entries.filter((entry) => entry.isCustom && selectedExportIds.has(entry.id));
+  const visibleSelectedCount = visibleCustomEntries.filter((entry) => selectedExportIds.has(entry.id)).length;
+  const allVisibleCustomSelected = visibleCustomEntries.length > 0 && visibleSelectedCount === visibleCustomEntries.length;
+
+  useEffect(() => {
+    const customIds = new Set(entries.filter((entry) => entry.isCustom).map((entry) => entry.id));
+    setSelectedExportIds((current) => {
+      const next = new Set([...current].filter((id) => customIds.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [entries]);
 
   const openEntry = (entry: ScientificDiagramEntry) => {
     try { markOpened(entry.id); setSelected(entry); }
@@ -339,6 +352,46 @@ export default function ScientificLibrary() {
     }).catch((reason) => toast({ title: (reason as Error).message, variant: 'destructive' }))
       .finally(() => setTransferBusy(false));
   };
+  const toggleExportSelection = (id: string) => {
+    setSelectedExportIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleVisibleExportSelection = () => {
+    const visibleIds = visibleCustomEntries.map((entry) => entry.id);
+    setSelectedExportIds((current) => {
+      const next = new Set(current);
+      if (allVisibleCustomSelected) visibleIds.forEach((id) => next.delete(id));
+      else visibleIds.forEach((id) => next.add(id));
+      return next;
+    });
+  };
+  const downloadSelectedDiagrams = () => {
+    const ids = selectedExportEntries.map((entry) => entry.id);
+    if (!ids.length) return;
+    setTransferBusy(true);
+    void exportScientificLibraryBackup(ids).then(async (blob) => {
+      const outcome = await saveScientificLibraryBackupFile(blob);
+      if (outcome === 'cancelled') return;
+      toast({
+        title: outcome === 'shared'
+          ? t('اختيرت وجهة مشاركة الرسوم المحددة', 'Share destination selected for chosen diagrams')
+          : outcome === 'downloaded'
+            ? t('تم تنزيل الرسوم المحددة', 'Selected diagrams downloaded')
+            : t('تم حفظ الرسوم المحددة', 'Selected diagrams saved'),
+        description: outcome === 'shared'
+          ? t(`اختر مكانًا لحفظ ${ids.length} رسوم محددة.`, `Choose a destination for ${ids.length} selected diagrams.`)
+          : t(`تم تضمين ${ids.length} رسوم وصورها فقط.`, `Only ${ids.length} selected diagrams and their images were included.`),
+      });
+    }).catch((reason) => toast({
+      title: t('تعذر تصدير الرسوم المحددة', 'Could not export selected diagrams'),
+      description: (reason as Error).message,
+      variant: 'destructive',
+    })).finally(() => setTransferBusy(false));
+  };
   const inspectLibraryBackupFile = (file?: File) => {
     if (!file) return;
     setTransferBusy(true);
@@ -413,7 +466,7 @@ export default function ScientificLibrary() {
             <Sigma className="size-4 text-accent" /><span className="hidden sm:inline">{t('مكتبة الصيغ', 'Formula library')}</span>
           </Button>
           <Button data-testid="button-import-diagram" aria-label={t('إضافة رسم', 'Add diagram')} title={t('إضافة رسم', 'Add diagram')} onClick={() => fileInput.current?.click()} className="min-h-11 px-3 md:px-4"><ImagePlus /><span className="hidden xl:inline">{t('إضافة رسم', 'Add diagram')}</span></Button>
-          <Button data-testid="button-export-scientific-backup" variant="outline" aria-label={t('تصدير نسخة المكتبة', 'Export library backup')} title={t('تصدير نسخة المكتبة', 'Export library backup')} disabled={busy || transferBusy} onClick={downloadLibraryBackup} className="min-h-11 min-w-11 shrink-0 px-2 md:px-3"><Download /><span className="hidden xl:inline">{t('تصدير', 'Export')}</span></Button>
+          <Button data-testid="button-export-scientific-backup" variant="outline" aria-label={t('تصدير المكتبة كاملة', 'Export full library')} title={t('تصدير المكتبة كاملة', 'Export full library')} disabled={busy || transferBusy} onClick={downloadLibraryBackup} className="min-h-11 min-w-11 shrink-0 px-2 md:px-3"><Download /><span className="hidden xl:inline">{t('تصدير الكل', 'Export all')}</span></Button>
           <Button data-testid="button-import-scientific-backup" variant="outline" aria-label={t('استيراد نسخة المكتبة', 'Import library backup')} title={t('استيراد نسخة المكتبة', 'Import library backup')} disabled={busy || transferBusy} onClick={() => libraryBackupInput.current?.click()} className="min-h-11 min-w-11 shrink-0 px-2 md:px-3"><Upload /><span className="hidden xl:inline">{t('استيراد', 'Import')}</span></Button>
         </div>
         <input ref={fileInput} data-testid="input-diagram-file" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp" className="hidden" onChange={(event) => { importSelected(event.target.files?.[0]); event.currentTarget.value = ''; }} />
@@ -458,6 +511,26 @@ export default function ScientificLibrary() {
           </button>;
         })}
       </div>
+      <section data-testid="panel-selected-diagram-export" aria-label={t('تحديد رسوم للتصدير', 'Select diagrams to export')}
+        className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/80 px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">{t('تصدير رسوم تختارها', 'Export chosen diagrams')}</p>
+          <p data-testid="status-selected-diagram-count" className="text-xs text-muted-foreground">
+            {t(`المحدد: ${selectedExportEntries.length} · الرسوم المحلية الظاهرة: ${visibleCustomEntries.length}`, `Selected: ${selectedExportEntries.length} · visible local diagrams: ${visibleCustomEntries.length}`)}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button data-testid="button-select-visible-diagrams" type="button" variant="outline" disabled={!visibleCustomEntries.length || busy || transferBusy}
+            aria-pressed={allVisibleCustomSelected} onClick={toggleVisibleExportSelection} className="min-h-10">
+            {allVisibleCustomSelected ? t('إلغاء تحديد الظاهر', 'Clear visible selection') : t('تحديد الرسوم الظاهرة', 'Select visible diagrams')}
+          </Button>
+          <Button data-testid="button-export-selected-diagrams" type="button" disabled={!selectedExportEntries.length || busy || transferBusy}
+            onClick={downloadSelectedDiagrams} className="min-h-10">
+            {transferBusy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+            {t('تصدير المحدد', 'Export selected')}{selectedExportEntries.length ? ` (${selectedExportEntries.length})` : ''}
+          </Button>
+        </div>
+      </section>
       {loading && <div data-testid="status-library-loading" aria-live="polite" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="overflow-hidden rounded-2xl border border-border bg-card"><div className="h-48 shimmer bg-secondary" /><div className="space-y-3 p-4"><div className="h-4 w-2/3 rounded bg-secondary" /><div className="h-3 w-1/2 rounded bg-secondary" /></div></div>)}</div>}
       {error && !loading && <div data-testid="status-library-error" role="alert" className="mx-auto max-w-xl rounded-2xl border border-destructive/40 bg-destructive/5 p-8 text-center"><h2 className="font-display text-2xl">{t('تعذر فتح الرف المحلي', 'Could not open the local shelf')}</h2><p className="mt-2 text-sm text-muted-foreground">{error}</p><Button data-testid="button-retry-library" onClick={refresh} variant="outline" className="mt-5">{t('إعادة المحاولة', 'Try again')}</Button></div>}
       {!loading && !error && visible.length === 0 && <div data-testid="status-library-empty" className="mx-auto max-w-xl rounded-2xl border border-dashed border-border bg-card/50 px-6 py-14 text-center">
@@ -488,6 +561,12 @@ export default function ScientificLibrary() {
           <div className="flex items-center justify-between border-t border-border px-3 py-2">
             <span data-testid={`status-source-${entry.id}`} className="truncate pe-2 text-[11px] text-muted-foreground">{entry.source.title}</span>
             <div className="flex shrink-0">
+              {entry.isCustom && <label title={t('تحديد هذا الرسم للتصدير', 'Select this diagram for export')}
+                className="me-1 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] text-muted-foreground hover:bg-secondary focus-within:ring-2 focus-within:ring-ring">
+                <input type="checkbox" data-testid={`checkbox-export-diagram-${entry.id}`} checked={selectedExportIds.has(entry.id)}
+                  onChange={() => toggleExportSelection(entry.id)} className="size-4 accent-primary" />
+                <span>{t('تصدير', 'Export')}</span>
+              </label>}
               <button data-testid={`button-favorite-${entry.id}`} aria-label={entry.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة إلى المفضلة', 'Add to favorites')} aria-pressed={entry.favorite} onClick={() => { try { toggleFavorite(entry.id); } catch (reason) { toast({ title: (reason as Error).message, variant: 'destructive' }); } }} className="grid size-10 place-items-center rounded-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Heart className={`size-4 ${entry.favorite ? 'fill-[hsl(var(--gold))] text-[hsl(var(--gold))]' : ''}`} /></button>
               <button data-testid={`button-duplicate-${entry.id}`} aria-label={t('إنشاء نسخة', 'Duplicate')} onClick={() => duplicateEntry(entry)} className="grid size-10 place-items-center rounded-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Copy className="size-4" /></button>
             </div>
