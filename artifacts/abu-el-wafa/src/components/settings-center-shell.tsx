@@ -140,16 +140,6 @@ export function SettingsCenterShell({
     setLastSelectedByGroup((current) => ({ ...current, [activeGroupId]: activeSectionId }));
   }, [activeGroupId, activeSectionId, lastSelectedByGroup]);
 
-  useEffect(() => {
-    const updateHeader = () => {
-      const next = window.scrollY > 28;
-      setHeaderCompact((current) => current === next ? current : next);
-    };
-    updateHeader();
-    window.addEventListener('scroll', updateHeader, { passive: true });
-    return () => window.removeEventListener('scroll', updateHeader);
-  }, []);
-
   const openGroup = (sectionId: string) => {
     setCollapsedSections((current) => {
       if (!current.has(sectionId)) return current;
@@ -180,10 +170,10 @@ export function SettingsCenterShell({
     <div
       dir="rtl"
       data-testid="settings-center-shell"
-      className="grain aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground"
+      className="grain aew-app-wallpaper-surface flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background text-foreground"
     >
       <header className={cn(
-        'sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-sidebar text-sidebar-foreground shadow-sm transition-[min-height,padding] duration-150',
+        'relative z-30 flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar text-sidebar-foreground shadow-sm transition-[min-height,padding] duration-150',
         headerCompact ? 'min-h-12 px-3 py-1 sm:px-5' : 'min-h-[4.25rem] px-4 py-2.5 sm:px-6',
       )}>
         <div className="flex min-w-0 items-center gap-3">
@@ -239,7 +229,7 @@ export function SettingsCenterShell({
       </header>
 
       <div className={cn(
-        'relative z-[2] mx-auto grid min-h-[calc(100dvh-4.25rem)] max-w-[1600px] grid-cols-1 transition-[grid-template-columns] duration-200',
+        'relative z-[2] mx-auto grid min-h-0 w-full max-w-[1600px] flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden transition-[grid-template-columns] duration-200 md:grid-rows-1',
         sidebarCollapsed
           ? 'md:grid-cols-[4.5rem_minmax(0,1fr)] lg:grid-cols-[4.5rem_minmax(0,1fr)]'
           : 'md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]',
@@ -248,7 +238,7 @@ export function SettingsCenterShell({
           aria-label={t('فئات الإعدادات', 'Settings categories')}
           data-testid="settings-category-sidebar"
           className={cn(
-            'min-w-0 border-b border-border bg-sidebar text-sidebar-foreground md:border-b-0 md:border-e',
+            'min-h-0 min-w-0 border-b border-border bg-sidebar text-sidebar-foreground md:overflow-y-auto md:overscroll-contain md:touch-pan-y md:border-b-0 md:border-e',
             sidebarCollapsed && 'md:w-[4.5rem]',
           )}
         >
@@ -308,7 +298,7 @@ export function SettingsCenterShell({
             aria-label={t('أقسام الإعدادات', 'Settings sections')}
             className={cn(
               'flex gap-2 overflow-x-auto p-3',
-              sidebarCollapsed ? 'md:hidden' : 'md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5',
+              sidebarCollapsed ? 'md:hidden' : 'md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5',
             )}
           >
             {navigationSections.map((section) => (
@@ -416,7 +406,11 @@ export function SettingsCenterShell({
 
         </aside>
 
-        <main data-testid="settings-main-content" className="min-w-0 px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-9">
+        <main
+          data-testid="settings-main-content"
+          onScroll={(event) => setHeaderCompact(event.currentTarget.scrollTop > 28)}
+          className="min-h-0 min-w-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-9"
+        >
           <div className="mx-auto max-w-5xl">
             <div className="mb-6 flex flex-col gap-4 border-b border-border/80 pb-5 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0">
