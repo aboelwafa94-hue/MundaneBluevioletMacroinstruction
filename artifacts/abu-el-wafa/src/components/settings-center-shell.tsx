@@ -156,14 +156,12 @@ export function SettingsCenterShell({
     openGroup(section.id);
     setLastSelectedByGroup((current) => ({ ...current, [section.id]: targetId }));
     onActiveSectionChange(targetId);
-    setSidebarCollapsed(true);
   };
 
   const selectItem = (section: SettingsNavigationSection, itemId: string) => {
     openGroup(section.id);
     setLastSelectedByGroup((current) => ({ ...current, [section.id]: itemId }));
     onActiveSectionChange(itemId);
-    setSidebarCollapsed(true);
   };
 
   return (
