@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 const dialog = readFileSync(fileURLToPath(new URL('../components/sticker-library-dialog.tsx', import.meta.url)), 'utf8');
 const library = readFileSync(fileURLToPath(new URL('./sticker-library.ts', import.meta.url)), 'utf8');
+const workspace = readFileSync(fileURLToPath(new URL('../pages/workspace.tsx', import.meta.url)), 'utf8');
 
 test('sticker categories expose all, recent, favorites, no-group, and saved groups', () => {
   for (const id of ['all', 'recent', 'favorites', 'no-group']) {
@@ -41,4 +42,15 @@ test('sticker actions insert on the open page, update recent use, favorites, and
   assert.match(library, /exportStickerGroupZip/);
   assert.match(library, /lastUsedAt: Number\.isFinite/);
   assert.match(library, /exportStickerGroupZip/);
+});
+
+test('sticker insertion targets the active PDF page or whiteboard page', () => {
+  const start = workspace.indexOf('const insertImageOnActivePage');
+  const insertion = workspace.slice(start, workspace.indexOf('const applyWhiteboardPhoto', start));
+  assert.notEqual(start, -1);
+  assert.match(insertion, /const pageDimensions = layer === 'board'/);
+  assert.match(insertion, /whiteboardPages\[page - 1\]/);
+  assert.match(insertion, /sizes\?\.\[page - 1\]/);
+  assert.match(insertion, /const key = annotationKeyFor\(layer, page\)/);
+  assert.match(insertion, /commit\(key, \[\.\.\.current, image\]\)/);
 });
