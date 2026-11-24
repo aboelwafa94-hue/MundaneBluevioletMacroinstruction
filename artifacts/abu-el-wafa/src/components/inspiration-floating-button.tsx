@@ -58,6 +58,8 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     longPressTimerRef.current = null;
   };
 
+  useEffect(() => () => clearLongPressTimer(), []);
+
   const refreshSettings = useCallback(() => {
     const next = readAdviceDisplaySettings();
     setSettings(next);
@@ -76,7 +78,6 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
 
   const startDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button > 0) return;
-    event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin: point, moved: false };
@@ -126,6 +127,15 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     });
     window.setTimeout(() => { suppressClickRef.current = false; }, 350);
   };
+  const cancelDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    clearLongPressTimer();
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    if (drag.moved) setPoint(drag.origin);
+    suppressClickRef.current = true;
+    window.setTimeout(() => { suppressClickRef.current = false; }, 350);
+  };
 
   if (!settings.floatingButtonEnabled || hidden) return null;
 
@@ -139,7 +149,7 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
       onPointerDown={startDrag}
       onPointerMove={moveDrag}
       onPointerUp={finishDrag}
-      onPointerCancel={finishDrag}
+      onPointerCancel={cancelDrag}
       onContextMenu={(event) => event.preventDefault()}
       onClick={(event) => {
         if (suppressClickRef.current) {

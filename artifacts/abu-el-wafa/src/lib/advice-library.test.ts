@@ -140,5 +140,5 @@ test('inspiration display settings clamp controls and migrate older saved record
     presentationFontScale: 160,
   });
   localStorage.setItem('aew:advice-settings:v1', JSON.stringify({ floatingButtonEnabled: true }));
-  assert.deepEqual(readAdviceDisplaySettings(), DEFAULT_ADVICE_DISPLAY_SETTINGS);
+  assert.deepEqual(readAdviceDisplaySettings(), { ...DEFAULT_ADVICE_DISPLAY_SETTINGS, floatingButtonEnabled: true });
 });

@@ -3,7 +3,7 @@ import { ImageOff } from 'lucide-react';
 import { getBlob } from '@/lib/db';
 import { cn } from '@/lib/utils';
 
-const ADVICE_IMAGE_CACHE_LIMIT = 6;
+const ADVICE_IMAGE_CACHE_LIMIT = 12;
 const adviceImageUrls = new Map<string, string>();
 
 function touchCachedUrl(id: string): string | null {
@@ -14,7 +14,13 @@ function touchCachedUrl(id: string): string | null {
   return url;
 }
 
-function cacheAdviceImageUrl(id: string, url: string) {
+function cacheAdviceImageUrl(id: string, url: string): string {
+  const existing = adviceImageUrls.get(id);
+  if (existing) {
+    URL.revokeObjectURL(url);
+    touchCachedUrl(id);
+    return existing;
+  }
   adviceImageUrls.delete(id);
   adviceImageUrls.set(id, url);
   while (adviceImageUrls.size > ADVICE_IMAGE_CACHE_LIMIT) {
@@ -24,6 +30,7 @@ function cacheAdviceImageUrl(id: string, url: string) {
     adviceImageUrls.delete(oldestId);
     if (oldUrl) URL.revokeObjectURL(oldUrl);
   }
+  return url;
 }
 
 export function AdviceImage({ id, alt, fit = 'contain', className, eager = false, preventUpscale = false }: {
@@ -66,8 +73,7 @@ export function AdviceImage({ id, alt, fit = 'contain', className, eager = false
     void getBlob(id).then((blob) => {
       if (!current || !blob) return;
       const objectUrl = URL.createObjectURL(blob);
-      cacheAdviceImageUrl(id, objectUrl);
-      setUrl(objectUrl);
+      setUrl(cacheAdviceImageUrl(id, objectUrl));
     }).catch(() => setUrl(null));
     return () => { current = false; };
   }, [id, shouldLoad]);
