@@ -98,7 +98,7 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(component, /sharedPaneNormalTopDocked = p\.sharedPaneLayout && !p\.fullscreen/);
   assert.match(component, /mainToolbars = !p\.fullscreen[\s\S]*document\.querySelectorAll<HTMLElement>\('\[data-testid="main-document-toolbar"\]'\)/);
   assert.match(component, /p\.fullscreen \|\| sharedPaneNormalTopDocked \? 208 : 0/);
-  assert.match(component, /p\.fullscreen \|\| sharedPaneNormalTopDocked \? 144 : 0/);
+  assert.match(component, /p\.fullscreen \|\| sharedPaneNormalTopDocked \? 144 : normalFullscreenToggle \? 80 : 0/);
   assert.match(component, /top: 0, bottom: 'auto'/);
   assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top' && !p\.state\.collapsed && !drag/);
   assert.match(component, /observeSize\(rootRef\.current\)/);
@@ -108,8 +108,10 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(component, /fullscreen-top-utility-controls/);
   assert.match(component, /fullscreen-right-utility-controls/);
   assert.match(component, /p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="fullscreen-right-utility-controls"\]'\)/);
-  assert.match(component, /!p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="button-fullscreen-toggle-pinned"\]'\)/);
-  assert.match(component, /button-fullscreen-toggle-pinned/);
+  assert.match(component, /normalFullscreenToggle = !p\.fullscreen[\s\S]*button-workspace-fullscreen-toggle/);
+  assert.match(component, /observeSize\(normalFullscreenToggle\)/);
+  assert.doesNotMatch(component, /!p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="button-fullscreen-toggle-pinned"\]'\)/);
+  assert.match(component, /button-workspace-fullscreen-toggle/);
   assert.match(component, /button-header-fullscreen/);
   assert.match(component, /const requestedRightReserve = rightRects\.reduce/);
   assert.match(component, /const mainToolbars = !p\.fullscreen[\s\S]*document\.querySelectorAll<HTMLElement>\('\[data-testid="main-document-toolbar"\]'\)/);
@@ -141,7 +143,7 @@ test('top docking remeasures late-mounted controls and clips scrolling between t
   assert.match(component, /const rightControls = \[/);
   assert.match(component, /const observeSize = \(element: HTMLElement \| null \| undefined\)/);
    assert.match(component, /\}, p\.fullscreen \|\| sharedPaneNormalTopDocked \? 208 : 0\)/);
-   assert.match(component, /: reserve, p\.fullscreen \|\| sharedPaneNormalTopDocked \? 144 : 0\)/);
+   assert.match(component, /: reserve, p\.fullscreen \|\| sharedPaneNormalTopDocked \? 144 : normalFullscreenToggle \? 80 : 0\)/);
   assert.match(component, /new MutationObserver\(updateInsets\)/);
   assert.match(component, /mutations\?\.observe\(portalHost, \{ childList: true \}\)/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-top-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*width:\s*0;[^}]*flex:\s*1 1 0px;/s);

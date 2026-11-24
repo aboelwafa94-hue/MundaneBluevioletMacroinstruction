@@ -1401,6 +1401,18 @@ export default function WorkspaceRoute() {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+  const showWorkspaceFullscreenToggle = !workspacePickerMode
+    && !(layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && layout.activePane === 'primary');
+  const workspaceFullscreenToggle = (
+    <button type="button" data-testid="button-workspace-fullscreen-toggle"
+      aria-label={t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}
+      title={t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}
+      aria-pressed={isFullscreen}
+      onClick={() => window.dispatchEvent(new Event('aew:toggle-workspace-fullscreen'))}
+      className="theme-chrome grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {isFullscreen ? <Minimize2 aria-hidden="true" className="size-4" /> : <Maximize2 aria-hidden="true" className="size-4" />}
+    </button>
+  );
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
     {!isFullscreen && <header className="theme-chrome z-50 flex h-10 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
@@ -1487,7 +1499,10 @@ export default function WorkspaceRoute() {
           </div>;
         })}
       </div>
-      {workspaceOpenModeMenu}
+      <div role="group" aria-label={t('خيارات عرض مساحة العمل', 'Workspace view options')} className="flex shrink-0 items-center gap-1">
+        {workspaceOpenModeMenu}
+        {showWorkspaceFullscreenToggle && workspaceFullscreenToggle}
+      </div>
       {(layout.mode === 'split' || layout.mode === 'compare') && <>
         <select aria-label={t('اتجاه التقسيم', 'Split orientation')} data-testid="select-split-orientation" value={layout.orientation} onChange={(event) => patchLayout({ orientation: event.target.value as WorkspaceLayoutState['orientation'] })} className="h-7 max-w-24 rounded-md border border-border/80 bg-background px-1 sm:max-w-none sm:px-1.5 text-[11px] sm:text-xs">
           <option value="vertical">{t('جنبًا لجنب', 'Side by side')}</option><option value="horizontal">{t('فوق وتحت', 'Top and bottom')}</option>
@@ -2492,6 +2507,12 @@ function Workspace({
     window.addEventListener('aew:toggle-primary-pdf-fullscreen', onTogglePrimaryFullscreen);
     return () => window.removeEventListener('aew:toggle-primary-pdf-fullscreen', onTogglePrimaryFullscreen);
   }, [pane, toggleFullscreen]);
+  useEffect(() => {
+    if (!shortcutOwner) return;
+    const onToggleWorkspaceFullscreen = () => toggleFullscreen();
+    window.addEventListener('aew:toggle-workspace-fullscreen', onToggleWorkspaceFullscreen);
+    return () => window.removeEventListener('aew:toggle-workspace-fullscreen', onToggleWorkspaceFullscreen);
+  }, [shortcutOwner, toggleFullscreen]);
   const togglePresenter = useCallback(() => {
     if (!presenterOn) { setPresenterOn(true); remote.setPresenter({ visible: true }); }
     else if (!remote.presenter.visible) remote.setPresenter({ visible: true });
@@ -6332,14 +6353,7 @@ function Workspace({
         ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
         : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
       onClick={toggleFullscreen}
-      className={cn('theme-chrome pointer-events-auto grid size-10 shrink-0 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary',
-        isFs ? '' : 'absolute right-3 top-3 z-[90]')}
-      style={isFs ? undefined : {
-        right: 'max(1.5rem, env(safe-area-inset-right, 0px))',
-        top: androidAutoInputRouting
-          ? 'max(2.75rem, env(safe-area-inset-top, 0px))'
-          : 'max(0.75rem, env(safe-area-inset-top, 0px))',
-      }}>
+      className="theme-chrome pointer-events-auto grid size-10 shrink-0 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
       {isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
     </button>
   );

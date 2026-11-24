@@ -58,13 +58,15 @@ test('page navigation, zoom, and quick controls remain functional as optional Fl
   assert.match(workspace, /quickControlCenterProps=\{\{/);
 });
 
-test('PowerPoint actions sit beside the fullscreen button without overlapping it', () => {
+test('normal-mode fullscreen stays beside workspace modes while PowerPoint actions keep their own control', () => {
   const pptxButton = workspace.match(/data-testid="button-pptx-actions"[\s\S]*?className="([^"]+)"/);
-  const fullscreenButton = workspace.match(/data-testid="button-fullscreen-toggle-pinned"[\s\S]*?className="([^"]+)"/);
+  const fullscreenButton = workspace.match(/data-testid="button-workspace-fullscreen-toggle"[\s\S]*?className="([^"]+)"/);
   assert.ok(pptxButton, 'PowerPoint actions button should exist');
-  assert.ok(fullscreenButton, 'Pinned fullscreen button should exist');
+  assert.ok(fullscreenButton, 'Normal-mode fullscreen button should sit in the workspace header');
+  assert.match(workspace, /\{workspaceOpenModeMenu\}\s*\{showWorkspaceFullscreenToggle && workspaceFullscreenToggle\}/);
   assert.match(pptxButton[1], /\bright-16\b/);
-  assert.match(fullscreenButton[1], /\bright-3\b/);
+  assert.match(fullscreenButton[1], /size-10 shrink-0 touch-manipulation/);
+  assert.doesNotMatch(fullscreenButton[1], /absolute|right-/);
 });
 
 test('file-tools toggle stays available in radial mode and clear of the top-docked Floating Bar', () => {

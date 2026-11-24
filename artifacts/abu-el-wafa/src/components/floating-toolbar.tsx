@@ -1162,6 +1162,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const mainToolbarToggle = !p.fullscreen
         ? document.querySelector<HTMLElement>('[data-testid="button-toggle-main-toolbar"]')
         : null;
+      const normalFullscreenToggle = !p.fullscreen
+        ? document.querySelector<HTMLElement>('[data-testid="button-workspace-fullscreen-toggle"]')
+        : null;
       const mainToolbarControls = () => mainToolbars.flatMap((toolbar) =>
         Array.from(toolbar.querySelectorAll<HTMLElement>('button, input, [role="button"]')),
       );
@@ -1172,7 +1175,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       ].filter((element): element is HTMLElement => Boolean(element)));
       const rightControls = [
         p.fullscreen ? document.querySelector<HTMLElement>('[data-testid="fullscreen-right-utility-controls"]') : null,
-        !p.fullscreen ? document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]') : null,
         document.querySelector<HTMLElement>('[data-testid="fullscreen-floating-actions"]'),
         document.querySelector<HTMLElement>('[data-testid="button-pptx-actions"]'),
         document.querySelector<HTMLElement>('[data-testid="button-primary-pdf-fullscreen"]'),
@@ -1183,6 +1185,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       observeSize(rootRef.current);
       observeSize(fullscreenLeftControls);
       observeSize(mainToolbarToggle);
+      observeSize(normalFullscreenToggle);
       mainToolbars.forEach(observeSize);
       mainToolbarFixedGroups().forEach(observeSize);
       mainToolbarControls().forEach(observeSize);
@@ -1214,10 +1217,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         ...mainToolbarGroupRects.filter((rect) => rect.left + rect.width / 2 >= centerX),
         ...mainToolbarButtonRects.filter((rect) => rect.width > 0 && rect.height > 0 && rect.right > centerX),
       ];
+      // Keep the existing right scroll lane when the normal-mode fullscreen toggle moves into the header.
       const requestedRightReserve = rightRects.reduce((reserve, rect) =>
         rect.width > 0 && rect.height > 0 && rect.right > centerX
           ? Math.max(reserve, bounds.right - rect.left + 16)
-          : reserve, p.fullscreen || sharedPaneNormalTopDocked ? 144 : 0);
+          : reserve, p.fullscreen || sharedPaneNormalTopDocked ? 144 : normalFullscreenToggle ? 80 : 0);
       const leftReserve = Math.ceil(Math.min(bounds.width, requestedLeftReserve));
       const rightReserve = Math.ceil(Math.min(bounds.width, requestedRightReserve));
       const leftValue = `${leftReserve}px`;
