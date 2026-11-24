@@ -14,6 +14,13 @@ test('Android PDF rendering avoids the bitmap-copy cache and bounds large image 
   assert.match(pdfRuntime, /isAndroidTauriRuntime\(\) \? \{ canvasMaxAreaInBytes: 16_000_000 \}/);
 });
 
+test('Android zoom rerenders wait for pinch settling while page changes remain immediate', () => {
+  assert.match(pdfCanvas, /const ANDROID_SCALE_RENDER_SETTLE_MS = 100/);
+  assert.match(pdfCanvas, /const androidScaleOnlyChange = androidDiagnosticsEnabled\s*&&\s*!pageChanged/);
+  assert.match(pdfCanvas, /const renderDelay = androidScaleOnlyChange[\s\S]*?Math\.max\(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay\)/);
+  assert.match(pdfCanvas, /lastPage\.current = pageNumber;\s*lastScale\.current = scale/);
+});
+
 test('changing page visibility priority does not cancel and restart an in-flight render', () => {
   assert.match(pdfCanvas, /const priorityRef = useRef\(priority\);\s*priorityRef\.current = priority;/);
   assert.match(pdfCanvas, /acquire\(priorityRef\.current, controller\.signal\)/);

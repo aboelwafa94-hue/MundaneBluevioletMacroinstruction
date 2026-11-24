@@ -8,6 +8,7 @@ import {
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const ANDROID_MAX_PIXELS = 2_500_000;
+const ANDROID_SCALE_RENDER_SETTLE_MS = 100;
 const MAX_CONCURRENT = 2; // Core i5 3rd gen: two renders at a time keeps scrolling responsive
 const MAX_BITMAP_CACHE_BYTES = 20 * 1024 * 1024;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
@@ -151,6 +152,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
   const priorityRef = useRef(priority);
   priorityRef.current = priority;
   const lastPage = useRef<number | null>(null);
+  const lastScale = useRef<number | null>(null);
   const [busy, setBusy] = useState(true);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
@@ -165,12 +167,17 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
     const androidDiagnosticsEnabled = isAndroidTauriRuntime();
     const generation = generationFor(docId);
     const key = bitmapKey(docId, generation, pageNumber, scale, maxDpr);
-    if (lastPage.current !== pageNumber) {
+    const pageChanged = lastPage.current !== pageNumber;
+    const androidScaleOnlyChange = androidDiagnosticsEnabled
+      && !pageChanged && lastScale.current !== null && lastScale.current !== scale;
+    if (pageChanged) {
       const c = ref.current;
       if (c) { c.width = 0; c.height = 0; }
       lastPage.current = pageNumber;
       setBusy(true);
     }
+    lastPage.current = pageNumber;
+    lastScale.current = scale;
 
     const render = async () => {
       const renderStartedAt = performance.now();
@@ -323,7 +330,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         }
       }
     };
-    const timer = window.setTimeout(() => { void render(); }, priority === 0 ? 0 : priority === 1 ? 30 : 120);
+    const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
+    const renderDelay = androidScaleOnlyChange
+      ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
+      : normalDelay;
+    const timer = window.setTimeout(() => { void render(); }, renderDelay);
     return () => {
       controller.abort();
       window.clearTimeout(timer);

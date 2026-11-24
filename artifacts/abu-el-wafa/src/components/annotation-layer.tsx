@@ -17,6 +17,7 @@ import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { positionImageToolbar } from '@/lib/image-toolbar-position';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
+import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth } from '@/lib/smart-shape-input.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
@@ -646,7 +647,7 @@ function findResizeHandle(box: Box, point: Point2, tolerance: number) {
 }
 
 function hasVariablePressure(g: Gesture) {
-  return g.pointerType === 'pen' && (g.pressureMax ?? 0) - (g.pressureMin ?? 0) >= 0.035;
+  return hasVariablePenPressure(g.pointerType, g.pressureMin, g.pressureMax);
 }
 
 function annotationObjectIdAtTarget(target: EventTarget | null): string | null {
@@ -734,6 +735,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   }, []);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
+  const draftRenderFrame = useRef<number | null>(null);
+  const pendingDraftRender = useRef<AnnObj | null | undefined>(undefined);
   const scrollSelectionPointers = useRef(new Set<number>());
   const selectionAutoScrollFrame = useRef<number | null>(null);
   const selectionAutoScrollPoint = useRef<Point2 | null>(null);
@@ -741,10 +744,29 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (selectionAutoScrollFrame.current != null) cancelAnimationFrame(selectionAutoScrollFrame.current);
   }, []);
   const activeShapeHoldTimer = useRef<{ timer: number; strokeId: string; x: number; y: number } | null>(null);
-  const recognizedShapePreview = useRef<{ stroke: StrokeObj; shape: RecognizedShape } | null>(null);
+  const recognizedShapePreview = useRef<{ stroke: StrokeObj; shape: RecognizedShape; pressureWidthFactor: number } | null>(null);
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
     pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
   );
+  const scheduleDraftRender = (next: AnnObj | null) => {
+    if (!androidAutoInputRouting) {
+      setDraft(next);
+      return;
+    }
+    pendingDraftRender.current = next;
+    if (draftRenderFrame.current !== null) return;
+    draftRenderFrame.current = requestAnimationFrame(() => {
+      draftRenderFrame.current = null;
+      const pending = pendingDraftRender.current;
+      pendingDraftRender.current = undefined;
+      if (pending !== undefined) setDraft(pending);
+    });
+  };
+  const cancelScheduledDraftRender = () => {
+    if (draftRenderFrame.current !== null) cancelAnimationFrame(draftRenderFrame.current);
+    draftRenderFrame.current = null;
+    pendingDraftRender.current = undefined;
+  };
   const setAngleConstruction = (next: AngleConstruction | null) => {
     angleConstructionRef.current = next;
     setAngleConstructionState(next);
@@ -783,24 +805,25 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (activeShapeHoldTimer.current) window.clearTimeout(activeShapeHoldTimer.current.timer);
     activeShapeHoldTimer.current = null;
   };
-  const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape): AnnObj => {
+  const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1): AnnObj => {
+    const recognizedWidth = stroke.width * pressureWidthFactor;
     if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
       return {
         id: stroke.id,
         type: shape.type === 'triangle' ? 'triangle' : 'polyline',
         color: stroke.color,
-        width: stroke.width,
+        width: recognizedWidth,
         opacity: stroke.opacity ?? 1,
         points: shape.points ?? [],
       };
     }
     return {
-      id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: stroke.width, opacity: stroke.opacity ?? 1,
+      id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: recognizedWidth, opacity: stroke.opacity ?? 1,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
     };
   };
-  const commitRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape) => {
-    const converted = makeRecognizedAnnotation(stroke, shape);
+  const commitRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1) => {
+    const converted = makeRecognizedAnnotation(stroke, shape, pressureWidthFactor);
     commitObjects([...objectsRef.current, converted]);
     onSelect([converted.id]);
     onToolChange('select');
@@ -817,7 +840,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       recognizedShapePreview.current = null;
       return false;
     }
-     const shape = recognizeSmartShape(stroke.points, { sensitivity: smartShapeSettings.sensitivity });
+    const shape = recognizeSmartShape(stroke.points, { sensitivity: smartShapeSettings.sensitivity });
     if (!shape || shape.confidence < 0.92) {
       clearActiveShapeHoldTimer();
       recognizedShapePreview.current = null;
@@ -846,16 +869,32 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const currentGesture = gesture.current;
       const currentStroke = draftRef.current;
       const active = activePointer.current;
-      if (active?.id !== pointerId || currentGesture?.kind !== 'pen'
-        || currentStroke?.type !== 'pen' || currentStroke.id !== stroke.id) return;
+      if (!currentGesture || currentGesture.kind !== 'pen' || !currentStroke || currentStroke.type !== 'pen') return;
       const endX = currentStroke.points[currentStroke.points.length - 2];
       const endY = currentStroke.points[currentStroke.points.length - 1];
-      if (Math.hypot(endX - hold.x, endY - hold.y) > stableTolerance) return;
+      if (!isSmartShapeHoldStable({
+        activePointerId: active?.id,
+        pointerId,
+        gestureKind: currentGesture.kind,
+        strokeType: currentStroke.type,
+        strokeId: stroke.id,
+        currentStrokeId: currentStroke?.id,
+        endX,
+        endY,
+        holdX: hold.x,
+        holdY: hold.y,
+        tolerance: stableTolerance,
+      })) return;
       const completed = finalizeDrawingStroke(currentStroke, currentGesture, scale, penSettings, drawingProfile);
-       const finalShape = recognizeSmartShape(completed.points, { sensitivity: smartShapeSettings.sensitivity });
+      const finalShape = recognizeSmartShape(completed.points, { sensitivity: smartShapeSettings.sensitivity });
       if (!finalShape || finalShape.confidence < 0.92) return;
-      recognizedShapePreview.current = { stroke: completed, shape: finalShape };
-      setDraft(makeRecognizedAnnotation(completed, finalShape));
+      const pressureWidthFactor = smartShapePressureWidth(
+        1,
+        completed.widths,
+        hasVariablePressure(currentGesture),
+      );
+      recognizedShapePreview.current = { stroke: completed, shape: finalShape, pressureWidthFactor };
+      setDraft(makeRecognizedAnnotation(completed, finalShape, pressureWidthFactor));
     }, smartShapeSettings.holdDelayMs);
     activeShapeHoldTimer.current = hold;
     return false;
@@ -1471,7 +1510,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         const nd: StrokeObj = { ...d, points: pts, ...(ws ? { widths: ws } : {}), ...(breaks.length ? { breaks } : {}) };
         draftRef.current = nd;
         const keepShapePreview = nd.type === 'pen' && updateShapePreviewWhileInContact(nd, e.pointerId);
-        if (!keepShapePreview) setDraft(nd);
+        if (!keepShapePreview) scheduleDraftRender(nd);
       }
     } else if (g.kind === 'geometry-handle' && g.resize && isEditableGeometry(g.resize.start)) {
       setResizePreview(resizeGeometryFromHandle(g.resize.start, g.resize.handle, p, e.shiftKey));
@@ -1563,6 +1602,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     }
     scrollSelectionPointers.current.delete(e.pointerId);
     clearActiveShapeHoldTimer();
+    cancelScheduledDraftRender();
     const heldShapePreview = recognizedShapePreview.current;
     recognizedShapePreview.current = null;
     activePointer.current = null;
@@ -1588,7 +1628,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
         const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
         if (completed.type === 'pen' && heldShapePreview?.stroke.id === completed.id) {
-          commitRecognizedShape(completed, heldShapePreview.shape);
+          commitRecognizedShape(completed, heldShapePreview.shape, heldShapePreview.pressureWidthFactor);
         } else commitObjects([...objectsRef.current, completed]);
       }
     } else if (g.kind === 'angle-first') {
@@ -1732,6 +1772,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     scrollSelectionPointers.current.delete(e.pointerId);
     if (activePointer.current?.id !== e.pointerId) return;
     clearActiveShapeHoldTimer();
+    cancelScheduledDraftRender();
     recognizedShapePreview.current = null;
     activePointer.current = null;
     if (gesture.current?.kind === 'angle-second') setAngleConstruction(null);
@@ -1800,6 +1841,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   useEffect(() => () => {
     clearRestoreTimer();
     clearActiveShapeHoldTimer();
+    if (draftRenderFrame.current !== null) cancelAnimationFrame(draftRenderFrame.current);
+    draftRenderFrame.current = null;
+    pendingDraftRender.current = undefined;
     recognizedShapePreview.current = null;
     const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, drawingProfile: profile, onPressureCapability: reportPressure, onPressureReport: reportInput } = latest.current;
     const d = draftRef.current;

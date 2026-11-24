@@ -14,10 +14,11 @@ import {
 
 class MemoryStorage {
   private values = new Map<string, string>();
+  writes = 0;
   get length() { return this.values.size; }
   key(index: number) { return [...this.values.keys()][index] ?? null; }
   getItem(key: string) { return this.values.get(key) ?? null; }
-  setItem(key: string, value: string) { this.values.set(key, String(value)); }
+  setItem(key: string, value: string) { this.writes++; this.values.set(key, String(value)); }
   removeItem(key: string) { this.values.delete(key); }
 }
 
@@ -89,11 +90,14 @@ test('Android page-render report is bounded, local, and excludes document identi
       visibleCanvasWidth: 1200, visibleCanvasHeight: 1600, drawTargetReady: true,
       cacheHit: false, nonWhitePixelRatio: 0.237, durationMs: 42, jsHeapUsedBytes: 4_000_000,
     });
+    assert.equal(storage.writes, 0, 'render events should not synchronously serialize storage during drawing');
+    const renderEvents = readAndroidPdfPageRenderEvents();
+    assert.equal(storage.writes, 1, 'a report read should flush a single batched write');
     const raw = storage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '';
     assert.doesNotMatch(raw, /private-document-id|confidential-exam|%PDF-1\.7/);
-    assert.equal(readAndroidPdfPageRenderEvents().at(-1)?.pageNumber, 2);
-    assert.equal(readAndroidPdfPageRenderEvents().at(-1)?.drawTargetReady, true);
-    assert.equal(readAndroidPdfPageRenderEvents().at(-1)?.nonWhitePixelRatio, 0.237);
+    assert.equal(renderEvents.at(-1)?.pageNumber, 2);
+    assert.equal(renderEvents.at(-1)?.drawTargetReady, true);
+    assert.equal(renderEvents.at(-1)?.nonWhitePixelRatio, 0.237);
 
     const runtime: PdfRuntimeInfo = {
       appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android 12',

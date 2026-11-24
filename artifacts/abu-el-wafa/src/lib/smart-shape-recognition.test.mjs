@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recognizeSmartShape } from './smart-shape-recognition.mjs';
+import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth } from './smart-shape-input.mjs';
 
 const line = (x1, y1, x2, y2, count = 12) => Array.from({ length: count }, (_, i) => {
   const t = i / (count - 1);
@@ -204,4 +205,68 @@ test('rejects invalid coordinates and respects the confidence threshold', () => 
   assert.equal(recognizeSmartShape([0, 0, NaN, 2, 3, 4]), null);
   const points = flat(line(0, 0, 80, 0, 20));
   assert.equal(recognizeSmartShape(points, { minConfidence: 1 }), null);
+});
+
+test('TACT-style Pointer Down and coordinate hold recognize shapes without pressure data', () => {
+  const points = [
+    ...line(0, 0, 90, 0, 10),
+    ...line(90, 0, 90, 55, 8).slice(1),
+    ...line(90, 55, 0, 55, 10).slice(1),
+    ...line(0, 55, 0, 0, 8).slice(1),
+  ];
+  const tactPointerDown = { pointerId: 41, pointerType: 'touch', pressure: undefined };
+  const shape = recognizeSmartShape(flat(points));
+  assert.equal(shape?.type, 'rect');
+  assert.equal(hasVariablePenPressure(tactPointerDown.pointerType, undefined, undefined), false);
+  assert.equal(isSmartShapeHoldStable({
+    activePointerId: tactPointerDown.pointerId,
+    pointerId: tactPointerDown.pointerId,
+    gestureKind: 'pen',
+    strokeType: 'pen',
+    strokeId: 'tact-stroke',
+    currentStrokeId: 'tact-stroke',
+    endX: 0,
+    endY: 0,
+    holdX: 0,
+    holdY: 0,
+    tolerance: 3.5,
+  }), true);
+  assert.equal(smartShapePressureWidth(4, undefined, false), 4);
+});
+
+test('pressure-capable pens keep the same shape recognition and only adjust recognized width when pressure varies', () => {
+  const points = [
+    ...line(0, 0, 90, 0, 10),
+    ...line(90, 0, 90, 55, 8).slice(1),
+    ...line(90, 55, 0, 55, 10).slice(1),
+    ...line(0, 55, 0, 0, 8).slice(1),
+  ];
+  const shapeWithoutPressure = recognizeSmartShape(flat(points));
+  const shapeWithPressure = recognizeSmartShape(flat(points));
+  assert.equal(shapeWithPressure?.type, shapeWithoutPressure?.type);
+  assert.equal(hasVariablePenPressure('pen', 0.12, 0.88), true);
+  assert.equal(hasVariablePenPressure('pen', 0.45, 0.46), false);
+  assert.equal(hasVariablePenPressure('mouse', 0.1, 0.9), false);
+  assert.equal(smartShapePressureWidth(4, [0.5, 0.9, 1.1], true), 3.6);
+  assert.equal(smartShapePressureWidth(4, [0.5, 0.9, 1.1], false), 4);
+});
+
+test('a hold is cancelled when the pointer lifts, changes stroke, or moves away', () => {
+  const base = {
+    activePointerId: 41,
+    pointerId: 41,
+    gestureKind: 'pen',
+    strokeType: 'pen',
+    strokeId: 'stroke-a',
+    currentStrokeId: 'stroke-a',
+    endX: 10,
+    endY: 10,
+    holdX: 10,
+    holdY: 10,
+    tolerance: 3.5,
+  };
+  assert.equal(isSmartShapeHoldStable(base), true);
+  assert.equal(isSmartShapeHoldStable({ ...base, activePointerId: null }), false);
+  assert.equal(isSmartShapeHoldStable({ ...base, currentStrokeId: 'stroke-b' }), false);
+  assert.equal(isSmartShapeHoldStable({ ...base, endX: 20 }), false);
 });
