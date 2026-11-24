@@ -76,28 +76,36 @@ export async function isPdfFile(file: File): Promise<boolean> {
   return text.includes('%PDF-');
 }
 
+/** Renders only page one into a small preview without taking ownership of the PDF document. */
+export async function renderPdfFirstPageThumbnail(pdf: PDFDocumentProxy): Promise<string | null> {
+  let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    page = await pdf.getPage(1);
+    const viewportAtScaleOne = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: 360 / viewportAtScaleOne.width });
+    canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas.toDataURL('image/jpeg', 0.78);
+  } catch {
+    return null;
+  } finally {
+    page?.cleanup();
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
 /** Opens a PDF, reads page count and renders a small first-page thumbnail, then releases everything. */
 export async function inspectPdf(file: Blob): Promise<{ pageCount: number; thumbnail: string | null }> {
   const task = openPdf(await file.arrayBuffer());
   try {
     const pdf = await task.promise;
-    let thumbnail: string | null = null;
-    try {
-      const page = await pdf.getPage(1);
-      const vp1 = page.getViewport({ scale: 1 });
-      const scale = 360 / vp1.width;
-      const vp = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(vp.width);
-      canvas.height = Math.ceil(vp.height);
-      await page.render({ canvas, viewport: vp }).promise;
-      thumbnail = canvas.toDataURL('image/jpeg', 0.78);
-      canvas.width = 0;
-      canvas.height = 0;
-      page.cleanup();
-    } catch {
-      thumbnail = null;
-    }
+    const thumbnail = await renderPdfFirstPageThumbnail(pdf);
     return { pageCount: pdf.numPages, thumbnail };
   } finally {
     await task.destroy();
