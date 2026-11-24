@@ -106,6 +106,9 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(component, /const compactDockedHorizontal = compactScroll && \(dock === 'top' \|\| dock === 'bottom'\)/);
   assert.match(component, /data-toolbar-top-safe-insets=\{topDockedExpanded \? 'true' : undefined\}/);
   assert.match(component, /fullscreen-top-utility-controls/);
+  assert.match(component, /fullscreen-right-utility-controls/);
+  assert.match(component, /p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="fullscreen-right-utility-controls"\]'\)/);
+  assert.match(component, /!p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="button-fullscreen-toggle-pinned"\]'\)/);
   assert.match(component, /button-fullscreen-toggle-pinned/);
   assert.match(component, /button-header-fullscreen/);
   assert.match(component, /const requestedRightReserve = rightRects\.reduce/);

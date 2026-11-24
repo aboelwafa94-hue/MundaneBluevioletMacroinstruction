@@ -111,15 +111,17 @@ test('primary and floating PDFs have separate fullscreen controls and states', a
   assert.match(workspace, /floatingFitRevision/);
 });
 
-test('fullscreen utility icons are separated into labeled groups with touch-sized buttons', async () => {
+test('fullscreen keeps essential controls fixed and folds secondary actions into a labeled menu', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /data-testid="fullscreen-top-utility-controls"[^]*max-w-\[calc\(100vw-8rem\)\][^]*gap-2/);
-  assert.match(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*items-center gap-1\.5/);
-  assert.match(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*items-center gap-1\.5/);
+  assert.match(workspace, /fullscreenModeMenu[\s\S]*fullscreenToggleButton[\s\S]*fullscreenUtilityMenu/);
+  assert.match(workspace, /data-testid="button-fullscreen-utility-menu"/);
+  assert.match(workspace, /data-testid="button-fullscreen-files"[\s\S]*DropdownMenuItem/);
+  assert.match(workspace, /data-testid="button-open-teacher-tools-fullscreen"[\s\S]*DropdownMenuItem/);
+  assert.match(workspace, /data-testid="button-geometry-tools-fullscreen"[\s\S]*DropdownMenuItem/);
+  assert.match(workspace, /data-testid="fullscreen-right-utility-controls"[\s\S]*button-fullscreen-back-library/);
   assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[90\][^]*isFullscreen \? 'top-3' : 'top-14'/);
-  assert.match(workspace, /size-11 shrink-0 place-items-center rounded-xl/);
-  assert.doesNotMatch(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);
-  assert.doesNotMatch(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);
+  assert.match(workspace, /grid size-10 shrink-0 touch-manipulation place-items-center/);
 });
 
 test('ungrouped bubbles are separated and clamped even near a screen edge', () => {

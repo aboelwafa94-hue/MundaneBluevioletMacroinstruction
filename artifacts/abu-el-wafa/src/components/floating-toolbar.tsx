@@ -1171,7 +1171,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         toolbar.querySelector<HTMLElement>('[data-testid="button-main-toolbar-overflow"]'),
       ].filter((element): element is HTMLElement => Boolean(element)));
       const rightControls = [
-        document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]'),
+        p.fullscreen ? document.querySelector<HTMLElement>('[data-testid="fullscreen-right-utility-controls"]') : null,
+        !p.fullscreen ? document.querySelector<HTMLElement>('[data-testid="button-fullscreen-toggle-pinned"]') : null,
         document.querySelector<HTMLElement>('[data-testid="fullscreen-floating-actions"]'),
         document.querySelector<HTMLElement>('[data-testid="button-pptx-actions"]'),
         document.querySelector<HTMLElement>('[data-testid="button-primary-pdf-fullscreen"]'),
