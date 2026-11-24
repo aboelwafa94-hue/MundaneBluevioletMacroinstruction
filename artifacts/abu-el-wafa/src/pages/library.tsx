@@ -28,7 +28,7 @@ import { isLibraryQuickActionAvailable, runLibraryQuickAction } from '@/lib/libr
 import { matchesLibrarySearch, normalizeLibrarySearchText } from '@/lib/library-search';
 import type { AnnObj } from '@/lib/annotations';
 import {
-  LIBRARY_PREFERENCES_KEY, libraryGridStyle, normalizeLibraryDensity,
+  LIBRARY_DENSITY_LAYOUTS, LIBRARY_PREFERENCES_KEY, libraryGridStyle, normalizeLibraryDensity,
   type LibraryDensity,
 } from '@/lib/library-display';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
@@ -121,6 +121,18 @@ const folderPathLabel = (folder: Folder | undefined, folders: Folder[]) => {
   }
   return parts.join(' / ');
 };
+
+function folderPathParts(folderId: string | null, folders: Folder[]) {
+  const parts: Folder[] = [];
+  let current = folderId ? folders.find((folder) => folder.id === folderId) : undefined;
+  const seen = new Set<string>();
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    parts.unshift(current);
+    current = folders.find((folder) => folder.id === (current?.parentId ?? null));
+  }
+  return parts;
+}
 
 const timeAgo = (ts: number) => formatDistanceToNow(ts, { addSuffix: true, locale: arLocale });
 let startupRestoreConsumed = false;
@@ -1092,23 +1104,32 @@ export function WorkspaceLibraryPicker({
   onSelect: (docId: string) => void | Promise<void>;
 }) {
   const { t, language } = useSettings();
+  const { toast } = useToast();
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<'all' | 'pdf' | 'pptx' | 'note'>('all');
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const density = normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_PREFERENCES_KEY, {}).density);
   const anchorTitle = documents.find((doc) => doc.id === anchorDocId)?.title ?? '';
+  const folderPath = useMemo(() => folderPathParts(currentFolderId, folders), [currentFolderId, folders]);
+  const visibleFolders = useMemo(() => folders.filter((folder) => {
+    if (!query.trim() && (folder.parentId ?? null) !== currentFolderId) return false;
+    const fullPath = folderPathLabel(folder, folders);
+    return matchesLibrarySearch(folder.name, fullPath, query);
+  }), [currentFolderId, folders, query]);
   const visible = useMemo(() => documents.filter((doc) => {
     if (mode !== 'single' && doc.id === anchorDocId) return false;
     if (kind !== 'all' && doc.kind !== kind) return false;
-    const folderPath = folderPathLabel(folders.find((folder) => folder.id === doc.folderId), folders);
-    return matchesLibrarySearch(doc.title, folderPath, query);
-  }), [anchorDocId, documents, folders, kind, mode, query]);
+    if (!query.trim() && currentFolderId && doc.folderId !== currentFolderId) return false;
+    const path = folderPathLabel(folders.find((folder) => folder.id === doc.folderId), folders);
+    return matchesLibrarySearch(doc.title, path, query);
+  }), [anchorDocId, currentFolderId, documents, folders, kind, mode, query]);
   const title = mode === 'single'
-    ? t('اختر ملفًا لفتحه', 'Choose a file to open')
+    ? t('اختر الملف الذي تريد فتحه', 'Choose the file you want to open')
     : mode === 'split'
-      ? t('اختر الملف الذي سيظهر بجانب الحالي', 'Choose the file to show beside the current one')
+      ? t('اختر الملف الذي سيظهر بجانب الملف الحالي', 'Choose the file to show beside the current file')
       : mode === 'floating'
-        ? t('اختر ملف النافذة العائمة', 'Choose a file for the floating window')
-        : t('اختر الملف الثاني للمقارنة', 'Choose the second file to compare');
+        ? t('اختر الملف الذي تريد فتحه في نافذة عائمة', 'Choose the file you want to open in a floating window')
+        : t('اختر الملف الذي تريد مقارنته بالملف الحالي', 'Choose the file you want to compare with the current file');
   const categories = [
     ['all', t('الكل', 'All')],
     ['pdf', 'PDF'],
@@ -1131,6 +1152,30 @@ export function WorkspaceLibraryPicker({
         </DialogHeader>
 
         <div className="shrink-0 space-y-3 border-b border-border/70 p-3 sm:p-4">
+          <nav data-testid="workspace-library-picker-breadcrumb" aria-label={t('مسار المجلد الحالي', 'Current folder path')}
+            className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+            {currentFolderId && <button type="button" data-testid="workspace-library-picker-back-folder"
+              aria-label={t('الرجوع للمجلد السابق', 'Go to parent folder')}
+              onClick={() => { setCurrentFolderId(folderPath.length > 1 ? folderPath[folderPath.length - 2].id : null); setQuery(''); }}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 hover:bg-secondary hover:text-foreground">
+              <ArrowLeft className="size-3.5 rtl:rotate-180" />{t('رجوع', 'Back')}
+            </button>}
+            <button type="button" title={t('العودة للمكتبة الرئيسية', 'Return to the main library')} onClick={() => { setCurrentFolderId(null); setQuery(''); }}
+              className={cn('min-h-8 rounded px-1.5 hover:bg-secondary hover:text-foreground', !currentFolderId && 'font-medium text-foreground')}>
+              {t('المكتبة', 'Library')}
+            </button>
+            {folderPath.map((folder, index) => (
+              <span key={folder.id} className="inline-flex min-w-0 items-center gap-1.5">
+                <ChevronRight aria-hidden="true" className="size-3 shrink-0 rtl:rotate-180" />
+                <button type="button" title={folder.name} aria-current={index === folderPath.length - 1 ? 'page' : undefined}
+                  onClick={() => { setCurrentFolderId(folder.id); setQuery(''); }}
+                  className={cn('min-h-8 max-w-40 truncate rounded px-1.5 hover:bg-secondary hover:text-foreground',
+                    index === folderPath.length - 1 && 'font-medium text-foreground')}>
+                  {folder.name}
+                </button>
+              </span>
+            ))}
+          </nav>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="relative min-w-[9rem] flex-1">
               <Search aria-hidden="true" className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -1158,44 +1203,72 @@ export function WorkspaceLibraryPicker({
         <div data-testid="workspace-library-picker-scroll" onWheel={(event) => event.stopPropagation()}
           className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y p-3 sm:p-5">
           {loading ? (
-            <LibraryGrid density={density}>
+                  <LibraryGrid density={density} pickerScale>
               {Array.from({ length: 8 }, (_, index) => <div key={index} className="overflow-hidden rounded-xl border border-border bg-card">
                 <div className="aspect-[3/4] animate-pulse bg-secondary/70" />
                 <div className="space-y-2 p-3"><div className="h-3 w-4/5 animate-pulse rounded bg-secondary" /><div className="h-2.5 w-2/3 animate-pulse rounded bg-secondary" /></div>
               </div>)}
             </LibraryGrid>
-          ) : visible.length ? (
-            <LibraryGrid density={density}>
-              {visible.map((doc, index) => (
-                <DocCard
-                  key={doc.id}
-                  doc={doc}
-                  index={index}
-                  density={density}
-                  folders={folders}
-                  onOpen={() => { void onSelect(doc.id); }}
-                  onFav={() => undefined}
-                  onRename={() => undefined}
-                  onDelete={() => undefined}
-                  onMove={() => undefined}
-                  onNewFolder={() => undefined}
-                  draggable={false}
-                  onDragStart={() => undefined}
-                  onDragEnd={() => undefined}
-                  onDrop={() => undefined}
-                  onDragOver={() => undefined}
-                  onDragLeave={() => undefined}
-                  dropActive={false}
-                  pickerMode
-                />
-              ))}
-            </LibraryGrid>
           ) : (
-            <div data-testid="workspace-library-picker-empty" className="grid min-h-44 place-items-center rounded-xl border border-dashed border-border text-center text-sm text-muted-foreground">
-              {documents.length
-                ? t('لا توجد ملفات مطابقة. غيّر البحث أو نوع الملف.', 'No matching files. Change the search or file type.')
-                : t('لا توجد ملفات في المكتبة حتى الآن.', 'Your library does not contain any files yet.')}
-            </div>
+            <>
+              {visibleFolders.length > 0 && (
+                <LibraryGrid density={density} pickerScale>
+                  {visibleFolders.map((folder) => {
+                    const preview = documents.filter((doc) => doc.folderId === folder.id).slice(0, 2);
+                    const childCount = folders.filter((child) => child.parentId === folder.id).length;
+                    const documentCount = documents.filter((doc) => doc.folderId === folder.id).length;
+                    return (
+                      <button key={folder.id} type="button" data-testid={`workspace-library-picker-folder-${folder.id}`}
+                        onClick={() => { setCurrentFolderId(folder.id); setQuery(''); }}
+                        className="min-h-36 touch-manipulation rounded-xl border border-border bg-card p-3 text-start transition-colors hover:border-[hsl(184_40%_35%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <span className="mb-3 flex h-10 items-center gap-1.5">
+                          {preview.length ? preview.map((doc) => <PickerMiniThumb key={doc.id} doc={doc} />)
+                            : <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-[hsl(var(--petrol))]"><FolderIcon className="size-5" /></span>}
+                        </span>
+                        <span className="block truncate font-semibold" title={folder.name}>{folder.name}</span>
+                        <span className="mt-0.5 block text-xs text-muted-foreground">
+                          {t(`${documentCount} ملف`, `${documentCount} files`)}{childCount ? ` · ${t(`${childCount} مجلدات فرعية`, `${childCount} subfolders`)}` : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </LibraryGrid>
+              )}
+              {visible.length > 0 ? (
+                <LibraryGrid density={density} pickerScale>
+                  {visible.map((doc, index) => (
+                    <DocCard
+                      key={doc.id}
+                      doc={doc}
+                      index={index}
+                      density={density}
+                      folders={folders}
+                      onOpen={() => { void onSelect(doc.id); }}
+                      onFav={() => undefined}
+                      onRename={() => undefined}
+                      onDelete={() => undefined}
+                      onMove={() => undefined}
+                      onNewFolder={() => undefined}
+                      draggable={false}
+                      onDragStart={() => undefined}
+                      onDragEnd={() => undefined}
+                      onDrop={() => undefined}
+                      onDragOver={() => undefined}
+                      onDragLeave={() => undefined}
+                      dropActive={false}
+                      pickerMode
+                      onTitleLongPress={() => toast({ title: doc.title })}
+                    />
+                  ))}
+                </LibraryGrid>
+              ) : visibleFolders.length === 0 && (
+                <div data-testid="workspace-library-picker-empty" className="grid min-h-44 place-items-center rounded-xl border border-dashed border-border text-center text-sm text-muted-foreground">
+                  {documents.length
+                    ? t('لا توجد ملفات أو مجلدات مطابقة. غيّر البحث أو نوع الملف.', 'No matching files or folders. Change the search or file type.')
+                    : t('لا توجد ملفات في المكتبة حتى الآن.', 'Your library does not contain any files yet.')}
+                </div>
+              )}
+            </>
           )}
         </div>
       </DialogContent>
@@ -1207,13 +1280,20 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-4 gap-y-5">{children}</div>;
 }
 
-function LibraryGrid({ children, density }: { children: React.ReactNode; density: LibraryDensity }) {
+function LibraryGrid({ children, density, pickerScale = false }: { children: React.ReactNode; density: LibraryDensity; pickerScale?: boolean }) {
+  const standardStyle = libraryGridStyle(density);
+  const style = pickerScale
+    ? {
+        ...standardStyle,
+        gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${LIBRARY_DENSITY_LAYOUTS[density].minCardWidth + 12}px), 1fr))`,
+      }
+    : standardStyle;
   return (
     <div
       className="grid min-w-0"
       data-testid="library-document-grid"
       data-library-density={density}
-      style={libraryGridStyle(density)}
+      style={style}
     >
       {children}
     </div>
@@ -1301,10 +1381,20 @@ function MiniThumb({ doc }: { doc: DocMeta }) {
   );
 }
 
-function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive, pickerMode = false }: {
+function PickerMiniThumb({ doc }: { doc: DocMeta }) {
+  return (
+    <span className="grid size-10 shrink-0 overflow-hidden rounded-md border border-border bg-[hsl(var(--paper))] shadow-sm">
+      {doc.thumbnail
+        ? <img src={doc.thumbnail} alt="" loading="lazy" className="h-full w-full object-contain" />
+        : <span className={cn('h-full w-full', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '6px' }} />}
+    </span>
+  );
+}
+
+function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive, pickerMode = false, onTitleLongPress }: {
   doc: DocMeta; index: number; density: LibraryDensity; folders: Folder[]; onOpen: () => void; onFav: () => void; onRename: () => void; onDelete: () => void; onMove: (fid: string | null) => void; onNewFolder: () => void;
   draggable: boolean; onDragStart: (event: React.DragEvent<HTMLDivElement>) => void; onDragEnd: () => void; onDrop: (event: React.DragEvent<HTMLDivElement>) => void; onDragOver: (event: React.DragEvent<HTMLDivElement>) => void; onDragLeave: () => void; dropActive: boolean;
-  pickerMode?: boolean;
+  pickerMode?: boolean; onTitleLongPress?: () => void;
 }) {
   const { t } = useSettings();
   const folder = folders.find((f) => f.id === doc.folderId);
@@ -1317,11 +1407,12 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
   })();
   return (
     <div className={cn('group rise rounded-xl', density === 'compact' && 'rounded-lg', dropActive && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }} data-testid={`card-doc-${doc.id}`} data-library-density={density}
+      onContextMenu={(event) => { if (!pickerMode || !onTitleLongPress) return; event.preventDefault(); onTitleLongPress(); }}
       draggable={draggable} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="relative">
         <button data-testid={`button-open-${doc.id}`} aria-label={doc.title} onClick={onOpen} title={doc.title} className={cn('block w-full aspect-[3/4] overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring', density === 'compact' ? 'rounded-md' : 'rounded-lg')}>
           {doc.thumbnail ? (
-            <img src={doc.thumbnail} alt={doc.title} loading="lazy" className="w-full h-full object-cover object-top" />
+            <img src={doc.thumbnail} alt={doc.title} loading="lazy" className={cn('w-full h-full object-top', pickerMode ? 'object-contain' : 'object-cover')} />
           ) : doc.kind === 'pptx' ? (
             <div className="grid h-full w-full place-items-center bg-[hsl(var(--petrol)/0.08)] text-[hsl(var(--petrol))]">
               <Presentation className="size-10" />

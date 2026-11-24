@@ -10,6 +10,12 @@ export function applyWorkspaceLibraryPickToLayout(layout, request) {
   if (request.mode !== 'single' && (!anchorDocId || selectedDocId === anchorDocId)) return null;
   const openIds = layout.openIds.includes(selectedDocId) ? layout.openIds : [...layout.openIds, selectedDocId];
   if (request.mode === 'single') {
+    const primaryViewSource = (layout.mode === 'split' || layout.mode === 'compare')
+      && layout.primaryId === layout.secondaryId
+      && layout.activePane === 'secondary'
+      && layout.secondaryId === selectedDocId
+      ? 'secondary'
+      : null;
     return {
       ...layout,
       openIds,
@@ -18,9 +24,14 @@ export function applyWorkspaceLibraryPickToLayout(layout, request) {
       mode: 'single',
       activePane: 'primary',
       maximizedPane: null,
-      primaryViewSource: null,
+      primaryViewSource,
     };
   }
+  const primaryViewSource = (layout.mode === 'split' || layout.mode === 'compare')
+    && layout.primaryId === layout.secondaryId
+    && layout.activePane === 'secondary'
+    ? 'secondary'
+    : null;
   return {
     ...layout,
     openIds,
@@ -29,7 +40,7 @@ export function applyWorkspaceLibraryPickToLayout(layout, request) {
     mode: request.mode,
     activePane: request.mode === 'floating' ? 'secondary' : 'primary',
     maximizedPane: null,
-    primaryViewSource: null,
+    primaryViewSource,
     ...(request.mode === 'floating' ? { floating: { ...layout.floating, hidden: false } } : {}),
   };
 }

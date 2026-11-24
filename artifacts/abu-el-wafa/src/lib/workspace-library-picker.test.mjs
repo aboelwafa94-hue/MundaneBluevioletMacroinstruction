@@ -51,6 +51,44 @@ test('same-file secondary picks are rejected without changing the workspace', ()
   assert.deepEqual(current.openIds, ['current', 'older']);
 });
 
+test('a different active secondary file keeps its document-level view when moved into the primary pane', () => {
+  const current = {
+    ...layout(),
+    openIds: ['main', 'active', 'older'],
+    primaryId: 'main',
+    secondaryId: 'active',
+    mode: 'split',
+    activePane: 'secondary',
+  };
+  const result = applyWorkspaceLibraryPickToLayout(current, {
+    mode: 'split',
+    anchorDocId: 'active',
+    selectedDocId: 'next',
+  });
+  assert.equal(result?.primaryId, 'active');
+  assert.equal(result?.primaryViewSource, null);
+  assert.equal(result?.secondaryId, 'next');
+});
+
+test('a duplicate-PDF secondary view keeps its pane-specific reading position', () => {
+  const current = {
+    ...layout(),
+    openIds: ['same', 'older'],
+    primaryId: 'same',
+    secondaryId: 'same',
+    mode: 'split',
+    activePane: 'secondary',
+  };
+  const result = applyWorkspaceLibraryPickToLayout(current, {
+    mode: 'compare',
+    anchorDocId: 'same',
+    selectedDocId: 'next',
+  });
+  assert.equal(result?.primaryId, 'same');
+  assert.equal(result?.primaryViewSource, 'secondary');
+  assert.equal(result?.secondaryId, 'next');
+});
+
 test('one icon menu offers all modes and stays above the workspace toolbar arrow', () => {
   assert.match(workspace, /data-testid="button-workspace-open-mode-menu"/);
   assert.doesNotMatch(workspace, /data-testid="select-add-workspace-document"/);
@@ -72,4 +110,11 @@ test('the picker is a floating dialog in the workspace and reuses the library bo
   assert.match(library, /data-testid="input-workspace-library-picker-search"/);
   assert.match(library, /overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y/);
   assert.match(library, /workspace-library-picker-filter-\$\{value\}/);
+  assert.match(library, /data-testid="workspace-library-picker-breadcrumb"/);
+  assert.match(library, /setCurrentFolderId\(folder\.id\)/);
+  assert.match(library, /LIBRARY_DENSITY_LAYOUTS\[density\]\.minCardWidth \+ 12/);
+  assert.match(library, /اختر الملف الذي سيظهر بجانب الملف الحالي/);
+  assert.match(library, /اختر الملف الذي تريد فتحه في نافذة عائمة/);
+  assert.match(library, /اختر الملف الذي تريد مقارنته بالملف الحالي/);
+  assert.match(library, /pickerMode \? 'object-contain' : 'object-cover'/);
 });
