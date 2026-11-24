@@ -598,6 +598,15 @@ export default function WorkspaceRoute() {
     const mode = workspacePickerMode;
     const anchorDocId = workspacePickerAnchorDocId;
     if (!mode || !anchorDocId) return;
+    const selectedDoc = libraryDocs.find((doc) => doc.id === selectedDocId);
+    if (!selectedDoc) {
+      toast({ title: t('تعذر العثور على الملف الذي اخترته في المكتبة.', 'The selected file is no longer in the library.'), variant: 'destructive' });
+      return;
+    }
+    if (selectedDoc.kind !== 'pdf' && selectedDoc.kind !== 'pptx' && selectedDoc.kind !== 'note') {
+      toast({ title: t('نوع الملف هذا غير مدعوم في مساحة العمل.', 'This file type is not supported in the workspace.'), variant: 'destructive' });
+      return;
+    }
     const nextLayout = applyWorkspaceLibraryPickToLayout(layout, {
       mode,
       anchorDocId,
@@ -1239,9 +1248,7 @@ export default function WorkspaceRoute() {
       && !!layout.secondaryId && layout.primaryId === layout.secondaryId;
     const viewStateScope: WorkspacePaneViewScope | null = isDuplicatedSplitView
       ? pane
-      : layout.mode === 'single' && pane === 'primary'
-        ? layout.primaryViewSource ?? null
-        : null;
+      : pane === 'primary' ? layout.primaryViewSource ?? null : null;
     const reloadFromSecondary = layout.mode === 'single' && pane === 'primary'
       && layout.primaryViewSource === 'secondary';
     const paneKey = `${pane}-${docId}${reloadFromSecondary ? '-from-secondary' : ''}`;
