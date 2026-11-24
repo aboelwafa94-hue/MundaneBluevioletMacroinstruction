@@ -221,6 +221,7 @@ const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
 const MAIN_TOOLBAR_ITEMS_REVISION_KEY = 'aew:main-document-toolbar-revision';
 const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control';
+const WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY = 'aew:workspace-circuit-lab-shortcut-dismissed';
 const documentSettingKey = (key: string, docId: string) => `${key}:${docId}`;
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' } & ReaderControlsVisibility;
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
@@ -413,7 +414,21 @@ export default function WorkspaceRoute() {
       floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
     };
   });
-  const [showCircuitLabShortcut, setShowCircuitLabShortcut] = useState(true);
+  const [showCircuitLabShortcut, setShowCircuitLabShortcut] = useState(() => {
+    try {
+      return sessionStorage.getItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const dismissCircuitLabShortcut = () => {
+    try {
+      sessionStorage.setItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY, '1');
+    } catch {
+      // Keep the shortcut hidden for this workspace mount if session storage is unavailable.
+    }
+    setShowCircuitLabShortcut(false);
+  };
   const [floatingToolbarHost, setFloatingToolbarHost] = useState<HTMLDivElement | null>(null);
   const [sharedWhiteboardPane, setSharedWhiteboardPane] = useState<WorkspacePane | null>(null);
   const [fileDrawerSettings, setFileDrawerSettings] = useState<WorkspaceFileDrawerSettings>(() =>
@@ -1264,7 +1279,7 @@ export default function WorkspaceRoute() {
         onWorkspaceWhiteboardChange={handleSharedWhiteboardChange}
         sharedWhiteboardId={layout.mode === 'single' ? undefined : sharedWhiteboardId}
          sharedWhiteboardDocuments={layout.mode === 'single' ? [] : sharedWhiteboardDocuments}
-        hidePinnedFullscreenExit={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
+        hidePinnedFullscreenExit={(layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary') || !!workspacePickerMode}
         preserveZoomOnResize={layout.mode !== 'single'}
         fitOnResizeRevision={layout.mode === 'floating' && pane === 'secondary' ? floatingFitRevision : 0}
         zoomSyncEnabled={layout.syncZoom}
@@ -1384,7 +1399,7 @@ export default function WorkspaceRoute() {
             <span>{t('مختبر الدوائر', 'Circuit lab')}</span>
           </button>
           <button type="button" data-testid="button-close-workspace-circuit-shortcut"
-            onClick={() => setShowCircuitLabShortcut(false)}
+            onClick={dismissCircuitLabShortcut}
             aria-label={t('إغلاق اختصار مختبر الدوائر', 'Close circuit lab shortcut')}
             title={t('إغلاق الاختصار', 'Close shortcut')}
             className="grid size-8 shrink-0 touch-manipulation place-items-center rounded-e-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

@@ -126,12 +126,17 @@ test('the picker is a floating dialog in the workspace and reuses the library bo
   assert.match(workspace, /const reloadFromSecondary = pane === 'primary' && layout\.primaryViewSource === 'secondary';/);
   assert.match(workspace, /await flushWorkspacePanes\(\);\s+persistSessionSnapshotNow\(\);\s+setLayout\(nextLayout\);/);
   assert.match(library, /export function WorkspaceLibraryPicker/);
+  assert.match(library, /max-h-\[84dvh\] w-\[min\(94vw,72rem\)\]/);
   assert.match(library, /<LibraryGrid density=\{density\} pickerScale>/);
   assert.match(library, /pickerMode/);
   assert.match(library, /data-testid="input-workspace-library-picker-search"/);
   assert.match(library, /overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y/);
   assert.match(library, /workspace-library-picker-filter-\$\{value\}/);
   assert.match(library, /data-testid="workspace-library-picker-breadcrumb"/);
+  const pickerControls = library.match(/data-testid="workspace-library-picker-controls-row"[\s\S]*?data-testid="workspace-library-picker-filters"/)?.[0] ?? '';
+  assert.match(pickerControls, /workspace-library-picker-breadcrumb/);
+  assert.match(pickerControls, /input-workspace-library-picker-search/);
+  assert.match(workspace, /hidePinnedFullscreenExit=\{\(layout\.mode === 'floating'[\s\S]*?\) \|\| !!workspacePickerMode\}/);
   assert.match(library, /workspace-library-picker-back-folder/);
   assert.match(library, /workspace-library-picker-folder-\$\{folder\.id\}/);
   assert.match(library, /setCurrentFolderId\(folder\.id\)/);
