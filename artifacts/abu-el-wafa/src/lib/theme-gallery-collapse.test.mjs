@@ -23,5 +23,6 @@ test('theme colors, wallpapers, and startup branding collapse with persistent st
   assert.match(settingsPage, /<SettingCard id="theme-colors"[^>]*collapsedSummary=\{themeColorSummary\}/);
   assert.match(settingsPage, /<SettingCard id="theme-wallpapers"[^>]*collapsedSummary=\{wallpaperSummary\}/);
   assert.match(settingsPage, /<SettingCard id="startup-branding"[^>]*collapsedSummary=\{startupSummary\}/);
-  assert.match(settingsPage, /startupCaptionCustomized/);
+  assert.match(settingsPage, /const startupDesignCustomized = JSON\.stringify\(settings\.startupSplashDesign\) !== JSON\.stringify\(startupDefaultDesign\)/);
+  assert.match(settingsPage, /startupDesignCustomized \? t\('تصميم مخصص', 'Custom design'\)/);
 });

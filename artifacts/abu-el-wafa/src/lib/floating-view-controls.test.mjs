@@ -28,6 +28,13 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
   assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
 });
 
+test('removes the classic right-side fullscreen icon without shifting Floating Bar controls', () => {
+  assert.match(floatingToolbar, /data-testid="toolbar-fullscreen-slot" aria-hidden="true"\s+className="toolbar-classic-only toolbar-classic-essential size-8 shrink-0"/);
+  assert.doesNotMatch(floatingToolbar, /testId="button-toolbar-fullscreen"/);
+  assert.match(floatingToolbar, /testId="floating-view-fullscreen"/);
+  assert.match(workspace, /data-testid="button-workspace-fullscreen-toggle"/);
+});
+
 test('moving view controls hides their top-left copies and keeps the pinned fullscreen button', () => {
   assert.match(workspace, /const floatingViewControlsEnabled = tb\.style === 'compact' && !tb\.hidden && !tb\.collapsed/);
   assert.match(workspace, /visibleMainToolbarItems\.includes\('page-nav'\) && !floatingViewControlsEnabled/);

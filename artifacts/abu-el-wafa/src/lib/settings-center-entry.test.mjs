@@ -39,6 +39,6 @@ test('home desktop and mobile settings controls open the same center accessibly'
   const source = await readFile(resolve(appRoot, 'pages/library.tsx'), 'utf8');
   const route = /navigate\('\/settings\?section=general&from=%2F'\)/g;
   assert.equal([...source.matchAll(route)].length, 2);
-  assert.match(source, /data-testid="button-open-settings"[^>]*>[\s\S]*الإعدادات/);
+  assert.match(source, /<SidebarAction testId="button-open-settings"[^>]*ar="الإعدادات"[^>]*onClick=\{\(\) => navigate\('\/settings\?section=general&from=%2F'\)\}/);
   assert.match(source, /data-testid="button-settings-mobile" aria-label=\{t\('الإعدادات', 'Settings'\)\}/);
 });

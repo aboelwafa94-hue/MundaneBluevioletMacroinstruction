@@ -81,5 +81,6 @@ test('library controls keep the requested title-filter-search-sort order and com
 test('compact cards reduce metadata and keep common actions visible to touch users', () => {
   assert.match(librarySource, /density === 'compact' \? 'text-xs'/);
   assert.match(librarySource, /density === 'compact' \? 'text-\[10px\]'/);
-  assert.match(librarySource, /size-10 place-items-center rounded-full[\s\S]*opacity-100/);
+  assert.match(librarySource, /grid size-11 place-items-center rounded-full transition-all/);
+  assert.match(librarySource, /doc\.favorite \? 'text-\[hsl\(var\(--gold\)\)\]/);
 });

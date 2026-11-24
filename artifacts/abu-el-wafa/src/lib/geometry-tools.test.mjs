@@ -123,13 +123,14 @@ test('ruler, protractor, and compass lock only when their drawing setup is ready
   assert.equal(canLockGeometryTool(null), false);
 });
 
-test('geometry drawing has a direct lock toggle beside the guide in toolbar and fullscreen', async () => {
+test('geometry drawing has a direct lock toggle in the toolbar and fullscreen tools menu', async () => {
   const [workspace, component] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/geometry-tools.tsx', import.meta.url), 'utf8'),
   ]);
   assert.match(workspace, /testId="button-geometry-lock-draw"/);
-  assert.match(workspace, /testId="button-geometry-lock-draw-fullscreen"/);
+  assert.match(workspace, /data-testid="button-geometry-tools-fullscreen"[\s\S]*data-testid="button-geometry-lock-draw-fullscreen"/);
+  assert.match(workspace, /onSelect=\{\(\) => \{ if \(change\) updateGeometryTools\(\{ \.\.\.geometryTools, \.\.\.change \}\); \}\}/);
   assert.match(component, /قفل الأداة وفعّل الرسم بالقلم/);
   assert.match(component, /مقفل · القلم يرسم/);
 });
