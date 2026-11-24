@@ -90,6 +90,64 @@ test('closes a nearly complete circle when the pen stroke ends with a small gap'
   assert.equal(recognizeSmartShape(flat(points))?.type, 'circle');
 });
 
+test('recognizes a rectangle with a small endpoint gap and imperfect corners', () => {
+  const points = [
+    ...line(0, 1, 72, 0, 14),
+    ...line(72, 0, 75, 44, 10).slice(1),
+    ...line(75, 44, 2, 43, 14).slice(1),
+    ...line(2, 43, 1, 6, 8).slice(1),
+  ];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'rect');
+});
+
+test('recognizes a square with a small endpoint gap', () => {
+  const points = [
+    ...line(0, 0, 60, 0, 12),
+    ...line(60, 0, 60, 60, 12).slice(1),
+    ...line(60, 60, 0, 60, 12).slice(1),
+    ...line(0, 60, 0, 4, 10).slice(1),
+  ];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'rect');
+});
+
+test('recognizes a triangle when the closing stroke leaves a small gap', () => {
+  const points = [
+    ...line(0, 60, 48, 0, 12),
+    ...line(48, 0, 100, 60, 12).slice(1),
+    ...line(100, 60, 2, 57, 16).slice(1),
+  ];
+  assert.equal(recognizeSmartShape(flat(points))?.type, 'triangle');
+});
+
+test('sensitivity changes how much endpoint gap is accepted without changing the balanced default', () => {
+  const points = [
+    ...line(0, 0, 70, 0, 12),
+    ...line(70, 0, 70, 50, 10).slice(1),
+    ...line(70, 50, 0, 50, 12).slice(1),
+    ...line(0, 50, 0, 10, 8).slice(1),
+  ];
+  assert.equal(recognizeSmartShape(flat(points), { sensitivity: 'conservative' }), null);
+  assert.equal(recognizeSmartShape(flat(points), { sensitivity: 'balanced' })?.type, 'rect');
+  assert.equal(recognizeSmartShape(flat(points), { sensitivity: 'sensitive' })?.type, 'rect');
+});
+
+test('does not convert open circular arcs or ambiguous freehand at any sensitivity', () => {
+  for (const sensitivity of ['conservative', 'balanced', 'sensitive']) {
+    for (const turns of [0.5, 0.68, 0.78]) {
+      const arc = Array.from({ length: 48 }, (_, i) => {
+        const angle = Math.PI * 2 * turns * i / 47;
+        return { x: 50 + Math.cos(angle) * 40, y: 50 + Math.sin(angle) * 40 };
+      });
+      assert.equal(recognizeSmartShape(flat(arc), { sensitivity }), null);
+    }
+    const scribble = Array.from({ length: 35 }, (_, i) => ({
+      x: i * 2.5,
+      y: (i % 2 ? 1 : -1) * (12 + (i % 5) * 3) + Math.sin(i * 1.7) * 4,
+    }));
+    assert.equal(recognizeSmartShape(flat(scribble), { sensitivity }), null);
+  }
+});
+
 test('recognizes a deliberate five-point star as a star outline', () => {
   const vertices = Array.from({ length: 10 }, (_, i) => {
     const angle = -Math.PI / 2 + (Math.PI * i) / 5;

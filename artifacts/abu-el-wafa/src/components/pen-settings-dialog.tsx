@@ -3,7 +3,10 @@ import { Activity, Check, Eraser, PenLine, RotateCcw, X, Zap } from 'lucide-reac
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Slider } from '@/components/ui/slider';
-import { filterPenPoint, TACT_OPTIMIZED_SETTINGS, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
+import {
+  filterPenPoint, orderAndDedupePointerSamples, TACT_OPTIMIZED_SETTINGS,
+  type PenSettings, type PressureCapability,
+} from '@/lib/pen-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
@@ -339,8 +342,7 @@ export function TestPenWorkspace({ open, settings, onPressureCapability, onPress
     if (!state || state.pointerId !== e.pointerId) return;
     e.preventDefault();
     const nativeEvents = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
-    const events = [...nativeEvents];
-    if (!events.length || events[events.length - 1].clientX !== e.clientX || events[events.length - 1].clientY !== e.clientY) events.push(e.nativeEvent);
+    const events = orderAndDedupePointerSamples(nativeEvents, e.nativeEvent);
     const ctx = e.currentTarget.getContext('2d');
     if (!ctx) return;
     for (const event of events) {

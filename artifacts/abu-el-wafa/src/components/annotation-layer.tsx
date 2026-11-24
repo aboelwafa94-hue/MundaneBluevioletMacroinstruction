@@ -8,7 +8,10 @@ import {
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
-import { filterPenPoint, penSampleDistance, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
+import {
+  filterPenPoint, orderAndDedupePointerSamples, penSampleDistance, shouldStartNewPenSegment,
+  type PenSettings, type PressureCapability,
+} from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
@@ -589,7 +592,7 @@ interface Props {
 
 interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number; opacity?: number }
 interface Gesture {
-  kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; fx?: number; fy?: number;
+  kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; lt?: number; fx?: number; fy?: number;
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
   tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
@@ -814,7 +817,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       recognizedShapePreview.current = null;
       return false;
     }
-    const shape = recognizeSmartShape(stroke.points);
+     const shape = recognizeSmartShape(stroke.points, { sensitivity: smartShapeSettings.sensitivity });
     if (!shape || shape.confidence < 0.92) {
       clearActiveShapeHoldTimer();
       recognizedShapePreview.current = null;
@@ -849,7 +852,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const endY = currentStroke.points[currentStroke.points.length - 1];
       if (Math.hypot(endX - hold.x, endY - hold.y) > stableTolerance) return;
       const completed = finalizeDrawingStroke(currentStroke, currentGesture, scale, penSettings, drawingProfile);
-      const finalShape = recognizeSmartShape(completed.points);
+       const finalShape = recognizeSmartShape(completed.points, { sensitivity: smartShapeSettings.sensitivity });
       if (!finalShape || finalShape.confidence < 0.92) return;
       recognizedShapePreview.current = { stroke: completed, shape: finalShape };
       setDraft(makeRecognizedAnnotation(completed, finalShape));
@@ -933,7 +936,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     clearActiveShapeHoldTimer();
     recognizedShapePreview.current = null;
     if (gesture.current?.kind === 'pen' && draftRef.current?.type === 'pen') setDraft(draftRef.current);
-  }, [smartShapeSettings.enabled, smartShapeSettings.holdDelayMs]);
+  }, [smartShapeSettings.enabled, smartShapeSettings.holdDelayMs, smartShapeSettings.sensitivity]);
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toPage = (e: { clientX: number; clientY: number }) => {
@@ -1186,7 +1189,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const inputSample = inputAdapter.read(e.nativeEvent);
     const pressure = e.nativeEvent.pressure;
     gesture.current = {
-      kind: pointerTool, sx: p.x, sy: p.y, moved: false, lx: e.clientX, ly: e.clientY, fx: p.x, fy: p.y,
+      kind: pointerTool, sx: p.x, sy: p.y, moved: false, lx: e.clientX, ly: e.clientY, lt: e.timeStamp, fx: p.x, fy: p.y,
       pointerType: e.pointerType,
       tiltObserved: inputSample.tiltObserved,
       ...(Number.isFinite(pressure)
@@ -1403,8 +1406,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (!g) return;
     e.preventDefault();
     const events = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
-    const list = [...events];
-    if (!list.length || list[list.length - 1].clientX !== e.clientX || list[list.length - 1].clientY !== e.clientY) list.push(e.nativeEvent);
+    const list = orderAndDedupePointerSamples(events, e.nativeEvent);
     const p = toPage(e);
     if (Math.hypot(p.x - g.sx, p.y - g.sy) > 1.5 / scale) g.moved = true;
     if (g.kind === 'pen' || g.kind === 'highlight') {
@@ -1419,13 +1421,18 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           if (eventSample.tiltObserved) g.tiltObserved = true;
           const raw = toPage(ev);
           const gapPx = Math.hypot(ev.clientX - (g.lx ?? ev.clientX), ev.clientY - (g.ly ?? ev.clientY));
+          const elapsedMs = ev.timeStamp - (g.lt ?? ev.timeStamp);
           // Android WebView may deliver sparse stylus moves during fast strokes.
           // Keep a single native pen contact connected there instead of turning
           // those ordinary event gaps into visible dots. Preserve the desktop
           // gap guard unchanged.
-          const startsNewSegment = !androidAutoInputRouting
-            && gapPx > penSettings.maxGapPx
-            && pts.length >= 2;
+          const startsNewSegment = shouldStartNewPenSegment({
+            gapPx,
+            maxGapPx: penSettings.maxGapPx,
+            elapsedMs,
+            androidAutoInputRouting,
+            pointCount: pts.length / 2,
+          });
           if (g.pointerType === ev.pointerType && Number.isFinite(ev.pressure)) {
             g.pressureMin = Math.min(g.pressureMin ?? ev.pressure, ev.pressure);
             g.pressureMax = Math.max(g.pressureMax ?? ev.pressure, ev.pressure);
@@ -1458,6 +1465,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           append(q, factor, startsNewSegment);
           g.fx = q.x; g.fy = q.y;
           g.lx = ev.clientX; g.ly = ev.clientY;
+          g.lt = ev.timeStamp;
           g.pressureFactor = factor;
         }
         const nd: StrokeObj = { ...d, points: pts, ...(ws ? { widths: ws } : {}), ...(breaks.length ? { breaks } : {}) };

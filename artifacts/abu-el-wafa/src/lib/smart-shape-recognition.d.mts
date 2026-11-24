@@ -10,5 +10,8 @@ export type RecognizedShape = {
 
 export function recognizeSmartShape(
   flatPoints: number[],
-  options?: { minConfidence?: number },
+  options?: {
+    minConfidence?: number;
+    sensitivity?: 'conservative' | 'balanced' | 'sensitive';
+  },
 ): RecognizedShape | null;
