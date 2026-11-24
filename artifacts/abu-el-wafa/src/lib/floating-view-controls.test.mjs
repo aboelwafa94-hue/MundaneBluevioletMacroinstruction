@@ -10,7 +10,7 @@ const settings = read('../pages/settings-center.tsx');
 const styles = read('../index.css');
 
 test('view and navigation controls live inside the Floating Bar scroll area as an optional item', () => {
-  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| MainToolbarItem/);
+  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library' \| MainToolbarItem/);
   assert.match(floatingToolbar, /className="toolbar-tools-content[^"]*"[\s\S]*?data-testid="floating-bar-view-controls"/);
   assert.match(floatingToolbar, /!barToolVisible\('viewControls'\) && 'hidden'/);
   assert.match(floatingToolbar, /barOrder\.indexOf\('viewControls'\)/);
@@ -25,7 +25,7 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
   ]) {
     assert.ok(floatingToolbar.includes(`testId="${id}"`), `${id} must be available in the scroll group`);
   }
-  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'inspiration'\]/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
 });
 
 test('moving view controls hides their top-left copies and keeps the pinned fullscreen button', () => {

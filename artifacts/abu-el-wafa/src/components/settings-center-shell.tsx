@@ -1,5 +1,5 @@
-import { type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/lib/settings';
@@ -55,6 +55,16 @@ export interface SettingsCenterShellProps {
 
 const buttonBase =
   'transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]';
+const COLLAPSED_SETTINGS_GROUPS_KEY = 'aew:settings-sidebar-collapsed-groups:v1';
+
+function readCollapsedSettingsGroups(): Set<string> {
+  try {
+    const value = JSON.parse(localStorage.getItem(COLLAPSED_SETTINGS_GROUPS_KEY) ?? '[]');
+    return Array.isArray(value) ? new Set(value.filter((id): id is string => typeof id === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
 
 export function SettingsCenterShell({
   navigationSections,
@@ -77,10 +87,29 @@ export function SettingsCenterShell({
   resultsLabel = 'إعدادات مطابقة',
 }: SettingsCenterShellProps) {
   const { t } = useSettings();
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(readCollapsedSettingsGroups);
   const activeItem = navigationSections
     .flatMap((section) => section.items)
     .find((item) => item.id === activeSectionId);
   const showResults = searchQuery.trim().length > 0;
+  const activeGroupId = navigationSections.find((section) =>
+    section.items.some((item) => item.id === activeSectionId))?.id;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSED_SETTINGS_GROUPS_KEY, JSON.stringify([...collapsedSections]));
+    } catch { /* Settings navigation remains usable when storage is unavailable. */ }
+  }, [collapsedSections]);
+
+  useEffect(() => {
+    if (!activeGroupId) return;
+    setCollapsedSections((current) => {
+      if (!current.has(activeGroupId)) return current;
+      const next = new Set(current);
+      next.delete(activeGroupId);
+      return next;
+    });
+  }, [activeGroupId]);
 
   return (
     <div
@@ -145,13 +174,32 @@ export function SettingsCenterShell({
           <nav aria-label={t('أقسام الإعدادات', 'Settings sections')} className="flex gap-2 overflow-x-auto p-3 md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5">
             {navigationSections.map((section) => (
               <section key={section.id} className="shrink-0 md:shrink">
-                <h2 className="mb-3 hidden items-center justify-between px-2 text-xs font-semibold tracking-wide text-muted-foreground md:flex">
-                  <span>{section.title}</span>
-                  <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium">
-                    {section.items.length}
-                  </span>
+                <h2 className="mb-2 hidden px-1 text-xs font-semibold tracking-wide text-muted-foreground md:block">
+                  <button
+                    type="button"
+                    data-testid={`settings-nav-group-toggle-${section.id}`}
+                    aria-expanded={!collapsedSections.has(section.id)}
+                    aria-controls={`settings-nav-group-${section.id}`}
+                    onClick={() => setCollapsedSections((current) => {
+                      const next = new Set(current);
+                      if (next.has(section.id)) next.delete(section.id);
+                      else next.add(section.id);
+                      return next;
+                    })}
+                    className={cn(buttonBase, 'flex min-h-9 w-full items-center gap-2 rounded-lg px-1.5 text-start hover:bg-secondary/60')}
+                  >
+                    <span className="min-w-0 flex-1">{section.title}</span>
+                    <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium">
+                      {section.items.length}
+                    </span>
+                    <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 transition-transform', collapsedSections.has(section.id) && '-rotate-90')} />
+                  </button>
                 </h2>
-                <div className="flex gap-2 md:block md:space-y-1.5">
+                <div
+                  id={`settings-nav-group-${section.id}`}
+                  data-testid={`settings-nav-group-${section.id}`}
+                  className={cn('flex gap-2 md:space-y-1.5', collapsedSections.has(section.id) ? 'md:hidden' : 'md:block')}
+                >
                   {section.items.map((item) => {
                     const Icon = item.icon;
                     const active = item.id === activeSectionId;

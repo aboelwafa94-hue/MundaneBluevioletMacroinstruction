@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
@@ -30,6 +30,7 @@ import { useCalculator, updateCalculatorPreferences } from '@/components/calcula
 import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
 import type { WhiteboardCustomPreset } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
+const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
@@ -266,6 +267,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'library-sort': ['ترتيب الملفات', 'Sort files', 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.', 'Sort by opened, modified, added, name, or size.'],
   'library-density': ['كثافة بطاقات المكتبة', 'Library card density', 'اختيار حجم بطاقات الكتب مع حفظه مستقلًا عن كثافة التطبيق.', 'Choose library card size independently from the app-wide density.'],
   'library-import': ['استيراد PDF والمجلدات', 'Import PDFs and folders', 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.', 'Open the library to add a file or folder.'],
+  'sticker-library': ['مكتبة الملصقات', 'Sticker library', 'إدارة الملصقات والصور المحفوظة محليًا.', 'Manage locally stored stickers and images.'],
   zoom: ['تكبير المستند', 'Document zoom', 'تعديل مستوى التكبير للمستند الحالي.', 'Adjust zoom for the current document.'],
   continuous: ['اتجاه وطريقة تمرير PDF الافتراضيان', 'Default PDF scroll direction and mode', 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.', 'These defaults apply to new documents; each document can be customized separately.'],
   'scroll-speed': ['سرعة التمرير', 'Scroll speed', 'اختيار بطيء أو عادي أو سريع أو توربو.', 'Choose slow, normal, fast, or turbo.'],
@@ -325,6 +327,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'library-sort', categoryId: 'library', title: 'ترتيب الملفات', description: 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.' },
   { id: 'library-density', categoryId: 'library', title: 'كثافة بطاقات المكتبة', description: 'حجم بطاقات الكتب والمسافات بينها.' },
   { id: 'library-import', categoryId: 'library', title: 'استيراد PDF والمجلدات', description: 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.' },
+  { id: 'sticker-library', categoryId: 'library', title: 'مكتبة الملصقات', description: 'إضافة الملصقات وتنظيمها واستيرادها وتصديرها.' },
   { id: 'zoom', categoryId: 'pdf', title: 'تكبير المستند', description: 'تعديل مستوى التكبير للمستند الحالي.' },
   { id: 'continuous', categoryId: 'pdf', title: 'اتجاه وطريقة تمرير PDF الافتراضيان', description: 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.' },
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
@@ -677,6 +680,7 @@ export default function SettingsCenterPage() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [stickerLibraryOpen, setStickerLibraryOpen] = useState(false);
   const [pendingBackup, setPendingBackup] = useState<File | null>(null);
   const [storage, setStorage] = useState<Awaited<ReturnType<typeof storageEstimate>>>(null);
   const [storageBusy, setStorageBusy] = useState(false);
@@ -1830,6 +1834,13 @@ export default function SettingsCenterPage() {
             <button type="button" data-testid="button-settings-open-library" onClick={() => navigate('/')}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90"><BookOpen className="size-4" />فتح المكتبة والاستيراد</button>
           </SettingCard>
+          <SettingCard id="sticker-library" title={t('مكتبة الملصقات', 'Sticker library')}
+            description={t('أضف الصور كملصقات، ونظّمها في مجموعات، وأدر النسخ المحفوظة على هذا الجهاز.', 'Add images as stickers, organize them into groups, and manage copies stored on this device.')}>
+            <button type="button" data-testid="button-settings-open-sticker-library" onClick={() => setStickerLibraryOpen(true)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90">
+              <Sticker className="size-4" />{t('إدارة مكتبة الملصقات', 'Manage sticker library')}
+            </button>
+          </SettingCard>
         </div>
       );
       case 'pdf': return (
@@ -2073,6 +2084,7 @@ export default function SettingsCenterPage() {
           ruler: 'المسطرة والمنقلة والفرجار',
           delete: 'حذف المحدد',
           viewControls: 'أدوات العرض والتنقل',
+          'sticker-library': 'مكتبة الملصقات',
           separator1: 'فاصل ١',
           separator2: 'فاصل ٢',
           separator3: 'فاصل ٣',
@@ -3075,6 +3087,9 @@ export default function SettingsCenterPage() {
         </div>
         {renderPanel()}
       </SettingsCenterShell>
+      <Suspense fallback={null}>
+        <StickerLibraryDialog open={stickerLibraryOpen} onOpenChange={setStickerLibraryOpen} />
+      </Suspense>
       <ConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}
