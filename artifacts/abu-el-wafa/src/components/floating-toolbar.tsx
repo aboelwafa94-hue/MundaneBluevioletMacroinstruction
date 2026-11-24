@@ -1921,11 +1921,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             <Maximize className="size-[18px] toolbar-scalable-icon" />
           </TBtn>
           <Sep />
-          <TBtn side={tipSide} testId="floating-view-fullscreen"
-            label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')}
-            shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen}>
-            {p.fullscreen ? <Minimize2 className="size-[18px] toolbar-scalable-icon" /> : <Maximize2 className="size-[18px] toolbar-scalable-icon" />}
-          </TBtn>
+          <span data-testid="floating-view-fullscreen-slot" aria-hidden="true" className="size-8 shrink-0" />
         </div>
         {!compactScroll && <Sep />}
 

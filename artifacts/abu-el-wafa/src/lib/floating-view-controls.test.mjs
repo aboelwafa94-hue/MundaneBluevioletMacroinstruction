@@ -21,7 +21,6 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
     'floating-view-zoom-in',
     'floating-view-fit-width',
     'floating-view-fit-page',
-    'floating-view-fullscreen',
   ]) {
     assert.ok(floatingToolbar.includes(`testId="${id}"`), `${id} must be available in the scroll group`);
   }
@@ -31,7 +30,8 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
 test('removes the classic right-side fullscreen icon without shifting Floating Bar controls', () => {
   assert.match(floatingToolbar, /data-testid="toolbar-fullscreen-slot" aria-hidden="true"\s+className="toolbar-classic-only toolbar-classic-essential size-8 shrink-0"/);
   assert.doesNotMatch(floatingToolbar, /testId="button-toolbar-fullscreen"/);
-  assert.match(floatingToolbar, /testId="floating-view-fullscreen"/);
+  assert.match(floatingToolbar, /<span data-testid="floating-view-fullscreen-slot" aria-hidden="true" className="size-8 shrink-0" \/>/);
+  assert.doesNotMatch(floatingToolbar, /testId="floating-view-fullscreen"/);
   assert.match(workspace, /data-testid="button-workspace-fullscreen-toggle"/);
 });
 

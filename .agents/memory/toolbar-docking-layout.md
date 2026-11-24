@@ -55,6 +55,14 @@ Keep the file-toolbar reveal/collapse button fixed at the physical upper-left of
 
 **How to apply:** Render one screen-anchored toggle outside the Floating Bar, preserve its position for open and close actions, and measure its actual bounds into the top-docked Floating Bar's left scroll reserve even when the file toolbar itself is hidden.
 
+## Floating Bar fullscreen icon
+
+Do not show a fullscreen icon in the Floating Bar's view-controls group. Keep a noninteractive slot at the same size so the bar's other icons retain their order and positions. The workspace-header fullscreen control and the other fullscreen paths remain available.
+
+**Why:** The user explicitly asked to remove the redundant fullscreen icon beside the Floating Bar without changing the bar's behavior, placement, or other icons.
+
+**How to apply:** Remove only the Floating Bar view-controls fullscreen button; preserve its separator and same-size empty slot. Do not change dock state, order, sizing, scroll behavior, or the workspace-header toggle.
+
 ## Dock-position measurement
 
 Recalculate reader occlusion after the Floating Bar finishes its dock-position transition; `ResizeObserver` reports size changes, not position-only CSS transitions.

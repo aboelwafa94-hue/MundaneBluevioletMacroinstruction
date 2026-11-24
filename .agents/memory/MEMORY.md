@@ -38,3 +38,4 @@
 - [Local advice library storage](advice-library-storage.md) — persist editable advice locally, seed only once, and keep its images across document cleanup and backups.
 - [Local sticker library storage](sticker-library-storage.md) — keep stickers offline and separate from document cleanup; transfer originals, edits, metadata, and crop state across devices.
 - [UI source-test maintenance](ui-source-test-maintenance.md) — when JSX refactors break source-pattern tests, verify the current behavior before changing app code; update stale assertions to the actual contract.
+- [Settings sidebar state](settings-sidebar-state.md) — navigation between settings groups must preserve the user's manually chosen expanded or collapsed sidebar width.
