@@ -44,6 +44,9 @@ test('floating pen and hand switch stays distinct on PDF backgrounds and large e
 test('Android touch setting persists locally and keeps the active-pen touch guard', () => {
   assert.match(inputMode, /writeAndroidInputPreferences\(window\.localStorage, next\)/);
   assert.match(inputMode, /shouldBlockTouchDuringStylusContact\(e\.pointerType, pen\.current !== null, androidAutoRouting\)/);
+  assert.match(inputMode, /shouldDeferAndroidStylusGuardRelease\(pointerType, eventType, androidAutoRouting\)/);
+  assert.match(inputMode, /ANDROID_STYLUS_CAPTURE_RECOVERY_MS/);
+  assert.match(inputMode, /finishStylusPointer\(e\.pointerId, e\.pointerType, e\.type\)/);
   assert.match(inputMode, /const intervalMs = androidAutoRouting \? 16 : 34/);
   assert.match(inputMode, /if \(androidAutoRouting && previousCenter\)/);
   assert.match(inputMode, /shouldAllowPointerPanning\(/);

@@ -19,7 +19,7 @@ export type ShapeTool =
   | 'square' | 'pentagon' | 'hexagon' | 'octagon' | 'diamond' | 'star' | 'trapezoid' | 'parallelogram'
   | 'cube' | 'cuboid' | 'triangular-prism' | 'pyramid' | 'tetrahedron' | 'sphere' | 'cylinder' | 'cone'
   | CrystalCellModel;
-export type Tool = 'pen' | 'highlight' | 'eraser' | 'select' | 'text' | ShapeTool;
+export type Tool = 'pen' | 'pencil' | 'highlight' | 'eraser' | 'select' | 'text' | ShapeTool;
 export type EraserMode = 'stroke' | 'area' | 'object';
 export interface ShapeStyle {
   /** Overall alpha for a shape, including its line, fill, arrowhead, and labels. */
@@ -58,8 +58,13 @@ export interface CrystalCellSpace {
   showLatticeLabels?: boolean;
 }
 
-/** Distinct pen bodies. Absent brush = classic pen (keeps old records valid). */
-export type Brush = 'pen' | 'pencil' | 'marker' | 'fountain';
+/** Distinct ink and graphite tips. Absent brush = classic pen (keeps old records valid). */
+export type Brush = 'pen' | 'pencil' | 'pencil-2b' | 'marker' | 'fountain' | 'felt-tip' | 'brush';
+export const PEN_BRUSHES = ['pen', 'fountain', 'felt-tip', 'brush'] as const satisfies readonly Brush[];
+export const PENCIL_BRUSHES = ['pencil', 'pencil-2b'] as const satisfies readonly Brush[];
+export function drawingToolForBrush(brush: Brush): 'pen' | 'pencil' {
+  return PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? 'pencil' : 'pen';
+}
 export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
 export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
 export interface PolygonObj extends ShapeStyle {
@@ -541,12 +546,15 @@ export const SIZE_LEVELS: Record<'pen' | 'highlight' | 'shape' | 'text', number[
   text: [12, 16, 22, 30],
 };
 
-export const BRUSHES: Brush[] = ['pen', 'pencil', 'marker', 'fountain'];
+export const BRUSHES: Brush[] = ['pen', 'pencil', 'pencil-2b', 'marker', 'fountain', 'felt-tip', 'brush'];
 export const BRUSH_WIDTHS: Record<Brush, number[]> = {
   pen: [1.2, 2.2, 3.6, 6],
   pencil: [0.8, 1.4, 2.2, 3.4],
+  'pencil-2b': [1, 1.8, 2.8, 4.2],
   marker: [4, 6, 9, 13],
   fountain: [1.6, 2.8, 4.4, 7],
+  'felt-tip': [1.2, 2.2, 3.6, 6],
+  brush: [1.6, 2.8, 4.4, 7],
 };
 export const SHAPES = [
   'line', 'arrow', 'curved-arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',

@@ -105,5 +105,5 @@ test('Smart Dock keeps the scientific library optional and removes duplicate too
   const normalized = normalizeSmartDock({
     items: ['scientificLibrary', 'pen', 'scientificLibrary', 'separator', 'separator'],
   });
-  assert.deepEqual(normalized.items, ['scientificLibrary', 'pen', 'separator', 'separator']);
+  assert.deepEqual(normalized.items, ['scientificLibrary', 'pen', 'pencil', 'separator', 'separator']);
 });

@@ -12,11 +12,12 @@ import {
 import { carryGestureBurst, DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain } from './scroll-settings';
 import {
   ANDROID_PEN_MOVE_BUFFER_LIMIT,
+  ANDROID_STYLUS_CAPTURE_RECOVERY_MS,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
   DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, WINDOWS_SCREEN_TOUCH_GESTURES_KEY,
   advanceAndroidMultiTouchTapSequence, getAndroidMultiTouchGestureAction, normalizeAndroidInputPreferences, readAndroidInputPreferences,
   normalizeWindowsScreenTouchGestures, readWindowsScreenTouchGestures, writeWindowsScreenTouchGestures,
-  replayBufferedAndroidPenMoves, shouldAllowAndroidSingleFingerShortcut, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
+  replayBufferedAndroidPenMoves, shouldAllowAndroidSingleFingerShortcut, shouldDeferAndroidStylusGuardRelease, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
   shouldJoinAndroidMultiTouchTapSequence, shouldJoinAndroidTwoFingerTapSequence, shouldRecognizeAndroidMultiTouchTap,
   settleAndroidMultiTouchTapSequence,
 } from './android-input-preferences';
@@ -479,6 +480,15 @@ test('Android auto routing blocks touch only during active stylus contact', () =
   assert.equal(shouldBlockTouchDuringStylusContact('touch', false, true), false);
   assert.equal(shouldBlockTouchDuringStylusContact('pen', true, true), false);
   assert.equal(shouldBlockTouchDuringStylusContact('touch', true, false), false);
+});
+
+test('Android stylus guard survives lost capture but releases immediately on real termination', () => {
+  assert.equal(shouldDeferAndroidStylusGuardRelease('pen', 'lostpointercapture', true), true);
+  assert.equal(shouldDeferAndroidStylusGuardRelease('pen', 'pointerup', true), false);
+  assert.equal(shouldDeferAndroidStylusGuardRelease('pen', 'pointercancel', true), false);
+  assert.equal(shouldDeferAndroidStylusGuardRelease('touch', 'lostpointercapture', true), false);
+  assert.equal(shouldDeferAndroidStylusGuardRelease('pen', 'lostpointercapture', false), false);
+  assert.equal(ANDROID_STYLUS_CAPTURE_RECOVERY_MS, 180);
 });
 
 test('Android finger writing is enabled only by its toggle and pen-only mode still permits finger panning', () => {

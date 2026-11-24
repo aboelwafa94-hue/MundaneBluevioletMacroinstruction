@@ -42,6 +42,9 @@ test('adjusting one quick width slot leaves the other slots and tool profiles in
   assert.deepEqual(updated.profiles.pen.quickWidths, [originalPen[0], 5.5, originalPen[2]]);
   assert.deepEqual(updated.profiles.pencil.quickWidths, originalPencil);
   assert.equal(updated.profiles.pen.width, 5.5);
+  assert.notDeepEqual(settings.profiles.pencil.quickWidths, settings.profiles['pencil-2b'].quickWidths);
+  assert.ok(settings.profiles['felt-tip']);
+  assert.ok(settings.profiles.brush);
 });
 
 test('editing the active quick width returns a new profile and preserves the other two widths', () => {
@@ -90,6 +93,7 @@ test('current precise thickness maps to only its nearest quick slot', () => {
 
 test('serialized profiles restore the independent settings and all quick sizes', () => {
   const settings = defaultDrawingToolSettings();
+  settings.profiles.highlight.highlightVariant = 'marker';
   settings.profiles.fountain.opacity = 73;
   settings.profiles.fountain.quickWidths = [1.1, 4.2, 8.3];
   settings.profiles.fountain.activeQuickWidth = 1;
@@ -98,6 +102,8 @@ test('serialized profiles restore the independent settings and all quick sizes',
   assert.deepEqual(restored.profiles.fountain.quickWidths, [1.1, 4.2, 8.3]);
   assert.equal(restored.profiles.fountain.activeQuickWidth, 1);
   assert.equal(restored.profiles.fountain.opacity, 73);
+  assert.equal(restored.profiles.highlight.highlightVariant, 'marker');
+  assert.equal(restored.profiles.pen.highlightVariant, 'highlighter');
   assert.equal(restored.palettes.ink[0], '#abcdef');
   assert.equal(restored.palettes.highlight.length, HIGHLIGHT_COLORS.length);
 });

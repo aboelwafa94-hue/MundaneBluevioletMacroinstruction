@@ -111,6 +111,60 @@ function ellipseCandidate(points, box, diagonal) {
   return { type: 'ellipse', x1: box.minX, y1: box.minY, x2: box.maxX, y2: box.maxY, confidence: Math.min(0.99, 0.97 - avg * 0.5 - p90 * 0.2) };
 }
 
+function cloudCandidate(points, box, diagonal) {
+  const aspect = box.width / Math.max(1, box.height);
+  if (aspect < 0.55 || aspect > 2.2) return null;
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+  const rx = box.width / 2, ry = box.height / 2;
+  const binCount = 72;
+  const radial = Array(binCount).fill(null);
+  for (const point of points) {
+    const nx = (point.x - cx) / Math.max(1, rx);
+    const ny = (point.y - cy) / Math.max(1, ry);
+    const angle = (Math.atan2(ny, nx) + Math.PI * 2) % (Math.PI * 2);
+    const bin = Math.floor(angle / (Math.PI * 2) * binCount) % binCount;
+    radial[bin] = Math.max(radial[bin] ?? 0, Math.hypot(nx, ny));
+  }
+  const occupied = radial.map((value, index) => value === null ? -1 : index).filter((index) => index >= 0);
+  if (occupied.length < binCount * 0.7) return null;
+  for (let i = 0; i < binCount; i++) {
+    if (radial[i] !== null) continue;
+    let nearest = occupied[0];
+    for (const candidate of occupied) {
+      if (Math.min((candidate - i + binCount) % binCount, (i - candidate + binCount) % binCount)
+        < Math.min((nearest - i + binCount) % binCount, (i - nearest + binCount) % binCount)) nearest = candidate;
+    }
+    radial[i] = radial[nearest];
+  }
+  const smoothed = radial.map((_, index) => {
+    const weights = [1, 2, 3, 2, 1];
+    return weights.reduce((sum, weight, offset) =>
+      sum + (radial[(index + offset - 2 + binCount) % binCount] ?? 0) * weight, 0) / 9;
+  });
+  const mean = smoothed.reduce((sum, value) => sum + value, 0) / binCount;
+  const minRadius = Math.min(...smoothed), maxRadius = Math.max(...smoothed);
+  if (maxRadius / Math.max(0.01, minRadius) < 1.13 || maxRadius / Math.max(0.01, minRadius) > 1.85) return null;
+  const peaks = [];
+  for (let i = 0; i < binCount; i++) {
+    const value = smoothed[i];
+    if (value <= smoothed[(i + binCount - 1) % binCount]
+      || value < smoothed[(i + 1) % binCount]) continue;
+    const nearby = Array.from({ length: 9 }, (_, offset) => smoothed[(i + offset - 4 + binCount) % binCount]);
+    if (value - Math.min(...nearby) < mean * 0.055) continue;
+    if (peaks.some((peak) => Math.min((peak.index - i + binCount) % binCount, (i - peak.index + binCount) % binCount) < 5)) continue;
+    peaks.push({ index: i, value });
+  }
+  if (peaks.length < 5 || peaks.length > 12) return null;
+  const vertices = simplifyClosed(points, Math.max(1.2, diagonal * 0.009));
+  if (vertices.length < 10 || vertices.length > 48) return null;
+  return {
+    type: 'polyline',
+    points: vertices.flatMap(({ x, y }) => [x, y]),
+    closed: true,
+    confidence: Math.min(0.97, 0.94 + Math.min(0.03, peaks.length * 0.002)),
+  };
+}
+
 function polygonResidual(points, vertices) {
   const errors = points.map((point) => {
     let min = Infinity;
@@ -153,6 +207,50 @@ function segmentsCross(a, b, c, d) {
   const abC = orient(a, b, c), abD = orient(a, b, d);
   const cdA = orient(c, d, a), cdB = orient(c, d, b);
   return abC * abD < 0 && cdA * cdB < 0;
+}
+
+function closedPolygonCandidate(points, diagonal) {
+  const vertices = simplifyClosed(points, Math.max(1.6, diagonal * 0.035));
+  for (let pass = 0; pass < 4 && vertices.length > 4; pass++) {
+    let mostCollinear = -1;
+    let widestTurn = 3.05;
+    for (let index = 0; index < vertices.length; index++) {
+      const point = vertices[index];
+      const previous = vertices[(index + vertices.length - 1) % vertices.length];
+      const next = vertices[(index + 1) % vertices.length];
+      const a = { x: previous.x - point.x, y: previous.y - point.y };
+      const b = { x: next.x - point.x, y: next.y - point.y };
+      const turn = Math.acos(clamp((a.x * b.x + a.y * b.y) / (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y)), -1, 1));
+      if (turn > widestTurn) { widestTurn = turn; mostCollinear = index; }
+    }
+    if (mostCollinear < 0) break;
+    vertices.splice(mostCollinear, 1);
+  }
+  if (vertices.length < 4 || vertices.length > 12) return null;
+  const sideLengths = vertices.map((point, index) => distance(point, vertices[(index + 1) % vertices.length]));
+  if (sideLengths.some((length) => length < Math.max(8, diagonal * 0.055))) return null;
+  for (let i = 0; i < vertices.length; i++) {
+    for (let j = i + 1; j < vertices.length; j++) {
+      if (j === i || j === i + 1 || (i === 0 && j === vertices.length - 1)) continue;
+      if (segmentsCross(vertices[i], vertices[(i + 1) % vertices.length], vertices[j], vertices[(j + 1) % vertices.length])) return null;
+    }
+  }
+  const residual = polygonResidual(points, vertices) / diagonal;
+  if (residual > 0.035) return null;
+  const turns = vertices.map((point, index) => {
+    const previous = vertices[(index + vertices.length - 1) % vertices.length];
+    const next = vertices[(index + 1) % vertices.length];
+    const a = { x: previous.x - point.x, y: previous.y - point.y };
+    const b = { x: next.x - point.x, y: next.y - point.y };
+    return Math.acos(clamp((a.x * b.x + a.y * b.y) / (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y)), -1, 1));
+  });
+  if (turns.some((turn) => turn < 0.2 || turn > 3.12)) return null;
+  return {
+    type: 'polyline',
+    points: vertices.flatMap(({ x, y }) => [x, y]),
+    closed: true,
+    confidence: Math.min(0.97, 0.95 - residual),
+  };
 }
 
 function starCandidate(vertices, diagonal) {
@@ -319,12 +417,69 @@ function axesCandidate(points, diagonal) {
   };
 }
 
+function cuboidTraceCandidate(points, diagonal) {
+  if (distance(points[0], points[points.length - 1]) <= Math.max(6, diagonal * 0.16)) return null;
+  const vertices = rdp(points, Math.max(1.5, diagonal * 0.025));
+  if (vertices.length < 8 || vertices.length > 16) return null;
+  const clusters = [];
+  for (let i = 1; i < vertices.length; i++) {
+    const start = vertices[i - 1], end = vertices[i];
+    const length = distance(start, end);
+    if (length < Math.max(8, diagonal * 0.045)) return null;
+    const angle = (Math.atan2(end.y - start.y, end.x - start.x) + Math.PI) % Math.PI;
+    let cluster = clusters.find((entry) => {
+      const delta = Math.abs(entry.angle - angle);
+      return Math.min(delta, Math.PI - delta) <= 0.17;
+    });
+    if (!cluster) {
+      cluster = { angle, lengths: [] };
+      clusters.push(cluster);
+    }
+    cluster.lengths.push(length);
+  }
+  if (clusters.length !== 3 || clusters.some((cluster) => cluster.lengths.length < 2)) return null;
+  if (clusters.some((cluster) => Math.max(...cluster.lengths) / Math.max(1, Math.min(...cluster.lengths)) > 2.7)) return null;
+  const residual = points.reduce((sum, point) => {
+    let nearest = Infinity;
+    for (let i = 1; i < vertices.length; i++) {
+      nearest = Math.min(nearest, pointSegmentDistance(point, vertices[i - 1], vertices[i]));
+    }
+    return sum + nearest;
+  }, 0) / points.length / diagonal;
+  if (residual > 0.018 || pathLength(points) / diagonal > 7.5) return null;
+  return {
+    type: 'polyline',
+    points: vertices.flatMap(({ x, y }) => [x, y]),
+    confidence: Math.min(0.97, 0.95 - residual),
+  };
+}
+
 function polylineCandidate(points, diagonal) {
   if (points.length < 6) return null;
   const vertices = rdp(points, Math.max(1.5, diagonal * 0.035));
-  if (vertices.length < 3 || vertices.length > 5) return null;
+  if (vertices.length < 3 || vertices.length > 14) return null;
   const sides = vertices.slice(1).map((point, i) => distance(vertices[i], point));
-  if (sides.some((length) => length < Math.max(12, diagonal * 0.12))) return null;
+  if (sides.some((length) => length < Math.max(10, diagonal * 0.045))) return null;
+  if (pathLength(points) / diagonal > 7.5) return null;
+  if (vertices.length >= 6) {
+    const turns = [];
+    for (let i = 1; i < vertices.length - 1; i++) {
+      const previous = vertices[i - 1], current = vertices[i], next = vertices[i + 1];
+      const a = { x: current.x - previous.x, y: current.y - previous.y };
+      const b = { x: next.x - current.x, y: next.y - current.y };
+      turns.push({
+        angle: Math.acos(clamp((a.x * b.x + a.y * b.y) / (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y)), -1, 1)),
+        sign: Math.sign(a.x * b.y - a.y * b.x),
+      });
+    }
+    const consistentTurns = turns.filter((turn) => turn.sign !== 0).length;
+    const direction = Math.sign(turns.reduce((sum, turn) => sum + turn.sign, 0));
+    const sameDirection = turns.filter((turn) => turn.sign === direction).length;
+    const smoothArc = turns.length >= 4
+      && turns.every((turn) => turn.angle < 0.8)
+      && sameDirection >= consistentTurns * 0.8;
+    if (smoothArc) return null;
+  }
   const residual = points.reduce((sum, point) => {
     let min = Infinity;
     for (let i = 0; i < vertices.length - 1; i++) min = Math.min(min, pointSegmentDistance(point, vertices[i], vertices[i + 1]));
@@ -372,6 +527,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   if (!isClosed && !circleAlmostClosed) {
     const axes = axesCandidate(points, diagonal);
     if (axes && axes.confidence >= confidenceThreshold) return axes;
+    const cuboidTrace = cuboidTraceCandidate(points, diagonal);
+    if (cuboidTrace && cuboidTrace.confidence >= confidenceThreshold) return cuboidTrace;
     const endpointGap = distance(points[0], points[points.length - 1]);
     const tooCloseToClassifyAsAnOpenPolyline = endpointGap <= Math.max(6, diagonal * (profile.closureRatio + 0.08));
     if (tooCloseToClassifyAsAnOpenPolyline) return null;
@@ -391,5 +548,9 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   const triangle = triangleCandidate(points, vertices, diagonal);
   if (triangle && triangle.confidence >= confidenceThreshold) return triangle;
   const rectangle = rectangleCandidate(points, box, diagonal);
-  return rectangle && rectangle.confidence >= confidenceThreshold ? rectangle : null;
+  if (rectangle && rectangle.confidence >= confidenceThreshold) return rectangle;
+  const cloud = cloudCandidate(points, box, diagonal);
+  if (cloud && cloud.confidence >= confidenceThreshold) return cloud;
+  const polygon = closedPolygonCandidate(points, diagonal);
+  return polygon && polygon.confidence >= confidenceThreshold ? polygon : null;
 }

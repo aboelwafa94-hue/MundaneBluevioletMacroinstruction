@@ -86,6 +86,15 @@ export const ANDROID_MULTI_TOUCH_TAP_MAX_DURATION_MS = 260;
 export const ANDROID_MULTI_TOUCH_FINGER_JOIN_MS = 120;
 export const ANDROID_MULTI_TOUCH_TAP_INTERVAL_MS = 340;
 export const ANDROID_MULTI_TOUCH_TAP_POSITION_TOLERANCE_PX = 72;
+export const ANDROID_STYLUS_CAPTURE_RECOVERY_MS = 180;
+
+export function shouldDeferAndroidStylusGuardRelease(
+  pointerType: string,
+  eventType: string,
+  androidAutoRouting: boolean,
+): boolean {
+  return androidAutoRouting && pointerType === 'pen' && eventType === 'lostpointercapture';
+}
 
 export function shouldStartAndroidPenStroke(
   start: { x: number; y: number },

@@ -67,7 +67,7 @@ import {
   type ScreenTouchGesturePatch, type ScreenTouchGestureSettings,
 } from '@/lib/android-input-preferences';
 import {
-  DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
+  DEFAULT_SMART_SHAPE_SETTINGS, LEGACY_SMART_SHAPE_SETTINGS_KEY, loadSmartShapeSettings, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
 import {
@@ -777,7 +777,7 @@ export default function SettingsCenterPage() {
     ? normalizeToolPreferences(readJSON<Partial<ToolPrefs>>(`aew:tools:${docId}`, {}), DEFAULT_TOOL_PREFS)
     : null);
   const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
-    normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+    loadSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, null), readJSON(LEGACY_SMART_SHAPE_SETTINGS_KEY, null)));
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => ({
     ...DEFAULT_WORKSPACE,
     ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}),
@@ -1945,12 +1945,12 @@ export default function SettingsCenterPage() {
       );
       case 'annotation': return (
         <div className="space-y-3">
-          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="يتعرّف التطبيق على الخط والسهم والدائرة والمربع والمثلث والنجمة ومحوري X وY عند توقف القلم وهو ملامس للشاشة. يعمل في PDF والسبورة.">
+          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="يرسم المستخدم بحرية بالقلم أو الماوس، ثم يحوّل التطبيق الخط والأسهم والأشكال الواضحة عند التوقف لحظة قصيرة. يعمل في PDF والسبورة.">
             <div className="space-y-3">
               <ToggleField
                 testId="toggle-smart-shape-recognition"
-                label="تفعيل Gestures بالقلم"
-                description="حوّل الرسمة الواضحة عند توقف القلم مع بقائه ملامسًا للشاشة؛ ارفعه قبل انتهاء المهلة ليبقى الرسم حرًا."
+                label="التعرّف الذكي على الأشكال"
+                description="مفعّل افتراضيًا. ارسم شكلًا بالقلم أو الماوس ثم اثبت لحظة؛ ارفع القلم أو حرّكه قبل انتهاء المهلة ليبقى الرسم حرًا."
                 checked={smartShapeSettings.enabled}
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
@@ -1983,7 +1983,7 @@ export default function SettingsCenterPage() {
               {smartShapeSettings.enabled && (
                 <p className="text-xs text-muted-foreground">تبدأ المهلة عند توقف القلم مع استمرار ملامسته للشاشة. رفع القلم أو الحركة قبل انتهائها يلغي التحويل ويُبقي الرسم حرًا. اختَر 0 للتحويل بمجرد توقف القلم.</p>
               )}
-              <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. للسهم ارسم الذيل إلى الرأس ثم شرطة قصيرة مائلة عند الرأس قبل رفع القلم. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
+              <p className="text-xs text-muted-foreground">يتعرف على الخطوط والأسهم والدوائر والمستطيلات والمثلثات والنجوم والمضلعات والخطوط المتصلة للمجسمات مثل متوازي المستطيلات، وكذلك الحدود السحابية الواضحة. بعد التحويل يحدد الشكل تلقائيًا؛ ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>
           </SettingCard>
           <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">

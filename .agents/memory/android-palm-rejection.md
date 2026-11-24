@@ -17,6 +17,12 @@ The user confirmed the palm remained on the screen during the stylus strokes in 
 
 **How to apply:** Keep any native input handling Android-only. Correlate controlled palm-contact tests with native `MotionEvent` and app events before applying rejection; rate-limit logging of single-pointer moves and hover moves when extending diagnostics. If Huawei does not supply cancellation signals, identify the device/OS limitation or verify a supported public Huawei API rather than inferring palms from size, position, or `pointerType`.
 
+Do not treat `lostpointercapture` as proof that the stylus tip was lifted. Keep the Android-only active-stylus guard briefly while waiting for `pointerup` or `pointercancel`; release immediately on either terminal event and use only a short bounded fallback if neither arrives.
+
+**Why:** Pointer capture can be lost while a contact is still active, so clearing the guard there can let a concurrent touch through; delaying normal pointer-up would make finger navigation feel sluggish.
+
+**How to apply:** Keep `lostpointercapture` recovery isolated to Android and test that actual up/cancel restores finger navigation immediately.
+
 **Platform isolation:** Android-only input preferences, gesture handling, and settings must stay gated to the Android Tauri runtime. Do not change Windows WRITE/SCROLL behavior, TACT/Wacom settings, or the Windows build for an Android tablet feature; use a separate Android preference key and preserve existing Windows settings.
 
 **Why:** The user explicitly wants Android tablet work without risking the Windows application or its established input workflow.

@@ -483,27 +483,51 @@ function CrystalLatticeGuide({ object }: { object: PolygonObj }) {
 }
 
 function PenStroke({ o }: { o: StrokeObj }) {
-  const d = o.brush === 'fountain' || o.widths ? '' : strokePath(o.points, o.breaks);
+  const d = o.brush === 'fountain' || o.brush === 'brush' || o.widths ? '' : strokePath(o.points, o.breaks);
+  const centerPath = strokePath(o.points, o.breaks);
   const pressureStroke = !!o.widths;
   const round = (o.roundness ?? (o.brush === 'marker' ? 0 : 100)) >= 50;
   let body;
-  if (o.brush === 'fountain' || pressureStroke) {
+  if (o.brush === 'fountain'
+    || (pressureStroke && (!o.brush || o.brush === 'pen'))) {
     body = <>
       <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color}
-        fillOpacity={o.brush === 'marker' ? 0.88 : o.brush === 'pencil' ? 0.82 : 1} />
+        fillOpacity={1} />
       <VariableStrokeCaps o={o} />
     </>;
-  } else if (o.brush === 'pencil') {
+  } else if (o.brush === 'brush') {
+    body = <>
+      <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color} fillOpacity={0.9} />
+      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={0.2}
+        strokeWidth={Math.max(0.45, o.width * 0.22)} strokeDasharray={`${Math.max(1, o.width * 0.35)} ${Math.max(0.7, o.width * 0.22)}`}
+        strokeLinecap="round" strokeLinejoin="round" />
+      <VariableStrokeCaps o={o} />
+    </>;
+  } else if (o.brush === 'pencil' || o.brush === 'pencil-2b') {
     // Graphite: soft translucent core plus a thin offset grain line.
     body = (
-      <g opacity={0.82}>
-        <path d={d} fill="none" stroke={o.color} strokeOpacity={0.7} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
-        <path d={d} fill="none" stroke={o.color} strokeOpacity={0.55} strokeWidth={o.width * 0.4} strokeDasharray={`${o.width * 1.6} ${o.width * 0.7}`} transform={`translate(${o.width * 0.22} ${o.width * 0.18})`} strokeLinecap="round" />
+      <g opacity={o.brush === 'pencil-2b' ? 0.96 : 0.82}>
+        {pressureStroke && <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)}
+          fill={o.color} fillOpacity={o.brush === 'pencil-2b' ? 0.45 : 0.3} />}
+        <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={0.7} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={o.brush === 'pencil-2b' ? 0.68 : 0.55}
+          strokeWidth={o.width * (o.brush === 'pencil-2b' ? 0.5 : 0.4)}
+          strokeDasharray={`${o.width * 1.6} ${o.width * 0.7}`}
+          transform={`translate(${o.width * 0.22} ${o.width * 0.18})`} strokeLinecap="round" />
       </g>
     );
+  } else if (pressureStroke && (o.brush === 'marker' || o.brush === 'felt-tip')) {
+    body = <>
+      <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color}
+        fillOpacity={o.brush === 'marker' ? 0.88 : 0.94} />
+      <VariableStrokeCaps o={o} />
+    </>;
   } else if (o.brush === 'marker') {
     // Felt marker: choose chisel or rounded ends.
     body = <path d={d} fill="none" stroke={o.color} strokeOpacity={0.88} strokeWidth={o.width}
+      strokeLinecap={round ? 'round' : 'square'} strokeLinejoin={round ? 'round' : 'bevel'} />;
+  } else if (o.brush === 'felt-tip') {
+    body = <path d={d} fill="none" stroke={o.color} strokeOpacity={0.94} strokeWidth={o.width}
       strokeLinecap={round ? 'round' : 'square'} strokeLinejoin={round ? 'round' : 'bevel'} />;
   } else {
     body = <path d={d} fill="none" stroke={o.color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
@@ -815,6 +839,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         width: recognizedWidth,
         opacity: stroke.opacity ?? 1,
         points: shape.points ?? [],
+        ...(shape.type === 'polyline' && shape.closed ? { closed: true, fillColor: null } : {}),
       };
     }
     return {
@@ -869,7 +894,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const currentGesture = gesture.current;
       const currentStroke = draftRef.current;
       const active = activePointer.current;
-      if (!currentGesture || currentGesture.kind !== 'pen' || !currentStroke || currentStroke.type !== 'pen') return;
+      if (!currentGesture || (currentGesture.kind !== 'pen' && currentGesture.kind !== 'pencil')
+        || !currentStroke || currentStroke.type !== 'pen') return;
       const endX = currentStroke.points[currentStroke.points.length - 2];
       const endY = currentStroke.points[currentStroke.points.length - 1];
       if (!isSmartShapeHoldStable({
@@ -974,7 +1000,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   useEffect(() => {
     clearActiveShapeHoldTimer();
     recognizedShapePreview.current = null;
-    if (gesture.current?.kind === 'pen' && draftRef.current?.type === 'pen') setDraft(draftRef.current);
+    if ((gesture.current?.kind === 'pen' || gesture.current?.kind === 'pencil') && draftRef.current?.type === 'pen') setDraft(draftRef.current);
   }, [smartShapeSettings.enabled, smartShapeSettings.holdDelayMs, smartShapeSettings.sensitivity]);
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1267,11 +1293,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       };
       draftRef.current = line;
       setDraft(line);
-    } else if (pointerTool === 'pen' || pointerTool === 'highlight') {
+    } else if (pointerTool === 'pen' || pointerTool === 'pencil' || pointerTool === 'highlight') {
       const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
-      const d: AnnObj = pointerTool === 'pen'
+      const highlightMarkerMode = pointerTool === 'highlight' && drawingProfile.highlightVariant === 'marker';
+      const d: AnnObj = pointerTool === 'pen' || pointerTool === 'pencil'
         ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
-        : { id: uid(), type: pointerTool, color, width, points: [p.x, p.y], opacity: Math.max(0, Math.min(1, highlightOpacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) };
+        : highlightMarkerMode
+          ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush: 'marker', opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
+          : { id: uid(), type: 'highlight', color, width, points: [p.x, p.y], opacity: Math.max(0, Math.min(1, highlightOpacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'triangle') {
@@ -1448,7 +1477,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const list = orderAndDedupePointerSamples(events, e.nativeEvent);
     const p = toPage(e);
     if (Math.hypot(p.x - g.sx, p.y - g.sy) > 1.5 / scale) g.moved = true;
-    if (g.kind === 'pen' || g.kind === 'highlight') {
+    if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight') {
       const d = draftRef.current;
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
         const pts = d.points.slice();
@@ -1609,7 +1638,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const g = gesture.current;
     gesture.current = null;
     if (!g) return;
-    if (g.kind === 'pen' || g.kind === 'highlight') {
+    if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight') {
       const d = draftRef.current;
       draftRef.current = null;
       setDraft(null);

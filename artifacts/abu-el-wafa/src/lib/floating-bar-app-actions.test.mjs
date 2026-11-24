@@ -23,9 +23,9 @@ test('Floating Bar can add or remove every main toolbar action, including Whiteb
   assert.match(mainToolbarCatalog, /id: 'calculator'/);
   assert.match(mainToolbarCatalog, /id: 'inspiration'/);
   assert.match(mainToolbarCatalog, /id: 'insert-image'/);
-  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
-  assert.match(floatingToolbar, /value\?\.barToolsRevision === 3[\s\S]*?'sticker-library' as FloatingBarTool/);
-  assert.match(floatingToolbar, /radialTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'\]/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
+  assert.match(floatingToolbar, /value\?\.barToolsRevision === 4[\s\S]*?'pencil' as FloatingBarTool/);
+  assert.match(floatingToolbar, /radialTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'\]/);
   assert.match(floatingToolbar, /'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image'/);
   assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
   assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);

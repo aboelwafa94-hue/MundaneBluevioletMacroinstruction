@@ -39,6 +39,19 @@ test('precise sizes are finite and clamped to safe per-tool ranges', () => {
   assert.deepEqual(normalized.toolSizes, { highlight: 80, eraser: 2, shape: 1.4, text: 16 });
 });
 
+test('legacy marker brush preferences move back to the regular pen', () => {
+  assert.equal(normalizeToolPreferences({ brush: 'marker' }, defaults).brush, 'pen');
+});
+
+test('legacy pencil brushes migrate to the separate pencil tool and retain their profile choice', () => {
+  const pencil = normalizeToolPreferences({ tool: 'pen', brush: 'pencil' }, defaults);
+  const pencil2b = normalizeToolPreferences({ tool: 'pen', brush: 'pencil-2b' }, defaults);
+  const ink = normalizeToolPreferences({ tool: 'pencil', brush: 'fountain' }, defaults);
+  assert.deepEqual([pencil.tool, pencil.brush], ['pencil', 'pencil']);
+  assert.deepEqual([pencil2b.tool, pencil2b.brush], ['pencil', 'pencil-2b']);
+  assert.deepEqual([ink.tool, ink.brush], ['pencil', 'pencil']);
+});
+
 test('shape opacity defaults to opaque for legacy preferences and clamps new values', () => {
   assert.equal(normalizeToolPreferences({}, defaults).shapeOpacity, 100);
   assert.equal(normalizeToolPreferences({ shapeOpacity: 42 }, defaults).shapeOpacity, 42);
