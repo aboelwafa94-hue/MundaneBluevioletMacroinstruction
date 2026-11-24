@@ -210,6 +210,7 @@ test('Android multi-finger shortcuts default to undo, redo, and fit page and per
     multiTouchGestures: {
       oneFingerDoubleTap: { enabled: true, action: 'calculator' },
       oneFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
+      twoFingerTap: { enabled: true, action: 'fitWidth' },
       twoFingerDoubleTap: { enabled: false, action: 'calculator' },
       twoFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
       threeFingerTap: { enabled: true, action: 'fitPage' },
@@ -221,6 +222,7 @@ test('Android multi-finger shortcuts default to undo, redo, and fit page and per
   assert.deepEqual(selected.multiTouchGestures, {
     oneFingerDoubleTap: { enabled: true, action: 'calculator' },
     oneFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
+    twoFingerTap: { enabled: true, action: 'fitWidth' },
     twoFingerDoubleTap: { enabled: false, action: 'calculator' },
     twoFingerTripleTap: { enabled: true, action: 'togglePreviousTool' },
     threeFingerTap: { enabled: true, action: 'fitPage' },
@@ -234,10 +236,12 @@ test('Android multi-finger shortcuts default to undo, redo, and fit page and per
     multiTouchGestures: {
       twoFingerDoubleTap: { enabled: false, action: 'calculator' },
       twoFingerTripleTap: { enabled: true, action: 'redo' },
+      twoFingerTap: { enabled: true, action: 'nextPage' },
       threeFingerTap: { enabled: true, action: 'fitPage' },
     },
   });
   assert.equal(legacy.multiTouchGestures.twoFingerDoubleTap.enabled, false);
+  assert.equal(legacy.multiTouchGestures.twoFingerTap.action, 'nextPage');
   assert.equal(legacy.multiTouchGestures.twoFingerTripleTap.enabled, true);
   assert.equal(legacy.multiTouchGestures.oneFingerDoubleTap.enabled, false);
   assert.equal(legacy.multiTouchGestures.oneFingerTripleTap.enabled, false);
@@ -245,6 +249,7 @@ test('Android multi-finger shortcuts default to undo, redo, and fit page and per
   assert.equal(legacy.multiTouchGestures.threeFingerTripleTap.enabled, false);
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerDoubleTap.enabled, false);
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.oneFingerTripleTap.enabled, false);
+  assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerTap.enabled, false);
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerDoubleTap.action, 'undo');
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.twoFingerTripleTap.action, 'redo');
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTap.action, 'fitPage');
@@ -252,6 +257,7 @@ test('Android multi-finger shortcuts default to undo, redo, and fit page and per
   assert.equal(DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures.threeFingerTripleTap.enabled, false);
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 1, 2), 'calculator');
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 1, 3), 'togglePreviousTool');
+  assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 2, 1), 'fitWidth');
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 2, 2), null);
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 2, 3), 'togglePreviousTool');
   assert.equal(getAndroidMultiTouchGestureAction(selected.multiTouchGestures, 3, 1), 'fitPage');
@@ -268,7 +274,7 @@ test('Windows touchscreen shortcuts have separate storage and are disabled by de
   const defaults = readWindowsScreenTouchGestures(storage);
   for (const id of [
     'oneFingerDoubleTap', 'oneFingerTripleTap', 'twoFingerDoubleTap',
-    'twoFingerTripleTap', 'threeFingerTap', 'threeFingerDoubleTap', 'threeFingerTripleTap',
+    'twoFingerTap', 'twoFingerTripleTap', 'threeFingerTap', 'threeFingerDoubleTap', 'threeFingerTripleTap',
   ] as const) {
     assert.equal(defaults[id].enabled, false);
   }
@@ -369,6 +375,37 @@ test('Android multi-tap sequences arbitrate double, triple, and three-finger sin
   const pendingIncompleteTriple = advanceAndroidMultiTouchTapSequence(threeFingerSinglesOnly, null, firstThreeFingerTap, 340);
   const secondIncompleteTriple = advanceAndroidMultiTouchTapSequence(threeFingerSinglesOnly, pendingIncompleteTriple.sequence, secondThreeFingerTap, 340);
   assert.deepEqual(settleAndroidMultiTouchTapSequence(threeFingerSinglesOnly, secondIncompleteTriple.sequence!), ['fitPage', 'fitPage']);
+});
+
+test('two-finger single taps can be assigned and are delayed only when needed to distinguish a multi-tap', () => {
+  const singleOnly = normalizeAndroidInputPreferences({
+    multiTouchGestures: {
+      twoFingerTap: { enabled: true, action: 'fitWidth' },
+      twoFingerDoubleTap: { enabled: false, action: 'undo' },
+      twoFingerTripleTap: { enabled: false, action: 'redo' },
+    },
+  }).multiTouchGestures;
+  const tap = (startedAt: number) => ({
+    fingerCount: 2, x: 120, y: 150, startedAt, endedAt: startedAt + 80, moved: false,
+  });
+  assert.deepEqual(
+    advanceAndroidMultiTouchTapSequence(singleOnly, null, tap(1000), 340).actions,
+    ['fitWidth'],
+  );
+
+  const singleAndDouble = normalizeAndroidInputPreferences({
+    multiTouchGestures: {
+      twoFingerTap: { enabled: true, action: 'nextPage' },
+      twoFingerDoubleTap: { enabled: true, action: 'undo' },
+      twoFingerTripleTap: { enabled: false, action: 'redo' },
+    },
+  }).multiTouchGestures;
+  const first = advanceAndroidMultiTouchTapSequence(singleAndDouble, null, tap(2000), 340);
+  assert.deepEqual(first.actions, []);
+  assert.deepEqual(settleAndroidMultiTouchTapSequence(singleAndDouble, first.sequence!), ['nextPage']);
+
+  const second = advanceAndroidMultiTouchTapSequence(singleAndDouble, first.sequence, tap(2200), 340);
+  assert.deepEqual(second.actions, ['undo']);
 });
 
 test('three-finger single, double, and triple actions wait until the tap count is clear', () => {

@@ -37,8 +37,10 @@ export type AdviceItem = {
 };
 export type AdviceGroup = { id: string; name: string; createdAt: number };
 export type AdviceLibrary = { version: 1; items: AdviceItem[]; groups: AdviceGroup[]; categories: string[] };
+export type AdviceStartupNoticeDuration = 0 | 30 | 60 | 90 | 120;
 export type AdviceDisplaySettings = {
   showOnStartup: boolean;
+  startupNoticeDurationSeconds: AdviceStartupNoticeDuration;
   animationsEnabled: boolean;
   animationSpeed: 'slow' | 'normal' | 'fast';
   animationStyle: 'zoom-fade' | 'fade' | 'slide';
@@ -62,6 +64,7 @@ export type AdviceExport = {
 
 export const DEFAULT_ADVICE_DISPLAY_SETTINGS: AdviceDisplaySettings = {
   showOnStartup: true,
+  startupNoticeDurationSeconds: 90,
   animationsEnabled: true,
   animationSpeed: 'normal',
   animationStyle: 'zoom-fade',
@@ -250,6 +253,11 @@ export function readAdviceDisplaySettings(): AdviceDisplaySettings {
     if (!isRecord(value)) return { ...DEFAULT_ADVICE_DISPLAY_SETTINGS };
     return {
       showOnStartup: value.showOnStartup !== false,
+      startupNoticeDurationSeconds: value.startupNoticeDurationSeconds === 0
+        || value.startupNoticeDurationSeconds === 30
+        || value.startupNoticeDurationSeconds === 60
+        || value.startupNoticeDurationSeconds === 120
+        ? value.startupNoticeDurationSeconds : 90,
       animationsEnabled: value.animationsEnabled !== false,
       animationSpeed: value.animationSpeed === 'slow' || value.animationSpeed === 'fast' ? value.animationSpeed : 'normal',
       animationStyle: value.animationStyle === 'fade' || value.animationStyle === 'slide' ? value.animationStyle : 'zoom-fade',
@@ -271,6 +279,11 @@ export function readAdviceDisplaySettings(): AdviceDisplaySettings {
 export function saveAdviceDisplaySettings(settings: AdviceDisplaySettings): AdviceDisplaySettings {
   const normalized: AdviceDisplaySettings = {
     showOnStartup: settings.showOnStartup !== false,
+    startupNoticeDurationSeconds: settings.startupNoticeDurationSeconds === 0
+      || settings.startupNoticeDurationSeconds === 30
+      || settings.startupNoticeDurationSeconds === 60
+      || settings.startupNoticeDurationSeconds === 120
+      ? settings.startupNoticeDurationSeconds : 90,
     animationsEnabled: settings.animationsEnabled !== false,
     animationSpeed: settings.animationSpeed === 'slow' || settings.animationSpeed === 'fast' ? settings.animationSpeed : 'normal',
     animationStyle: settings.animationStyle === 'fade' || settings.animationStyle === 'slide' ? settings.animationStyle : 'zoom-fade',

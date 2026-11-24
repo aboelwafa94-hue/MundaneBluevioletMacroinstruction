@@ -7,6 +7,7 @@ import {
   type AdviceDisplaySettings,
 } from '@/lib/advice-library';
 import { useSettings } from '@/lib/settings';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 type Point = { x: number; y: number };
 type DragState = { pointerId: number; startX: number; startY: number; origin: Point; moved: boolean };
@@ -140,43 +141,47 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
   if (!settings.floatingButtonEnabled || hidden) return null;
 
   return (
-    <button
-      data-testid="inspiration-floating-button"
-      dir="rtl"
-      type="button"
-      aria-label={t('لحظة إلهام', 'Inspiration moment')}
-      title={labelVisible ? undefined : t('لحظة إلهام', 'Inspiration moment')}
-      onPointerDown={startDrag}
-      onPointerMove={moveDrag}
-      onPointerUp={finishDrag}
-      onPointerCancel={cancelDrag}
-      onContextMenu={(event) => event.preventDefault()}
-      onClick={(event) => {
-        if (suppressClickRef.current) {
-          event.preventDefault();
-          event.stopPropagation();
-          suppressClickRef.current = false;
-          setLabelVisible(false);
-          return;
-        }
-        onOpen();
-      }}
-      className="fixed z-[49] grid place-items-center rounded-full border border-[hsl(var(--petrol)/.55)] bg-transparent text-[hsl(var(--petrol))] shadow-lg outline-none transition-transform duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"
-      style={{
-        left: point.x, top: point.y,
-        width: settings.floatingButtonSize + HIT_TARGET_EXTRA,
-        height: settings.floatingButtonSize + HIT_TARGET_EXTRA,
-        touchAction: 'none',
-        opacity: settings.floatingButtonOpacity / 100,
-      }}
-    >
-      <span className="grid place-items-center rounded-full bg-[hsl(var(--petrol))] text-white shadow-sm"
-        style={{ width: settings.floatingButtonSize - 8, height: settings.floatingButtonSize - 8 }}>
-        <Sparkles aria-hidden="true" className="size-5" />
-      </span>
-      {labelVisible && <span className="pointer-events-none absolute bottom-full mb-1 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground shadow-md">
-        {t('لحظة إلهام', 'Inspiration moment')}
-      </span>}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          data-testid="inspiration-floating-button"
+          dir="rtl"
+          type="button"
+          aria-label={t('لحظة إلهام', 'Inspiration moment')}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={finishDrag}
+          onPointerCancel={cancelDrag}
+          onContextMenu={(event) => event.preventDefault()}
+          onClick={(event) => {
+            if (suppressClickRef.current) {
+              event.preventDefault();
+              event.stopPropagation();
+              suppressClickRef.current = false;
+              setLabelVisible(false);
+              return;
+            }
+            onOpen();
+          }}
+          className="fixed z-[49] grid place-items-center rounded-full border border-[hsl(var(--petrol)/.55)] bg-transparent text-[hsl(var(--petrol))] shadow-lg outline-none transition-transform duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"
+          style={{
+            left: point.x, top: point.y,
+            width: settings.floatingButtonSize + HIT_TARGET_EXTRA,
+            height: settings.floatingButtonSize + HIT_TARGET_EXTRA,
+            touchAction: 'none',
+            opacity: settings.floatingButtonOpacity / 100,
+          }}
+        >
+          <span className="grid place-items-center rounded-full bg-[hsl(var(--petrol))] text-white shadow-sm"
+            style={{ width: settings.floatingButtonSize - 8, height: settings.floatingButtonSize - 8 }}>
+            <Sparkles aria-hidden="true" className="size-5" />
+          </span>
+          {labelVisible && <span className="pointer-events-none absolute bottom-full mb-1 whitespace-nowrap rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground shadow-xl">
+            {t('لحظة إلهام', 'Inspiration moment')}
+          </span>}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top">{t('لحظة إلهام', 'Inspiration moment')}</TooltipContent>
+    </Tooltip>
   );
 }

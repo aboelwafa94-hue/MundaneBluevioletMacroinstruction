@@ -13,4 +13,4 @@ Keep inspiration display as an in-app overlay, not a browser/native fullscreen t
 
 **Why:** the presenter must be able to show advice without changing the active PDF/whiteboard state, while the floating control should adapt to each device's screen.
 
-**How to apply:** keep opening and closing the inspiration view independent of document navigation, and test recent-choice and position normalization when changing its display controls.
+**How to apply:** keep opening and closing the inspiration view independent of document navigation, and test recent-choice and position normalization when changing its display controls. The startup notice may have a configurable auto-hide timer, but that timer must never close the separate student presentation.

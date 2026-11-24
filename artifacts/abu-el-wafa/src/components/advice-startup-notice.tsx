@@ -41,6 +41,14 @@ export function StartupAdviceNotice() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!visible || !item) return;
+    const durationSeconds = readAdviceDisplaySettings().startupNoticeDurationSeconds;
+    if (durationSeconds === 0) return;
+    const timer = window.setTimeout(() => setVisible(false), durationSeconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [visible, item?.id]);
+
   const another = (category?: string) => {
     void chooseAdviceForDisplay(10, category).then((next) => {
       if (!next) return;

@@ -1,4 +1,5 @@
 import {
+  SCREEN_TOUCH_GESTURE_ACTIONS,
   TACT_GESTURE_ACTIONS,
   type TactGestureAction,
 } from './tact-input-shortcuts';
@@ -20,7 +21,7 @@ export interface AndroidInputPreferences {
 
 export type ScreenTouchGestureId =
   | 'oneFingerDoubleTap' | 'oneFingerTripleTap'
-  | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
+  | 'twoFingerTap' | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
   | 'threeFingerTap' | 'threeFingerDoubleTap' | 'threeFingerTripleTap';
 
 export interface ScreenTouchGestureBinding {
@@ -31,6 +32,7 @@ export interface ScreenTouchGestureBinding {
 export interface ScreenTouchGestureSettings {
   oneFingerDoubleTap: ScreenTouchGestureBinding;
   oneFingerTripleTap: ScreenTouchGestureBinding;
+  twoFingerTap: ScreenTouchGestureBinding;
   twoFingerDoubleTap: ScreenTouchGestureBinding;
   twoFingerTripleTap: ScreenTouchGestureBinding;
   threeFingerTap: ScreenTouchGestureBinding;
@@ -108,6 +110,7 @@ export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
   multiTouchGestures: {
     oneFingerDoubleTap: { enabled: false, action: 'undo' },
     oneFingerTripleTap: { enabled: false, action: 'redo' },
+    twoFingerTap: { enabled: false, action: 'togglePenEraser' },
     twoFingerDoubleTap: { enabled: true, action: 'undo' },
     twoFingerTripleTap: { enabled: true, action: 'redo' },
     threeFingerTap: { enabled: true, action: 'fitPage' },
@@ -121,6 +124,7 @@ export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
 export const DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES: ScreenTouchGestureSettings = {
   oneFingerDoubleTap: { enabled: false, action: 'undo' },
   oneFingerTripleTap: { enabled: false, action: 'redo' },
+  twoFingerTap: { enabled: false, action: 'togglePenEraser' },
   twoFingerDoubleTap: { enabled: false, action: 'undo' },
   twoFingerTripleTap: { enabled: false, action: 'redo' },
   threeFingerTap: { enabled: false, action: 'fitPage' },
@@ -129,7 +133,8 @@ export const DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES: ScreenTouchGestureSettings =
   tapIntervalMs: ANDROID_MULTI_TOUCH_TAP_INTERVAL_MS,
 };
 
-const validActions = new Set<TactGestureAction>(TACT_GESTURE_ACTIONS.map(({ id }) => id));
+const validTactActions = new Set<TactGestureAction>(TACT_GESTURE_ACTIONS.map(({ id }) => id));
+const validScreenTouchActions = new Set<TactGestureAction>(SCREEN_TOUCH_GESTURE_ACTIONS.map(({ id }) => id));
 
 export function normalizeScreenTouchGestureSettings(
   value: unknown,
@@ -145,7 +150,7 @@ export function normalizeScreenTouchGestureSettings(
       : {};
     return {
       enabled: typeof binding.enabled === 'boolean' ? binding.enabled : defaultBinding.enabled,
-      action: typeof binding.action === 'string' && validActions.has(binding.action as TactGestureAction)
+      action: typeof binding.action === 'string' && validScreenTouchActions.has(binding.action as TactGestureAction)
         ? binding.action as TactGestureAction
         : defaultBinding.action,
     };
@@ -154,6 +159,7 @@ export function normalizeScreenTouchGestureSettings(
   return {
     oneFingerDoubleTap: normalizeGesture(source.oneFingerDoubleTap, fallback.oneFingerDoubleTap),
     oneFingerTripleTap: normalizeGesture(source.oneFingerTripleTap, fallback.oneFingerTripleTap),
+    twoFingerTap: normalizeGesture(source.twoFingerTap, fallback.twoFingerTap),
     twoFingerDoubleTap: normalizeGesture(source.twoFingerDoubleTap, fallback.twoFingerDoubleTap),
     twoFingerTripleTap: normalizeGesture(source.twoFingerTripleTap, fallback.twoFingerTripleTap),
     threeFingerTap: normalizeGesture(source.threeFingerTap, fallback.threeFingerTap),
@@ -175,6 +181,7 @@ export function mergeScreenTouchGestureSettings(
     ...patch,
     oneFingerDoubleTap: { ...current.oneFingerDoubleTap, ...patch.oneFingerDoubleTap },
     oneFingerTripleTap: { ...current.oneFingerTripleTap, ...patch.oneFingerTripleTap },
+    twoFingerTap: { ...current.twoFingerTap, ...patch.twoFingerTap },
     twoFingerDoubleTap: { ...current.twoFingerDoubleTap, ...patch.twoFingerDoubleTap },
     twoFingerTripleTap: { ...current.twoFingerTripleTap, ...patch.twoFingerTripleTap },
     threeFingerTap: { ...current.threeFingerTap, ...patch.threeFingerTap },
@@ -222,7 +229,7 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
     fingerWritingEnabled: source.fingerWritingEnabled === true,
     penDoubleTap: {
       enabled: rawTap.enabled === true,
-      action: typeof rawTap.action === 'string' && validActions.has(rawTap.action as TactGestureAction)
+      action: typeof rawTap.action === 'string' && validTactActions.has(rawTap.action as TactGestureAction)
         ? rawTap.action as TactGestureAction
         : DEFAULT_ANDROID_INPUT_PREFERENCES.penDoubleTap.action,
       windowMs: Number.isFinite(windowMs)
@@ -282,8 +289,9 @@ export function getAndroidMultiTouchGestureAction(
 ): TactGestureAction | null {
   const key = fingerCount === 1 && tapCount === 2 ? 'oneFingerDoubleTap'
     : fingerCount === 1 && tapCount === 3 ? 'oneFingerTripleTap'
-      : fingerCount === 2 && tapCount === 2 ? 'twoFingerDoubleTap'
-        : fingerCount === 2 && tapCount === 3 ? 'twoFingerTripleTap'
+      : fingerCount === 2 && tapCount === 1 ? 'twoFingerTap'
+        : fingerCount === 2 && tapCount === 2 ? 'twoFingerDoubleTap'
+          : fingerCount === 2 && tapCount === 3 ? 'twoFingerTripleTap'
           : fingerCount === 3 && tapCount === 1 ? 'threeFingerTap'
             : fingerCount === 3 && tapCount === 2 ? 'threeFingerDoubleTap'
               : fingerCount === 3 && tapCount === 3 ? 'threeFingerTripleTap'
@@ -296,17 +304,12 @@ export function settleAndroidMultiTouchTapSequence(
   settings: AndroidMultiTouchGestureSettings,
   sequence: AndroidMultiTouchTapSequence,
 ): TactGestureAction[] {
+  const singleTapAction = getAndroidMultiTouchGestureAction(settings, sequence.fingerCount, 1);
   if (sequence.taps === 2) {
     const doubleTapAction = getAndroidMultiTouchGestureAction(settings, sequence.fingerCount, 2);
     if (doubleTapAction) return [doubleTapAction];
-    const singleThreeFingerAction = sequence.fingerCount === 3
-      ? getAndroidMultiTouchGestureAction(settings, 3, 1)
-      : null;
-    return singleThreeFingerAction ? [singleThreeFingerAction, singleThreeFingerAction] : [];
+    return singleTapAction ? [singleTapAction, singleTapAction] : [];
   }
-  const singleTapAction = sequence.fingerCount === 3
-    ? getAndroidMultiTouchGestureAction(settings, 3, 1)
-    : null;
   return singleTapAction ? [singleTapAction] : [];
 }
 
@@ -354,9 +357,7 @@ export function advanceAndroidMultiTouchTapSequence(
     };
   }
 
-  const singleTapAction = current.fingerCount === 3
-    ? getAndroidMultiTouchGestureAction(settings, 3, 1)
-    : null;
+  const singleTapAction = getAndroidMultiTouchGestureAction(settings, current.fingerCount, 1);
   if (singleTapAction) actions.push(singleTapAction);
   return { sequence: null, actions };
 }

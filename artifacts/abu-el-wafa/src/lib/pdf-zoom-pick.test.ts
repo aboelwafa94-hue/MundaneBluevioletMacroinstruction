@@ -134,6 +134,18 @@ describe('fullscreen PDF point-pick zoom', () => {
     assert.doesNotMatch(workspace.match(/const fitCurrentPdfWidth = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[[^\n]+/)?.[0] ?? '', /toggleFullscreen/);
   });
 
+  it('keeps normal Fit Page anchored to the page where the mode was selected', async () => {
+    const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+    assert.match(workspace, /const fitPageReferencePage = useRef\(initialPage\)/);
+    assert.match(workspace, /if \(nextFit === 'page' && layer === 'page'\) fitPageReferencePage\.current = page/);
+    assert.match(workspace, /sizes\[fitPageReferencePage\.current - 1\] \?\? sizes\[0\]/);
+    const fitEffect = workspace.match(/useEffect\(\(\) => \{\s*if \(!fit \|\| !sizes \|\| !box\.w\) return;[\s\S]*?\n  \}, \[fit, fitRequest,[^\n]+/)?.[0] ?? '';
+    assert.ok(fitEffect, 'Fit Page effect remains identifiable');
+    const fitDependencies = fitEffect.match(/\}, \[([^\]]+)\]\)/)?.[1] ?? '';
+    assert.ok(fitDependencies, 'Fit Page dependencies remain identifiable');
+    assert.doesNotMatch(fitDependencies, /(^|,\s*)page(,|$)/, 'passive page changes must not trigger another fit calculation');
+  });
+
   it('clears point-picking and enables writing when a drawing tool is selected', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
     assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{\s*setZoomPickMode\(null\);\s*if \(tool === 'select'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\) \{\s*switchInputMode\('write'\);/);

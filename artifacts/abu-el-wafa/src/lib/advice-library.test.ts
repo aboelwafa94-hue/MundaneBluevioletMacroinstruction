@@ -124,6 +124,7 @@ test('advice starter library persists, avoids recent repeats, and transfers its 
 
 test('inspiration display settings clamp controls and migrate older saved records', () => {
   localStorage.setItem('aew:advice-settings:v1', JSON.stringify({
+    startupNoticeDurationSeconds: 999,
     floatingButtonSize: 90,
     floatingButtonOpacity: 10,
     floatingButtonLongPressLabel: false,
@@ -140,6 +141,10 @@ test('inspiration display settings clamp controls and migrate older saved record
     studentControlsHideDelay: 5,
     presentationFontScale: 160,
   });
+  saveAdviceDisplaySettings({ ...DEFAULT_ADVICE_DISPLAY_SETTINGS, startupNoticeDurationSeconds: 60 });
+  assert.equal(readAdviceDisplaySettings().startupNoticeDurationSeconds, 60);
+  saveAdviceDisplaySettings({ ...DEFAULT_ADVICE_DISPLAY_SETTINGS, startupNoticeDurationSeconds: 0 });
+  assert.equal(readAdviceDisplaySettings().startupNoticeDurationSeconds, 0);
   localStorage.setItem('aew:advice-settings:v1', JSON.stringify({ floatingButtonEnabled: true }));
   assert.deepEqual(readAdviceDisplaySettings(), { ...DEFAULT_ADVICE_DISPLAY_SETTINGS, floatingButtonEnabled: true });
 });
@@ -158,10 +163,11 @@ test('temporary history storage failures do not prevent choosing advice to displ
   }
 });
 
-test('startup advice is shown after the splash and provides open and fullscreen presentation controls', async () => {
-  const [notice, presentation] = await Promise.all([
+test('startup advice auto-hides on its configured schedule without timing the student presentation', async () => {
+  const [notice, presentation, settings] = await Promise.all([
     readFile(new URL('../components/advice-startup-notice.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/advice-presentation-dialog.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
   ]);
 
   assert.match(notice, /readAdviceDisplaySettings\(\)\.showOnStartup/);
@@ -169,7 +175,11 @@ test('startup advice is shown after the splash and provides open and fullscreen 
   assert.match(notice, /}, 1200\)/);
   assert.match(notice, /attempts < 2/);
   assert.match(notice, /data-testid="startup-advice-notice"/);
+  assert.match(notice, /startupNoticeDurationSeconds/);
+  assert.match(notice, /window\.setTimeout\(\(\) => setVisible\(false\), durationSeconds \* 1000\)/);
+  assert.match(notice, /return \(\) => window\.clearTimeout\(timer\)/);
   assert.match(notice, /onClick=\{\(\) => setPresentationOpen\(true\)\}/);
+  assert.match(settings, /testId="select-advice-startup-duration"[\s\S]*?value: '90', label: t\('دقيقة و30 ثانية', '1 minute 30 seconds'\)/);
   assert.match(presentation, /data-testid="button-toggle-advice-fullscreen"/);
   assert.match(presentation, /setFullscreen\(\(value\) => !value\)/);
 });

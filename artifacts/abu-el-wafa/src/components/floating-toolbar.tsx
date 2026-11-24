@@ -3359,58 +3359,67 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     }
     return <div key={entry.id} className="absolute"
       data-radial-entry={entry.id} style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)' }}>
-      <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
-        {...radialPenHoverProps(`open-${entry.id}`)}
-        data-radial-modern-3d={isModern3D ? 'true' : undefined}
-        data-color-indicator={showColorIndicator ? 'true' : undefined}
-        aria-expanded={isPalette ? fly === 'color' : undefined}
-        data-active={entry.active ? 'true' : 'false'}
-        title={entry.label}
-        disabled={entry.disabled} onClick={(event) => {
-          if (isPalette) toggleFly('color', event);
-          else if (entry.option && entry.active) toggleFly(entry.option, event);
-          else { entry.onClick(); closeAfterSelection(); }
-        }}
-        className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-100 disabled:pointer-events-none',
-          isMate && 'radial-c-tool-button',
-          isClassic && 'radial-classic-tool',
-          entry.active && 'radial-tool-active')}
-        style={{ width: isClassic ? Math.max(42, openSize * 0.20) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
-          height: isClassic ? Math.max(40, openSize * 0.16) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
-          ...radialHoverOffset(x, y),
-          '--radial-active-color': activeRadialColor,
-          ...(isClassic ? {
-            '--classic-tool-icon-size': `${classicIconSize}px`,
-            '--classic-tool-icon-row': `${classicIconRow}px`,
-            '--classic-tool-label-row': `${classicLabelRow}px`,
-            '--classic-tool-detail-row': `${classicDetailRow}px`,
-            '--classic-tool-label-size': `${classicLabelSize}px`,
-          } as CSSProperties : {}) } as CSSProperties}>
-        {isClassic
-          ? <><Icon className="radial-classic-tool-icon radial-tool-motion-icon" style={{ color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }} strokeWidth={entry.active ? 2.9 : 2.65} />
-              <span className="radial-classic-tool-label">{classicLabel}</span>
-              {entry.id === 'pen' && <span className="radial-classic-tool-detail">
-                <i style={{ background: p.color }} />{p.widths[p.level]}
-              </span>}
-            </>
-          : isPalette
-            ? <span className="radial-tool-motion-icon"><span className="radial-c-color-swatch" style={{ background: p.color }} /></span>
-              : <span className="radial-tool-motion-icon">{radialIconVisual(entry.id,
-                <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }}
-                  strokeWidth={entry.active ? 2.9 : 2.65} />,
-                p.presentation.iconSizes.matepad)}</span>}
-      </button>
-      {entry.option && <button type="button" data-radial-ignore-swipe data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
-        aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
-        title={`${entry.label} ${t('خيارات', 'options')}`}
-        className={cn('radial-option-badge absolute z-10 grid size-4 place-items-center rounded-full border shadow-sm',
-          isClassic
-            ? 'radial-classic-option-badge -top-0.5 -end-0.5'
-            : isMate
-              ? 'radial-option-hit-target -bottom-1 -end-1'
-              : '-bottom-0.5 -end-0.5',
-          isMate && 'radial-c-option-badge')}>
-        <ChevronDown className="size-2.5" /></button>}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" data-testid={entry.testId} aria-label={entry.label} aria-pressed={entry.active}
+            {...radialPenHoverProps(`open-${entry.id}`)}
+            data-radial-modern-3d={isModern3D ? 'true' : undefined}
+            data-color-indicator={showColorIndicator ? 'true' : undefined}
+            aria-expanded={isPalette ? fly === 'color' : undefined}
+            data-active={entry.active ? 'true' : 'false'}
+            disabled={entry.disabled} onClick={(event) => {
+              if (isPalette) toggleFly('color', event);
+              else if (entry.option && entry.active) toggleFly(entry.option, event);
+              else { entry.onClick(); closeAfterSelection(); }
+            }}
+            className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-100 disabled:pointer-events-none',
+              isMate && 'radial-c-tool-button',
+              isClassic && 'radial-classic-tool',
+              entry.active && 'radial-tool-active')}
+            style={{ width: isClassic ? Math.max(42, openSize * 0.20) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
+              height: isClassic ? Math.max(40, openSize * 0.16) : isMate ? Math.max(32, itemSize + 4) : itemSize + 2,
+              ...radialHoverOffset(x, y),
+              '--radial-active-color': activeRadialColor,
+              ...(isClassic ? {
+                '--classic-tool-icon-size': `${classicIconSize}px`,
+                '--classic-tool-icon-row': `${classicIconRow}px`,
+                '--classic-tool-label-row': `${classicLabelRow}px`,
+                '--classic-tool-detail-row': `${classicDetailRow}px`,
+                '--classic-tool-label-size': `${classicLabelSize}px`,
+              } as CSSProperties : {}) } as CSSProperties}>
+            {isClassic
+              ? <><Icon className="radial-classic-tool-icon radial-tool-motion-icon" style={{ color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }} strokeWidth={entry.active ? 2.9 : 2.65} />
+                  <span className="radial-classic-tool-label">{classicLabel}</span>
+                  {entry.id === 'pen' && <span className="radial-classic-tool-detail">
+                    <i style={{ background: p.color }} />{p.widths[p.level]}
+                  </span>}
+                </>
+              : isPalette
+                ? <span className="radial-tool-motion-icon"><span className="radial-c-color-swatch" style={{ background: p.color }} /></span>
+                  : <span className="radial-tool-motion-icon">{radialIconVisual(entry.id,
+                    <Icon style={{ width: `${p.presentation.iconSizes.matepad}px`, height: `${p.presentation.iconSizes.matepad}px`, color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }}
+                      strokeWidth={entry.active ? 2.9 : 2.65} />,
+                    p.presentation.iconSizes.matepad)}</span>}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{entry.label}</TooltipContent>
+      </Tooltip>
+      {entry.option && <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" data-radial-ignore-swipe data-testid={`radial-options-${entry.id}`} aria-label={`${entry.label} ${t('خيارات', 'options')}`}
+            aria-expanded={fly === entry.option} onClick={(event) => toggleFly(entry.option!, event)}
+            className={cn('radial-option-badge absolute z-10 grid size-4 place-items-center rounded-full border shadow-sm',
+              isClassic
+                ? 'radial-classic-option-badge -top-0.5 -end-0.5'
+                : isMate
+                  ? 'radial-option-hit-target -bottom-1 -end-1'
+                  : '-bottom-0.5 -end-0.5',
+              isMate && 'radial-c-option-badge')}>
+            <ChevronDown className="size-2.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{`${entry.label} ${t('خيارات', 'options')}`}</TooltipContent>
+      </Tooltip>}
     </div>;
   };
   const mateFixedControls = [
@@ -3510,23 +3519,28 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
            {mateFixedControls.map((control) => {
              const angle = control.angle * Math.PI / 180;
               const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection, y = Math.sin(angle) * orbitRadius;
-             return <button key={control.id} type="button" data-radial-ignore-swipe data-radial-fixed-control
-               data-radial-mode-drag={control.id === 'input-mode' ? 'true' : undefined}
-               data-radial-modern-3d={isModern3D ? 'true' : undefined}
-                {...(control.id === 'input-mode'
-                  ? radialModeDragProps(`fixed-${control.id}`)
-                  : radialPenHoverProps(`fixed-${control.id}`))}
-               data-testid={`radial-${control.id}`} aria-label={control.label} title={control.label}
-               aria-pressed={control.id === 'tool-arc-toggle' ? mateToolArcVisible
-                 : control.id === 'input-mode' ? p.inputMode === 'write' : control.active}
-                aria-expanded={control.id === 'utility-menu' ? fly === 'utility' : undefined}
-               onClick={control.action}
-               className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
-                 control.id === 'input-mode' && cn('size-8', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll'),
-                 control.active && 'radial-fixed-control-active')}
-                style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', ...radialHoverOffset(x, y) }}>
-                <span className="radial-tool-motion-icon">{control.icon}</span>
-             </button>;
+              return <Tooltip key={control.id}>
+                <TooltipTrigger asChild>
+                  <button type="button" data-radial-ignore-swipe data-radial-fixed-control
+                    data-radial-mode-drag={control.id === 'input-mode' ? 'true' : undefined}
+                    data-radial-modern-3d={isModern3D ? 'true' : undefined}
+                    {...(control.id === 'input-mode'
+                      ? radialModeDragProps(`fixed-${control.id}`)
+                      : radialPenHoverProps(`fixed-${control.id}`))}
+                    data-testid={`radial-${control.id}`} aria-label={control.label}
+                    aria-pressed={control.id === 'tool-arc-toggle' ? mateToolArcVisible
+                      : control.id === 'input-mode' ? p.inputMode === 'write' : control.active}
+                    aria-expanded={control.id === 'utility-menu' ? fly === 'utility' : undefined}
+                    onClick={control.action}
+                    className={cn('radial-fixed-control absolute z-[4] grid size-7 place-items-center rounded-full border shadow-sm',
+                      control.id === 'input-mode' && cn('size-8', p.inputMode === 'write' ? 'radial-mode-write' : 'radial-mode-scroll'),
+                      control.active && 'radial-fixed-control-active')}
+                    style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: 'translate(-50%, -50%)', ...radialHoverOffset(x, y) }}>
+                    <span className="radial-tool-motion-icon">{control.icon}</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{control.label}</TooltipContent>
+              </Tooltip>;
            })}
          </>}
       </div>
@@ -3674,45 +3688,54 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           const active = entry.active ?? (radialTool === 'shapes' ? isShape
             : TOOLBAR_ITEMS.includes(radialTool as ToolbarItem) && p.tool === radialTool);
           const showColorIndicator = Boolean(active && radialEntryShowsColor(entry.id));
-          return <button key={item} type="button" data-radial-fixed-control
-            data-radial-modern-3d={isModern3D ? 'true' : undefined}
-            {...radialPenHoverProps(`closed-${item}`)}
-            data-testid={`radial-closed-tool-${item}`} aria-label={entry.label} title={entry.label}
-            aria-pressed={active}
-            disabled={entry.disabled}
-            data-color-indicator={showColorIndicator ? 'true' : undefined}
-            onClick={(event) => {
-              if (entry.option && active) {
-                if (!open) setOpen(true);
-                toggleFly(entry.option, event);
-              } else {
-                entry.onClick();
-                closeAfterSelection();
-              }
-            }}
-            className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
-              active && 'radial-fixed-control-active')}
-            style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) } as CSSProperties}>
-            <span className="radial-tool-motion-icon">{radialIconVisual(entry.id,
-              <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.9, opacity: 1 }} strokeWidth={2.9} />, 16)}</span>
-          </button>;
+          return <Tooltip key={item}>
+            <TooltipTrigger asChild>
+              <button type="button" data-radial-fixed-control
+                data-radial-modern-3d={isModern3D ? 'true' : undefined}
+                {...radialPenHoverProps(`closed-${item}`)}
+                data-testid={`radial-closed-tool-${item}`} aria-label={entry.label}
+                aria-pressed={active}
+                disabled={entry.disabled}
+                data-color-indicator={showColorIndicator ? 'true' : undefined}
+                onClick={(event) => {
+                  if (entry.option && active) {
+                    if (!open) setOpen(true);
+                    toggleFly(entry.option, event);
+                  } else {
+                    entry.onClick();
+                    closeAfterSelection();
+                  }
+                }}
+                className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
+                  active && 'radial-fixed-control-active')}
+                style={{ left: position.left - 14, top: position.top - 14, '--radial-active-color': activeRadialColor, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) } as CSSProperties}>
+                <span className="radial-tool-motion-icon">{radialIconVisual(entry.id,
+                  <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.9, opacity: 1 }} strokeWidth={2.9} />, 16)}</span>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side={position.top > closedMateCenterY ? 'top' : 'bottom'}>{entry.label}</TooltipContent>
+          </Tooltip>;
         })}
-        <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
-          data-radial-modern-3d={isModern3D ? 'true' : undefined}
-          title={t(`الأداة الحالية: ${centerToolLabel} — انقر للفتح أو اسحب للتحريك`, `Current tool: ${centerToolLabel} — click to open or drag to move`)}
-          aria-expanded={open} onClick={onRadialCenterClick}
-          onPointerDown={onRadialCenterPointerDown} onPointerMove={onRadialCenterPointerMove}
-          onPointerUp={onRadialCenterPointerUp} onPointerCancel={onRadialCenterPointerUp}
-          onKeyDown={onGripKey}
-          className={cn('radial-closed-center absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
-            p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
-          style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
-          {radialIconVisual(centerToolIconId,
-            <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
-            isModern3D ? 20 : 16)}
-          {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
-            className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
+              data-radial-modern-3d={isModern3D ? 'true' : undefined}
+              aria-expanded={open} onClick={onRadialCenterClick}
+              onPointerDown={onRadialCenterPointerDown} onPointerMove={onRadialCenterPointerMove}
+              onPointerUp={onRadialCenterPointerUp} onPointerCancel={onRadialCenterPointerUp}
+              onKeyDown={onGripKey}
+              className={cn('radial-closed-center absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
+                p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
+              style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
+              {radialIconVisual(centerToolIconId,
+                <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
+                isModern3D ? 20 : 16)}
+              {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
+                className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t(`الأداة الحالية: ${centerToolLabel} — انقر للفتح أو اسحب للتحريك`, `Current tool: ${centerToolLabel} — click to open or drag to move`)}</TooltipContent>
+        </Tooltip>
       </>}
       {!open && !isMate && <>
         <button type="button" data-testid="button-radial-open" aria-label={t('فتح أدوات التعليق', 'Open annotation tools')} onClick={() => setOpen(true)}

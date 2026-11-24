@@ -12,5 +12,7 @@ export const modules: ModuleMap = {
   "./components/mockups/settings-navigation/Current.tsx": () => import("../components/mockups/settings-navigation/Current.tsx"),
   "./components/mockups/settings-navigation/Refined.tsx": () => import("../components/mockups/settings-navigation/Refined.tsx"),
   "./components/mockups/startup-splash-contrast/ContrastFix.tsx": () => import("../components/mockups/startup-splash-contrast/ContrastFix.tsx"),
-  "./components/mockups/startup-splash-contrast/Current.tsx": () => import("../components/mockups/startup-splash-contrast/Current.tsx")
+  "./components/mockups/startup-splash-contrast/Current.tsx": () => import("../components/mockups/startup-splash-contrast/Current.tsx"),
+  "./components/mockups/sticker-library-tablet/Current.tsx": () => import("../components/mockups/sticker-library-tablet/Current.tsx"),
+  "./components/mockups/sticker-library-tablet/TabletPicker.tsx": () => import("../components/mockups/sticker-library-tablet/TabletPicker.tsx")
 };

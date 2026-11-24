@@ -21,6 +21,12 @@ Before changing the whiteboard scroll axis, capture the current page-relative an
 
 Keep split-pane zoom linking explicitly optional and separate from scroll synchronization. When zoom linking is off, each document retains its own zoom and reading anchor; when on, the active pane controls the other pane without replacing either document's saved view.
 
+In normal PDF reading, keep Fit Page anchored to the page where the user explicitly applied it; scrolling to another page must not repeatedly change zoom. Recalculate on a new fit request or viewport/geometry change, not on passive page tracking.
+
+**Why:** Mixed page dimensions can feed fit zoom changes back into visible-page detection, making the first page appear to jump or oscillate near a page boundary.
+
+**How to apply:** Test a PDF with different first and second page ratios, start in Fit Page, and scroll away and back; verify page position and zoom stay stable while explicit Fit Page still uses the page where it was selected.
+
 Dropping a second library document into a single-reader workspace should open a side-by-side split. In split/compare mode, the center divider should offer document swapping and orientation switching; swapping exchanges which document occupies each pane size, while orientation changes preserve the current ratio.
 
 Show one shared annotation toolbar across multiple open panes. Pointer activation of a pane switches the toolbar to that document's independently saved tool, brush, color, width, eraser, preset, and quick-color state; keep toolbar placement and appearance shared.
