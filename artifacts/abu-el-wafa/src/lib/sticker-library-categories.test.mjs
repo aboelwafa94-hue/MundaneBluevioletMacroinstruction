@@ -20,6 +20,8 @@ test('sticker categories expose all, recent, favorites, no-group, and saved grou
 
 test('the add action is contextual for the active group or general library', () => {
   assert.match(dialog, /data-testid="sticker-category-add"/);
+  assert.match(dialog, /data-testid="sticker-add-menu"/);
+  assert.match(dialog, /side="top" className="theme-chrome z-\[140\] min-w-52"/);
   assert.match(dialog, /startUpload\(activeGroup\.id\)/);
   assert.match(dialog, /startUpload\(null\)/);
   assert.match(dialog, /startImport\(group\.id\)/);

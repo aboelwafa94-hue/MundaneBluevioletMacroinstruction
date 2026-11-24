@@ -354,7 +354,7 @@ export default function StickerLibraryPanel({ open, onOpenChange, onInsert }: Pr
           aria-pressed={searchOpen} className={`${iconButtonClass} border-transparent bg-transparent text-muted-foreground`}><Search className="size-4" /></button>
         {!activeGroup && <DropdownMenu dir="rtl">
           <DropdownMenuTrigger asChild><button type="button" className={`${iconButtonClass} border-transparent bg-transparent text-muted-foreground`} aria-label={t('خيارات المكتبة', 'Library options')}><MoreVertical className="size-4" /></button></DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="theme-chrome min-w-48">
+          <DropdownMenuContent align="end" className="theme-chrome z-[140] min-w-48">
             <DropdownMenuLabel>{t('المكتبة المحلية', 'Local library')}</DropdownMenuLabel>
             <DropdownMenuItem className="min-h-10" disabled={busy} onSelect={() => void exportZip()}><Download className="size-4" />{t('تصدير المكتبة ZIP', 'Export library ZIP')}</DropdownMenuItem>
           </DropdownMenuContent>
@@ -451,7 +451,7 @@ export default function StickerLibraryPanel({ open, onOpenChange, onInsert }: Pr
                 className={`absolute end-1 top-1 z-[1] grid size-6 place-items-center rounded-full border border-border/70 bg-background/95 shadow-sm ${item.favorite ? 'text-amber-500' : 'text-muted-foreground'}`}><Star className={`size-3.5 ${item.favorite ? 'fill-current' : ''}`} /></button>
               <DropdownMenu dir="rtl">
                 <DropdownMenuTrigger asChild><button type="button" aria-label={t(`خيارات ${item.name}`, `Options for ${item.name}`)} className="absolute start-1 top-1 z-[1] grid size-6 place-items-center rounded-full border border-border/70 bg-background/95 text-muted-foreground shadow-sm"><MoreVertical className="size-3.5" /></button></DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="theme-chrome max-h-72 min-w-48 overflow-y-auto">
+                <DropdownMenuContent align="start" className="theme-chrome z-[140] max-h-72 min-w-48 overflow-y-auto">
                   <DropdownMenuItem className="min-h-10" onSelect={() => startEdit(item)}><Pencil className="size-4" />{t('التفاصيل والقص', 'Details and crop')}</DropdownMenuItem>
                   <DropdownMenuLabel>{t('إضافة إلى مجموعة', 'Add to group')}</DropdownMenuLabel>
                   <DropdownMenuItem className="min-h-10" onSelect={() => assignToGroup(item, null)}><Folder className="size-4" />{t('بدون مجموعة', 'No group')}</DropdownMenuItem>
@@ -480,7 +480,7 @@ export default function StickerLibraryPanel({ open, onOpenChange, onInsert }: Pr
             <button type="button" onClick={() => setActiveCategory(`group:${group.id}`)} aria-pressed={activeCategory === `group:${group.id}`} aria-label={group.name} title={group.name} data-testid={`sticker-category-group-${group.id}`}
               className={`grid size-10 place-items-center rounded-xl ${activeCategory === `group:${group.id}` ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}><span className="text-xl leading-none">{group.icon || '📁'}</span></button>
             <DropdownMenu dir="rtl"><DropdownMenuTrigger asChild><button type="button" aria-label={t(`خيارات مجموعة ${group.name}`, `Options for ${group.name}`)} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><MoreVertical className="size-3.5" /></button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="theme-chrome min-w-52">
+              <DropdownMenuContent align="end" className="theme-chrome z-[140] min-w-52">
                 <DropdownMenuLabel>{group.icon} {group.name}</DropdownMenuLabel>
                 <DropdownMenuItem className="min-h-10" onSelect={() => startImport(group.id)}><Upload className="size-4" />{t('استيراد ZIP إلى المجموعة', 'Import ZIP into group')}</DropdownMenuItem>
                 <DropdownMenuItem className="min-h-10" disabled={busy} onSelect={() => void exportZip(group.id)}><Download className="size-4" />{t('تصدير المجموعة ZIP', 'Export group ZIP')}</DropdownMenuItem>
@@ -499,7 +499,7 @@ export default function StickerLibraryPanel({ open, onOpenChange, onInsert }: Pr
             className="grid size-10 shrink-0 place-items-center rounded-xl bg-[hsl(var(--petrol))] text-white shadow-sm disabled:opacity-50"><Plus className="size-6" /></button>
           : <DropdownMenu dir="rtl"><DropdownMenuTrigger asChild><button type="button" aria-label={t('إضافة للملصقات أو إنشاء مجموعة', 'Add stickers or create a group')} title={t('إضافة', 'Add')} data-testid="sticker-category-add"
             className="grid size-10 shrink-0 place-items-center rounded-xl bg-[hsl(var(--petrol))] text-white shadow-sm"><Plus className="size-6" /></button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top" className="theme-chrome min-w-52">
+             <DropdownMenuContent align="start" side="top" className="theme-chrome z-[140] min-w-52" data-testid="sticker-add-menu">
               <DropdownMenuLabel>{t('إضافة إلى المكتبة العامة', 'Add to main library')}</DropdownMenuLabel>
               <DropdownMenuItem className="min-h-10" disabled={busy} onSelect={() => startUpload(null)}><ImagePlus className="size-4" />{t('إضافة صور', 'Add images')}</DropdownMenuItem>
               <DropdownMenuItem className="min-h-10" onSelect={beginCreateGroup}><FolderPlus className="size-4" />{t('إنشاء مجموعة جديدة', 'Create a new group')}</DropdownMenuItem>

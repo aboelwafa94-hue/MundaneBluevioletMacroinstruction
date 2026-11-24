@@ -310,6 +310,9 @@ function ShapeToolPicker({ selected, onSelect, testPrefix, t, settings, onStyleC
 }) {
   const style = shapeToolStyle(settings, selected);
   return <div data-testid={`shape-picker-${testPrefix}`} className="max-h-[min(56dvh,24rem)] w-[min(19rem,calc(100vw-2rem))] space-y-2 overflow-y-auto overscroll-contain pe-1">
+    <p data-testid={`${testPrefix}-shape-draw-help`} className="rounded-md bg-secondary/60 px-2 py-1.5 text-[10px] leading-relaxed text-muted-foreground">
+      {t('اختر الشكل ثم اسحب بالماوس أو القلم لرسمه؛ اختيار الشكل يفعّل وضع الكتابة تلقائيًا.', 'Choose a shape and drag with a mouse or pen; selecting a shape automatically enables Write mode.')}
+    </p>
     {SHAPE_GROUPS.map((group) => <section key={group.id} className="space-y-1">
       <h4 className="px-1 text-[10px] font-semibold text-muted-foreground">{t(group.ar, group.en)}</h4>
       <div className="grid grid-cols-3 gap-1">
@@ -689,13 +692,14 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
   );
 }
 
-function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; profileKind: 'pen' | 'highlight' }) {
+function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolbarProps; profileKind: 'pen' | 'highlight'; onClose?: () => void }) {
   const { t } = useSettings();
   const isHighlight = profileKind === 'highlight';
   const profileId: DrawingProfileId = isHighlight ? 'highlight' : p.brush;
   const profile = p.drawingProfiles[profileId];
   const change = (patch: Partial<DrawingToolProfile>) => p.onDrawingProfileChange(profileId, patch);
   const showRoundness = isHighlight || p.brush === 'marker';
+  const MarkerIcon = BRUSH_META.marker.icon;
   const pressureLabel = !p.pressureModeEnabled
     ? t('الضغط متوقف من إعدادات القلم العامة؛ لا يُطبّق الآن.', 'Pressure is disabled in general pen settings and is not applied.')
     : p.pressureCapability === 'available'
@@ -707,6 +711,20 @@ function DrawingToolOptionsPanel({ p, profileKind }: { p: FloatingToolbarProps; 
         : t('لم يُرصد ضغط متغير بعد. TACT قد يظهر كفأرة؛ نوع الإدخال هو ما يبلّغه النظام.', 'No variable pressure has been detected. TACT may report as a mouse; this reflects the input type reported by the system.');
   return (
     <div data-testid={`drawing-options-${profileKind}`} className="drawing-options-panel w-full min-w-0 space-y-1 overflow-x-hidden pe-1">
+      <section data-testid="drawing-tool-family-switcher" className="grid grid-cols-2 gap-1" aria-label={t('اختيار أداة الكتابة', 'Choose drawing tool')}>
+        <button type="button" data-testid={`${profileKind}-switch-marker`} aria-pressed={!isHighlight && p.tool === 'pen' && p.brush === 'marker'}
+          onClick={() => { p.onBrush('marker'); p.onTool('pen'); onClose?.(); }}
+          className={cn('flex min-h-9 items-center justify-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-colors',
+            !isHighlight && p.tool === 'pen' && p.brush === 'marker' ? 'border-[hsl(var(--petrol)/.55)] bg-secondary text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+          <MarkerIcon className="size-4" />{t('ماركر', 'Marker')}
+        </button>
+        <button type="button" data-testid={`${profileKind}-switch-highlight`} aria-pressed={isHighlight}
+          onClick={() => { p.onTool('highlight'); onClose?.(); }}
+          className={cn('flex min-h-9 items-center justify-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-colors',
+            isHighlight ? 'border-[hsl(var(--petrol)/.55)] bg-secondary text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+          <Highlighter className="size-4" />{t('هايلايتر', 'Highlighter')}
+        </button>
+      </section>
       {!isHighlight && <>
         <section data-testid="drawing-tip-section" className="space-y-1">
         <h4 className="text-[10px] font-semibold text-muted-foreground">{t('نوع رأس القلم', 'Pen tip')}</h4>
@@ -1718,7 +1736,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           )}
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-pen" aria-label={t('خيارات القلم', 'Pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'pen' && (
-            <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات القلم', 'Pen settings')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}><DrawingToolOptionsPanel p={p} profileKind="pen" /></Flyout>
+            <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات القلم', 'Pen settings')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}><DrawingToolOptionsPanel p={p} profileKind="pen" onClose={() => setFly(null)} /></Flyout>
           )}
         </div>
 
@@ -1731,7 +1749,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             {floatingBarIcon('highlight', <Highlighter className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
-          {fly === 'highlight' && <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}><DrawingToolOptionsPanel p={p} profileKind="highlight" /></Flyout>}
+          {fly === 'highlight' && <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}><DrawingToolOptionsPanel p={p} profileKind="highlight" onClose={() => setFly(null)} /></Flyout>}
         </div>
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: barOrder.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
@@ -2428,8 +2446,8 @@ function SmartDockToolbar({ p, fly, setFly }: {
   const toggleFly = (value: Fly) => setFly(fly === value ? null : value);
 
   const renderFlyout = (kind: Fly) => {
-    if (kind === 'pen') return <DrawingToolOptionsPanel p={p} profileKind="pen" />;
-    if (kind === 'highlight') return <DrawingToolOptionsPanel p={p} profileKind="highlight" />;
+    if (kind === 'pen') return <DrawingToolOptionsPanel p={p} profileKind="pen" onClose={() => setFly(null)} />;
+    if (kind === 'highlight') return <DrawingToolOptionsPanel p={p} profileKind="highlight" onClose={() => setFly(null)} />;
     if (kind === 'eraser') return <EraserOptionsPanel p={p} onClose={() => setFly(null)} />;
     if (kind === 'shape') return <ShapeToolPicker selected={p.shape} testPrefix="smart-dock-shape" t={t}
       settings={p.shapeToolSettings} onStyleChange={p.onShapeToolStyleChange}
@@ -3809,8 +3827,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           supportsOpacity={p.tool === 'pen' || p.tool === 'highlight' || p.tool === 'text' || SHAPES.includes(p.tool as ShapeTool)}
           onApply={p.onQuickColor} activeColor={p.color} theme={p.presentation.theme}
           testPrefix="radial-edit" side="bottom" />}
-       {fly === 'pen' && <DrawingToolOptionsPanel p={p} profileKind="pen" />}
-       {fly === 'highlight' && <DrawingToolOptionsPanel p={p} profileKind="highlight" />}
+       {fly === 'pen' && <DrawingToolOptionsPanel p={p} profileKind="pen" onClose={() => setFly(null)} />}
+       {fly === 'highlight' && <DrawingToolOptionsPanel p={p} profileKind="highlight" onClose={() => setFly(null)} />}
         {fly === 'eraser' && <EraserOptionsPanel p={p} onClose={close} />}
         {fly === 'shape' && <div className="space-y-3">
           <ShapeToolPicker selected={p.shape} testPrefix="radial-shape" t={t}

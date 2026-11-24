@@ -493,6 +493,11 @@ test('Android finger writing is enabled only by its toggle and pen-only mode sti
   assert.equal(shouldAllowPointerPanning('touch', false, false, false), false);
 });
 
+test('desktop mouse can draw with an active writing tool but remains scroll-only in scroll mode', () => {
+  assert.equal(canUseAnnotationPointer('mouse', false, false, true), true);
+  assert.equal(canUseAnnotationPointer('mouse', false, false, false), false);
+});
+
 test('teacher selection owns the workspace pointer stream on every device', () => {
   assert.equal(shouldYieldWorkspacePointerToTeacherSelection(true), true);
   assert.equal(shouldYieldWorkspacePointerToTeacherSelection(false), false);
