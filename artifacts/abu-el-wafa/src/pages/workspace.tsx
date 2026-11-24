@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
@@ -14,6 +14,7 @@ import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-laye
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { AdvicePresentationDialog } from '@/components/advice-presentation-dialog';
+const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import { InspirationFloatingButton } from '@/components/inspiration-floating-button';
 import { chooseAdviceForDisplay, rememberAdviceForDisplay, type AdviceItem } from '@/lib/advice-library';
 import { QuickControlCenter } from '@/components/quick-control-center';
@@ -52,7 +53,7 @@ import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLib
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
+  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageCropInsets, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
 } from '@/lib/annotations';
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
@@ -2430,6 +2431,7 @@ function Workspace({
   const [whiteboardExportBusy, setWhiteboardExportBusy] = useState(false);
   const [whiteboardPageManagerOpen, setWhiteboardPageManagerOpen] = useState(false);
   const [imageInsertBusy, setImageInsertBusy] = useState(false);
+  const [stickerLibraryOpen, setStickerLibraryOpen] = useState(false);
   const [whiteboardPdfImportProgress, setWhiteboardPdfImportProgress] = useState<{ done: number; total: number } | null>(null);
   const [pdfAnnotationExportOpen, setPdfAnnotationExportOpen] = useState(false);
   const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
@@ -5210,7 +5212,7 @@ function Workspace({
     };
   }, [t]);
 
-  const insertImageOnActivePage = useCallback(async (file: File) => {
+  const insertImageOnActivePage = useCallback(async (file: File, crop?: ImageCropInsets): Promise<boolean> => {
     setImageInsertBusy(true);
     try {
       const fileError = localImageFileError(file);
@@ -5252,6 +5254,7 @@ function Workspace({
         opacity: 1,
         placement: 'behind',
         lockAspectRatio: true,
+        ...(crop ? { crop } : {}),
       };
       const key = annotationKeyFor(layer, page);
       const current = await loadAnnotationRecord(key);
@@ -5266,12 +5269,14 @@ function Workspace({
         title: t('تم إدراج الصورة في الصفحة الحالية', 'Image inserted on the current page'),
         description: t('أُضيفت كعنصر مستقل يمكنك تحريكه وتغيير حجمه، دون تعديل ملف PDF الأصلي.', 'The image is a separate movable and resizable annotation; the original document remains unchanged.'),
       });
+      return true;
     } catch (error) {
       toast({
         title: t('تعذر إدراج الصورة', 'Could not insert the image'),
         description: error instanceof Error ? error.message : t('حدث خطأ غير متوقع.', 'An unexpected error occurred.'),
         variant: 'destructive',
       });
+      return false;
     } finally {
       setImageInsertBusy(false);
     }
@@ -6278,11 +6283,17 @@ function Workspace({
             </div>;
             if (item === 'whiteboard') return ordered(<button type="button" data-testid="button-toggle-whiteboard" onClick={() => invokeMainToolbarAction(item)} aria-pressed={layer === 'board'} title={mainToolbarLabels[item] + hint('toggleBoard')} className={cn('grid h-9 shrink-0 place-items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors sm:flex', layer === 'board' ? 'border-transparent bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)]' : 'border-border/80 hover:bg-secondary')}><Presentation className="size-4" /><span className="hidden xl:inline">{mainToolbarLabels[item]}</span></button>);
             if (item === 'scientific-library') return ordered(<IconBtn testId="button-main-toolbar-scientific-library" label={mainToolbarLabels[item]} onClick={() => invokeMainToolbarAction(item)}><BookOpen className="size-4" /></IconBtn>);
-            if (item === 'insert-image') return ordered(<IconBtn testId="button-insert-image-current-page"
-              label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
-              disabled={!meta || imageInsertBusy} onClick={() => invokeMainToolbarAction(item)}>
-              {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
-            </IconBtn>);
+            if (item === 'insert-image') return ordered(<div className="flex items-center gap-0.5">
+              <IconBtn testId="button-insert-image-current-page"
+                label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
+                disabled={!meta || imageInsertBusy} onClick={() => invokeMainToolbarAction(item)}>
+                {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+              </IconBtn>
+              <IconBtn testId="button-open-sticker-library" label={t('فتح مكتبة الملصقات', 'Open sticker library')}
+                disabled={!meta} onClick={() => setStickerLibraryOpen(true)}>
+                <Sticker className="size-4" />
+              </IconBtn>
+            </div>);
             if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
             if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
             if (item === 'files') return ordered(<IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => invokeMainToolbarAction(item)}><PanelRight className="size-4" /></IconBtn>);
@@ -6322,6 +6333,10 @@ function Workspace({
                 {item === 'files' && filesOpen && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
                 {item === 'calculator' && calc.open && <Check className="ms-auto size-3.5 text-[hsl(var(--gold))]" />}
               </DropdownMenuItem>)}
+              <DropdownMenuItem data-testid="menu-open-sticker-library" disabled={!meta}
+                onSelect={() => setStickerLibraryOpen(true)} className="min-h-10 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
+                <Sticker className="size-4" /><span>{t('مكتبة الملصقات', 'Sticker library')}</span>
+              </DropdownMenuItem>
               {canAccessTeacherTools && !floatingBarContainsTeacherTools && <DropdownMenuItem data-testid="menu-open-teacher-tools" onSelect={() => setTeacherMenuOpen(true)} className="min-h-9 cursor-pointer gap-2.5 text-xs focus:bg-[hsl(var(--petrol)/0.2)] focus:text-foreground">
                 <ClipboardCheck className="size-4" /><span>{t('أدوات المعلم', 'Teaching tools')}</span>
               </DropdownMenuItem>}
@@ -6383,6 +6398,16 @@ function Workspace({
         onPrevious={adviceHistory.length ? previousAdvice : undefined}
         onSelectItem={selectAdvice}
       />
+      <Suspense fallback={null}>
+        <StickerLibraryDialog
+          open={stickerLibraryOpen}
+          onOpenChange={setStickerLibraryOpen}
+          onInsert={async (file, crop) => {
+            const inserted = await insertImageOnActivePage(file, crop);
+            if (!inserted) throw new Error(t('تعذر إدراج الملصق. راجع رسالة الخطأ ثم حاول مرة أخرى.', 'The sticker was not inserted. Review the error and try again.'));
+          }}
+        />
+      </Suspense>
       {shortcutOwner && <InspirationFloatingButton hidden={advicePresentationOpen} onOpen={() => { void chooseAdvice(); }} />}
 
       {renderError && !isFs && (
@@ -6420,6 +6445,8 @@ function Workspace({
                 {readerControls.collapseLevel >= 1 && <>
                   <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
                   <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
+                   <IconBtn testId="button-open-sticker-library-fullscreen" label={t('مكتبة الملصقات', 'Sticker library')}
+                     disabled={!meta} onClick={() => setStickerLibraryOpen(true)}><Sticker className="size-4" /></IconBtn>
                   {showScientificLibraryShortcut && <IconBtn testId="button-open-scientific-library-bottom-left"
                     label={t('المكتبة العلمية', 'Scientific library')}
                     onClick={() => { void onOpenScientificLibrary(); }}>
