@@ -55,14 +55,21 @@ test('fullscreen stays fixed on the left and back navigation stays fixed on the 
 
   assert.ok(control, 'expected a reusable fullscreen toggle button');
   assert.match(control, /data-testid="button-fullscreen-toggle-pinned"/);
-  assert.match(control, /isFs \? '' : 'absolute right-3 top-3 z-\[90\]'/);
+  assert.doesNotMatch(control, /absolute right-3 top-3/);
   assert.match(control, /isFs \? <Minimize2 className="size-4" \/> : <Maximize2 className="size-4" \/>/);
-  assert.match(workspaceSource, /!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton/);
+  assert.match(workspaceSource, /!hidePinnedFullscreenExit && fullscreenToggleButton/);
   assert.match(workspaceSource, /fullscreenBackOffset[\s\S]*calc\(max\(2\.75rem, env\(safe-area-inset-top, 0px\)\) \+ 3rem\)/);
   assert.match(workspaceSource, /fullscreenBackOffset=\{layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\}/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);
   assert.match(workspaceSource, /data-testid="fullscreen-right-utility-controls"/);
   assert.match(workspaceSource, /data-testid="workspace-floating-toolbar-host"[\s\S]*?style=\{\{ top: 0 \}\}/);
+});
+
+test('normal-mode fullscreen button sits beside the workspace mode menu and targets the active pane', () => {
+  assert.match(workspaceSource, /data-testid="button-workspace-fullscreen-toggle"/);
+  assert.match(workspaceSource, /\{workspaceOpenModeMenu\}\s*\{showWorkspaceFullscreenToggle && workspaceFullscreenToggle\}/);
+  assert.match(workspaceSource, /new Event\('aew:toggle-workspace-fullscreen'\)/);
+  assert.match(workspaceSource, /window\.addEventListener\('aew:toggle-workspace-fullscreen', onToggleWorkspaceFullscreen\)/);
 });
 
 test('floating hidden mode keeps one fullscreen toggle available in normal and fullscreen states', () => {

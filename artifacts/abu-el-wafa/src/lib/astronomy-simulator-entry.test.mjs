@@ -10,7 +10,7 @@ const simulator = read('../pages/astronomy-simulator.tsx');
 
 test('the astronomy lab is directly routed and reachable from science navigation', () => {
   assert.ok(app.includes('<Route path="/astronomy-simulator" component={AstronomySimulator} />'));
-  assert.match(library, /data-testid="button-open-astronomy-simulator"[^]*navigate\('\/astronomy-simulator\?from=%2F'\)/);
+  assert.match(library, /testId="button-open-astronomy-simulator"[^]*navigate\('\/astronomy-simulator\?from=%2F'\)/);
   assert.match(scientificLibrary, /data-testid="button-open-astronomy-simulator"[^]*navigate\('\/astronomy-simulator\?from=%2Fscientific-library'\)/);
 });
 
