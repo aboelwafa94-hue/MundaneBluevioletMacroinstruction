@@ -67,6 +67,46 @@ test('recognizes a closed triangle', () => {
   assert.equal(recognizeSmartShape(flat(points))?.type, 'triangle');
 });
 
+test('recognizes a closed non-rectangular polygon without forcing it into a rectangle', () => {
+  const corners = Array.from({ length: 5 }, (_, i) => {
+    const angle = -Math.PI / 2 + (Math.PI * 2 * i) / 5;
+    return { x: 100 + Math.cos(angle) * 65, y: 80 + Math.sin(angle) * 65 };
+  });
+  corners.push(corners[0]);
+  const points = corners.slice(0, -1).flatMap((point, i) =>
+    line(point.x, point.y, corners[i + 1].x, corners[i + 1].y, 12).slice(i === 0 ? 0 : 1));
+  const shape = recognizeSmartShape(flat(points));
+  assert.equal(shape?.type, 'polyline');
+  assert.equal(shape?.closed, true);
+  assert.equal(shape?.points?.length, 10);
+});
+
+test('recognizes a rounded, scalloped cloud outline as a closed shape', () => {
+  const points = Array.from({ length: 144 }, (_, i) => {
+    const angle = (Math.PI * 2 * i) / 143;
+    const radius = 1 + 0.24 * Math.cos(8 * angle);
+    return { x: 100 + 75 * radius * Math.cos(angle), y: 80 + 50 * radius * Math.sin(angle) };
+  });
+  const shape = recognizeSmartShape(flat(points));
+  assert.equal(shape?.type, 'polyline');
+  assert.equal(shape?.closed, true);
+  assert.ok((shape?.points?.length ?? 0) >= 20);
+});
+
+test('cleans a one-stroke cuboid wireframe into straight connected edges', () => {
+  const corners = [
+    { x: 0, y: 30 }, { x: 60, y: 30 }, { x: 60, y: 90 }, { x: 0, y: 90 },
+    { x: 30, y: 60 }, { x: 90, y: 60 }, { x: 90, y: 0 }, { x: 60, y: 30 },
+  ];
+  const points = corners.flatMap((point, i) => i === 0 ? [] : line(
+    corners[i - 1].x, corners[i - 1].y, point.x, point.y, 12,
+  ).slice(1));
+  const shape = recognizeSmartShape(flat(points));
+  assert.equal(shape?.type, 'polyline');
+  assert.equal(shape?.closed, undefined);
+  assert.ok((shape?.points?.length ?? 0) >= 14);
+});
+
 test('recognizes a closed ellipse', () => {
   const points = Array.from({ length: 48 }, (_, i) => {
     const angle = (Math.PI * 2 * i) / 47;
@@ -218,6 +258,7 @@ test('TACT-style Pointer Down and coordinate hold recognize shapes without press
   const shape = recognizeSmartShape(flat(points));
   assert.equal(shape?.type, 'rect');
   assert.equal(hasVariablePenPressure(tactPointerDown.pointerType, undefined, undefined), false);
+  assert.equal(recognizeSmartShape(flat(points), { pointerType: 'mouse' })?.type, 'rect');
   assert.equal(isSmartShapeHoldStable({
     activePointerId: tactPointerDown.pointerId,
     pointerId: tactPointerDown.pointerId,
@@ -269,4 +310,5 @@ test('a hold is cancelled when the pointer lifts, changes stroke, or moves away'
   assert.equal(isSmartShapeHoldStable({ ...base, activePointerId: null }), false);
   assert.equal(isSmartShapeHoldStable({ ...base, currentStrokeId: 'stroke-b' }), false);
   assert.equal(isSmartShapeHoldStable({ ...base, endX: 20 }), false);
+  assert.equal(isSmartShapeHoldStable({ ...base, gestureKind: 'pencil' }), true);
 });

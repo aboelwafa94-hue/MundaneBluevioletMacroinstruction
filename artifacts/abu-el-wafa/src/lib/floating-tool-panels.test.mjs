@@ -75,7 +75,7 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
   assert.match(source, /'max-h-\[min\(68dvh,440px\)\] p-2\.5'/);
   assert.match(source, /<ToolSettingsPanel asChild variant="body"/);
-  assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);
+  assert.match(source, /\['eraser', 'pen', 'pencil', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*overscroll-behavior:\s*contain/s);
   assert.match(css, /\.eraser-mode-grid\s*\{[^}]*repeat\(auto-fit,\s*minmax\(min\(100%,\s*88px\),\s*1fr\)\)/s);
@@ -102,13 +102,12 @@ test('drawing tool settings open beside their trigger with a fixed header and sc
   ]);
   assert.equal((source.match(/toolSettings(?:\s|=)/g) ?? []).length >= 4, true,
     'main toolbar and smart dock should opt into the shared settings surface');
-  assert.match(source, /radialToolSettings = \['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
-  assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)/);
-  assert.match(source, /radialToolSettings\s*\?\s*'radial-tool-settings-popover w-\[min\(380px,calc\(100vw-16px\)\)\]'/);
+  assert.match(source, /radialToolSettings = \['pen', 'pencil', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
+  assert.match(source, /radialToolSettings\s*\?\s*'radial-tool-settings-popover w-\[min\(340px,calc\(100vw-16px\)\)\]'/);
   assert.match(source, /className="tool-settings-scroll"/);
   assert.match(source, /data-testid="button-close-tool-settings"/);
   assert.match(source, /const anchorToSource = anchorToTrigger \|\| toolSettings/);
-  assert.match(source, /toolSettings\s*\?\s*'tool-settings-anchored-popover w-\[min\(380px,calc\(100vw-16px\)\)\]'/);
+  assert.match(source, /toolSettings\s*\?\s*'tool-settings-anchored-popover w-\[min\(340px,calc\(100vw-16px\)\)\]'/);
   assert.match(source, /style=\{anchorToSource \? anchorPosition : style\}/);
   assert.match(css, /\.tool-settings-anchored-popover\s*\{[^}]*position:\s*fixed[^}]*max-height:\s*min\(82dvh,\s*680px\)[^}]*overflow:\s*hidden/s);
   assert.match(css, /\.tool-settings-heading\s*\{[^}]*flex:\s*0\s+0\s+auto/s);
@@ -116,6 +115,6 @@ test('drawing tool settings open beside their trigger with a fixed header and sc
   assert.match(css, /\.radial-tool-settings-popover\s*\{[^}]*height:\s*min\(82dvh,\s*680px\)[^}]*max-height:\s*calc\(100dvh\s*-\s*16px\)/s);
   assert.match(source, /radialToolSettingsPosition\(\{[\s\S]*?radial:\s*toolbar[\s\S]*?viewportWidth:\s*viewport\.width[\s\S]*?viewportHeight:\s*viewport\.height/);
   assert.match(css, /\.drawing-options-color-grid\s*\{[^}]*grid-template-columns:\s*repeat\(8,\s*minmax\(0,\s*1fr\)\)/s);
-  assert.match(source, /\(isHighlight \? HIGHLIGHT_COLORS : INK_COLORS\)\.map/);
+  assert.match(source, /\(profileId === 'highlight' \? HIGHLIGHT_COLORS : INK_COLORS\)\.map/);
   assert.match(source, /<CustomColorPicker value=\{profile\.color\}/);
 });

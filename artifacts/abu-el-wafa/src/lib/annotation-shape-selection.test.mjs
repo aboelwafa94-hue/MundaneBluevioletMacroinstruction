@@ -11,8 +11,9 @@ test('recognition waits for a stationary pen contact and keeps a reversible orig
   const pointerMove = source.slice(source.indexOf('const onPointerMove'), source.indexOf('const onPointerUp'));
   const pointerUp = source.slice(source.indexOf('const onPointerUp'), source.indexOf('const cancelPointer'));
   assert.match(hold, /window\.setTimeout/);
-  assert.match(hold, /active\?\.id !== pointerId/);
-  assert.match(hold, /setDraft\(makeRecognizedAnnotation\(completed, finalShape\)\)/);
+  assert.match(hold, /isSmartShapeHoldStable\(\{/);
+  assert.match(hold, /activePointerId: active\?\.id/);
+  assert.match(hold, /setDraft\(makeRecognizedAnnotation\(completed, finalShape, pressureWidthFactor\)\)/);
   assert.match(pointerMove, /updateShapePreviewWhileInContact\(nd, e\.pointerId\)/);
   assert.match(pointerUp, /clearActiveShapeHoldTimer\(\)/);
   assert.match(pointerUp, /heldShapePreview\?\.stroke\.id === completed\.id/);

@@ -20,7 +20,7 @@ export function createRulerStroke(options: {
   points: number[];
   color: string;
   width: number;
-  brush?: 'pen' | 'pencil' | 'marker' | 'fountain';
+  brush?: 'pen' | 'pencil' | 'pencil-2b' | 'marker' | 'fountain' | 'felt-tip' | 'brush';
   highlight?: boolean;
   opacity?: number;
   roundness?: number;
@@ -30,7 +30,7 @@ export function createRulerStroke(options: {
   points: number[];
   color: string;
   width: number;
-  brush?: 'pen' | 'pencil' | 'marker' | 'fountain';
+  brush?: 'pen' | 'pencil' | 'pencil-2b' | 'marker' | 'fountain' | 'felt-tip' | 'brush';
   opacity: number;
   roundness: number;
 };

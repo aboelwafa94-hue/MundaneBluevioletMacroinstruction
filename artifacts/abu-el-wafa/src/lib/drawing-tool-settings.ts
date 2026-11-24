@@ -2,7 +2,7 @@ import { BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, type Brush } from './annota
 import { normalizeStoredColor } from './color-safety.js';
 
 export const DRAWING_TOOL_SETTINGS_KEY = 'aew:drawing-tool-settings:v1';
-export const DRAWING_PROFILE_IDS = ['pen', 'pencil', 'marker', 'fountain', 'highlight'] as const;
+export const DRAWING_PROFILE_IDS = ['pen', 'pencil', 'pencil-2b', 'marker', 'fountain', 'felt-tip', 'brush', 'highlight'] as const;
 export type DrawingProfileId = typeof DRAWING_PROFILE_IDS[number];
 export type QuickWidths = [number, number, number];
 
@@ -18,6 +18,7 @@ export interface DrawingToolProfile {
   stabilization: number;
   highlightBehindInk: boolean;
   straightHighlight: boolean;
+  highlightVariant: 'highlighter' | 'marker';
 }
 
 export interface DrawingToolSettings {
@@ -68,6 +69,7 @@ function profileDefaults(id: DrawingProfileId, fallback: LegacyDrawingFallback):
     stabilization: fallback.stabilizer === 'high' ? 70 : fallback.stabilizer === 'medium' ? 35 : 0,
     highlightBehindInk: id === 'highlight',
     straightHighlight: false,
+    highlightVariant: 'highlighter',
   };
 }
 
@@ -115,6 +117,7 @@ export function normalizeDrawingToolSettings(value: unknown, fallback: DrawingTo
       stabilization: rounded(raw.stabilization, 0, 100, base.stabilization),
       highlightBehindInk: typeof raw.highlightBehindInk === 'boolean' ? raw.highlightBehindInk : base.highlightBehindInk,
       straightHighlight: typeof raw.straightHighlight === 'boolean' ? raw.straightHighlight : base.straightHighlight,
+      highlightVariant: raw.highlightVariant === 'marker' ? 'marker' : 'highlighter',
     };
   }
   return {

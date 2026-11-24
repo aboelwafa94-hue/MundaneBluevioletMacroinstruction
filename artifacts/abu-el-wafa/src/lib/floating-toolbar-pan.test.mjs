@@ -164,7 +164,7 @@ test('docked Floating Bar fills top and bottom edges; floating mode stays compac
 });
 
 test('Floating Bar ordering stays independent from radial ordering', () => {
-  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'\]/);
+  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'pencil', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'\]/);
   assert.match(component, /const barOrder = p\.presentation\.floatingBarOrder/);
   assert.match(settingsCenter, /const activeToolbarOrder:[^=]+=\s*toolbar\.style === 'compact'\s*\? toolbarPresentation\.floatingBarOrder\s*:\s*isRadialToolbar \? toolbarPresentation\.radialOrder : toolbarPresentation\.order/);
   assert.match(component, /radialOrder:\s*RADIAL_TOOL_IDS\.filter\(\(item\) => item !== 'scientific-library'\)/);
@@ -280,10 +280,13 @@ test('Floating Bar has independent 3D artwork, collapse timing, and adjustment c
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule/);
 });
 
-test('Modern 3D Floating Bar removes duplicate brush buttons and raises the active artwork', () => {
-  assert.match(component, /p\.presentation\.floatingBarIconStyle === 'modern3d' \?/);
-  assert.match(component, /onClick=\{\(\) => \{\s*if \(p\.presenterOn\) \{ setFly\(null\); p\.onTool\('pen'\); return; \}\s*if \(p\.tool === 'pen'\) toggle\('pen'\)/);
-  assert.match(component, /p\.onBrush\(brush\); p\.onTool\('pen'\)/);
+test('Floating Bar keeps separate pen and pencil tools with their own settings', () => {
+  assert.match(component, /testId="tool-pen"/);
+  assert.match(component, /testId="tool-pencil"/);
+  assert.match(component, /profileKind="pen"/);
+  assert.match(component, /profileKind="pencil"/);
+  assert.match(component, /isPencil \? PENCIL_BRUSHES : PEN_BRUSHES/);
+  assert.doesNotMatch(component, /tool-pen-\$\{brush\}/);
   assert.match(styles, /\.toolbar-action\[aria-pressed="true"\] \.floating-bar-3d-icon\s*\{\s*transform:\s*translateY\(-5px\) scale\(1\.04\)/);
   assert.match(styles, /toolbar-tools-viewport \.floating-bar-3d-icon\s*\{\s*width:\s*48px;\s*height:\s*48px;/);
   assert.match(styles, /data-testid="button-toolbar-style"\][\s\S]*?display:\s*none/s);

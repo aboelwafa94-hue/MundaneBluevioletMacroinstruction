@@ -13,12 +13,13 @@ import {
 } from '@/lib/input-adapters';
 import {
   ANDROID_INPUT_PREFERENCES_EVENT, DEFAULT_ANDROID_INPUT_PREFERENCES,
+  ANDROID_STYLUS_CAPTURE_RECOVERY_MS,
   DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, WINDOWS_SCREEN_TOUCH_GESTURES_EVENT,
   WINDOWS_SCREEN_TOUCH_GESTURES_KEY,
   normalizeAndroidInputPreferences, normalizeWindowsScreenTouchGestures,
   readAndroidInputPreferences, readWindowsScreenTouchGestures,
   shouldAllowAndroidSingleFingerShortcut, shouldRecognizeAndroidPenDoubleTap,
-  replayBufferedAndroidPenMoves, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
+  replayBufferedAndroidPenMoves, shouldDeferAndroidStylusGuardRelease, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
   writeWindowsScreenTouchGestures,
   ANDROID_MULTI_TOUCH_TAP_MOVE_TOLERANCE_PX,
   advanceAndroidMultiTouchTapSequence as advanceScreenTouchTapSequence,
@@ -273,6 +274,30 @@ export function useInputMode(
   const freeMovingRef = useRef(freeMoving);
   freeMovingRef.current = freeMoving;
   const pen = useRef<number | null>(null);
+  const stylusGuardRecoveryTimer = useRef<number | null>(null);
+  const setActiveStylusPointer = (pointerId: number) => {
+    if (stylusGuardRecoveryTimer.current != null) {
+      window.clearTimeout(stylusGuardRecoveryTimer.current);
+      stylusGuardRecoveryTimer.current = null;
+    }
+    pen.current = pointerId;
+  };
+  const finishStylusPointer = (pointerId: number, pointerType: string, eventType: string) => {
+    if (pen.current !== pointerId) return;
+    if (shouldDeferAndroidStylusGuardRelease(pointerType, eventType, androidAutoRouting)) {
+      if (stylusGuardRecoveryTimer.current != null) window.clearTimeout(stylusGuardRecoveryTimer.current);
+      stylusGuardRecoveryTimer.current = window.setTimeout(() => {
+        if (pen.current === pointerId) pen.current = null;
+        stylusGuardRecoveryTimer.current = null;
+      }, ANDROID_STYLUS_CAPTURE_RECOVERY_MS);
+      return;
+    }
+    if (stylusGuardRecoveryTimer.current != null) {
+      window.clearTimeout(stylusGuardRecoveryTimer.current);
+      stylusGuardRecoveryTimer.current = null;
+    }
+    pen.current = null;
+  };
   const touches = useRef(new Map<number, TouchPoint>());
   const blockedTouches = useRef(new Set<number>());
   const screenTouchCandidate = useRef<ScreenTouchCandidate | null>(null);
@@ -432,6 +457,8 @@ export function useInputMode(
     screenTouchTapSequence.current = null;
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
     screenTouchTimer.current = null;
+    if (stylusGuardRecoveryTimer.current != null) window.clearTimeout(stylusGuardRecoveryTimer.current);
+    stylusGuardRecoveryTimer.current = null;
     pen.current = null;
     touches.current.clear();
     blockedTouches.current.clear();
@@ -451,6 +478,8 @@ export function useInputMode(
   useEffect(() => () => {
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
+    if (stylusGuardRecoveryTimer.current != null) window.clearTimeout(stylusGuardRecoveryTimer.current);
+    stylusGuardRecoveryTimer.current = null;
     screenTouchTimer.current = null;
     clearGestureState();
     flushPendingAndroidPenTap();
@@ -522,6 +551,8 @@ export function useInputMode(
     if (windowsDesktopInput) releasePanCapture();
     else clearActivePan();
     if (!androidAutoRouting) {
+      if (stylusGuardRecoveryTimer.current != null) window.clearTimeout(stylusGuardRecoveryTimer.current);
+      stylusGuardRecoveryTimer.current = null;
       pen.current = null;
       touches.current.clear();
       blockedTouches.current.clear();
@@ -714,7 +745,7 @@ export function useInputMode(
       matchesPrevious,
       forwarding: false,
     };
-    pen.current = e.pointerId;
+    setActiveStylusPointer(e.pointerId);
     cancelConcurrentTouches();
     e.preventDefault();
     e.stopPropagation();
@@ -893,7 +924,7 @@ export function useInputMode(
         && isTemporaryTactToolAction(gestureSettingsRef.current.longPress.action)
         && typeof PointerEvent === 'function') {
         const candidate = beginTactGestureCandidate(e, true);
-        if (e.pointerType === 'pen') pen.current = e.pointerId;
+        if (e.pointerType === 'pen') setActiveStylusPointer(e.pointerId);
         e.preventDefault();
         e.stopPropagation();
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic devices may not support capture. */ }
@@ -905,7 +936,7 @@ export function useInputMode(
       }
       clearGestureState();
       if (e.pointerType === 'pen') {
-        pen.current = e.pointerId;
+        setActiveStylusPointer(e.pointerId);
         if (androidAutoRouting) {
           cancelConcurrentTouches();
         }
@@ -1183,7 +1214,7 @@ export function useInputMode(
         }
       }
       androidPenTapCandidate.current = null;
-      if (pen.current === e.pointerId) pen.current = null;
+      finishStylusPointer(e.pointerId, e.pointerType, e.type);
       return;
     }
     const tactWrite = gestureCandidate.current;
@@ -1205,7 +1236,7 @@ export function useInputMode(
       tactWrite.restoreTemporaryTool?.();
       gestureCandidate.current = null;
       previousTap.current = null;
-      if (pen.current === e.pointerId) pen.current = null;
+      finishStylusPointer(e.pointerId, e.pointerType, e.type);
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -1216,7 +1247,7 @@ export function useInputMode(
         touches.current.delete(e.pointerId);
         blockedTouches.current.delete(e.pointerId);
       }
-      if (pen.current === e.pointerId) pen.current = null;
+      finishStylusPointer(e.pointerId, e.pointerType, e.type);
       return;
     }
     const candidate = gestureCandidate.current;
@@ -1272,7 +1303,7 @@ export function useInputMode(
         finishScreenTouchCandidate();
       }
     }
-    if (pen.current === e.pointerId) pen.current = null;
+    finishStylusPointer(e.pointerId, e.pointerType, e.type);
     const activePan = pan.current;
     if (activePan?.id !== e.pointerId) return;
     pan.current = null;

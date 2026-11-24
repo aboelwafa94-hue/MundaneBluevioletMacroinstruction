@@ -3,7 +3,7 @@ export type SmartDockState = 'expanded' | 'compact' | 'collapsed';
 export type SmartDockSize = 'small' | 'medium' | 'large';
 
 export type SmartDockToolId =
-  | 'mode' | 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text'
+  | 'mode' | 'select' | 'pen' | 'pencil' | 'highlight' | 'eraser' | 'shapes' | 'text'
   | 'color' | 'width' | 'undo' | 'redo' | 'laser' | 'clearLaser'
   | 'prevPage' | 'nextPage' | 'calculator' | 'files' | 'board'
   | 'scientificLibrary' | 'fullscreen' | 'clear' | 'delete' | 'toggleToolbar' | 'toolbarSettings' | 'penSettings' | 'scrollSettings' | 'teacherTools';
@@ -19,6 +19,7 @@ export interface SmartDockConfig {
   size: SmartDockSize;
   spacing: number;
   iconSize: number;
+  revision?: number;
   position: { x: number; y: number };
   items: SmartDockEntry[];
 }
@@ -34,6 +35,7 @@ export const SMART_DOCK_CATALOG: Array<{
   { id: 'mode', ar: 'تبديل تمرير / كتابة', en: 'Toggle Scroll / Write', shortcut: 'toggleMode' },
   { id: 'select', ar: 'تحديد / لاسو', en: 'Select / lasso', shortcut: 'toolSelect' },
   { id: 'pen', ar: 'القلم وإعداداته', en: 'Pen & options', shortcut: 'toolPen' },
+  { id: 'pencil', ar: 'قلم الرصاص وإعداداته', en: 'Pencil & options' },
   { id: 'highlight', ar: 'قلم التظليل', en: 'Highlighter', shortcut: 'toolHighlight' },
   { id: 'eraser', ar: 'الممحاة', en: 'Eraser', shortcut: 'toolEraser' },
   { id: 'shapes', ar: 'مكتبة الأشكال', en: 'Shape library', shortcut: 'shapeLine' },
@@ -69,9 +71,10 @@ export const DEFAULT_SMART_DOCK: SmartDockConfig = {
   size: 'small',
   spacing: 2,
   iconSize: 16,
+  revision: 1,
   position: { x: 0, y: 0 },
   items: [
-    'mode', 'separator', 'select', 'pen', 'highlight', 'eraser', 'shapes',
+    'mode', 'separator', 'select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes',
     'separator', 'color', 'width', 'undo', 'redo',
   ],
 };
@@ -89,6 +92,10 @@ export function normalizeSmartDock(value: Partial<SmartDockConfig> | null | unde
     seenTools.add(item as SmartDockToolId);
     return true;
   });
+  if (value?.revision !== 1 && !items.includes('pencil')) {
+    const penIndex = items.indexOf('pen');
+    items.splice(penIndex < 0 ? items.length : penIndex + 1, 0, 'pencil');
+  }
   const position = value?.position;
   return {
     edge: value?.edge === 'bottom' || value?.edge === 'left' || value?.edge === 'right' ? value.edge : 'top',
@@ -99,6 +106,7 @@ export function normalizeSmartDock(value: Partial<SmartDockConfig> | null | unde
     size: value?.size === 'medium' || value?.size === 'large' ? value.size : 'small',
     spacing: Number.isFinite(value?.spacing) ? Math.max(0, Math.min(12, Number(value?.spacing))) : DEFAULT_SMART_DOCK.spacing,
     iconSize: Number.isFinite(value?.iconSize) ? Math.max(12, Math.min(32, Number(value?.iconSize))) : DEFAULT_SMART_DOCK.iconSize,
+    revision: 1,
     position: {
       x: Number.isFinite(position?.x) ? Math.max(0, Number(position!.x)) : DEFAULT_SMART_DOCK.position.x,
       y: Number.isFinite(position?.y) ? Math.max(0, Number(position!.y)) : DEFAULT_SMART_DOCK.position.y,

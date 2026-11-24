@@ -56,7 +56,7 @@ import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLib
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSHES, BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, SHAPES, SIZE_LEVELS, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageCropInsets, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
+  BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, SIZE_LEVELS, drawingToolForBrush, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageCropInsets, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
 } from '@/lib/annotations';
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
@@ -143,7 +143,7 @@ import {
 } from '@/lib/pen-pressure-diagnostics';
 import { detectRuntimeInputEnvironment, INPUT_DEVICE_PROFILE_KEY, normalizeInputDeviceProfile, shouldYieldWorkspacePointerToTeacherSelection } from '@/lib/input-adapters';
 import {
-  DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
+  LEGACY_SMART_SHAPE_SETTINGS_KEY, loadSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
 import {
@@ -257,8 +257,8 @@ const DEFAULT_PREFS: ToolPrefs = {
 };
 const DEFAULT_PEN_PRESETS: PenPreset[] = [
   { brush: 'pen', color: INK_COLORS[0], level: 1, width: BRUSH_WIDTHS.pen[1] },
-  { brush: 'pencil', color: INK_COLORS[1], level: 0, width: BRUSH_WIDTHS.pencil[0] },
   { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
+  { brush: 'felt-tip', color: INK_COLORS[1], level: 1, width: BRUSH_WIDTHS['felt-tip'][1] },
 ];
 function readDocumentPenPresets(docId: string): PenPreset[] {
   const stored = readJSON<Partial<PenPreset>[]>(
@@ -267,7 +267,9 @@ function readDocumentPenPresets(docId: string): PenPreset[] {
   );
   return DEFAULT_PEN_PRESETS.map((fallback, index) => {
     const candidate = stored[index];
-    const brush = BRUSHES.includes(candidate?.brush as Brush) ? candidate!.brush as Brush : fallback.brush;
+    const brush = PEN_BRUSHES.includes(candidate?.brush as (typeof PEN_BRUSHES)[number])
+      ? candidate!.brush as (typeof PEN_BRUSHES)[number]
+      : fallback.brush;
     const color = normalizeStoredColor(candidate?.color, fallback.color);
     const level = Number.isInteger(candidate?.level) && candidate!.level! >= 0 && candidate!.level! < 4
       ? candidate!.level!
@@ -2236,9 +2238,11 @@ function Workspace({
   const dotVisible = remote.presenter.visible;
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
   const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
-    normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+    loadSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, null), readJSON(LEGACY_SMART_SHAPE_SETTINGS_KEY, null)));
   useEffect(() => {
-    const refresh = () => setSmartShapeSettings(normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+    const refresh = () => setSmartShapeSettings(loadSmartShapeSettings(
+      readJSON(SMART_SHAPE_SETTINGS_KEY, null), readJSON(LEGACY_SMART_SHAPE_SETTINGS_KEY, null),
+    ));
     window.addEventListener('aew:smart-shapes-change', refresh);
     window.addEventListener('storage', refresh);
     return () => {
@@ -5622,36 +5626,43 @@ function Workspace({
 
   /* ---------- tool props ---------- */
   const isShape = SHAPE_TOOLS.includes(prefs.tool);
-  const drawingProfileId: DrawingProfileId = prefs.tool === 'highlight' ? 'highlight' : prefs.brush;
-  const drawingProfile = drawingToolSettings.profiles[drawingProfileId];
+  const isInkTool = prefs.tool === 'pen' || prefs.tool === 'pencil';
+  const highlightVariant = drawingToolSettings.profiles.highlight.highlightVariant;
+  const highlightMarkerMode = prefs.tool === 'highlight' && highlightVariant === 'marker';
+  const drawingProfileId: DrawingProfileId = prefs.tool === 'highlight'
+    ? highlightMarkerMode ? 'marker' : 'highlight'
+    : prefs.brush;
+  const drawingProfile = highlightMarkerMode
+    ? { ...drawingToolSettings.profiles.marker, highlightVariant: 'marker' as const }
+    : drawingToolSettings.profiles[drawingProfileId];
   const activeColor = isShape ? shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool).color
     : prefs.tool === 'text' ? prefs.toolColors.text
-      : (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.color : prefs.ink;
-  const widths = (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.quickWidths
+      : (isInkTool || prefs.tool === 'highlight') ? drawingProfile.color : prefs.ink;
+  const widths = (isInkTool || prefs.tool === 'highlight') ? drawingProfile.quickWidths
     : prefs.tool === 'text' ? SIZE_LEVELS.text
       : isShape ? SIZE_LEVELS.shape
         : prefs.tool === 'eraser' ? [6, 12, 20, 32]
           : BRUSH_WIDTHS[prefs.brush];
-  const preciseWidth = (prefs.tool === 'pen' || prefs.tool === 'highlight') ? drawingProfile.width
+  const preciseWidth = (isInkTool || prefs.tool === 'highlight') ? drawingProfile.width
     : prefs.tool === 'eraser' ? prefs.toolSizes.eraser
       : isShape ? shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool).width
         : prefs.tool === 'text' ? prefs.toolSizes.text
           : BRUSH_WIDTHS[prefs.brush][prefs.level];
-  const [widthMin, widthMax] = prefs.tool === 'highlight' ? [1, 80]
+  const [widthMin, widthMax] = prefs.tool === 'highlight' ? drawingProfileId === 'marker' ? [1, 48] : [1, 80]
     : prefs.tool === 'eraser' ? [2, 128]
       : prefs.tool === 'text' ? [6, 96]
         : isShape ? [0.25, 24]
           : prefs.brush === 'marker' ? [1, 48] : [0.3, 24];
   const strokeWidth = preciseWidth;
   const textSize = prefs.toolSizes.text;
-  const palette = prefs.tool === 'highlight'
+  const palette = prefs.tool === 'highlight' && !highlightMarkerMode
     ? drawingToolSettings.palettes.highlight
     : drawingToolSettings.palettes.ink;
   const updateActiveColorPalette = (colors: string[]) => setDrawingToolSettings((current) => ({
     ...current,
     palettes: {
       ...current.palettes,
-      [prefs.tool === 'highlight' ? 'highlight' : 'ink']: colors,
+      [prefs.tool === 'highlight' && !highlightMarkerMode ? 'highlight' : 'ink']: colors,
     },
   }));
   const stabilizerRank = { low: 0, medium: 1, high: 2 } as const;
@@ -5672,7 +5683,7 @@ function Workspace({
       if (id === 'highlight') setPrefs((current) => ({
         ...current, hl: patch.color!, toolColors: { ...current.toolColors, highlight: patch.color! },
       }));
-      else if (prefs.tool === 'pen' && prefs.brush === id) setPrefs((current) => ({ ...current, ink: patch.color! }));
+      else if ((prefs.tool === 'pen' || prefs.tool === 'pencil') && prefs.brush === id) setPrefs((current) => ({ ...current, ink: patch.color! }));
       if (id !== 'highlight' && prefs.tool === 'pen' && prefs.brush === id) updateActivePenPreset({ color: patch.color });
     }
     if (id === 'highlight' && prefs.tool === 'highlight' && patch.opacity !== undefined) {
@@ -5689,7 +5700,14 @@ function Workspace({
       switchInputMode('write');
     }
     if (prefs.tool !== tool) previousToolRef.current = prefs.tool;
-    setPrefs((p) => ({ ...p, tool, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) }));
+    setPrefs((p) => {
+      const brush = tool === 'pen' && PENCIL_BRUSHES.includes(p.brush as (typeof PENCIL_BRUSHES)[number])
+        ? 'pen'
+        : tool === 'pencil' && !PENCIL_BRUSHES.includes(p.brush as (typeof PENCIL_BRUSHES)[number])
+          ? 'pencil'
+          : p.brush;
+      return { ...p, tool, brush, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) };
+    });
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
   tactGestureActionRef.current = (action, temporary = false) => {
@@ -5747,27 +5765,31 @@ function Workspace({
       const s = new Set(sel.ids);
       commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
     }
-    setPrefs((p) => p.tool === 'highlight'
+    setPrefs((p) => p.tool === 'highlight' && !highlightMarkerMode
       ? { ...p, hl: c, toolColors: { ...p.toolColors, highlight: c } }
+      : p.tool === 'highlight' && highlightMarkerMode
+        ? p
       : SHAPE_TOOLS.includes(p.tool)
         ? { ...p, ink: c, toolColors: { ...p.toolColors, shape: c } }
         : p.tool === 'text'
           ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c } }
           : { ...p, ink: c });
     if (SHAPE_TOOLS.includes(prefs.tool)) updateShapeToolStyle(prefs.tool as ShapeTool, { color: c });
-    if (prefs.tool === 'pen' || prefs.tool === 'highlight') updateActiveDrawingProfile({ color: c });
+    if (isInkTool || prefs.tool === 'highlight') updateActiveDrawingProfile({ color: c });
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
   const pickQuickColor = (c: string, opacity?: number) => {
-    setPrefs((p) => p.tool === 'highlight'
+    setPrefs((p) => p.tool === 'highlight' && !highlightMarkerMode
       ? { ...p, hl: c, toolColors: { ...p.toolColors, highlight: c } }
+      : p.tool === 'highlight' && highlightMarkerMode
+        ? p
       : SHAPE_TOOLS.includes(p.tool)
         ? { ...p, ink: c, toolColors: { ...p.toolColors, shape: c } }
         : p.tool === 'text'
           ? { ...p, ink: c, toolColors: { ...p.toolColors, text: c }, textOpacity: opacity ?? 100 }
           : { ...p, ink: c });
     if (SHAPE_TOOLS.includes(prefs.tool)) updateShapeToolStyle(prefs.tool as ShapeTool, { color: c });
-    if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
+    if (isInkTool || prefs.tool === 'highlight') {
       updateActiveDrawingProfile({ color: c, ...(opacity === undefined ? {} : { opacity }) });
     } else if (SHAPE_TOOLS.includes(prefs.tool)) {
       setPrefs((current) => ({ ...current, shapeOpacity: opacity ?? drawingProfile.opacity }));
@@ -5787,22 +5809,23 @@ function Workspace({
       const selected = new Set(sel.ids);
       commit(sel.key, (cache.current.get(sel.key) ?? []).map((object) =>
         selected.has(object.id)
-          && ((prefs.tool === 'highlight' && object.type === 'highlight')
-            || (prefs.tool === 'pen' && object.type === 'pen' && (object.brush ?? 'pen') === prefs.brush))
+          && ((prefs.tool === 'highlight' && (object.type === 'highlight'
+            || (highlightMarkerMode && object.type === 'pen' && object.brush === 'marker')))
+            || (isInkTool && object.type === 'pen' && (object.brush ?? 'pen') === prefs.brush))
           ? { ...object, width: size }
           : object));
     }
-    const level = prefs.tool === 'highlight'
+    const level = prefs.tool === 'highlight' && drawingProfileId !== 'marker'
       ? SIZE_LEVELS.highlight.reduce((best, value, i, list) => Math.abs(value - size) < Math.abs(list[best]! - size) ? i : best, 0)
-      : BRUSH_WIDTHS[prefs.brush].reduce((best, value, i, list) => Math.abs(value - size) < Math.abs(list[best]! - size) ? i : best, 0);
+      : BRUSH_WIDTHS[prefs.tool === 'highlight' ? 'marker' : prefs.brush].reduce((best, value, i, list) => Math.abs(value - size) < Math.abs(list[best]! - size) ? i : best, 0);
     setPrefs((current) => ({
       ...current, level,
-      ...(current.tool === 'highlight' ? { toolSizes: { ...current.toolSizes, highlight: size } } : {}),
+      ...(current.tool === 'highlight' && drawingProfileId !== 'marker' ? { toolSizes: { ...current.toolSizes, highlight: size } } : {}),
     }));
     if (prefs.tool === 'pen') updateActivePenPreset({ width: size, level });
   };
   const pickLevel = (lv: number) => {
-    if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
+    if (isInkTool || prefs.tool === 'highlight') {
       pickQuickSize(lv);
       return;
     }
@@ -5818,7 +5841,7 @@ function Workspace({
     }
     setPrefs((p) => {
       const toolSizes = { ...p.toolSizes };
-      if (p.tool === 'highlight') toolSizes.highlight = SIZE_LEVELS.highlight[lv]!;
+      if (p.tool === 'highlight' && drawingProfileId !== 'marker') toolSizes.highlight = SIZE_LEVELS.highlight[lv]!;
       else if (p.tool === 'eraser') toolSizes.eraser = [6, 12, 20, 32][lv]!;
       else if (SHAPE_TOOLS.includes(p.tool)) toolSizes.shape = SIZE_LEVELS.shape[lv]!;
       else if (p.tool === 'text') toolSizes.text = SIZE_LEVELS.text[lv]!;
@@ -5830,26 +5853,29 @@ function Workspace({
   };
   const pickPreciseWidth = (rawWidth: number) => {
     const nextWidth = Math.round(Math.max(widthMin, Math.min(widthMax, rawWidth)) * 10) / 10;
-    if (sel.ids.length && (prefs.tool === 'pen' || prefs.tool === 'highlight' || isShape || prefs.tool === 'text')) {
+    if (sel.ids.length && (isInkTool || prefs.tool === 'highlight' || isShape || prefs.tool === 'text')) {
       const selected = new Set(sel.ids);
       commit(sel.key, (cache.current.get(sel.key) ?? []).map((object) => {
         if (!selected.has(object.id)) return object;
-        if (prefs.tool === 'pen' && object.type === 'pen') return { ...object, width: nextWidth };
-        if (prefs.tool === 'highlight' && object.type === 'highlight') return { ...object, width: nextWidth };
+        if (isInkTool && object.type === 'pen') return { ...object, width: nextWidth };
+        if (prefs.tool === 'highlight' && (object.type === 'highlight'
+          || (highlightMarkerMode && object.type === 'pen' && object.brush === 'marker'))) return { ...object, width: nextWidth };
         if (isShape && ['line', 'arrow', 'rect', 'ellipse', 'polyline'].includes(object.type)) return { ...object, width: nextWidth };
         if (prefs.tool === 'text' && object.type === 'text') return { ...object, size: nextWidth };
         return object;
       }));
     }
-    if (prefs.tool === 'pen' || prefs.tool === 'highlight') {
+    if (isInkTool || prefs.tool === 'highlight') {
       const quickWidths = replaceQuickWidthSlot(drawingProfile.quickWidths, drawingProfile.activeQuickWidth, nextWidth);
-      const levelValues = prefs.tool === 'highlight' ? SIZE_LEVELS.highlight : BRUSH_WIDTHS[prefs.brush];
+      const levelValues = prefs.tool === 'highlight' && drawingProfileId !== 'marker'
+        ? SIZE_LEVELS.highlight
+        : BRUSH_WIDTHS[prefs.tool === 'highlight' ? 'marker' : prefs.brush];
       const level = levelValues.reduce((best, value, index, list) =>
         Math.abs(value - nextWidth) < Math.abs(list[best]! - nextWidth) ? index : best, 0);
       updateActiveDrawingProfile({ width: nextWidth, quickWidths });
       setPrefs((current) => ({
         ...current, level,
-        ...(current.tool === 'highlight' ? { toolSizes: { ...current.toolSizes, highlight: nextWidth } } : {}),
+        ...(current.tool === 'highlight' && drawingProfileId !== 'marker' ? { toolSizes: { ...current.toolSizes, highlight: nextWidth } } : {}),
       }));
       if (prefs.tool === 'pen') updateActivePenPreset({ width: nextWidth, level });
       return;
@@ -5873,7 +5899,7 @@ function Workspace({
     if (SHAPE_TOOLS.includes(prefs.tool)) updateShapeToolStyle(prefs.tool as ShapeTool, { width: nextWidth });
   };
   const pickProfileQuickSize = (id: DrawingProfileId, index: number) => {
-    if ((prefs.tool === 'pen' && id === prefs.brush) || (prefs.tool === 'highlight' && id === 'highlight')) {
+    if (((prefs.tool === 'pen' || prefs.tool === 'pencil') && id === prefs.brush) || (prefs.tool === 'highlight' && id === drawingProfileId)) {
       pickQuickSize(index);
       return;
     }
@@ -5885,7 +5911,7 @@ function Workspace({
     const profile = drawingToolSettings.profiles[id];
     const [min, max] = id === 'highlight' ? [1, 80] : id === 'marker' ? [1, 48] : [0.3, 24];
     const nextWidth = Math.round(Math.max(min, Math.min(max, rawWidth)) * 10) / 10;
-    if ((prefs.tool === 'pen' && id === prefs.brush) || (prefs.tool === 'highlight' && id === 'highlight')) {
+    if (((prefs.tool === 'pen' || prefs.tool === 'pencil') && id === prefs.brush) || (prefs.tool === 'highlight' && id === drawingProfileId)) {
       pickPreciseWidth(nextWidth);
       return;
     }
@@ -5897,7 +5923,7 @@ function Workspace({
     const profile = drawingToolSettings.profiles[b];
     const level = BRUSH_WIDTHS[b].reduce((best, width, index, list) =>
       Math.abs(width - profile.width) < Math.abs(list[best]! - profile.width) ? index : best, 0);
-    setPrefs((p) => ({ ...p, brush: b, tool: 'pen', ink: profile.color, level }));
+    setPrefs((p) => ({ ...p, brush: b, tool: drawingToolForBrush(b), ink: profile.color, level }));
   };
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
@@ -5915,7 +5941,7 @@ function Workspace({
       },
     }));
     setActivePenPreset(index);
-    setPrefs((p) => ({ ...p, tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level }));
+    setPrefs((p) => ({ ...p, tool: drawingToolForBrush(preset.brush), brush: preset.brush, ink: preset.color, level: preset.level }));
     setSel({ key: '', ids: [] });
   };
 
@@ -5980,7 +6006,8 @@ function Workspace({
     toolPen: () => {
       if (prefs.tool === 'pen') {
         if (presenterOn || remote.presenter.visible) switchInputMode('write');
-        const brush = BRUSHES[(BRUSHES.indexOf(prefs.brush) + 1) % BRUSHES.length];
+        const currentIndex = PEN_BRUSHES.indexOf(prefs.brush as (typeof PEN_BRUSHES)[number]);
+        const brush = PEN_BRUSHES[(currentIndex + 1) % PEN_BRUSHES.length]!;
         setPrefs((p) => ({ ...p, brush }));
         updateActivePenPreset({ brush });
       } else setTool('pen');
@@ -7477,7 +7504,7 @@ function Workspace({
             color={activeColor}
             palette={palette}
             onPaletteChange={updateActiveColorPalette}
-            level={prefs.tool === 'pen' || prefs.tool === 'highlight' ? drawingProfile.activeQuickWidth : prefs.level}
+            level={isInkTool || prefs.tool === 'highlight' ? drawingProfile.activeQuickWidth : prefs.level}
             widths={widths}
             preciseWidth={preciseWidth}
             widthMin={widthMin}

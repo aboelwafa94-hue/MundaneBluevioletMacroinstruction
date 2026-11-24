@@ -31,17 +31,41 @@ test('the shape gallery exposes a curved-arrow tool and dotted line styling', ()
   assert.match(annotationLayer, /polylineArrowHead\(o\)/);
 });
 
-test('pen and highlighter settings provide direct marker/highlighter switching and mouse shape guidance', () => {
-  assert.match(toolbar, /data-testid="drawing-tool-family-switcher"/);
-  assert.match(toolbar, /data-testid=\{`\$\{profileKind\}-switch-marker`\}/);
-  assert.match(toolbar, /data-testid=\{`\$\{profileKind\}-switch-highlight`\}/);
-  assert.match(toolbar, /p\.onBrush\('marker'\);\s*p\.onTool\('pen'\)/);
-  assert.match(toolbar, /p\.onTool\('highlight'\)/);
+test('the regular pen stays separate while highlighter settings switch between marker and highlighter', () => {
+  assert.match(toolbar, /data-testid="highlight-mode-switcher"/);
+  assert.match(toolbar, /p\.onDrawingProfileChange\('highlight', \{ highlightVariant: 'marker' \}\)/);
+  assert.match(toolbar, /p\.onDrawingProfileChange\('highlight', \{ highlightVariant: 'highlighter' \}\)/);
+  assert.match(toolbar, /highlightVariant === 'marker' \? 'marker' : 'highlight'/);
+  assert.match(toolbar, /isPencil \? PENCIL_BRUSHES : PEN_BRUSHES/);
+  assert.doesNotMatch(toolbar, /p\.onBrush\('marker'\);\s*p\.onTool\('pen'\)/);
+  assert.match(annotationLayer, /const highlightMarkerMode = pointerTool === 'highlight' && drawingProfile\.highlightVariant === 'marker'/);
+  assert.match(annotationLayer, /brush: 'marker', opacity: Math\.max\(0, Math\.min\(1, drawingProfile\.opacity \/ 100\)\)/);
   assert.match(toolbar, /اختر الشكل ثم اسحب بالماوس أو القلم لرسمه/);
   assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{[\s\S]*?switchInputMode\('write'\)/);
   assert.match(annotationLayer, /const pointerTool = penEraser \? 'eraser' : movingSelectedObjectInScroll \? 'select' : tool/);
   assert.match(annotationLayer, /g\.kind === 'triangle' && draftRef\.current\?\.type === 'triangle'/);
   assert.match(annotationLayer, /\['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle-first', 'angle-second'\]\.includes\(g\.kind\)/);
+});
+
+test('ink, fountain, felt-tip, brush, and graphite tools render with distinct stroke behavior', () => {
+  const renderBrush = (brush, widths) => renderToStaticMarkup(React.createElement(AnnShape, {
+    o: { id: brush, type: 'pen', brush, color: '#154f82', width: 4, points: [0, 0, 15, 8, 30, 0], ...(widths ? { widths } : {}) },
+  }));
+  const ballpoint = renderBrush('pen');
+  const fountain = renderBrush('fountain');
+  const feltTip = renderBrush('felt-tip');
+  const brush = renderBrush('brush', [0.6, 1, 0.7]);
+  const pencil = renderBrush('pencil');
+  const pencil2b = renderBrush('pencil-2b');
+  const pressurePencil = renderBrush('pencil', [0.6, 1, 0.7]);
+  const pressureFeltTip = renderBrush('felt-tip', [0.6, 1, 0.7]);
+  assert.match(ballpoint, /stroke-width="4"/);
+  assert.match(fountain, /fill-opacity="1"/);
+  assert.match(feltTip, /stroke-opacity="0\.94"/);
+  assert.match(brush, /stroke-dasharray=/);
+  assert.notEqual(pencil, pencil2b);
+  assert.match(pressurePencil, /stroke-dasharray=/);
+  assert.match(pressureFeltTip, /fill-opacity="0\.94"/);
 });
 
 test('curved arrows use a smooth path and small arrowheads', () => {
@@ -71,7 +95,7 @@ test('quick opacity is stored on created and recognized shapes and applied by th
   assert.match(annotationLayer, /opacity=\{objectOpacity \* strokeOpacity\}/);
   assert.match(annotationLayer, /opacity: d\.opacity \?\? activeShapeOpacity/);
   assert.match(annotationLayer, /id: uid\(\), type: 'angle', \.\.\.construction/);
-  assert.match(toolbar, /supportsOpacity=\{p\.tool === 'pen' \|\| p\.tool === 'highlight' \|\| p\.tool === 'text' \|\| SHAPES\.includes\(p\.tool as ShapeTool\)\}/);
+  assert.match(toolbar, /supportsOpacity=\{p\.tool === 'pen' \|\| p\.tool === 'pencil' \|\| p\.tool === 'highlight' \|\| p\.tool === 'text' \|\| SHAPES\.includes\(p\.tool as ShapeTool\)\}/);
   assert.match(toolbar, /activeOpacity=\{SHAPES\.includes\(p\.tool as ShapeTool\) \? p\.shapeOpacity : p\.tool === 'text' \? p\.textOpacity : p\.drawingProfile\.opacity\}/);
 });
 

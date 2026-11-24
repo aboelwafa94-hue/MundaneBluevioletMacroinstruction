@@ -25,7 +25,7 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
   ]) {
     assert.ok(floatingToolbar.includes(`testId="${id}"`), `${id} must be available in the scroll group`);
   }
-  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
 });
 
 test('removes the classic right-side fullscreen icon without shifting Floating Bar controls', () => {

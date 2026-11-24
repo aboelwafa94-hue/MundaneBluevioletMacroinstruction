@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, Redo2, Ruler, RotateCcw, Shapes, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, Pencil, PenTool, Redo2, Ruler, RotateCcw, Shapes, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
@@ -27,6 +27,7 @@ const docks: { id: ToolbarState['dock']; icon: typeof PanelTop; ar: string; en: 
 const radialToolMeta = {
   select: { icon: MousePointer2, ar: 'تحديد', en: 'Select' },
   pen: { icon: PenLine, ar: 'قلم', en: 'Pen' },
+  pencil: { icon: Pencil, ar: 'قلم رصاص', en: 'Pencil' },
   highlight: { icon: Highlighter, ar: 'تظليل', en: 'Highlighter' },
   eraser: { icon: Eraser, ar: 'ممحاة', en: 'Eraser' },
   shapes: { icon: Shapes, ar: 'مكتبة الأشكال', en: 'Shape library' },
@@ -40,7 +41,7 @@ const floatingBarUtilityOptions: Array<{ tool: FloatingBarTool; icon: LucideIcon
   { tool: 'delete', icon: Trash2, ar: 'حذف المحدد', en: 'Delete selection' },
   { tool: 'viewControls', icon: PanelBottom, ar: 'أدوات العرض والتنقل', en: 'View and navigation controls' },
 ];
-const CORE_RADIAL_DRAWING_TOOLS = new Set<RadialToolItem>(['select', 'pen', 'highlight', 'eraser', 'shapes', 'text']);
+const CORE_RADIAL_DRAWING_TOOLS = new Set<RadialToolItem>(['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text']);
 
 export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, presentation, onPresentation, onOpenPenSettings }: Props) {
   const { t } = useSettings();

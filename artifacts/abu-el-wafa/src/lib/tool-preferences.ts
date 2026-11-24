@@ -1,5 +1,5 @@
 import {
-  BRUSHES, SHAPES,
+  BRUSHES, PENCIL_BRUSHES, SHAPES,
   type Brush, type EraserMode, type ShapeTool, type Tool,
 } from './annotations';
 import { normalizeStoredColor } from './color-safety.js';
@@ -31,7 +31,7 @@ export interface ToolPreferences {
   };
 }
 
-const TOOLS: Tool[] = ['pen', 'highlight', 'eraser', 'select', 'text', ...SHAPES];
+const TOOLS: Tool[] = ['pen', 'pencil', 'highlight', 'eraser', 'select', 'text', ...SHAPES];
 const ERASER_MODES: EraserMode[] = ['stroke', 'area', 'object'];
 const SIZE_LIMITS = {
   highlight: [1, 80],
@@ -60,13 +60,25 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
   const opacity = candidate.highlightOpacity;
   const shapeOpacity = candidate.shapeOpacity;
   const textOpacity = candidate.textOpacity;
+  const storedBrush = BRUSHES.includes(candidate.brush as Brush) ? candidate.brush as Brush : fallback.brush;
+  const storedTool = TOOLS.includes(candidate.tool as Tool) ? candidate.tool as Tool : fallback.tool;
+  // Older saves represented pencil as a brush under the regular pen tool.
+  const tool: Tool = storedTool === 'pen' && PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
+    ? 'pencil'
+    : storedTool;
+  const candidateBrush = tool === 'pencil' && !PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
+    ? 'pencil'
+    : tool === 'pen' && PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
+      ? 'pen'
+      : storedBrush;
 
   return {
-    tool: TOOLS.includes(candidate.tool as Tool) ? candidate.tool as Tool : fallback.tool,
+    tool,
     ink: normalizeStoredColor(candidate.ink, fallback.ink),
     hl: normalizeStoredColor(candidate.hl, fallback.hl),
     level: Number.isInteger(level) && (level as number) >= 0 && (level as number) <= 3 ? level as number : fallback.level,
-    brush: BRUSHES.includes(candidate.brush as Brush) ? candidate.brush as Brush : fallback.brush,
+    // Marker now belongs to the separate highlighter tool, not the regular pen.
+    brush: candidateBrush === 'marker' ? fallback.brush : candidateBrush,
     shape: SHAPES.includes(candidate.shape as ShapeTool) ? candidate.shape as ShapeTool : fallback.shape,
     eraserMode: ERASER_MODES.includes(candidate.eraserMode as EraserMode) ? candidate.eraserMode as EraserMode : fallback.eraserMode,
     eraserOnlyHighlighter: typeof candidate.eraserOnlyHighlighter === 'boolean' ? candidate.eraserOnlyHighlighter : fallback.eraserOnlyHighlighter,
