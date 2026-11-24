@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/lib/settings';
@@ -15,6 +15,7 @@ export interface SettingsNavigationSection {
   id: string;
   title: string;
   items: SettingsNavigationItem[];
+  icon?: LucideIcon;
 }
 
 export interface SettingsSearchResult {
@@ -55,14 +56,34 @@ export interface SettingsCenterShellProps {
 
 const buttonBase =
   'transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]';
-const COLLAPSED_SETTINGS_GROUPS_KEY = 'aew:settings-sidebar-collapsed-groups:v1';
+const COLLAPSED_SETTINGS_GROUPS_KEY = 'aew:settings-sidebar-collapsed-groups:v2';
+const SETTINGS_SIDEBAR_COLLAPSED_KEY = 'aew:settings-sidebar-collapsed:v1';
+const SETTINGS_GROUP_LAST_ITEMS_KEY = 'aew:settings-sidebar-last-items:v1';
 
-function readCollapsedSettingsGroups(): Set<string> {
+function readCollapsedSettingsGroups(sections: SettingsNavigationSection[]): Set<string> {
   try {
-    const value = JSON.parse(localStorage.getItem(COLLAPSED_SETTINGS_GROUPS_KEY) ?? '[]');
-    return Array.isArray(value) ? new Set(value.filter((id): id is string => typeof id === 'string')) : new Set();
+    const stored = localStorage.getItem(COLLAPSED_SETTINGS_GROUPS_KEY);
+    if (stored === null) return new Set(sections.map((section) => section.id));
+    const value = JSON.parse(stored);
+    return Array.isArray(value) ? new Set(value.filter((id): id is string => typeof id === 'string')) : new Set(sections.map((section) => section.id));
   } catch {
-    return new Set();
+    return new Set(sections.map((section) => section.id));
+  }
+}
+
+function readSettingsSidebarCollapsed(): boolean {
+  try { return localStorage.getItem(SETTINGS_SIDEBAR_COLLAPSED_KEY) === 'true'; }
+  catch { return false; }
+}
+
+function readLastSettingsItems(): Record<string, string> {
+  try {
+    const value = JSON.parse(localStorage.getItem(SETTINGS_GROUP_LAST_ITEMS_KEY) ?? '{}');
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      : {};
+  } catch {
+    return {};
   }
 }
 
@@ -87,7 +108,10 @@ export function SettingsCenterShell({
   resultsLabel = 'إعدادات مطابقة',
 }: SettingsCenterShellProps) {
   const { t } = useSettings();
-  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(readCollapsedSettingsGroups);
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => readCollapsedSettingsGroups(navigationSections));
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSettingsSidebarCollapsed);
+  const [lastSelectedByGroup, setLastSelectedByGroup] = useState<Record<string, string>>(readLastSettingsItems);
+  const [headerCompact, setHeaderCompact] = useState(false);
   const activeItem = navigationSections
     .flatMap((section) => section.items)
     .find((item) => item.id === activeSectionId);
@@ -102,14 +126,55 @@ export function SettingsCenterShell({
   }, [collapsedSections]);
 
   useEffect(() => {
-    if (!activeGroupId) return;
+    try { localStorage.setItem(SETTINGS_SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed)); }
+    catch { /* The sidebar can still be toggled for this session. */ }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    try { localStorage.setItem(SETTINGS_GROUP_LAST_ITEMS_KEY, JSON.stringify(lastSelectedByGroup)); }
+    catch { /* The current settings navigation remains available without storage. */ }
+  }, [lastSelectedByGroup]);
+
+  useEffect(() => {
+    if (!activeGroupId || lastSelectedByGroup[activeGroupId] === activeSectionId) return;
+    setLastSelectedByGroup((current) => ({ ...current, [activeGroupId]: activeSectionId }));
+  }, [activeGroupId, activeSectionId, lastSelectedByGroup]);
+
+  useEffect(() => {
+    const updateHeader = () => {
+      const next = window.scrollY > 28;
+      setHeaderCompact((current) => current === next ? current : next);
+    };
+    updateHeader();
+    window.addEventListener('scroll', updateHeader, { passive: true });
+    return () => window.removeEventListener('scroll', updateHeader);
+  }, []);
+
+  const openGroup = (sectionId: string) => {
     setCollapsedSections((current) => {
-      if (!current.has(activeGroupId)) return current;
+      if (!current.has(sectionId)) return current;
       const next = new Set(current);
-      next.delete(activeGroupId);
+      next.delete(sectionId);
       return next;
     });
-  }, [activeGroupId]);
+  };
+
+  const selectGroup = (section: SettingsNavigationSection) => {
+    const targetId = section.items.find((item) => item.id === lastSelectedByGroup[section.id])?.id
+      ?? section.items[0]?.id;
+    if (!targetId) return;
+    openGroup(section.id);
+    setLastSelectedByGroup((current) => ({ ...current, [section.id]: targetId }));
+    onActiveSectionChange(targetId);
+    setSidebarCollapsed(true);
+  };
+
+  const selectItem = (section: SettingsNavigationSection, itemId: string) => {
+    openGroup(section.id);
+    setLastSelectedByGroup((current) => ({ ...current, [section.id]: itemId }));
+    onActiveSectionChange(itemId);
+    setSidebarCollapsed(true);
+  };
 
   return (
     <div
@@ -117,20 +182,26 @@ export function SettingsCenterShell({
       data-testid="settings-center-shell"
       className="grain aew-app-wallpaper-surface min-h-[100dvh] bg-background text-foreground"
     >
-      <header className="relative z-[2] flex min-h-[4.25rem] items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-2.5 text-sidebar-foreground sm:px-6">
+      <header className={cn(
+        'sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-sidebar text-sidebar-foreground shadow-sm transition-[min-height,padding] duration-150',
+        headerCompact ? 'min-h-12 px-3 py-1 sm:px-5' : 'min-h-[4.25rem] px-4 py-2.5 sm:px-6',
+      )}>
         <div className="flex min-w-0 items-center gap-3">
           {onBack && (
             <button
               type="button"
               data-testid="button-settings-back"
+              aria-label={backLabel}
+              title={backLabel}
               onClick={onBack}
               className={cn(
                 buttonBase,
-                'inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground hover:border-[hsl(var(--petrol)/.55)] hover:bg-secondary hover:text-foreground',
+                'inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-border text-sm text-muted-foreground hover:border-[hsl(var(--petrol)/.55)] hover:bg-secondary hover:text-foreground',
+                headerCompact ? 'w-10 justify-center px-0' : 'px-3',
               )}
             >
               <ArrowRight aria-hidden="true" className="size-4" />
-              <span className="hidden sm:inline">{backLabel}</span>
+              <span className={cn('hidden sm:inline', headerCompact && 'sm:hidden')}>{backLabel}</span>
             </button>
           )}
           <div className="min-w-0">
@@ -139,8 +210,10 @@ export function SettingsCenterShell({
                 <SlidersHorizontal aria-hidden="true" className="size-4" />
               </span>
               <div className="min-w-0">
-                <h1 className="truncate font-display text-xl leading-tight sm:text-2xl">{title}</h1>
-                <p className="hidden text-xs text-muted-foreground sm:block">{t('استوديو ابوالوفا · إعدادات هذا الجهاز', 'Abu El Wafa Studio · Device settings')}</p>
+                <h1 className={cn('truncate font-display leading-tight', headerCompact ? 'text-base sm:text-lg' : 'text-xl sm:text-2xl')}>
+                  {headerCompact ? activeItem?.label ?? title : title}
+                </h1>
+                {!headerCompact && <p className="hidden text-xs text-muted-foreground sm:block">{t('استوديو ابوالوفا · إعدادات هذا الجهاز', 'Abu El Wafa Studio · Device settings')}</p>}
               </div>
             </div>
           </div>
@@ -165,35 +238,121 @@ export function SettingsCenterShell({
         </div>
       </header>
 
-      <div className="relative z-[2] mx-auto grid min-h-[calc(100dvh-4.25rem)] max-w-[1600px] grid-cols-1 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className={cn(
+        'relative z-[2] mx-auto grid min-h-[calc(100dvh-4.25rem)] max-w-[1600px] grid-cols-1 transition-[grid-template-columns] duration-200',
+        sidebarCollapsed
+          ? 'md:grid-cols-[4.5rem_minmax(0,1fr)] lg:grid-cols-[4.5rem_minmax(0,1fr)]'
+          : 'md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]',
+      )}>
         <aside
           aria-label={t('فئات الإعدادات', 'Settings categories')}
           data-testid="settings-category-sidebar"
-          className="border-b border-border bg-sidebar text-sidebar-foreground md:border-b-0 md:border-e"
+          className={cn(
+            'min-w-0 border-b border-border bg-sidebar text-sidebar-foreground md:border-b-0 md:border-e',
+            sidebarCollapsed && 'md:w-[4.5rem]',
+          )}
         >
-          <nav aria-label={t('أقسام الإعدادات', 'Settings sections')} className="flex gap-2 overflow-x-auto p-3 md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5">
+          <div className={sidebarCollapsed ? 'hidden md:flex md:flex-col md:items-center md:gap-2 md:px-2 md:py-3' : 'hidden'}>
+            <button
+              type="button"
+              data-testid="button-expand-settings-sidebar"
+              aria-label={t('توسيع شريط الإعدادات', 'Expand settings sidebar')}
+              title={t('توسيع شريط الإعدادات', 'Expand settings sidebar')}
+              aria-expanded="false"
+              onClick={() => setSidebarCollapsed(false)}
+              className={cn(buttonBase, 'grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card/70 text-muted-foreground hover:bg-secondary hover:text-foreground')}
+            >
+              <ChevronLeft aria-hidden="true" className="size-5" />
+            </button>
+            {navigationSections.map((section) => {
+              const Icon = section.icon ?? section.items.find((item) => item.icon)?.icon ?? SlidersHorizontal;
+              const active = section.items.some((item) => item.id === activeSectionId);
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  data-testid={`settings-nav-group-icon-${section.id}`}
+                  aria-label={section.title}
+                  aria-current={active ? 'page' : undefined}
+                  title={section.title}
+                  onClick={() => selectGroup(section)}
+                  className={cn(
+                    buttonBase,
+                    'grid size-11 shrink-0 place-items-center rounded-xl border',
+                    active
+                      ? 'border-[hsl(var(--petrol)/.24)] bg-[hsl(var(--petrol)/.10)] text-[hsl(var(--petrol))]'
+                      : 'border-transparent bg-secondary/70 text-muted-foreground hover:bg-secondary hover:text-foreground',
+                  )}
+                >
+                  <Icon aria-hidden="true" className="size-[18px]" />
+                </button>
+              );
+            })}
+          </div>
+          {!sidebarCollapsed && (
+            <div className="hidden justify-end px-3 pt-3 md:flex">
+              <button
+                type="button"
+                data-testid="button-collapse-settings-sidebar"
+                aria-label={t('طي شريط الإعدادات', 'Collapse settings sidebar')}
+                title={t('طي شريط الإعدادات', 'Collapse settings sidebar')}
+                aria-expanded="true"
+                onClick={() => setSidebarCollapsed(true)}
+                className={cn(buttonBase, 'grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground')}
+              >
+                <ChevronRight aria-hidden="true" className="size-4" />
+              </button>
+            </div>
+          )}
+          <nav
+            aria-label={t('أقسام الإعدادات', 'Settings sections')}
+            className={cn(
+              'flex gap-2 overflow-x-auto p-3',
+              sidebarCollapsed ? 'md:hidden' : 'md:sticky md:top-0 md:block md:space-y-6 md:overflow-visible md:p-4 lg:p-5',
+            )}
+          >
             {navigationSections.map((section) => (
               <section key={section.id} className="shrink-0 md:shrink">
                 <h2 className="mb-2 hidden px-1 text-xs font-semibold tracking-wide text-muted-foreground md:block">
-                  <button
-                    type="button"
-                    data-testid={`settings-nav-group-toggle-${section.id}`}
-                    aria-expanded={!collapsedSections.has(section.id)}
-                    aria-controls={`settings-nav-group-${section.id}`}
-                    onClick={() => setCollapsedSections((current) => {
-                      const next = new Set(current);
-                      if (next.has(section.id)) next.delete(section.id);
-                      else next.add(section.id);
-                      return next;
-                    })}
-                    className={cn(buttonBase, 'flex min-h-9 w-full items-center gap-2 rounded-lg px-1.5 text-start hover:bg-secondary/60')}
-                  >
-                    <span className="min-w-0 flex-1">{section.title}</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid={`settings-nav-group-select-${section.id}`}
+                      aria-label={t(`فتح مجموعة ${section.title}`, `Open ${section.title} group`)}
+                      onClick={() => selectGroup(section)}
+                      className={cn(buttonBase, 'min-h-9 min-w-0 flex-1 truncate rounded-lg px-1.5 text-start hover:bg-secondary/60')}
+                    >
+                      <span className="flex items-center gap-2">
+                        {(() => {
+                          const GroupIcon = section.icon ?? section.items.find((item) => item.icon)?.icon;
+                          return GroupIcon ? <GroupIcon aria-hidden="true" className="size-4 shrink-0" /> : null;
+                        })()}
+                        <span className="truncate">{section.title}</span>
+                      </span>
+                    </button>
                     <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium">
                       {section.items.length}
                     </span>
-                    <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 transition-transform', collapsedSections.has(section.id) && '-rotate-90')} />
-                  </button>
+                    <button
+                      type="button"
+                      data-testid={`settings-nav-group-toggle-${section.id}`}
+                      aria-label={t(
+                        collapsedSections.has(section.id) ? `فتح عناصر ${section.title}` : `طي عناصر ${section.title}`,
+                        collapsedSections.has(section.id) ? `Expand ${section.title} settings` : `Collapse ${section.title} settings`,
+                      )}
+                      aria-expanded={!collapsedSections.has(section.id)}
+                      aria-controls={`settings-nav-group-${section.id}`}
+                      onClick={() => setCollapsedSections((current) => {
+                        const next = new Set(current);
+                        if (next.has(section.id)) next.delete(section.id);
+                        else next.add(section.id);
+                        return next;
+                      })}
+                      className={cn(buttonBase, 'grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground')}
+                    >
+                      <ChevronDown aria-hidden="true" className={cn('size-4 transition-transform', collapsedSections.has(section.id) && '-rotate-90')} />
+                    </button>
+                  </div>
                 </h2>
                 <div
                   id={`settings-nav-group-${section.id}`}
@@ -209,7 +368,7 @@ export function SettingsCenterShell({
                         type="button"
                         data-testid={`settings-nav-${item.id}`}
                         aria-current={active ? 'page' : undefined}
-                        onClick={() => onActiveSectionChange(item.id)}
+                        onClick={() => selectItem(section, item.id)}
                         title={item.description}
                         className={cn(
                           buttonBase,
@@ -306,8 +465,15 @@ export function SettingsCenterShell({
                             type="button"
                             data-testid={`settings-result-${result.id}`}
                             onClick={() => {
+                              const group = navigationSections.find((section) =>
+                                section.items.some((item) => item.id === result.categoryId));
+                              if (group) {
+                                openGroup(group.id);
+                                setLastSelectedByGroup((current) => ({ ...current, [group.id]: result.categoryId }));
+                              }
                               onActiveSectionChange(result.categoryId);
                               onSearchResultSelect(result.id, result.categoryId);
+                              setSidebarCollapsed(true);
                             }}
                             className={cn(
                               buttonBase,
