@@ -50,7 +50,7 @@ test('compact palette opens a color picker outside the scroller without a duplic
   const source = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(source, /anchorToTrigger=\{compactScroll\}/);
   assert.match(source, /createPortal\(content,\s*document\.body\)/);
-  assert.match(source, /data-toolbar-flyout=\{anchorToTrigger \? 'compact'/);
+  assert.match(source, /data-toolbar-flyout=\{anchorToSource \? \(portal \? 'smart-dock' : 'compact'\) : undefined\}/);
   assert.match(source, /data-testid=\{`floating-bar-color-\$\{index\}`\}/);
   assert.match(source, /data-testid=\{`custom-floating-bar-color-\$\{index\}`\}/);
   assert.doesNotMatch(source, /data-testid="button-floating-bar-quick-colors"/);

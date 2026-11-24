@@ -13,7 +13,7 @@ test('scientific library is an optional toolbar action with a bottom-left shortc
   assert.match(toolbarCatalog, /id: 'scientific-library'[\s\S]*group: 'teaching'/);
   assert.match(toolbarCatalog, /data-testid="switch-bottom-left-scientific-library"/);
   assert.match(workspace, /testId="button-open-scientific-library-bottom-left"/);
-  assert.match(workspace, /await flushWorkspacePanes\(\)[\s\S]*persistSessionSnapshotNow\(\)[\s\S]*navigate\(scientificLibraryHref\(currentLocation\)\)/);
+  assert.match(workspace, /const openScientificLibrary = useCallback\(async \(\) => \{[\s\S]*await flushWorkspacePanes\(\)[\s\S]*persistSessionSnapshotNow\(\)[\s\S]*navigate\(scientificLibraryHref\(currentLocation,[\s\S]*\}\, \[/);
   assert.doesNotMatch(workspace, /button-workspace-open-scientific-library/);
   assert.match(libraryPage, /onClick=\{\(\) => navigate\(returnPath\)\}/);
   assert.match(teacherTools, /data-testid="teacher-tool-scientific-library"[\s\S]*onOpenScientificLibrary\(\)/);

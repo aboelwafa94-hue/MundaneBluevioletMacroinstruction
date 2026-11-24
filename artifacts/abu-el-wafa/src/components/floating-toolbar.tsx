@@ -2077,9 +2077,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             </Flyout>
           )}
         </div>
-        <TBtn side={tipSide} testId="button-toolbar-fullscreen" label={p.fullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Fullscreen')} shortcut={p.keys.fullscreen} active={p.fullscreen} onClick={p.onFullscreen} className="toolbar-classic-only toolbar-classic-essential">
-          {p.fullscreen ? <Minimize2 className="size-[17px] toolbar-scalable-icon" /> : <Maximize2 className="size-[17px] toolbar-scalable-icon" />}
-        </TBtn>
+        <span data-testid="toolbar-fullscreen-slot" aria-hidden="true"
+          className="toolbar-classic-only toolbar-classic-essential size-8 shrink-0" />
         {!p.fullscreen && <TBtn side={tipSide} testId="button-toggle-files-sidebar" label={t('عرض الملفات الجانبي', 'Show file sidebar')} shortcut={p.keys.toggleFiles} active={p.filesOpen} onClick={p.onToggleFiles} className="toolbar-classic-only toolbar-classic-essential">
           <PanelRight className="size-[17px] toolbar-scalable-icon" />
         </TBtn>}
