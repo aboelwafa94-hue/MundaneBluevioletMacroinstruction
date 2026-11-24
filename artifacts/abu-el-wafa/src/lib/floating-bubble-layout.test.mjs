@@ -26,10 +26,19 @@ test('floating PDF bubble uses the document first-page preview and docks without
     readFile(new URL('../components/floating-bubble-stack.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/calculator.css', import.meta.url), 'utf8'),
   ]);
-  assert.match(workspace, /thumbnail: layout\.secondaryId \? docsById\.get\(layout\.secondaryId\)\?\.thumbnail \?\? null : null/);
+  assert.match(workspace, /thumbnail: floatingPdfDocument\?\.thumbnail \|\| \(layout\.secondaryId \? floatingPdfThumbnailFallbacks\[layout\.secondaryId\] : null\) \|\| null/);
+  assert.match(workspace, /doc\?\.kind !== 'pdf'[\s\S]*doc\.thumbnail \|\| floatingPdfThumbnailFallbacks\[docId\]/);
+  assert.match(workspace, /const lease = await acquirePdfDocument\(doc\.id, blob, controller\.signal\)/);
+  assert.match(workspace, /const thumbnail = await renderPdfFirstPageThumbnail\(lease\.pdf\)/);
+  assert.match(workspace, /return \(\) => controller\.abort\(\)/);
+  assert.match(workspace, /setFloatingPdfThumbnailFallbacks\(\(current\) => current\[doc\.id\]/);
+  assert.match(workspace, /onOpen: restoreFloatingPdf/);
   assert.match(bubbles, /bubble\.thumbnail\s*\?\s*<span[^>]*floating-mini-document-cover/);
   assert.match(bubbles, /<img src=\{bubble\.thumbnail\} alt="" draggable=\{false\}/);
   assert.match(bubbles, /: <BookOpen aria-hidden="true"/);
+  assert.match(bubbles, /const restoreBubble = \(bubble: FloatingBubbleRegistration\) => \{\s*setExpanded\(false\);\s*bubble\.onOpen\(\);/);
+  assert.match(bubbles, /size-12 touch-none place-items-center/);
+  assert.match(bubbles, /if \(ignoreClickRef\.current\) return;\s*restoreBubble\(bubble\);/);
   assert.match(bubbles, /!isEdgeBubble && 'theme-chrome'/);
   assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="pdf"\]\[data-bubble-docked="right"\] \.floating-bubble-shell-pdf/);
   assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="pdf"\]\s*\{[^}]*background:\s*transparent !important/s);
@@ -107,7 +116,7 @@ test('fullscreen utility icons are separated into labeled groups with touch-size
   assert.match(workspace, /data-testid="fullscreen-top-utility-controls"[^]*max-w-\[calc\(100vw-8rem\)\][^]*gap-2/);
   assert.match(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*items-center gap-1\.5/);
   assert.match(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*items-center gap-1\.5/);
-  assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[70\][^]*isFullscreen \? 'top-3' : 'top-14'/);
+  assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[90\][^]*isFullscreen \? 'top-3' : 'top-14'/);
   assert.match(workspace, /size-11 shrink-0 place-items-center rounded-xl/);
   assert.doesNotMatch(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);
   assert.doesNotMatch(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);

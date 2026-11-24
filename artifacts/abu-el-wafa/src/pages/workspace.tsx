@@ -37,7 +37,7 @@ import {
   annKey, clearPdfAnnotations, clearPresentationAnnotations, deleteBlob, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, listAnnotationPageNumbers, putBlob, restorePdfAnnotations, uid,
   listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
 } from '@/lib/db';
-import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
+import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import {
@@ -472,6 +472,8 @@ export default function WorkspaceRoute() {
     readJSON<boolean>(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, false),
   );
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
+  const [floatingPdfThumbnailFallbacks, setFloatingPdfThumbnailFallbacks] = useState<Record<string, string>>({});
+  const floatingPdfThumbnailRequests = useRef(new Set<string>());
   const [draggingDivider, setDraggingDivider] = useState(false);
   const [draggingFloating, setDraggingFloating] = useState(false);
   const [floatingFitRevision, setFloatingFitRevision] = useState(0);
@@ -619,14 +621,45 @@ export default function WorkspaceRoute() {
   }, [id, layout.primaryId]);
 
   const docsById = useMemo(() => new Map(libraryDocs.map((doc) => [doc.id, doc])), [libraryDocs]);
+  const floatingPdfDocument = layout.secondaryId ? docsById.get(layout.secondaryId) : undefined;
+  useEffect(() => {
+    const docId = layout.secondaryId;
+    const doc = docId ? docsById.get(docId) : undefined;
+    if (layout.mode !== 'floating' || !layout.floating.hidden || !docId || doc?.kind !== 'pdf'
+      || doc.thumbnail || floatingPdfThumbnailFallbacks[docId]) return;
+    const requestKey = `${doc.id}:${doc.size}:${doc.updatedAt}`;
+    if (floatingPdfThumbnailRequests.current.has(requestKey)) return;
+    floatingPdfThumbnailRequests.current.add(requestKey);
+    const controller = new AbortController();
+    void (async () => {
+      const blob = await getBlob(doc.id);
+      if (!blob || controller.signal.aborted) return;
+      const lease = await acquirePdfDocument(doc.id, blob, controller.signal);
+      try {
+        const thumbnail = await renderPdfFirstPageThumbnail(lease.pdf);
+        if (thumbnail && !controller.signal.aborted) {
+          setFloatingPdfThumbnailFallbacks((current) => current[doc.id]
+            ? current
+            : { ...current, [doc.id]: thumbnail });
+        }
+      } finally {
+        lease.release();
+      }
+    })().catch((error: unknown) => {
+      if (!controller.signal.aborted) console.warn('Could not render the first-page preview for the floating PDF.', error);
+    });
+    return () => controller.abort();
+  }, [
+    docsById, floatingPdfThumbnailFallbacks, layout.floating.hidden, layout.mode, layout.secondaryId,
+  ]);
   const pdfBubble = useMemo(() => ({
     id: 'pdf' as const,
     kind: 'pdf' as const,
     label: t('ملف PDF عائم', 'Floating PDF'),
     visible: layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden,
     onOpen: restoreFloatingPdf,
-    thumbnail: layout.secondaryId ? docsById.get(layout.secondaryId)?.thumbnail ?? null : null,
-  }), [docsById, layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
+    thumbnail: floatingPdfDocument?.thumbnail || (layout.secondaryId ? floatingPdfThumbnailFallbacks[layout.secondaryId] : null) || null,
+  }), [floatingPdfDocument?.thumbnail, floatingPdfThumbnailFallbacks, layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
   useFloatingBubble(pdfBubble);
   const sharedWhiteboardId = layout.secondaryId
     ? `workspace-whiteboard:${[layout.primaryId, layout.secondaryId].sort().map(encodeURIComponent).join(':')}`
