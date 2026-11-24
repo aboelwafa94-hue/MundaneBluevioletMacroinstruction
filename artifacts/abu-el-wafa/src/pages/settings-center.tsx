@@ -162,7 +162,7 @@ const DEFAULT_WORKSPACE: WorkspaceState = {
 
 const navGroups: SettingsNavigationSection[] = [
   {
-    id: 'app', title: 'التطبيق',
+    id: 'app', title: 'التطبيق', icon: Settings2,
     items: [
       { id: 'general', label: 'عام', description: 'اللغة وبدء التشغيل والتأكيدات', icon: Settings2 },
       { id: 'appearance', label: 'المظهر والتخصيص', description: 'السمة والألوان وكثافة الواجهة', icon: Palette },
@@ -171,7 +171,7 @@ const navGroups: SettingsNavigationSection[] = [
     ],
   },
   {
-    id: 'reading', title: 'القراءة والشرح',
+    id: 'reading', title: 'القراءة والشرح', icon: PenLine,
     items: [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
@@ -182,13 +182,13 @@ const navGroups: SettingsNavigationSection[] = [
     ],
   },
     {
-      id: 'whiteboard', title: 'السبورة',
+      id: 'whiteboard', title: 'السبورة', icon: Presentation,
       items: [
         { id: 'whiteboard', label: 'السبورة البيضاء', description: 'ملء الشاشة والعرض الافتراضي لكل الملفات', icon: Presentation },
       ],
     },
   {
-    id: 'controls', title: 'التحكم ومساحة العمل',
+    id: 'controls', title: 'التحكم ومساحة العمل', icon: LayoutGrid,
     items: [
       { id: 'shortcuts', label: 'الاختصارات والتحكم', description: 'لوحة المفاتيح وAir Mouse ومؤشر العرض', icon: Keyboard },
       { id: 'calculator', label: 'الآلة الحاسبة', description: 'الدرجات والكسور والسجل والذاكرة', icon: CalculatorIcon },
@@ -196,7 +196,7 @@ const navGroups: SettingsNavigationSection[] = [
     ],
   },
   {
-    id: 'system', title: 'النظام والبيانات',
+    id: 'system', title: 'النظام والبيانات', icon: Database,
     items: [
       { id: 'performance', label: 'الأداء', description: 'أولوية الصفحات وجودة العرض والذاكرة', icon: Gauge },
       { id: 'data', label: 'البيانات والنسخ الاحتياطي', description: 'حفظ محلي وتصدير واستعادة', icon: Database },
