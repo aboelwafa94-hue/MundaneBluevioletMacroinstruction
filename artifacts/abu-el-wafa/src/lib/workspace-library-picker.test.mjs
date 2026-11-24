@@ -27,6 +27,25 @@ test('single mode changes the visible document without closing other tabs', () =
   assert.deepEqual(result?.openIds, ['current', 'older', 'next']);
 });
 
+test('single mode retains the active reading position when a duplicated PDF is kept in its secondary pane', () => {
+  const current = {
+    ...layout(),
+    openIds: ['same', 'older'],
+    primaryId: 'same',
+    secondaryId: 'same',
+    mode: 'split',
+    activePane: 'secondary',
+  };
+  const result = applyWorkspaceLibraryPickToLayout(current, {
+    mode: 'single',
+    anchorDocId: 'same',
+    selectedDocId: 'same',
+  });
+  assert.equal(result?.mode, 'single');
+  assert.equal(result?.primaryId, 'same');
+  assert.equal(result?.primaryViewSource, 'secondary');
+});
+
 test('split, floating, and compare keep the active file and other open tabs', () => {
   for (const mode of ['split', 'floating', 'compare']) {
     const result = applyWorkspaceLibraryPickToLayout(layout(), { mode, anchorDocId: 'current', selectedDocId: 'next' });
@@ -104,13 +123,17 @@ test('the picker is a floating dialog in the workspace and reuses the library bo
   assert.match(workspace, /<WorkspaceLibraryPicker/);
   assert.match(workspace, /onSelect=\{selectWorkspaceLibraryDocument\}/);
   assert.doesNotMatch(workspace, /navigate\('\/\?workspacePicker=1'\)/);
+  assert.match(workspace, /const reloadFromSecondary = pane === 'primary' && layout\.primaryViewSource === 'secondary';/);
+  assert.match(workspace, /await flushWorkspacePanes\(\);\s+persistSessionSnapshotNow\(\);\s+setLayout\(nextLayout\);/);
   assert.match(library, /export function WorkspaceLibraryPicker/);
-  assert.match(library, /<LibraryGrid density=\{density\}>/);
+  assert.match(library, /<LibraryGrid density=\{density\} pickerScale>/);
   assert.match(library, /pickerMode/);
   assert.match(library, /data-testid="input-workspace-library-picker-search"/);
   assert.match(library, /overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y/);
   assert.match(library, /workspace-library-picker-filter-\$\{value\}/);
   assert.match(library, /data-testid="workspace-library-picker-breadcrumb"/);
+  assert.match(library, /workspace-library-picker-back-folder/);
+  assert.match(library, /workspace-library-picker-folder-\$\{folder\.id\}/);
   assert.match(library, /setCurrentFolderId\(folder\.id\)/);
   assert.match(library, /LIBRARY_DENSITY_LAYOUTS\[density\]\.minCardWidth \+ 12/);
   assert.match(library, /اختر الملف الذي سيظهر بجانب الملف الحالي/);
