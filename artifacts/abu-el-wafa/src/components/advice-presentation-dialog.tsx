@@ -172,10 +172,10 @@ export function AdvicePresentationDialog({ open, item, onOpenChange, onAnother, 
         }}
         className={cn(
           'max-h-[92dvh] w-[min(94vw,62rem)] overflow-y-auto border-[hsl(var(--petrol)/.25)] bg-card p-5 sm:p-8',
-          fullscreen && '!fixed !inset-0 !left-0 !top-0 !flex !flex-col !h-[100dvh] !max-h-none !w-screen !max-w-none !translate-x-0 !translate-y-0 !rounded-none !border-0 !bg-[hsl(220_30%_6%)] !p-4 !text-white sm:!p-8',
-          fullscreen && !controlsVisible && 'cursor-none',
+          fullscreen && '!fixed !inset-0 !left-0 !top-0 !flex !touch-none !flex-col !h-[100dvh] !max-h-none !w-screen !max-w-none !translate-x-0 !translate-y-0 !rounded-none !border-0 !bg-[hsl(220_30%_6%)] !p-4 !text-white sm:!p-8',
         )}
       >
+        {fullscreen && <DialogTitle className="sr-only">{activeItem?.title.trim() || t('لحظة إلهام', 'Inspiration moment')}</DialogTitle>}
         {!fullscreen && <DialogHeader className="text-right">
           <div className="mb-2 flex items-center gap-2 text-[hsl(var(--petrol))]">
             <Sparkles className="size-5" />
@@ -195,8 +195,10 @@ export function AdvicePresentationDialog({ open, item, onOpenChange, onAnother, 
               {activeItem.images.length > 0 && (
                 <div className={cn('grid min-h-0 items-center gap-3', activeItem.images.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1', animate && 'advice-sequence-image')}>
                   {activeItem.images.map((image) => (
-                    <AdviceImage key={image.id} id={image.id} alt={image.alt || image.name} fit={image.fit} eager
-                      className={cn('mx-auto h-[min(44dvh,34rem)] w-full rounded-xl bg-secondary/20', fullscreen && 'h-[min(67dvh,48rem)]')} />
+                    <div key={image.id} className={cn('mx-auto flex h-[min(44dvh,34rem)] w-full items-center justify-center overflow-hidden rounded-xl bg-secondary/20', fullscreen && 'h-[min(67dvh,48rem)]')}>
+                      <AdviceImage id={image.id} alt={image.alt || image.name} fit={image.fit} eager preventUpscale
+                        className="h-full w-full" />
+                    </div>
                   ))}
                 </div>
               )}
