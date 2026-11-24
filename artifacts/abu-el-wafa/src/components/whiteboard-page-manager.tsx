@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus2, ImagePlus, Library, Loader2, Plus, Save, Shapes, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { useSettings } from '@/lib/settings';
 import { getBlob } from '@/lib/db';
 import {
@@ -182,8 +183,9 @@ export function WhiteboardPageManager({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <ToolSettingsPanel asChild variant="dialog">
       <DialogContent data-testid="whiteboard-page-manager" dir="rtl"
-        className="theme-chrome max-h-[88dvh] w-[min(94vw,38rem)] overflow-y-auto p-4">
+        className="theme-chrome w-[min(94vw,38rem)]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FilePlus2 className="size-4 text-[hsl(var(--gold))]" />
@@ -365,6 +367,7 @@ export function WhiteboardPageManager({
           </button>
         </DialogFooter>
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

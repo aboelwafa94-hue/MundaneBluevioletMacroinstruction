@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Crosshair, Keyboard, RotateCcw, Unlink, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { dialogRtl } from '@/components/dialogs';
 import {
   ACTIONS, POINTER_COLORS, builtinFor, comboFromEvent, comboId, comboLabel, isModifierOnly, useRemote,
@@ -207,14 +208,16 @@ export function ShortcutSettingsDialog({ open, onOpenChange }: { open: boolean; 
   const { capturingRef } = useRemote();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <ToolSettingsPanel asChild variant="dialog">
       <DialogContent dir="rtl" data-testid="dialog-shortcut-settings" onEscapeKeyDown={(e) => { if (capturingRef.current) e.preventDefault(); }}
-        className={cn(dialogRtl, 'max-w-2xl max-h-[88dvh] overflow-y-auto')}>
+        className={cn(dialogRtl, 'max-w-2xl')}>
         <DialogHeader className="text-start">
           <DialogTitle className="font-display text-2xl">{t('الاختصارات والريموت ومؤشر العرض', 'Shortcuts, remote & pointer')}</DialogTitle>
           <DialogDescription>{t('تُحفظ على هذا الجهاز فقط.', 'Saved on this device only.')}</DialogDescription>
         </DialogHeader>
         <ShortcutSettingsPanel />
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

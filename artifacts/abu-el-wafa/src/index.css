@@ -1725,6 +1725,37 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-tool-settings-popover[data-radial-flyout-side="left"] {
   --tool-settings-enter-offset: 12px;
 }
+.tool-settings-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: min(100%, calc(100vw - 16px));
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / .38) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.tool-settings-panel[data-universal-settings-panel="dialog"] {
+  max-height: min(90dvh, 56rem) !important;
+  border-radius: 1rem !important;
+  padding: 1rem !important;
+}
+.tool-settings-panel[data-universal-settings-panel="popover"],
+.tool-settings-panel[data-universal-settings-panel="floating"] {
+  max-height: min(82dvh, 42rem) !important;
+  border-radius: .875rem !important;
+  padding: .75rem !important;
+}
+.tool-settings-panel[data-universal-settings-panel="body"] {
+  max-height: min(72dvh, 34rem) !important;
+}
+@media (min-width: 640px) {
+  .tool-settings-panel[data-universal-settings-panel="dialog"] {
+    padding: 1.5rem !important;
+  }
+}
 @keyframes tool-settings-enter {
   from { opacity: 0; transform: translateX(var(--tool-settings-enter-offset)); }
   to { opacity: 1; transform: translateX(0); }

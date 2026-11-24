@@ -1,5 +1,6 @@
 import { Calculator, Keyboard, MousePointer2, PenLine, Settings2, SlidersHorizontal } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { type ScrollPreset } from '@/lib/scroll-settings';
 import { cn } from '@/lib/utils';
 
@@ -38,8 +39,9 @@ export function QuickControlCenter({
           <SlidersHorizontal className="size-4" />
         </button>
       </PopoverTrigger>
+      <ToolSettingsPanel asChild variant="popover">
       <PopoverContent data-testid="quick-control-center" dir="rtl" align="end" sideOffset={8}
-        className="z-[80] w-[min(22rem,calc(100vw-24px))] max-h-[min(72dvh,560px)] overflow-y-auto rounded-xl border-border bg-popover p-4 shadow-xl">
+        className="z-[80] w-[min(22rem,calc(100vw-24px))] border-border bg-popover shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold">مركز التحكم السريع</h2>
@@ -111,6 +113,7 @@ export function QuickControlCenter({
           </button>
         </section>
       </PopoverContent>
+      </ToolSettingsPanel>
     </Popover>
   );
 }

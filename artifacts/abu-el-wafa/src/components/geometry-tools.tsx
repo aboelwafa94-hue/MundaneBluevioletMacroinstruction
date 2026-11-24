@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEve
 import { Circle, Compass, Eye, EyeOff, Lock, Move, Redo2, Ruler, Undo2, Unlock, X } from 'lucide-react';
 import type { AnnObj, Brush } from '@/lib/annotations';
 import type { InputMode } from '@/hooks/use-input-mode';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import {
   canLockGeometryTool, canStartGeometryPointer, clientToPagePoint, compassPoints, createRulerStroke, geometryLockChange, isGeometryDrawEnabled,
   projectToGuide, rulerLengthFromPoint, shortestAngleDelta, snapDegrees,
@@ -61,8 +62,9 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
   const mode = (value: GeometryMode) => update({ mode: value, placement: null });
 
   return (
+    <ToolSettingsPanel asChild variant="floating">
     <section data-testid="geometry-tools-panel" dir="rtl"
-      className="theme-chrome absolute end-3 top-3 z-[48] max-h-[min(78vh,42rem)] w-[min(92vw,23rem)] overflow-y-auto rounded-2xl border border-[hsl(var(--gold)/.35)] bg-[hsl(40_30%_99%/.97)] p-3 text-[hsl(221_46%_10%)] shadow-2xl backdrop-blur-xl">
+      className="theme-chrome absolute end-3 top-3 z-[48] w-[min(92vw,23rem)] border border-[hsl(var(--gold)/.35)] bg-[hsl(40_30%_99%/.97)] text-[hsl(221_46%_10%)] shadow-2xl backdrop-blur-xl">
       <header className="mb-3 flex items-center justify-between gap-2 border-b border-[hsl(220_20%_85%)] pb-2">
         <div className="flex items-center gap-2">
           <span className="grid size-9 place-items-center rounded-xl bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]"><Ruler className="size-5" /></span>
@@ -209,6 +211,7 @@ export function GeometryToolPanel({ open, onOpenChange, state, onChange, pageW, 
         </div>
       )}
     </section>
+    </ToolSettingsPanel>
   );
 }
 
