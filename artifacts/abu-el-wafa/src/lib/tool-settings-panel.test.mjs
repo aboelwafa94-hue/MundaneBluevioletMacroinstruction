@@ -9,6 +9,8 @@ const read = (path) => readFileSync(resolve(projectRoot, path), 'utf8');
 
 const settingsSurfaces = [
   'src/components/pen-settings-dialog.tsx',
+  'src/components/handwriting-conversion-dialog.tsx',
+  'src/components/sticker-library-dialog.tsx',
   'src/components/toolbar-settings-dialog.tsx',
   'src/components/scroll-settings-dialog.tsx',
   'src/components/whiteboard-settings-menu.tsx',
@@ -52,6 +54,8 @@ test('shared settings panel enforces vertical-only touch scrolling and contains 
 test('shared panel retains the important tool settings controls', () => {
   const requiredControls = [
     ['src/components/pen-settings-dialog.tsx', 'pen-settings-dialog'],
+    ['src/components/handwriting-conversion-dialog.tsx', 'dialog-handwriting-review'],
+    ['src/components/sticker-library-dialog.tsx', 'StickerLibraryDialog'],
     ['src/components/toolbar-settings-dialog.tsx', 'dialog-toolbar-settings'],
     ['src/components/scroll-settings-dialog.tsx', 'scroll-settings-dialog'],
     ['src/components/whiteboard-settings-menu.tsx', 'whiteboard-settings-menu'],

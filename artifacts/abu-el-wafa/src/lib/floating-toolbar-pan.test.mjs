@@ -159,7 +159,7 @@ test('docked Floating Bar fills top and bottom edges; floating mode stays compac
 });
 
 test('Floating Bar ordering stays independent from radial ordering', () => {
-  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'inspiration', 'viewControls'\]/);
+  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'\]/);
   assert.match(component, /const barOrder = p\.presentation\.floatingBarOrder/);
   assert.match(settingsCenter, /const activeToolbarOrder:[^=]+=\s*toolbar\.style === 'compact'\s*\? toolbarPresentation\.floatingBarOrder\s*:\s*isRadialToolbar \? toolbarPresentation\.radialOrder : toolbarPresentation\.order/);
   assert.match(component, /radialOrder:\s*RADIAL_TOOL_IDS\.filter\(\(item\) => item !== 'scientific-library'\)/);
@@ -187,7 +187,7 @@ test('Floating Bar ordering stays independent from radial ordering', () => {
   assert.match(component, /const firstFloatingToolIndex/);
   assert.match(component, /const missingFloatingControls/);
   assert.match(settingsCenter, /button-floating-bar-restore-tools/);
-  assert.match(component, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls'/);
+  assert.match(component, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library'/);
   assert.match(component, /FLOATING_BAR_TOOLS\.includes\(item as FloatingBarTool\)/);
   assert.match(component, /testId="tool-undo"/);
   assert.match(component, /testId="tool-redo"/);
@@ -197,6 +197,7 @@ test('Floating Bar ordering stays independent from radial ordering', () => {
   assert.match(settingsCenter, /redo: 'إعادة'/);
   assert.match(settingsCenter, /ruler: 'المسطرة والمنقلة والفرجار'/);
   assert.match(settingsCenter, /delete: 'حذف المحدد'/);
+  assert.match(settingsCenter, /'sticker-library': 'مكتبة الملصقات'/);
   assert.match(workspace, /onToggleGeometryTools=\{\(\) => setGeometryPanelOpen\(\(open\) => !open\)\}/);
 });
 

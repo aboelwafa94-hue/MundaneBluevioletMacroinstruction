@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { useSettings } from '@/lib/settings';
 import {
   addSticker, createStickerGroup, exportStickerLibraryZip, getStickerBlob, getStickerFile,
@@ -303,7 +304,8 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
           </div>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
+        <ToolSettingsPanel asChild variant="body" className="min-h-0 flex-1 p-0">
+        <div className="min-h-0 flex-1">
           <div className="space-y-4 p-4 sm:p-6">
             {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"><span className="flex-1">{error}</span><button type="button" onClick={() => setError('')} aria-label={t('إغلاق الرسالة', 'Dismiss message')} className={quietButton}><X className="size-4" /></button></div>}
             {notice && <div role="status" className="rounded-xl border border-[hsl(var(--petrol)/.25)] bg-[hsl(var(--petrol)/.08)] px-4 py-3 text-sm text-foreground">{notice}</div>}
@@ -455,6 +457,7 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
             </section>
           </div>
         </div>
+        </ToolSettingsPanel>
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-sidebar/50 px-4 py-3 sm:px-6">
           <p className="text-xs text-muted-foreground">{onInsert ? t('اختر «إدراج» لإضافة الملصق إلى الصفحة الحالية.', 'Choose “Insert” to add a sticker to the current page.') : t('وضع إدارة المكتبة — لا يتم إدراج الملصقات.', 'Library management mode — stickers are not inserted.')}</p>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="min-h-10"><X />{t('إغلاق', 'Close')}</Button>

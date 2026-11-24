@@ -5,7 +5,7 @@ import {
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut,
   Pentagon, Octagon, Diamond, Box, Cuboid, Cylinder, Cone, Pyramid, Star,
-  Ruler, Lock, Unlock,
+  Ruler, Lock, Unlock, Sticker,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
@@ -45,7 +45,7 @@ export type ToolbarTheme = 'dark' | 'light';
 export type RadialIconStyle = 'classic' | 'modern3d';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type ToolbarItem = 'select' | 'pen' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
-export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls' | MainToolbarItem;
+export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls' | 'sticker-library' | MainToolbarItem;
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
 export type FloatingBarItem = FloatingBarTool | FloatingBarSeparator | 'palette' | 'strokeWidth';
 export type RadialSeparator = 'radialSeparator1' | 'radialSeparator2' | 'radialSeparator3';
@@ -88,12 +88,12 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library'),
-  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'inspiration', 'viewControls'],
+  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'],
   radialTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'],
-  barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'inspiration'],
+  barTools: ['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'],
   barVisibleCount: 8,
   barVisibleCountRevision: 0,
-  barToolsRevision: 2,
+  barToolsRevision: 3,
   radialToolsRevision: 1,
   closedRadialItems: ['quickColor1', 'quickColor2', 'quickColor3', 'inputMode', 'laser'],
   closedRadialItemsRevision: 1,
@@ -101,7 +101,7 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
 };
 export const FLOATING_BAR_TOOLS: FloatingBarTool[] = [
   ...TOOLBAR_ITEMS, 'undo', 'redo', 'ruler', 'delete', 'viewControls',
-  ...MAIN_TOOLBAR_CATALOG.map(({ id }) => id),
+  'sticker-library', ...MAIN_TOOLBAR_CATALOG.map(({ id }) => id),
 ];
 export const FLOATING_BAR_SEPARATORS: FloatingBarSeparator[] = ['separator1', 'separator2', 'separator3'];
 export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation> | null | undefined): ToolbarPresentation {
@@ -183,11 +183,12 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     : storedBarVisibleCount === 6 ? 8
       : storedBarVisibleCount === 10 ? 12
         : storedBarVisibleCount;
-  const migratedBarTools: FloatingBarTool[] = value?.barToolsRevision === 2
+  const migratedBarTools: FloatingBarTool[] = value?.barToolsRevision === 3
     ? (hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools])
     : [...(hasBarTools ? barTools : DEFAULT_TOOLBAR_PRESENTATION.barTools),
         ...(Number(value?.barToolsRevision ?? 0) < 1 ? ['inspiration' as FloatingBarTool] : []),
-        'insert-image' as FloatingBarTool]
+        ...(Number(value?.barToolsRevision ?? 0) < 2 ? ['insert-image' as FloatingBarTool] : []),
+        'sticker-library' as FloatingBarTool]
       .filter((item, index, items) => items.indexOf(item) === index);
   const migratedRadialTools: RadialToolItem[] = value?.radialToolsRevision === 1
     ? (hasRadialTools ? radialTools : [...DEFAULT_TOOLBAR_PRESENTATION.radialTools])
@@ -230,7 +231,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
       ? hasRadialOrder ? migratedRadialTools : [...new Set([...migratedRadialTools, 'laser' as RadialToolItem])]
       : [...migratedRadialTools],
     barTools: migratedBarTools,
-    barToolsRevision: 2,
+    barToolsRevision: 3,
     radialToolsRevision: 1,
     barVisibleCount: Math.max(3, Math.min(12, updatedBarVisibleCount)),
     barVisibleCountRevision: 2,
@@ -492,6 +493,7 @@ export interface FloatingToolbarProps {
   onToggleBoard: () => void;
   whiteboardOpen: boolean;
   onMainToolbarAction: (item: MainToolbarItem) => void;
+  onOpenStickerLibrary: () => void;
   imageInsertBusy: boolean;
   quickControlCenterProps?: QuickControlCenterProps;
   androidRuntime: boolean;
@@ -1864,6 +1866,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             </div>
           );
         })}
+        <div className={cn('relative shrink-0', !barToolVisible('sticker-library') && 'hidden')} style={{ order: barOrder.indexOf('sticker-library') + 1 }}>
+          <TBtn side={tipSide} testId="floating-bar-open-sticker-library" label={t('مكتبة الملصقات', 'Sticker library')}
+            onClick={() => { setFly(null); p.onOpenStickerLibrary(); }}>
+            <Sticker className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+        </div>
         {FLOATING_BAR_SEPARATORS.map((separator) => barOrder.includes(separator) && (
           <div key={separator} data-testid={`floating-bar-${separator}`} className="flex shrink-0 items-center justify-center"
             style={{ order: barOrder.indexOf(separator) + 1 }}>

@@ -7446,6 +7446,7 @@ function Workspace({
             onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
             whiteboardOpen={layer === 'board'}
             onMainToolbarAction={invokeMainToolbarAction}
+            onOpenStickerLibrary={() => setStickerLibraryOpen(true)}
             imageInsertBusy={imageInsertBusy}
             quickControlCenterProps={{
               inputMode,

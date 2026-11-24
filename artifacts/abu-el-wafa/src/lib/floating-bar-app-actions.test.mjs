@@ -12,7 +12,7 @@ const workspace = read('../pages/workspace.tsx');
 const styles = read('../index.css');
 
 test('Floating Bar can add or remove every main toolbar action, including Whiteboard and Calculator', () => {
-  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| MainToolbarItem/);
+  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library' \| MainToolbarItem/);
   assert.match(floatingToolbar, /\.\.\.MAIN_TOOLBAR_CATALOG\.map\(\(\{ id \}\) => id\)/);
   assert.match(floatingToolbar, /MAIN_TOOLBAR_CATALOG\.map\(\(action\) =>/);
   assert.match(floatingToolbar, /floatingBarIcon\('whiteboard'/);
@@ -23,8 +23,8 @@ test('Floating Bar can add or remove every main toolbar action, including Whiteb
   assert.match(mainToolbarCatalog, /id: 'calculator'/);
   assert.match(mainToolbarCatalog, /id: 'inspiration'/);
   assert.match(mainToolbarCatalog, /id: 'insert-image'/);
-  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'inspiration'\]/);
-  assert.match(floatingToolbar, /value\?\.barToolsRevision === 2[\s\S]*?'insert-image' as FloatingBarTool/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
+  assert.match(floatingToolbar, /value\?\.barToolsRevision === 3[\s\S]*?'sticker-library' as FloatingBarTool/);
   assert.match(floatingToolbar, /radialTools: \['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'\]/);
   assert.match(floatingToolbar, /'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image'/);
   assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
@@ -32,6 +32,11 @@ test('Floating Bar can add or remove every main toolbar action, including Whiteb
   assert.match(settingsCenter, /MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \[item\.id, item\.labelAr\]\)/);
   assert.match(workspace, /whiteboardOpen=\{layer === 'board'\}/);
   assert.match(workspace, /onMainToolbarAction=\{invokeMainToolbarAction\}/);
+  assert.match(workspace, /onOpenStickerLibrary=\{\(\) => setStickerLibraryOpen\(true\)\}/);
+  assert.match(floatingToolbar, /testId="floating-bar-open-sticker-library"[\s\S]*?p\.onOpenStickerLibrary\(\)/);
+  assert.match(settingsCenter, /'sticker-library': 'مكتبة الملصقات'/);
+  assert.match(settingsCenter, /data-testid="button-settings-open-sticker-library"[\s\S]*?setStickerLibraryOpen\(true\)/);
+  assert.match(settingsCenter, /<StickerLibraryDialog open=\{stickerLibraryOpen\} onOpenChange=\{setStickerLibraryOpen\}/);
   assert.match(workspace, /case 'inspiration': void chooseAdvice\(\); break/);
   assert.match(workspace, /case 'insert-image':[\s\S]*?imageImportInputRef\.current\?\.click\(\)/);
   assert.match(workspace, /onSelectItem=\{selectAdvice\}/);

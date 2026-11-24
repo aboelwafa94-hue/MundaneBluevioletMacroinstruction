@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, LoaderCircle, PenLine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Textarea } from '@/components/ui/textarea';
 import { rasterizeHandwritingStrokes, recognizeHandwritingLocally } from '@/lib/handwriting-recognition';
 import type { StrokeObj } from '@/lib/annotations';
@@ -86,7 +87,8 @@ export function HandwritingConversionDialog({ open, strokes, onOpenChange, onCon
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent data-testid="dialog-handwriting-review" dir="rtl" className="max-h-[calc(100dvh-24px)] w-[min(680px,calc(100vw-24px))] overflow-y-auto border-border bg-card text-card-foreground">
+      <ToolSettingsPanel asChild variant="dialog">
+      <DialogContent data-testid="dialog-handwriting-review" dir="rtl" className="max-h-[calc(100dvh-24px)] w-[min(680px,calc(100vw-24px))] border-border bg-card text-card-foreground">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <PenLine className="size-5 text-[hsl(var(--petrol))]" />
@@ -101,7 +103,7 @@ export function HandwritingConversionDialog({ open, strokes, onOpenChange, onCon
           {inkPreview && (
             <figure className="space-y-1.5">
               <figcaption className="text-xs font-medium text-muted-foreground">{t('الحبر المحدد للمقارنة', 'Selected ink for comparison')}</figcaption>
-              <div className="flex max-h-40 items-center justify-center overflow-auto rounded-lg border border-border bg-white p-2">
+              <div className="flex max-h-40 items-center justify-center overflow-x-hidden overflow-y-auto rounded-lg border border-border bg-white p-2">
                 <img data-testid="image-handwriting-source-preview" src={inkPreview} alt={t('معاينة الحبر المحدد', 'Preview of selected ink')} className="max-h-36 max-w-full object-contain" />
               </div>
             </figure>
@@ -157,6 +159,7 @@ export function HandwritingConversionDialog({ open, strokes, onOpenChange, onCon
           </Button>
         </DialogFooter>
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }
