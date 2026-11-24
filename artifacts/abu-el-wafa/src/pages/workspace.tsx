@@ -29,6 +29,7 @@ import { WhiteboardPageManager } from '@/components/whiteboard-page-manager';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
 import { GeometryToolDrawToggle, GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
+import { canLockGeometryTool, geometryLockChange } from '@/lib/geometry-tools.mjs';
 import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type TeacherAction } from '@/components/teacher-tools';
 import { TeacherSelectionOverlay } from '@/components/teacher-selection-overlay';
 import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
@@ -1271,6 +1272,8 @@ export default function WorkspaceRoute() {
       className={cn('h-full min-h-0 min-w-0 overflow-hidden', isSharedWhiteboardPane ? 'fixed inset-0 z-[50] bg-background' : 'relative')}
       onPointerDownCapture={() => paneFocus(pane)}>
       <Workspace key={paneKey} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+        fullscreenModeMenu={workspaceOpenModeMenu}
+        fullscreenBackOffset={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
         onRegisterFlush={registerPaneFlush}
         viewStateScope={viewStateScope}
         isFullscreen={isFullscreen}
@@ -1370,6 +1373,35 @@ export default function WorkspaceRoute() {
     selectedTab?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
   }, [mainTabId]);
 
+  const workspaceOpenModeMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" data-testid="button-workspace-open-mode-menu"
+          aria-label={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
+          title={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
+          className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Layers aria-hidden="true" className="size-[18px]" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="bottom" sideOffset={6} className="theme-chrome z-[100] w-64 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
+        <DropdownMenuLabel className="text-xs">{t('اختر طريقة العرض ثم اختر ملفًا من المكتبة', 'Choose a view mode, then select a library file')}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem data-testid="workspace-open-mode-single" onSelect={() => beginWorkspaceLibraryPick('single')} className="min-h-11 gap-2.5">
+          <FilePlus2 aria-hidden="true" className="size-4" /><span>{t('ملف واحد', 'Single file')}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem data-testid="workspace-open-mode-split" onSelect={() => beginWorkspaceLibraryPick('split')} className="min-h-11 gap-2.5">
+          <PanelLeft aria-hidden="true" className="size-4" /><span>{t('تقسيم الشاشة', 'Split screen')}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem data-testid="workspace-open-mode-floating" onSelect={() => beginWorkspaceLibraryPick('floating')} className="min-h-11 gap-2.5">
+          <PictureInPicture2 aria-hidden="true" className="size-4" /><span>{t('نافذة عائمة', 'Floating window')}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem data-testid="workspace-open-mode-compare" onSelect={() => beginWorkspaceLibraryPick('compare')} className="min-h-11 gap-2.5">
+          <ArrowLeftRight aria-hidden="true" className="size-4" /><span>{t('مقارنة الملفات', 'Compare files')}</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
     {!isFullscreen && <header className="theme-chrome z-50 flex h-10 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
       <button type="button" data-testid="button-workspace-back-library" onClick={() => navigate('/')}
@@ -1455,32 +1487,7 @@ export default function WorkspaceRoute() {
           </div>;
         })}
       </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button type="button" data-testid="button-workspace-open-mode-menu"
-            aria-label={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
-            title={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
-            className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Layers aria-hidden="true" className="size-[18px]" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="bottom" sideOffset={6} className="theme-chrome z-[100] w-64 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
-          <DropdownMenuLabel className="text-xs">{t('اختر طريقة العرض ثم اختر ملفًا من المكتبة', 'Choose a view mode, then select a library file')}</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem data-testid="workspace-open-mode-single" onSelect={() => beginWorkspaceLibraryPick('single')} className="min-h-11 gap-2.5">
-            <FilePlus2 aria-hidden="true" className="size-4" /><span>{t('ملف واحد', 'Single file')}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem data-testid="workspace-open-mode-split" onSelect={() => beginWorkspaceLibraryPick('split')} className="min-h-11 gap-2.5">
-            <PanelLeft aria-hidden="true" className="size-4" /><span>{t('تقسيم الشاشة', 'Split screen')}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem data-testid="workspace-open-mode-floating" onSelect={() => beginWorkspaceLibraryPick('floating')} className="min-h-11 gap-2.5">
-            <PictureInPicture2 aria-hidden="true" className="size-4" /><span>{t('نافذة عائمة', 'Floating window')}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem data-testid="workspace-open-mode-compare" onSelect={() => beginWorkspaceLibraryPick('compare')} className="min-h-11 gap-2.5">
-            <ArrowLeftRight aria-hidden="true" className="size-4" /><span>{t('مقارنة الملفات', 'Compare files')}</span>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {workspaceOpenModeMenu}
       {(layout.mode === 'split' || layout.mode === 'compare') && <>
         <select aria-label={t('اتجاه التقسيم', 'Split orientation')} data-testid="select-split-orientation" value={layout.orientation} onChange={(event) => patchLayout({ orientation: event.target.value as WorkspaceLayoutState['orientation'] })} className="h-7 max-w-24 rounded-md border border-border/80 bg-background px-1 sm:max-w-none sm:px-1.5 text-[11px] sm:text-xs">
           <option value="vertical">{t('جنبًا لجنب', 'Side by side')}</option><option value="horizontal">{t('فوق وتحت', 'Top and bottom')}</option>
@@ -1809,7 +1816,7 @@ export default function WorkspaceRoute() {
 
 function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', viewStateScope = null, isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
-  hidePinnedFullscreenExit = false,
+  hidePinnedFullscreenExit = false, fullscreenBackOffset = false, fullscreenModeMenu,
   fitOnResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
@@ -1819,6 +1826,8 @@ function Workspace({
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
   isFullscreen: boolean;
   hidePinnedFullscreenExit?: boolean;
+  fullscreenBackOffset?: boolean;
+  fullscreenModeMenu: ReactNode;
   fitOnResizeRevision?: number;
   zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null; onZoomChange: (pane: WorkspacePane, zoom: number) => void;
   onPrimaryPdfSurfaceInteract?: () => void;
@@ -6314,6 +6323,70 @@ function Workspace({
     'pen-settings': 'button-open-pen-settings',
     shortcuts: 'button-open-shortcuts',
   };
+  const fullscreenToggleButton = (
+    <button type="button" data-testid="button-fullscreen-toggle-pinned"
+      aria-label={toolbarPortalEnabled
+        ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
+        : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
+      title={toolbarPortalEnabled
+        ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
+        : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
+      onClick={toggleFullscreen}
+      className={cn('theme-chrome pointer-events-auto grid size-10 shrink-0 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary',
+        isFs ? '' : 'absolute right-3 top-3 z-[90]')}
+      style={isFs ? undefined : {
+        right: 'max(1.5rem, env(safe-area-inset-right, 0px))',
+        top: androidAutoInputRouting
+          ? 'max(2.75rem, env(safe-area-inset-top, 0px))'
+          : 'max(0.75rem, env(safe-area-inset-top, 0px))',
+      }}>
+      {isFs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+    </button>
+  );
+  const fullscreenUtilityMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" data-testid="button-fullscreen-utility-menu"
+          aria-label={t('المزيد من أدوات مساحة العمل', 'More workspace tools')}
+          title={t('المزيد من أدوات مساحة العمل', 'More workspace tools')}
+          className="theme-chrome grid size-10 shrink-0 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary">
+          <MoreHorizontal className="size-5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="bottom" sideOffset={6} className="theme-chrome z-[100] w-60 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
+        <DropdownMenuLabel className="text-xs">{t('أدوات مساحة العمل', 'Workspace tools')}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem data-testid="button-fullscreen-files" onSelect={() => setFilesOpen((open) => !open)} className="min-h-11 gap-2.5">
+          <FolderOpen className="size-4" /><span>{t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}</span>{filesOpen && <Check className="ms-auto size-4 text-[hsl(var(--gold))]" />}
+        </DropdownMenuItem>
+        {canAccessTeacherTools && <DropdownMenuItem data-testid="button-open-teacher-tools-fullscreen" onSelect={() => setTeacherMenuOpen((open) => !open)} className="min-h-11 gap-2.5">
+          <ClipboardCheck className="size-4" /><span>{t('أدوات المعلم', 'Teaching tools')}</span>{(teacherMenuOpen || !!teacherSelectionMode) && <Check className="ms-auto size-4 text-[hsl(var(--gold))]" />}
+        </DropdownMenuItem>}
+        {meta?.kind === 'pdf' && <>
+          <DropdownMenuItem data-testid="button-geometry-tools-fullscreen" onSelect={() => setGeometryPanelOpen((open) => !open)} className="min-h-11 gap-2.5">
+            <Ruler className="size-4" /><span>{t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}</span>{geometryPanelOpen && <Check className="ms-auto size-4 text-[hsl(var(--gold))]" />}
+          </DropdownMenuItem>
+          {geometryTools?.tool && (() => {
+            const canLock = canLockGeometryTool(geometryTools);
+            const change = geometryLockChange(geometryTools.locked, canLock);
+            const label = geometryTools.locked
+              ? t('إلغاء قفل أداة القياس', 'Unlock the geometry guide')
+              : canLock
+                ? t('قفل الأداة وفعّل الرسم بالقلم', 'Lock the guide and enable pen drawing')
+                : geometryTools.tool === 'protractor'
+                  ? t('ضع رأس الزاوية من لوحة المنقلة أولًا', 'Set the protractor vertex in its panel first')
+                  : t('حدّد المركز ونصف القطر من لوحة الفرجار أولًا', 'Set the compass center and radius in its panel first');
+            return <DropdownMenuItem data-testid="button-geometry-lock-draw-fullscreen"
+              disabled={!geometryTools.locked && !canLock}
+              onSelect={() => { if (change) updateGeometryTools({ ...geometryTools, ...change }); }}
+              className="min-h-11 gap-2.5">
+              {geometryTools.locked ? <Unlock className="size-4" /> : <Lock className="size-4" />}<span>{label}</span>
+            </DropdownMenuItem>;
+          })()}
+        </>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
@@ -6897,73 +6970,32 @@ function Workspace({
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-top-utility-controls" dir="ltr"
-             className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-2">
-            <div role="group" aria-label={t('التنقل بين الملفات', 'File navigation')}
-              className="flex shrink-0 items-center gap-1.5">
-              <button type="button" data-testid="button-fullscreen-files" aria-label={t('فتح الملفات والتنقل بينها', 'Open files and switch documents')}
-                aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}
-                className="theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80"
-                title={t('الملفات السابقة', 'Previous files')}>
-                <FolderOpen className="size-4" />
-              </button>
-              <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
-                onClick={backToLibrary}
-                className="theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80"
-                title={t('العودة إلى المكتبة', 'Back to library')}>
-                <ArrowLeft className="size-4 rtl:rotate-180" />
-              </button>
-            </div>
-            {canAccessTeacherTools && <>
-              <span aria-hidden="true" className="h-9 w-px shrink-0 bg-border/60" />
-              <div role="group" aria-label={t('أدوات الدرس والرسم', 'Teaching and drawing tools')}
-                className="flex shrink-0 items-center gap-1.5">
-                <button type="button" data-testid="button-open-teacher-tools-fullscreen" aria-label={t('أدوات المعلم', 'Teaching tools')}
-                  aria-pressed={teacherMenuOpen || !!teacherSelectionMode} aria-expanded={teacherMenuOpen}
-                  onClick={() => setTeacherMenuOpen((open) => !open)}
-                  className={cn('theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80', (teacherMenuOpen || !!teacherSelectionMode) && 'bg-primary text-primary-foreground')}
-                  title={t('أدوات المعلم', 'Teaching tools')}>
-                  <ClipboardCheck className="size-4" />
-                </button>
-                {meta?.kind === 'pdf' && <>
-                  <button type="button" data-testid="button-geometry-tools-fullscreen" aria-label={t('أدوات المسطرة والمنقلة والفرجار', 'Ruler, protractor and compass')}
-                    aria-pressed={geometryPanelOpen} onClick={() => setGeometryPanelOpen((open) => !open)}
-                    className={cn('theme-chrome grid size-11 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-secondary/80', geometryPanelOpen && 'bg-primary text-primary-foreground')}
-                    title={t('أدوات القياس الهندسية', 'Geometry tools')}>
-                    <Ruler className="size-4" />
-                  </button>
-                  {geometryTools?.tool && <GeometryToolDrawToggle
-                    state={geometryTools}
-                    onChange={updateGeometryTools}
-                    testId="button-geometry-lock-draw-fullscreen"
-                    t={t}
-                  />}
-                </>}
-              </div>
-            </>}
+             className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-2"
+             style={{ top: androidAutoInputRouting ? 'max(2.75rem, env(safe-area-inset-top, 0px))' : 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
+            {fullscreenModeMenu}
+            {!hidePinnedFullscreenExit && fullscreenToggleButton}
+            {fullscreenUtilityMenu}
           </div>
         )}
-        </WorkspaceToolbarPortal>
-        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
-        {shortcutOwner && !hidePinnedFullscreenExit && (
-          <button type="button" data-testid="button-fullscreen-toggle-pinned"
-            aria-label={toolbarPortalEnabled
-              ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
-              : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
-            title={toolbarPortalEnabled
-              ? isFs ? t('الخروج من ملء شاشة مساحة العمل', 'Exit workspace fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')
-              : isFs ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء الشاشة', 'Enter fullscreen')}
-            onClick={toggleFullscreen}
-            className="theme-chrome pointer-events-auto absolute right-3 top-3 z-[90] grid size-10 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md hover:bg-secondary"
+        {isFs && shortcutOwner && (
+          <div data-testid="fullscreen-right-utility-controls" dir="ltr"
+            className="pointer-events-auto absolute right-3 z-[90] flex items-center"
             style={{
               right: 'max(1.5rem, env(safe-area-inset-right, 0px))',
-              top: androidAutoInputRouting
-                ? 'max(2.75rem, env(safe-area-inset-top, 0px))'
-                : 'max(0.75rem, env(safe-area-inset-top, 0px))',
+              top: fullscreenBackOffset
+                ? 'calc(max(2.75rem, env(safe-area-inset-top, 0px)) + 3rem)'
+                : androidAutoInputRouting
+                  ? 'max(2.75rem, env(safe-area-inset-top, 0px))'
+                  : 'max(0.75rem, env(safe-area-inset-top, 0px))',
             }}>
-            <span aria-hidden="true" data-testid="fullscreen-exit-expanded-hit-area" className="absolute -inset-2 rounded-xl" />
-            {isFs ? <Minimize2 className="relative z-10 size-4" /> : <Maximize2 className="relative z-10 size-4" />}
-          </button>
+            <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
+              onClick={backToLibrary} title={t('العودة إلى المكتبة', 'Back to library')}
+              className="theme-chrome grid size-10 shrink-0 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md transition-colors hover:bg-secondary">
+              <ArrowLeft className="size-4" />
+            </button>
+          </div>
         )}
+        {!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton}
         </WorkspaceToolbarPortal>
         {meta?.kind === 'pptx' && pptxRenderer && (
           <Dialog open={pptxActionsOpen} onOpenChange={setPptxActionsOpen}>

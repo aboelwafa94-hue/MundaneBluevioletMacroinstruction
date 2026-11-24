@@ -1398,14 +1398,6 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
 }) {
   const { t, language } = useSettings();
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const folder = folders.find((f) => f.id === doc.folderId);
-  const location = (() => {
-    const parts: string[] = [];
-    let parent = folder;
-    const seen = new Set<string>();
-    while (parent && !seen.has(parent.id)) { seen.add(parent.id); parts.unshift(parent.name); parent = folders.find((f) => f.id === (parent?.parentId ?? null)); }
-    return parts.join(' / ');
-  })();
   const formatDate = (timestamp: number | null) => timestamp
     ? new Intl.DateTimeFormat(language === 'en' ? 'en' : 'ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp))
     : t('لم يُفتح بعد', 'Not opened yet');
@@ -1414,7 +1406,6 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
     { label: t('الحجم', 'Size'), value: doc.size > 0 ? formatBytes(doc.size) : t('غير متاح', 'Not available') },
     { label: t('عدد الصفحات', 'Pages'), value: String(doc.pageCount) },
     { label: t('آخر صفحة', 'Last page'), value: `${doc.lastPage} / ${doc.pageCount}` },
-    { label: t('المجلد', 'Folder'), value: location || t('المكتبة الرئيسية', 'Main library') },
     { label: t('تاريخ الإضافة', 'Added'), value: formatDate(doc.createdAt) },
     { label: t('آخر تعديل', 'Last updated'), value: formatDate(doc.updatedAt) },
     { label: t('آخر فتح', 'Last opened'), value: formatDate(doc.openedAt) },

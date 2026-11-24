@@ -76,6 +76,7 @@ export function PdfPageScrubber({
       '[data-testid="button-fullscreen-toggle-pinned"]',
       '[data-testid="floating-toolbar"][data-toolbar-style="compact"]',
       '[data-testid="fullscreen-top-utility-controls"]',
+      '[data-testid="fullscreen-right-utility-controls"]',
     ].join(', ');
     const bottomObstructionSelector = [
       '[data-testid="floating-toolbar"][data-toolbar-style="compact"]',

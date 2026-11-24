@@ -2266,6 +2266,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   flex: 1 1 0px;
 }
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-top-utility-controls"] button,
+:root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-right-utility-controls"] button,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-fullscreen-toggle-pinned"],
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-pptx-actions"] {
   border-color: transparent !important;
@@ -2274,12 +2275,14 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   backdrop-filter: none !important;
 }
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-top-utility-controls"] button > svg,
+:root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-right-utility-controls"] button > svg,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-fullscreen-toggle-pinned"] > svg,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-pptx-actions"] > svg {
   width: 20px;
   height: 20px;
 }
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-top-utility-controls"] button:hover,
+:root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-right-utility-controls"] button:hover,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-fullscreen-toggle-pinned"]:hover,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-pptx-actions"]:hover {
   background: hsl(var(--foreground) / .08) !important;

@@ -8,7 +8,7 @@ const workspaceSource = readFileSync(
   'utf8',
 );
 
-test('fullscreen file, back, teacher, and geometry controls share one responsive row', () => {
+test('fullscreen keeps display mode and fullscreen fixed beside a secondary-tools menu', () => {
   const groupStart = workspaceSource.indexOf('<div data-testid="fullscreen-top-utility-controls"');
   const groupEnd = workspaceSource.indexOf('\n          </div>\n        )}', groupStart);
   const controlGroup = groupStart >= 0 && groupEnd >= 0
@@ -16,45 +16,52 @@ test('fullscreen file, back, teacher, and geometry controls share one responsive
     : null;
 
   assert.ok(controlGroup, 'expected a shared fullscreen utility-control group');
+  assert.match(workspaceSource, /const workspaceOpenModeMenu = \([\s\S]*workspace-open-mode-single[\s\S]*workspace-open-mode-split[\s\S]*workspace-open-mode-floating[\s\S]*workspace-open-mode-compare/);
+  assert.match(controlGroup, /\{fullscreenModeMenu\}/);
+  assert.match(controlGroup, /\{!hidePinnedFullscreenExit && fullscreenToggleButton\}/);
+  assert.match(controlGroup, /\{fullscreenUtilityMenu\}/);
+  assert.match(controlGroup, /absolute left-3 top-3[\s\S]*max-w-\[calc\(100vw-8rem\)\][\s\S]*gap-2/);
+
   for (const testId of [
     'button-fullscreen-files',
-    'button-fullscreen-back-library',
     'button-open-teacher-tools-fullscreen',
     'button-geometry-tools-fullscreen',
   ]) {
-    assert.ok(controlGroup.includes(`data-testid="${testId}"`), `${testId} must be in the shared group`);
+    assert.ok(workspaceSource.includes(`data-testid="${testId}"`), `${testId} must remain available in the tools menu`);
   }
-  assert.match(controlGroup, /absolute left-3 top-3[\s\S]*flex-wrap/);
-  assert.match(controlGroup, /max-w-\[calc\(100vw-8rem\)\][\s\S]*gap-2/);
-  assert.match(controlGroup, /File navigation[\s\S]*items-center gap-1\.5/);
+  const backStart = workspaceSource.indexOf('<div data-testid="fullscreen-right-utility-controls"');
+  const backEnd = workspaceSource.indexOf('</div>', backStart);
+  const backGroup = workspaceSource.slice(backStart, backEnd);
+  assert.match(backGroup, /absolute right-3/);
+  assert.match(backGroup, /button-fullscreen-back-library/);
+  assert.match(workspaceSource, /data-testid="button-fullscreen-utility-menu"[\s\S]*MoreHorizontal/);
   assert.match(workspaceSource, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[90\][\s\S]*isFullscreen \? 'top-3' : 'top-14'/);
   assert.equal(
     (workspaceSource.match(/data-testid="button-open-teacher-tools-fullscreen"/g) ?? []).length,
     1,
-    'teacher tools must not be rendered as a second overlapping fullscreen button',
+    'teacher tools must appear once in the overflow menu',
   );
   assert.equal(
     (workspaceSource.match(/data-testid="button-geometry-tools-fullscreen"/g) ?? []).length,
     1,
-    'geometry tools must not be rendered as a second overlapping fullscreen button',
+    'geometry tools must appear once in the overflow menu',
   );
 });
 
-test('fullscreen toggle stays at the upper-right to enter and exit', () => {
+test('fullscreen stays fixed on the left and back navigation stays fixed on the right', () => {
   const control = workspaceSource.match(
-    /<button type="button" data-testid="button-fullscreen-toggle-pinned"[\s\S]*?<\/button>/,
+    /const fullscreenToggleButton = \([\s\S]*?<\/button>/,
   )?.[0];
 
-  assert.ok(control, 'expected a persistent fullscreen exit button');
-  assert.match(control, /absolute right-3 top-3/);
-  assert.match(control, /z-\[90\]/, 'fullscreen toggle must sit above edge-swipe hit regions');
-  assert.match(control, /right: 'max\(1\.5rem, env\(safe-area-inset-right, 0px\)\)'/);
-  assert.match(control, /androidAutoInputRouting\s*\?\s*'max\(2\.75rem, env\(safe-area-inset-top, 0px\)\)'/);
-  assert.match(control, /size-10 touch-manipulation/);
-  assert.match(control, /data-testid="fullscreen-exit-expanded-hit-area" className="absolute -inset-2/);
+  assert.ok(control, 'expected a reusable fullscreen toggle button');
+  assert.match(control, /data-testid="button-fullscreen-toggle-pinned"/);
+  assert.match(control, /isFs \? '' : 'absolute right-3 top-3 z-\[90\]'/);
+  assert.match(control, /isFs \? <Minimize2 className="size-4" \/> : <Maximize2 className="size-4" \/>/);
+  assert.match(workspaceSource, /!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton/);
+  assert.match(workspaceSource, /fullscreenBackOffset[\s\S]*calc\(max\(2\.75rem, env\(safe-area-inset-top, 0px\)\) \+ 3rem\)/);
+  assert.match(workspaceSource, /fullscreenBackOffset=\{layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\}/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);
-  assert.match(control, /isFs \? <Minimize2 className="relative z-10 size-4" \/> : <Maximize2 className="relative z-10 size-4" \/>/);
-  assert.match(workspaceSource, /\{shortcutOwner && !hidePinnedFullscreenExit && \(\s*<button type="button" data-testid="button-fullscreen-toggle-pinned"/);
+  assert.match(workspaceSource, /data-testid="fullscreen-right-utility-controls"/);
   assert.match(workspaceSource, /data-testid="workspace-floating-toolbar-host"[\s\S]*?style=\{\{ top: 0 \}\}/);
 });
 
@@ -64,7 +71,7 @@ test('floating hidden mode keeps one fullscreen toggle available in normal and f
     /layout\.mode === 'floating' && layout\.secondaryId && layout\.floating\.hidden && \(\s*<div data-testid="fullscreen-floating-actions"/,
   );
   assert.match(workspaceSource, /data-testid="button-primary-pdf-fullscreen"[\s\S]*?onClick=\{\(\) => window\.dispatchEvent\(new Event\('aew:toggle-primary-pdf-fullscreen'\)\)\}/);
-  assert.match(workspaceSource, /hidePinnedFullscreenExit=\{layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\}/);
+  assert.match(workspaceSource, /hidePinnedFullscreenExit=\{\(layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\) \|\| !!workspacePickerMode\}/);
 });
 
 test('every workspace reader reflects the route-level fullscreen state', () => {
