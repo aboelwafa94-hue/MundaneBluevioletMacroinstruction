@@ -4,8 +4,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearAllData, getBlob } from './db';
 import {
-  addSticker, applyColorKey, createStickerGroup, exportStickerLibraryZip, getStickerBlob,
-  getStickerFile, importStickerLibraryZip, readStickerLibrary, removeSticker, updateSticker,
+  addSticker, applyColorKey, assignStickersToGroup, createStickerGroup, exportStickerGroupZip,
+  exportStickerLibraryZip, getStickerBlob, getStickerFile, importStickerLibraryZip, moveStickerGroup,
+  readStickerLibrary, recordStickerUse, removeSticker, setStickerFavorite, updateSticker,
 } from './sticker-library';
 import { createStoredZip, readStoredZip } from './sticker-archive';
 
@@ -87,6 +88,35 @@ test('sticker ZIP import/export round-trips groups and images without replacing 
   assert.equal(library.items[0]?.name, sticker.name);
   assert.equal(library.groups[0]?.name, 'أشكال');
   assert.equal((await getStickerBlob(library.items[0]!))?.size, 4);
+});
+
+test('favorites, recently used order, group assignment, and group ZIP export persist locally', async () => {
+  storage.clear();
+  const firstGroup = createStickerGroup('أحياء', '🧠');
+  const secondGroup = createStickerGroup('رياضيات', '🔢');
+  const first = await addSticker(image(), { name: 'خلية', groupId: firstGroup.id, size: { width: 20, height: 10 } });
+  const second = await addSticker(image(), { name: 'مربع', groupId: secondGroup.id, size: { width: 20, height: 10 } });
+
+  setStickerFavorite(first.id, true);
+  recordStickerUse(first.id, 100);
+  recordStickerUse(second.id, 200);
+  assignStickersToGroup([first.id], secondGroup.id);
+  moveStickerGroup(secondGroup.id, -1);
+
+  const saved = readStickerLibrary();
+  assert.equal(saved.items.find((item) => item.id === first.id)?.favorite, true);
+  assert.equal(saved.items.find((item) => item.id === first.id)?.lastUsedAt, 100);
+  assert.equal(saved.items.find((item) => item.id === second.id)?.lastUsedAt, 200);
+  assert.equal(saved.items.find((item) => item.id === first.id)?.groupId, secondGroup.id);
+  assert.deepEqual(saved.groups.map((group) => group.name), ['رياضيات', 'أحياء']);
+
+  const groupZip = await exportStickerGroupZip(secondGroup.id);
+  const imported = await importStickerLibraryZip(new File([groupZip], 'math.zip', { type: 'application/zip' }), 'replace');
+  const restored = readStickerLibrary();
+  assert.equal(imported.imported, 2);
+  assert.equal(restored.groups[0]?.icon, '🔢');
+  assert.equal(restored.items.find((item) => item.name === 'خلية')?.favorite, true);
+  assert.equal(restored.items.find((item) => item.name === 'خلية')?.lastUsedAt, 100);
 });
 
 test('removing a sticker deletes its local image bytes but not unrelated library data', async () => {

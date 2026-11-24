@@ -1618,27 +1618,16 @@ export default function WorkspaceRoute() {
           {edge === 'left' ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
         </button>;
       })}
-      {!sharedWhiteboardPane && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
-        <div data-testid="fullscreen-floating-actions" className={cn(
-          'pointer-events-auto absolute right-3 z-[90] flex items-center gap-2',
-          isFullscreen ? 'top-3' : 'top-14',
-        )}>
-          <button type="button" data-testid="button-primary-pdf-fullscreen"
-            aria-label={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('تكبير الملف الأساسي إلى ملء الشاشة', 'Fullscreen primary PDF')}
-            aria-pressed={isFullscreen}
-            title={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('ملء شاشة الملف الأساسي', 'Fullscreen primary PDF')}
-            onClick={() => window.dispatchEvent(new Event('aew:toggle-primary-pdf-fullscreen'))}
-            className="theme-chrome grid size-10 place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.84)] text-foreground shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
-            {isFullscreen ? <Minimize2 className="size-[18px]" /> : <Maximize2 className="size-[18px]" />}
-          </button>
-          {isFullscreen && <button type="button" data-testid="button-fullscreen-floating-toggle"
+      {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
+        <div data-testid="fullscreen-floating-actions" className="pointer-events-auto absolute right-3 top-3 z-[90] flex items-center gap-2">
+          <button type="button" data-testid="button-fullscreen-floating-toggle"
             aria-label={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
             aria-pressed={!layout.floating.hidden}
             title={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
             onClick={() => patchLayout({ floating: { ...layout.floating, hidden: !layout.floating.hidden } })}
             className="theme-chrome grid size-10 place-items-center rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] text-gold-contrast shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
             <PictureInPicture2 className="size-[18px]" />
-          </button>}
+          </button>
         </div>
       )}
       {layout.mode === 'single' && renderPane(layout.primaryId || id || null, 'primary')}

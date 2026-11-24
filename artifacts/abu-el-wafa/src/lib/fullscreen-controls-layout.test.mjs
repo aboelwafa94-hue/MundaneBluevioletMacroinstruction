@@ -35,7 +35,7 @@ test('fullscreen keeps display mode and fullscreen fixed beside a secondary-tool
   assert.match(backGroup, /absolute right-3/);
   assert.match(backGroup, /button-fullscreen-back-library/);
   assert.match(workspaceSource, /data-testid="button-fullscreen-utility-menu"[\s\S]*MoreHorizontal/);
-  assert.match(workspaceSource, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[90\][\s\S]*isFullscreen \? 'top-3' : 'top-14'/);
+  assert.match(workspaceSource, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 top-3 z-\[90\]/);
   assert.equal(
     (workspaceSource.match(/data-testid="button-open-teacher-tools-fullscreen"/g) ?? []).length,
     1,
@@ -72,12 +72,15 @@ test('normal-mode fullscreen button sits beside the workspace mode menu and targ
   assert.match(workspaceSource, /window\.addEventListener\('aew:toggle-workspace-fullscreen', onToggleWorkspaceFullscreen\)/);
 });
 
-test('floating hidden mode keeps one fullscreen toggle available in normal and fullscreen states', () => {
+test('the redundant standalone fullscreen bubble is removed while the other fullscreen controls remain', () => {
   assert.match(
     workspaceSource,
-    /layout\.mode === 'floating' && layout\.secondaryId && layout\.floating\.hidden && \(\s*<div data-testid="fullscreen-floating-actions"/,
+    /!sharedWhiteboardPane && isFullscreen && layout\.mode === 'floating' && layout\.secondaryId && layout\.floating\.hidden && \(\s*<div data-testid="fullscreen-floating-actions"/,
   );
-  assert.match(workspaceSource, /data-testid="button-primary-pdf-fullscreen"[\s\S]*?onClick=\{\(\) => window\.dispatchEvent\(new Event\('aew:toggle-primary-pdf-fullscreen'\)\)\}/);
+  assert.doesNotMatch(workspaceSource, /data-testid="button-primary-pdf-fullscreen"/);
+  assert.match(workspaceSource, /data-testid="button-workspace-fullscreen-toggle"/);
+  assert.match(workspaceSource, /data-testid="button-primary-pdf-fullscreen-from-floating"[\s\S]*?onClick=\{\(\) => window\.dispatchEvent\(new Event\('aew:toggle-primary-pdf-fullscreen'\)\)\}/);
+  assert.match(workspaceSource, /data-testid="button-fullscreen-floating-toggle"/);
   assert.match(workspaceSource, /hidePinnedFullscreenExit=\{\(layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\) \|\| !!workspacePickerMode\}/);
 });
 
@@ -91,7 +94,6 @@ test('every workspace reader reflects the route-level fullscreen state', () => {
   assert.match(workspaceSource, /onClick=\{toggleFullscreen\}/);
   assert.match(workspaceSource, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"[\s\S]*?onClick=\{\(\) => invokeMainToolbarAction\(item\)\}/);
   assert.match(workspaceSource, /case 'fullscreen': toggleFullscreen\(\); break/);
-  assert.match(workspaceSource, /button-primary-pdf-fullscreen-from-floating[\s\S]*?aria-pressed=\{isFullscreen\}[\s\S]*?aew:toggle-primary-pdf-fullscreen/);
-  assert.match(workspaceSource, /button-primary-pdf-fullscreen[\s\S]*?aria-pressed=\{isFullscreen\}/);
+  assert.match(workspaceSource, /data-testid="button-primary-pdf-fullscreen-from-floating"[\s\S]*?aria-pressed=\{isFullscreen\}[\s\S]*?aew:toggle-primary-pdf-fullscreen/);
   assert.match(workspaceSource, /document\.exitFullscreen\(\)\.catch\(\(\) => undefined\)/);
 });

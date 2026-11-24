@@ -1,0 +1,33 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const dialog = readFileSync(fileURLToPath(new URL('../components/sticker-library-dialog.tsx', import.meta.url)), 'utf8');
+const library = readFileSync(fileURLToPath(new URL('./sticker-library.ts', import.meta.url)), 'utf8');
+
+test('sticker categories expose all, recent, favorites, no-group, and saved groups', () => {
+  for (const id of ['all', 'recent', 'favorites', 'no-group']) {
+    assert.match(dialog, new RegExp(`data-testid="sticker-category-${id}"`));
+  }
+  assert.ok(dialog.includes('data-testid={`sticker-category-group-${group.id}`}'));
+  assert.match(dialog, /localStorage\.setItem\(STICKER_CATEGORY_STORAGE_KEY, activeCategory\)/);
+  assert.match(dialog, /touch-action:pan-x/);
+  assert.match(dialog, /overflow-x-auto overscroll-x-contain/);
+});
+
+test('the fixed add menu provides image import, ZIP import, and group creation', () => {
+  assert.match(dialog, /data-testid="sticker-category-add"/);
+  assert.match(dialog, /onSelect=\{\(\) => uploadRef\.current\?\.click\(\)\}/);
+  assert.match(dialog, /onSelect=\{\(\) => importRef\.current\?\.click\(\)\}/);
+  assert.match(dialog, /onSelect=\{\(\) => openCreateGroup\(\)\}/);
+});
+
+test('sticker actions insert on the open page, update recent use, favorites, and groups', () => {
+  assert.match(dialog, /await onInsert\(file, item\.crop\);\s*recordStickerUse\(item\.id\)/);
+  assert.match(dialog, /setStickerFavorite\(item\.id, !item\.favorite\)/);
+  assert.match(dialog, /assignStickersToGroup\(ids, groupId\)/);
+  assert.match(library, /exportStickerGroupZip/);
+  assert.match(library, /lastUsedAt: Number\.isFinite/);
+  assert.match(library, /exportStickerGroupZip/);
+});

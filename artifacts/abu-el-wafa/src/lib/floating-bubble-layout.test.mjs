@@ -98,7 +98,9 @@ test('floating window size controls scale and clamp the window inside fullscreen
 
 test('primary and floating PDFs have separate fullscreen controls and states', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen"/);
+  assert.doesNotMatch(workspace, /data-testid="button-primary-pdf-fullscreen"/,
+    'the redundant standalone fullscreen bubble should stay removed');
+  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen-from-floating"/);
   assert.match(workspace, /aew:toggle-primary-pdf-fullscreen/);
   assert.match(workspace, /if \(pane !== 'primary'\) return;/);
   assert.match(workspace, /data-testid="button-floating-pdf-fullscreen"/);
@@ -120,7 +122,7 @@ test('fullscreen keeps essential controls fixed and folds secondary actions into
   assert.match(workspace, /data-testid="button-open-teacher-tools-fullscreen"[\s\S]*DropdownMenuItem/);
   assert.match(workspace, /data-testid="button-geometry-tools-fullscreen"[\s\S]*DropdownMenuItem/);
   assert.match(workspace, /data-testid="fullscreen-right-utility-controls"[\s\S]*button-fullscreen-back-library/);
-  assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[90\][^]*isFullscreen \? 'top-3' : 'top-14'/);
+  assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 top-3 z-\[90\]/);
   assert.match(workspace, /grid size-10 shrink-0 touch-manipulation place-items-center/);
 });
 

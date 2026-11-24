@@ -31,7 +31,13 @@ test('all current tool settings surfaces use the shared panel', () => {
   for (const path of settingsSurfaces) {
     const source = read(path);
     assert.match(source, /ToolSettingsPanel/, `${path} should use the shared settings panel`);
+    if (path === 'src/components/sticker-library-dialog.tsx') {
+      const outsideCategoryRail = source.replace(/<div ref=\{categoryScrollRef\}[\s\S]*?data-testid="sticker-category-rail">[\s\S]*?<\/div>/, '');
+      assert.match(source, /overflow-x-auto overscroll-x-contain[\s\S]*?touch-action:pan-x[\s\S]*?data-testid="sticker-category-rail"/);
+      assert.doesNotMatch(outsideCategoryRail, /overflow-x-(?:auto|scroll)/, `${path} may only scroll horizontally inside its category rail`);
+    } else {
     assert.doesNotMatch(source, /overflow-x-(?:auto|scroll)/, `${path} must not expose horizontal panel scrolling`);
+    }
   }
 });
 

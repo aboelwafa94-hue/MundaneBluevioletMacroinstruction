@@ -7,7 +7,7 @@ export const STICKER_LIBRARY_KEY = 'aew:sticker-library:v1';
 export const STICKER_IMAGE_PREFIX = 'aew:sticker-image:';
 export const STICKER_LIBRARY_EVENT = 'aew:sticker-library-change';
 
-export type StickerGroup = { id: string; name: string; createdAt: number };
+export type StickerGroup = { id: string; name: string; icon: string; order: number; createdAt: number };
 export type StickerItem = {
   id: string;
   name: string;
@@ -21,6 +21,8 @@ export type StickerItem = {
   height: number;
   crop: ImageCropInsets;
   order: number;
+  favorite: boolean;
+  lastUsedAt: number | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -72,6 +74,8 @@ function normalizeStickerItem(value: unknown): StickerItem | null {
     height: Number.isFinite(height) && height > 0 ? Math.round(height) : 1,
     crop: normalizeImageCrop(item.crop),
     order: Number.isFinite(Number(item.order)) ? Math.max(0, Math.round(Number(item.order))) : 0,
+    favorite: item.favorite === true,
+    lastUsedAt: Number.isFinite(Number(item.lastUsedAt)) && Number(item.lastUsedAt) > 0 ? Number(item.lastUsedAt) : null,
     createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now(),
     updatedAt: Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now(),
   };
@@ -90,6 +94,8 @@ export function normalizeStickerLibrary(value: unknown): StickerLibrary {
       groups.push({
         id: group.id,
         name: group.name.trim().slice(0, MAX_NAME_LENGTH),
+        icon: typeof group.icon === 'string' && group.icon.trim() ? group.icon.trim().slice(0, 12) : '📁',
+        order: Number.isFinite(Number(group.order)) ? Math.max(0, Math.round(Number(group.order))) : groups.length,
         createdAt: Number.isFinite(Number(group.createdAt)) ? Number(group.createdAt) : Date.now(),
       });
       groupIds.add(group.id);
@@ -218,6 +224,8 @@ export async function addSticker(
     height: size.height,
     crop: { left: 0, top: 0, right: 0, bottom: 0 },
     order: library.items.length,
+    favorite: false,
+    lastUsedAt: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -230,7 +238,7 @@ export async function addSticker(
   }
 }
 
-export function updateSticker(id: string, patch: Partial<Pick<StickerItem, 'name' | 'description' | 'tags' | 'groupId' | 'crop' | 'order'>>): StickerItem | null {
+export function updateSticker(id: string, patch: Partial<Pick<StickerItem, 'name' | 'description' | 'tags' | 'groupId' | 'crop' | 'order' | 'favorite' | 'lastUsedAt'>>): StickerItem | null {
   const library = readStickerLibrary();
   const current = library.items.find((item) => item.id === id);
   if (!current) return null;
@@ -287,19 +295,25 @@ export async function replaceStickerImage(id: string, file: File, size?: ImageSi
   return updated;
 }
 
-export function createStickerGroup(name: string): StickerGroup {
+export function createStickerGroup(name: string, icon = '📁'): StickerGroup {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('اكتب اسمًا للمجموعة.');
   const library = readStickerLibrary();
   if (library.groups.some((group) => group.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())) {
     throw new Error('يوجد مجموعة بهذا الاسم بالفعل.');
   }
-  const group = { id: uid(), name: trimmed.slice(0, MAX_NAME_LENGTH), createdAt: Date.now() };
+  const group = {
+    id: uid(),
+    name: trimmed.slice(0, MAX_NAME_LENGTH),
+    icon: icon.trim().slice(0, 12) || '📁',
+    order: library.groups.length,
+    createdAt: Date.now(),
+  };
   saveStickerLibrary({ ...library, groups: [...library.groups, group] });
   return group;
 }
 
-export function renameStickerGroup(id: string, name: string): StickerGroup {
+export function renameStickerGroup(id: string, name: string, icon?: string): StickerGroup {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('اكتب اسمًا للمجموعة.');
   const library = readStickerLibrary();
@@ -308,9 +322,43 @@ export function renameStickerGroup(id: string, name: string): StickerGroup {
   if (library.groups.some((group) => group.id !== id && group.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())) {
     throw new Error('يوجد مجموعة بهذا الاسم بالفعل.');
   }
-  const updated = { ...current, name: trimmed.slice(0, MAX_NAME_LENGTH) };
+  const updated = {
+    ...current,
+    name: trimmed.slice(0, MAX_NAME_LENGTH),
+    ...(icon !== undefined ? { icon: icon.trim().slice(0, 12) || '📁' } : {}),
+  };
   saveStickerLibrary({ ...library, groups: library.groups.map((group) => group.id === id ? updated : group) });
   return updated;
+}
+
+export function moveStickerGroup(id: string, direction: -1 | 1): void {
+  const library = readStickerLibrary();
+  const ordered = [...library.groups].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+  const index = ordered.findIndex((group) => group.id === id);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= ordered.length) return;
+  [ordered[index], ordered[target]] = [ordered[target]!, ordered[index]!];
+  saveStickerLibrary({ ...library, groups: ordered.map((group, order) => ({ ...group, order })) });
+}
+
+export function setStickerFavorite(id: string, favorite: boolean): StickerItem | null {
+  return updateSticker(id, { favorite });
+}
+
+export function recordStickerUse(id: string, usedAt = Date.now()): StickerItem | null {
+  return updateSticker(id, { lastUsedAt: usedAt });
+}
+
+export function assignStickersToGroup(ids: string[], groupId: string | null): void {
+  const library = readStickerLibrary();
+  if (groupId !== null && !library.groups.some((group) => group.id === groupId)) {
+    throw new Error('المجموعة غير موجودة.');
+  }
+  const selectedIds = new Set(ids);
+  saveStickerLibrary({
+    ...library,
+    items: library.items.map((item) => selectedIds.has(item.id) ? { ...item, groupId, updatedAt: Date.now() } : item),
+  });
 }
 
 export function removeStickerGroup(id: string): void {
@@ -416,8 +464,7 @@ async function blobEntry(path: string, blobKey: string): Promise<StickerArchiveE
   return { name: path, data: new Uint8Array(await blob.arrayBuffer()) };
 }
 
-export async function exportStickerLibraryZip(): Promise<Blob> {
-  const library = readStickerLibrary();
+async function exportStickerCollectionZip(library: StickerLibrary): Promise<Blob> {
   const entries: StickerArchiveEntry[] = [];
   const items: StickerArchiveItem[] = [];
   for (const item of library.items) {
@@ -436,7 +483,11 @@ export async function exportStickerLibraryZip(): Promise<Blob> {
     format: 'abu-el-wafa-sticker-library',
     version: 1,
     exportedAt: new Date().toISOString(),
-    library: { version: 1, groups: library.groups, items },
+    library: {
+      version: 1,
+      groups: [...library.groups].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
+      items,
+    },
   };
   entries.unshift({ name: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(manifest)) });
   if (entries.reduce((sum, entry) => sum + entry.data.byteLength, 0) > MAX_STICKER_ARCHIVE_BYTES) {
@@ -445,6 +496,21 @@ export async function exportStickerLibraryZip(): Promise<Blob> {
   const zip = createStoredZip(entries);
   const zipBuffer = zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength) as ArrayBuffer;
   return new Blob([zipBuffer], { type: 'application/zip' });
+}
+
+export async function exportStickerLibraryZip(): Promise<Blob> {
+  return exportStickerCollectionZip(readStickerLibrary());
+}
+
+export async function exportStickerGroupZip(groupId: string): Promise<Blob> {
+  const library = readStickerLibrary();
+  const group = library.groups.find((entry) => entry.id === groupId);
+  if (!group) throw new Error('المجموعة غير موجودة.');
+  return exportStickerCollectionZip({
+    version: 1,
+    groups: [group],
+    items: library.items.filter((item) => item.groupId === groupId),
+  });
 }
 
 function isArchiveManifest(value: unknown): value is StickerArchiveManifest {
@@ -475,7 +541,13 @@ export async function importStickerLibraryZip(file: File, mode: StickerImportMod
     if (!group || !safeId(group.id) || typeof group.name !== 'string') throw new Error('اسم أو معرف مجموعة غير صالح داخل المكتبة.');
     const nextId = uid();
     groupIdMap.set(group.id, nextId);
-    incomingGroups.push({ id: nextId, name: group.name.slice(0, MAX_NAME_LENGTH), createdAt: Date.now() });
+    incomingGroups.push({
+      id: nextId,
+      name: group.name.slice(0, MAX_NAME_LENGTH),
+      icon: typeof group.icon === 'string' && group.icon.trim() ? group.icon.slice(0, 12) : '📁',
+      order: incomingGroups.length,
+      createdAt: Date.now(),
+    });
   }
   const stagedBlobIds: string[] = [];
   const blobByPath = new Map<string, string>();
@@ -528,6 +600,8 @@ export async function importStickerLibraryZip(file: File, mode: StickerImportMod
         height: Number.isFinite(Number(rawItem.height)) && Number(rawItem.height) > 0 ? Math.round(Number(rawItem.height)) : 1,
         crop: normalizeImageCrop(rawItem.crop),
         order: stagedItems.length,
+        favorite: rawItem.favorite === true,
+        lastUsedAt: Number.isFinite(Number(rawItem.lastUsedAt)) && Number(rawItem.lastUsedAt) > 0 ? Number(rawItem.lastUsedAt) : null,
         createdAt: Number.isFinite(Number(rawItem.createdAt)) ? Number(rawItem.createdAt) : now,
         updatedAt: now,
       });
