@@ -51,12 +51,13 @@ test('shape opacity defaults old annotations to opaque and safely clamps new val
 });
 
 test('quick opacity is stored on created and recognized shapes and applied by the SVG renderer', () => {
-  assert.match(annotationLayer, /opacity: activeShapeOpacity/);
+  assert.match(annotationLayer, /shapeAnnotationStyle\(shapeToolSettings, shape, activeShapeOpacity\)/);
   assert.match(annotationLayer, /opacity: stroke\.opacity \?\? 1/);
   assert.match(annotationLayer, /normalizeShapeOpacity\('opacity' in o \? o\.opacity : undefined\)/);
   assert.match(annotationLayer, /opacity=\{objectOpacity\}/);
   assert.match(annotationLayer, /opacity=\{objectOpacity \* strokeOpacity\}/);
-  assert.match(annotationLayer, /opacity: construction\.opacity/);
+  assert.match(annotationLayer, /opacity: d\.opacity \?\? activeShapeOpacity/);
+  assert.match(annotationLayer, /id: uid\(\), type: 'angle', \.\.\.construction/);
   assert.match(toolbar, /supportsOpacity=\{p\.tool === 'pen' \|\| p\.tool === 'highlight' \|\| p\.tool === 'text' \|\| SHAPES\.includes\(p\.tool as ShapeTool\)\}/);
   assert.match(toolbar, /activeOpacity=\{SHAPES\.includes\(p\.tool as ShapeTool\) \? p\.shapeOpacity : p\.tool === 'text' \? p\.textOpacity : p\.drawingProfile\.opacity\}/);
 });

@@ -16,6 +16,69 @@ export interface PenSettings {
   maxGapPx: number;
 }
 
+export type PointerSampleLike = Pick<PointerEvent, 'pointerId' | 'timeStamp' | 'clientX' | 'clientY' | 'pressure' | 'buttons'>;
+
+/**
+ * Keep coalesced pen samples chronological and remove only exact duplicate
+ * samples. Distinct pressure readings at the same position remain available.
+ */
+export function orderAndDedupePointerSamples<T extends PointerSampleLike>(
+  coalesced: readonly T[],
+  terminal?: T | null,
+): T[] {
+  const candidates = [...coalesced, ...(terminal ? [terminal] : [])]
+    .map((sample, index) => ({ sample, index }));
+  const pointerId = terminal?.pointerId;
+  const samePointer = pointerId == null
+    ? candidates
+    : candidates.filter(({ sample }) => sample.pointerId === pointerId);
+  const outOfOrder = samePointer.some(({ sample }, index) =>
+    index > 0
+    && Number.isFinite(sample.timeStamp)
+    && Number.isFinite(samePointer[index - 1]?.sample.timeStamp)
+    && sample.timeStamp < samePointer[index - 1]!.sample.timeStamp);
+  if (outOfOrder) {
+    samePointer.sort((a, b) => {
+      const aTime = Number.isFinite(a.sample.timeStamp) ? a.sample.timeStamp : a.index;
+      const bTime = Number.isFinite(b.sample.timeStamp) ? b.sample.timeStamp : b.index;
+      return aTime - bTime || a.index - b.index;
+    });
+  }
+
+  const result: T[] = [];
+  const seen = new Set<string>();
+  for (const { sample } of samePointer) {
+    const key = [
+      sample.pointerId, sample.timeStamp, sample.clientX, sample.clientY,
+      sample.pressure, sample.buttons,
+    ].join(':');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(sample);
+  }
+  return result;
+}
+
+export function shouldStartNewPenSegment({
+  gapPx,
+  maxGapPx,
+  elapsedMs,
+  androidAutoInputRouting,
+  pointCount,
+}: {
+  gapPx: number;
+  maxGapPx: number;
+  elapsedMs: number;
+  androidAutoInputRouting: boolean;
+  pointCount: number;
+}) {
+  const maximumFastGap = Math.min(Math.max(maxGapPx * 2, maxGapPx + 16), 64);
+  const isFastMovement = Number.isFinite(elapsedMs)
+    && elapsedMs >= 0 && elapsedMs <= 32
+    && gapPx <= maximumFastGap;
+  return !androidAutoInputRouting && pointCount >= 2 && gapPx > maxGapPx && !isFastMovement;
+}
+
 export const PEN_SETTINGS_KEY = 'aew:pen-settings';
 
 export const DEFAULT_PEN_SETTINGS: PenSettings = {

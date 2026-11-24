@@ -1,6 +1,12 @@
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
+export const SMART_SHAPE_SENSITIVITY_PROFILES = Object.freeze({
+  conservative: Object.freeze({ minConfidence: 0.96, closureRatio: 0.06, circleClosureRatio: 0.14, circleCoverage: Math.PI * 1.85 }),
+  balanced: Object.freeze({ minConfidence: 0.92, closureRatio: 0.16, circleClosureRatio: 0.22, circleCoverage: Math.PI * 1.7 }),
+  sensitive: Object.freeze({ minConfidence: 0.88, closureRatio: 0.2, circleClosureRatio: 0.25, circleCoverage: Math.PI * 1.62 }),
+});
+
 function toPoints(flat) {
   if (!Array.isArray(flat) || flat.length < 4 || flat.length % 2 !== 0) return [];
   const points = [];
@@ -66,14 +72,14 @@ function percentile(values, fraction) {
   return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * fraction))];
 }
 
-function closedPath(points, diagonal) {
+function closedPath(points, diagonal, profile) {
   const closure = distance(points[0], points[points.length - 1]);
-  return closure <= Math.max(5, diagonal * 0.16);
+  return closure <= Math.max(4, diagonal * profile.closureRatio);
 }
 
-function nearlyClosedCircle(points, diagonal) {
+function nearlyClosedCircle(points, diagonal, profile) {
   const closure = distance(points[0], points[points.length - 1]);
-  if (closure > Math.max(8, diagonal * 0.22)) return false;
+  if (closure > Math.max(6, diagonal * profile.circleClosureRatio)) return false;
   const box = bounds(points);
   const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
   const angles = points
@@ -84,7 +90,7 @@ function nearlyClosedCircle(points, diagonal) {
     const next = angles[(i + 1) % angles.length] + (i === angles.length - 1 ? Math.PI * 2 : 0);
     largestGap = Math.max(largestGap, next - angles[i]);
   }
-  return Math.PI * 2 - largestGap >= Math.PI * 1.7;
+  return Math.PI * 2 - largestGap >= profile.circleCoverage;
 }
 
 function ellipseCandidate(points, box, diagonal) {
@@ -341,7 +347,9 @@ function polylineCandidate(points, diagonal) {
  * Return a high-confidence shape suggestion for a single continuous stylus/mouse stroke.
  * The caller controls the hold delay; this function itself never mutates the source points.
  */
-export function recognizeSmartShape(flatPoints, { minConfidence = 0.92 } = {}) {
+export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = 'balanced' } = {}) {
+  const profile = SMART_SHAPE_SENSITIVITY_PROFILES[sensitivity] ?? SMART_SHAPE_SENSITIVITY_PROFILES.balanced;
+  const confidenceThreshold = Number.isFinite(minConfidence) ? minConfidence : profile.minConfidence;
   const allPoints = toPoints(flatPoints);
   const points = allPoints.length > 320
     ? Array.from({ length: 320 }, (_, i) => allPoints[Math.round(i * (allPoints.length - 1) / 319)])
@@ -352,33 +360,36 @@ export function recognizeSmartShape(flatPoints, { minConfidence = 0.92 } = {}) {
   if (!Number.isFinite(diagonal) || diagonal < 24) return null;
 
   const arrow = arrowCandidate(points, diagonal);
-  if (arrow && arrow.confidence >= minConfidence) return arrow;
+  if (arrow && arrow.confidence >= confidenceThreshold) return arrow;
   const singleWingArrow = singleWingArrowCandidate(points, diagonal);
-  if (singleWingArrow && singleWingArrow.confidence >= minConfidence) return singleWingArrow;
+  if (singleWingArrow && singleWingArrow.confidence >= confidenceThreshold) return singleWingArrow;
 
   const straight = lineCandidate(points, diagonal);
-  if (straight && straight.confidence >= minConfidence) return straight;
+  if (straight && straight.confidence >= confidenceThreshold) return straight;
 
-  const isClosed = closedPath(points, diagonal);
-  const circleAlmostClosed = !isClosed && nearlyClosedCircle(points, diagonal);
+  const isClosed = closedPath(points, diagonal, profile);
+  const circleAlmostClosed = !isClosed && nearlyClosedCircle(points, diagonal, profile);
   if (!isClosed && !circleAlmostClosed) {
     const axes = axesCandidate(points, diagonal);
-    if (axes && axes.confidence >= minConfidence) return axes;
+    if (axes && axes.confidence >= confidenceThreshold) return axes;
+    const endpointGap = distance(points[0], points[points.length - 1]);
+    const tooCloseToClassifyAsAnOpenPolyline = endpointGap <= Math.max(6, diagonal * (profile.closureRatio + 0.08));
+    if (tooCloseToClassifyAsAnOpenPolyline) return null;
     const polyline = polylineCandidate(points, diagonal);
-    return polyline && polyline.confidence >= minConfidence ? polyline : null;
+    return polyline && polyline.confidence >= confidenceThreshold ? polyline : null;
   }
 
   const ellipse = ellipseCandidate(points, box, diagonal);
-  if (ellipse && ellipse.confidence >= minConfidence) return ellipse;
+  if (ellipse && ellipse.confidence >= confidenceThreshold) return ellipse;
   if (!isClosed) return null;
 
   const closed = [...points];
   if (distance(closed[0], closed[closed.length - 1]) > 0.01) closed.push(closed[0]);
   const vertices = simplifyClosed(closed, Math.max(1.6, diagonal * 0.045));
   const star = starCandidate(vertices, diagonal);
-  if (star && star.confidence >= minConfidence) return star;
+  if (star && star.confidence >= confidenceThreshold) return star;
   const triangle = triangleCandidate(points, vertices, diagonal);
-  if (triangle && triangle.confidence >= minConfidence) return triangle;
+  if (triangle && triangle.confidence >= confidenceThreshold) return triangle;
   const rectangle = rectangleCandidate(points, box, diagonal);
-  return rectangle && rectangle.confidence >= minConfidence ? rectangle : null;
+  return rectangle && rectangle.confidence >= confidenceThreshold ? rectangle : null;
 }

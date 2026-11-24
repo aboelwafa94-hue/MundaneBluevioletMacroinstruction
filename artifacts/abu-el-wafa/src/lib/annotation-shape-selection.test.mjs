@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 const source = await readFile(resolve(import.meta.dirname, '../components/annotation-layer.tsx'), 'utf8');
+const workspaceSource = await readFile(resolve(import.meta.dirname, '../pages/workspace.tsx'), 'utf8');
 
 test('recognition waits for a stationary pen contact and keeps a reversible original', () => {
   const hold = source.slice(source.indexOf('const updateShapePreviewWhileInContact'), source.indexOf('const selSet'));
@@ -19,6 +20,22 @@ test('recognition waits for a stationary pen contact and keeps a reversible orig
   assert.match(source, /clearActiveShapeHoldTimer\(\);\s*recognizedShapePreview\.current = null/);
   assert.match(source, /setRestoreStroke\(\{ ids: \[converted\.id\], stroke \}\)/);
   assert.match(source, /onSelect\(\[converted\.id\]\);\s*onToolChange\('select'\)/);
+});
+
+test('PDF and whiteboard pages share the same configured annotation layer', () => {
+  assert.match(workspaceSource, /layer=\{layer\}/);
+  assert.match(workspaceSource, /kind=\{meta!\.kind\}/);
+  assert.match(workspaceSource, /smartShapeSettings=\{smartShapeSettings\}/);
+  assert.match(workspaceSource, /smartShapeSettings=\{p\.smartShapeSettings\}/);
+  assert.match(workspaceSource, /androidAutoInputRouting=\{p\.androidAutoInputRouting/);
+});
+
+test('pointer drawing orders coalesced samples and preserves fast but bounded movement gaps', () => {
+  const pointerMove = source.slice(source.indexOf('const onPointerMove'), source.indexOf('const onPointerUp'));
+  assert.match(pointerMove, /orderAndDedupePointerSamples\(events, e\.nativeEvent\)/);
+  assert.match(pointerMove, /const elapsedMs = ev\.timeStamp - \(g\.lt/);
+  assert.match(pointerMove, /shouldStartNewPenSegment\(/);
+  assert.match(pointerMove, /g\.lt = ev\.timeStamp/);
 });
 
 test('finished shape tools select their new shape; empty selection taps return to the pen', () => {
@@ -50,7 +67,7 @@ test('selecting another object keeps selection active', () => {
 });
 
 test('new angle annotations stay linked so rays, arc, and measurement update together', () => {
-  assert.match(source, /id: uid\(\), type: 'angle', color: construction\.color/);
+  assert.match(source, /id: uid\(\), type: 'angle', \.\.\.construction/);
   assert.match(source, /geometryHandlePositions\(displaySelectedGeometry\)/);
   assert.match(source, /setAngleDegrees\(next, angleDegrees\)/);
   assert.match(source, /data-testid="editable-angle"/);

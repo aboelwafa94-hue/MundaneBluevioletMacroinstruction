@@ -1933,16 +1933,30 @@ export default function SettingsCenterPage() {
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
               {smartShapeSettings.enabled && (
-                <RangeField
-                  testId="slider-smart-shape-hold-delay"
-                  label="الانتظار قبل تحويل الرسم"
-                  value={smartShapeSettings.holdDelayMs}
-                  min={0}
-                  max={2000}
-                  step={100}
-                  suffix=" ms"
-                  onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
-                />
+                  <>
+                    <SelectField
+                      testId="select-smart-shape-sensitivity"
+                      label="حساسية التعرف"
+                      value={smartShapeSettings.sensitivity}
+                      onChange={(sensitivity) => updateSmartShapeSettings({ sensitivity: sensitivity as SmartShapeSettings['sensitivity'] })}
+                      options={[
+                        { value: 'conservative', label: 'محافظ' },
+                        { value: 'balanced', label: 'متوازن' },
+                        { value: 'sensitive', label: 'حساس' },
+                      ]}
+                    />
+                    <p className="text-xs text-muted-foreground">المتوازن هو الافتراضي. اختر «محافظ» لتقليل التحويلات الخاطئة أو «حساس» لقبول الأشكال ذات الفجوات الصغيرة.</p>
+                    <RangeField
+                      testId="slider-smart-shape-hold-delay"
+                      label="الانتظار قبل تحويل الرسم"
+                      value={smartShapeSettings.holdDelayMs}
+                      min={0}
+                      max={2000}
+                      step={100}
+                      suffix=" ms"
+                      onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
+                    />
+                  </>
               )}
               {smartShapeSettings.enabled && (
                 <p className="text-xs text-muted-foreground">تبدأ المهلة عند توقف القلم مع استمرار ملامسته للشاشة. رفع القلم أو الحركة قبل انتهائها يلغي التحويل ويُبقي الرسم حرًا. اختَر 0 للتحويل بمجرد توقف القلم.</p>
