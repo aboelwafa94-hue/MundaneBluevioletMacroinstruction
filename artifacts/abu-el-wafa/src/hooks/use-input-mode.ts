@@ -444,9 +444,10 @@ export function useInputMode(
     if (!Number.isFinite(factor) || factor <= 0) return;
     pendingZoom.current *= factor;
     if (zoomTimer.current != null) return;
-    const delay = Math.max(0, 34 - (performance.now() - lastZoomAt.current));
+    const intervalMs = androidAutoRouting ? 16 : 34;
+    const delay = Math.max(0, intervalMs - (performance.now() - lastZoomAt.current));
     zoomTimer.current = window.setTimeout(flushPinchZoom, delay);
-  }, [flushPinchZoom]);
+  }, [androidAutoRouting, flushPinchZoom]);
   useEffect(() => () => {
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);

@@ -523,8 +523,19 @@ function isArchiveManifest(value: unknown): value is StickerArchiveManifest {
     && Array.isArray(candidate.library.items);
 }
 
-export async function importStickerLibraryZip(file: File, mode: StickerImportMode = 'merge'): Promise<{ imported: number; groups: number }> {
+export async function importStickerLibraryZip(
+  file: File,
+  mode: StickerImportMode = 'merge',
+  options: { targetGroupId?: string } = {},
+): Promise<{ imported: number; groups: number }> {
+  if (options.targetGroupId && mode !== 'merge') {
+    throw new Error('لا يمكن استبدال المكتبة عند الاستيراد إلى مجموعة محددة.');
+  }
   if (file.size > MAX_STICKER_ARCHIVE_BYTES + 20 * 1024 * 1024) throw new Error('حجم ملف ZIP أكبر من الحد المسموح.');
+  const currentLibrary = readStickerLibrary();
+  if (options.targetGroupId && !currentLibrary.groups.some((group) => group.id === options.targetGroupId)) {
+    throw new Error('المجموعة المختارة غير موجودة.');
+  }
   const archive = readStoredZip(new Uint8Array(await file.arrayBuffer()));
   const manifestBytes = archive.get('manifest.json');
   if (!manifestBytes) throw new Error('ملف ZIP لا يحتوي على مكتبة ملصقات صالحة.');
@@ -537,7 +548,7 @@ export async function importStickerLibraryZip(file: File, mode: StickerImportMod
   const importedLibrary = value.library;
   const incomingGroups: StickerGroup[] = [];
   const groupIdMap = new Map<string, string>();
-  for (const group of importedLibrary.groups) {
+  for (const group of options.targetGroupId ? [] : importedLibrary.groups) {
     if (!group || !safeId(group.id) || typeof group.name !== 'string') throw new Error('اسم أو معرف مجموعة غير صالح داخل المكتبة.');
     const nextId = uid();
     groupIdMap.set(group.id, nextId);
@@ -570,7 +581,8 @@ export async function importStickerLibraryZip(file: File, mode: StickerImportMod
       }
       const currentType = typeof rawItem.mimeType === 'string' && rawItem.mimeType.startsWith('image/') ? rawItem.mimeType : 'image/png';
       const nextId = uid();
-      const groupId = safeId(rawItem.groupId) ? groupIdMap.get(rawItem.groupId) ?? null : null;
+      const groupId = options.targetGroupId
+        ?? (safeId(rawItem.groupId) ? groupIdMap.get(rawItem.groupId) ?? null : null);
       const getOrStore = async (path: string, type: string) => {
         const existing = blobByPath.get(path);
         if (existing) return existing;

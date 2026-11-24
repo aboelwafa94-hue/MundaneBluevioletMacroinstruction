@@ -6,7 +6,7 @@ import { clearAllData, getBlob } from './db';
 import {
   addSticker, applyColorKey, assignStickersToGroup, createStickerGroup, exportStickerGroupZip,
   exportStickerLibraryZip, getStickerBlob, getStickerFile, importStickerLibraryZip, moveStickerGroup,
-  readStickerLibrary, recordStickerUse, removeSticker, setStickerFavorite, updateSticker,
+  readStickerLibrary, recordStickerUse, removeSticker, removeStickerGroup, renameStickerGroup, setStickerFavorite, updateSticker,
 } from './sticker-library';
 import { createStoredZip, readStoredZip } from './sticker-archive';
 
@@ -88,6 +88,40 @@ test('sticker ZIP import/export round-trips groups and images without replacing 
   assert.equal(library.items[0]?.name, sticker.name);
   assert.equal(library.groups[0]?.name, 'أشكال');
   assert.equal((await getStickerBlob(library.items[0]!))?.size, 4);
+});
+
+test('ZIP images imported from an open group join that group without importing duplicate groups', async () => {
+  storage.clear();
+  const destination = createStickerGroup('المجموعة الحالية', '📚');
+  const source = createStickerGroup('مجموعة النسخة', '🧪');
+  await addSticker(image(), { name: 'ملصق المصدر', groupId: source.id, size: { width: 20, height: 10 } });
+  const zip = await exportStickerLibraryZip();
+  const file = new File([zip], 'source.zip', { type: 'application/zip' });
+
+  const result = await importStickerLibraryZip(file, 'merge', { targetGroupId: destination.id });
+  const library = readStickerLibrary();
+
+  assert.deepEqual(result, { imported: 1, groups: 0 });
+  assert.equal(library.groups.length, 2);
+  assert.equal(library.items.filter((item) => item.groupId === destination.id).length, 1);
+  assert.equal(library.items.filter((item) => item.groupId === source.id).length, 1);
+  await assert.rejects(importStickerLibraryZip(file, 'replace', { targetGroupId: destination.id }), /لا يمكن استبدال المكتبة/);
+  assert.equal(readStickerLibrary().groups.length, 2);
+});
+
+test('renaming and deleting a group preserves its stickers and their local image bytes', async () => {
+  storage.clear();
+  const group = createStickerGroup('قديم', '📁');
+  const sticker = await addSticker(image(), { name: 'ملصق محفوظ', groupId: group.id, size: { width: 20, height: 10 } });
+  renameStickerGroup(group.id, 'المجموعة الجديدة', '📚');
+  assert.equal(readStickerLibrary().groups[0]?.name, 'المجموعة الجديدة');
+  assert.equal(readStickerLibrary().groups[0]?.icon, '📚');
+
+  removeStickerGroup(group.id);
+  const library = readStickerLibrary();
+  assert.equal(library.groups.length, 0);
+  assert.equal(library.items[0]?.groupId, null);
+  assert.equal((await getStickerBlob(sticker))?.size, 4);
 });
 
 test('favorites, recently used order, group assignment, and group ZIP export persist locally', async () => {

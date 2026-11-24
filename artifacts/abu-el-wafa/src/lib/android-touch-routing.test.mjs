@@ -5,6 +5,7 @@ import test from 'node:test';
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
 const adapters = readFileSync(new URL('./input-adapters.ts', import.meta.url), 'utf8');
+const annotation = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 
 test('Android floating mode button toggles finger writing and retains the non-Android mode path', () => {
   assert.match(workspace, /data-testid="button-pen-scroll-write-toggle"/);
@@ -43,10 +44,20 @@ test('floating pen and hand switch stays distinct on PDF backgrounds and large e
 test('Android touch setting persists locally and keeps the active-pen touch guard', () => {
   assert.match(inputMode, /writeAndroidInputPreferences\(window\.localStorage, next\)/);
   assert.match(inputMode, /shouldBlockTouchDuringStylusContact\(e\.pointerType, pen\.current !== null, androidAutoRouting\)/);
+  assert.match(inputMode, /const intervalMs = androidAutoRouting \? 16 : 34/);
   assert.match(inputMode, /if \(androidAutoRouting && previousCenter\)/);
   assert.match(inputMode, /shouldAllowPointerPanning\(/);
   assert.match(workspace, /androidFingerWritingEnabled=\{androidFingerWritingEnabled\}/);
   assert.match(workspace, /androidFingerWritingEnabled=\{p\.androidFingerWritingEnabled\}/);
+});
+
+test('Android pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {
+  assert.match(annotation, /getCoalescedEvents\?\.\(\)/);
+  assert.match(annotation, /const scheduleDraftRender = \(next: AnnObj \| null\)/);
+  assert.match(annotation, /if \(!androidAutoInputRouting\) \{\s*setDraft\(next\)/);
+  assert.match(annotation, /draftRenderFrame\.current = requestAnimationFrame/);
+  assert.match(annotation, /if \(!keepShapePreview\) scheduleDraftRender\(nd\)/);
+  assert.match(annotation, /cancelScheduledDraftRender\(\);/);
 });
 
 test('screen touch shortcuts support Android and Windows without replacing pinch or three-finger taps', () => {
