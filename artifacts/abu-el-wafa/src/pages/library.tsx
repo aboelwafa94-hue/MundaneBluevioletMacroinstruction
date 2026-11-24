@@ -1140,43 +1140,43 @@ export function WorkspaceLibraryPicker({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent dir={language === 'en' ? 'ltr' : 'rtl'} data-testid="dialog-workspace-library-picker"
-        className="theme-chrome flex max-h-[90dvh] w-[min(96vw,78rem)] max-w-none flex-col gap-0 overflow-hidden border-border bg-[hsl(220_38%_10%)] p-0 text-foreground shadow-2xl">
-        <DialogHeader className="shrink-0 border-b border-border/80 p-4 pe-12 text-start sm:p-5 sm:pe-14">
-          <DialogTitle className="text-start text-lg">{title}</DialogTitle>
+        className="theme-chrome flex max-h-[84dvh] w-[min(94vw,72rem)] max-w-none flex-col gap-0 overflow-hidden border-border bg-[hsl(220_38%_10%)] p-0 text-foreground shadow-2xl">
+        <DialogHeader className="shrink-0 border-b border-border/80 p-3 pe-12 text-start sm:p-4 sm:pe-12">
+          <DialogTitle className="text-start text-base">{title}</DialogTitle>
           <DialogDescription className="sr-only">{t('اختر كتابًا من مكتبتك لفتحه في مساحة العمل الحالية.', 'Choose a library file to open in the current workspace.')}</DialogDescription>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {mode === 'single'
               ? t('اختر من كتبك وملفاتك الموجودة في المكتبة.', 'Select from the books and files in your library.')
               : t(`الملف الحالي: ${anchorTitle}. اختر ملفًا آخر.`, `Current file: ${anchorTitle}. Choose a different file.`)}
           </p>
         </DialogHeader>
 
-        <div className="shrink-0 space-y-3 border-b border-border/70 p-3 sm:p-4">
-          <nav data-testid="workspace-library-picker-breadcrumb" aria-label={t('مسار المجلد الحالي', 'Current folder path')}
-            className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
-            {currentFolderId && <button type="button" data-testid="workspace-library-picker-back-folder"
-              aria-label={t('الرجوع للمجلد السابق', 'Go to parent folder')}
-              onClick={() => { setCurrentFolderId(folderPath.length > 1 ? folderPath[folderPath.length - 2].id : null); setQuery(''); }}
-              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 hover:bg-secondary hover:text-foreground">
-              <ArrowLeft className="size-3.5 rtl:rotate-180" />{t('رجوع', 'Back')}
-            </button>}
-            <button type="button" title={t('العودة للمكتبة الرئيسية', 'Return to the main library')} onClick={() => { setCurrentFolderId(null); setQuery(''); }}
-              className={cn('min-h-8 rounded px-1.5 hover:bg-secondary hover:text-foreground', !currentFolderId && 'font-medium text-foreground')}>
-              {t('المكتبة', 'Library')}
-            </button>
-            {folderPath.map((folder, index) => (
-              <span key={folder.id} className="inline-flex min-w-0 items-center gap-1.5">
-                <ChevronRight aria-hidden="true" className="size-3 shrink-0 rtl:rotate-180" />
-                <button type="button" title={folder.name} aria-current={index === folderPath.length - 1 ? 'page' : undefined}
-                  onClick={() => { setCurrentFolderId(folder.id); setQuery(''); }}
-                  className={cn('min-h-8 max-w-40 truncate rounded px-1.5 hover:bg-secondary hover:text-foreground',
-                    index === folderPath.length - 1 && 'font-medium text-foreground')}>
-                  {folder.name}
-                </button>
-              </span>
-            ))}
-          </nav>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="shrink-0 space-y-2 border-b border-border/70 p-2.5 sm:p-3">
+          <div data-testid="workspace-library-picker-controls-row" className="flex min-w-0 flex-wrap items-center gap-2">
+            <nav data-testid="workspace-library-picker-breadcrumb" aria-label={t('مسار المجلد الحالي', 'Current folder path')}
+              className="flex min-w-0 max-w-[45%] flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-muted-foreground">
+              {currentFolderId && <button type="button" data-testid="workspace-library-picker-back-folder"
+                aria-label={t('الرجوع للمجلد السابق', 'Go to parent folder')}
+                onClick={() => { setCurrentFolderId(folderPath.length > 1 ? folderPath[folderPath.length - 2].id : null); setQuery(''); }}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded px-1.5 hover:bg-secondary hover:text-foreground">
+                <ArrowLeft className="size-3.5 rtl:rotate-180" />{t('رجوع', 'Back')}
+              </button>}
+              <button type="button" title={t('العودة للمكتبة الرئيسية', 'Return to the main library')} onClick={() => { setCurrentFolderId(null); setQuery(''); }}
+                className={cn('min-h-9 rounded px-1.5 hover:bg-secondary hover:text-foreground', !currentFolderId && 'font-medium text-foreground')}>
+                {t('المكتبة', 'Library')}
+              </button>
+              {folderPath.map((folder, index) => (
+                <span key={folder.id} className="inline-flex min-w-0 items-center gap-1">
+                  <ChevronRight aria-hidden="true" className="size-3 shrink-0 rtl:rotate-180" />
+                  <button type="button" title={folder.name} aria-current={index === folderPath.length - 1 ? 'page' : undefined}
+                    onClick={() => { setCurrentFolderId(folder.id); setQuery(''); }}
+                    className={cn('min-h-9 max-w-32 truncate rounded px-1.5 hover:bg-secondary hover:text-foreground',
+                      index === folderPath.length - 1 && 'font-medium text-foreground')}>
+                    {folder.name}
+                  </button>
+                </span>
+              ))}
+            </nav>
             <div className="relative min-w-[9rem] flex-1">
               <Search aria-hidden="true" className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input data-testid="input-workspace-library-picker-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)}
@@ -1187,7 +1187,7 @@ export function WorkspaceLibraryPicker({
               {t('إلغاء', 'Cancel')}
             </button>
           </div>
-          <div data-testid="workspace-library-picker-filters" className="flex max-w-full flex-wrap gap-1.5">
+          <div data-testid="workspace-library-picker-filters" className="flex max-w-full flex-wrap items-center gap-1.5">
             {categories.map(([value, label]) => (
               <button key={value} type="button" aria-pressed={kind === value} data-testid={`workspace-library-picker-filter-${value}`}
                 onClick={() => setKind(value)}

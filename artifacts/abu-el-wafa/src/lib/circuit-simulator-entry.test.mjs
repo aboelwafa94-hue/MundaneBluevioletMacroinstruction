@@ -10,7 +10,7 @@ const simulator = source('../pages/circuit-simulator.tsx');
 
 test('the circuit lab is routed and reachable from the library and document workspace', () => {
   assert.ok(app.includes('<Route path="/circuit-simulator" component={CircuitSimulator} />'));
-  assert.match(library, /data-testid="button-open-circuit-simulator"/);
+  assert.match(library, /testId="button-open-circuit-simulator"/);
   assert.match(workspace, /data-testid="button-workspace-open-circuit-simulator"/);
 });
 
