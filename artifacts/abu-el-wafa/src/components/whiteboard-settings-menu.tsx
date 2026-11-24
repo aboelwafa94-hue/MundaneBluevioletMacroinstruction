@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, Gauge, Paintbrush, Rows3, Settings2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Check, ChevronDown, Gauge, Paintbrush, Rows3, Settings2, type LucideIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { OrientationOptionCard, PaperOptionCard, TemplateOptionCard, WhiteboardSettingsPreview, type TemplateKind } from '@/components/whiteboard-settings-visuals';
@@ -22,11 +22,6 @@ const BACKGROUNDS: Array<{ value: BoardBackground; ar: string; en: string }> = [
   { value: 'light', ar: 'أبيض', en: 'White' },
   { value: 'dark', ar: 'أسود', en: 'Black' },
   { value: 'custom', ar: 'مخصص', en: 'Custom' },
-];
-const ORIENTATIONS: Array<{ value: WhiteboardOrientation; ar: string; en: string }> = [
-  { value: 'original', ar: 'حسب أبعاد الملف', en: 'Match PDF' },
-  { value: 'portrait', ar: 'طولي', en: 'Portrait' },
-  { value: 'landscape', ar: 'عرضي', en: 'Landscape' },
 ];
 const DISPLAY_MODES: Array<{ value: WhiteboardDisplayMode; ar: string; en: string }> = [
   { value: 'fit-width', ar: 'ملاءمة العرض', en: 'Fit Width' },
@@ -54,6 +49,28 @@ const PRESETS: Array<{ value: ScrollPreset; ar: string; en: string }> = [
   { value: 'fast', ar: 'سريع', en: 'Fast' },
   { value: 'turbo', ar: 'توربو', en: 'Turbo' },
 ];
+
+function SettingsDisclosure({
+  id, title, summary, children, icon: Icon,
+}: {
+  id: string;
+  title: string;
+  summary: string;
+  children: ReactNode;
+  icon?: LucideIcon;
+}) {
+  return (
+    <details data-testid={`whiteboard-settings-section-${id}`} className="group border-b border-border/70">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-1.5 py-2 text-xs font-semibold text-muted-foreground outline-none transition-colors hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        {Icon && <Icon className="size-4 shrink-0 text-[hsl(var(--petrol))]" />}
+        <span className="shrink-0 text-foreground">{title}</span>
+        <span className="ms-auto max-w-[45%] truncate text-[10px] font-normal">{summary}</span>
+        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-3 px-1.5 pb-3 pt-1">{children}</div>
+    </details>
+  );
+}
 
 export function WhiteboardSettingsMenu({
   orientation, displayMode, scrollAxis, paperSize, customDimensions, template, splitAxis, splitRatio,
@@ -200,11 +217,10 @@ export function WhiteboardSettingsMenu({
           {t('كل سبورة تحفظ افتراضياتها عند إنشائها. التعديلات هنا تخص هذه السبورة، وإعادة الضبط تعيد افتراضياتها المحفوظة.', 'Each board keeps the defaults captured when it was created. These changes apply only here; reset restores that saved set.')}
         </p>
 
-        <section className="space-y-2 border-b border-border/70 pb-3">
-          <h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Paintbrush className="size-3.5 text-[hsl(var(--petrol))]" />
-            {t('لون الخلفية', 'Background color')}
-          </h3>
+        <SettingsDisclosure id="background" title={t('لون الخلفية', 'Background color')}
+          summary={t(BACKGROUNDS.find((choice) => choice.value === draft.background)?.ar ?? 'أبيض',
+            BACKGROUNDS.find((choice) => choice.value === draft.background)?.en ?? 'White')}
+          icon={Paintbrush}>
           <div className="grid grid-cols-3 gap-1.5">
             {BACKGROUNDS.map((choice) => (
               <button key={choice.value} type="button" data-testid={`whiteboard-background-${choice.value}`}
@@ -230,10 +246,11 @@ export function WhiteboardSettingsMenu({
                 className="size-8 cursor-pointer rounded-md border border-border bg-transparent p-0.5" />
             </label>
           )}
-        </section>
+        </SettingsDisclosure>
 
-        <section className="space-y-2 border-b border-border/70 py-3">
-          <h3 className="text-xs font-semibold text-muted-foreground">{t('مقاس صفحة السبورة', 'Whiteboard paper size')}</h3>
+        <SettingsDisclosure id="paper-size" title={t('مقاس صفحة السبورة', 'Whiteboard paper size')}
+          summary={t(WHITEBOARD_PAPER_SIZE_OPTIONS.find((choice) => choice.value === draft.paperSize)?.ar ?? 'مخصص',
+            WHITEBOARD_PAPER_SIZE_OPTIONS.find((choice) => choice.value === draft.paperSize)?.en ?? 'Custom')}>
           <div className="grid grid-cols-2 gap-2">
             {WHITEBOARD_PAPER_SIZE_OPTIONS.map((choice) => (
               <PaperOptionCard key={choice.value} value={choice.value} label={t(choice.ar, choice.en)}
@@ -255,126 +272,6 @@ export function WhiteboardSettingsMenu({
                 })} />
             ))}
           </div>
-          <h3 className="text-xs font-semibold text-muted-foreground">{t('اتجاه صفحة السبورة', 'Whiteboard page orientation')}</h3>
-          <div className="grid grid-cols-2 gap-2">
-            {([
-              { value: 'portrait' as const, label: t('رأسي (طولي)', 'Portrait'), landscape: false },
-              { value: 'landscape' as const, label: t('أفقي (عرضي)', 'Landscape'), landscape: true },
-            ]).map((choice) => (
-              <OrientationOptionCard key={choice.value} value={choice.value} label={choice.label} landscape={choice.landscape}
-                selected={draft.orientation === choice.value} onSelect={() => patchDraft({ orientation: choice.value })} />
-            ))}
-          </div>
-          <h3 className="pt-1 text-xs font-semibold text-muted-foreground">{t('طريقة العرض', 'Display mode')}</h3>
-          <div className="grid grid-cols-3 gap-1">
-            {DISPLAY_MODES.map((choice) => (
-              <button key={choice.value} type="button" data-testid={`whiteboard-display-${choice.value}`}
-                aria-pressed={draft.displayMode === choice.value} onClick={() => patchDraft({ displayMode: choice.value })}
-                className={`min-h-9 rounded-lg border px-1 text-[10px] ${
-                  draft.displayMode === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)] text-foreground' : 'border-border/70 text-muted-foreground hover:bg-secondary'
-                }`}>
-                {t(choice.ar, choice.en)}
-              </button>
-            ))}
-          </div>
-          <h3 className="pt-1 text-xs font-semibold text-muted-foreground">{t('اتجاه التمرير', 'Scroll direction')}</h3>
-          <div className="grid grid-cols-2 gap-1.5">
-            {([
-              { value: 'vertical', ar: 'رأسي', en: 'Vertical' },
-              { value: 'horizontal', ar: 'أفقي', en: 'Horizontal' },
-            ] as const).map((choice) => (
-              <button key={choice.value} type="button" data-testid={`whiteboard-axis-${choice.value}`}
-                aria-pressed={draft.scrollAxis === choice.value} onClick={() => patchDraft({ scrollAxis: choice.value })}
-                className={`min-h-9 rounded-lg border px-2 text-xs ${
-                  draft.scrollAxis === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)] text-foreground' : 'border-border/70 text-muted-foreground hover:bg-secondary'
-                }`}>
-                {t(choice.ar, choice.en)}
-              </button>
-            ))}
-          </div>
-          {fileSettingsCustomized && (
-            <button type="button" data-testid="button-whiteboard-reset-file-settings" onClick={() => setConfirmReset(true)}
-              className="mt-2 min-h-9 w-full rounded-lg border border-[hsl(var(--gold)/.4)] px-2 text-xs text-[hsl(var(--gold))] hover:bg-[hsl(var(--gold)/.08)]">
-              {t('استعادة افتراضيات السبورة المحفوظة', 'Restore saved board defaults')}
-            </button>
-          )}
-          {confirmReset && (
-            <div role="alert" className="space-y-2 rounded-lg border border-amber-400/50 bg-amber-400/10 p-2.5 text-[10px]">
-              <p>{t('سيُعاد هذا الملف إلى افتراضيات السبورة المحفوظة عند إنشائه، وقد يتغير مقاس الصفحة. ستبقى الكتابة محفوظة. هل تريد المتابعة؟', 'This board will return to its saved creation defaults and its page size may change. Existing ink will remain. Continue?')}</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" data-testid="button-confirm-reset-whiteboard-settings" onClick={() => {
-                  onResetFileSettings();
-                  setConfirmReset(false);
-                  setOpen(false);
-                }} className="min-h-10 rounded-md bg-amber-400 px-2 font-semibold text-slate-950">{t('تأكيد الإعادة', 'Confirm reset')}</button>
-                <button type="button" onClick={() => setConfirmReset(false)} className="min-h-10 rounded-md border border-border/70 px-2">{t('إلغاء', 'Cancel')}</button>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {pageCount > 0 && (
-          <section className="space-y-2 border-b border-border/70 py-3">
-            <h3 className="text-xs font-semibold text-muted-foreground">{t('مرجع صفحة PDF لهذه الصفحة', 'PDF source for this board page')}</h3>
-            <div className="flex items-center gap-2">
-              <label htmlFor="whiteboard-pdf-source-page" className="flex-1 text-xs text-muted-foreground">
-                {t(`صفحة الشرح ${currentPage} مرتبطة بـ`, `Board page ${currentPage} is linked to`)}
-              </label>
-              <input id="whiteboard-pdf-source-page" data-testid="whiteboard-source-page" type="number"
-                min={1} max={pageCount} inputMode="numeric" value={sourcePage ?? ''}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  onSourcePageChange(value === '' ? null : Math.max(1, Math.min(pageCount, Math.floor(Number(value)))));
-                }}
-                className="h-8 w-16 rounded-md border border-input bg-background px-2 text-center font-mono-num text-xs outline-none focus:border-ring" />
-              <span className="text-xs text-muted-foreground">{t('PDF', 'PDF')}</span>
-            </div>
-            <button type="button" data-testid="button-whiteboard-unlink-source" aria-pressed={sourcePage === null}
-              onClick={() => onSourcePageChange(null)}
-              className="min-h-8 rounded-md border border-border/70 px-2 text-[11px] text-muted-foreground hover:bg-secondary">
-              {sourcePage === null ? t('غير مرتبطة بصفحة PDF', 'Unlinked from PDF') : t('إلغاء الربط', 'Unlink')}
-            </button>
-          </section>
-        )}
-
-        <section className="space-y-2 border-b border-border/70 py-3">
-          <h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Rows3 className="size-3.5 text-[hsl(var(--petrol))]" />
-            {t('قالب صفحة السبورة', 'Whiteboard page template')}
-          </h3>
-          <div className="grid grid-cols-2 gap-2">
-            {WHITEBOARD_TEMPLATE_OPTIONS.map((choice) => (
-              <TemplateOptionCard key={choice.value} value={choice.value} label={t(choice.ar, choice.en)} kind={TEMPLATE_KINDS[choice.value]}
-                selected={draft.template === choice.value} onSelect={() => patchDraft({ template: choice.value })}
-                splitAxis={draft.splitAxis} splitRatio={draft.splitRatio} backgroundColor={boardColor}
-                lineColor={draft.lineColor} lineOpacity={draft.lineOpacity} />
-            ))}
-          </div>
-          {draft.template === 'split-custom' && (
-            <div className="space-y-2 rounded-lg border border-border/70 bg-background/30 p-2">
-              <div className="grid grid-cols-2 gap-1">
-                {([
-                  { value: 'vertical' as const, ar: 'أعمدة رأسية', en: 'Vertical columns' },
-                  { value: 'horizontal' as const, ar: 'أقسام أفقية', en: 'Horizontal sections' },
-                ]).map((choice) => (
-                  <button key={choice.value} type="button" aria-pressed={draft.splitAxis === choice.value}
-                    onClick={() => patchDraft({ splitAxis: choice.value })}
-                    className={`min-h-9 rounded-md border px-1 text-[10px] ${draft.splitAxis === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)]' : 'border-border/70'}`}>
-                    {t(choice.ar, choice.en)}
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-3 gap-1">
-                {WHITEBOARD_SPLIT_RATIOS.map((ratio) => (
-                  <button key={ratio} type="button" aria-pressed={draft.splitRatio === ratio}
-                    onClick={() => patchDraft({ splitRatio: ratio })}
-                    className={`min-h-9 rounded-md border px-1 text-[10px] ${draft.splitRatio === ratio ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)]' : 'border-border/70'}`}>
-                    {Math.round(ratio * 100)} / {Math.round((1 - ratio) * 100)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           {draft.paperSize === 'custom' && (
             <div className="space-y-2 rounded-lg border border-border/70 bg-background/30 p-2">
               <p className="text-[10px] text-muted-foreground">{t('الأبعاد المخصصة', 'Custom dimensions')}</p>
@@ -451,6 +348,138 @@ export function WhiteboardSettingsMenu({
               )}
             </div>
           )}
+        </SettingsDisclosure>
+
+        <SettingsDisclosure id="orientation" title={t('اتجاه صفحة السبورة', 'Whiteboard page orientation')}
+          summary={draft.orientation === 'landscape' ? t('عرضي', 'Landscape')
+            : draft.orientation === 'original' ? t('حسب الملف', 'Match file') : t('طولي', 'Portrait')}>
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              { value: 'portrait' as const, label: t('رأسي (طولي)', 'Portrait'), landscape: false },
+              { value: 'landscape' as const, label: t('أفقي (عرضي)', 'Landscape'), landscape: true },
+            ]).map((choice) => (
+              <OrientationOptionCard key={choice.value} value={choice.value} label={choice.label} landscape={choice.landscape}
+                selected={draft.orientation === choice.value} onSelect={() => patchDraft({ orientation: choice.value })} />
+            ))}
+          </div>
+        </SettingsDisclosure>
+
+        <SettingsDisclosure id="display-mode" title={t('طريقة العرض', 'Display mode')}
+          summary={t(DISPLAY_MODES.find((choice) => choice.value === draft.displayMode)?.ar ?? 'ملاءمة العرض',
+            DISPLAY_MODES.find((choice) => choice.value === draft.displayMode)?.en ?? 'Fit Width')}>
+          <div className="grid grid-cols-3 gap-1">
+            {DISPLAY_MODES.map((choice) => (
+              <button key={choice.value} type="button" data-testid={`whiteboard-display-${choice.value}`}
+                aria-pressed={draft.displayMode === choice.value} onClick={() => patchDraft({ displayMode: choice.value })}
+                className={`min-h-9 rounded-lg border px-1 text-[10px] ${
+                  draft.displayMode === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)] text-foreground' : 'border-border/70 text-muted-foreground hover:bg-secondary'
+                }`}>
+                {t(choice.ar, choice.en)}
+              </button>
+            ))}
+          </div>
+        </SettingsDisclosure>
+
+        <SettingsDisclosure id="scroll-axis" title={t('اتجاه التمرير', 'Scroll direction')}
+          summary={draft.scrollAxis === 'horizontal' ? t('أفقي', 'Horizontal') : t('رأسي', 'Vertical')}>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([
+              { value: 'vertical', ar: 'رأسي', en: 'Vertical' },
+              { value: 'horizontal', ar: 'أفقي', en: 'Horizontal' },
+            ] as const).map((choice) => (
+              <button key={choice.value} type="button" data-testid={`whiteboard-axis-${choice.value}`}
+                aria-pressed={draft.scrollAxis === choice.value} onClick={() => patchDraft({ scrollAxis: choice.value })}
+                className={`min-h-9 rounded-lg border px-2 text-xs ${
+                  draft.scrollAxis === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)] text-foreground' : 'border-border/70 text-muted-foreground hover:bg-secondary'
+                }`}>
+                {t(choice.ar, choice.en)}
+              </button>
+            ))}
+          </div>
+        </SettingsDisclosure>
+
+        {fileSettingsCustomized && (
+          <SettingsDisclosure id="saved-defaults" title={t('إعدادات هذه السبورة', 'This board’s settings')}
+            summary={t('مخصّصة', 'Customized')}>
+            <button type="button" data-testid="button-whiteboard-reset-file-settings" onClick={() => setConfirmReset(true)}
+              className="mt-2 min-h-9 w-full rounded-lg border border-[hsl(var(--gold)/.4)] px-2 text-xs text-[hsl(var(--gold))] hover:bg-[hsl(var(--gold)/.08)]">
+              {t('استعادة افتراضيات السبورة المحفوظة', 'Restore saved board defaults')}
+            </button>
+          {confirmReset && (
+            <div role="alert" className="space-y-2 rounded-lg border border-amber-400/50 bg-amber-400/10 p-2.5 text-[10px]">
+              <p>{t('سيُعاد هذا الملف إلى افتراضيات السبورة المحفوظة عند إنشائه، وقد يتغير مقاس الصفحة. ستبقى الكتابة محفوظة. هل تريد المتابعة؟', 'This board will return to its saved creation defaults and its page size may change. Existing ink will remain. Continue?')}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" data-testid="button-confirm-reset-whiteboard-settings" onClick={() => {
+                  onResetFileSettings();
+                  setConfirmReset(false);
+                  setOpen(false);
+                }} className="min-h-10 rounded-md bg-amber-400 px-2 font-semibold text-slate-950">{t('تأكيد الإعادة', 'Confirm reset')}</button>
+                <button type="button" onClick={() => setConfirmReset(false)} className="min-h-10 rounded-md border border-border/70 px-2">{t('إلغاء', 'Cancel')}</button>
+              </div>
+            </div>
+          )}
+          </SettingsDisclosure>
+        )}
+
+        {pageCount > 0 && (
+          <SettingsDisclosure id="pdf-source" title={t('مرجع صفحة PDF لهذه الصفحة', 'PDF source for this board page')}
+            summary={sourcePage === null ? t('غير مرتبطة', 'Unlinked') : `${sourcePage} / ${pageCount}`}>
+            <div className="flex items-center gap-2">
+              <label htmlFor="whiteboard-pdf-source-page" className="flex-1 text-xs text-muted-foreground">
+                {t(`صفحة الشرح ${currentPage} مرتبطة بـ`, `Board page ${currentPage} is linked to`)}
+              </label>
+              <input id="whiteboard-pdf-source-page" data-testid="whiteboard-source-page" type="number"
+                min={1} max={pageCount} inputMode="numeric" value={sourcePage ?? ''}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  onSourcePageChange(value === '' ? null : Math.max(1, Math.min(pageCount, Math.floor(Number(value)))));
+                }}
+                className="h-8 w-16 rounded-md border border-input bg-background px-2 text-center font-mono-num text-xs outline-none focus:border-ring" />
+              <span className="text-xs text-muted-foreground">{t('PDF', 'PDF')}</span>
+            </div>
+            <button type="button" data-testid="button-whiteboard-unlink-source" aria-pressed={sourcePage === null}
+              onClick={() => onSourcePageChange(null)}
+              className="min-h-8 rounded-md border border-border/70 px-2 text-[11px] text-muted-foreground hover:bg-secondary">
+              {sourcePage === null ? t('غير مرتبطة بصفحة PDF', 'Unlinked from PDF') : t('إلغاء الربط', 'Unlink')}
+            </button>
+          </SettingsDisclosure>
+        )}
+
+        <SettingsDisclosure id="template" title={t('قالب صفحة السبورة', 'Whiteboard page template')}
+          summary={t(selectedTemplate.ar, selectedTemplate.en)} icon={Rows3}>
+          <div className="grid grid-cols-2 gap-2">
+            {WHITEBOARD_TEMPLATE_OPTIONS.map((choice) => (
+              <TemplateOptionCard key={choice.value} value={choice.value} label={t(choice.ar, choice.en)} kind={TEMPLATE_KINDS[choice.value]}
+                selected={draft.template === choice.value} onSelect={() => patchDraft({ template: choice.value })}
+                splitAxis={draft.splitAxis} splitRatio={draft.splitRatio} backgroundColor={boardColor}
+                lineColor={draft.lineColor} lineOpacity={draft.lineOpacity} />
+            ))}
+          </div>
+          {draft.template === 'split-custom' && (
+            <div className="space-y-2 rounded-lg border border-border/70 bg-background/30 p-2">
+              <div className="grid grid-cols-2 gap-1">
+                {([
+                  { value: 'vertical' as const, ar: 'أعمدة رأسية', en: 'Vertical columns' },
+                  { value: 'horizontal' as const, ar: 'أقسام أفقية', en: 'Horizontal sections' },
+                ]).map((choice) => (
+                  <button key={choice.value} type="button" aria-pressed={draft.splitAxis === choice.value}
+                    onClick={() => patchDraft({ splitAxis: choice.value })}
+                    className={`min-h-9 rounded-md border px-1 text-[10px] ${draft.splitAxis === choice.value ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)]' : 'border-border/70'}`}>
+                    {t(choice.ar, choice.en)}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {WHITEBOARD_SPLIT_RATIOS.map((ratio) => (
+                  <button key={ratio} type="button" aria-pressed={draft.splitRatio === ratio}
+                    onClick={() => patchDraft({ splitRatio: ratio })}
+                    className={`min-h-9 rounded-md border px-1 text-[10px] ${draft.splitRatio === ratio ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.12)]' : 'border-border/70'}`}>
+                    {Math.round(ratio * 100)} / {Math.round((1 - ratio) * 100)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {(draft.template === 'ruled' || draft.template === 'grid') && (
             <>
               <label htmlFor="whiteboard-line-spacing" className="flex items-center justify-between gap-3 text-xs">
@@ -484,13 +513,23 @@ export function WhiteboardSettingsMenu({
                 className="w-full accent-[hsl(var(--petrol))]" />
             </label>
           )}
-        </section>
+          <WhiteboardSettingsPreview
+            orientationLabel={draft.orientation === 'landscape' ? t('أفقي', 'Landscape') : draft.orientation === 'original' ? t('حسب الملف', 'Match file') : t('رأسي', 'Portrait')}
+            paperLabel={t(WHITEBOARD_PAPER_SIZE_OPTIONS.find((option) => option.value === draft.paperSize)?.ar ?? 'مخصص',
+              WHITEBOARD_PAPER_SIZE_OPTIONS.find((option) => option.value === draft.paperSize)?.en ?? 'Custom')}
+            dimensions={draft.paperSize === 'custom'
+              ? whiteboardDimensionSummary(customDimensionDraft)
+              : draft.paperSize === 'original' ? t('حسب الملف', 'Match file')
+                : `${pageSize.width.toFixed(0)} × ${pageSize.height.toFixed(0)} pt`}
+            templateLabel={t(selectedTemplate.ar, selectedTemplate.en)}
+            width={pageSize.width} height={pageSize.height} templateKind={TEMPLATE_KINDS[draft.template]}
+            splitAxis={draft.splitAxis} splitRatio={draft.splitRatio}
+            backgroundColor={boardColor} lineColor={draft.lineColor} lineOpacity={draft.lineOpacity} />
+        </SettingsDisclosure>
 
-        <section className="space-y-2 pt-3">
-          <h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Gauge className="size-3.5 text-[hsl(var(--petrol))]" />
-            {t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
-          </h3>
+        <SettingsDisclosure id="scroll-speed" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
+          summary={t(PRESETS.find((preset) => preset.value === draft.scrollSettings.preset)?.ar ?? 'عادي',
+            PRESETS.find((preset) => preset.value === draft.scrollSettings.preset)?.en ?? 'Normal')} icon={Gauge}>
           <div className="grid grid-cols-4 gap-1">
             {PRESETS.map((preset) => (
               <button key={preset.value} type="button" data-testid={`whiteboard-scroll-${preset.value}`}
@@ -518,44 +557,32 @@ export function WhiteboardSettingsMenu({
           <p className="text-[10px] leading-relaxed text-muted-foreground">
             {t('هذه السرعة منفصلة عن تمرير صفحات PDF.', 'This speed is separate from PDF scrolling.')}
           </p>
-          <WhiteboardSettingsPreview
-            orientationLabel={draft.orientation === 'landscape' ? t('أفقي', 'Landscape') : draft.orientation === 'original' ? t('حسب الملف', 'Match file') : t('رأسي', 'Portrait')}
-            paperLabel={t(WHITEBOARD_PAPER_SIZE_OPTIONS.find((option) => option.value === draft.paperSize)?.ar ?? 'مخصص',
-              WHITEBOARD_PAPER_SIZE_OPTIONS.find((option) => option.value === draft.paperSize)?.en ?? 'Custom')}
-            dimensions={draft.paperSize === 'custom'
-              ? whiteboardDimensionSummary(customDimensionDraft)
-              : draft.paperSize === 'original' ? t('حسب الملف', 'Match file')
-                : `${pageSize.width.toFixed(0)} × ${pageSize.height.toFixed(0)} pt`}
-            templateLabel={t(selectedTemplate.ar, selectedTemplate.en)}
-            width={pageSize.width} height={pageSize.height} templateKind={TEMPLATE_KINDS[draft.template]}
-            splitAxis={draft.splitAxis} splitRatio={draft.splitRatio}
-            backgroundColor={boardColor} lineColor={draft.lineColor} lineOpacity={draft.lineOpacity} />
-          {confirmSizeChange && (
-            <div role="alert" className="space-y-2 rounded-lg border border-amber-400/50 bg-amber-400/10 p-2.5 text-[10px]">
-              <p>{t('تغيير أبعاد الصفحة سيعيد تأطير المساحة الحالية، مع بقاء الكتابة والعناصر محفوظة. هل تريد المتابعة؟', 'Changing page dimensions reframes the current canvas; existing ink and objects remain saved. Continue?')}</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" data-testid="button-confirm-whiteboard-size" onClick={() => applyChanges(true)}
-                  className="min-h-10 rounded-md bg-amber-400 px-2 font-semibold text-slate-950">{t('تأكيد تطبيق المقاس', 'Confirm size change')}</button>
-                <button type="button" onClick={() => setConfirmSizeChange(false)}
-                  className="min-h-10 rounded-md border border-border/70 px-2">{t('إلغاء', 'Cancel')}</button>
-              </div>
+        </SettingsDisclosure>
+        {confirmSizeChange && (
+          <div role="alert" className="space-y-2 rounded-lg border border-amber-400/50 bg-amber-400/10 p-2.5 text-[10px]">
+            <p>{t('تغيير أبعاد الصفحة سيعيد تأطير المساحة الحالية، مع بقاء الكتابة والعناصر محفوظة. هل تريد المتابعة؟', 'Changing page dimensions reframes the current canvas; existing ink and objects remain saved. Continue?')}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" data-testid="button-confirm-whiteboard-size" onClick={() => applyChanges(true)}
+                className="min-h-10 rounded-md bg-amber-400 px-2 font-semibold text-slate-950">{t('تأكيد تطبيق المقاس', 'Confirm size change')}</button>
+              <button type="button" onClick={() => setConfirmSizeChange(false)}
+                className="min-h-10 rounded-md border border-border/70 px-2">{t('إلغاء', 'Cancel')}</button>
             </div>
-          )}
-          {dimensionError && <p role="alert" className="text-xs text-destructive">{t('المقاس غير صالح؛ تحقق من العرض والارتفاع.', 'Invalid size; check width and height.')}</p>}
-          <button type="button" data-testid="button-apply-whiteboard-file-settings" onClick={() => applyChanges()}
-            disabled={!isDirty || Boolean(dimensionError)}
-            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[hsl(var(--petrol))] px-3 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-45">
-            <Check className="size-4" />{t('تطبيق الإعدادات على هذه السبورة', 'Apply settings to this board')}
-          </button>
-          <button type="button" data-testid="button-whiteboard-export" onClick={onOpenExport}
-            className="mt-2 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[hsl(var(--gold)/.55)] bg-[hsl(var(--gold)/.08)] px-3 text-xs font-semibold text-foreground hover:bg-[hsl(var(--gold)/.14)]">
-            <span aria-hidden="true">⇩</span>{t('تصدير السبورة إلى PDF أو صور', 'Export whiteboard to PDF or images')}
-          </button>
-          <button type="button" data-testid="button-whiteboard-app-settings" onClick={onOpenAppSettings}
-            className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-border/70 px-3 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
-            <Settings2 className="size-3.5" />{t('إعدادات السبورة العامة', 'App-wide whiteboard settings')}
-          </button>
-        </section>
+          </div>
+        )}
+        {dimensionError && <p role="alert" className="text-xs text-destructive">{t('المقاس غير صالح؛ تحقق من العرض والارتفاع.', 'Invalid size; check width and height.')}</p>}
+        <button type="button" data-testid="button-apply-whiteboard-file-settings" onClick={() => applyChanges()}
+          disabled={!isDirty || Boolean(dimensionError)}
+          className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[hsl(var(--petrol))] px-3 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-45">
+          <Check className="size-4" />{t('تطبيق الإعدادات على هذه السبورة', 'Apply settings to this board')}
+        </button>
+        <button type="button" data-testid="button-whiteboard-export" onClick={onOpenExport}
+          className="mt-2 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[hsl(var(--gold)/.55)] bg-[hsl(var(--gold)/.08)] px-3 text-xs font-semibold text-foreground hover:bg-[hsl(var(--gold)/.14)]">
+          <span aria-hidden="true">⇩</span>{t('تصدير السبورة إلى PDF أو صور', 'Export whiteboard to PDF or images')}
+        </button>
+        <button type="button" data-testid="button-whiteboard-app-settings" onClick={onOpenAppSettings}
+          className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-border/70 px-3 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
+          <Settings2 className="size-3.5" />{t('إعدادات السبورة العامة', 'App-wide whiteboard settings')}
+        </button>
       </PopoverContent>
       </ToolSettingsPanel>
     </Popover>

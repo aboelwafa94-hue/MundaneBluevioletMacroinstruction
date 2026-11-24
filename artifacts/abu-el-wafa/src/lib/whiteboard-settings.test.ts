@@ -11,6 +11,7 @@ import {
   resolveWhiteboardDisplaySettings,
   sourcePageForBoardPage,
   whiteboardDisplaySettingsKey,
+  whiteboardFitForDisplayMode,
   whiteboardPageSize,
 } from './whiteboard-state';
 import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from './whiteboard-page-layout';
@@ -30,6 +31,10 @@ import {
 
 test('new whiteboards default to fit width and file overrides inherit app defaults', () => {
   assert.equal(DEFAULT_WHITEBOARD_DISPLAY.displayMode, 'fit-width');
+  assert.equal(whiteboardFitForDisplayMode(DEFAULT_WHITEBOARD_DISPLAY.displayMode), 'width');
+  assert.equal(whiteboardFitForDisplayMode('fit-page'), 'page');
+  assert.equal(whiteboardFitForDisplayMode('full-screen'), 'page');
+  assert.equal(whiteboardFitForDisplayMode('stretch'), null);
   const appDefaults = { ...DEFAULT_WHITEBOARD_DISPLAY, orientation: 'landscape' as const };
   const fileOverrides = normalizeWhiteboardDisplayOverrides({
     version: 2,
@@ -206,7 +211,8 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
    assert.match(workspace, /resolveWhiteboardDisplaySettings\(whiteboardFileDefaults as WhiteboardDisplaySettings, whiteboardDisplayOverrides\)/);
   assert.match(workspace, /onResetFileSettings=\{resetWhiteboardSettingsForDocument\}/);
   assert.match(workspace, /if \(layer === 'board' && isFs\) toggleFullscreen\(\)/);
-  assert.match(workspace, /whiteboardDisplay\.displayMode === 'stretch' \? null : whiteboardDisplay\.displayMode === 'fit-width' \? 'width' : 'page'/);
+   assert.match(workspace, /whiteboardFitForDisplayMode\(whiteboardDisplay\.displayMode\)/);
+   assert.match(workspace, /initialLayer === 'board'\s*\?\s*whiteboardFitForDisplayMode\(whiteboardDisplay\.displayMode\)/);
   assert.match(workspace, /if \(displayMode === 'fit-width'\) applyFitMode\('width'\);\s*else if \(displayMode === 'fit-page'\) applyFitMode\('page'\)/);
   assert.match(workspace, /whiteboardPageStateKey\(whiteboardScopeId\)/);
   assert.match(workspace, /pageCount = layer === 'board' \? whiteboardPages\.length/);
@@ -239,7 +245,12 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
    assert.match(menu, /<TemplateOptionCard/);
   assert.match(menu, /data-testid="whiteboard-line-spacing"/);
   assert.match(menu, /data-testid="whiteboard-line-color"/);
-  assert.match(menu, /data-testid={`whiteboard-scroll-\$\{preset\.value\}`}/);
+   assert.match(menu, /data-testid={`whiteboard-scroll-\$\{preset\.value\}`}/);
+  for (const section of ['background', 'paper-size', 'orientation', 'display-mode', 'scroll-axis', 'template', 'scroll-speed']) {
+     assert.match(menu, new RegExp(`id="${section}"`));
+   }
+   assert.match(menu, /<details data-testid=/);
+   assert.match(menu, /min-h-11 cursor-pointer list-none/);
   assert.match(settings, /boardRuled: false/);
   assert.match(settings, /boardLineSpacing: 32/);
   assert.match(settings, /whiteboardDisplay: \{ \.\.\.DEFAULT_WHITEBOARD_DISPLAY \}/);

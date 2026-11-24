@@ -6,8 +6,6 @@ import { AdvicePresentationDialog } from '@/components/advice-presentation-dialo
 import { AdviceItem, chooseAdviceForDisplay, readAdviceDisplaySettings, rememberAdviceForDisplay } from '@/lib/advice-library';
 import { useSettings } from '@/lib/settings';
 
-const SESSION_NOTICE_KEY = 'aew:advice-startup-shown';
-
 export function StartupAdviceNotice() {
   const { t } = useSettings();
   const [item, setItem] = useState<AdviceItem | null>(null);
@@ -17,20 +15,26 @@ export function StartupAdviceNotice() {
 
   useEffect(() => {
     if (!readAdviceDisplaySettings().showOnStartup) return;
-    try {
-      if (sessionStorage.getItem(SESSION_NOTICE_KEY)) return;
-      sessionStorage.setItem(SESSION_NOTICE_KEY, '1');
-    } catch {
-      // If session storage is unavailable, this component still shows once per mount.
-    }
     let disposed = false;
-    const timer = window.setTimeout(() => {
-      void chooseAdviceForDisplay().then((next) => {
+    let timer = 0;
+    let attempts = 0;
+    const loadAdvice = async () => {
+      try {
+        const next = await chooseAdviceForDisplay();
         if (disposed || !next) return;
         setItem(next);
         setVisible(true);
-      }).catch((error: unknown) => console.error('Could not load startup advice', error));
-    }, 900);
+      } catch (error) {
+        if (disposed) return;
+        if (attempts < 2) {
+          attempts += 1;
+          timer = window.setTimeout(() => { void loadAdvice(); }, 700 * attempts);
+          return;
+        }
+        console.error('Could not load startup advice after retries', error);
+      }
+    };
+    timer = window.setTimeout(() => { void loadAdvice(); }, 1200);
     return () => {
       disposed = true;
       window.clearTimeout(timer);

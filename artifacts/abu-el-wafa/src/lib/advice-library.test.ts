@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer, File } from 'node:buffer';
+import { readFile } from 'node:fs/promises';
 import {
   ADVICE_HISTORY_KEY, ADVICE_LIBRARY_KEY, DEFAULT_ADVICE_DISPLAY_SETTINGS, chooseAdviceForDisplay, exportAdviceLibrary,
   importAdviceLibrary, readAdviceDisplaySettings, readAdviceLibrary, rememberAdviceForDisplay, saveAdviceDisplaySettings, saveAdviceLibrary, setAdviceFavorite, storeAdviceImage,
@@ -141,4 +142,34 @@ test('inspiration display settings clamp controls and migrate older saved record
   });
   localStorage.setItem('aew:advice-settings:v1', JSON.stringify({ floatingButtonEnabled: true }));
   assert.deepEqual(readAdviceDisplaySettings(), { ...DEFAULT_ADVICE_DISPLAY_SETTINGS, floatingButtonEnabled: true });
+});
+
+test('temporary history storage failures do not prevent choosing advice to display', async () => {
+  localStorage.clear();
+  readAdviceLibrary();
+  const originalSetItem = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = () => { throw new Error('temporary storage failure'); };
+
+  try {
+    const selected = await chooseAdviceForDisplay();
+    assert.ok(selected);
+  } finally {
+    localStorage.setItem = originalSetItem;
+  }
+});
+
+test('startup advice is shown after the splash and provides open and fullscreen presentation controls', async () => {
+  const [notice, presentation] = await Promise.all([
+    readFile(new URL('../components/advice-startup-notice.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/advice-presentation-dialog.tsx', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(notice, /readAdviceDisplaySettings\(\)\.showOnStartup/);
+  assert.doesNotMatch(notice, /sessionStorage|SESSION_NOTICE_KEY/);
+  assert.match(notice, /}, 1200\)/);
+  assert.match(notice, /attempts < 2/);
+  assert.match(notice, /data-testid="startup-advice-notice"/);
+  assert.match(notice, /onClick=\{\(\) => setPresentationOpen\(true\)\}/);
+  assert.match(presentation, /data-testid="button-toggle-advice-fullscreen"/);
+  assert.match(presentation, /setFullscreen\(\(value\) => !value\)/);
 });

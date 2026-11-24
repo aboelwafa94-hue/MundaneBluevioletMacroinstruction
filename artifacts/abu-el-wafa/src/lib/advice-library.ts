@@ -337,7 +337,11 @@ export function rememberAdviceForDisplay(itemId: string, recentLimit = 10): void
   } catch {
     recent = [];
   }
-  localStorage.setItem(ADVICE_HISTORY_KEY, JSON.stringify([...recent.filter((id) => id !== itemId), itemId].slice(-Math.max(1, recentLimit))));
+  try {
+    localStorage.setItem(ADVICE_HISTORY_KEY, JSON.stringify([...recent.filter((id) => id !== itemId), itemId].slice(-Math.max(1, recentLimit))));
+  } catch {
+    // A temporary storage failure should not prevent the selected advice from displaying.
+  }
 }
 
 export async function chooseAdviceForDisplay(recentLimit = 10, category?: string): Promise<AdviceItem | null> {

@@ -108,6 +108,12 @@ export const DEFAULT_WHITEBOARD_DISPLAY: WhiteboardDisplaySettings = {
   splitRatio: 0.5,
 };
 
+export function whiteboardFitForDisplayMode(displayMode: WhiteboardDisplayMode): LayerFitMode {
+  if (displayMode === 'stretch') return null;
+  if (displayMode === 'fit-width') return 'width';
+  return 'page';
+}
+
 export const WHITEBOARD_PHYSICAL_PAPER_MM = {
   a3: { width: 297, height: 420 },
   a4: { width: 210, height: 297 },
