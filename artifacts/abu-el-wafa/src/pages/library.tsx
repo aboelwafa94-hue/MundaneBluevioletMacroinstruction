@@ -5,7 +5,7 @@ import { ar as arLocale } from 'date-fns/locale';
 import { isTauri } from '@tauri-apps/api/core';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
-  HardDrive, LayoutGrid, Library as LibraryIcon, Loader2, Menu, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
+  HardDrive, Info, LayoutGrid, Library as LibraryIcon, Loader2, Menu, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
   Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap,
 } from 'lucide-react';
 import {
@@ -1396,7 +1396,8 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
   draggable: boolean; onDragStart: (event: React.DragEvent<HTMLDivElement>) => void; onDragEnd: () => void; onDrop: (event: React.DragEvent<HTMLDivElement>) => void; onDragOver: (event: React.DragEvent<HTMLDivElement>) => void; onDragLeave: () => void; dropActive: boolean;
   pickerMode?: boolean; onTitleLongPress?: () => void;
 }) {
-  const { t } = useSettings();
+  const { t, language } = useSettings();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const folder = folders.find((f) => f.id === doc.folderId);
   const location = (() => {
     const parts: string[] = [];
@@ -1405,6 +1406,24 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
     while (parent && !seen.has(parent.id)) { seen.add(parent.id); parts.unshift(parent.name); parent = folders.find((f) => f.id === (parent?.parentId ?? null)); }
     return parts.join(' / ');
   })();
+  const formatDate = (timestamp: number | null) => timestamp
+    ? new Intl.DateTimeFormat(language === 'en' ? 'en' : 'ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp))
+    : t('لم يُفتح بعد', 'Not opened yet');
+  const metadata = [
+    { label: t('نوع الملف', 'File type'), value: doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note') },
+    { label: t('الحجم', 'Size'), value: doc.size > 0 ? formatBytes(doc.size) : t('غير متاح', 'Not available') },
+    { label: t('عدد الصفحات', 'Pages'), value: String(doc.pageCount) },
+    { label: t('آخر صفحة', 'Last page'), value: `${doc.lastPage} / ${doc.pageCount}` },
+    { label: t('المجلد', 'Folder'), value: location || t('المكتبة الرئيسية', 'Main library') },
+    { label: t('تاريخ الإضافة', 'Added'), value: formatDate(doc.createdAt) },
+    { label: t('آخر تعديل', 'Last updated'), value: formatDate(doc.updatedAt) },
+    { label: t('آخر فتح', 'Last opened'), value: formatDate(doc.openedAt) },
+    ...(doc.pageWidth && doc.pageHeight ? [{ label: t('أبعاد الصفحة', 'Page dimensions'), value: `${doc.pageWidth} × ${doc.pageHeight} px` }] : []),
+    ...(doc.paper ? [{ label: t('نمط الورق', 'Paper style'), value: doc.paper === 'plain' ? t('أبيض', 'Plain') : doc.paper === 'lined' ? t('مسطر', 'Lined') : t('شبكة', 'Grid') }] : []),
+    { label: t('المفضلة', 'Favorite'), value: doc.favorite ? t('نعم', 'Yes') : t('لا', 'No') },
+    ...(doc.sample ? [{ label: t('نوع العنصر', 'Item type'), value: t('عينة مدمجة', 'Built-in sample') }] : []),
+    ...(doc.imageNote ? [{ label: t('نوع الملاحظة', 'Note type'), value: t('صفحة صورة', 'Image page') }] : []),
+  ];
   return (
     <div className={cn('group rise rounded-xl', density === 'compact' && 'rounded-lg', dropActive && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-background')} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }} data-testid={`card-doc-${doc.id}`} data-library-density={density}
       onContextMenu={(event) => { if (!pickerMode || !onTitleLongPress) return; event.preventDefault(); onTitleLongPress(); }}
@@ -1448,8 +1467,6 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
           <button onClick={onOpen} aria-label={doc.title} className={cn('line-clamp-2 min-h-[2.5em] w-full text-start font-medium transition-colors hover:text-[hsl(var(--gold))]', density === 'large' ? 'text-sm' : density === 'compact' ? 'text-xs' : 'text-[13px]')} title={doc.title}>{doc.title}</button>
           <div className={cn('mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground', density === 'compact' ? 'text-[10px]' : density === 'large' ? 'text-xs' : 'text-[11px]')}>
             <span className="font-mono-num">{doc.pageCount}</span> {t('صفحة', 'pp')}
-            {doc.size > 0 && <><span>·</span><span dir="ltr" className="font-mono-num">{formatBytes(doc.size)}</span></>}
-            {folder && <><span>·</span><FolderIcon className="size-3" /><span className="truncate" title={location}>{location}</span></>}
           </div>
         </div>
         {!pickerMode && <DropdownMenu dir="rtl">
@@ -1459,6 +1476,7 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
           <DropdownMenuContent align="end" className="w-52">
             <DropdownMenuLabel className="whitespace-normal text-start">{doc.title}</DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem data-testid={`button-doc-details-${doc.id}`} onClick={() => setDetailsOpen(true)}><Info className="size-4" />{t('تفاصيل الملف', 'File details')}</DropdownMenuItem>
             <DropdownMenuItem onClick={onOpen}><BookOpen className="size-4" />{t('فتح', 'Open')}</DropdownMenuItem>
             <DropdownMenuItem onClick={onFav}><Star className="size-4" />{doc.favorite ? t('إزالة من المفضلة', 'Unfavorite') : t('إضافة للمفضلة', 'Favorite')}</DropdownMenuItem>
             <DropdownMenuItem onClick={onRename}><Pencil className="size-4" />{t('إعادة تسمية', 'Rename')}</DropdownMenuItem>
@@ -1478,6 +1496,22 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
           </DropdownMenuContent>
         </DropdownMenu>}
       </div>
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent data-testid={`dialog-doc-details-${doc.id}`} className="max-h-[min(85vh,42rem)] max-w-lg overflow-y-auto overflow-x-hidden">
+          <DialogHeader>
+            <DialogTitle>{t('تفاصيل الملف', 'File details')}</DialogTitle>
+            <DialogDescription className="break-words">{doc.title}</DialogDescription>
+          </DialogHeader>
+          <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {metadata.map(({ label, value }) => (
+              <div key={label} className="min-w-0 rounded-lg border border-border/70 bg-secondary/35 px-3 py-2">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="mt-1 break-words text-sm font-medium" dir={label === t('الحجم', 'Size') || label === t('أبعاد الصفحة', 'Page dimensions') ? 'ltr' : undefined}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
