@@ -12,6 +12,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog, NameDialog, NewNoteDialog } from '@/components/dialogs';
 import { WorkspaceSnapshotsView } from '@/components/workspace-snapshots-view';
 import { useCalculator } from '@/components/calculator';
@@ -1071,6 +1072,137 @@ function LibraryQuickActions({
   );
 }
 
+export function WorkspaceLibraryPicker({
+  open,
+  onOpenChange,
+  mode,
+  anchorDocId,
+  documents,
+  folders,
+  loading,
+  onSelect,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  mode: 'single' | 'split' | 'floating' | 'compare';
+  anchorDocId: string;
+  documents: DocMeta[];
+  folders: Folder[];
+  loading: boolean;
+  onSelect: (docId: string) => void | Promise<void>;
+}) {
+  const { t, language } = useSettings();
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<'all' | 'pdf' | 'pptx' | 'note'>('all');
+  const density = normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_PREFERENCES_KEY, {}).density);
+  const anchorTitle = documents.find((doc) => doc.id === anchorDocId)?.title ?? '';
+  const visible = useMemo(() => documents.filter((doc) => {
+    if (mode !== 'single' && doc.id === anchorDocId) return false;
+    if (kind !== 'all' && doc.kind !== kind) return false;
+    const folderPath = folderPathLabel(folders.find((folder) => folder.id === doc.folderId), folders);
+    return matchesLibrarySearch(doc.title, folderPath, query);
+  }), [anchorDocId, documents, folders, kind, mode, query]);
+  const title = mode === 'single'
+    ? t('اختر ملفًا لفتحه', 'Choose a file to open')
+    : mode === 'split'
+      ? t('اختر الملف الذي سيظهر بجانب الحالي', 'Choose the file to show beside the current one')
+      : mode === 'floating'
+        ? t('اختر ملف النافذة العائمة', 'Choose a file for the floating window')
+        : t('اختر الملف الثاني للمقارنة', 'Choose the second file to compare');
+  const categories = [
+    ['all', t('الكل', 'All')],
+    ['pdf', 'PDF'],
+    ['pptx', 'PPTX'],
+    ['note', t('ملاحظات', 'Notes')],
+  ] as const;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent dir={language === 'en' ? 'ltr' : 'rtl'} data-testid="dialog-workspace-library-picker"
+        className="theme-chrome flex max-h-[90dvh] w-[min(96vw,78rem)] max-w-none flex-col gap-0 overflow-hidden border-border bg-[hsl(220_38%_10%)] p-0 text-foreground shadow-2xl">
+        <DialogHeader className="shrink-0 border-b border-border/80 p-4 pe-12 text-start sm:p-5 sm:pe-14">
+          <DialogTitle className="text-start text-lg">{title}</DialogTitle>
+          <DialogDescription className="sr-only">{t('اختر كتابًا من مكتبتك لفتحه في مساحة العمل الحالية.', 'Choose a library file to open in the current workspace.')}</DialogDescription>
+          <p className="mt-1 truncate text-xs text-muted-foreground">
+            {mode === 'single'
+              ? t('اختر من كتبك وملفاتك الموجودة في المكتبة.', 'Select from the books and files in your library.')
+              : t(`الملف الحالي: ${anchorTitle}. اختر ملفًا آخر.`, `Current file: ${anchorTitle}. Choose a different file.`)}
+          </p>
+        </DialogHeader>
+
+        <div className="shrink-0 space-y-3 border-b border-border/70 p-3 sm:p-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="relative min-w-[9rem] flex-1">
+              <Search aria-hidden="true" className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input data-testid="input-workspace-library-picker-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('ابحث باسم الملف أو المجلد…', 'Search files or folders…')}
+                className="h-10 w-full rounded-lg border border-border bg-background/70 ps-9 pe-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            </div>
+            <button type="button" onClick={() => onOpenChange(false)} className="min-h-10 shrink-0 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
+              {t('إلغاء', 'Cancel')}
+            </button>
+          </div>
+          <div data-testid="workspace-library-picker-filters" className="flex max-w-full flex-wrap gap-1.5">
+            {categories.map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={kind === value} data-testid={`workspace-library-picker-filter-${value}`}
+                onClick={() => setKind(value)}
+                className={cn('min-h-10 touch-manipulation rounded-lg border px-3 text-xs transition-colors',
+                  kind === value ? 'border-[hsl(var(--petrol)/.6)] bg-[hsl(var(--petrol)/.15)] text-foreground' : 'border-border/70 text-muted-foreground hover:bg-secondary')}>
+                {label}
+              </button>
+            ))}
+            <span className="ms-auto self-center text-xs text-muted-foreground">{t(`${visible.length} ملف`, `${visible.length} files`)}</span>
+          </div>
+        </div>
+
+        <div data-testid="workspace-library-picker-scroll" onWheel={(event) => event.stopPropagation()}
+          className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y p-3 sm:p-5">
+          {loading ? (
+            <LibraryGrid density={density}>
+              {Array.from({ length: 8 }, (_, index) => <div key={index} className="overflow-hidden rounded-xl border border-border bg-card">
+                <div className="aspect-[3/4] animate-pulse bg-secondary/70" />
+                <div className="space-y-2 p-3"><div className="h-3 w-4/5 animate-pulse rounded bg-secondary" /><div className="h-2.5 w-2/3 animate-pulse rounded bg-secondary" /></div>
+              </div>)}
+            </LibraryGrid>
+          ) : visible.length ? (
+            <LibraryGrid density={density}>
+              {visible.map((doc, index) => (
+                <DocCard
+                  key={doc.id}
+                  doc={doc}
+                  index={index}
+                  density={density}
+                  folders={folders}
+                  onOpen={() => { void onSelect(doc.id); }}
+                  onFav={() => undefined}
+                  onRename={() => undefined}
+                  onDelete={() => undefined}
+                  onMove={() => undefined}
+                  onNewFolder={() => undefined}
+                  draggable={false}
+                  onDragStart={() => undefined}
+                  onDragEnd={() => undefined}
+                  onDrop={() => undefined}
+                  onDragOver={() => undefined}
+                  onDragLeave={() => undefined}
+                  dropActive={false}
+                  pickerMode
+                />
+              ))}
+            </LibraryGrid>
+          ) : (
+            <div data-testid="workspace-library-picker-empty" className="grid min-h-44 place-items-center rounded-xl border border-dashed border-border text-center text-sm text-muted-foreground">
+              {documents.length
+                ? t('لا توجد ملفات مطابقة. غيّر البحث أو نوع الملف.', 'No matching files. Change the search or file type.')
+                : t('لا توجد ملفات في المكتبة حتى الآن.', 'Your library does not contain any files yet.')}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-4 gap-y-5">{children}</div>;
 }
@@ -1169,9 +1301,10 @@ function MiniThumb({ doc }: { doc: DocMeta }) {
   );
 }
 
-function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive }: {
+function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive, pickerMode = false }: {
   doc: DocMeta; index: number; density: LibraryDensity; folders: Folder[]; onOpen: () => void; onFav: () => void; onRename: () => void; onDelete: () => void; onMove: (fid: string | null) => void; onNewFolder: () => void;
   draggable: boolean; onDragStart: (event: React.DragEvent<HTMLDivElement>) => void; onDragEnd: () => void; onDrop: (event: React.DragEvent<HTMLDivElement>) => void; onDragOver: (event: React.DragEvent<HTMLDivElement>) => void; onDragLeave: () => void; dropActive: boolean;
+  pickerMode?: boolean;
 }) {
   const { t } = useSettings();
   const folder = folders.find((f) => f.id === doc.folderId);
@@ -1212,12 +1345,12 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
           </span>
           {doc.sample && <span className="absolute top-2 start-2 text-[10px] px-1.5 py-0.5 rounded bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] font-semibold">{t('عينة مدمجة', 'Built-in sample')}</span>}
         </button>
-        <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite}
-          aria-label={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
-          title={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
+        {!pickerMode && <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite}
+          aria-label={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Favorite')}
+          title={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Favorite')}
           className={cn('absolute end-1 top-1 grid size-11 place-items-center rounded-full transition-all duration-200 before:absolute before:inset-1 before:rounded-full', doc.favorite ? 'text-[hsl(var(--gold))] before:bg-[hsl(220_45%_12%/0.85)]' : 'text-[hsl(40_30%_90%)] before:bg-[hsl(220_45%_12%/0.7)]')}>
           <Star className={cn('relative z-[1] size-4 transition-transform', doc.favorite && 'fill-current scale-110')} />
-        </button>
+        </button>}
       </div>
       <div className="mt-1.5 flex items-start gap-1 rounded-lg border border-border/30 bg-card/65 px-2 py-1.5 backdrop-blur-sm">
         <div className="min-w-0 flex-1">
@@ -1228,7 +1361,7 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
             {folder && <><span>·</span><FolderIcon className="size-3" /><span className="truncate" title={location}>{location}</span></>}
           </div>
         </div>
-        <DropdownMenu dir="rtl">
+        {!pickerMode && <DropdownMenu dir="rtl">
           <DropdownMenuTrigger asChild>
             <button type="button" data-testid={`button-doc-menu-${doc.id}`} aria-label={t(`خيارات ${doc.title}`, `Options for ${doc.title}`)} title={t('خيارات الملف', 'File options')} className="grid size-9 min-h-9 min-w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="size-4" /></button>
           </DropdownMenuTrigger>
@@ -1252,7 +1385,7 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onDelete} className="text-[hsl(5_70%_68%)]"><Trash2 className="size-4" />{t('حذف', 'Delete')}</DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
       </div>
     </div>
   );
