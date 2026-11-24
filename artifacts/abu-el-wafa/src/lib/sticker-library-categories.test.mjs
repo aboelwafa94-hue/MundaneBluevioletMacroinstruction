@@ -23,8 +23,19 @@ test('the fixed add menu provides image import, ZIP import, and group creation',
   assert.match(dialog, /onSelect=\{\(\) => openCreateGroup\(\)\}/);
 });
 
+test('the workspace picker is non-modal and the full manager remains reachable', () => {
+  assert.match(dialog, /data-testid="sticker-floating-picker"/);
+  assert.match(dialog, /aria-modal="false"/);
+  assert.match(dialog, /data-testid="sticker-picker-manage"/);
+  assert.match(dialog, /data-testid="sticker-manager-back-to-picker"/);
+  assert.match(dialog, /data-testid="sticker-library-manager"/);
+  assert.match(dialog, /data-testid="sticker-picker-upload-input"/);
+  assert.match(dialog, /data-testid="sticker-picker-import-input"/);
+});
+
 test('sticker actions insert on the open page, update recent use, favorites, and groups', () => {
   assert.match(dialog, /await onInsert\(file, item\.crop\);\s*recordStickerUse\(item\.id\)/);
+  assert.match(dialog, /recordStickerUse\(item\.id\);\s*setNotice\(t\(`تم إدراج/);
   assert.match(dialog, /setStickerFavorite\(item\.id, !item\.favorite\)/);
   assert.match(dialog, /assignStickersToGroup\(ids, groupId\)/);
   assert.match(library, /exportStickerGroupZip/);

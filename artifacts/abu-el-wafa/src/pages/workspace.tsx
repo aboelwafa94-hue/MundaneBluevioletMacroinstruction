@@ -10,6 +10,7 @@ import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
 import { PptxDocumentActions } from '@/components/pptx-document-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/dialogs';
 import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
@@ -1375,14 +1376,18 @@ export default function WorkspaceRoute() {
 
   const workspaceOpenModeMenu = (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button type="button" data-testid="button-workspace-open-mode-menu"
-          aria-label={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
-          title={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
-          className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <Layers aria-hidden="true" className="size-[18px]" />
-        </button>
-      </DropdownMenuTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <button type="button" data-testid="button-workspace-open-mode-menu"
+              aria-label={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
+              className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Layers aria-hidden="true" className="size-[18px]" />
+            </button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}</TooltipContent>
+      </Tooltip>
       <DropdownMenuContent align="end" side="bottom" sideOffset={6} className="theme-chrome z-[100] w-64 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
         <DropdownMenuLabel className="text-xs">{t('اختر طريقة العرض ثم اختر ملفًا من المكتبة', 'Choose a view mode, then select a library file')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
@@ -1404,14 +1409,18 @@ export default function WorkspaceRoute() {
   const showWorkspaceFullscreenToggle = !workspacePickerMode
     && !(layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && layout.activePane === 'primary');
   const workspaceFullscreenToggle = (
-    <button type="button" data-testid="button-workspace-fullscreen-toggle"
-      aria-label={t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}
-      title={t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}
-      aria-pressed={isFullscreen}
-      onClick={() => window.dispatchEvent(new Event('aew:toggle-workspace-fullscreen'))}
-      className="theme-chrome grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      {isFullscreen ? <Minimize2 aria-hidden="true" className="size-4" /> : <Maximize2 aria-hidden="true" className="size-4" />}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" data-testid="button-workspace-fullscreen-toggle"
+          aria-label={t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}
+          aria-pressed={isFullscreen}
+          onClick={() => window.dispatchEvent(new Event('aew:toggle-workspace-fullscreen'))}
+          className="theme-chrome grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {isFullscreen ? <Minimize2 aria-hidden="true" className="size-4" /> : <Maximize2 aria-hidden="true" className="size-4" />}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{isFullscreen ? t('الخروج من ملء الشاشة', 'Exit fullscreen') : t('ملء شاشة مساحة العمل', 'Fullscreen workspace')}</TooltipContent>
+    </Tooltip>
   );
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
@@ -1465,14 +1474,24 @@ export default function WorkspaceRoute() {
           const doc = docsById.get(docId);
           const selected = docId === mainTabId;
           const title = doc?.title ?? docId;
-          return <div key={docId} role="presentation" className={cn('aew-motion-document-tab group flex h-10 shrink-0 items-center rounded-md border transition-colors', selected ? 'border-[hsl(var(--petrol)/0.55)] bg-[hsl(var(--petrol)/0.17)] shadow-[inset_0_-2px_0_hsl(var(--petrol))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
-           <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} title={title} data-testid={`workspace-tab-${docId}`} data-workspace-tab-id={docId} onClick={() => activateTab(docId)} className={cn('flex min-h-10 min-w-0 max-w-[clamp(6rem,11vw,10rem)] touch-manipulation items-center gap-1.5 truncate px-2 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
-             {doc?.thumbnail
-               ? <img src={doc.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-7 w-5 shrink-0 rounded-sm border border-border/60 object-cover object-top" />
-               : <span aria-hidden="true" className="grid h-7 w-5 shrink-0 place-items-center rounded-sm bg-primary/10 text-[6px] font-bold text-primary">{doc?.kind === 'pptx' ? 'PPTX' : doc?.kind === 'note' ? 'TXT' : 'PDF'}</span>}
-            <span className="min-w-0 truncate">{title}</span>
-          </button>
-            {layout.openIds.length > 1 && <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${title}`} title={`${t('إغلاق', 'Close')} ${title}`} onClick={() => closeDocument(docId)} className="me-0.5 grid size-8 shrink-0 touch-manipulation place-items-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="size-3" /></button>}
+          return <div key={docId} role="presentation" data-selected={selected ? 'true' : 'false'} className={cn('aew-motion-document-tab workspace-tab-card group flex h-10 shrink-0 items-center rounded-md border', selected ? 'border-[hsl(var(--gold)/0.85)] bg-[hsl(var(--petrol)/0.34)] shadow-[inset_0_-3px_0_hsl(var(--gold))]' : 'border-transparent hover:border-border/70 hover:bg-secondary/60')}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button type="button" role="tab" aria-selected={selected} aria-label={`${t('فتح المستند', 'Open document')}: ${title}`} data-testid={`workspace-tab-${docId}`} data-workspace-tab-id={docId} onClick={() => activateTab(docId)} className={cn('flex min-h-10 min-w-0 max-w-[clamp(6rem,11vw,10rem)] touch-manipulation items-center gap-1.5 truncate px-2 text-xs', selected ? 'font-semibold text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
+                  {doc?.thumbnail
+                    ? <img src={doc.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-7 w-5 shrink-0 rounded-sm border border-border/60 object-cover object-top" />
+                    : <span aria-hidden="true" className="grid h-7 w-5 shrink-0 place-items-center rounded-sm bg-primary/10 text-[6px] font-bold text-primary">{doc?.kind === 'pptx' ? 'PPTX' : doc?.kind === 'note' ? 'TXT' : 'PDF'}</span>}
+                  <span className="min-w-0 truncate">{title}</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{title}</TooltipContent>
+            </Tooltip>
+             {layout.openIds.length > 1 && <Tooltip>
+               <TooltipTrigger asChild>
+                 <button type="button" data-testid={`workspace-tab-close-${docId}`} aria-label={`${t('إغلاق', 'Close')} ${title}`} onClick={() => closeDocument(docId)} className="me-0.5 grid size-8 shrink-0 touch-manipulation place-items-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="size-3" /></button>
+               </TooltipTrigger>
+               <TooltipContent side="bottom">{`${t('إغلاق', 'Close')} ${title}`}</TooltipContent>
+             </Tooltip>}
             {selected && <DropdownMenu open={tabManagementMenuDocId === docId} onOpenChange={(open) => setTabManagementMenuDocId(open ? docId : null)}>
               <DropdownMenuTrigger asChild>
                 <button type="button" data-testid={`workspace-tab-manage-${docId}`}
@@ -2574,6 +2593,7 @@ function Workspace({
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
+  const fitPageReferencePage = useRef(initialPage);
   const navigationPageRef = useRef(initialPage);
   const pageGeometryJumpRef = useRef(0);
   const pendingBoardNavigation = useRef<number | null>(null);
@@ -2673,6 +2693,7 @@ function Workspace({
   }, [page]);
   const applyFitMode = useCallback((nextFit: Exclude<LayerFitMode, null>) => {
     if (zoomLockedRef.current) return;
+    if (nextFit === 'page' && layer === 'page') fitPageReferencePage.current = page;
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
       fullscreenFitReferencePage.current = page;
@@ -2680,7 +2701,7 @@ function Workspace({
     }
     setFit(nextFit);
     setFitRequest((request) => request + 1);
-  }, [captureCurrentPdfAnchor, isPdfFullscreen, page]);
+  }, [captureCurrentPdfAnchor, isPdfFullscreen, layer, page]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
     readJSON<Partial<ToolPrefs>>(documentSettingKey(PREFS_KEY, docId), initialView.prefs ?? readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
@@ -2999,6 +3020,7 @@ function Workspace({
       const preserveLockedZoom = layer === previousView.layer && zoomLockedRef.current;
       const restoredZoom = preserveLockedZoom ? zoom : previousView.zoom;
       const effectiveRestoredFit = preserveLockedZoom ? fit : restoredFit;
+      if (previousView.layer === 'page' && effectiveRestoredFit === 'page') fitPageReferencePage.current = page;
       if (previousView.layer === 'page' && meta?.kind === 'pdf') {
         pendingNormalScrollRestore.current = {
           pageChanged: page !== previousView.page,
@@ -3120,6 +3142,7 @@ function Workspace({
         const initialLayerPageCount = initialLayer === 'board' ? Math.max(1, storedBoardPages ?? 1) : m.pageCount;
         const sp = Math.min(Math.max(1, savedPage), initialLayerPageCount);
         startPage.current = sp;
+        fitPageReferencePage.current = sp;
         initialScrollTop.current = initialLayerView.scrollTop;
         setPage(sp);
         updateDoc(docId, { openedAt: Date.now() }, true).catch(() => undefined);
@@ -3588,14 +3611,14 @@ function Workspace({
     } else {
       const s = layer === 'board'
         ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
-        : sizes[pageRef.current - 1] ?? sizes[0];
+        : sizes[fitPageReferencePage.current - 1] ?? sizes[0];
       const horizontalFitInset = isFullscreenPptx ? 0 : 24;
       updateFittedZoom(Math.max(0.2, Math.min(4, Math.min((box.w - horizontalFitInset) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
     toolbarInsetReflowPending.current = false;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, page, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, toolbarReaderInsets, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, toolbarReaderInsets, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
@@ -5707,6 +5730,10 @@ function Workspace({
       case 'undo': undo(); break;
       case 'redo': redo(); break;
       case 'fitPage': applyFitMode('page'); break;
+      case 'fitWidth': applyFitMode('width'); break;
+      case 'previousPage': goPage(page - 1); break;
+      case 'nextPage': goPage(page + 1); break;
+      case 'toggleLayer': switchLayer(layer === 'page' ? 'board' : 'page'); break;
       case 'calculator': calc.toggle(); break;
     }
     return undefined;
@@ -6242,7 +6269,8 @@ function Workspace({
   const floatingViewControlsEnabled = tb.style === 'compact' && !tb.hidden && !tb.collapsed
     && toolbarPresentation.barTools.includes('viewControls');
   const visibleMainToolbarItems = mainToolbarItems.filter((item) =>
-    !floatingBarContainsMainAction(item)
+    item !== 'fullscreen'
+      && !floatingBarContainsMainAction(item)
       && !(floatingViewControlsEnabled && ['page-nav', 'zoom-controls', 'fullscreen'].includes(item)),
   );
   const floatingBarContainsTeacherTools = floatingBarExpandedForToolbar
@@ -6998,7 +7026,6 @@ function Workspace({
             </button>
           </div>
         )}
-        {!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton}
         </WorkspaceToolbarPortal>
         {meta?.kind === 'pptx' && pptxRenderer && (
           <Dialog open={pptxActionsOpen} onOpenChange={setPptxActionsOpen}>

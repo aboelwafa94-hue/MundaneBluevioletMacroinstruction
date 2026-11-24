@@ -28,7 +28,12 @@ test('motion uses shared timing and honors reduced-motion preferences', () => {
 });
 
 test('document and page feedback animates small controls rather than PDF or ink canvases', () => {
-  assert.match(workspace, /aew-motion-document-tab/);
+  assert.match(workspace, /aew-motion-document-tab workspace-tab-card/);
+  assert.match(workspace, /data-selected=\{selected \? 'true' : 'false'\}/);
+  assert.match(css, /\.workspace-tab-card\[data-selected="true"\][\s\S]*?scale:\s*1\.015/);
+  assert.match(css, /\.workspace-tab-card\[data-selected="true"\][\s\S]*?border-color:\s*hsl\(var\(--gold\) \/ \.9\)[\s\S]*?background-color:\s*hsl\(var\(--petrol\) \/ \.34\)[\s\S]*?inset 0 -3px 0 hsl\(var\(--gold\)\)/);
+  assert.match(css, /@media \(any-hover:\s*hover\)[\s\S]*?workspace-tab-card:not\(\[data-selected="true"\]\):hover[\s\S]*?scale:\s*1\.025/);
+  assert.match(css, /workspace-tab-card:not\(\[data-selected="true"\]\):is\(:hover,\s*:focus-within\)[\s\S]*?scale:\s*1/);
   assert.match(workspace, /aew-motion-page-counter/);
   assert.match(workspace, /data-motion-direction=\{pageMotionDirection\}/);
   assert.match(toolbar, /function AnimatedPageCount/);

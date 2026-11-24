@@ -70,7 +70,9 @@ import {
   DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
-import { resetInputModeButtonPosition, TACT_GESTURE_ACTIONS } from '@/lib/tact-input-shortcuts';
+import {
+  resetInputModeButtonPosition, SCREEN_TOUCH_GESTURE_ACTIONS, TACT_GESTURE_ACTIONS,
+} from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
@@ -1769,8 +1771,17 @@ export default function SettingsCenterPage() {
               </p>
             </div>
           </SettingCard>
-          <SettingCard id="advice-startup" title={t('نصيحة عند بدء التشغيل', 'Startup advice')} description={t('تظهر نصيحة متغيرة مرة واحدة عند بدء الجلسة، ويمكن اختيار نصيحة أخرى أو عرضها للطلاب بحجم كبير.', 'Show a changing tip once per session, with options to choose another or present it to students.')}>
+          <SettingCard id="advice-startup" title={t('نصيحة عند بدء التشغيل', 'Startup advice')} description={t('تظهر نصيحة متغيرة عند بدء الجلسة ويمكنك تحديد مدة ظهورها قبل أن تختفي تلقائيًا.', 'Show a changing tip on startup and choose how long it stays before hiding automatically.')}>
             <ToggleField testId="toggle-advice-startup" label={t('إظهار نصيحة عند بدء التشغيل', 'Show advice on startup')} checked={adviceSettings.showOnStartup} onChange={(value) => updateAdviceSettings({ showOnStartup: value })} />
+            <SelectField testId="select-advice-startup-duration" label={t('إخفاء النصيحة بعد', 'Hide the tip after')} value={String(adviceSettings.startupNoticeDurationSeconds)}
+              onChange={(value) => updateAdviceSettings({ startupNoticeDurationSeconds: Number(value) as AdviceDisplaySettings['startupNoticeDurationSeconds'] })}
+              options={[
+                { value: '30', label: t('30 ثانية', '30 seconds') },
+                { value: '60', label: t('دقيقة واحدة', '1 minute') },
+                { value: '90', label: t('دقيقة و30 ثانية', '1 minute 30 seconds') },
+                { value: '120', label: t('دقيقتان', '2 minutes') },
+                { value: '0', label: t('لا تختفِ تلقائيًا', 'Do not hide automatically') },
+              ]} />
           </SettingCard>
           <SettingCard id="advice-animation" title={t('حركة بطاقة النصيحة', 'Advice card animation')} description={t('الحركة هادئة، ويُحترم إعداد تقليل الحركة في الجهاز حتى لو كانت الحركة مفعّلة هنا.', 'Motion stays subtle and the device Reduce Motion setting takes priority.')}>
             <div className="space-y-4">
@@ -2509,6 +2520,11 @@ export default function SettingsCenterPage() {
                         : t('في Windows يعمل في وضع SCROLL فقط حتى لا يترك نقاط كتابة.', 'On Windows, works only in SCROLL mode to avoid leaving ink dots.'),
                     },
                     {
+                      id: 'twoFingerTap',
+                      label: t('نقرة بإصبعين', 'Two-finger tap'),
+                      hint: t('مطفأ افتراضيًا؛ تُحتسب النقرة الثابتة فقط، ولا تشمل السحب أو التكبير.', 'Off by default; only stationary taps count, not scrolling or zooming.'),
+                    },
+                    {
                       id: 'twoFingerDoubleTap',
                       label: t('نقرتان بإصبعين', 'Two-finger double tap'),
                       hint: t('الافتراضي: تراجع', 'Default: Undo'),
@@ -2557,7 +2573,7 @@ export default function SettingsCenterPage() {
                             })}
                             className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
                           >
-                            {TACT_GESTURE_ACTIONS.map((action) => (
+                            {SCREEN_TOUCH_GESTURE_ACTIONS.map((action) => (
                               <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>
                             ))}
                           </select>

@@ -6,6 +6,10 @@ export type TactGestureAction =
   | 'undo'
   | 'redo'
   | 'fitPage'
+  | 'fitWidth'
+  | 'previousPage'
+  | 'nextPage'
+  | 'toggleLayer'
   | 'calculator';
 
 export type TactGestureId = 'longPress' | 'doubleClick';
@@ -40,6 +44,18 @@ export const TACT_GESTURE_ACTIONS: Array<{
   { id: 'redo', ar: 'إعادة', en: 'Redo' },
   { id: 'fitPage', ar: 'ملاءمة الصفحة', en: 'Fit page' },
   { id: 'calculator', ar: 'إظهار / إخفاء الآلة الحاسبة', en: 'Show / hide calculator' },
+];
+
+export const SCREEN_TOUCH_GESTURE_ACTIONS: Array<{
+  id: TactGestureAction;
+  ar: string;
+  en: string;
+}> = [
+  ...TACT_GESTURE_ACTIONS,
+  { id: 'fitWidth', ar: 'ملاءمة العرض', en: 'Fit width' },
+  { id: 'previousPage', ar: 'الصفحة السابقة', en: 'Previous page' },
+  { id: 'nextPage', ar: 'الصفحة التالية', en: 'Next page' },
+  { id: 'toggleLayer', ar: 'التبديل بين PDF والسبورة', en: 'Switch PDF / whiteboard' },
 ];
 
 export const TACT_TEMPORARY_TOOL_ACTIONS: TactGestureAction[] = [

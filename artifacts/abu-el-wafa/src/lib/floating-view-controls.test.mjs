@@ -8,6 +8,7 @@ const floatingToolbar = read('../components/floating-toolbar.tsx');
 const workspace = read('../pages/workspace.tsx');
 const settings = read('../pages/settings-center.tsx');
 const styles = read('../index.css');
+const mainToolbarCustomizer = read('../components/main-toolbar-customizer.tsx');
 
 test('view and navigation controls live inside the Floating Bar scroll area as an optional item', () => {
   assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library' \| MainToolbarItem/);
@@ -30,16 +31,20 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
 test('removes the classic right-side fullscreen icon without shifting Floating Bar controls', () => {
   assert.match(floatingToolbar, /data-testid="toolbar-fullscreen-slot" aria-hidden="true"\s+className="toolbar-classic-only toolbar-classic-essential size-8 shrink-0"/);
   assert.doesNotMatch(floatingToolbar, /testId="button-toolbar-fullscreen"/);
+  assert.doesNotMatch(mainToolbarCustomizer, /id: 'fullscreen'/);
+  assert.doesNotMatch(mainToolbarCustomizer, /'fullscreen',\s*'quick-controls'/);
   assert.match(floatingToolbar, /<span data-testid="floating-view-fullscreen-slot" aria-hidden="true" className="size-8 shrink-0" \/>/);
   assert.doesNotMatch(floatingToolbar, /testId="floating-view-fullscreen"/);
   assert.match(workspace, /data-testid="button-workspace-fullscreen-toggle"/);
 });
 
-test('moving view controls hides their top-left copies and keeps the pinned fullscreen button', () => {
+test('moving view controls hides duplicate controls while preserving the workspace fullscreen button', () => {
   assert.match(workspace, /const floatingViewControlsEnabled = tb\.style === 'compact' && !tb\.hidden && !tb\.collapsed/);
   assert.match(workspace, /visibleMainToolbarItems\.includes\('page-nav'\) && !floatingViewControlsEnabled/);
   assert.match(workspace, /visibleMainToolbarItems\.includes\('zoom-controls'\) && !floatingViewControlsEnabled/);
-  assert.match(workspace, /floatingViewControlsEnabled && item === 'fullscreen'/);
+  assert.match(workspace, /item !== 'fullscreen'/);
+  assert.match(workspace, /data-testid="button-workspace-fullscreen-toggle"/);
+  assert.doesNotMatch(workspace, /\{!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton\}/);
   assert.match(workspace, /data-testid="button-fullscreen-toggle-pinned"/);
   assert.match(workspace, /zoomLabel=\{zoomLabel\}[\s\S]*?onFitWidth=\{\(\) => applyFitMode\('width'\)\}/);
 });

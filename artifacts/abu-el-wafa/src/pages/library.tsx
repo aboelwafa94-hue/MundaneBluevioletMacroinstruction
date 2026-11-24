@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useLocation } from 'wouter';
 import { formatDistanceToNow } from 'date-fns';
 import { ar as arLocale } from 'date-fns/locale';
@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog, NameDialog, NewNoteDialog } from '@/components/dialogs';
 import { WorkspaceSnapshotsView } from '@/components/workspace-snapshots-view';
 import { useCalculator } from '@/components/calculator';
@@ -173,6 +174,7 @@ export default function Library() {
   const [dragging, setDragging] = useState(false);
   const draggedDocId = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [openFolderPreviewId, setOpenFolderPreviewId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
   const pptxRef = useRef<HTMLInputElement>(null);
@@ -214,12 +216,14 @@ export default function Library() {
     setDelFolder(folder);
   };
   const openFolder = (id: string | null, view: Kind = 'all') => {
+    setOpenFolderPreviewId(null);
     setFolderId(id);
     setScope('library');
     setKind(view);
     setQuery('');
   };
   const openDocument = (docId: string) => {
+    setOpenFolderPreviewId(null);
     writeJSON(LIBRARY_NAVIGATION_KEY, { kind, scope, folderId, query });
     navigate(`/document/${encodeURIComponent(docId)}`);
   };
@@ -664,7 +668,7 @@ export default function Library() {
       </aside>
 
       {/* Main */}
-      <main className="relative flex-1 min-w-0 z-[2]">
+      <main className="library-main relative flex-1 min-w-0 z-[2]">
         {/* mobile brand bar */}
         <div className="md:hidden flex items-center gap-2 px-4 h-14 border-b border-border bg-sidebar">
           <BrandMark className="size-8" />
@@ -807,28 +811,31 @@ export default function Library() {
           ) : isEmptyLibrary ? (
             <EmptyLibrary onImport={() => fileRef.current?.click()} onNote={() => setNoteOpen(true)} onSample={createSample} />
           ) : showFolderGrid ? (
-            <Grid>
-              <button data-testid="button-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="rounded-xl border border-dashed border-input hover:border-[hsl(var(--gold))] hover:text-[hsl(var(--gold))] text-muted-foreground min-h-[136px] flex flex-col items-center justify-center gap-2 transition-colors">
+            <FolderGrid>
+              <button data-testid="button-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="rounded-xl border border-dashed border-input hover:border-[hsl(var(--gold))] hover:text-[hsl(var(--gold))] text-muted-foreground min-h-[120px] flex flex-col items-center justify-center gap-2 transition-colors">
                 <FolderPlus className="size-6" /><L ar={folderId ? 'مجلد فرعي جديد' : 'مجلد جديد'} en={folderId ? 'New subfolder' : 'New folder'} />
               </button>
               {folders.filter((f) => (f.parentId ?? null) === folderId && normalizeLibrarySearchText(f.name).includes(normalizeLibrarySearchText(query.trim()))).map((f, i) => {
                 const inside = folderPreviewDocs.get(f.id) ?? [];
                 return (
-                  <div key={f.id} className={cn('group relative rise', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')} style={{ animationDelay: `${i * 30}ms` }}
+                  <div key={f.id} data-preview-open={openFolderPreviewId === f.id} className={cn('group folder-hover-card relative rise', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')} style={{ animationDelay: `${i * 30}ms` }}
                     onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
                     onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}>
-                    <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-3 min-h-[136px] hover:border-[hsl(184_40%_35%)] transition-colors">
-                      <div data-testid={`folder-preview-${f.id}`} className="flex -space-x-4 space-x-reverse mb-3 h-14">
-                        {inside.length ? inside.map((d) => <MiniThumb key={d.id} doc={d} />) : <div className="size-14 rounded-lg grid place-items-center bg-secondary"><FolderIcon className="size-6 text-muted-foreground" /></div>}
+                      <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-2.5 pt-8 min-h-[132px] hover:border-[hsl(184_40%_35%)] transition-[box-shadow,border-color] duration-200">
+                        <div data-testid={`folder-preview-${f.id}`} className="folder-preview-stack flex -space-x-4 space-x-reverse mb-2 h-12 w-full min-w-0 overflow-hidden">
+                          {inside.length ? inside.map((d) => <MiniThumb key={d.id} doc={d} compact />) : <div className="size-12 rounded-lg grid place-items-center bg-secondary"><FolderIcon className="size-5 text-muted-foreground" /></div>}
                       </div>
-                      <div title={f.name} className="font-semibold truncate">{f.name}</div>
-                      <div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}{folders.some((child) => child.parentId === f.id) ? ` · ${folders.filter((child) => child.parentId === f.id).length} ${t('مجلدات', 'folders')}` : ''}</div>
+                        <FolderNameMarquee name={f.name} />
                     </button>
-                    <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} /></div>
+                     <div className="absolute top-2 end-2 z-10 flex items-center gap-1 rounded-full border border-border/50 bg-card/90 px-1 shadow-sm backdrop-blur-sm">
+                       <FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} />
+                       <button type="button" data-testid={`folder-count-${f.id}`} aria-expanded={openFolderPreviewId === f.id} aria-controls={inside.length ? `folder-preview-popup-${f.id}` : undefined} disabled={!inside.length} title={t('عرض ملفات المجلد', 'Show folder files')} onClick={(event) => { event.stopPropagation(); setOpenFolderPreviewId((current) => current === f.id ? null : f.id); }} className="whitespace-nowrap rounded px-1 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</button>
+                     </div>
+                     <FolderPreviewPopup folderId={f.id} documents={inside} open={openFolderPreviewId === f.id} onOpen={openDocument} />
                   </div>
                 );
               })}
-            </Grid>
+            </FolderGrid>
           ) : (
             <>
               {scope === 'library' && kind === 'all' && !folderId && !query && recent.length > 0 && (
@@ -861,26 +868,32 @@ export default function Library() {
               {scope === 'library' && !query.trim() && folders.some((f) => (f.parentId ?? null) === folderId) && (
                 <section className="mb-7" aria-label={t('المجلدات الفرعية', 'Subfolders')}>
                   <h2 className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"><FolderIcon className="size-4 text-[hsl(var(--gold))]" /><L ar="مجلدات فرعية" en="Subfolders" inline /></h2>
-                  <Grid>
-                    {folders.filter((f) => (f.parentId ?? null) === folderId).map((f) => (
-                      <div key={f.id} className={cn('group relative', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')}
+                  <FolderGrid>
+                    {folders.filter((f) => (f.parentId ?? null) === folderId).map((f) => {
+                      const inside = folderPreviewDocs.get(f.id) ?? [];
+                      return (
+                      <div key={f.id} data-preview-open={openFolderPreviewId === f.id} className={cn('group folder-hover-card relative', dropTarget === `folder-${f.id}` && 'rounded-xl ring-2 ring-[hsl(var(--gold))]')}
                         onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-aew-document')) { e.preventDefault(); setDropTarget(`folder-${f.id}`); } }}
                         onDragLeave={() => setDropTarget(null)} onDrop={(e) => handleFolderDrop(e, f)}>
-                        <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-3 min-h-[136px] hover:border-[hsl(184_40%_35%)] transition-colors">
-                          <div className="flex items-center justify-between gap-3 mb-3">
-                            <div data-testid={`folder-preview-${f.id}`} className="flex -space-x-4 space-x-reverse h-14">
-                              {(folderPreviewDocs.get(f.id) ?? []).length
-                                ? (folderPreviewDocs.get(f.id) ?? []).map((doc) => <MiniThumb key={doc.id} doc={doc} />)
-                                : <span className="grid size-14 place-items-center rounded-lg bg-secondary text-[hsl(var(--gold))]"><FolderIcon className="size-6" /></span>}
+                          <button data-testid={`card-folder-${f.id}`} onClick={() => openFolder(f.id)} className="w-full text-start rounded-xl bg-card border border-border p-2.5 pt-8 min-h-[132px] hover:border-[hsl(184_40%_35%)] transition-[box-shadow,border-color] duration-200">
+                            <div className="mb-2">
+                              <div data-testid={`folder-preview-${f.id}`} className="folder-preview-stack flex -space-x-4 space-x-reverse h-12 w-full min-w-0 overflow-hidden">
+                               {inside.length
+                                  ? inside.map((doc) => <MiniThumb key={doc.id} doc={doc} compact />)
+                                  : <span className="grid size-12 place-items-center rounded-lg bg-secondary text-[hsl(var(--gold))]"><FolderIcon className="size-5" /></span>}
                             </div>
-                            <span className="text-xs text-muted-foreground">{folders.filter((child) => child.parentId === f.id).length} {t('مجلدات فرعية', 'subfolders')}</span>
                           </div>
-                          <div title={f.name} className="font-semibold truncate">{f.name}</div><div className="text-xs text-muted-foreground">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</div>
+                            <FolderNameMarquee name={f.name} />
                         </button>
-                        <div className="absolute top-2 end-2"><FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} /></div>
+                         <div className="absolute top-2 end-2 z-10 flex items-center gap-1 rounded-full border border-border/50 bg-card/90 px-1 shadow-sm backdrop-blur-sm">
+                           <FolderMenu folder={f} onRename={() => setFolderDialog({ mode: 'rename', folder: f })} onDelete={() => requestDeleteFolder(f)} />
+                           <button type="button" data-testid={`folder-count-${f.id}`} aria-expanded={openFolderPreviewId === f.id} aria-controls={inside.length ? `folder-preview-popup-${f.id}` : undefined} disabled={!inside.length} title={t('عرض ملفات المجلد', 'Show folder files')} onClick={(event) => { event.stopPropagation(); setOpenFolderPreviewId((current) => current === f.id ? null : f.id); }} className="whitespace-nowrap rounded px-1 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent">{t(`${folderCounts.get(f.id) ?? 0} ملفات`, `${folderCounts.get(f.id) ?? 0} files`)}</button>
+                         </div>
+                         <FolderPreviewPopup folderId={f.id} documents={inside} open={openFolderPreviewId === f.id} onOpen={openDocument} />
                       </div>
-                    ))}
-                  </Grid>
+                      );
+                    })}
+                  </FolderGrid>
                 </section>
               )}
               {visible.length === 0 && !(scope === 'library' && folders.some((f) => (f.parentId ?? null) === folderId)) ? (
@@ -1280,6 +1293,128 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-4 gap-y-5">{children}</div>;
 }
 
+function FolderGrid({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="grid justify-start gap-x-3 gap-y-4"
+      style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 8.5rem), 10.25rem))' }}>
+      {children}
+    </div>
+  );
+}
+
+function LibraryNameMarquee({ name, maxLines = 1, className, textClassName, testId }: {
+  name: string;
+  maxLines?: 1 | 2;
+  className?: string;
+  textClassName?: string;
+  testId?: string;
+}) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const widthProbeRef = useRef<HTMLSpanElement>(null);
+  const lineProbeRef = useRef<HTMLSpanElement>(null);
+  const [marquee, setMarquee] = useState({ overflow: false, distance: 0, duration: 0, direction: 'ltr' as 'ltr' | 'rtl' });
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const widthProbe = widthProbeRef.current;
+    const lineProbe = lineProbeRef.current;
+    if (!viewport || !widthProbe || !lineProbe) return;
+
+    const measure = () => {
+      const textWidth = Math.ceil(widthProbe.getBoundingClientRect().width);
+      const range = document.createRange();
+      range.selectNodeContents(lineProbe);
+      const lineTops = new Set(Array.from(range.getClientRects()).map((rect) => Math.round(rect.top * 10) / 10));
+      const direction = window.getComputedStyle(widthProbe).direction === 'rtl' ? 'rtl' : 'ltr';
+      const overflowing = maxLines === 1
+        ? textWidth > viewport.clientWidth + 2
+        : lineTops.size > maxLines || (lineTops.size === 1 && lineProbe.scrollWidth > viewport.clientWidth + 2);
+      const distance = textWidth + 28;
+      const duration = Math.max(9, distance / 30 / 0.62 + 2.2);
+      setMarquee((current) => current.overflow === overflowing
+        && current.distance === distance && current.duration === duration && current.direction === direction
+        ? current
+        : { overflow: overflowing, distance, duration, direction });
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(widthProbe);
+    observer.observe(lineProbe);
+    return () => observer.disconnect();
+  }, [maxLines, name]);
+
+  const style = marquee.overflow ? {
+    '--library-name-marquee-offset': `${marquee.direction === 'rtl' ? marquee.distance : -marquee.distance}px`,
+    '--library-name-marquee-duration': `${marquee.duration}s`,
+  } as CSSProperties : undefined;
+
+  return (
+    <div ref={viewportRef} dir="auto" title={name} data-testid={testId} className={cn('library-name-marquee', className)}>
+      {!marquee.overflow && <span dir="auto" className={cn('block', maxLines === 1 ? 'whitespace-nowrap' : 'line-clamp-2', textClassName)}>{name}</span>}
+      {marquee.overflow && <div dir="ltr" data-direction={marquee.direction} className="library-name-marquee-track is-overflowing" style={style}>
+        <span dir="auto" className={cn('shrink-0', textClassName)}>{name}</span>
+        <span dir="auto" aria-hidden="true" className={cn('shrink-0', textClassName)}>{name}</span>
+      </div>}
+      <span ref={widthProbeRef} dir="auto" aria-hidden="true" className={cn('library-name-marquee-width-probe', textClassName)}>{name}</span>
+      <span ref={lineProbeRef} dir="auto" aria-hidden="true" className={cn('library-name-marquee-line-probe', textClassName)}>{name}</span>
+    </div>
+  );
+}
+
+function FolderNameMarquee({ name }: { name: string }) {
+  return <LibraryNameMarquee name={name} maxLines={1} className="min-w-0 flex-1" testId="library-folder-name" />;
+}
+
+function FolderPreviewPopup({ folderId, documents, onOpen }: {
+  folderId: string;
+  documents: DocMeta[];
+  open: boolean;
+  onOpen: (documentId: string) => void;
+}) {
+  const { t } = useSettings();
+  if (!documents.length) return null;
+
+  return (
+    <div className="folder-hover-popup" data-open={open || undefined} id={`folder-preview-popup-${folderId}`} data-testid={`folder-preview-popup-${folderId}`} role="group" aria-label={t('ملفات داخل المجلد', 'Files in folder')}>
+      <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-card p-2 shadow-xl">
+        {documents.slice(0, 3).map((doc) => (
+          <button
+            key={doc.id}
+            type="button"
+            data-testid={`button-folder-preview-file-${folderId}-${doc.id}`}
+            aria-label={t(`فتح ${doc.title}`, `Open ${doc.title}`)}
+            title={doc.title}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(doc.id);
+            }}
+            className="min-w-0 rounded-lg p-1.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MiniThumb doc={doc} />
+            <LibraryNameMarquee name={doc.title} maxLines={2} textClassName="text-[11px] leading-tight" className="mt-1.5 min-h-[2.25em]" />
+            <span className="folder-file-hover-preview" aria-hidden="true">
+              <span className="block rounded-lg border border-border bg-card p-2 shadow-xl">
+                <span className="mx-auto block aspect-[3/4] w-32 overflow-hidden rounded-md border border-border bg-[hsl(var(--paper))]">
+                  {doc.thumbnail
+                    ? <img src={doc.thumbnail} alt="" className="h-full w-full object-contain" />
+                    : <span className={cn('block h-full w-full', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '6px' }} />}
+                </span>
+                <LibraryNameMarquee name={doc.title} maxLines={2} textClassName="text-xs font-medium text-center" className="mt-2 min-h-[2.5em]" />
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LibraryGrid({ children, density, pickerScale = false }: { children: React.ReactNode; density: LibraryDensity; pickerScale?: boolean }) {
   const standardStyle = libraryGridStyle(density);
   const style = pickerScale
@@ -1373,9 +1508,9 @@ function FolderMenu({ folder, onRename, onDelete }: { folder: Folder; onRename: 
   );
 }
 
-function MiniThumb({ doc }: { doc: DocMeta }) {
+function MiniThumb({ doc, compact = false }: { doc: DocMeta; compact?: boolean }) {
   return (
-    <div className="size-14 shrink-0 rounded-md overflow-hidden border border-border bg-[hsl(var(--paper))] shadow-sm">
+     <div className={cn(compact ? 'size-12' : 'size-14', 'shrink-0 rounded-md overflow-hidden border border-border bg-[hsl(var(--paper))] shadow-sm')}>
       {doc.thumbnail ? <img src={doc.thumbnail} alt="" className="w-full h-full object-cover object-top" /> : <div className={cn('w-full h-full', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '6px' }} />}
     </div>
   );
@@ -1420,32 +1555,43 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
       onContextMenu={(event) => { if (!pickerMode || !onTitleLongPress) return; event.preventDefault(); onTitleLongPress(); }}
       draggable={draggable} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="relative">
-        <button data-testid={`button-open-${doc.id}`} aria-label={doc.title} onClick={onOpen} title={doc.title} className={cn('block w-full aspect-[3/4] overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring', density === 'compact' ? 'rounded-md' : 'rounded-lg')}>
-          {doc.thumbnail ? (
-            <img src={doc.thumbnail} alt={doc.title} loading="lazy" className={cn('w-full h-full object-top', pickerMode ? 'object-contain' : 'object-cover')} />
-          ) : doc.kind === 'pptx' ? (
-            <div className="grid h-full w-full place-items-center bg-[hsl(var(--petrol)/0.08)] text-[hsl(var(--petrol))]">
-              <Presentation className="size-10" />
-            </div>
-          ) : doc.kind === 'note' ? (
-            <div className={cn('w-full h-full relative', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '12px' }}>
-              <div className="absolute inset-x-4 top-5 text-[hsl(var(--ink))] text-start">
-                <div className="font-display text-[15px] leading-snug line-clamp-3">{doc.title}</div>
-                <div className="mt-2 h-[2px] w-10 bg-[hsl(184_64%_33%)]" />
-              </div>
-              <PenLine className="absolute bottom-3 start-3 size-4 theme-accent-icon opacity-70" />
-            </div>
-          ) : (
-            <div className="w-full h-full grid place-items-center text-[hsl(220_20%_60%)]"><FileText className="size-8" /></div>
-          )}
-          <span className={cn('absolute bottom-2 end-2 text-[10px] font-semibold px-1.5 py-0.5 rounded',
-            doc.kind === 'pdf' ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))]' :
-              doc.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.92)] text-[hsl(40_40%_95%)]' :
-                'bg-[hsl(184_64%_25%/0.9)] text-[hsl(40_40%_95%)]')}>
-            {doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
-          </span>
-          {doc.sample && <span className="absolute top-2 start-2 text-[10px] px-1.5 py-0.5 rounded bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] font-semibold">{t('عينة مدمجة', 'Built-in sample')}</span>}
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button data-testid={`button-open-${doc.id}`} aria-label={doc.title} onClick={onOpen} className={cn('block w-full aspect-[3/4] overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring', density === 'compact' ? 'rounded-md' : 'rounded-lg')}>
+              {doc.thumbnail ? (
+                <img src={doc.thumbnail} alt={doc.title} loading="lazy" className={cn('w-full h-full object-top', pickerMode ? 'object-contain' : 'object-cover')} />
+              ) : doc.kind === 'pptx' ? (
+                <div className="grid h-full w-full place-items-center bg-[hsl(var(--petrol)/0.08)] text-[hsl(var(--petrol))]">
+                  <Presentation className="size-10" />
+                </div>
+              ) : doc.kind === 'note' ? (
+                <div className={cn('w-full h-full relative', `paper-${doc.paper ?? 'grid'}`)} style={{ ['--rule' as string]: '12px' }}>
+                  <div className="absolute inset-x-4 top-5 text-[hsl(var(--ink))] text-start">
+                    <div className="font-display text-[15px] leading-snug line-clamp-3">{doc.title}</div>
+                    <div className="mt-2 h-[2px] w-10 bg-[hsl(184_64%_33%)]" />
+                  </div>
+                  <PenLine className="absolute bottom-3 start-3 size-4 theme-accent-icon opacity-70" />
+                </div>
+              ) : (
+                <div className="w-full h-full grid place-items-center text-[hsl(220_20%_60%)]"><FileText className="size-8" /></div>
+              )}
+              <span className={cn('absolute bottom-2 end-2 text-[10px] font-semibold px-1.5 py-0.5 rounded',
+                doc.kind === 'pdf' ? 'bg-[hsl(220_45%_12%/0.85)] text-[hsl(var(--gold))]' :
+                  doc.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.92)] text-[hsl(40_40%_95%)]' :
+                    'bg-[hsl(184_64%_25%/0.9)] text-[hsl(40_40%_95%)]')}>
+                {doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
+              </span>
+              {doc.sample && <span className="absolute top-2 start-2 text-[10px] px-1.5 py-0.5 rounded bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] font-semibold">{t('عينة مدمجة', 'Built-in sample')}</span>}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={8} data-testid={`tooltip-library-file-${doc.id}`}>
+            <span className="block">{doc.title}</span>
+            <span className="mt-1 block text-xs font-normal opacity-80">
+              {doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
+              {' · '}{t(`${doc.pageCount} صفحة`, `${doc.pageCount} pages`)}
+            </span>
+          </TooltipContent>
+        </Tooltip>
         {!pickerMode && <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite}
           aria-label={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Favorite')}
           title={doc.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Favorite')}
@@ -1455,7 +1601,9 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
       </div>
       <div className="mt-1.5 flex items-start gap-1 rounded-lg border border-border/30 bg-card/65 px-2 py-1.5 backdrop-blur-sm">
         <div className="min-w-0 flex-1">
-          <button onClick={onOpen} aria-label={doc.title} className={cn('line-clamp-2 min-h-[2.5em] w-full text-start font-medium transition-colors hover:text-[hsl(var(--gold))]', density === 'large' ? 'text-sm' : density === 'compact' ? 'text-xs' : 'text-[13px]')} title={doc.title}>{doc.title}</button>
+          <button onClick={onOpen} aria-label={doc.title} className={cn('min-h-[2.5em] w-full text-start font-medium transition-colors hover:text-[hsl(var(--gold))]', density === 'large' ? 'text-sm' : density === 'compact' ? 'text-xs' : 'text-[13px]')}>
+            <LibraryNameMarquee name={doc.title} maxLines={2} textClassName="leading-snug" className="min-h-[2.5em] w-full" testId={`library-doc-name-${doc.id}`} />
+          </button>
           <div className={cn('mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground', density === 'compact' ? 'text-[10px]' : density === 'large' ? 'text-xs' : 'text-[11px]')}>
             <span className="font-mono-num">{doc.pageCount}</span> {t('صفحة', 'pp')}
           </div>

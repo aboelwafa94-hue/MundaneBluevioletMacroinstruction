@@ -7,6 +7,10 @@ const workspaceSource = readFileSync(
   fileURLToPath(new URL('../pages/workspace.tsx', import.meta.url)),
   'utf8',
 );
+const toolbarCustomizerSource = readFileSync(
+  fileURLToPath(new URL('../components/main-toolbar-customizer.tsx', import.meta.url)),
+  'utf8',
+);
 
 test('fullscreen keeps display mode and fullscreen fixed beside a secondary-tools menu', () => {
   const groupStart = workspaceSource.indexOf('<div data-testid="fullscreen-top-utility-controls"');
@@ -58,6 +62,7 @@ test('fullscreen stays fixed on the left and back navigation stays fixed on the 
   assert.doesNotMatch(control, /absolute right-3 top-3/);
   assert.match(control, /isFs \? <Minimize2 className="size-4" \/> : <Maximize2 className="size-4" \/>/);
   assert.match(workspaceSource, /!hidePinnedFullscreenExit && fullscreenToggleButton/);
+  assert.doesNotMatch(workspaceSource, /\{!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton\}/);
   assert.match(workspaceSource, /fullscreenBackOffset[\s\S]*calc\(max\(2\.75rem, env\(safe-area-inset-top, 0px\)\) \+ 3rem\)/);
   assert.match(workspaceSource, /fullscreenBackOffset=\{layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\}/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);
@@ -68,6 +73,8 @@ test('fullscreen stays fixed on the left and back navigation stays fixed on the 
 test('normal-mode fullscreen button sits beside the workspace mode menu and targets the active pane', () => {
   assert.match(workspaceSource, /data-testid="button-workspace-fullscreen-toggle"/);
   assert.match(workspaceSource, /\{workspaceOpenModeMenu\}\s*\{showWorkspaceFullscreenToggle && workspaceFullscreenToggle\}/);
+  assert.doesNotMatch(toolbarCustomizerSource, /id: 'fullscreen'/);
+  assert.doesNotMatch(toolbarCustomizerSource, /'fullscreen',\s*'quick-controls'/);
   assert.match(workspaceSource, /new Event\('aew:toggle-workspace-fullscreen'\)/);
   assert.match(workspaceSource, /window\.addEventListener\('aew:toggle-workspace-fullscreen', onToggleWorkspaceFullscreen\)/);
 });

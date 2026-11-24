@@ -1,0 +1,43 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap");
+
+:root {
+  --background: 42 33% 97%;
+  --foreground: 220 40% 14%;
+  --border: 218 22% 83%;
+  --card: 42 36% 99%;
+  --card-foreground: 220 40% 14%;
+  --card-border: 218 22% 83%;
+  --sidebar: 38 30% 94%;
+  --sidebar-foreground: 220 35% 18%;
+  --sidebar-border: 218 22% 82%;
+  --sidebar-primary: 184 64% 33%;
+  --sidebar-primary-foreground: 40 40% 96%;
+  --sidebar-accent: 38 25% 89%;
+  --sidebar-accent-foreground: 220 40% 14%;
+  --sidebar-ring: 184 60% 40%;
+  --popover: 42 36% 99%;
+  --popover-foreground: 220 40% 14%;
+  --popover-border: 218 22% 80%;
+  --primary: 184 64% 33%;
+  --primary-foreground: 40 40% 97%;
+  --secondary: 38 22% 91%;
+  --secondary-foreground: 220 40% 16%;
+  --muted: 38 22% 91%;
+  --muted-foreground: 216 16% 44%;
+  --accent: 41 55% 57%;
+  --accent-foreground: 220 45% 10%;
+  --destructive: 5 64% 52%;
+  --destructive-foreground: 40 40% 97%;
+  --input: 218 22% 80%;
+  --ring: 184 60% 42%;
+  --gold: 41 55% 57%;
+  --petrol: 184 64% 33%;
+  --paper: 42 33% 97%;
+  --ink: 220 40% 14%;
+  --app-font-sans: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+  --app-font-serif: 'Noto Naskh Arabic', 'Traditional Arabic', serif;
+  --app-font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --radius: 0.75rem;
+}
+
+body { font-family: var(--app-font-sans); }

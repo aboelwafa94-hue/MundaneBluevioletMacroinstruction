@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowDown, ArrowUp, Check, Clock3, Download, Folder, FolderPlus, Grid2X2, ImagePlus,
-  Layers, MoreVertical, Pencil, Plus, RotateCcw, Search, Scissors, Star, Tag, Trash2, Upload, X,
+  Layers, MoreVertical, Pencil, Plus, RotateCcw, Search, Scissors, Settings2, Star, Tag, Trash2, Upload, X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -112,6 +113,8 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
   const [confirmImport, setConfirmImport] = useState(false);
   const [replaceArmed, setReplaceArmed] = useState(false);
   const [displayLimit, setDisplayLimit] = useState(80);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [pickerSearchOpen, setPickerSearchOpen] = useState(false);
   const [error, setError] = useState(initialState.error);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -122,6 +125,8 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
   const replaceRef = useRef<HTMLInputElement>(null);
   const replaceIdRef = useRef<string | null>(null);
   const categoryScrollRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLElement>(null);
+  const pickerNoticeTimer = useRef<number | null>(null);
 
   const refresh = () => {
     try {
@@ -165,7 +170,46 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
     () => [...library.groups].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
     [library.groups],
   );
+  const recentItems = useMemo(
+    () => [...library.items]
+      .filter((item) => item.lastUsedAt !== null)
+      .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0))
+      .slice(0, 4),
+    [library.items],
+  );
   useEffect(() => { setDisplayLimit(80); }, [activeCategory, query, tagFilter]);
+  const pickerCategoryTitle = activeCategory === 'recent' ? t('الأخيرة', 'Recently used')
+    : activeCategory === 'favorites' ? t('المفضلة', 'Favorites')
+      : activeCategory === 'all' ? t('الكل', 'All stickers')
+        : activeCategory === 'none' ? t('بدون مجموعة', 'No group')
+          : orderedGroups.find((group) => `group:${group.id}` === activeCategory)?.name ?? t('الملصقات', 'Stickers');
+  useEffect(() => {
+    if (open) return;
+    setManagerOpen(false);
+    setPickerSearchOpen(false);
+  }, [open]);
+  useEffect(() => () => {
+    if (pickerNoticeTimer.current !== null) window.clearTimeout(pickerNoticeTimer.current);
+  }, []);
+  useEffect(() => {
+    if (!open || !onInsert || managerOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Element)) return;
+      if (pickerRef.current?.contains(event.target) || event.target.closest('[data-radix-popper-content-wrapper]')) return;
+      onOpenChange(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('[data-radix-popper-content-wrapper]')) return;
+      event.preventDefault();
+      onOpenChange(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [managerOpen, onInsert, onOpenChange, open]);
 
   const fail = (cause: unknown) => setError(cause instanceof Error ? cause.message : t('حدث خطأ غير متوقع.', 'Something went wrong.'));
   const clearMessages = () => { setError(''); setNotice(''); };
@@ -213,7 +257,14 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
       refresh();
       setActiveCategory(`group:${group.id}`);
       setNotice(t('تم إنشاء المجموعة.', 'Group created.'));
+      if (onInsert) setManagerOpen(false);
     } catch (cause) { fail(cause); }
+  };
+  const chooseImportFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    setImportFile(file);
+    setConfirmImport(!!file);
+    if (file && onInsert) setManagerOpen(true);
   };
   const saveGroupName = () => {
     if (!renamingGroup) return;
@@ -251,7 +302,9 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
       const file = await getStickerFile(item);
       await onInsert(file, item.crop);
       recordStickerUse(item.id);
-      onOpenChange(false);
+      setNotice(t(`تم إدراج «${item.name}».`, `Inserted “${item.name}”.`));
+      if (pickerNoticeTimer.current !== null) window.clearTimeout(pickerNoticeTimer.current);
+      pickerNoticeTimer.current = window.setTimeout(() => setNotice(''), 1800);
     } catch (cause) { fail(cause); }
     finally { setBusy(false); }
   };
@@ -362,10 +415,180 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
     finally { setBusy(false); }
   };
   const toggleSelected = (id: string) => setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  const closeManagerOrLibrary = () => {
+    if (onInsert) setManagerOpen(false);
+    else onOpenChange(false);
+  };
+
+  const floatingPicker = onInsert && open && !managerOpen && typeof document !== 'undefined'
+    ? createPortal(
+      <section
+        ref={pickerRef}
+        role="dialog"
+        aria-modal="false"
+        aria-label={t('اختيار ملصق', 'Choose a sticker')}
+        data-testid="sticker-floating-picker"
+        dir="rtl"
+        style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - 6.75rem)' }}
+        className="fixed end-3 top-[calc(env(safe-area-inset-top,0px)+6rem)] z-[125] flex w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[1.35rem] border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150"
+      >
+        <input ref={uploadRef} type="file" accept="image/*" multiple className="sr-only" onChange={(event) => void uploadFiles(event)} data-testid="sticker-picker-upload-input" />
+        <input ref={importRef} type="file" accept=".zip,application/zip" className="sr-only" onChange={chooseImportFile} data-testid="sticker-picker-import-input" />
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/80 bg-sidebar/70 px-3">
+          <div className="grid size-8 shrink-0 place-items-center rounded-xl bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]"><Layers className="size-[18px]" /></div>
+          <div className="min-w-0 flex-1 text-center">
+            <h2 className="truncate text-sm font-semibold">{t('الملصقات', 'Stickers')}</h2>
+            <p className="text-[10px] text-muted-foreground">{library.items.length} {t('ملصق', 'stickers')}</p>
+          </div>
+          <button type="button" onClick={() => setPickerSearchOpen((value) => !value)} aria-label={t('بحث في الملصقات', 'Search stickers')}
+            aria-pressed={pickerSearchOpen} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Search className="size-4" />
+          </button>
+          <button type="button" onClick={() => setManagerOpen(true)} aria-label={t('إدارة مكتبة الملصقات', 'Manage sticker library')}
+            data-testid="sticker-picker-manage" className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Settings2 className="size-4" />
+          </button>
+          <button type="button" onClick={() => onOpenChange(false)} aria-label={t('إغلاق مكتبة الملصقات', 'Close sticker library')}
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <X className="size-4" />
+          </button>
+        </header>
+        {pickerSearchOpen && (
+          <label className="relative block shrink-0 border-b border-border/70 px-3 py-2">
+            <Search className="absolute start-6 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input autoFocus type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('ابحث عن ملصق…', 'Search stickers…')} aria-label={t('ابحث عن ملصق', 'Search stickers')}
+              className="h-9 w-full rounded-lg border border-border bg-background ps-9 pe-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          </label>
+        )}
+        <section className="shrink-0 border-b border-border/70 px-3 pb-2 pt-2.5" aria-label={t('الملصقات المستخدمة مؤخرًا', 'Recently used stickers')}>
+          <div className="mb-1.5 flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold">{t('المستخدمة مؤخرًا', 'Recently used')}</h3>
+            <span className="text-[10px] text-muted-foreground">{recentItems.length} {t('ملصقات', 'stickers')}</span>
+          </div>
+          {recentItems.length ? (
+            <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-0.5 [scrollbar-width:none]" dir="rtl">
+              {recentItems.map((item) => (
+                <button key={item.id} type="button" title={item.name} disabled={busy} onClick={() => void insert(item)}
+                  aria-label={t(`إدراج ${item.name}`, `Insert ${item.name}`)}
+                  className="relative grid size-[3.35rem] shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 bg-background shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+                  <StickerPreview item={item} crop={item.crop} fallback={t('المعاينة غير متاحة', 'Preview unavailable')} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-lg bg-secondary/60 px-3 py-2 text-center text-[10px] text-muted-foreground">{t('ستظهر هنا الملصقات بعد إدراجها.', 'Stickers appear here after you insert them.')}</p>
+          )}
+        </section>
+        <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 pt-2">
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
+            <h3 className="truncate text-[11px] font-semibold">{pickerCategoryTitle}</h3>
+            <span className="shrink-0 text-[10px] text-muted-foreground">{visible.length} {t('ملصق', 'stickers')}</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1 [scrollbar-width:thin]">
+            {shown.length ? (
+              <div className="grid grid-cols-4 gap-2">
+                {shown.map((item) => (
+                  <div key={item.id} className="group relative aspect-square min-w-0 overflow-hidden rounded-xl border border-border/70 bg-background shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md">
+                    <button type="button" disabled={busy} onClick={() => void insert(item)} title={item.name}
+                      aria-label={t(`إدراج الملصق ${item.name}`, `Insert sticker ${item.name}`)}
+                      data-testid={`sticker-picker-item-${item.id}`}
+                      className="absolute inset-0 grid place-items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60">
+                      <StickerPreview item={item} crop={item.crop} fallback={t('معاينة غير متاحة', 'Preview unavailable')} />
+                    </button>
+                    <button type="button" onClick={() => toggleFavorite(item)} aria-pressed={item.favorite}
+                      aria-label={item.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة إلى المفضلة', 'Add to favorites')}
+                      className={`absolute end-1 top-1 z-[1] grid size-6 place-items-center rounded-full border border-border/70 bg-background/95 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${item.favorite ? 'text-amber-500' : 'text-muted-foreground opacity-80 group-hover:opacity-100'}`}>
+                      <Star className={`size-3.5 ${item.favorite ? 'fill-current' : ''}`} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid min-h-28 place-items-center rounded-xl border border-dashed border-border px-4 py-5 text-center text-[11px] text-muted-foreground">
+                {activeCategory === 'recent' ? t('لا توجد ملصقات مستخدمة مؤخرًا بعد.', 'No recently used stickers yet.')
+                  : activeCategory === 'favorites' ? t('أضف نجمة للملصقات لتظهر هنا.', 'Favorite stickers will appear here.')
+                    : library.items.length ? t('لا توجد ملصقات مطابقة.', 'No matching stickers.')
+                      : t('أضف صورًا من زر + لبدء مكتبتك.', 'Use + to add images to your library.')}
+              </div>
+            )}
+            {visible.length > shown.length && <button type="button" onClick={() => setDisplayLimit((limit) => Math.min(visible.length, limit + 80))}
+              className="mt-2 min-h-9 w-full rounded-lg border border-border bg-background text-[11px] text-muted-foreground hover:bg-secondary">
+              {t('عرض المزيد', 'Show more')} · {shown.length} / {visible.length}
+            </button>}
+          </div>
+        </div>
+        {(error || notice) && (
+          <div className="shrink-0 px-3 pb-2">
+            {error ? <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-[11px] text-destructive">{error}</p>
+              : <p role="status" className="rounded-lg bg-[hsl(var(--petrol)/.1)] px-3 py-2 text-center text-[11px] text-foreground">{notice}</p>}
+          </div>
+        )}
+        <nav className="flex h-[3.85rem] shrink-0 items-center gap-1 border-t border-border bg-sidebar/75 px-2" aria-label={t('تصنيفات الملصقات', 'Sticker categories')}>
+          <div ref={categoryScrollRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:thin] [touch-action:pan-x]" dir="rtl" data-testid="sticker-category-rail">
+            <button type="button" onClick={() => setActiveCategory('recent')} aria-pressed={activeCategory === 'recent'} data-testid="sticker-category-recent"
+              aria-label={t('الأخيرة', 'Recent')} title={t('الأخيرة', 'Recent')}
+              className={`grid size-10 shrink-0 place-items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'recent' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Clock3 className="size-5" />
+            </button>
+            <button type="button" onClick={() => setActiveCategory('favorites')} aria-pressed={activeCategory === 'favorites'} data-testid="sticker-category-favorites"
+              aria-label={t('المفضلة', 'Favorites')} title={t('المفضلة', 'Favorites')}
+              className={`grid size-10 shrink-0 place-items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'favorites' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Star className="size-5" />
+            </button>
+            <button type="button" onClick={() => setActiveCategory('all')} aria-pressed={activeCategory === 'all'} data-testid="sticker-category-all"
+              aria-label={t('الكل', 'All')} title={t('الكل', 'All')}
+              className={`grid size-10 shrink-0 place-items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'all' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Grid2X2 className="size-5" />
+            </button>
+            <button type="button" onClick={() => setActiveCategory('none')} aria-pressed={activeCategory === 'none'} data-testid="sticker-category-no-group"
+              aria-label={t('بدون مجموعة', 'No group')} title={t('بدون مجموعة', 'No group')}
+              className={`grid size-10 shrink-0 place-items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'none' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Folder className="size-5" />
+            </button>
+            {orderedGroups.map((group) => {
+              const categoryId = `group:${group.id}`;
+              return <button key={group.id} type="button" onClick={() => setActiveCategory(categoryId)} aria-pressed={activeCategory === categoryId}
+                aria-label={group.name} title={group.name} data-testid={`sticker-category-group-${group.id}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === categoryId ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+                <span aria-hidden="true" className="text-xl leading-none">{group.icon || '📁'}</span>
+              </button>;
+            })}
+          </div>
+          <DropdownMenu dir="rtl">
+            <DropdownMenuTrigger asChild>
+              <button type="button" aria-label={t('إضافة للملصقات أو إنشاء مجموعة', 'Add stickers or create a group')} title={t('إضافة', 'Add')}
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-[hsl(var(--petrol))] text-white shadow-sm transition-colors hover:bg-[hsl(var(--petrol)/.88)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid="sticker-category-add">
+                <Plus className="size-6" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" className="theme-chrome min-w-52">
+              <DropdownMenuLabel>{t('إضافة إلى المكتبة', 'Add to library')}</DropdownMenuLabel>
+              <DropdownMenuItem className="min-h-11" disabled={busy} onSelect={() => uploadRef.current?.click()}><ImagePlus className="size-4" />{t('إضافة صور', 'Add images')}</DropdownMenuItem>
+              <DropdownMenuItem className="min-h-11" disabled={busy} onSelect={() => importRef.current?.click()}><Upload className="size-4" />{t('استيراد مجموعة ZIP', 'Import a ZIP collection')}</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="min-h-11" onSelect={() => { openCreateGroup(); setManagerOpen(true); }}><FolderPlus className="size-4" />{t('إنشاء مجموعة جديدة', 'Create a new group')}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </nav>
+      </section>,
+      document.body,
+    )
+    : null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent dir="rtl" className="flex max-h-[94dvh] w-[min(98vw,76rem)] flex-col gap-0 overflow-hidden rounded-2xl border-[hsl(var(--border))] bg-background p-0 shadow-2xl">
+    <>
+    {floatingPicker}
+    <Dialog
+      open={open && (!onInsert || managerOpen)}
+      onOpenChange={(nextOpen) => {
+        if (onInsert) {
+          if (!nextOpen) setManagerOpen(false);
+        } else onOpenChange(nextOpen);
+      }}
+    >
+      <DialogContent dir="rtl" data-testid="sticker-library-manager" className="flex max-h-[94dvh] w-[min(98vw,76rem)] flex-col gap-0 overflow-hidden rounded-2xl border-[hsl(var(--border))] bg-background p-0 shadow-2xl">
         <DialogHeader className="shrink-0 border-b border-border bg-sidebar/70 px-4 py-4 text-right sm:px-6">
           <div className="flex items-start gap-3 pe-8">
             <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]"><Layers className="size-5" /></div>
@@ -374,6 +597,10 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
               <DialogDescription className="mt-1 text-right">{t('صورك محفوظة على هذا الجهاز، جاهزة للدروس والسبورة.', 'Your stickers stay on this device, ready for lessons and the whiteboard.')}</DialogDescription>
             </div>
             <span className="rounded-full bg-secondary px-3 py-1.5 text-xs text-muted-foreground">{library.items.length} {t('ملصق', 'stickers')}</span>
+            {onInsert && <button type="button" onClick={() => setManagerOpen(false)} data-testid="sticker-manager-back-to-picker"
+              className="min-h-9 shrink-0 rounded-lg border border-border bg-background px-3 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
+              {t('العودة للملصقات', 'Back to stickers')}
+            </button>}
           </div>
         </DialogHeader>
 
@@ -392,9 +619,7 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
               <Button type="button" disabled={busy} onClick={() => uploadRef.current?.click()} className="min-h-11 shrink-0"><ImagePlus />{t('اختيار صور', 'Choose images')}</Button>
               <Button type="button" variant="outline" disabled={busy} onClick={() => void exportZip()} className="min-h-11 shrink-0"><Download />{t('تصدير ZIP', 'Export ZIP')}</Button>
               <input ref={importRef} type="file" accept=".zip,application/zip" className="sr-only" onChange={(event) => {
-                const file = event.target.files?.[0] ?? null;
-                setImportFile(file);
-                setConfirmImport(!!file);
+                chooseImportFile(event);
               }} />
               <Button type="button" variant="outline" disabled={busy} onClick={() => importRef.current?.click()} className="min-h-11 shrink-0"><Upload />{t('استيراد ZIP', 'Import ZIP')}</Button>
             </section>
@@ -636,10 +861,13 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
           </DropdownMenu>
         </nav>
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-sidebar/50 px-4 py-3 sm:px-6">
-          <p className="text-xs text-muted-foreground">{onInsert ? t('اختر «إدراج» لإضافة الملصق إلى الصفحة الحالية.', 'Choose “Insert” to add a sticker to the current page.') : t('وضع إدارة المكتبة — لا يتم إدراج الملصقات.', 'Library management mode — stickers are not inserted.')}</p>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="min-h-10"><X />{t('إغلاق', 'Close')}</Button>
+          <p className="text-xs text-muted-foreground">{onInsert ? t('وضع إدارة المكتبة — لا يتم إدراج الملصقات من هذه الشاشة.', 'Library management mode — stickers are not inserted from this screen.') : t('وضع إدارة المكتبة — لا يتم إدراج الملصقات.', 'Library management mode — stickers are not inserted.')}</p>
+          <Button type="button" variant="outline" onClick={closeManagerOrLibrary} className="min-h-10">
+            {onInsert ? <Layers /> : <X />}{onInsert ? t('العودة للوحة الملصقات', 'Back to picker') : t('إغلاق', 'Close')}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
+    </>
   );
 }
