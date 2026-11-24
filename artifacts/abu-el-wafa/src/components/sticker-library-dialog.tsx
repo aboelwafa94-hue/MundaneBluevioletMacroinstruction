@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  Check, Download, ImagePlus, Layers, Pencil, Plus, RotateCcw, Search,
-  Scissors, Tag, Trash2, Upload, X,
+  ArrowDown, ArrowUp, Check, Clock3, Download, Folder, FolderPlus, Grid2X2, ImagePlus,
+  Layers, MoreVertical, Pencil, Plus, RotateCcw, Search, Scissors, Star, Tag, Trash2, Upload, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { useSettings } from '@/lib/settings';
 import {
-  addSticker, createStickerGroup, exportStickerLibraryZip, getStickerBlob, getStickerFile,
-  importStickerLibraryZip, readStickerLibrary, removeSticker, removeStickerBackground,
-  removeStickerGroup, renameStickerGroup, replaceStickerImage, restoreStickerOriginal,
+  addSticker, assignStickersToGroup, createStickerGroup, exportStickerGroupZip, exportStickerLibraryZip, getStickerBlob, getStickerFile,
+  importStickerLibraryZip, moveStickerGroup, readStickerLibrary, recordStickerUse, removeSticker, removeStickerBackground,
+  removeStickerGroup, renameStickerGroup, replaceStickerImage, restoreStickerOriginal, setStickerFavorite,
   subscribeStickerLibrary, updateSticker, type StickerCrop, type StickerItem, type StickerLibrary,
 } from '@/lib/sticker-library';
 
@@ -25,6 +28,7 @@ type Props = {
 const fieldClass = 'h-11 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const quietButton = 'grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-background text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 const zeroCrop = { left: 0, top: 0, right: 0, bottom: 0 };
+const STICKER_CATEGORY_STORAGE_KEY = 'aew:sticker-library-active-category:v1';
 
 function StickerPreview({ item, crop, fallback }: { item: StickerItem; crop: StickerCrop; fallback: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -86,14 +90,21 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
   });
   const [library, setLibrary] = useState<StickerLibrary>(initialState.library);
   const [query, setQuery] = useState('');
-  const [groupFilter, setGroupFilter] = useState('');
+  const [activeCategory, setActiveCategory] = useState(() => {
+    try { return localStorage.getItem(STICKER_CATEGORY_STORAGE_KEY) ?? 'all'; }
+    catch { return 'all'; }
+  });
   const [tagFilter, setTagFilter] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Pick<StickerItem, 'name' | 'description' | 'tags' | 'groupId' | 'crop'> | null>(null);
   const [groupName, setGroupName] = useState('');
+  const [groupIcon, setGroupIcon] = useState('📁');
+  const [createGroupPrompt, setCreateGroupPrompt] = useState(false);
+  const [pendingGroupAssignment, setPendingGroupAssignment] = useState<string[]>([]);
   const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renameIconValue, setRenameIconValue] = useState('');
   const [confirmGroupDelete, setConfirmGroupDelete] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string[]>([]);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -110,6 +121,7 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
   const importRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
   const replaceIdRef = useRef<string | null>(null);
+  const categoryScrollRef = useRef<HTMLDivElement>(null);
 
   const refresh = () => {
     try {
@@ -121,20 +133,39 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
   };
   useEffect(() => subscribeStickerLibrary(refresh), []);
   useEffect(() => { if (open) refresh(); }, [open]);
+  useEffect(() => {
+    try { localStorage.setItem(STICKER_CATEGORY_STORAGE_KEY, activeCategory); } catch { /* Keep the library usable if storage is unavailable. */ }
+  }, [activeCategory]);
+  useEffect(() => {
+    if (activeCategory.startsWith('group:') && !library.groups.some((group) => group.id === activeCategory.slice(6))) {
+      setActiveCategory('all');
+    }
+  }, [activeCategory, library.groups]);
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     const tagNeedle = tagFilter.trim().replace(/^#/, '').toLocaleLowerCase();
-    return [...library.items].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ar')).filter((item) => {
-      if (groupFilter === '__none' && item.groupId !== null) return false;
-      if (groupFilter && groupFilter !== '__none' && item.groupId !== groupFilter) return false;
+    const categoryItems = activeCategory === 'recent'
+      ? [...library.items].filter((item) => item.lastUsedAt !== null).sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0))
+      : activeCategory === 'favorites'
+        ? [...library.items].filter((item) => item.favorite).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ar'))
+        : activeCategory === 'none'
+          ? [...library.items].filter((item) => item.groupId === null).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ar'))
+        : activeCategory.startsWith('group:')
+          ? [...library.items].filter((item) => item.groupId === activeCategory.slice(6)).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ar'))
+          : [...library.items].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ar'));
+    return categoryItems.filter((item) => {
       if (tagNeedle && !item.tags.some((tag) => tag.toLocaleLowerCase().includes(tagNeedle))) return false;
       if (!needle) return true;
       const group = library.groups.find((entry) => entry.id === item.groupId)?.name ?? '';
       return [item.name, item.description, group, ...item.tags].some((value) => value.toLocaleLowerCase().includes(needle));
     });
-  }, [groupFilter, library.groups, library.items, query, tagFilter]);
+  }, [activeCategory, library.groups, library.items, query, tagFilter]);
   const shown = useMemo(() => visible.slice(0, displayLimit), [displayLimit, visible]);
-  useEffect(() => { setDisplayLimit(80); }, [groupFilter, query, tagFilter]);
+  const orderedGroups = useMemo(
+    () => [...library.groups].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
+    [library.groups],
+  );
+  useEffect(() => { setDisplayLimit(80); }, [activeCategory, query, tagFilter]);
 
   const fail = (cause: unknown) => setError(cause instanceof Error ? cause.message : t('حدث خطأ غير متوقع.', 'Something went wrong.'));
   const clearMessages = () => { setError(''); setNotice(''); };
@@ -173,18 +204,24 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
   const createGroup = (event: FormEvent) => {
     event.preventDefault();
     try {
-      createStickerGroup(groupName);
+      const group = createStickerGroup(groupName, groupIcon);
+      if (pendingGroupAssignment.length) assignStickersToGroup(pendingGroupAssignment, group.id);
       setGroupName('');
+      setGroupIcon('📁');
+      setCreateGroupPrompt(false);
+      setPendingGroupAssignment([]);
       refresh();
+      setActiveCategory(`group:${group.id}`);
       setNotice(t('تم إنشاء المجموعة.', 'Group created.'));
     } catch (cause) { fail(cause); }
   };
   const saveGroupName = () => {
     if (!renamingGroup) return;
     try {
-      renameStickerGroup(renamingGroup, renameValue);
+      renameStickerGroup(renamingGroup, renameValue, renameIconValue);
       setRenamingGroup(null);
       setRenameValue('');
+      setRenameIconValue('');
       refresh();
     } catch (cause) { fail(cause); }
   };
@@ -213,6 +250,7 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
     try {
       const file = await getStickerFile(item);
       await onInsert(file, item.crop);
+      recordStickerUse(item.id);
       onOpenChange(false);
     } catch (cause) { fail(cause); }
     finally { setBusy(false); }
@@ -241,6 +279,41 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
       setNotice(t('تم تنزيل نسخة ZIP من المكتبة.', 'A ZIP copy of the library has been downloaded.'));
     } catch (cause) { fail(cause); }
     finally { setBusy(false); }
+  };
+  const exportGroup = async (groupId: string, groupName: string) => {
+    setBusy(true); clearMessages();
+    try {
+      const blob = await exportStickerGroupZip(groupId);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `abu-el-wafa-stickers-${groupName.trim().replace(/[^\p{L}\p{N}-]+/gu, '-') || 'group'}.zip`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice(t(`تم تصدير مجموعة «${groupName}» كملف ZIP.`, `Group “${groupName}” exported as ZIP.`));
+    } catch (cause) { fail(cause); }
+    finally { setBusy(false); }
+  };
+  const assignToGroup = (ids: string[], groupId: string | null) => {
+    try {
+      assignStickersToGroup(ids, groupId);
+      setSelected([]);
+      refresh();
+      const group = library.groups.find((entry) => entry.id === groupId);
+      setNotice(group ? t(`أُضيفت الملصقات إلى «${group.name}».`, `Stickers added to “${group.name}”.`) : t('أُزيلت الملصقات من مجموعاتها.', 'Stickers removed from their groups.'));
+    } catch (cause) { fail(cause); }
+  };
+  const openCreateGroup = (forStickerIds: string[] = []) => {
+    setPendingGroupAssignment(forStickerIds);
+    setCreateGroupPrompt(true);
+    setGroupName('');
+    setGroupIcon('📁');
+  };
+  const toggleFavorite = (item: StickerItem) => {
+    try {
+      setStickerFavorite(item.id, !item.favorite);
+      refresh();
+    } catch (cause) { fail(cause); }
   };
   const performImport = async () => {
     if (!importFile) return;
@@ -345,16 +418,11 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
               </section>
             )}
 
-            <section className="grid gap-2 rounded-2xl border border-border bg-card/50 p-3 sm:grid-cols-[minmax(12rem,1fr)_minmax(10rem,.55fr)_minmax(10rem,.55fr)]">
+            <section className="grid gap-2 rounded-2xl border border-border bg-card/50 p-3 sm:grid-cols-[minmax(12rem,1fr)_minmax(10rem,.55fr)]">
               <label className="relative block">
                 <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('ابحث بالاسم أو الوصف أو الوسوم…', 'Search names, descriptions or tags…')} className={`${fieldClass} ps-10`} />
               </label>
-              <select aria-label={t('تصفية حسب المجموعة', 'Filter by group')} value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} className={fieldClass}>
-                <option value="">{t('كل المجموعات', 'All groups')}</option>
-                <option value="__none">{t('بدون مجموعة', 'No group')}</option>
-                {library.groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-              </select>
               <input value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} placeholder={t('تصفية بوسم…', 'Filter by tag…')} aria-label={t('تصفية حسب الوسم', 'Filter by tag')} className={fieldClass} />
             </section>
             <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -363,6 +431,18 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
                   <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background/95 p-2 shadow-sm backdrop-blur">
                     <span className="me-auto px-2 text-sm">{selected.length} {t('محدد', 'selected')}</span>
                     <Button type="button" variant="outline" className="min-h-10" onClick={() => setSelected([])}>{t('إلغاء التحديد', 'Clear selection')}</Button>
+                    <DropdownMenu dir="rtl">
+                      <DropdownMenuTrigger asChild>
+                        <Button type="button" variant="outline" disabled={busy} className="min-h-10"><FolderPlus className="size-4" />{t('إضافة إلى مجموعة', 'Add to group')}</Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="theme-chrome max-h-72 min-w-52 overflow-y-auto">
+                        <DropdownMenuLabel>{t('اختر مجموعة', 'Choose a group')}</DropdownMenuLabel>
+                        <DropdownMenuItem className="min-h-11" onSelect={() => assignToGroup(selected, null)}><Folder className="size-4" />{t('بدون مجموعة', 'No group')}</DropdownMenuItem>
+                        {library.groups.map((group) => <DropdownMenuItem key={group.id} className="min-h-11" onSelect={() => assignToGroup(selected, group.id)}><span aria-hidden="true">{group.icon}</span>{group.name}</DropdownMenuItem>)}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="min-h-11" onSelect={() => openCreateGroup(selected)}><Plus className="size-4" />{t('إنشاء مجموعة جديدة', 'Create a new group')}</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                     {confirmDelete.length > 0 ? <>
                       <span className="w-full text-xs text-destructive">{t('سيتم حذف الملصقات المحددة نهائيًا من هذا الجهاز.', 'Selected stickers will be permanently deleted from this device.')}</span>
                       <Button type="button" variant="destructive" disabled={busy} onClick={() => void deleteItems(confirmDelete)} className="min-h-10">{t('تأكيد الحذف', 'Confirm delete')}</Button>
@@ -373,8 +453,17 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
                 {visible.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-12 text-center">
                     <div className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-secondary text-muted-foreground"><ImagePlus className="size-5" /></div>
-                    <h3 className="font-display font-semibold">{library.items.length ? t('لا توجد نتائج مطابقة', 'No matching stickers') : t('ابدأ بمكتبتك المحلية', 'Start your local library')}</h3>
-                    <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">{library.items.length ? t('جرّب كلمة بحث أخرى أو أزل أحد عوامل التصفية.', 'Try another search or clear a filter.') : t('أضف صورًا تعليمية أو قصاصاتك المفضلة. تبقى محفوظة على هذا الجهاز.', 'Add teaching visuals or favorite cutouts. They remain stored on this device.')}</p>
+                    <h3 className="font-display font-semibold">
+                      {activeCategory === 'recent' ? t('لا توجد ملصقات مستخدمة مؤخرًا', 'No recent stickers yet') :
+                        activeCategory === 'favorites' ? t('أضف ملصقات إلى المفضلة بنجمة البطاقة', 'Mark stickers with the star to save favorites') :
+                          library.items.length ? t('لا توجد نتائج مطابقة', 'No matching stickers') : t('ابدأ بمكتبتك المحلية', 'Start your local library')}
+                    </h3>
+                    <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
+                      {activeCategory === 'recent' ? t('ستظهر هنا الملصقات بعد إدراجها في صفحة PDF أو السبورة.', 'Stickers appear here after you insert them into a PDF page or whiteboard.') :
+                        activeCategory === 'favorites' ? t('استخدم زر النجمة على بطاقة الملصق لإضافته أو إزالته من هنا.', 'Use the star on a sticker card to add or remove it here.') :
+                          library.items.length ? t('جرّب كلمة بحث أخرى أو أزل أحد عوامل التصفية.', 'Try another search or clear a filter.') :
+                            t('أضف صورًا تعليمية أو قصاصاتك المفضلة. تبقى محفوظة على هذا الجهاز.', 'Add teaching visuals or favorite cutouts. They remain stored on this device.')}
+                    </p>
                     {!library.items.length && <Button type="button" onClick={() => uploadRef.current?.click()} className="mt-4 min-h-11"><ImagePlus />{t('إضافة صور', 'Add images')}</Button>}
                   </div>
                 ) : (
@@ -385,11 +474,17 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
                        const cropPreview = isEditing && draft ? draft.crop : item.crop;
                       return (
                         <article key={item.id} className={`overflow-hidden rounded-2xl border bg-card ${selected.includes(item.id) ? 'border-[hsl(var(--petrol))] ring-1 ring-[hsl(var(--petrol)/.35)]' : 'border-border'}`}>
-                          <div className="relative grid aspect-square place-items-center overflow-hidden bg-[linear-gradient(45deg,hsl(var(--muted)/.5)_25%,transparent_25%,transparent_75%,hsl(var(--muted)/.5)_75%),linear-gradient(45deg,hsl(var(--muted)/.5)_25%,transparent_25%,transparent_75%,hsl(var(--muted)/.5)_75%)] [background-position:0_0,8px_8px] [background-size:16px_16px]">
-                             <StickerPreview item={item} crop={cropPreview} fallback={t('معاينة غير متاحة', 'Preview unavailable')} />
-                            <label className="absolute start-2 top-2 grid size-10 cursor-pointer place-items-center rounded-xl border border-border bg-background/95 shadow-sm" aria-label={t('تحديد الملصق', 'Select sticker')}>
+                           <div className="relative grid aspect-square place-items-center overflow-hidden bg-[linear-gradient(45deg,hsl(var(--muted)/.5)_25%,transparent_25%,transparent_75%,hsl(var(--muted)/.5)_75%),linear-gradient(45deg,hsl(var(--muted)/.5)_25%,transparent_25%,transparent_75%,hsl(var(--muted)/.5)_75%)] [background-position:0_0,8px_8px] [background-size:16px_16px]">
+                             {onInsert ? <button type="button" disabled={busy} onClick={() => void insert(item)} aria-label={t(`إدراج الملصق ${item.name}`, `Insert sticker ${item.name}`)} className="absolute inset-0 z-0 cursor-pointer disabled:cursor-wait">
+                               <StickerPreview item={item} crop={cropPreview} fallback={t('معاينة غير متاحة', 'Preview unavailable')} />
+                             </button> : <StickerPreview item={item} crop={cropPreview} fallback={t('معاينة غير متاحة', 'Preview unavailable')} />}
+                             <label className="absolute start-2 top-2 z-10 grid size-10 cursor-pointer place-items-center rounded-xl border border-border bg-background/95 shadow-sm" aria-label={t('تحديد الملصق', 'Select sticker')}>
                               <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggleSelected(item.id)} className="size-4 accent-[hsl(var(--petrol))]" />
                             </label>
+                             <button type="button" onClick={() => toggleFavorite(item)} aria-pressed={item.favorite} aria-label={item.favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة إلى المفضلة', 'Add to favorites')}
+                               className={`absolute end-2 top-2 z-10 grid size-10 place-items-center rounded-xl border border-border bg-background/95 shadow-sm ${item.favorite ? 'text-amber-500' : 'text-muted-foreground'}`}>
+                               <Star className={`size-5 ${item.favorite ? 'fill-current' : ''}`} />
+                             </button>
                           </div>
                           <div className="space-y-2 p-3">
                             <div className="min-w-0">
@@ -397,9 +492,19 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
                               <p className="mt-1 truncate text-[11px] text-muted-foreground">{group?.name ?? t('بدون مجموعة', 'No group')} · {item.width} × {item.height}</p>
                             </div>
                             {item.tags.length > 0 && <div className="flex max-h-12 flex-wrap gap-1 overflow-hidden">{item.tags.slice(0, 4).map((tag) => <span key={tag} className="rounded-full bg-secondary px-2 py-1 text-[10px] text-muted-foreground">#{tag}</span>)}</div>}
-                            <div className="grid grid-cols-3 gap-1.5">
+                             <div className={`grid ${onInsert ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5`}>
                               <button type="button" onClick={() => startEdit(item)} className={`${quietButton} w-full`} aria-label={t('تعديل الملصق', 'Edit sticker')}><Pencil /></button>
                               <button type="button" onClick={() => void download(item)} className={`${quietButton} w-full`} aria-label={t('تنزيل الصورة', 'Download image')}><Download /></button>
+                               <DropdownMenu dir="rtl">
+                                 <DropdownMenuTrigger asChild><button type="button" className={quietButton} aria-label={t('إضافة إلى مجموعة', 'Add to group')}><FolderPlus className="size-4" /></button></DropdownMenuTrigger>
+                                 <DropdownMenuContent align="end" className="theme-chrome max-h-72 min-w-52 overflow-y-auto">
+                                   <DropdownMenuLabel>{t('اختر مجموعة', 'Choose a group')}</DropdownMenuLabel>
+                                   <DropdownMenuItem className="min-h-11" onSelect={() => assignToGroup([item.id], null)}><Folder className="size-4" />{t('بدون مجموعة', 'No group')}</DropdownMenuItem>
+                                   {library.groups.map((entry) => <DropdownMenuItem key={entry.id} className="min-h-11" onSelect={() => assignToGroup([item.id], entry.id)}><span aria-hidden="true">{entry.icon}</span>{entry.name}</DropdownMenuItem>)}
+                                   <DropdownMenuSeparator />
+                                   <DropdownMenuItem className="min-h-11" onSelect={() => openCreateGroup([item.id])}><Plus className="size-4" />{t('إنشاء مجموعة جديدة', 'Create a new group')}</DropdownMenuItem>
+                                 </DropdownMenuContent>
+                               </DropdownMenu>
                               {onInsert && <Button type="button" disabled={busy} onClick={() => void insert(item)} className="col-span-1 min-h-10 px-1 text-xs">{t('إدراج', 'Insert')}</Button>}
                             </div>
                           </div>
@@ -440,13 +545,32 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
 
               <aside className="space-y-3 rounded-2xl border border-border bg-card/70 p-4">
                 <div><h2 className="font-display text-base font-semibold">{t('مجموعات الملصقات', 'Sticker groups')}</h2><p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('رتّب القصاصات بحسب الدرس أو الموضوع.', 'Organize cutouts by lesson or subject.')}</p></div>
-                <form onSubmit={createGroup} className="flex gap-2"><input value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder={t('اسم المجموعة', 'Group name')} aria-label={t('اسم المجموعة الجديدة', 'New group name')} className={`${fieldClass} min-w-0`} /><Button type="submit" disabled={!groupName.trim()} aria-label={t('إنشاء مجموعة', 'Create group')} className="size-11 shrink-0 p-0"><Plus /></Button></form>
+                <form onSubmit={createGroup} className="flex gap-2">
+                  <input value={groupIcon} onChange={(event) => setGroupIcon(event.target.value)} maxLength={6} aria-label={t('أيقونة المجموعة', 'Group icon')} className={`${fieldClass} h-11 w-14 shrink-0 px-1 text-center`} />
+                  <input value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder={t('اسم المجموعة', 'Group name')} aria-label={t('اسم المجموعة الجديدة', 'New group name')} className={`${fieldClass} min-w-0`} />
+                  <Button type="submit" disabled={!groupName.trim()} aria-label={t('إنشاء مجموعة', 'Create group')} className="size-11 shrink-0 p-0"><Plus /></Button>
+                </form>
                 <div className="space-y-2">
-                  {library.groups.map((group) => <div key={group.id} className="rounded-xl border border-border bg-background p-2.5">
-                    {renamingGroup === group.id ? <div className="flex gap-2"><input autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} className={`${fieldClass} h-10 min-w-0`} aria-label={t('اسم المجموعة الجديد', 'New group name')} /><button type="button" className={quietButton} onClick={saveGroupName} aria-label={t('حفظ الاسم', 'Save name')}><Check /></button><button type="button" className={quietButton} onClick={() => setRenamingGroup(null)} aria-label={t('إلغاء', 'Cancel')}><X /></button></div> : <div className="flex items-center gap-2">
+                  {orderedGroups.map((group, index) => <div key={group.id} className="rounded-xl border border-border bg-background p-2.5">
+                    {renamingGroup === group.id ? <div className="flex gap-2">
+                      <input value={renameIconValue} onChange={(event) => setRenameIconValue(event.target.value)} maxLength={6} className={`${fieldClass} h-10 w-12 shrink-0 px-1 text-center`} aria-label={t('أيقونة المجموعة', 'Group icon')} />
+                      <input autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} className={`${fieldClass} h-10 min-w-0`} aria-label={t('اسم المجموعة الجديد', 'New group name')} />
+                      <button type="button" className={quietButton} onClick={saveGroupName} aria-label={t('حفظ الاسم', 'Save name')}><Check /></button>
+                      <button type="button" className={quietButton} onClick={() => setRenamingGroup(null)} aria-label={t('إلغاء', 'Cancel')}><X /></button>
+                    </div> : <div className="flex items-center gap-2">
+                      <span aria-hidden="true" className="text-lg">{group.icon}</span>
                       <span className="min-w-0 flex-1 truncate text-sm">{group.name}<span className="ms-2 text-xs text-muted-foreground">{library.items.filter((item) => item.groupId === group.id).length}</span></span>
-                      <button type="button" className={quietButton} onClick={() => { setRenamingGroup(group.id); setRenameValue(group.name); }} aria-label={t('إعادة تسمية المجموعة', 'Rename group')}><Pencil /></button>
-                      <button type="button" className={`${quietButton} text-destructive`} onClick={() => setConfirmGroupDelete(confirmGroupDelete === group.id ? null : group.id)} aria-label={t('حذف المجموعة', 'Delete group')}><Trash2 /></button>
+                      <DropdownMenu dir="rtl">
+                        <DropdownMenuTrigger asChild><button type="button" className={quietButton} aria-label={t('خيارات المجموعة', 'Group options')}><MoreVertical className="size-4" /></button></DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="theme-chrome min-w-48">
+                          <DropdownMenuItem className="min-h-11" disabled={index === 0} onSelect={() => { moveStickerGroup(group.id, -1); refresh(); }}><ArrowUp className="size-4" />{t('تحريك لأعلى', 'Move up')}</DropdownMenuItem>
+                          <DropdownMenuItem className="min-h-11" disabled={index === orderedGroups.length - 1} onSelect={() => { moveStickerGroup(group.id, 1); refresh(); }}><ArrowDown className="size-4" />{t('تحريك لأسفل', 'Move down')}</DropdownMenuItem>
+                          <DropdownMenuItem className="min-h-11" disabled={busy} onSelect={() => void exportGroup(group.id, group.name)}><Download className="size-4" />{t('تصدير المجموعة', 'Export group')}</DropdownMenuItem>
+                          <DropdownMenuItem className="min-h-11" onSelect={() => { setRenamingGroup(group.id); setRenameValue(group.name); setRenameIconValue(group.icon); }}><Pencil className="size-4" />{t('إعادة تسمية وتغيير الرمز', 'Rename and change icon')}</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem className="min-h-11 text-destructive focus:text-destructive" onSelect={() => setConfirmGroupDelete(confirmGroupDelete === group.id ? null : group.id)}><Trash2 className="size-4" />{t('حذف المجموعة', 'Delete group')}</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>}
                     {confirmGroupDelete === group.id && <div className="mt-2 space-y-2 rounded-lg bg-destructive/5 p-2 text-xs"><p>{t('سيؤدي حذف المجموعة إلى نقل ملصقاتها إلى «بدون مجموعة»؛ لن تُحذف الصور.', 'Deleting this group moves its stickers to “No group”; images will not be deleted.')}</p><div className="flex gap-2"><Button type="button" variant="destructive" onClick={() => deleteGroup(group.id)} className="min-h-9 flex-1">{t('تأكيد الحذف', 'Confirm delete')}</Button><Button type="button" variant="outline" onClick={() => setConfirmGroupDelete(null)} className="min-h-9">{t('إلغاء', 'Cancel')}</Button></div></div>}
                   </div>)}
@@ -458,6 +582,59 @@ export default function StickerLibraryDialog({ open, onOpenChange, onInsert }: P
           </div>
         </div>
         </ToolSettingsPanel>
+        {createGroupPrompt && (
+          <form onSubmit={createGroup} className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-card/90 px-4 py-2.5 sm:px-6" aria-label={t('إنشاء مجموعة ملصقات', 'Create sticker group')}>
+            <span className="text-sm font-medium">{pendingGroupAssignment.length ? t('إنشاء مجموعة وإضافة الملصق إليها', 'Create a group and add the sticker') : t('مجموعة جديدة', 'New group')}</span>
+            <input value={groupIcon} onChange={(event) => setGroupIcon(event.target.value)} maxLength={6} aria-label={t('أيقونة المجموعة', 'Group icon')} className={`${fieldClass} h-10 w-14 shrink-0 px-1 text-center`} />
+            <input autoFocus value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder={t('اسم المجموعة', 'Group name')} aria-label={t('اسم المجموعة الجديدة', 'New group name')} className={`${fieldClass} h-10 min-w-0 flex-1`} />
+            <Button type="submit" disabled={!groupName.trim()} className="min-h-10"><Check />{t('إنشاء', 'Create')}</Button>
+            <Button type="button" variant="outline" onClick={() => { setCreateGroupPrompt(false); setPendingGroupAssignment([]); }} className="min-h-10"><X />{t('إلغاء', 'Cancel')}</Button>
+          </form>
+        )}
+        <nav className="flex shrink-0 items-center gap-2 border-t border-border bg-sidebar/75 px-3 py-2.5 sm:px-5" aria-label={t('تصنيفات الملصقات', 'Sticker categories')}>
+          <div ref={categoryScrollRef} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:thin] [touch-action:pan-x]" dir="rtl" data-testid="sticker-category-rail">
+            <button type="button" onClick={() => setActiveCategory('recent')} aria-pressed={activeCategory === 'recent'} data-testid="sticker-category-recent"
+              className={`grid min-h-12 min-w-14 shrink-0 place-items-center gap-0.5 rounded-xl px-2 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'recent' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Clock3 className="size-5" /><span>{t('الأخيرة', 'Recent')}</span>
+            </button>
+            <button type="button" onClick={() => setActiveCategory('favorites')} aria-pressed={activeCategory === 'favorites'} data-testid="sticker-category-favorites"
+              className={`grid min-h-12 min-w-14 shrink-0 place-items-center gap-0.5 rounded-xl px-2 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'favorites' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Star className="size-5" /><span>{t('المفضلة', 'Favorites')}</span>
+            </button>
+            {orderedGroups.map((group) => {
+              const categoryId = `group:${group.id}`;
+              return <button key={group.id} type="button" onClick={() => setActiveCategory(categoryId)} aria-pressed={activeCategory === categoryId}
+                aria-label={group.name} title={group.name} data-testid={`sticker-category-group-${group.id}`}
+                className={`grid min-h-12 min-w-14 shrink-0 place-items-center gap-0.5 rounded-xl px-2 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === categoryId ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+                <span aria-hidden="true" className="text-xl leading-none">{group.icon || '📁'}</span><span className="max-w-20 truncate">{group.name}</span>
+              </button>;
+            })}
+            <button type="button" onClick={() => setActiveCategory('none')} aria-pressed={activeCategory === 'none'} data-testid="sticker-category-no-group"
+              className={`grid min-h-12 min-w-14 shrink-0 place-items-center gap-0.5 rounded-xl px-2 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'none' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Folder className="size-5" /><span>{t('بدون مجموعة', 'No group')}</span>
+            </button>
+            <button type="button" onClick={() => setActiveCategory('all')} aria-pressed={activeCategory === 'all'} data-testid="sticker-category-all"
+              className={`grid min-h-12 min-w-14 shrink-0 place-items-center gap-0.5 rounded-xl px-2 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCategory === 'all' ? 'bg-[hsl(var(--petrol)/.14)] text-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary'}`}>
+              <Grid2X2 className="size-5" /><span>{t('الكل', 'All')}</span>
+            </button>
+          </div>
+          <DropdownMenu dir="rtl">
+            <DropdownMenuTrigger asChild>
+              <button type="button" aria-label={t('إضافة للملصقات أو إنشاء مجموعة', 'Add stickers or create a group')} title={t('إضافة', 'Add')}
+                className="grid size-12 shrink-0 place-items-center rounded-xl bg-[hsl(var(--petrol))] text-white shadow-sm transition-colors hover:bg-[hsl(var(--petrol)/.88)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid="sticker-category-add">
+                <Plus className="size-6" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" className="theme-chrome min-w-56">
+              <DropdownMenuLabel>{t('إضافة إلى المكتبة', 'Add to library')}</DropdownMenuLabel>
+              <DropdownMenuItem className="min-h-11" disabled={busy} onSelect={() => uploadRef.current?.click()}><ImagePlus className="size-4" />{t('إضافة صور', 'Add images')}</DropdownMenuItem>
+              <DropdownMenuItem className="min-h-11" disabled={busy} onSelect={() => importRef.current?.click()}><Upload className="size-4" />{t('استيراد مجموعة ZIP', 'Import a ZIP collection')}</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="min-h-11" onSelect={() => openCreateGroup()}><FolderPlus className="size-4" />{t('إنشاء مجموعة جديدة', 'Create a new group')}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </nav>
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-sidebar/50 px-4 py-3 sm:px-6">
           <p className="text-xs text-muted-foreground">{onInsert ? t('اختر «إدراج» لإضافة الملصق إلى الصفحة الحالية.', 'Choose “Insert” to add a sticker to the current page.') : t('وضع إدارة المكتبة — لا يتم إدراج الملصقات.', 'Library management mode — stickers are not inserted.')}</p>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="min-h-10"><X />{t('إغلاق', 'Close')}</Button>
