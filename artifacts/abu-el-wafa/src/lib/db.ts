@@ -48,6 +48,7 @@ const THEME_WALLPAPER_KEY = 'aew:theme-wallpaper:';
 const STARTUP_PORTRAIT_KEY = 'aew:startup-splash:portrait';
 const STARTUP_BACKGROUND_KEY = 'aew:startup-splash:background';
 const ADVICE_IMAGE_BLOB_PREFIX = 'aew:advice-image:';
+const STICKER_IMAGE_BLOB_PREFIX = 'aew:sticker-image:';
 export type ThemeWallpaper = 'dark' | 'light';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -529,6 +530,7 @@ export async function clearAllData() {
         && key !== STARTUP_PORTRAIT_KEY
         && key !== STARTUP_BACKGROUND_KEY
         && !key.startsWith(ADVICE_IMAGE_BLOB_PREFIX)
+        && !key.startsWith(STICKER_IMAGE_BLOB_PREFIX)
       )) {
         await req(blobs.delete(key));
       }
