@@ -16,7 +16,7 @@ test('shape recognition waits for a stationary pen contact and does not start af
   const move = annotationLayer.slice(annotationLayer.indexOf('const onPointerMove'), annotationLayer.indexOf('const onPointerUp'));
   const up = annotationLayer.slice(annotationLayer.indexOf('const onPointerUp'), annotationLayer.indexOf('const cancelPointer'));
   assert.match(move, /updateShapePreviewWhileInContact\(nd, e\.pointerId\)/);
-  assert.match(annotationLayer, /setDraft\(makeRecognizedAnnotation\(completed, finalShape\)\)/);
+  assert.match(annotationLayer, /setDraft\(makeRecognizedAnnotation\(completed, finalShape, pressureWidthFactor\)\)/);
   assert.match(up, /clearActiveShapeHoldTimer\(\)/);
   assert.match(up, /heldShapePreview\?\.stroke\.id === completed\.id/);
   assert.doesNotMatch(up, /recognizeSmartShape/);
@@ -29,6 +29,19 @@ test('the shape gallery exposes a curved-arrow tool and dotted line styling', ()
   assert.match(annotationLayer, /lineStyle === 'dotted'/);
   assert.match(annotationLayer, /<option value="dotted">منقطة<\/option>/);
   assert.match(annotationLayer, /polylineArrowHead\(o\)/);
+});
+
+test('pen and highlighter settings provide direct marker/highlighter switching and mouse shape guidance', () => {
+  assert.match(toolbar, /data-testid="drawing-tool-family-switcher"/);
+  assert.match(toolbar, /data-testid=\{`\$\{profileKind\}-switch-marker`\}/);
+  assert.match(toolbar, /data-testid=\{`\$\{profileKind\}-switch-highlight`\}/);
+  assert.match(toolbar, /p\.onBrush\('marker'\);\s*p\.onTool\('pen'\)/);
+  assert.match(toolbar, /p\.onTool\('highlight'\)/);
+  assert.match(toolbar, /اختر الشكل ثم اسحب بالماوس أو القلم لرسمه/);
+  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{[\s\S]*?switchInputMode\('write'\)/);
+  assert.match(annotationLayer, /const pointerTool = penEraser \? 'eraser' : movingSelectedObjectInScroll \? 'select' : tool/);
+  assert.match(annotationLayer, /g\.kind === 'triangle' && draftRef\.current\?\.type === 'triangle'/);
+  assert.match(annotationLayer, /\['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle-first', 'angle-second'\]\.includes\(g\.kind\)/);
 });
 
 test('curved arrows use a smooth path and small arrowheads', () => {
