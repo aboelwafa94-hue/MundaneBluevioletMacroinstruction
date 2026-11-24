@@ -1249,8 +1249,7 @@ export default function WorkspaceRoute() {
     const viewStateScope: WorkspacePaneViewScope | null = isDuplicatedSplitView
       ? pane
       : pane === 'primary' ? layout.primaryViewSource ?? null : null;
-    const reloadFromSecondary = layout.mode === 'single' && pane === 'primary'
-      && layout.primaryViewSource === 'secondary';
+    const reloadFromSecondary = pane === 'primary' && layout.primaryViewSource === 'secondary';
     const paneKey = `${pane}-${docId}${reloadFromSecondary ? '-from-secondary' : ''}`;
     return <div key={paneKey} data-testid={`workspace-pane-${pane}`}
       data-workspace-board-overlay={isSharedWhiteboardPane ? 'true' : undefined}
