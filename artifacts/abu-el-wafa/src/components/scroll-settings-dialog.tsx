@@ -1,5 +1,6 @@
 import { Gauge, MoveVertical, Settings2, Zap } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Slider } from '@/components/ui/slider';
 import type { ScrollSettings } from '@/lib/scroll-settings';
 import { useSettings } from '@/lib/settings';
@@ -25,7 +26,8 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="scroll-settings-dialog" dir="rtl" className="max-w-xl max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-card text-card-foreground">
+      <ToolSettingsPanel asChild variant="dialog">
+      <DialogContent data-testid="scroll-settings-dialog" dir="rtl" className="max-w-xl border-border bg-card text-card-foreground">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-display text-xl">
             <MoveVertical className="size-5 text-[hsl(var(--petrol))]" />
@@ -69,6 +71,7 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
           <p>{t('عجلة الماوس والتراكباد وعجلة Air Mouse تمر عبر نفس الإعدادات. أزرار الصفحة من الريموت تحترم خيار التمرير الناعم. سحب مقبض شريط التمرير يظل مباشرًا إلى الموضع الذي تختاره.', 'Mouse, trackpad, and Air Mouse wheels use the same settings. Remote page keys respect smooth scrolling. Dragging the scrollbar thumb remains a direct move to the position you choose.')}</p>
         </div>
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

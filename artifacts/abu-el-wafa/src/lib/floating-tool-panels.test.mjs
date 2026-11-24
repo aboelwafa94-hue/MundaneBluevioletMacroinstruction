@@ -73,7 +73,8 @@ test('eraser actions remain grouped and keep their existing callbacks', async ()
   assert.match(eraserPanel, /data-testid="eraser-clear-all-document-pages"/);
   assert.match(eraserPanel, /p\.hasDocumentAnnotationRecovery/);
   assert.match(eraserPanel, /onClick=\{\(\) => \{ p\.onExportAnnotatedPdf\(\); onClose\(\); \}\}/);
-  assert.match(source, /'max-h-\[min\(68dvh,440px\)\] overflow-y-auto p-2\.5'/);
+  assert.match(source, /'max-h-\[min\(68dvh,440px\)\] p-2\.5'/);
+  assert.match(source, /<ToolSettingsPanel asChild variant="body"/);
   assert.match(source, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)[\s\S]*?w-\[min\(320px,calc\(100vw-16px\)\)\]/);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
   assert.match(css, /\.toolbar-popover-surface\s*\{[^}]*overscroll-behavior:\s*contain/s);

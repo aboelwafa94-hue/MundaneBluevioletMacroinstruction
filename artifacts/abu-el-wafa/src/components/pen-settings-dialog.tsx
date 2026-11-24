@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, Check, Eraser, PenLine, RotateCcw, X, Zap } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Slider } from '@/components/ui/slider';
 import { filterPenPoint, TACT_OPTIMIZED_SETTINGS, type PenSettings, type PressureCapability } from '@/lib/pen-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
@@ -31,7 +32,8 @@ export function PenSettingsDialog({ open, onOpenChange, settings, onSettings, pr
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="pen-settings-dialog" dir="rtl" className="max-w-5xl w-[min(960px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-card text-card-foreground p-4 sm:p-6">
+      <ToolSettingsPanel asChild variant="dialog">
+      <DialogContent data-testid="pen-settings-dialog" dir="rtl" className="max-w-5xl w-[min(960px,calc(100vw-24px))] border-border bg-card text-card-foreground">
         <DialogHeader>
           <div className="flex items-start justify-between gap-3">
             <DialogTitle className="flex items-center gap-2 font-display text-xl">
@@ -173,6 +175,7 @@ export function PenSettingsDialog({ open, onOpenChange, settings, onSettings, pr
           />
         </div>
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

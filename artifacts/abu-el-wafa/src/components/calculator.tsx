@@ -6,6 +6,7 @@ import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { useActionHandlers } from '@/lib/remote';
 import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-stack';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
@@ -1127,6 +1128,7 @@ function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange
               </div>
             )}
             {showQuickSettings && (
+              <ToolSettingsPanel asChild variant="body">
               <div className="calculator-utility-menu calculator-settings-menu" role="group" aria-label={t('إعدادات الآلة الحاسبة', 'Calculator settings')}>
                 <div className="calculator-theme-setting">
                   <span>{t('مظهر الآلة الحاسبة', 'Calculator theme')}</span>
@@ -1178,6 +1180,7 @@ function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange
                 <button type="button" data-testid="calc-setting-engineering" aria-pressed={st.engineering} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')}>{st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering format off') : t('الترميز الهندسي', 'Engineering format')}</button>
                 <button type="button" data-testid="calc-setting-dms" aria-pressed={st.dms} onMouseDown={(e) => e.preventDefault()} onClick={() => press('dms')}>{st.dms ? t('إيقاف صيغة درجات/دقائق/ثوانٍ', 'Turn DMS format off') : t('صيغة درجات/دقائق/ثوانٍ', 'Degrees/minutes/seconds format')}</button>
               </div>
+              </ToolSettingsPanel>
             )}
             <div className="calculator-controls" role="toolbar" aria-label={t('أزرار التحكم', 'Calculator controls')}>
               <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('calculator-control calculator-shift', shift && 'is-active')}>SHIFT</button>

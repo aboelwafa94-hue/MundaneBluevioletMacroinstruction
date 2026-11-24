@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePointer2, PanelBottom, PanelLeft, PanelRight, PanelTop, PenLine, PenTool, Redo2, Ruler, RotateCcw, Shapes, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, RADIAL_TOOL_CATALOG, type FloatingBarTool, type RadialToolItem, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
@@ -58,7 +59,8 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent dir="rtl" data-testid="dialog-toolbar-settings" className="max-h-[88dvh] max-w-md overflow-y-auto border-border bg-card text-card-foreground">
+      <ToolSettingsPanel asChild variant="dialog">
+      <DialogContent dir="rtl" data-testid="dialog-toolbar-settings" className="max-w-md border-border bg-card text-card-foreground">
         <DialogHeader>
           <DialogTitle className="font-display text-xl">{t('شكل وموضع الشريط العائم', 'Floating toolbar style & position')}</DialogTitle>
           <DialogDescription>{t('اختار شكل الأدوات ومكان ظهورها. تتطبق تغييرات العرض فوراً.', 'Choose the toolbar layout and placement. Presentation changes apply immediately.')}</DialogDescription>
@@ -337,6 +339,7 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
           </button>
         </div>
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

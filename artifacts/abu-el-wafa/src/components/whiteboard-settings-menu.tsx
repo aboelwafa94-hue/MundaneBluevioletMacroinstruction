@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Gauge, Paintbrush, Rows3, Settings2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { OrientationOptionCard, PaperOptionCard, TemplateOptionCard, WhiteboardSettingsPreview, type TemplateKind } from '@/components/whiteboard-settings-visuals';
 import type { ScrollPreset, ScrollSettings } from '@/lib/scroll-settings';
 import { useSettings, type BoardBackground } from '@/lib/settings';
@@ -187,9 +188,10 @@ export function WhiteboardSettingsMenu({
           <Settings2 className="size-3.5" />
         </button>
       </PopoverTrigger>
+      <ToolSettingsPanel asChild variant="popover">
       <PopoverContent dir="rtl" side="top" align="start" sideOffset={8}
         data-testid="whiteboard-settings-menu"
-        className="theme-chrome z-[70] w-[min(22rem,calc(100vw-24px))] max-h-[min(72dvh,34rem)] overflow-y-auto border-border bg-popover p-3 text-popover-foreground shadow-xl">
+        className="theme-chrome z-[70] w-[min(22rem,calc(100vw-24px))] border-border bg-popover text-popover-foreground shadow-xl">
         <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
           <Settings2 className="size-4 text-[hsl(var(--gold))]" />
           {t('إعدادات السبورة', 'Whiteboard settings')}
@@ -555,6 +557,7 @@ export function WhiteboardSettingsMenu({
           </button>
         </section>
       </PopoverContent>
+      </ToolSettingsPanel>
     </Popover>
   );
 }

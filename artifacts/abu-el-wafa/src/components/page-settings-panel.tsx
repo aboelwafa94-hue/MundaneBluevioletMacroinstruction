@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, BookOpen, FileText, RotateCw, SlidersHorizontal, X, ZoomIn } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { ConfirmDialog } from '@/components/dialogs';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/lib/settings';
@@ -69,7 +70,8 @@ export function PageSettingsPanel({
             </button>
           </DialogHeader>
 
-          <section dir="rtl" className="min-h-0 flex-1 overflow-y-auto bg-[hsl(40_30%_98%)] p-4 sm:p-7">
+          <ToolSettingsPanel asChild variant="body">
+          <section dir="rtl" className="min-h-0 flex-1 bg-[hsl(40_30%_98%)] p-4 sm:p-7">
               <div className="mx-auto max-w-2xl space-y-6">
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -153,6 +155,7 @@ export function PageSettingsPanel({
                 </div>
               </div>
           </section>
+          </ToolSettingsPanel>
         </DialogContent>
       </Dialog>
       <ConfirmDialog

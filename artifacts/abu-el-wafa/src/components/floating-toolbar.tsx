@@ -16,6 +16,7 @@ import type { InputMode } from '@/hooks/use-input-mode';
 import { POINTER_COLORS, type ActionId, type PointerStyle } from '@/lib/remote';
 import { SmartDockFrame } from '@/components/smart-dock-frame';
 import { ToolSizeControl } from '@/components/tool-size-control';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import {
   SMART_DOCK_CATALOG, type SmartDockConfig, type SmartDockEntry, type SmartDockToolId,
 } from '@/lib/smart-dock-settings';
@@ -2157,13 +2158,15 @@ function Flyout({
       dir={toolSettings ? 'rtl' : undefined}
       style={anchorToSource ? anchorPosition : style}
     >
-      <div data-toolbar-theme={theme} className={cn('toolbar-popover-surface rounded-xl border shadow-xl', toolSettings ? 'tool-settings-panel-surface' : 'rise max-h-[calc(100dvh-20px)] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain p-2')}>
+      <div data-toolbar-theme={theme} className={cn('toolbar-popover-surface rounded-xl border shadow-xl', toolSettings ? 'tool-settings-panel-surface' : 'rise max-w-[calc(100vw-16px)] overflow-hidden')}>
         <div data-testid="toolbar-popover-heading" className={cn('flex items-center gap-2 border-b border-border/70 pb-1.5', toolSettings ? 'tool-settings-heading' : 'mb-2')}>
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[hsl(var(--petrol))]" />
           <h3 className="min-w-0 flex-1 text-xs font-semibold">{label}</h3>
           {toolSettings && <button type="button" data-testid="button-close-tool-settings" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button>}
         </div>
-        {toolSettings ? <div className="tool-settings-scroll">{children}</div> : children}
+        <ToolSettingsPanel asChild variant="body" className={toolSettings ? 'tool-settings-scroll' : 'max-h-[calc(100dvh-68px)] p-2'}>
+          <div>{children}</div>
+        </ToolSettingsPanel>
       </div>
     </div>
   );
@@ -3745,10 +3748,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    {open && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
         className={cn(
-           'toolbar-popover-surface fixed z-[120] max-w-[calc(100vw-16px)] overflow-x-hidden overscroll-contain rounded-2xl shadow-xl',
+           'toolbar-popover-surface fixed z-[120] flex max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-2xl shadow-xl',
           radialToolSettings
             ? 'radial-tool-settings-popover w-[min(380px,calc(100vw-16px))]'
-            : 'max-h-[min(68dvh,440px)] overflow-y-auto p-2.5',
+             : 'max-h-[min(68dvh,440px)] p-2.5',
            ['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'].includes(fly)
             ? radialToolSettings ? '' : 'w-[min(320px,calc(100vw-16px))]'
             : 'w-60',
@@ -3757,7 +3760,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         style={{ left: flyPosition?.left ?? 0, top: flyPosition?.top ?? 0, visibility: flyPosition ? 'visible' : 'hidden' }}>
           <div className={cn('flex items-center justify-between gap-2', radialToolSettings ? 'tool-settings-heading' : 'mb-1.5')}><strong className="text-xs">{fly === 'pen' ? t('إعدادات القلم', 'Pen') : fly === 'shape' ? t('الأشكال', 'Shapes') : fly === 'highlight' ? t('التظليل', 'Highlighter') : fly === 'eraser' ? t('الممحاة', 'Eraser') : fly === 'color' ? t('اختيار اللون', 'Choose color') : fly === 'utility' ? t('أدوات إضافية', 'More actions') : fly === 'quickColors' ? t('تعديل الألوان السريعة', 'Edit quick colors') : fly === 'pointer' ? t('إعدادات مؤشر الليزر', 'Laser pointer settings') : t('المؤشر', 'Pointer')}</strong>
           <button type="button" data-testid="button-close-tool-options" aria-label={t('إغلاق الخيارات', 'Close options')} onClick={() => setFly(null)} className="grid size-6 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button></div>
-        <div className={radialToolSettings ? 'tool-settings-scroll' : undefined}>
+        <ToolSettingsPanel asChild variant="body" className="tool-settings-scroll">
+          <div>
         {fly === 'utility' && <div className="grid grid-cols-4 gap-1">
           <button type="button" data-testid="radial-delete" aria-label={t('حذف المحدد', 'Delete selection')} title={t('حذف المحدد', 'Delete selection')} disabled={!p.selCount} onClick={p.onDelete} className="grid size-10 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><Trash2 className="size-4" /></button>
           <button type="button" data-testid="radial-clear" aria-label={p.clearLabel} title={p.clearLabel} disabled={!p.canClear} onClick={p.onClear} className="grid size-10 place-items-center rounded-lg hover:bg-secondary disabled:opacity-40"><ClearIcon className="size-4" /></button>
@@ -3791,7 +3795,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           {colorOptions('radial')}
           {widths}
         </div>}
-        </div>
+          </div>
+        </ToolSettingsPanel>
      </div>,
      document.body,
    )}

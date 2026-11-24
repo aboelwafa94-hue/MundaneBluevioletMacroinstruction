@@ -34,6 +34,7 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useSettings } from '@/lib/settings';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { shapeAnnotationStyle, shapeSupportsFill, type ShapeToolSettings, type ShapeToolStyle } from '@/lib/shape-tool-settings';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
@@ -2233,7 +2234,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
               testId="button-teacher-object-delete" showLabel={showImageToolbarLabels} destructive
               onActivate={removeSelectedTeacher} />
             {imageCropPanelOpen && (
-              <div data-testid="teacher-image-crop-controls" className="basis-full space-y-1 border-t border-border/70 px-2 pt-2">
+              <ToolSettingsPanel asChild variant="body" className="basis-full space-y-1 border-t border-border/70 px-2 pt-2">
+              <div data-testid="teacher-image-crop-controls">
                 {([
                   ['left', 'قص من اليسار'],
                   ['top', 'قص من الأعلى'],
@@ -2256,6 +2258,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
                   onClick={() => updateSelectedTeacher({ crop: { left: 0, top: 0, right: 0, bottom: 0 } })}
                   className="min-h-8 rounded-md border border-border/70 px-2 text-[10px] hover:bg-secondary">إلغاء القص</button>
               </div>
+              </ToolSettingsPanel>
             )}
           </>}
           {selectedTeacher.type === 'solution-cover' && <>
@@ -2421,8 +2424,9 @@ function MultiGeometryPropertiesPanel({ objects, position, onApply }: {
     if (dirty.has('fillOpacity')) patch.fillOpacity = fillOpacity / 100;
     if (Object.keys(patch).length) onApply(patch);
   };
-  return <form data-testid="multi-geometry-properties" dir="rtl"
-    className="absolute z-30 grid w-[min(390px,calc(100vw-1rem))] grid-cols-2 gap-1.5 rounded-xl border border-border/80 bg-card/95 p-2 text-xs text-foreground shadow-lg backdrop-blur"
+  return <ToolSettingsPanel asChild variant="floating">
+  <form data-testid="multi-geometry-properties" dir="rtl"
+    className="absolute z-30 grid w-[min(390px,calc(100vw-1rem))] grid-cols-2 gap-1.5 rounded-xl border border-border/80 bg-card/95 text-xs text-foreground shadow-lg backdrop-blur"
     style={position} onPointerDown={(event) => event.stopPropagation()} onSubmit={submit}>
     <strong className="col-span-2 text-[11px]">خصائص {objects.length} أشكال محددة</strong>
     <label className="flex min-h-9 items-center justify-between gap-1 rounded-md border px-2 text-[10px]">
@@ -2479,7 +2483,8 @@ function MultiGeometryPropertiesPanel({ objects, position, onApply }: {
       className="col-span-2 min-h-9 rounded-md bg-primary px-3 text-[11px] font-semibold text-primary-foreground disabled:opacity-40">
       تطبيق الخصائص المختارة
     </button>
-  </form>;
+  </form>
+  </ToolSettingsPanel>;
 }
 
 function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel, onSetDefault, position }: {
@@ -2555,8 +2560,9 @@ function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel, onSetDe
     onApply(next);
   };
   return (
+    <ToolSettingsPanel asChild variant="floating">
     <form data-testid="geometry-properties" dir="rtl"
-      className="absolute z-30 flex max-h-[min(70dvh,34rem)] max-w-[min(96%,420px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-card/95 p-2 text-xs text-foreground shadow-lg backdrop-blur"
+      className="absolute z-30 flex max-w-[min(96%,420px)] flex-wrap items-start gap-1.5 rounded-xl border border-border/80 bg-card/95 text-xs text-foreground shadow-lg backdrop-blur"
       style={position}
       onPointerDown={(event) => event.stopPropagation()} onSubmit={submit}>
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
@@ -2657,6 +2663,7 @@ function GeometryPropertiesPanel({ object, onApply, onPreview, onCancel, onSetDe
           className="rounded-md border px-2.5 py-1.5 hover:bg-secondary">تراجع عن المعاينة</button>}
       </>}
     </form>
+    </ToolSettingsPanel>
   );
 }
 

@@ -29,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 
@@ -435,8 +436,9 @@ export function MainToolbarCustomizer({
           </Button>
         </DialogHeader>
 
+        <ToolSettingsPanel asChild variant="body">
         <div
-          className="min-h-0 flex-1 touch-pan-y overscroll-contain overflow-y-auto px-4 py-4 [-webkit-overflow-scrolling:touch] sm:px-7 sm:py-5"
+          className="min-h-0 flex-1 touch-pan-y overscroll-contain px-4 py-4 sm:px-7 sm:py-5"
           data-testid="main-toolbar-customizer-scroll-area"
           tabIndex={0}
           aria-label={t('قائمة أدوات الشريط، قابلة للتمرير', 'Toolbar controls list, scrollable')}
@@ -559,6 +561,7 @@ export function MainToolbarCustomizer({
             )}
           </section>
         </div>
+        </ToolSettingsPanel>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/80 bg-background/40 px-5 py-3.5 sm:px-7">
           <span data-testid="text-toolbar-save-state" className="text-xs text-muted-foreground">
