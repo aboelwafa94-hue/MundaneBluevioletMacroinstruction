@@ -79,7 +79,7 @@ import {
   normalizeLayerView, normalizeWhiteboardFileSettingsOverrides, normalizeWhiteboardPageAppearance,
   normalizeWhiteboardPageState, insertSharedBoardPageReferencesAfter, patchWhiteboardFileSettingsOverrides, resolveWhiteboardDisplaySettings,
   resolveWhiteboardPageAppearance, setBoardPageReference, sourcePageForBoardPage, whiteboardPageStateKey,
-  whiteboardDisplaySettingsKey, whiteboardPageSize,
+  whiteboardDisplaySettingsKey, whiteboardFitForDisplayMode, whiteboardPageSize,
   type LayerFitMode, type LayerViewMap, type LayerViewState, type WhiteboardDisplayMode,
   type WhiteboardDisplaySettings, type WhiteboardFileSettingsOverrides, type WhiteboardOrientation, type WhiteboardPageAppearance,
   type WhiteboardPageInfo, type WhiteboardPageState, type WhiteboardTemplate, type WhiteboardPhotoAsset,
@@ -2587,7 +2587,9 @@ function Workspace({
   const isFullscreenPptx = isFs && layer === 'page' && meta?.kind === 'pptx';
   const isPdfFullscreenRef = useRef(isPdfFullscreen);
   isPdfFullscreenRef.current = isPdfFullscreen;
-  const initialZoom = initialLayerView.zoom;
+  const initialZoom = initialLayer === 'board' && whiteboardDisplay.displayMode === 'stretch'
+    ? 1
+    : initialLayerView.zoom;
   const [zoomLocks, setZoomLocks] = useState<Record<string, boolean>>(() => {
     const saved = readJSON<unknown>(
       zoomLockStorageKey,
@@ -2612,7 +2614,9 @@ function Workspace({
     if (zoomLocked) setZoomPickMode(null);
   }, [zoomLocked]);
   const lastAppliedZoomSyncRevision = useRef(0);
-  const [fit, setFit] = useState<LayerFitMode>(hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
+  const [fit, setFit] = useState<LayerFitMode>(initialLayer === 'board'
+    ? whiteboardFitForDisplayMode(whiteboardDisplay.displayMode)
+    : hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
   const [fitRequest, setFitRequest] = useState(0);
   useEffect(() => {
     if (!isPdfFullscreen) setZoomPickMode(null);
@@ -2971,7 +2975,7 @@ function Workspace({
         fullscreenSessionView.current = { docId, page, zoom, fit, anchor: fullscreenAnchor.current };
       }
       const restoredFit = previousView.layer === 'board'
-        ? whiteboardDisplay.displayMode === 'stretch' ? null : whiteboardDisplay.displayMode === 'fit-width' ? 'width' : 'page'
+        ? whiteboardFitForDisplayMode(whiteboardDisplay.displayMode)
         : previousView.fit;
       const preserveLockedZoom = layer === previousView.layer && zoomLockedRef.current;
       const restoredZoom = preserveLockedZoom ? zoom : previousView.zoom;
@@ -4125,15 +4129,16 @@ function Workspace({
     const targetBase = savedTarget ? normalizeLayerView(savedTarget) : {
       ...current,
       zoom: nextLayer === 'board' && whiteboardDisplay.displayMode === 'stretch' ? 1 : current.zoom,
-      fit: nextLayer === 'board'
-        ? whiteboardDisplay.displayMode === 'stretch' ? null : whiteboardDisplay.displayMode === 'fit-width' ? 'width' : 'page'
-        : current.fit ?? pageSettings.fitMode,
+        fit: nextLayer === 'board'
+          ? whiteboardFitForDisplayMode(whiteboardDisplay.displayMode)
+          : current.fit ?? pageSettings.fitMode,
     };
     const targetPageCount = nextLayer === 'board'
       ? whiteboardPages.length
       : sizes?.length ?? meta?.pageCount ?? 1;
     const target = normalizeLayerView({
       ...targetBase,
+      zoom: nextLayer === 'board' && whiteboardDisplay.displayMode === 'stretch' ? 1 : targetBase.zoom,
       page: Math.max(1, Math.min(targetPageCount, targetBase.page)),
     });
     const updatedViews = { ...nextViews, [nextLayer]: target };
