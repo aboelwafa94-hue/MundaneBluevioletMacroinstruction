@@ -1,6 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
+import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
@@ -35,7 +36,7 @@ import { useCalculator } from '@/components/calculator';
 import { useFloatingBubble } from '@/components/floating-bubble-stack';
 import {
   annKey, clearPdfAnnotations, clearPresentationAnnotations, deleteBlob, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, listAnnotationPageNumbers, putBlob, restorePdfAnnotations, uid,
-  listDocs, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Layer,
+  listDocs, listFolders, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Folder, type Layer,
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
@@ -114,6 +115,7 @@ import { useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
 import {
   captureWorkspaceSnapshot, WORKSPACE_LAYOUT_STORAGE_KEY, WORKSPACE_VIEW_PREFIX,
 } from '@/lib/workspace-snapshots';
+import { applyWorkspaceLibraryPickToLayout } from '@/lib/workspace-library-picker.mjs';
 import handModeDarkIconUrl from '../assets/mode-switch/hand-dark.png?url';
 import handModeLightIconUrl from '../assets/mode-switch/hand-light.png?url';
 import penModeDarkIconUrl from '../assets/mode-switch/pen-dark.png?url';
@@ -222,6 +224,7 @@ const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control'
 const documentSettingKey = (key: string, docId: string) => `${key}:${docId}`;
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' } & ReaderControlsVisibility;
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
+type WorkspaceOpenMode = WorkspaceMode;
 type WorkspacePane = 'primary' | 'secondary';
 type PaneZoomSyncRequest = { targetPane: WorkspacePane; targetDocId: string; zoom: number; revision: number };
 type WorkspaceLayoutState = {
@@ -424,6 +427,8 @@ export default function WorkspaceRoute() {
   const lastWorkspaceTabTap = useRef<{ docId: string; at: number } | null>(null);
   const [tabManagementMenuDocId, setTabManagementMenuDocId] = useState<string | null>(null);
   const [tabDocumentChooser, setTabDocumentChooser] = useState<{ action: 'split' | 'float'; activeDocId: string } | null>(null);
+  const [workspacePickerMode, setWorkspacePickerMode] = useState<WorkspaceOpenMode | null>(null);
+  const [workspacePickerAnchorDocId, setWorkspacePickerAnchorDocId] = useState('');
   useEffect(() => {
     if (!openDocumentsDrawer) return;
     const closeDrawerFromDocumentSurface = (event: PointerEvent) => {
@@ -472,6 +477,8 @@ export default function WorkspaceRoute() {
     readJSON<boolean>(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, false),
   );
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
+  const [libraryFolders, setLibraryFolders] = useState<Folder[]>([]);
+  const [libraryDocsLoaded, setLibraryDocsLoaded] = useState(false);
   const [floatingPdfThumbnailFallbacks, setFloatingPdfThumbnailFallbacks] = useState<Record<string, string>>({});
   const floatingPdfThumbnailRequests = useRef(new Set<string>());
   const [draggingDivider, setDraggingDivider] = useState(false);
@@ -576,6 +583,46 @@ export default function WorkspaceRoute() {
     currentLocation, flushWorkspacePanes, layout.activePane, layout.primaryId, layout.secondaryId, navigate,
     persistSessionSnapshotNow, t, toast,
   ]);
+  const beginWorkspaceLibraryPick = (mode: WorkspaceOpenMode) => {
+    const anchorDocId = layout.activePane === 'secondary' && layout.secondaryId
+      ? layout.secondaryId
+      : layout.primaryId || id;
+    if (!anchorDocId) {
+      toast({ title: t('افتح ملفًا أولًا قبل اختيار طريقة العرض', 'Open a file before choosing a view mode') });
+      return;
+    }
+    setWorkspacePickerAnchorDocId(anchorDocId);
+    setWorkspacePickerMode(mode);
+  };
+  const selectWorkspaceLibraryDocument = async (selectedDocId: string) => {
+    const mode = workspacePickerMode;
+    const anchorDocId = workspacePickerAnchorDocId;
+    if (!mode || !anchorDocId) return;
+    const nextLayout = applyWorkspaceLibraryPickToLayout(layout, {
+      mode,
+      anchorDocId,
+      selectedDocId,
+    });
+    if (!nextLayout) {
+      toast({ title: t('اختر ملفًا مختلفًا عن الملف الحالي لهذا الوضع', 'Choose a different file for this view mode') });
+      return;
+    }
+    try {
+      await flushWorkspacePanes();
+      persistSessionSnapshotNow();
+      setLayout(nextLayout);
+      setWorkspacePickerMode(null);
+      setWorkspacePickerAnchorDocId('');
+      const nextPath = `/document/${encodeURIComponent(nextLayout.primaryId)}`;
+      if (currentLocation.split('?')[0] !== nextPath) navigate(nextPath);
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل تغيير مساحة العمل', 'Could not save annotations before changing the workspace'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+    }
+  };
   useEffect(() => {
     scheduleSessionSnapshotSave();
     return () => {
@@ -605,7 +652,15 @@ export default function WorkspaceRoute() {
   useEffect(() => { writeJSON(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, showScientificLibraryShortcut); }, [showScientificLibraryShortcut]);
   useEffect(() => {
     let alive = true;
-    const refresh = () => { void listDocs().then((docs) => { if (alive) setLibraryDocs(docs); }).catch(() => undefined); };
+    const refresh = () => {
+      void Promise.all([listDocs(), listFolders()]).then(([docs, folders]) => {
+        if (alive) {
+          setLibraryDocs(docs);
+          setLibraryFolders(folders);
+          setLibraryDocsLoaded(true);
+        }
+      }).catch(() => { if (alive) setLibraryDocsLoaded(true); });
+    };
     refresh();
     const unsubscribe = onLibraryChange(refresh);
     return () => { alive = false; unsubscribe(); };
@@ -681,32 +736,6 @@ export default function WorkspaceRoute() {
     navigate(`/document/${encodeURIComponent(next.primaryId)}`);
   };
   const toggleSplitOrientation = () => setLayout((current) => toggleWorkspaceSplitOrientation(current));
-  const setMode = (mode: WorkspaceMode) => {
-    if (mode === 'single' && layout.secondaryId && layout.primaryId === layout.secondaryId) {
-      persistPaneView(layout.primaryId, layout.activePane);
-    }
-    setLayout((current) => {
-    if (mode === 'single' && current.secondaryId && current.primaryId === current.secondaryId) {
-      return {
-        ...current, mode, secondaryId: null, activePane: 'primary', maximizedPane: null,
-        primaryViewSource: current.activePane,
-      };
-    }
-    if (mode === 'single' && current.activePane === 'secondary' && current.secondaryId) {
-      return { ...current, mode, primaryId: current.secondaryId, secondaryId: null, activePane: 'primary', maximizedPane: null, primaryViewSource: null };
-    }
-    return {
-      ...current, mode, maximizedPane: null,
-      activePane: mode === 'single' ? 'primary' : current.activePane,
-      primaryViewSource: null,
-    };
-    });
-  };
-  const chooseMode = (mode: WorkspaceMode) => {
-    const nextPrimary = mode === 'single' && layout.activePane === 'secondary' && layout.secondaryId ? layout.secondaryId : layout.primaryId;
-    setMode(mode);
-    if (nextPrimary && nextPrimary !== layout.primaryId) navigate(`/document/${encodeURIComponent(nextPrimary)}`);
-  };
   const activateTab = (docId: string) => {
     const nextPrimary = layout.mode === 'single'
       ? docId
@@ -1405,14 +1434,32 @@ export default function WorkspaceRoute() {
           </div>;
         })}
       </div>
-      <select aria-label={t('إضافة مستند لمساحة العمل', 'Add document to workspace')} title={t('إضافة ملف إلى مساحة العمل', 'Add a document to the workspace')} data-testid="select-add-workspace-document" value="" onChange={(event) => addDocument(event.target.value)} className="h-7 max-w-28 rounded-md border border-border/80 bg-background px-1.5 text-[11px] sm:max-w-32 sm:text-xs">
-        <option value="">{t('+ ملف', '+ PDF')}</option>
-        {libraryDocs.filter((doc) => !layout.openIds.includes(doc.id)).map((doc) => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
-      </select>
-      <select aria-label={t('وضع مساحة العمل', 'Workspace mode')} title={t('وضع مساحة العمل', 'Workspace mode')} data-testid="select-workspace-mode" value={layout.mode} onChange={(event) => chooseMode(event.target.value as WorkspaceMode)} className="h-7 max-w-24 rounded-md border border-border/80 bg-background px-1 sm:max-w-none sm:px-1.5 text-[11px] sm:text-xs">
-        <option value="single">{t('ملف واحد', 'Single PDF')}</option><option value="split">{t('تقسيم', 'Split View')}</option>
-        <option value="floating">{t('نافذة عائمة', 'Floating PDF')}</option><option value="compare">{t('مقارنة', 'Compare')}</option>
-      </select>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" data-testid="button-workspace-open-mode-menu"
+            aria-label={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
+            title={t('اختيار طريقة فتح ملف من المكتبة', 'Choose how to open a library file')}
+            className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-border/80 text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Layers aria-hidden="true" className="size-[18px]" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" side="bottom" sideOffset={6} className="theme-chrome z-[100] w-64 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
+          <DropdownMenuLabel className="text-xs">{t('اختر طريقة العرض ثم اختر ملفًا من المكتبة', 'Choose a view mode, then select a library file')}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem data-testid="workspace-open-mode-single" onSelect={() => beginWorkspaceLibraryPick('single')} className="min-h-11 gap-2.5">
+            <FilePlus2 aria-hidden="true" className="size-4" /><span>{t('ملف واحد', 'Single file')}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem data-testid="workspace-open-mode-split" onSelect={() => beginWorkspaceLibraryPick('split')} className="min-h-11 gap-2.5">
+            <PanelLeft aria-hidden="true" className="size-4" /><span>{t('تقسيم الشاشة', 'Split screen')}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem data-testid="workspace-open-mode-floating" onSelect={() => beginWorkspaceLibraryPick('floating')} className="min-h-11 gap-2.5">
+            <PictureInPicture2 aria-hidden="true" className="size-4" /><span>{t('نافذة عائمة', 'Floating window')}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem data-testid="workspace-open-mode-compare" onSelect={() => beginWorkspaceLibraryPick('compare')} className="min-h-11 gap-2.5">
+            <ArrowLeftRight aria-hidden="true" className="size-4" /><span>{t('مقارنة الملفات', 'Compare files')}</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {(layout.mode === 'split' || layout.mode === 'compare') && <>
         <select aria-label={t('اتجاه التقسيم', 'Split orientation')} data-testid="select-split-orientation" value={layout.orientation} onChange={(event) => patchLayout({ orientation: event.target.value as WorkspaceLayoutState['orientation'] })} className="h-7 max-w-24 rounded-md border border-border/80 bg-background px-1 sm:max-w-none sm:px-1.5 text-[11px] sm:text-xs">
           <option value="vertical">{t('جنبًا لجنب', 'Side by side')}</option><option value="horizontal">{t('فوق وتحت', 'Top and bottom')}</option>
@@ -1473,6 +1520,21 @@ export default function WorkspaceRoute() {
         </div>
       </DialogContent>
     </Dialog>
+    {workspacePickerMode && <WorkspaceLibraryPicker
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          setWorkspacePickerMode(null);
+          setWorkspacePickerAnchorDocId('');
+        }
+      }}
+      mode={workspacePickerMode}
+      anchorDocId={workspacePickerAnchorDocId}
+      documents={libraryDocs}
+      folders={libraryFolders}
+      loading={!libraryDocsLoaded}
+      onSelect={selectWorkspaceLibraryDocument}
+    />}
     <div
       ref={bodyRef}
       onPointerMove={(event) => { moveFloatingDrag(event); moveFloatingResize(event); }}

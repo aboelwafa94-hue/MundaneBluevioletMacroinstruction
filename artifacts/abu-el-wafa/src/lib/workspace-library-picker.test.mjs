@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { applyWorkspaceLibraryPickToLayout } from './workspace-library-picker.mjs';
+
+const workspace = readFileSync(fileURLToPath(new URL('../pages/workspace.tsx', import.meta.url)), 'utf8');
+const library = readFileSync(fileURLToPath(new URL('../pages/library.tsx', import.meta.url)), 'utf8');
+const layout = () => ({
+  openIds: ['current', 'older'],
+  primaryId: 'current',
+  secondaryId: null,
+  mode: 'single',
+  activePane: 'primary',
+  maximizedPane: null,
+  primaryViewSource: null,
+  floating: { x: 1, y: 2, width: 300, height: 400, opacity: 90, pinned: false, hidden: true },
+});
+
+test('single mode changes the visible document without closing other tabs', () => {
+  const current = layout();
+  const result = applyWorkspaceLibraryPickToLayout(current, { mode: 'single', anchorDocId: 'current', selectedDocId: 'next' });
+  assert.deepEqual(current.openIds, ['current', 'older']);
+  assert.equal(result?.primaryId, 'next');
+  assert.equal(result?.secondaryId, null);
+  assert.equal(result?.mode, 'single');
+  assert.deepEqual(result?.openIds, ['current', 'older', 'next']);
+});
+
+test('split, floating, and compare keep the active file and other open tabs', () => {
+  for (const mode of ['split', 'floating', 'compare']) {
+    const result = applyWorkspaceLibraryPickToLayout(layout(), { mode, anchorDocId: 'current', selectedDocId: 'next' });
+    assert.equal(result?.primaryId, 'current');
+    assert.equal(result?.secondaryId, 'next');
+    assert.equal(result?.mode, mode);
+    assert.deepEqual(result?.openIds, ['current', 'older', 'next']);
+    if (mode === 'floating') {
+      assert.equal(result?.activePane, 'secondary');
+      assert.equal(result?.floating.hidden, false);
+    }
+  }
+});
+
+test('same-file secondary picks are rejected without changing the workspace', () => {
+  const current = layout();
+  assert.equal(
+    applyWorkspaceLibraryPickToLayout(current, { mode: 'split', anchorDocId: 'current', selectedDocId: 'current' }),
+    null,
+  );
+  assert.equal(current.secondaryId, null);
+  assert.deepEqual(current.openIds, ['current', 'older']);
+});
+
+test('one icon menu offers all modes and stays above the workspace toolbar arrow', () => {
+  assert.match(workspace, /data-testid="button-workspace-open-mode-menu"/);
+  assert.doesNotMatch(workspace, /data-testid="select-add-workspace-document"/);
+  assert.doesNotMatch(workspace, /data-testid="select-workspace-mode"/);
+  for (const mode of ['single', 'split', 'floating', 'compare']) {
+    assert.match(workspace, new RegExp(`data-testid="workspace-open-mode-${mode}"`));
+    assert.match(workspace, new RegExp(`beginWorkspaceLibraryPick\\('${mode}'\\)`));
+  }
+  assert.match(workspace, /DropdownMenuContent align="end" side="bottom" sideOffset=\{6\} className="theme-chrome z-\[100\]/);
+});
+
+test('the picker is a floating dialog in the workspace and reuses the library book cards', () => {
+  assert.match(workspace, /<WorkspaceLibraryPicker/);
+  assert.match(workspace, /onSelect=\{selectWorkspaceLibraryDocument\}/);
+  assert.doesNotMatch(workspace, /navigate\('\/\?workspacePicker=1'\)/);
+  assert.match(library, /export function WorkspaceLibraryPicker/);
+  assert.match(library, /<LibraryGrid density=\{density\}>/);
+  assert.match(library, /pickerMode/);
+  assert.match(library, /data-testid="input-workspace-library-picker-search"/);
+  assert.match(library, /overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y/);
+  assert.match(library, /workspace-library-picker-filter-\$\{value\}/);
+});
