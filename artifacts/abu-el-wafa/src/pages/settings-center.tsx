@@ -75,6 +75,7 @@ import {
 } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
+import { SystemControlBarSettings } from '@/components/system-control-bar-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
   type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
@@ -2200,6 +2201,7 @@ export default function SettingsCenterPage() {
               }
             </div>
           </SettingCard>
+          <SystemControlBarSettings />
           {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}

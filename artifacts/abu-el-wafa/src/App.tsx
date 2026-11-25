@@ -21,6 +21,7 @@ import LocalSyncPage from '@/pages/local-sync';
 import { StartupSplash } from '@/components/startup-splash';
 import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
+import { isWindowsDesktopRuntime, readSystemControlBarSettings } from '@/lib/system-control-bar';
 
 const AdviceLibraryPage = lazy(() => import('@/pages/advice-library'));
 
@@ -116,6 +117,7 @@ function RoutedApplication() {
         <RemoteProvider>
           <CalculatorProvider>
             <WorkspaceSnapshotSessionProvider>
+              <SystemControlBarStartup />
               <AndroidIncomingPdfBridge />
               <Router />
             </WorkspaceSnapshotSessionProvider>
@@ -127,6 +129,14 @@ function RoutedApplication() {
       </TooltipProvider>
     </SettingsProvider>
   );
+}
+
+function SystemControlBarStartup() {
+  useEffect(() => {
+    if (!isWindowsDesktopRuntime() || !readSystemControlBarSettings().enabled) return;
+    void invoke('system_bar_open').catch((error) => console.error('Could not open System Control Bar', error));
+  }, []);
+  return null;
 }
 
 function RoutedErrorBoundary({ children }: { children: ReactNode }) {
