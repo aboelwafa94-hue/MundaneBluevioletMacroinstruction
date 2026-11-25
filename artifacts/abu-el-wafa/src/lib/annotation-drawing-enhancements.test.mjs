@@ -108,42 +108,57 @@ test('ink, fountain, felt-tip, brush, and graphite tools render with distinct st
   const brush = renderBrush('brush', [0.6, 1, 0.7]);
   const pencil = renderBrush('pencil');
   const pencil2b = renderBrush('pencil-2b');
+  const marker = renderBrush('marker');
   const pressureBallpoint = renderBrush('pen', [0.6, 1, 0.7]);
   const pressureFountain = renderBrush('fountain', [0.6, 1, 0.7]);
   const pressureBrush = renderBrush('brush', [0.6, 1, 0.7]);
+  const pressureMarker = renderBrush('marker', [0.6, 1, 0.7]);
   const pressurePencil = renderBrush('pencil', [0.6, 1, 0.7]);
   const pressureFeltTip = renderBrush('felt-tip', [0.6, 1, 0.7]);
+  const highlighter = renderToStaticMarkup(React.createElement(AnnShape, {
+    o: { id: 'highlighter', type: 'highlight', color: '#154f82', width: 4, opacity: 0.88, points: [0, 0, 15, 8, 30, 0] },
+  }));
   const constantPressure = [0.9, 0.9, 0.9];
   assert.match(ballpoint, /stroke-width="4"/);
   assert.match(fountain, /fill-opacity="1"/);
-  assert.match(feltTip, /stroke-width="4\.64"/);
-  assert.match(brush, /stroke-opacity="0\.18"/);
+  assert.match(feltTip, /stroke-width="5\.28"/);
+  assert.match(brush, /stroke-opacity="0\.24"/);
   assert.doesNotMatch(brush, /stroke-dasharray=/);
   assert.notEqual(ballpoint, fountain);
   assert.notEqual(fountain, feltTip);
   assert.notEqual(fountain, brush);
+  assert.notEqual(ballpoint, marker);
   assert.notEqual(pressureBallpoint, pressureFountain);
   assert.notEqual(pressureFountain, pressureFeltTip);
   assert.notEqual(pressureFountain, pressureBrush);
+  assert.notEqual(pressureMarker, pressureBallpoint);
   assert.equal(renderBrush('fountain', constantPressure), fountain);
   assert.equal(renderBrush('felt-tip', constantPressure), feltTip);
   assert.equal(renderBrush('brush', constantPressure), brushWithoutPressure);
   assert.notEqual(pencil, pencil2b);
+  assert.match(marker, /fill="#154f82" fill-opacity="0\.94"/);
   assert.match(pressurePencil, /stroke-dasharray=/);
-  assert.match(pressureFeltTip, /fill-opacity="0\.2"/);
+  assert.match(pressureFeltTip, /fill-opacity="0\.24"/);
+  assert.notEqual(highlighter, ballpoint);
+  assert.notEqual(highlighter, marker);
+  assert.equal(new Set([ballpoint, fountain, feltTip, brushWithoutPressure, pencil, pencil2b, marker, highlighter]).size, 8);
 });
 
-test('fountain and brush vary across the same stroke body without relying on pressure', () => {
+test('fountain, brush, and chisel marker vary across the same stroke body without pressure', () => {
   const points = [0, 0, 10, 0, 20, 0, 25, 5, 25, 15, 20, 20, 10, 20, 0, 20];
   const fountain = inkNibWidthFactors(points, undefined, 'fountain');
   const brush = inkNibWidthFactors(points, undefined, 'brush');
+  const marker = inkNibWidthFactors(points, undefined, 'marker');
   const pressure = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3];
   const pressuredFountain = inkNibWidthFactors(points, pressure, 'fountain');
   const pressuredBrush = inkNibWidthFactors(points, pressure, 'brush');
   const range = (values) => Math.max(...values) - Math.min(...values);
   assert.ok(range(fountain) > 0.4, `fountain body width range: ${range(fountain)}`);
   assert.ok(range(brush) > 0.4, `brush body width range: ${range(brush)}`);
+  assert.ok(range(marker) > 0.3, `marker body width range: ${range(marker)}`);
   assert.notDeepEqual(fountain, brush);
+  assert.notDeepEqual(fountain, marker);
+  assert.notDeepEqual(brush, marker);
   assert.notDeepEqual(pressuredFountain, fountain);
   assert.notDeepEqual(pressuredBrush, brush);
   assert.equal(hasVariableWidthFactors([0.9, 0.9, 0.9]), false);

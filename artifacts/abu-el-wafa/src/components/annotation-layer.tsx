@@ -495,8 +495,10 @@ function CrystalLatticeGuide({ object }: { object: PolygonObj }) {
 }
 
 function PenStroke({ o }: { o: StrokeObj }) {
-  const d = o.brush === 'fountain' || o.brush === 'brush' || o.widths ? '' : strokePath(o.points, o.breaks);
-  const centerPath = strokePath(o.points, o.breaks);
+  const d = o.brush === 'fountain' || o.brush === 'brush' || o.brush === 'marker' || o.widths ? '' : strokePath(o.points, o.breaks);
+  const centerPath = o.brush === 'pencil' || o.brush === 'pencil-2b' || o.brush === 'felt-tip'
+    ? strokePath(o.points, o.breaks)
+    : d;
   const pressureStroke = !!o.widths;
   const round = (o.roundness ?? (o.brush === 'marker' ? 0 : 100)) >= 50;
   let body;
@@ -509,13 +511,13 @@ function PenStroke({ o }: { o: StrokeObj }) {
     </>;
   } else if (o.brush === 'brush') {
     const nibWidths = inkNibWidthFactors(o.points, o.widths, 'brush', o.breaks);
-    const bristleOffset = Math.max(0.25, o.width * 0.18);
+    const bristleOffset = Math.max(0.35, o.width * 0.24);
     body = <>
       <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color} fillOpacity={0.92} />
       <path d={strokePath(offsetStrokePoints(o.points, -bristleOffset, o.breaks), o.breaks)} fill="none" stroke={o.color}
-        strokeOpacity={0.18} strokeWidth={Math.max(0.35, o.width * 0.12)} strokeLinecap="round" strokeLinejoin="round" />
+        strokeOpacity={0.24} strokeWidth={Math.max(0.35, o.width * 0.1)} strokeLinecap="round" strokeLinejoin="round" />
       <path d={strokePath(offsetStrokePoints(o.points, bristleOffset, o.breaks), o.breaks)} fill="none" stroke={o.color}
-        strokeOpacity={0.18} strokeWidth={Math.max(0.35, o.width * 0.12)} strokeLinecap="round" strokeLinejoin="round" />
+        strokeOpacity={0.16} strokeWidth={Math.max(0.35, o.width * 0.08)} strokeLinecap="round" strokeLinejoin="round" />
       <VariableStrokeCaps o={{ ...o, widths: nibWidths }} />
     </>;
   } else if (pressureStroke && (!o.brush || o.brush === 'pen')) {
@@ -525,43 +527,40 @@ function PenStroke({ o }: { o: StrokeObj }) {
       <VariableStrokeCaps o={o} />
     </>;
   } else if (o.brush === 'pencil' || o.brush === 'pencil-2b') {
-    // Graphite: soft translucent core plus a thin offset grain line.
-    body = (
-      <g opacity={o.brush === 'pencil-2b' ? 0.96 : 0.82}>
-        {pressureStroke && <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)}
-          fill={o.color} fillOpacity={o.brush === 'pencil-2b' ? 0.45 : 0.3} />}
-        <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={0.7} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
-        <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={o.brush === 'pencil-2b' ? 0.68 : 0.55}
-          strokeWidth={o.width * (o.brush === 'pencil-2b' ? 0.5 : 0.4)}
-          strokeDasharray={`${o.width * 1.6} ${o.width * 0.7}`}
-          transform={`translate(${o.width * 0.22} ${o.width * 0.18})`} strokeLinecap="round" />
-      </g>
-    );
+    // HB stays lighter and dry; 2B lays a denser, darker graphite grain along the full stroke.
+    const softGrade = o.brush === 'pencil';
+    body = <>
+      {pressureStroke && <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)}
+        fill={o.color} fillOpacity={softGrade ? 0.28 : 0.5} />}
+      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={softGrade ? 0.62 : 0.86}
+        strokeWidth={o.width * (softGrade ? 0.92 : 1.08)} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={softGrade ? 0.42 : 0.58}
+        strokeWidth={Math.max(0.35, o.width * (softGrade ? 0.18 : 0.28))}
+        strokeDasharray={softGrade ? `${o.width * 0.35} ${o.width * 0.72}` : `${o.width * 1.6} ${o.width * 0.38}`}
+        transform={`translate(${o.width * (softGrade ? 0.18 : -0.16)} ${o.width * (softGrade ? 0.22 : -0.18)})`}
+        strokeLinecap="round" strokeLinejoin="round" />
+    </>;
   } else if (o.brush === 'felt-tip') {
     const lineCap = round ? 'round' : 'square';
     const lineJoin = round ? 'round' : 'bevel';
     const variablePressureStroke = hasVariableWidthFactors(o.widths);
     body = <>
       {variablePressureStroke && <>
-        <path d={fountainOutline(o.points, o.widths, o.width * 1.12, o.breaks)} fill={o.color} fillOpacity={0.2} />
-        <path d={fountainOutline(o.points, o.widths, o.width * 0.86, o.breaks)} fill={o.color} fillOpacity={0.88} />
+        <path d={fountainOutline(o.points, o.widths, o.width * 1.22, o.breaks)} fill={o.color} fillOpacity={0.24} />
+        <path d={fountainOutline(o.points, o.widths, o.width * 0.76, o.breaks)} fill={o.color} fillOpacity={0.9} />
         <VariableStrokeCaps o={o} />
       </>}
-      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={variablePressureStroke ? 0.22 : 0.16}
-        strokeWidth={o.width * 1.16} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
+      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={variablePressureStroke ? 0.22 : 0.2}
+        strokeWidth={o.width * 1.32} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
       <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={0.94}
-        strokeWidth={o.width * 0.84} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
-    </>;
-  } else if (pressureStroke && o.brush === 'marker') {
-    body = <>
-      <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color}
-        fillOpacity={0.88} />
-      <VariableStrokeCaps o={o} />
+        strokeWidth={o.width * 0.72} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
     </>;
   } else if (o.brush === 'marker') {
-    // Felt marker: choose chisel or rounded ends.
-    body = <path d={d} fill="none" stroke={o.color} strokeOpacity={0.88} strokeWidth={o.width}
-      strokeLinecap={round ? 'round' : 'square'} strokeLinejoin={round ? 'round' : 'bevel'} />;
+    const nibWidths = inkNibWidthFactors(o.points, o.widths, 'marker', o.breaks);
+    body = <>
+      <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color} fillOpacity={0.94} />
+      <VariableStrokeCaps o={{ ...o, widths: nibWidths }} />
+    </>;
   } else {
     body = <path d={d} fill="none" stroke={o.color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
   }

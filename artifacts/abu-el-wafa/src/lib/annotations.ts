@@ -662,7 +662,7 @@ export function hasVariableWidthFactors(widths: number[] | undefined): widths is
 export function inkNibWidthFactors(
   points: number[],
   pressureFactors: number[] | undefined,
-  style: 'fountain' | 'brush',
+  style: 'fountain' | 'brush' | 'marker',
   breaks: number[] = [],
 ): number[] {
   const pointCount = Math.floor(points.length / 2);
@@ -684,8 +684,12 @@ export function inkNibWidthFactors(
       const orientation = Math.abs(Math.sin(angle - Math.PI / 4));
       let geometryFactor: number;
       if (style === 'fountain') {
-        // A fixed 45° broad nib lays a thin or broad stroke as its direction changes.
-        geometryFactor = 0.5 + orientation * 1.05;
+        // A broad, fixed-angle nib has a fine cross-stroke and a wide downstroke.
+        geometryFactor = 0.1 + orientation * 1.75;
+      } else if (style === 'marker') {
+        // A chisel tip has its own 30° edge orientation, separate from the fountain nib.
+        const chiselOrientation = Math.abs(Math.sin(angle - Math.PI / 6));
+        geometryFactor = 0.32 + chiselOrientation * 0.98;
       } else {
         const hasIncoming = i > start;
         const hasOutgoing = i + 1 < end;
@@ -702,8 +706,8 @@ export function inkNibWidthFactors(
             turnFactor = Math.min(1, Math.acos(cosine) / (Math.PI / 2));
           }
         }
-        // A flexible brush responds to bends while keeping straight strokes near nominal width.
-        geometryFactor = 0.76 + turnFactor * 1.05 + orientation * 0.18;
+        // Brush pressure from bends is visible through the body, even without stylus pressure.
+        geometryFactor = 0.42 + turnFactor * 1.28 + orientation * 0.68;
       }
       const reportedPressure = variablePressure?.[i];
       const pressureFactor = Number.isFinite(reportedPressure)
