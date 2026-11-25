@@ -24,6 +24,8 @@ export type EraserMode = 'stroke' | 'area' | 'object';
 export interface ShapeStyle {
   /** Overall alpha for a shape, including its line, fill, arrowhead, and labels. */
   opacity?: number;
+  /** Keep converted highlighter shapes in the same ink layer as highlighter strokes. */
+  highlightInk?: boolean;
   fillColor?: string | null;
   fillOpacity?: number;
   strokeOpacity?: number;
@@ -146,8 +148,9 @@ export function orderAnnotationsByInkLayer(objects: AnnObj[], highlightBehindInk
   const behindImages = visible.filter((object) => object.type === 'image' && object.placement === 'behind');
   const frontImages = visible.filter((object) => object.type === 'image' && object.placement === 'front');
   const regular = visible.filter((object) => !(object.type === 'image' && (object.placement === 'behind' || object.placement === 'front')));
+  const isHighlight = (object: AnnObj) => object.type === 'highlight' || ('highlightInk' in object && object.highlightInk === true);
   const ordered = highlightBehindInk
-    ? [...regular.filter((object) => object.type === 'highlight'), ...regular.filter((object) => object.type !== 'highlight')]
+    ? [...regular.filter(isHighlight), ...regular.filter((object) => !isHighlight(object))]
     : regular;
   return [...behindImages, ...ordered, ...frontImages];
 }

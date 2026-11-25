@@ -17,6 +17,13 @@ test('Floating Bar can pan from tool buttons on touch without turning a drag int
   assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
 });
 
+test('Shape library keeps wheel, pen, and touch scrolling with a narrow quiet scrollbar', () => {
+  assert.match(component, /shape-picker-scroll max-h-\[min\(56dvh,24rem\)\][^"]*overflow-y-auto overscroll-contain/);
+  assert.match(styles, /\.shape-picker-scroll\s*\{[^}]*scrollbar-width:\s*thin/s);
+  assert.match(styles, /\.shape-picker-scroll::-webkit-scrollbar\s*\{\s*width:\s*4px;\s*height:\s*4px;/);
+  assert.match(styles, /\.shape-picker-scroll::-webkit-scrollbar-button\s*\{\s*display:\s*none;/);
+});
+
 test('Floating Bar keeps mode and presenter controls fixed outside its tool scroller', () => {
   assert.match(component, /const vertical = toolbarDockAxis\(dock\) === 'vertical'/);
   assert.match(component, /toolbar-vertical-scroll flex-col flex-nowrap/);

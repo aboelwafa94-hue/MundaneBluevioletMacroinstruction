@@ -112,11 +112,12 @@ test('highlighter ordering is stable and only changes when requested', () => {
   const items: AnnObj[] = [
     { id: 'ink-before', type: 'pen', brush: 'pen', color: '#111111', width: 2, points: [0, 0, 1, 1] },
     { id: 'highlight-a', type: 'highlight', color: '#ffee00', width: 6, points: [0, 0, 1, 1] },
+    { id: 'highlight-shape', type: 'rect', color: '#ffee00', width: 6, opacity: 0.4, highlightInk: true, x1: 0, y1: 0, x2: 4, y2: 4 },
     { id: 'ink-after', type: 'text', color: '#222222', size: 12, x: 0, y: 0, text: 'x', width: 8 },
     { id: 'highlight-b', type: 'highlight', color: '#ffee00', width: 6, points: [1, 1, 2, 2] },
   ];
-  assert.deepEqual(orderAnnotationsByInkLayer(items).map((item) => item.id), ['ink-before', 'highlight-a', 'ink-after', 'highlight-b']);
-  assert.deepEqual(orderAnnotationsByInkLayer(items, true).map((item) => item.id), ['highlight-a', 'highlight-b', 'ink-before', 'ink-after']);
+  assert.deepEqual(orderAnnotationsByInkLayer(items).map((item) => item.id), ['ink-before', 'highlight-a', 'highlight-shape', 'ink-after', 'highlight-b']);
+  assert.deepEqual(orderAnnotationsByInkLayer(items, true).map((item) => item.id), ['highlight-a', 'highlight-shape', 'highlight-b', 'ink-before', 'ink-after']);
 });
 
 test('newly inserted images remain below both existing and later user ink', () => {

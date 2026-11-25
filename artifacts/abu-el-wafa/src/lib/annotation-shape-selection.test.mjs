@@ -6,19 +6,23 @@ import test from 'node:test';
 const source = await readFile(resolve(import.meta.dirname, '../components/annotation-layer.tsx'), 'utf8');
 const workspaceSource = await readFile(resolve(import.meta.dirname, '../pages/workspace.tsx'), 'utf8');
 
-test('recognition waits for a stationary pen contact and keeps a reversible original', () => {
+test('recognition covers pen, pencil, marker, and highlighter strokes after a stationary hold', () => {
   const hold = source.slice(source.indexOf('const updateShapePreviewWhileInContact'), source.indexOf('const selSet'));
   const pointerMove = source.slice(source.indexOf('const onPointerMove'), source.indexOf('const onPointerUp'));
   const pointerUp = source.slice(source.indexOf('const onPointerUp'), source.indexOf('const cancelPointer'));
   assert.match(hold, /window\.setTimeout/);
+  assert.doesNotMatch(hold, /stroke\.type !== 'pen'/);
+  assert.match(hold, /currentStroke\.type !== 'pen' && currentStroke\.type !== 'highlight'/);
   assert.match(hold, /isSmartShapeHoldStable\(\{/);
   assert.match(hold, /activePointerId: active\?\.id/);
   assert.match(hold, /setDraft\(makeRecognizedAnnotation\(completed, finalShape, pressureWidthFactor\)\)/);
-  assert.match(pointerMove, /updateShapePreviewWhileInContact\(nd, e\.pointerId\)/);
+  assert.match(pointerMove, /nd\.type === 'pen' \|\| nd\.type === 'highlight'\)\s*&& updateShapePreviewWhileInContact\(nd, e\.pointerId\)/);
   assert.match(pointerUp, /clearActiveShapeHoldTimer\(\)/);
   assert.match(pointerUp, /heldShapePreview\?\.stroke\.id === completed\.id/);
+  assert.match(pointerUp, /commitRecognizedShape\(heldShapePreview\.stroke, heldShapePreview\.shape/);
   assert.doesNotMatch(pointerUp, /recognizeSmartShape/);
   assert.match(source, /clearActiveShapeHoldTimer\(\);\s*recognizedShapePreview\.current = null/);
+  assert.match(source, /stroke\.type === 'highlight' \? \{ highlightInk: true \} : \{\}/);
   assert.match(source, /setRestoreStroke\(\{ ids: \[converted\.id\], stroke \}\)/);
   assert.match(source, /onSelect\(\[converted\.id\]\);\s*onToolChange\('select'\)/);
 });

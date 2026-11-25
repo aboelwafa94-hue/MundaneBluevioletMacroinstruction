@@ -311,4 +311,7 @@ test('a hold is cancelled when the pointer lifts, changes stroke, or moves away'
   assert.equal(isSmartShapeHoldStable({ ...base, currentStrokeId: 'stroke-b' }), false);
   assert.equal(isSmartShapeHoldStable({ ...base, endX: 20 }), false);
   assert.equal(isSmartShapeHoldStable({ ...base, gestureKind: 'pencil' }), true);
+  assert.equal(isSmartShapeHoldStable({ ...base, gestureKind: 'highlight' }), true);
+  assert.equal(isSmartShapeHoldStable({ ...base, gestureKind: 'highlight', strokeType: 'highlight' }), true);
+  assert.equal(isSmartShapeHoldStable({ ...base, gestureKind: 'highlight', strokeType: 'image' }), false);
 });
