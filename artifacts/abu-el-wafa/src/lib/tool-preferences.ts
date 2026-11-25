@@ -3,6 +3,7 @@ import {
   type Brush, type EraserMode, type ShapeTool, type Tool,
 } from './annotations';
 import { normalizeStoredColor } from './color-safety.js';
+import { getBrushStudioPreset } from './brush-studio';
 
 export interface ToolPreferences {
   tool: Tool;
@@ -10,6 +11,7 @@ export interface ToolPreferences {
   hl: string;
   level: number;
   brush: Brush;
+  brushPresetId: string | null;
   shape: ShapeTool;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean;
@@ -79,6 +81,9 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     level: Number.isInteger(level) && (level as number) >= 0 && (level as number) <= 3 ? level as number : fallback.level,
     // Marker now belongs to the separate highlighter tool, not the regular pen.
     brush: candidateBrush === 'marker' ? fallback.brush : candidateBrush,
+    brushPresetId: candidate.brushPresetId === null
+      ? null
+      : getBrushStudioPreset(candidate.brushPresetId)?.id ?? fallback.brushPresetId,
     shape: SHAPES.includes(candidate.shape as ShapeTool) ? candidate.shape as ShapeTool : fallback.shape,
     eraserMode: ERASER_MODES.includes(candidate.eraserMode as EraserMode) ? candidate.eraserMode as EraserMode : fallback.eraserMode,
     eraserOnlyHighlighter: typeof candidate.eraserOnlyHighlighter === 'boolean' ? candidate.eraserOnlyHighlighter : fallback.eraserOnlyHighlighter,

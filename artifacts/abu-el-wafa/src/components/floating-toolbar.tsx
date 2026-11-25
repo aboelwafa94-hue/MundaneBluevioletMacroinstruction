@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen, Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
+import { BRUSH_STUDIO_PRESETS, type BrushStudioFamily, type BrushStudioPreset, type BrushStudioState } from '@/lib/brush-studio';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -38,6 +39,8 @@ import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 import {
   shapeSupportsFill, shapeToolStyle, type ShapeLineStyle, type ShapeToolSettings, type ShapeToolStyle,
 } from '@/lib/shape-tool-settings';
+
+const BrushStudioDialog = lazy(() => import('@/components/brush-studio-dialog').then((module) => ({ default: module.BrushStudioDialog })));
 
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
@@ -477,6 +480,7 @@ function radialEntryShowsColor(id: string) {
 }
 const SAMPLE = [4, 22, 14, 12, 26, 8, 38, 14, 50, 22, 62, 16, 74, 8];
 const SAMPLE_W = [0.6, 0.8, 1.1, 1.25, 1, 0.75, 0.6];
+const BRUSH_STUDIO_SAMPLE = [18, 66, 34, 50, 52, 39, 72, 31, 94, 28, 114, 33, 132, 43, 151, 51, 173, 54, 193, 48, 213, 37, 235, 31, 256, 36, 278, 49, 302, 60];
 
 export interface FloatingToolbarProps {
   inputMode: InputMode; onInputMode: (mode: InputMode) => void;
@@ -506,6 +510,13 @@ export interface FloatingToolbarProps {
   smartDock: SmartDockConfig; onSmartDock: (config: SmartDockConfig) => void;
   onOpenCustomizeToolbar: () => void;
   penPresets: PenPreset[]; activePenPreset: number; onPenPreset: (index: number) => void;
+  brushStudioState: BrushStudioState; brushStudioOpen: boolean; brushStudioFamilyFilter: BrushStudioFamily | 'all';
+  brushStudioSelectionId: string | null; activeBrushPresetId: string | null;
+  onOpenBrushStudio: (family: BrushStudioFamily | 'all') => void; onBrushStudioOpenChange: (open: boolean) => void;
+  onBrushStudioFamilyFilterChange: (family: BrushStudioFamily | 'all') => void; onBrushStudioActivePresetChange: (id: string) => void;
+  onAddBrushStudioPreset: (preset: BrushStudioPreset) => void; onRemoveBrushStudioPreset: (preset: BrushStudioPreset) => void;
+  onHideBrushStudioPreset: (preset: BrushStudioPreset) => void; onUnhideBrushStudioPreset: (preset: BrushStudioPreset) => void;
+  onMoveBrushStudioPreset: (preset: BrushStudioPreset, direction: -1 | 1) => void; onUseBrushStudioPreset: (preset: BrushStudioPreset) => void;
   eraserMode: EraserMode; onEraserMode: (mode: EraserMode) => void;
   onTool: (t: Tool) => void; onBrush: (b: Brush) => void; onShape: (s: ShapeTool) => void;
   onColor: (c: string) => void; onPenColor: (c: string) => void; onLevel: (l: number) => void;
@@ -733,6 +744,17 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
   const change = (patch: Partial<DrawingToolProfile>) => p.onDrawingProfileChange(profileId, patch);
   const isTransparentHighlighter = isHighlight && highlightVariant !== 'marker';
   const showRoundness = isHighlight ? !isTransparentHighlighter : ['marker', 'felt-tip', 'brush'].includes(p.brush);
+  const studioFamily: BrushStudioFamily = isPencil ? 'pencil'
+    : isHighlight ? 'marker'
+      : p.brush === 'brush' ? 'brush' : 'pen';
+  const visibleInstalled = p.brushStudioState.installedIds
+    .filter((id) => !p.brushStudioState.hiddenIds.includes(id))
+    .map((id) => BRUSH_STUDIO_PRESETS.find((preset) => preset.id === id))
+    .filter((preset): preset is BrushStudioPreset => !!preset)
+    .filter((preset) => isPencil ? preset.family === 'pencil'
+      : isHighlight ? preset.family === 'marker'
+        : studioFamily === 'brush' ? preset.family === 'brush'
+          : preset.family === 'pen' || preset.family === 'arabic');
   const MarkerIcon = BRUSH_META.marker.icon;
   const pressureLabel = !p.pressureModeEnabled
     ? t('الضغط متوقف من إعدادات القلم العامة؛ لا يُطبّق الآن.', 'Pressure is disabled in general pen settings and is not applied.')
@@ -798,6 +820,76 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
         </div>}
         </section>
       </>}
+      <section data-testid="drawing-my-brushes" className="space-y-1 rounded-lg border border-border/70 bg-background/30 p-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-[10px] font-semibold text-muted-foreground">{t('أدواتي', 'My brushes')}</h4>
+          <button type="button" data-testid={`button-open-brush-studio-${profileKind}`}
+            onClick={() => p.onOpenBrushStudio(studioFamily)}
+            className="min-h-7 rounded-md border border-[hsl(var(--petrol)/.35)] px-2 text-[10px] font-medium text-[hsl(var(--petrol))] hover:bg-[hsl(var(--petrol)/.07)]">
+            {t('استوديو الأقلام', 'Brush Studio')}
+          </button>
+        </div>
+        {visibleInstalled.length ? (
+          <div className="flex gap-1.5 overflow-x-auto pb-1" data-testid={`installed-brushes-${profileKind}`}>
+            {visibleInstalled.map((preset) => (
+              <button key={preset.id} type="button" data-testid={`use-installed-brush-${preset.id}`}
+                aria-pressed={p.activeBrushPresetId === preset.id}
+                onClick={() => { p.onUseBrushStudioPreset(preset); onClose?.(); }}
+                title={t(preset.nameAr, preset.nameEn)}
+                className={cn('flex min-w-[78px] max-w-[96px] shrink-0 flex-col items-center gap-1 rounded-md border px-1.5 py-1 text-[9px] transition-colors',
+                  p.activeBrushPresetId === preset.id ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.08)]' : 'border-border hover:bg-secondary')}>
+                <svg viewBox="0 0 320 90" className="h-6 w-full overflow-visible" aria-hidden="true">
+                  <AnnShape o={{ id: `studio-installed-${preset.id}`, type: 'pen', brush: preset.baseBrush,
+                    brushPresetId: preset.id, color: profile.color, width: Math.max(1.4, profile.width),
+                    opacity: profile.opacity / 100, roundness: 100, points: BRUSH_STUDIO_SAMPLE }} />
+                </svg>
+                <span className="w-full truncate">{t(preset.nameAr, preset.nameEn)}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p data-testid={`status-no-installed-brushes-${profileKind}`} className="py-1 text-[10px] text-muted-foreground">
+            {t('لم تضف أدوات لهذه الفئة بعد.', 'No brushes added in this family yet.')}
+          </p>
+        )}
+      </section>
+      <Suspense fallback={p.brushStudioOpen ? (
+        <div role="status" data-testid="status-loading-brush-studio" className="fixed inset-0 z-[250] grid place-items-center bg-black/30 p-4">
+          <span className="rounded-xl border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-xl">
+            {t('جارٍ فتح استوديو الأقلام…', 'Opening Brush Studio…')}
+          </span>
+        </div>
+      ) : null}>
+      <BrushStudioDialog
+        open={p.brushStudioOpen}
+        onOpenChange={p.onBrushStudioOpenChange}
+        state={p.brushStudioState}
+        familyFilter={p.brushStudioFamilyFilter}
+        onFamilyFilterChange={p.onBrushStudioFamilyFilterChange}
+        activePresetId={p.brushStudioSelectionId}
+        onActivePresetChange={p.onBrushStudioActivePresetChange}
+        previewColor={profile.color}
+        previewWidth={profile.width}
+        previewOpacity={profile.opacity / 100}
+        renderPreview={(preset, input) => (
+          <svg viewBox="0 0 320 90" className="h-24 w-full" role="presentation">
+            <AnnShape o={{ id: `studio-preview-${preset.id}`, type: 'pen', brush: preset.baseBrush,
+              brushPresetId: preset.existingEquivalent ? undefined : preset.id, color: input.color, width: input.width,
+              opacity: input.opacity, roundness: 100, points: BRUSH_STUDIO_SAMPLE }} />
+          </svg>
+        )}
+        onAddPreset={p.onAddBrushStudioPreset}
+        onRemovePreset={p.onRemoveBrushStudioPreset}
+        onHidePreset={p.onHideBrushStudioPreset}
+        onUnhidePreset={p.onUnhideBrushStudioPreset}
+        onMovePreset={p.onMoveBrushStudioPreset}
+        onTryPreset={(preset) => {
+          p.onUseBrushStudioPreset(preset);
+          p.onBrushStudioOpenChange(false);
+          onClose?.();
+        }}
+      />
+      </Suspense>
       <div className="drawing-options-stack">
         <section data-testid="drawing-size-section" className="min-w-0 space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
           <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
@@ -967,6 +1059,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
   const tipSide = dock === 'top' ? 'bottom' : dock === 'bottom' ? 'top' : dock === 'left' ? 'right' : dock === 'right' ? 'left' : 'bottom';
+  const installedStudioPresets = p.brushStudioState.installedIds
+    .filter((id) => !p.brushStudioState.hiddenIds.includes(id))
+    .map((id) => BRUSH_STUDIO_PRESETS.find((preset) => preset.id === id))
+    .filter((preset): preset is BrushStudioPreset => !!preset);
 
   useEffect(() => {
     if (autoCollapseTimerRef.current !== null) {
@@ -1799,6 +1895,29 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'highlight' && <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}><DrawingToolOptionsPanel p={p} profileKind="highlight" onClose={() => setFly(null)} /></Flyout>}
         </div>
+        {installedStudioPresets.length > 0 && (
+          <div data-testid="toolbar-installed-brushes" role="group" aria-label={t('أقلامي المضافة', 'My added brushes')}
+            className={cn('flex shrink-0 items-center gap-0.5', verticalScroll && 'flex-col')}>
+            {installedStudioPresets.map((preset) => {
+              const profileId: DrawingProfileId = preset.family === 'pencil' ? 'pencil'
+                : preset.family === 'marker' ? 'marker'
+                  : preset.family === 'brush' ? 'brush' : 'pen';
+              const profile = p.drawingProfiles[profileId];
+              return (
+                <TBtn key={preset.id} side={tipSide} testId={`tool-brush-studio-${preset.id}`}
+                  label={t(preset.nameAr, preset.nameEn)}
+                  active={p.activeBrushPresetId === preset.id}
+                  onClick={() => { setFly(null); p.onUseBrushStudioPreset(preset); }}>
+                  <svg viewBox="0 0 80 30" className="size-7 overflow-visible" aria-hidden="true">
+                    <AnnShape o={{ id: `toolbar-brush-${preset.id}`, type: 'pen', brush: preset.baseBrush,
+                      brushPresetId: preset.id, color: profile.color, width: Math.max(1.2, profile.width * 0.82),
+                      opacity: profile.opacity / 100, roundness: 100, points: SAMPLE }} />
+                  </svg>
+                </TBtn>
+              );
+            })}
+          </div>
+        )}
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: barOrder.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
             onClick={() => {
