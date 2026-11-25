@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   BookOpen, Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
-  Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut,
+  Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut, Spline,
   Pentagon, Octagon, Diamond, Box, Cuboid, Cylinder, Cone, Pyramid, Star,
   Ruler, Lock, Unlock, Sticker,
 } from 'lucide-react';
@@ -278,7 +278,7 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   line: { icon: Minus, ar: 'خط', en: 'Line', key: 'L' },
   arrow: { icon: MoveUpRight, ar: 'سهم', en: 'Arrow', key: 'A' },
   'curved-arrow': { icon: MoveUpRight, ar: 'سهم منحني', en: 'Curved arrow', key: '' },
-  curve: { icon: MoveUpRight, ar: 'منحنى', en: 'Curve', key: '' },
+  curve: { icon: Spline, ar: 'منحنى', en: 'Curve', key: '' },
   rect: { icon: Square, ar: 'مستطيل', en: 'Rectangle', key: 'R' },
   ellipse: { icon: CircleDot, ar: 'شكل بيضاوي', en: 'Ellipse', key: 'O' },
   circle: { icon: Circle, ar: 'دائرة', en: 'Circle', key: 'C' },
@@ -334,7 +334,7 @@ function ShapeToolPicker({ selected, onSelect, testPrefix, t, settings, onStyleC
     {selected === 'curve' && <label className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-[hsl(var(--petrol)/.3)] bg-secondary/45 px-2 text-[11px]">
       <span className="font-medium">{t('طريقة رسم المنحنى', 'Curve mode')}</span>
       <select aria-label={t('طريقة رسم المنحنى', 'Curve mode')} data-testid={`${testPrefix}-curve-mode`}
-        value={style.curveMode} onChange={(event) => onStyleChange('curve', { curveMode: event.currentTarget.value as ShapeToolStyle['curveMode'] })}
+        value={style.curveMode ?? 'freehand'} onChange={(event) => onStyleChange('curve', { curveMode: event.currentTarget.value as ShapeToolStyle['curveMode'] })}
         className="min-h-8 rounded-md border border-border bg-background px-2">
         <option value="freehand">{t('رسم حر ناعم', 'Smooth freehand')}</option>
         <option value="bezier">{t('بيزيه قابل للتعديل', 'Single Bézier')}</option>

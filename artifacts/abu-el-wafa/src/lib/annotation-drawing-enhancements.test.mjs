@@ -5,6 +5,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { arrowHead, hasVariableWidthFactors, inkNibWidthFactors, normalizeShapeOpacity, offsetStrokePoints, polylineArrowHead, smoothStrokePath } from './annotations.ts';
 import { recognizeSmartShape } from './smart-shape-recognition.mjs';
+import { fitStrokeToCurve } from './smart-curves.mjs';
 
 const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 const toolbar = await readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
@@ -51,6 +52,33 @@ test('the shape gallery exposes a curved-arrow tool and dotted line styling', ()
   assert.match(annotationLayer, /lineStyle === 'dotted'/);
   assert.match(annotationLayer, /<option value="dotted">منقطة<\/option>/);
   assert.match(annotationLayer, /polylineArrowHead\(o\)/);
+});
+
+test('the new curve tool exposes three modes and renders saved geometry as a cubic vector path', () => {
+  assert.match(toolbar, /curve: \{ icon: Spline, ar: 'منحنى'/);
+  assert.match(toolbar, /value=\{style\.curveMode \?\? 'freehand'\}/);
+  assert.match(toolbar, /value="freehand"/);
+  assert.match(toolbar, /value="bezier"/);
+  assert.match(toolbar, /value="custom"/);
+  const curve = {
+    id: 'curve-test', type: 'curve', mode: 'custom', color: '#0f6e73', width: 4, opacity: 0.8,
+    strokeOpacity: 0.7, anchors: fitStrokeToCurve([0, 0, 12, 35, 30, 52, 55, 45, 78, 20], 'custom'),
+  };
+  const markup = renderToStaticMarkup(React.createElement(AnnShape, { o: curve }));
+  assert.match(markup, /data-testid="editable-curve"/);
+  assert.match(markup, /d="M[^"]+C/);
+  assert.match(markup, /stroke="#0f6e73"/);
+  assert.match(markup, /stroke-width="4"/);
+  const exportedSvg = renderToStaticMarkup(React.createElement(StaticAnnotations, { objects: [curve], w: 320, h: 220 }));
+  assert.match(exportedSvg, /<svg[^>]*viewBox="0 0 320 220"/);
+  assert.match(exportedSvg, /<path[^>]*d="M[^"]+C/);
+  const pointerMove = annotationLayer.slice(annotationLayer.indexOf('const onPointerMove'), annotationLayer.indexOf('const onPointerUp'));
+  const pointerUp = annotationLayer.slice(annotationLayer.indexOf('const onPointerUp'), annotationLayer.indexOf('const cancelPointer'));
+  assert.match(pointerMove, /g\.kind === 'pen' \|\| g\.kind === 'pencil' \|\| g\.kind === 'highlight' \|\| g\.kind === 'curve'/);
+  assert.match(pointerMove, /g\.kind !== 'curve' &&/);
+  assert.match(pointerUp, /fitStrokeToCurve\(completed\.points, g\.curveMode \?\? 'freehand'\)/);
+  assert.match(pointerUp, /hasVariablePressure\(g\)/);
+  assert.match(annotationLayer, /دبل كليك على الخط لإضافة نقطة/);
 });
 
 test('the regular pen stays separate while highlighter settings switch between marker and highlighter', () => {

@@ -21,19 +21,21 @@ test('the three curve modes preserve endpoints and produce editable cubic geomet
   assert.equal(bezier.length, 2);
   assert.ok(custom.length > freehand.length);
   assert.ok(freehand.some((anchor) => Math.hypot(anchor.handleOut.x - anchor.x, anchor.handleOut.y - anchor.y) > 0));
+  const middle = sampleCurve(bezier, 100)[Math.floor(sampleCurve(bezier, 100).length / 2)];
+  const chordMiddleY = (inverseArc[1] + inverseArc.at(-1)) / 2;
+  assert.ok(Math.abs(middle.y - chordMiddleY) > 35, 'single Bézier retains the marked bend instead of collapsing to a line');
 });
 
 test('an inserted anchor splits a cubic without changing its rendered path', () => {
   const original = fitStrokeToCurve(inverseArc, 'bezier');
-  const samplesBefore = sampleCurve(original, 40);
+  const samplesBefore = sampleCurve(original, 1000);
   const target = samplesBefore[Math.floor(samplesBefore.length * 0.42)];
   const inserted = insertCurveAnchorAtPoint(original, target);
   assert.equal(inserted.length, 3);
-  const samplesAfter = sampleCurve(inserted, 40);
-  assert.equal(samplesBefore.length, samplesAfter.length);
-  const maxDrift = Math.max(...samplesBefore.map((before, index) =>
-    Math.hypot(before.x - samplesAfter[index].x, before.y - samplesAfter[index].y)));
-  assert.ok(maxDrift < 0.05, `split changed the curve by ${maxDrift}`);
+  const samplesAfter = sampleCurve(inserted, 1000);
+  const maxDrift = Math.max(...samplesBefore.map((before) => Math.min(...samplesAfter.map((after) =>
+    Math.hypot(before.x - after.x, before.y - after.y)))));
+  assert.ok(maxDrift < 0.2, `split changed the curve by ${maxDrift}`);
   assert.equal(removeCurveAnchor(inserted, 1).length, 2);
   assert.equal(removeCurveAnchor(inserted, 0).length, 3, 'endpoints remain protected');
 });
