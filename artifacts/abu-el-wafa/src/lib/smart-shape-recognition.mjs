@@ -394,23 +394,32 @@ function arrowCandidate(points, diagonal) {
 }
 
 function axesCandidate(points, diagonal) {
-  const vertices = rdp(points, Math.max(1.5, diagonal * 0.035));
-  if (vertices.length !== 3) return null;
-  const [start, corner, end] = vertices;
-  const first = { x: start.x - corner.x, y: start.y - corner.y };
-  const second = { x: end.x - corner.x, y: end.y - corner.y };
-  const firstLength = Math.hypot(first.x, first.y);
-  const secondLength = Math.hypot(second.x, second.y);
-  if (Math.min(firstLength, secondLength) < Math.max(16, diagonal * 0.2)) return null;
-  const perpendicularity = Math.abs(first.x * second.x + first.y * second.y) / (firstLength * secondLength);
-  if (perpendicularity > 0.24) return null;
-  const residual = points.reduce((sum, point) => {
-    return sum + Math.min(
-      pointSegmentDistance(point, start, corner),
-      pointSegmentDistance(point, corner, end),
-    );
-  }, 0) / points.length / diagonal;
-  if (residual > 0.02) return null;
+  if (pathLength(points) / diagonal > 3.2) return null;
+  const vertices = rdp(points, Math.max(1.5, diagonal * 0.1));
+  if (vertices.length < 3 || vertices.length > 7) return null;
+  let best = null;
+  for (let index = 1; index < vertices.length - 1; index++) {
+    const [start, corner, end] = [vertices[0], vertices[index], vertices[vertices.length - 1]];
+    const first = { x: start.x - corner.x, y: start.y - corner.y };
+    const second = { x: end.x - corner.x, y: end.y - corner.y };
+    const firstLength = Math.hypot(first.x, first.y);
+    const secondLength = Math.hypot(second.x, second.y);
+    if (Math.min(firstLength, secondLength) < Math.max(16, diagonal * 0.2)) continue;
+    const perpendicularity = Math.abs(first.x * second.x + first.y * second.y) / (firstLength * secondLength);
+    if (perpendicularity > 0.24) continue;
+    const residual = points.reduce((sum, point) => {
+      return sum + Math.min(
+        pointSegmentDistance(point, start, corner),
+        pointSegmentDistance(point, corner, end),
+      );
+    }, 0) / points.length / diagonal;
+    if (residual > 0.04) continue;
+    if (!best || residual + perpendicularity * 0.04 < best.residual + best.perpendicularity * 0.04) {
+      best = { start, corner, end, first, residual, perpendicularity };
+    }
+  }
+  if (!best) return null;
+  const { start, corner, end, first, residual, perpendicularity } = best;
   const firstIsHorizontal = Math.abs(first.x) >= Math.abs(first.y);
   const snappedStart = firstIsHorizontal
     ? { x: start.x, y: corner.y }
@@ -420,7 +429,7 @@ function axesCandidate(points, diagonal) {
     : { x: end.x, y: corner.y };
   return {
     type: 'axes', points: [snappedStart.x, snappedStart.y, corner.x, corner.y, snappedEnd.x, snappedEnd.y],
-    confidence: Math.min(0.97, 0.97 - residual * 2 - perpendicularity * 0.04),
+    confidence: Math.min(0.97, 0.95 - residual * 0.5 - perpendicularity * 0.04),
   };
 }
 

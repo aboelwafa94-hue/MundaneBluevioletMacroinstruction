@@ -236,6 +236,20 @@ test('snaps a slightly tilted L gesture to exact horizontal and vertical axes', 
   assert.equal(endY, cornerY);
 });
 
+test('straightens a rounded L gesture instead of preserving its curved corner', () => {
+  const firstArm = [
+    { x: 0, y: 230 }, { x: 1, y: 180 }, { x: 5, y: 130 }, { x: 15, y: 90 },
+    { x: 35, y: 50 }, { x: 42, y: 20 }, { x: 25, y: 5 }, { x: 0, y: 0 },
+  ];
+  const secondArm = Array.from({ length: 16 }, (_, index) => ({ x: 240 * index / 15, y: 0 })).slice(1);
+  const shape = recognizeSmartShape(flat([...firstArm, ...secondArm]));
+  assert.equal(shape?.type, 'axes');
+  assert.equal(shape?.points?.length, 6);
+  const [startX, , cornerX, cornerY, , endY] = shape.points;
+  assert.equal(startX, cornerX);
+  assert.equal(endY, cornerY);
+});
+
 test('recognizes a non-orthogonal open connected polyline', () => {
   const points = [...line(0, 0, 48, 0), ...line(48, 0, 70, 38).slice(1)];
   assert.equal(recognizeSmartShape(flat(points))?.type, 'polyline');
