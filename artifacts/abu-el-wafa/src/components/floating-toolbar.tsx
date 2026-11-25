@@ -278,6 +278,7 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   line: { icon: Minus, ar: 'خط', en: 'Line', key: 'L' },
   arrow: { icon: MoveUpRight, ar: 'سهم', en: 'Arrow', key: 'A' },
   'curved-arrow': { icon: MoveUpRight, ar: 'سهم منحني', en: 'Curved arrow', key: '' },
+  curve: { icon: MoveUpRight, ar: 'منحنى', en: 'Curve', key: '' },
   rect: { icon: Square, ar: 'مستطيل', en: 'Rectangle', key: 'R' },
   ellipse: { icon: CircleDot, ar: 'شكل بيضاوي', en: 'Ellipse', key: 'O' },
   circle: { icon: Circle, ar: 'دائرة', en: 'Circle', key: 'C' },
@@ -309,7 +310,7 @@ const SHAPE_META: Record<ShapeTool, { icon: typeof Minus; ar: string; en: string
   'trigonal-cell': { icon: Cuboid, ar: 'الثلاثي', en: 'Trigonal', key: '', constraint: 'a=b=c · α=β=γ' },
 };
 const SHAPE_GROUPS: { id: string; ar: string; en: string; tools: ShapeTool[] }[] = [
-  { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'curved-arrow', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
+  { id: 'basic', ar: 'أدوات أساسية', en: 'Basic tools', tools: ['line', 'arrow', 'curved-arrow', 'curve', 'angle', 'triangle', 'polygon', 'rect', 'ellipse', 'circle'] },
   { id: 'flat', ar: 'أشكال ثنائية الأبعاد', en: '2D shapes', tools: ['square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram'] },
   { id: 'solid', ar: 'أشكال ثلاثية الأبعاد', en: '3D shapes', tools: ['cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone'] },
   { id: 'crystal', ar: 'خلايا الأنظمة البلورية', en: 'Crystal system cells', tools: ['cubic-cell', 'tetragonal-cell', 'orthorhombic-cell', 'monoclinic-cell', 'triclinic-cell', 'hexagonal-cell', 'trigonal-cell'] },
@@ -330,6 +331,16 @@ function ShapeToolPicker({ selected, onSelect, testPrefix, t, settings, onStyleC
     <p data-testid={`${testPrefix}-shape-draw-help`} className="rounded-md bg-secondary/60 px-2 py-1.5 text-[10px] leading-relaxed text-muted-foreground">
       {t('اختر الشكل ثم اسحب بالماوس أو القلم لرسمه؛ اختيار الشكل يفعّل وضع الكتابة تلقائيًا.', 'Choose a shape and drag with a mouse or pen; selecting a shape automatically enables Write mode.')}
     </p>
+    {selected === 'curve' && <label className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-[hsl(var(--petrol)/.3)] bg-secondary/45 px-2 text-[11px]">
+      <span className="font-medium">{t('طريقة رسم المنحنى', 'Curve mode')}</span>
+      <select aria-label={t('طريقة رسم المنحنى', 'Curve mode')} data-testid={`${testPrefix}-curve-mode`}
+        value={style.curveMode} onChange={(event) => onStyleChange('curve', { curveMode: event.currentTarget.value as ShapeToolStyle['curveMode'] })}
+        className="min-h-8 rounded-md border border-border bg-background px-2">
+        <option value="freehand">{t('رسم حر ناعم', 'Smooth freehand')}</option>
+        <option value="bezier">{t('بيزيه قابل للتعديل', 'Single Bézier')}</option>
+        <option value="custom">{t('منحنى مخصص', 'Custom multi-point')}</option>
+      </select>
+    </label>}
     {SHAPE_GROUPS.map((group) => <section key={group.id} className="space-y-1">
       <h4 className="px-1 text-[10px] font-semibold text-muted-foreground">{t(group.ar, group.en)}</h4>
       <div className="grid grid-cols-3 gap-1">

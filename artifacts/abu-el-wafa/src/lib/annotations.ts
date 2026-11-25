@@ -3,6 +3,7 @@
  * scale 1, origin top-left), so zoom only changes the SVG viewBox mapping.
  */
 import { angleFromPolyline, angleMetrics } from './annotation-geometry';
+import { curveHitTest } from './smart-curves.mjs';
 
 export const CRYSTAL_CELL_MODELS = [
   'cubic-cell', 'tetragonal-cell', 'orthorhombic-cell',
@@ -15,7 +16,7 @@ export interface CrystalLatticeParameters {
 }
 
 export type ShapeTool =
-  | 'line' | 'arrow' | 'curved-arrow' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
+  | 'line' | 'arrow' | 'curved-arrow' | 'curve' | 'rect' | 'ellipse' | 'circle' | 'angle' | 'triangle' | 'polygon'
   | 'square' | 'pentagon' | 'hexagon' | 'octagon' | 'diamond' | 'star' | 'trapezoid' | 'parallelogram'
   | 'cube' | 'cuboid' | 'triangular-prism' | 'pyramid' | 'tetrahedron' | 'sphere' | 'cylinder' | 'cone'
   | CrystalCellModel;
@@ -80,6 +81,20 @@ export interface AngleObj extends ShapeStyle {
   vertex: { x: number; y: number }; firstEnd: { x: number; y: number }; secondEnd: { x: number; y: number };
   showMeasurement?: boolean;
 }
+export interface CurveAnchor {
+  x: number;
+  y: number;
+  handleIn: { x: number; y: number };
+  handleOut: { x: number; y: number };
+}
+export interface CurveObj extends ShapeStyle {
+  id: string;
+  type: 'curve';
+  color: string;
+  width: number;
+  anchors: CurveAnchor[];
+  mode: 'freehand' | 'bezier' | 'custom';
+}
 export interface TextObj {
   id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; width: number;
   opacity?: number; fontWeight?: string;
@@ -142,7 +157,7 @@ export interface SolutionCoverObj {
   revealed: boolean; revealProgress?: number;
 }
 export interface ExamQuestionObj { id: string; type: 'exam-question'; color: string; x: number; y: number; width: number; height: number; question: string; options: string[]; correctIndex: number; revealed: boolean; selectedIndex: number | null }
-export type AnnObj = (StrokeObj | ShapeObj | PolygonObj | AngleObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj) & AnnotationObjectMetadata;
+export type AnnObj = (StrokeObj | ShapeObj | PolygonObj | AngleObj | CurveObj | TextObj | ImageObj | SolutionCoverObj | ExamQuestionObj) & AnnotationObjectMetadata;
 
 /** Keeps highlighter strokes above source-page content but below other user ink. */
 export function orderAnnotationsByInkLayer(objects: AnnObj[], highlightBehindInk = false): AnnObj[] {
@@ -203,6 +218,12 @@ export function bbox(o: AnnObj): Box {
   }
   if (o.type === 'image') return imageRotatedBounds(o);
   if (o.type === 'exam-question') return { x: o.x, y: o.y, w: o.width, h: o.height };
+  if (o.type === 'curve') {
+    const points = o.anchors.flatMap((anchor) => [anchor, anchor.handleIn, anchor.handleOut]);
+    const xs = points.map((point) => point.x), ys = points.map((point) => point.y);
+    const pad = o.width / 2;
+    return { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2 };
+  }
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < o.points.length; i += 2) {
@@ -269,6 +290,14 @@ export function translate(o: AnnObj, dx: number, dy: number): AnnObj {
     firstEnd: { x: o.firstEnd.x + dx, y: o.firstEnd.y + dy },
     secondEnd: { x: o.secondEnd.x + dx, y: o.secondEnd.y + dy },
   };
+  if (o.type === 'curve') return {
+    ...o,
+    anchors: o.anchors.map((anchor) => ({
+      x: anchor.x + dx, y: anchor.y + dy,
+      handleIn: { x: anchor.handleIn.x + dx, y: anchor.handleIn.y + dy },
+      handleOut: { x: anchor.handleOut.x + dx, y: anchor.handleOut.y + dy },
+    })),
+  };
   if (o.type === 'triangle' || o.type === 'polyline' || o.type === 'solution-cover') {
     return {
       ...o,
@@ -327,6 +356,17 @@ export function mapAnnotationBetweenPages(
       vertex: { x: x(object.vertex.x), y: y(object.vertex.y) },
       firstEnd: { x: x(object.firstEnd.x), y: y(object.firstEnd.y) },
       secondEnd: { x: x(object.secondEnd.x), y: y(object.secondEnd.y) },
+      width: object.width * averageScale,
+    };
+  }
+  if (object.type === 'curve') {
+    return {
+      ...object,
+      anchors: object.anchors.map((anchor) => ({
+        x: x(anchor.x), y: y(anchor.y),
+        handleIn: { x: x(anchor.handleIn.x), y: y(anchor.handleIn.y) },
+        handleOut: { x: x(anchor.handleOut.x), y: y(anchor.handleOut.y) },
+      })),
       width: object.width * averageScale,
     };
   }
@@ -396,6 +436,7 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
     }
     return false;
   }
+  if (o.type === 'curve') return curveHitTest(o.anchors, x, y, tol + o.width / 2);
   if (o.type === 'angle') {
     const { arcPoints, labelPoint, label } = angleMetrics(o);
     const r = tol + o.width / 2;
@@ -567,7 +608,7 @@ export const BRUSH_WIDTHS: Record<Brush, number[]> = {
   brush: [1.6, 2.8, 4.4, 7],
 };
 export const SHAPES = [
-  'line', 'arrow', 'curved-arrow', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',
+  'line', 'arrow', 'curved-arrow', 'curve', 'rect', 'ellipse', 'circle', 'angle', 'triangle', 'polygon',
   'square', 'pentagon', 'hexagon', 'octagon', 'diamond', 'star', 'trapezoid', 'parallelogram',
   'cube', 'cuboid', 'triangular-prism', 'pyramid', 'tetrahedron', 'sphere', 'cylinder', 'cone',
   ...CRYSTAL_CELL_MODELS,
