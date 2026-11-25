@@ -14,7 +14,7 @@ export interface ShapeToolStyle {
   filled: boolean;
   fillColor: string;
   fillOpacity: number;
-  curveMode: CurveMode;
+  curveMode?: CurveMode;
 }
 
 export interface ShapeToolSettings {

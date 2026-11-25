@@ -43,3 +43,11 @@ test('shape overrides stay independent and filled shapes map to annotation data'
   });
   assert.equal(shapeAnnotationStyle(settings, 'line', 1).fillColor, null);
 });
+
+test('the curve drawing mode is saved per curve tool and invalid values use the safe default', () => {
+  const settings = normalizeShapeToolSettings({
+    tools: { curve: { curveMode: 'custom' }, line: { curveMode: 'not-a-mode' } },
+  });
+  assert.equal(shapeToolStyle(settings, 'curve').curveMode, 'custom');
+  assert.equal(shapeToolStyle(settings, 'line').curveMode, 'freehand');
+});

@@ -219,6 +219,7 @@ export function bbox(o: AnnObj): Box {
   if (o.type === 'image') return imageRotatedBounds(o);
   if (o.type === 'exam-question') return { x: o.x, y: o.y, w: o.width, h: o.height };
   if (o.type === 'curve') {
+    if (!o.anchors.length) return { x: 0, y: 0, w: 0, h: 0 };
     const points = o.anchors.flatMap((anchor) => [anchor, anchor.handleIn, anchor.handleOut]);
     const xs = points.map((point) => point.x), ys = points.map((point) => point.y);
     const pad = o.width / 2;
