@@ -4,8 +4,10 @@ export type BrushStudioFamily = 'pencil' | 'pen' | 'marker' | 'brush' | 'arabic'
 export type BrushStudioSection = 'line-art' | 'sketching' | 'painting' | 'watercolor' | 'materials' | 'arabic';
 export type BrushRenderStyle =
   | 'solid' | 'writing' | 'fountain' | 'fine' | 'marker' | 'marker-rotation' | 'gradient-line'
+  | 'ballpoint' | 'rollerball' | 'gel' | 'brush-pen'
   | 'pencil-hb' | 'pencil-2b' | 'pencil-6b' | 'art-pencil' | 'charcoal' | 'hatching'
   | 'round-brush' | 'hard-edge' | 'soft-edge' | 'round-paint' | 'square-gradient' | 'flat-paint' | 'chalk'
+  | 'crayon' | 'texture' | 'grain'
   | 'shallow-watercolor' | 'dry-streak' | 'worn-brush' | 'watermark-outline' | 'watercolor-paint'
   | 'saturated' | 'blend-1' | 'blend-2' | 'blend-3' | 'fluffy' | 'synthetic' | 'hair-1' | 'hair-2' | 'hair-strands'
   | 'arabic-ruqah' | 'arabic-diwani' | 'arabic-thuluth' | 'arabic-naskh' | 'arabic-nastaliq'
@@ -52,7 +54,11 @@ export const BRUSH_STUDIO_PRESETS: readonly BrushStudioPreset[] = [
   preset('solid-line', 'pen', 'line-art', 'خط ثابت', 'Solid line', 'خط متصل بسمك متجانس.', 'Continuous stroke with even thickness.', 'pen', 'solid', undefined, 'pen'),
   preset('fineliner', 'pen', 'line-art', 'قلم رفيع', 'Fineliner', 'خط دقيق وواضح قليل التغير.', 'Fine, crisp stroke with little variation.', 'felt-tip', 'fine', undefined, 'felt-tip'),
   preset('classic-fountain', 'pen', 'line-art', 'قلم حبر ريشة', 'Classic fountain pen', 'تباين واضح مع اتجاه السن.', 'Clear width contrast from nib direction.', 'fountain', 'fountain', 42, 'fountain'),
-  preset('art-marker', 'marker', 'line-art', 'ماركر فني', 'Art marker', 'خط عريض بسن مائل.', 'Broad stroke from a chisel-like tip.', 'marker', 'marker', 30, 'marker'),
+  preset('ballpoint-pen', 'pen', 'line-art', 'قلم حبر جاف', 'Ballpoint', 'خط جاف متصل وحاد بحواف واضحة.', 'Crisp, dry, continuous line with a compact core.', 'pen', 'ballpoint'),
+  preset('rollerball-pen', 'pen', 'line-art', 'قلم رولربول', 'Rollerball', 'خط حبر سائل متجانس مع قلب أغمق قليلًا.', 'Even liquid-ink line with a slightly denser center.', 'pen', 'rollerball'),
+  preset('gel-pen', 'pen', 'line-art', 'قلم جل', 'Gel pen', 'أثر مشبع ومتصل بحواف نظيفة.', 'Saturated, opaque line with clean edges.', 'pen', 'gel'),
+  preset('brush-pen', 'pen', 'line-art', 'قلم فرشاة', 'Brush pen', 'سن مرن يتسع مع الضغط والميل المبلغ عنه.', 'Flexible nib; width follows reported pressure and tilt.', 'brush', 'brush-pen', 38),
+  preset('art-marker', 'marker', 'line-art', 'ماركر فني', 'Art marker', 'خط عريض بسن مائل.', 'Broad stroke from a chisel-like tip.', 'marker', 'marker', 20, 'marker'),
   preset('gradient-line', 'pen', 'line-art', 'خط متدرج', 'Gradient line', 'حافة لينة تتدرج حول قلب الخط.', 'Soft-edged stroke with a denser center.', 'pen', 'gradient-line'),
   preset('extra-fine-tip', 'pen', 'line-art', 'سن فائق الدقة', 'Extra fine tip', 'خط بالغ الرفع مع بقاء الحواف واضحة.', 'Very thin stroke with crisp edges.', 'felt-tip', 'fine', undefined, 'felt-tip'),
   preset('art-marker-rotation', 'marker', 'line-art', 'ماركر بسن دوّار', 'Art marker (Rotation)', 'يتبدل عرض السن بحسب اتجاه المسار.', 'Chisel width follows the drawn direction.', 'marker', 'marker-rotation', 22),
@@ -61,6 +67,9 @@ export const BRUSH_STUDIO_PRESETS: readonly BrushStudioPreset[] = [
   preset('6b-pencil', 'pencil', 'sketching', 'قلم رصاص 6B', '6B pencil', 'رصاص داكن لين وأعرض.', 'Soft, dark graphite with a broad mark.', 'pencil-2b', 'pencil-6b'),
   preset('art-pencil', 'pencil', 'sketching', 'قلم رصاص فني', 'Art pencil', 'أثر رصاص مرن تتفاوت كثافته.', 'Graphite mark with flexible density.', 'pencil-2b', 'art-pencil'),
   preset('charcoal-stick', 'pencil', 'sketching', 'قلم فحم', 'Charcoal stick', 'أثر فحمي مطفأ وخشن الحواف.', 'Matte charcoal with rough edges.', 'pencil-2b', 'charcoal'),
+  preset('crayon-stick', 'brush', 'materials', 'باستيل شمعي', 'Crayon', 'أثر شمعي خشن بحبيبات ومساحات غير متساوية.', 'Waxy, rough mark with irregular pigment coverage.', 'brush', 'crayon'),
+  preset('textured-brush', 'brush', 'materials', 'فرشاة خامة', 'Texture brush', 'ملمس متكرر ومتفاوت داخل جسم الأثر.', 'Varied procedural grain across the brush body.', 'brush', 'texture'),
+  preset('grain-brush', 'brush', 'materials', 'فرشاة حبيبية', 'Grain brush', 'حبيبات دقيقة موزعة على طول المسار.', 'Fine, distributed grain along the stroke.', 'brush', 'grain'),
   preset('hatching', 'pencil', 'sketching', 'تظليل بخطوط', 'Hatching', 'مجموعة خطوط دقيقة متوازية.', 'Fine, parallel marks for hatching.', 'pencil', 'hatching'),
   preset('ink-pen', 'pen', 'painting', 'قلم حبر', 'Ink pen', 'خط حبر ناعم ومتصل.', 'Smooth, continuous ink stroke.', 'pen', 'solid', undefined, 'pen'),
   preset('round-brush', 'brush', 'painting', 'فرشاة دائرية', 'Round brush', 'جسم مرن ومستدير الأطراف.', 'Flexible body with rounded ends.', 'brush', 'round-brush', undefined, 'brush'),

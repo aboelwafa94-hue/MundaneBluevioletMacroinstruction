@@ -252,3 +252,17 @@ mtime_ms = 1795602899806
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/3ae27f89-cf4b-44e2-82b7-9944c64088b9/5da28398-adf4-44f9-908d-80cf5e5a9118"
 storage_version_token = "1795603039989930"
 content_type = "image/png"
+
+[[outputs]]
+id = "ZqrXRRhB9xuNXtt5JlTXZ"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/tip-geometry-comparison.png"
+type = "image"
+title = "Round, Flat, and Chisel Tip Comparison"
+description = "Three rendered strokes use the same path, width, pressure profile, sample timing, and color."
+logical_id = "34100f49-114f-4938-a3e9-b608764348c8"
+content_hash = "sha256:886d109652f10483e26ec1378e8b6e75387554738dcbde021b29a0ea448b96e9"
+size = 1000675
+mtime_ms = 1795608352814
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/34100f49-114f-4938-a3e9-b608764348c8/2183bed6-56e4-42e8-8eb0-aea123a5741f"
+storage_version_token = "1795608394700657"
+content_type = "image/png"

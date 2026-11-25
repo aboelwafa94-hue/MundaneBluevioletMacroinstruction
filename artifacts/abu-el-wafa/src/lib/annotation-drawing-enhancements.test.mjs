@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { arrowHead, hasVariableWidthFactors, inkNibWidthFactors, normalizeShapeOpacity, offsetStrokePoints, polylineArrowHead, smoothStrokePath } from './annotations.ts';
+import { arrowHead, hasVariableWidthFactors, inkNibWidthFactors, normalizeShapeOpacity, offsetStrokePoints, polylineArrowHead, smoothStrokePath, sweptNibOutline } from './annotations.ts';
 import { recognizeSmartShape } from './smart-shape-recognition.mjs';
 import { fitStrokeToCurve } from './smart-curves.mjs';
 
@@ -165,6 +165,47 @@ test('fountain, brush, and chisel marker vary across the same stroke body withou
   assert.equal(hasVariableWidthFactors([0.6, 1, 0.7]), true);
   assert.equal(offsetStrokePoints(points, 0.7).length, points.length);
   assert.notDeepEqual(offsetStrokePoints(points, 0.7), points);
+});
+
+test('Round, Flat, and Chisel render distinct geometry and flat width follows nib bearing', () => {
+  const points = [0, 0, 12, 2, 24, 7, 36, 14, 48, 20, 60, 21, 72, 17, 84, 8];
+  const widths = [0.62, 0.68, 0.74, 0.82, 0.9, 0.82, 0.74, 0.66];
+  const render = (brush) => renderToStaticMarkup(React.createElement(AnnShape, {
+    o: { id: `tip-${brush}`, type: 'pen', brush, color: '#154f82', width: 18, points, widths },
+  }));
+  const round = render('pen');
+  const flat = render('fountain');
+  const chisel = render('marker');
+  assert.notEqual(round, flat);
+  assert.notEqual(flat, chisel);
+  assert.match(flat, /<path d="M[^"]+" fill="#154f82"/);
+  assert.match(chisel, /<path d="M[^"]+" fill="#154f82" fill-opacity="0\.94"/);
+
+  const bounds = (outline) => {
+    const numbers = (outline.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const xs = numbers.filter((_, index) => index % 2 === 0);
+    const ys = numbers.filter((_, index) => index % 2 === 1);
+    return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  };
+  const horizontal = sweptNibOutline([0, 0, 100, 0], undefined, 20, { kind: 'flat', angleDegrees: 0 });
+  const vertical = sweptNibOutline([0, 0, 0, 100], undefined, 20, { kind: 'flat', angleDegrees: 0 });
+  assert.ok(Math.abs(bounds(horizontal).height - 2) < 0.1, `horizontal flat width: ${bounds(horizontal).height}`);
+  assert.ok(Math.abs(bounds(vertical).width - 20) < 0.1, `vertical flat width: ${bounds(vertical).width}`);
+  assert.notEqual(horizontal, vertical, 'rotating the movement relative to the flat nib must alter the footprint');
+  const chiselHorizontal = sweptNibOutline([0, 0, 100, 0], undefined, 20, { kind: 'chisel', angleDegrees: 20 });
+  const chiselVertical = sweptNibOutline([0, 0, 0, 100], undefined, 20, { kind: 'chisel', angleDegrees: 20 });
+  assert.ok(bounds(chiselVertical).width > bounds(chiselHorizontal).height + 7,
+    "the chisel's projected width must follow its fixed face orientation");
+  const pressureOutline = sweptNibOutline([0, 0, 100, 0], [0.5, 1], 20, { kind: 'flat', angleDegrees: 0 });
+  assert.notEqual(pressureOutline, horizontal, 'reported pressure must scale the same geometric tip');
+  const separated = sweptNibOutline([0, 0, 10, 0, 90, 0, 100, 0], undefined, 20,
+    { kind: 'chisel', angleDegrees: 30 }, [2]);
+  assert.equal((separated.match(/M/g) ?? []).length, 2, 'discontinuous samples must remain separate subpaths');
+  const exported = renderToStaticMarkup(React.createElement(StaticAnnotations, {
+    objects: [{ id: 'flat-export', type: 'pen', brush: 'fountain', color: '#154f82', width: 18, points }],
+    w: 320, h: 160,
+  }));
+  assert.match(exported, /<path d="M[^"]+" fill="#154f82"/);
 });
 
 test('curved arrows use a smooth path and small arrowheads', () => {

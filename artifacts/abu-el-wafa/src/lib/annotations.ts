@@ -68,7 +68,15 @@ export const PENCIL_BRUSHES = ['pencil', 'pencil-2b'] as const satisfies readonl
 export function drawingToolForBrush(brush: Brush): 'pen' | 'pencil' {
   return PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? 'pencil' : 'pen';
 }
-export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; brushPresetId?: string; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
+export interface StrokeObj {
+  id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[];
+  brush?: Brush; brushPresetId?: string; widths?: number[]; breaks?: number[];
+  /** Optional per-sample device orientation; absent on older strokes and unsupported input. */
+  nibRotations?: number[];
+  /** Optional normalized tilt magnitude (0–1), only recorded when the device reports tilt. */
+  tilts?: number[];
+  opacity?: number; roundness?: number;
+}
 export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
 export interface PolygonObj extends ShapeStyle {
   id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[];
@@ -643,6 +651,119 @@ export function fountainOutline(p: number[], ws: number[] | undefined, w: number
     .join('');
 }
 
+export type TipGeometryKind = 'round' | 'flat' | 'chisel';
+export interface TipGeometrySpec {
+  kind: Exclude<TipGeometryKind, 'round'>;
+  /** Default page-space bearing, replaced by reported per-sample orientation when present. */
+  angleDegrees: number;
+  /** Minor-to-major face ratio for the flat edge. */
+  aspectRatio?: number;
+}
+
+interface NibPoint { x: number; y: number }
+
+function nibFaceCorners(width: number, geometry: TipGeometrySpec, rotationDegrees = 0, tilt = 0): NibPoint[] {
+  const angle = (geometry.angleDegrees + rotationDegrees) * Math.PI / 180;
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  const vx = -uy, vy = ux;
+  const halfMajor = width / 2;
+  const baseAspect = geometry.aspectRatio ?? (geometry.kind === 'chisel' ? 0.32 : 0.1);
+  const aspect = baseAspect + Math.max(0, Math.min(1, tilt)) * (0.76 - baseAspect);
+  const halfMinor = Math.max(0.15, width * aspect / 2);
+  const shear = geometry.kind === 'chisel' ? width * (0.34 + Math.max(0, Math.min(1, tilt)) * 0.12) : 0;
+  return [
+    { x: -ux * halfMajor - vx * halfMinor, y: -uy * halfMajor - vy * halfMinor },
+    { x: ux * halfMajor - vx * halfMinor, y: uy * halfMajor - vy * halfMinor },
+    { x: ux * halfMajor + vx * halfMinor + ux * shear, y: uy * halfMajor + vy * halfMinor + uy * shear },
+    { x: -ux * halfMajor + vx * halfMinor + ux * shear, y: -uy * halfMajor + vy * halfMinor + uy * shear },
+  ];
+}
+
+function sweptNibSegmentOutline(
+  points: number[],
+  pressure: number[] | undefined,
+  width: number,
+  geometry: TipGeometrySpec,
+  nibRotations?: number[],
+  tilts?: number[],
+): string {
+  const count = Math.floor(points.length / 2);
+  if (!count) return '';
+  const factors = pressure && hasVariableWidthFactors(pressure) ? pressure : undefined;
+  const faceAt = (index: number) => {
+    const factor = Math.max(0.1, Math.min(2.5, factors?.[index] ?? 1));
+    const corners = nibFaceCorners(
+      width * factor,
+      geometry,
+      Number.isFinite(nibRotations?.[index]) ? nibRotations![index]! : 0,
+      Number.isFinite(tilts?.[index]) ? tilts![index]! : 0,
+    );
+    const x = points[index * 2]!, y = points[index * 2 + 1]!;
+    return corners.map((corner) => ({ x: x + corner.x, y: y + corner.y }));
+  };
+  if (count === 1) {
+    const corners = faceAt(0);
+    return `M${corners.map((point) => `${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join('L')}Z`;
+  }
+  const left: NibPoint[] = [];
+  const right: NibPoint[] = [];
+  const radians = geometry.angleDegrees * Math.PI / 180;
+  const ux = Math.cos(radians), uy = Math.sin(radians);
+  for (let index = 0; index < count; index++) {
+    const before = Math.max(0, index - 1);
+    const after = Math.min(count - 1, index + 1);
+    let tx = points[after * 2]! - points[before * 2]!;
+    let ty = points[after * 2 + 1]! - points[before * 2 + 1]!;
+    let length = Math.hypot(tx, ty);
+    if (length < 0.0001 && index + 1 < count) {
+      tx = points[(index + 1) * 2]! - points[index * 2]!;
+      ty = points[(index + 1) * 2 + 1]! - points[index * 2 + 1]!;
+      length = Math.hypot(tx, ty);
+    }
+    if (length < 0.0001) { tx = ux; ty = uy; length = 1; }
+    const nx = -ty / length, ny = tx / length;
+    const face = faceAt(index);
+    let maxProjection = Number.NEGATIVE_INFINITY, minProjection = Number.POSITIVE_INFINITY;
+    for (const corner of face) {
+      const projection = corner.x * nx + corner.y * ny;
+      maxProjection = Math.max(maxProjection, projection);
+      minProjection = Math.min(minProjection, projection);
+    }
+    let maxX = 0, maxY = 0, maxCount = 0, minX = 0, minY = 0, minCount = 0;
+    for (const corner of face) {
+      const projection = corner.x * nx + corner.y * ny;
+      if (Math.abs(projection - maxProjection) < 0.001) { maxX += corner.x; maxY += corner.y; maxCount++; }
+      if (Math.abs(projection - minProjection) < 0.001) { minX += corner.x; minY += corner.y; minCount++; }
+    }
+    const maximum = { x: maxX / maxCount, y: maxY / maxCount };
+    const minimum = { x: minX / minCount, y: minY / minCount };
+    left.push(maximum);
+    right.push(minimum);
+  }
+  const outline = [...left, ...right.reverse()];
+  return `M${outline.map((point) => `${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join('L')}Z`;
+}
+
+/** Sweep a fixed-orientation flat or chisel nib along a sampled path. */
+export function sweptNibOutline(
+  points: number[],
+  pressure: number[] | undefined,
+  width: number,
+  geometry: TipGeometrySpec,
+  breaks: number[] = [],
+  nibRotations?: number[],
+  tilts?: number[],
+): string {
+  if (!points.length || !Number.isFinite(width) || width <= 0) return '';
+  return strokeRanges(Math.floor(points.length / 2), breaks)
+    .map(([start, end]) => sweptNibSegmentOutline(
+      points.slice(start * 2, end * 2), pressure?.slice(start, end), width, geometry,
+      nibRotations?.slice(start, end), tilts?.slice(start, end),
+    ))
+    .filter(Boolean)
+    .join('');
+}
+
 export function hasVariableWidthFactors(widths: number[] | undefined): widths is number[] {
   if (!widths || widths.length < 2) return false;
   let min = Number.POSITIVE_INFINITY;
@@ -739,25 +860,43 @@ export function offsetStrokePoints(points: number[], distance: number, breaks: n
   return offset;
 }
 
-/** Simplify a stroke keeping per-point width factors aligned. */
-export function simplifyStroke(points: number[], widths: number[] | undefined, minDist = 0.6, breaks: number[] = []): { points: number[]; widths?: number[]; breaks?: number[] } {
-  if (breaks.length) {
-    const outPoints: number[] = [], outWidths: number[] = [], outBreaks: number[] = [];
-    for (const [start, end] of strokeRanges(points.length / 2, breaks)) {
-      if (outPoints.length) outBreaks.push(outPoints.length / 2);
-      const part = simplifyStroke(points.slice(start * 2, end * 2), widths?.slice(start, end), minDist);
-      outPoints.push(...part.points);
-      if (widths) outWidths.push(...(part.widths ?? []));
+/** Simplify a stroke while keeping optional per-sample attributes aligned. */
+export function simplifyStroke(
+  points: number[],
+  widths: number[] | undefined,
+  minDist = 0.6,
+  breaks: number[] = [],
+  samples: { nibRotations?: number[]; tilts?: number[] } = {},
+): { points: number[]; widths?: number[]; breaks?: number[]; nibRotations?: number[]; tilts?: number[] } {
+  const count = Math.floor(points.length / 2);
+  const ranges = strokeRanges(count, breaks);
+  const outPoints: number[] = [];
+  const outWidths: number[] = [];
+  const outNibRotations: number[] = [];
+  const outTilts: number[] = [];
+  const outBreaks: number[] = [];
+  for (const [start, end] of ranges) {
+    if (outPoints.length) outBreaks.push(outPoints.length / 2);
+    const kept = [start];
+    for (let index = start + 1; index < end - 1; index++) {
+      const previous = kept[kept.length - 1]!;
+      if (Math.hypot(points[index * 2]! - points[previous * 2]!, points[index * 2 + 1]! - points[previous * 2 + 1]!) >= minDist) {
+        kept.push(index);
+      }
     }
-    return { points: outPoints, ...(widths ? { widths: outWidths } : {}), ...(outBreaks.length ? { breaks: outBreaks } : {}) };
+    if (end - start > 1) kept.push(end - 1);
+    for (const index of kept) {
+      outPoints.push(points[index * 2]!, points[index * 2 + 1]!);
+      if (widths) outWidths.push(widths[index] ?? 1);
+      if (samples.nibRotations) outNibRotations.push(samples.nibRotations[index] ?? 0);
+      if (samples.tilts) outTilts.push(samples.tilts[index] ?? 0);
+    }
   }
-  if (!widths) return { points: simplify(points, minDist) };
-  if (points.length <= 4) return { points, widths };
-  const op = [points[0], points[1]], ow = [widths[0]];
-  for (let i = 2; i < points.length - 2; i += 2) {
-    const lx = op[op.length - 2], ly = op[op.length - 1];
-    if (Math.hypot(points[i] - lx, points[i + 1] - ly) >= minDist) { op.push(points[i], points[i + 1]); ow.push(widths[i / 2]); }
-  }
-  op.push(points[points.length - 2], points[points.length - 1]); ow.push(widths[widths.length - 1]);
-  return { points: op.map((v) => Math.round(v * 100) / 100), widths: ow.map((v) => Math.round(v * 100) / 100) };
+  return {
+    points: outPoints.map((value) => Math.round(value * 100) / 100),
+    ...(widths ? { widths: outWidths.map((value) => Math.round(value * 100) / 100) } : {}),
+    ...(outBreaks.length ? { breaks: outBreaks } : {}),
+    ...(samples.nibRotations ? { nibRotations: outNibRotations } : {}),
+    ...(samples.tilts ? { tilts: outTilts } : {}),
+  };
 }

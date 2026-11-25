@@ -61,14 +61,23 @@ function visibleIntervals(a, b, eraserSamples, strokeRadius) {
   return visible;
 }
 
-function buildRun(stroke, points, widths, id) {
+function buildRun(stroke, points, widths, nibRotations, tilts, id) {
   return {
     ...stroke,
     id,
     points,
     ...(widths ? { widths } : {}),
+    ...(nibRotations ? { nibRotations } : {}),
+    ...(tilts ? { tilts } : {}),
     ...(stroke.breaks ? { breaks: undefined } : {}),
   };
+}
+
+function interpolatedSample(values, start, end, t) {
+  if (!Array.isArray(values)) return undefined;
+  const a = Number.isFinite(values[start]) ? values[start] : 0;
+  const b = Number.isFinite(values[end]) ? values[end] : a;
+  return a + (b - a) * t;
 }
 
 /**
@@ -90,30 +99,46 @@ export function eraseStrokePartially(stroke, samples, createId) {
   const runs = [];
   let points = [];
   let widths = stroke.widths ? [] : undefined;
+  let nibRotations = stroke.nibRotations ? [] : undefined;
+  let tilts = stroke.tilts ? [] : undefined;
   let changed = false;
   let nextRunId = stroke.id;
 
   const flush = () => {
     if (points.length >= 4) {
-      runs.push(buildRun(stroke, points, widths, nextRunId));
+      runs.push(buildRun(stroke, points, widths, nibRotations, tilts, nextRunId));
       nextRunId = createId();
     }
     points = [];
     widths = stroke.widths ? [] : undefined;
+    nibRotations = stroke.nibRotations ? [] : undefined;
+    tilts = stroke.tilts ? [] : undefined;
   };
-  const append = (point, pressureWidth) => {
+  const append = (point, pressureWidth, nibRotation, tilt) => {
     const lastIndex = points.length / 2 - 1;
     if (lastIndex < 0 || Math.hypot(points[lastIndex * 2] - point.x, points[lastIndex * 2 + 1] - point.y) > 1e-8) {
       points.push(point.x, point.y);
       if (widths) widths.push(pressureWidth ?? 1);
+      if (nibRotations) nibRotations.push(nibRotation ?? 0);
+      if (tilts) tilts.push(tilt ?? 0);
     }
   };
   const appendPiece = (start, end, a, b, index) => {
     const from = interpolatedPoint(a, b, start);
     const to = interpolatedPoint(a, b, end);
     if (start > 1e-8 && points.length) flush();
-    append(from, interpolatedWidth(stroke, index - 1, index, start));
-    append(to, interpolatedWidth(stroke, index - 1, index, end));
+    append(
+      from,
+      interpolatedWidth(stroke, index - 1, index, start),
+      interpolatedSample(stroke.nibRotations, index - 1, index, start),
+      interpolatedSample(stroke.tilts, index - 1, index, start),
+    );
+    append(
+      to,
+      interpolatedWidth(stroke, index - 1, index, end),
+      interpolatedSample(stroke.nibRotations, index - 1, index, end),
+      interpolatedSample(stroke.tilts, index - 1, index, end),
+    );
     if (end < 1 - 1e-8) flush();
   };
 
