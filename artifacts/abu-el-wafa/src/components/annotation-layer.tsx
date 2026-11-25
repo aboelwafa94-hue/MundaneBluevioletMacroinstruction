@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hasVariableWidthFactors, hitTest, imageContentRect, inkNibWidthFactors, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, offsetStrokePoints, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, straightPolylinePath, strokePath,
-  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CurveObj, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
 import {
@@ -40,6 +40,7 @@ import {
 import { useSettings } from '@/lib/settings';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { shapeAnnotationStyle, shapeSupportsFill, type ShapeToolSettings, type ShapeToolStyle } from '@/lib/shape-tool-settings';
+import { curvePath, fitStrokeToCurve, insertCurveAnchorAtPoint, removeCurveAnchor } from '@/lib/smart-curves.mjs';
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true, showRightAngleMarker = showArc }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -375,6 +376,10 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
           <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />
         </g>
       );
+    case 'curve':
+      return <path data-testid="editable-curve" d={curvePath(o.anchors)} fill="none" opacity={objectOpacity}
+        stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width}
+        strokeLinecap="round" strokeLinejoin="round" />;
     case 'rect':
       return <g opacity={objectOpacity} transform={`rotate(${o.rotation ?? 0} ${(o.x1 + o.x2) / 2} ${(o.y1 + o.y2) / 2})`}>
         <rect x={Math.min(o.x1, o.x2)} y={Math.min(o.y1, o.y2)} width={Math.abs(o.x2 - o.x1)} height={Math.abs(o.y2 - o.y1)}
@@ -651,6 +656,8 @@ interface Gesture {
   resize?: { handle: string; start: AnnObj; box: Box };
   rotation?: { start: EditableGeometry; center: { x: number; y: number }; pointerAngle: number };
   spatialRotation?: { start: PolygonObj; pointerX: number; pointerY: number };
+  curveMode?: CurveObj['mode'];
+  curveStyle?: ReturnType<typeof shapeAnnotationStyle>;
 }
 type AngleConstruction = {
   vertex: { x: number; y: number };
@@ -1341,6 +1348,19 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const d: PolygonObj = { id: uid(), type: 'polyline', ...shapeStyleFor('curved-arrow'), points: [p.x, p.y], arrowHead: true, smooth: true, fillColor: null };
       draftRef.current = d;
       setDraft(d);
+    } else if (pointerTool === 'curve') {
+      const style = shapeStyleFor('curve');
+      const mode = shapeToolSettings.tools.curve?.curveMode ?? shapeToolSettings.defaultStyle.curveMode;
+      gesture.current.curveMode = mode;
+      gesture.current.curveStyle = style;
+      const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
+      const d: StrokeObj = {
+        id: uid(), type: 'pen', color: style.color, width: style.width, points: [p.x, p.y],
+        opacity: style.opacity, brush: 'pen',
+        ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}),
+      };
+      draftRef.current = d;
+      setDraft(d);
     } else if (isParametricShape(pointerTool)) {
       const geometry = createParametricGeometry(pointerTool, p, p);
       const d: AnnObj = { id: uid(), type: 'polyline', ...shapeStyleFor(pointerTool), ...geometry };
@@ -1507,7 +1527,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const list = orderAndDedupePointerSamples(events, e.nativeEvent);
     const p = toPage(e);
     if (Math.hypot(p.x - g.sx, p.y - g.sy) > 1.5 / scale) g.moved = true;
-    if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight') {
+    if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight' || g.kind === 'curve') {
       const d = draftRef.current;
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
         const pts = d.points.slice();
@@ -1568,7 +1588,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         }
         const nd: StrokeObj = { ...d, points: pts, ...(ws ? { widths: ws } : {}), ...(breaks.length ? { breaks } : {}) };
         draftRef.current = nd;
-        const keepShapePreview = (nd.type === 'pen' || nd.type === 'highlight')
+        const keepShapePreview = g.kind !== 'curve' && (nd.type === 'pen' || nd.type === 'highlight')
           && updateShapePreviewWhileInContact(nd, e.pointerId);
         if (!keepShapePreview) scheduleDraftRender(nd);
       }
@@ -1669,7 +1689,35 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const g = gesture.current;
     gesture.current = null;
     if (!g) return;
-    if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight') {
+    if (g.kind === 'curve') {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      if (g.pointerType) {
+        onPressureReport(pressureReportForInput(
+          g.pointerType,
+          [g.pressureMin, g.pressureMax].filter((value): value is number => typeof value === 'number'),
+          Date.now(),
+          { tiltObserved: g.tiltObserved },
+        ));
+      }
+      if (g.pointerType === 'pen') onPressureCapability(hasVariablePressure(g) ? 'available' : 'undetected');
+      if (d && (d.type === 'pen' || d.type === 'highlight')) {
+        const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
+        const anchors = fitStrokeToCurve(completed.points, g.curveMode ?? 'freehand');
+        if (anchors.length >= 2) {
+          const pressureFactor = smartShapePressureWidth(1, completed.widths, hasVariablePressure(g));
+          const curve: CurveObj = {
+            id: completed.id, type: 'curve', ...(g.curveStyle ?? shapeStyleFor('curve')),
+            color: completed.color, width: completed.width * pressureFactor,
+            opacity: completed.opacity, anchors, mode: g.curveMode ?? 'freehand',
+          };
+          commitObjects([...objectsRef.current, curve]);
+          onSelect([curve.id]);
+          onToolChange('select');
+        }
+      }
+    } else if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight') {
       const d = draftRef.current;
       draftRef.current = null;
       setDraft(null);
@@ -2078,13 +2126,46 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
               />
             )}
             {displaySelectedGeometry && (
-              <g data-testid="geometry-edit-handles" pointerEvents="none">
+              <g data-testid="geometry-edit-handles" pointerEvents={displaySelectedGeometry.type === 'curve' ? 'auto' : 'none'}>
+                {displaySelectedGeometry.type === 'curve' && <>
+                  <path data-testid="curve-add-point-hit-area" data-annotation-object-id={displaySelectedGeometry.id}
+                    d={curvePath(displaySelectedGeometry.anchors)} fill="none" stroke="transparent"
+                    strokeWidth={18 / scale} pointerEvents="stroke"
+                    onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      const target = toPage(event);
+                      const anchors = insertCurveAnchorAtPoint(displaySelectedGeometry.anchors, target);
+                      if (anchors.length !== displaySelectedGeometry.anchors.length) {
+                        commitObjects(objectsRef.current.map((object) => object.id === displaySelectedGeometry.id
+                          ? { ...displaySelectedGeometry, anchors } : object));
+                      }
+                    }} />
+                  {displaySelectedGeometry.anchors.map((anchor, index) => <g key={`curve-guides-${index}`}>
+                    <line x1={anchor.x} y1={anchor.y} x2={anchor.handleIn.x} y2={anchor.handleIn.y}
+                      stroke="#0f6e73" strokeOpacity={0.45} strokeWidth={1 / scale} />
+                    <line x1={anchor.x} y1={anchor.y} x2={anchor.handleOut.x} y2={anchor.handleOut.y}
+                      stroke="#0f6e73" strokeOpacity={0.45} strokeWidth={1 / scale} />
+                  </g>)}
+                </>}
                 {geometryHandlePositions(displaySelectedGeometry).map((handle) => (
                   handle.kind === 'resize'
                     ? <rect key={handle.id} data-geometry-handle={handle.id} x={handle.x - 6 / scale} y={handle.y - 6 / scale}
                       width={12 / scale} height={12 / scale} rx={2 / scale} fill="#fff" stroke="#0f6e73" strokeWidth={1.5 / scale} />
-                    : <circle key={handle.id} data-geometry-handle={handle.id} cx={handle.x} cy={handle.y} r={7 / scale}
-                      fill={handle.kind === 'vertex' ? '#f7ca63' : '#fff'} stroke="#0f6e73" strokeWidth={1.75 / scale} />
+                    : <circle key={handle.id} data-geometry-handle={handle.id} cx={handle.x} cy={handle.y}
+                      r={(handle.kind === 'control' ? 5 : 7) / scale}
+                      fill={handle.kind === 'vertex' ? '#f7ca63' : handle.kind === 'control' ? '#d9f1ed' : '#fff'}
+                      stroke="#0f6e73" strokeWidth={1.75 / scale}
+                      onDoubleClick={displaySelectedGeometry.type === 'curve' && handle.id.startsWith('curve-anchor-')
+                        ? (event) => {
+                          event.stopPropagation();
+                          const index = Number(handle.id.slice('curve-anchor-'.length));
+                          const anchors = removeCurveAnchor(displaySelectedGeometry.anchors, index);
+                          if (anchors.length !== displaySelectedGeometry.anchors.length) {
+                            commitObjects(objectsRef.current.map((object) => object.id === displaySelectedGeometry.id
+                              ? { ...displaySelectedGeometry, anchors } : object));
+                          }
+                        }
+                        : undefined} />
                 ))}
                 {rotationHandlePoint && (() => {
                   const box = bbox(displaySelectedGeometry);
@@ -2151,7 +2232,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
 
       {tool === 'select' && selectedObjects.length > 0 && selBox && selectedTeacher?.type !== 'image' && (
         <div data-testid="selected-annotation-clipboard" dir="rtl"
-          className="absolute z-30 flex items-center gap-1 rounded-lg border border-border/80 bg-card/95 p-1 text-foreground shadow-lg backdrop-blur"
+          className="absolute z-30 flex flex-wrap items-center gap-1 rounded-lg border border-border/80 bg-card/95 p-1 text-foreground shadow-lg backdrop-blur"
           style={{
             left: Math.max(4, Math.min(pageW * (scaleX ?? scale) - 112, selBox.x * (scaleX ?? scale))),
             top: Math.max(4, selBox.y * (scaleY ?? scale) - 40),
@@ -2177,6 +2258,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
             className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] text-destructive hover:bg-destructive/10">
             <Trash2 className="size-3.5" />حذف
           </button>
+          {selectedTeacher?.type === 'curve' && <span data-testid="curve-edit-help" className="max-w-52 px-2 text-[9px] leading-4 text-muted-foreground">
+            دبل كليك على الخط لإضافة نقطة، وعلى نقطة داخلية لحذفها.
+          </span>}
         </div>
       )}
       {isCurrentPage && canPasteSelection && !(tool === 'select' && selectedObjects.length > 0) && (

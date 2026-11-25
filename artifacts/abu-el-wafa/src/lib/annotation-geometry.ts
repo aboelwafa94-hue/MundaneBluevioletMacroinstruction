@@ -1,7 +1,7 @@
-import type { AngleObj, AnnObj, PolygonObj, ShapeObj } from './annotations';
+import type { AngleObj, AnnObj, CurveObj, PolygonObj, ShapeObj } from './annotations';
 
-export type EditableGeometry = ShapeObj | PolygonObj | AngleObj;
-export type GeometryHandle = { id: string; x: number; y: number; kind: 'endpoint' | 'vertex' | 'resize' };
+export type EditableGeometry = ShapeObj | PolygonObj | AngleObj | CurveObj;
+export type GeometryHandle = { id: string; x: number; y: number; kind: 'endpoint' | 'vertex' | 'resize' | 'control' };
 export type GeometryPoint = { x: number; y: number };
 
 const rad = (degrees: number) => degrees * Math.PI / 180;
@@ -13,7 +13,7 @@ const rotatePoint = (point: GeometryPoint, center: GeometryPoint, angle: number)
 export function isEditableGeometry(object: AnnObj | undefined): object is EditableGeometry {
   return !!object && (
     object.type === 'line' || object.type === 'arrow' || object.type === 'rect' || object.type === 'ellipse'
-    || object.type === 'triangle' || object.type === 'polyline' || object.type === 'angle'
+    || object.type === 'triangle' || object.type === 'polyline' || object.type === 'angle' || object.type === 'curve'
   );
 }
 
@@ -104,6 +104,9 @@ function localCorners(object: ShapeObj) {
 function geometryBounds(object: EditableGeometry) {
   let points: GeometryPoint[];
   if (object.type === 'angle') points = [object.vertex, object.firstEnd, object.secondEnd];
+  else if (object.type === 'curve') points = object.anchors.flatMap((anchor) => [
+    { x: anchor.x, y: anchor.y }, anchor.handleIn, anchor.handleOut,
+  ]);
   else if ('x1' in object) {
     const corners = localCorners(object);
     points = Object.values(corners);
@@ -149,6 +152,11 @@ export function geometryHandlePositions(object: EditableGeometry): GeometryHandl
     { id: 'firstEnd', x: object.firstEnd.x, y: object.firstEnd.y, kind: 'endpoint' },
     { id: 'secondEnd', x: object.secondEnd.x, y: object.secondEnd.y, kind: 'endpoint' },
   ];
+  if (object.type === 'curve') return object.anchors.flatMap((anchor, index) => [
+    { id: `curve-anchor-${index}`, x: anchor.x, y: anchor.y, kind: 'vertex' as const },
+    { id: `curve-in-${index}`, x: anchor.handleIn.x, y: anchor.handleIn.y, kind: 'control' as const },
+    { id: `curve-out-${index}`, x: anchor.handleOut.x, y: anchor.handleOut.y, kind: 'control' as const },
+  ]);
   if ('x1' in object) return Object.entries(localCorners(object)).map(([id, point]) => ({ id, ...point, kind: 'resize' }));
   return Array.from({ length: Math.floor(object.points.length / 2) }, (_, index) => ({
     id: `vertex-${index}`,
@@ -173,6 +181,24 @@ export function resizeGeometryFromHandle<T extends EditableGeometry>(
       return { ...start, vertex: point, firstEnd: { x: start.firstEnd.x + dx, y: start.firstEnd.y + dy }, secondEnd: { x: start.secondEnd.x + dx, y: start.secondEnd.y + dy } } as T;
     }
     return { ...start, [handle]: point } as T;
+  }
+  if (start.type === 'curve') {
+    const match = /^curve-(anchor|in|out)-(\d+)$/.exec(handle);
+    if (!match) return start;
+    const index = Number(match[2]);
+    if (!Number.isInteger(index) || index < 0 || index >= start.anchors.length) return start;
+    const anchors = start.anchors.map((anchor) => ({
+      ...anchor, handleIn: { ...anchor.handleIn }, handleOut: { ...anchor.handleOut },
+    }));
+    const anchor = anchors[index];
+    if (match[1] === 'anchor') {
+      const dx = point.x - anchor.x, dy = point.y - anchor.y;
+      anchor.x = point.x; anchor.y = point.y;
+      anchor.handleIn = { x: anchor.handleIn.x + dx, y: anchor.handleIn.y + dy };
+      anchor.handleOut = { x: anchor.handleOut.x + dx, y: anchor.handleOut.y + dy };
+    } else if (match[1] === 'in') anchor.handleIn = point;
+    else anchor.handleOut = point;
+    return { ...start, anchors } as T;
   }
   if (start.type === 'triangle' || start.type === 'polyline') {
     const index = Number(handle.replace('vertex-', ''));
@@ -217,6 +243,15 @@ export function rotateGeometry<T extends EditableGeometry>(start: T, deltaDegree
     vertex: rotatePoint(start.vertex, center, angle),
     firstEnd: rotatePoint(start.firstEnd, center, angle),
     secondEnd: rotatePoint(start.secondEnd, center, angle),
+  } as T;
+  if (start.type === 'curve') return {
+    ...start,
+    anchors: start.anchors.map((anchor) => ({
+      x: rotatePoint(anchor, center, angle).x,
+      y: rotatePoint(anchor, center, angle).y,
+      handleIn: rotatePoint(anchor.handleIn, center, angle),
+      handleOut: rotatePoint(anchor.handleOut, center, angle),
+    })),
   } as T;
   if ('x1' in start) {
     if (start.type === 'rect' || start.type === 'ellipse') return { ...start, rotation: ((start.rotation ?? 0) + deltaDegrees + 360) % 360 } as T;

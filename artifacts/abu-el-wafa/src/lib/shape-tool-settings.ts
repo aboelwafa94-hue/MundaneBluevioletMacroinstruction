@@ -4,6 +4,7 @@ import { normalizeStoredColor } from './color-safety.js';
 export const SHAPE_TOOL_SETTINGS_KEY = 'aew:shape-tool-settings:v1';
 export const SHAPE_LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
 export type ShapeLineStyle = typeof SHAPE_LINE_STYLES[number];
+export type CurveMode = 'freehand' | 'bezier' | 'custom';
 
 export interface ShapeToolStyle {
   color: string;
@@ -13,6 +14,7 @@ export interface ShapeToolStyle {
   filled: boolean;
   fillColor: string;
   fillOpacity: number;
+  curveMode: CurveMode;
 }
 
 export interface ShapeToolSettings {
@@ -28,6 +30,7 @@ export const DEFAULT_SHAPE_TOOL_STYLE: ShapeToolStyle = {
   filled: false,
   fillColor: '#ffffff',
   fillOpacity: 0.22,
+  curveMode: 'freehand',
 };
 
 const clamp = (value: unknown, min: number, max: number, fallback: number) =>
@@ -46,6 +49,8 @@ function normalizeStyle(value: unknown, fallback: ShapeToolStyle): ShapeToolStyl
     filled: typeof candidate.filled === 'boolean' ? candidate.filled : fallback.filled,
     fillColor: normalizeStoredColor(candidate.fillColor, fallback.fillColor),
     fillOpacity: clamp(candidate.fillOpacity, 0, 1, fallback.fillOpacity),
+    curveMode: candidate.curveMode === 'bezier' || candidate.curveMode === 'custom'
+      ? candidate.curveMode : candidate.curveMode === 'freehand' ? 'freehand' : fallback.curveMode,
   };
 }
 
