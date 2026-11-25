@@ -4,7 +4,7 @@ import {
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
 } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hasVariableWidthFactors, hitTest, imageContentRect, inkNibWidthFactors, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, offsetStrokePoints, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
+  arrowHead, bbox, fountainOutline, hasVariableWidthFactors, hitTest, imageContentRect, inkNibWidthFactors, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, offsetStrokePoints, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, straightPolylinePath, strokePath,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -389,11 +389,16 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
     case 'polyline': {
       if (o.closed) return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
+      const legacyRightAngle = o.points.length === 6 && !o.smooth ? angleFromPolyline(o) : null;
+      const exactRightAngle = o.straightSegments || (
+        legacyRightAngle !== null
+        && Math.abs(Math.abs(angleMetrics(legacyRightAngle).sweep) - Math.PI / 2) < 1e-6
+      );
       if (o.breaks?.length) return <g opacity={objectOpacity}>
-        <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={exactRightAngle ? straightPolylinePath(o.points) : strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
         {o.crystal?.showLatticeLabels && <CrystalLatticeGuide object={o} />}
       </g>;
-      const path = o.smooth ? smoothStrokePath(o.points) : strokePath(o.points);
+      const path = exactRightAngle ? straightPolylinePath(o.points) : o.smooth ? smoothStrokePath(o.points) : strokePath(o.points);
       return <g opacity={objectOpacity}>
         <path d={path} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash}
           strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
@@ -864,6 +869,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         opacity: stroke.opacity ?? 1,
         ...highlightInk,
         points: shape.points ?? [],
+        ...(shape.type === 'axes' ? { straightSegments: true } : {}),
         ...(shape.type === 'polyline' && shape.closed ? { closed: true, fillColor: null } : {}),
       };
     }
