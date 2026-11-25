@@ -685,11 +685,11 @@ export function inkNibWidthFactors(
       let geometryFactor: number;
       if (style === 'fountain') {
         // A broad, fixed-angle nib has a fine cross-stroke and a wide downstroke.
-        geometryFactor = 0.1 + orientation * 1.75;
+        geometryFactor = 0.08 + orientation * 2.3;
       } else if (style === 'marker') {
         // A chisel tip has its own 30° edge orientation, separate from the fountain nib.
         const chiselOrientation = Math.abs(Math.sin(angle - Math.PI / 6));
-        geometryFactor = 0.32 + chiselOrientation * 0.98;
+        geometryFactor = 0.22 + chiselOrientation * 1.45;
       } else {
         const hasIncoming = i > start;
         const hasOutgoing = i + 1 < end;
@@ -707,7 +707,7 @@ export function inkNibWidthFactors(
           }
         }
         // Brush pressure from bends is visible through the body, even without stylus pressure.
-        geometryFactor = 0.42 + turnFactor * 1.28 + orientation * 0.68;
+        geometryFactor = 0.25 + turnFactor * 1.7 + orientation * 0.95;
       }
       const reportedPressure = variablePressure?.[i];
       const pressureFactor = Number.isFinite(reportedPressure)

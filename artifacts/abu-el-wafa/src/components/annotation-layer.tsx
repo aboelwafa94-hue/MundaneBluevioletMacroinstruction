@@ -511,13 +511,13 @@ function PenStroke({ o }: { o: StrokeObj }) {
     </>;
   } else if (o.brush === 'brush') {
     const nibWidths = inkNibWidthFactors(o.points, o.widths, 'brush', o.breaks);
-    const bristleOffset = Math.max(0.35, o.width * 0.24);
+    const bristleOffset = Math.max(0.4, o.width * 0.28);
     body = <>
-      <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color} fillOpacity={0.92} />
-      <path d={strokePath(offsetStrokePoints(o.points, -bristleOffset, o.breaks), o.breaks)} fill="none" stroke={o.color}
-        strokeOpacity={0.24} strokeWidth={Math.max(0.35, o.width * 0.1)} strokeLinecap="round" strokeLinejoin="round" />
-      <path d={strokePath(offsetStrokePoints(o.points, bristleOffset, o.breaks), o.breaks)} fill="none" stroke={o.color}
-        strokeOpacity={0.16} strokeWidth={Math.max(0.35, o.width * 0.08)} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color} fillOpacity={0.88} />
+      <path d={strokePath(offsetStrokePoints(o.points, -bristleOffset, o.breaks), o.breaks)} fill="none" stroke="#fff"
+        strokeOpacity={0.2} strokeWidth={Math.max(0.35, o.width * 0.08)} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={strokePath(offsetStrokePoints(o.points, bristleOffset, o.breaks), o.breaks)} fill="none" stroke="#fff"
+        strokeOpacity={0.13} strokeWidth={Math.max(0.3, o.width * 0.06)} strokeLinecap="round" strokeLinejoin="round" />
       <VariableStrokeCaps o={{ ...o, widths: nibWidths }} />
     </>;
   } else if (pressureStroke && (!o.brush || o.brush === 'pen')) {
@@ -546,14 +546,14 @@ function PenStroke({ o }: { o: StrokeObj }) {
     const variablePressureStroke = hasVariableWidthFactors(o.widths);
     body = <>
       {variablePressureStroke && <>
-        <path d={fountainOutline(o.points, o.widths, o.width * 1.22, o.breaks)} fill={o.color} fillOpacity={0.24} />
-        <path d={fountainOutline(o.points, o.widths, o.width * 0.76, o.breaks)} fill={o.color} fillOpacity={0.9} />
+        <path d={fountainOutline(o.points, o.widths, o.width * 1.42, o.breaks)} fill={o.color} fillOpacity={0.26} />
+        <path d={fountainOutline(o.points, o.widths, o.width * 0.64, o.breaks)} fill={o.color} fillOpacity={0.92} />
         <VariableStrokeCaps o={o} />
       </>}
-      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={variablePressureStroke ? 0.22 : 0.2}
-        strokeWidth={o.width * 1.32} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
+      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={variablePressureStroke ? 0.24 : 0.22}
+        strokeWidth={o.width * 1.48} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
       <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={0.94}
-        strokeWidth={o.width * 0.72} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
+        strokeWidth={o.width * 0.62} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
     </>;
   } else if (o.brush === 'marker') {
     const nibWidths = inkNibWidthFactors(o.points, o.widths, 'marker', o.breaks);

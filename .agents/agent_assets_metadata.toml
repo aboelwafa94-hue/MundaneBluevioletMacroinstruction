@@ -224,3 +224,31 @@ mtime_ms = 1795166688723
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/264d5d30-eede-411b-857a-b15993a975fe/1dc4f3d5-3d13-4c15-9898-d5bf35f43804"
 storage_version_token = "1795166689174875"
 content_type = "text/html"
+
+[[outputs]]
+id = "iTFkDB_JLvgOGJcQqh7d3"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/brush-comparison-before.png"
+type = "image"
+title = "مقارنة الأقلام والفرش قبل التعديل"
+description = "رندر من محرك التطبيق قبل التحسين، بالإعدادات والمسار نفسيهما."
+logical_id = "68f15b1e-55fd-43c8-acfe-4da56a9e9794"
+content_hash = "sha256:8a617f77f61fe38ba6c3dec7ce60a620641e50b47559d84bcdc4c5717f740f45"
+size = 113032
+mtime_ms = 1795601845729
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/68f15b1e-55fd-43c8-acfe-4da56a9e9794/e04e6d55-64cf-4a11-9ef8-86b5d21bba06"
+storage_version_token = "1795603039596921"
+content_type = "image/png"
+
+[[outputs]]
+id = "B_3mLVgn0AQLUR_x37OlW"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/brush-comparison-after.png"
+type = "image"
+title = "مقارنة الأقلام والفرش بعد التعديل"
+description = "الرندر الفعلي بعد التحسين: العمود الأيسر دون ضغط، والأيمن بضغط متغير مُبلّغ؛ مع ثبات اللون والمقاس والشفافية والمسار."
+logical_id = "3ae27f89-cf4b-44e2-82b7-9944c64088b9"
+content_hash = "sha256:e2f78bb94eb4df94c0a7a9d0a1102d40570524fd95837503b5815e87dae441dd"
+size = 114947
+mtime_ms = 1795602899806
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/3ae27f89-cf4b-44e2-82b7-9944c64088b9/5da28398-adf4-44f9-908d-80cf5e5a9118"
+storage_version_token = "1795603039989930"
+content_type = "image/png"

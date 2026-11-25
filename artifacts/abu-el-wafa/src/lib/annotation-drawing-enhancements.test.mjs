@@ -121,8 +121,8 @@ test('ink, fountain, felt-tip, brush, and graphite tools render with distinct st
   const constantPressure = [0.9, 0.9, 0.9];
   assert.match(ballpoint, /stroke-width="4"/);
   assert.match(fountain, /fill-opacity="1"/);
-  assert.match(feltTip, /stroke-width="5\.28"/);
-  assert.match(brush, /stroke-opacity="0\.24"/);
+  assert.match(feltTip, /stroke-width="5\.92"/);
+  assert.match(brush, /stroke="#fff" stroke-opacity="0\.2"/);
   assert.doesNotMatch(brush, /stroke-dasharray=/);
   assert.notEqual(ballpoint, fountain);
   assert.notEqual(fountain, feltTip);
@@ -138,7 +138,7 @@ test('ink, fountain, felt-tip, brush, and graphite tools render with distinct st
   assert.notEqual(pencil, pencil2b);
   assert.match(marker, /fill="#154f82" fill-opacity="0\.94"/);
   assert.match(pressurePencil, /stroke-dasharray=/);
-  assert.match(pressureFeltTip, /fill-opacity="0\.24"/);
+  assert.match(pressureFeltTip, /fill-opacity="0\.26"/);
   assert.notEqual(highlighter, ballpoint);
   assert.notEqual(highlighter, marker);
   assert.equal(new Set([ballpoint, fountain, feltTip, brushWithoutPressure, pencil, pencil2b, marker, highlighter]).size, 8);
