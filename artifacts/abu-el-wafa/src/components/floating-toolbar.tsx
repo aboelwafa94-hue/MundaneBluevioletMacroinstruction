@@ -326,7 +326,7 @@ function ShapeToolPicker({ selected, onSelect, testPrefix, t, settings, onStyleC
   onApplyToAll(style: ShapeToolStyle): void;
 }) {
   const style = shapeToolStyle(settings, selected);
-  return <div data-testid={`shape-picker-${testPrefix}`} className="max-h-[min(56dvh,24rem)] w-[min(19rem,calc(100vw-2rem))] space-y-2 overflow-y-auto overscroll-contain pe-1">
+  return <div data-testid={`shape-picker-${testPrefix}`} className="shape-picker-scroll max-h-[min(56dvh,24rem)] w-[min(19rem,calc(100vw-2rem))] space-y-2 overflow-y-auto overscroll-contain pe-1">
     <p data-testid={`${testPrefix}-shape-draw-help`} className="rounded-md bg-secondary/60 px-2 py-1.5 text-[10px] leading-relaxed text-muted-foreground">
       {t('اختر الشكل ثم اسحب بالماوس أو القلم لرسمه؛ اختيار الشكل يفعّل وضع الكتابة تلقائيًا.', 'Choose a shape and drag with a mouse or pen; selecting a shape automatically enables Write mode.')}
     </p>

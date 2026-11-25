@@ -21,8 +21,8 @@ export function isSmartShapeHoldStable({
   tolerance,
 }) {
   return activePointerId === pointerId
-    && (gestureKind === 'pen' || gestureKind === 'pencil')
-    && strokeType === 'pen'
+    && (gestureKind === 'pen' || gestureKind === 'pencil' || gestureKind === 'highlight')
+    && (strokeType === 'pen' || strokeType === 'highlight')
     && strokeId === currentStrokeId
     && Number.isFinite(endX)
     && Number.isFinite(endY)

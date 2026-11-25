@@ -852,6 +852,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   };
   const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1): AnnObj => {
     const recognizedWidth = stroke.width * pressureWidthFactor;
+    const highlightInk = stroke.type === 'highlight' ? { highlightInk: true } : {};
     if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
       return {
         id: stroke.id,
@@ -859,12 +860,13 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         color: stroke.color,
         width: recognizedWidth,
         opacity: stroke.opacity ?? 1,
+        ...highlightInk,
         points: shape.points ?? [],
         ...(shape.type === 'polyline' && shape.closed ? { closed: true, fillColor: null } : {}),
       };
     }
     return {
-      id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: recognizedWidth, opacity: stroke.opacity ?? 1,
+      id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: recognizedWidth, opacity: stroke.opacity ?? 1, ...highlightInk,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
     };
   };
@@ -881,7 +883,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     }, 8000);
   };
   const updateShapePreviewWhileInContact = (stroke: StrokeObj, pointerId: number) => {
-    if (!smartShapeSettings.enabled || stroke.type !== 'pen') {
+    if (!smartShapeSettings.enabled) {
       clearActiveShapeHoldTimer();
       recognizedShapePreview.current = null;
       return false;
@@ -915,8 +917,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const currentGesture = gesture.current;
       const currentStroke = draftRef.current;
       const active = activePointer.current;
-      if (!currentGesture || (currentGesture.kind !== 'pen' && currentGesture.kind !== 'pencil')
-        || !currentStroke || currentStroke.type !== 'pen') return;
+      if (!currentGesture || !currentStroke || (currentStroke.type !== 'pen' && currentStroke.type !== 'highlight')) return;
       const endX = currentStroke.points[currentStroke.points.length - 2];
       const endY = currentStroke.points[currentStroke.points.length - 1];
       if (!isSmartShapeHoldStable({
@@ -932,7 +933,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         holdY: hold.y,
         tolerance: stableTolerance,
       })) return;
-      const completed = finalizeDrawingStroke(currentStroke, currentGesture, scale, penSettings, drawingProfile);
+      const completed = finalizeStroke(currentStroke, currentGesture, scale, penSettings);
       const finalShape = recognizeSmartShape(completed.points, { sensitivity: smartShapeSettings.sensitivity });
       if (!finalShape || finalShape.confidence < 0.92) return;
       const pressureWidthFactor = smartShapePressureWidth(
@@ -1559,7 +1560,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         }
         const nd: StrokeObj = { ...d, points: pts, ...(ws ? { widths: ws } : {}), ...(breaks.length ? { breaks } : {}) };
         draftRef.current = nd;
-        const keepShapePreview = nd.type === 'pen' && updateShapePreviewWhileInContact(nd, e.pointerId);
+        const keepShapePreview = (nd.type === 'pen' || nd.type === 'highlight')
+          && updateShapePreviewWhileInContact(nd, e.pointerId);
         if (!keepShapePreview) scheduleDraftRender(nd);
       }
     } else if (g.kind === 'geometry-handle' && g.resize && isEditableGeometry(g.resize.start)) {
@@ -1677,8 +1679,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       }
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
         const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
-        if (completed.type === 'pen' && heldShapePreview?.stroke.id === completed.id) {
-          commitRecognizedShape(completed, heldShapePreview.shape, heldShapePreview.pressureWidthFactor);
+        if (heldShapePreview?.stroke.id === completed.id) {
+          commitRecognizedShape(heldShapePreview.stroke, heldShapePreview.shape, heldShapePreview.pressureWidthFactor);
         } else commitObjects([...objectsRef.current, completed]);
       }
     } else if (g.kind === 'angle-first') {
