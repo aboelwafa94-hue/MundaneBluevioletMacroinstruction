@@ -162,7 +162,7 @@ import {
 } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import {
-  DEFAULT_PAGE_SETTINGS, normalizePageRotation, normalizePageSettings, readDefaultPageSettings, readDocumentPageSettings, rotatedPageBounds, saveDefaultPageSettings, saveDocumentPageSettings,
+  DEFAULT_PAGE_SETTINGS, normalizePageRotation, normalizePageSettings, pageRotationForPage, PAGE_ROTATION_LONG_PRESS_MS, readDefaultPageSettings, readDocumentPageSettings, rotateAllPageRotations, rotatedPageBounds, saveDefaultPageSettings, saveDocumentPageSettings, withPageRotation,
   type PageSettings,
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
@@ -2126,8 +2126,6 @@ function Workspace({
     () => pageSettingsState.docId === docId ? pageSettingsState.value : readDocumentPageSettings(docId),
     [pageSettingsState, docId],
   );
-  const [pageRotationDraft, setPageRotationDraft] = useState(pageSettings.rotation);
-  useEffect(() => setPageRotationDraft(pageSettings.rotation), [pageSettings.rotation]);
   const setPageSettings = (value: PageSettings) => {
     const requested = { ...DEFAULT_PAGE_SETTINGS, ...value };
     const normalized = normalizePageSettings(requested);
@@ -2145,8 +2143,18 @@ function Workspace({
   };
   const setPageRotation = (degrees: number) => {
     pendingLayoutPage.current = page - 1;
-    setPageSettings({ ...pageSettings, rotation: normalizePageRotation(degrees) });
+    setPageSettings(withPageRotation(pageSettings, page, normalizePageRotation(degrees)));
   };
+  const rotationPressTimer = useRef<number | null>(null);
+  const rotationPressOrigin = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const suppressRotationClick = useRef(false);
+  const clearRotationPressTimer = () => {
+    if (rotationPressTimer.current !== null) window.clearTimeout(rotationPressTimer.current);
+    rotationPressTimer.current = null;
+  };
+  useEffect(() => () => {
+    if (rotationPressTimer.current !== null) window.clearTimeout(rotationPressTimer.current);
+  }, []);
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
   const [teacherMenuOpen, setTeacherMenuOpen] = useState(false);
   const [teacherSelectionMode, setTeacherSelectionMode] = useState<Extract<TeacherAction, 'crop' | 'cover'> | null>(null);
@@ -2609,6 +2617,9 @@ function Workspace({
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
+  const currentPageRotation = pageRotationForPage(pageSettings, page);
+  const [pageRotationDraft, setPageRotationDraft] = useState(currentPageRotation);
+  useEffect(() => setPageRotationDraft(currentPageRotation), [currentPageRotation]);
   const fitPageReferencePage = useRef(initialPage);
   const navigationPageRef = useRef(initialPage);
   const pageGeometryJumpRef = useRef(0);
@@ -3449,7 +3460,7 @@ function Workspace({
         const boardSize = whiteboardPageSize(pageAppearance.orientation, { width: size.w, height: size.h }, pageAppearance.paperSize, pageAppearance.customDimensions);
         return { w: boardSize.width, h: boardSize.height };
       })
-      : layoutSizes.map((size) => rotatedPageBounds(size.w, size.h, pageSettings.rotation));
+      : layoutSizes.map((size, index) => rotatedPageBounds(size.w, size.h, pageRotationForPage(pageSettings, index + 1)));
     const stretch = layer === 'board' && whiteboardDisplay.displayMode === 'stretch';
     const stretchedWidth = Math.max(1, box.w - 24) * zoom;
     const stretchedHeight = Math.max(1, box.h - pagePad - bottomPad) * zoom;
@@ -3544,9 +3555,52 @@ function Workspace({
       }
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
+  }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
   layoutRef.current = layout;
   const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
+  const rotateCurrentPageBy = (delta: number) => {
+    setPageRotation(currentPageRotation + delta);
+    toast({ title: t('تم تدوير الصفحة الحالية', 'Rotated current page'), duration: 1800 });
+  };
+  const rotateAllPagesBy = (delta: number) => {
+    pendingLayoutPage.current = page - 1;
+    setPageSettings(rotateAllPageRotations(pageSettings, pageCount, delta));
+    toast({ title: t('تم تدوير جميع صفحات الملف', 'Rotated all pages'), duration: 1800 });
+  };
+  const beginRotationPress = (delta: number, event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    clearRotationPressTimer();
+    rotationPressOrigin.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    suppressRotationClick.current = false;
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Click behavior still works without capture. */ }
+    rotationPressTimer.current = window.setTimeout(() => {
+      rotationPressTimer.current = null;
+      if (!rotationPressOrigin.current) return;
+      rotationPressOrigin.current = null;
+      suppressRotationClick.current = true;
+      rotateAllPagesBy(delta);
+    }, PAGE_ROTATION_LONG_PRESS_MS);
+  };
+  const moveRotationPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const origin = rotationPressOrigin.current;
+    if (!origin || origin.pointerId !== event.pointerId) return;
+    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) {
+      clearRotationPressTimer();
+      rotationPressOrigin.current = null;
+    }
+  };
+  const endRotationPress = (cancelled = false) => {
+    clearRotationPressTimer();
+    rotationPressOrigin.current = null;
+    if (cancelled) suppressRotationClick.current = false;
+  };
+  const clickRotation = (delta: number) => {
+    if (suppressRotationClick.current) {
+      suppressRotationClick.current = false;
+      return;
+    }
+    rotateCurrentPageBy(delta);
+  };
   const sourcePdfPageCount = meta?.kind === 'pdf' ? pdf?.numPages ?? meta.pageCount : 0;
   const pdfPageScrubberEnabled = meta?.kind === 'pdf' && layer === 'page' && pageCount > 1;
   const compactPageControls = pdfPageScrubberEnabled || !isFs;
@@ -3582,9 +3636,9 @@ function Workspace({
     }
     const size = sizes?.[0];
     if (!size) { setScrollAxis('vertical'); return; }
-    const bounds = rotatedPageBounds(size.w, size.h, pageSettings.rotation);
+    const bounds = rotatedPageBounds(size.w, size.h, pageRotationForPage(pageSettings, 1));
     setScrollAxis(bounds.w > bounds.h ? 'horizontal' : 'vertical');
-  }, [layer, isPdfFullscreen, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis, meta?.kind]);
+  }, [layer, isPdfFullscreen, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, pageSettings.rotationByPage, sizes, setScrollAxis, meta?.kind]);
 
   /* ---------- container size + fit ---------- */
   useEffect(() => {
@@ -3617,7 +3671,7 @@ function Workspace({
       updateFittedZoom(1);
     } else if (isPdfFullscreen) {
       const source = sizes[fullscreenFitReferencePage.current - 1] ?? sizes[0];
-      const { w: pageWidth, h: pageHeight } = rotatedPageBounds(source.w, source.h, pageSettings.rotation);
+      const { w: pageWidth, h: pageHeight } = rotatedPageBounds(source.w, source.h, pageRotationForPage(pageSettings, fullscreenFitReferencePage.current));
       const displayMode: PdfDisplayFit = fit === 'width' || fit === 'page' || fit === 'fill' ? fit : 'fill';
       const geometry = computePdfDisplayGeometry(pageWidth, pageHeight, box.w, box.h, displayMode);
       updateFittedZoom(Math.max(0.2, Math.min(12, geometry.scale)));
@@ -3628,14 +3682,14 @@ function Workspace({
       const source = layer === 'board'
         ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
         : sizes[fitPageReferencePage.current - 1] ?? sizes[0];
-      const s = layer === 'board' ? source : rotatedPageBounds(source.w, source.h, pageSettings.rotation);
+      const s = layer === 'board' ? source : rotatedPageBounds(source.w, source.h, pageRotationForPage(pageSettings, fitPageReferencePage.current));
       const horizontalFitInset = isFullscreenPptx ? 0 : 24;
       updateFittedZoom(Math.max(0.2, Math.min(4, Math.min((box.w - horizontalFitInset) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
     toolbarInsetReflowPending.current = false;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, sizes, box, toolbarReaderInsets, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
@@ -7037,15 +7091,25 @@ function Workspace({
                     {layer === 'page' && <>
                     <button type="button" data-testid="button-page-rotate-left"
                       aria-label={t('تدوير الصفحة 90 درجة لليسار', 'Rotate page 90 degrees left')}
-                      title={t('تدوير 90° لليسار', 'Rotate 90° left')}
-                      onClick={() => setPageRotation(pageSettings.rotation - 90)}
+                      title={t('ضغطة: الصفحة الحالية · ضغط مطوّل: كل الصفحات', 'Tap: current page · hold: all pages')}
+                      onPointerDown={(event) => beginRotationPress(-90, event)}
+                      onPointerMove={moveRotationPress}
+                      onPointerUp={() => endRotationPress()}
+                      onPointerCancel={() => endRotationPress(true)}
+                      onContextMenu={(event) => event.preventDefault()}
+                      onClick={() => clickRotation(-90)}
                       className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
                       <RotateCcw className="size-[22px] fullscreen-page-counter-icon" />
                     </button>
                     <button type="button" data-testid="button-page-rotate-right"
                       aria-label={t('تدوير الصفحة 90 درجة لليمين', 'Rotate page 90 degrees right')}
-                      title={t('تدوير 90° لليمين', 'Rotate 90° right')}
-                      onClick={() => setPageRotation(pageSettings.rotation + 90)}
+                      title={t('ضغطة: الصفحة الحالية · ضغط مطوّل: كل الصفحات', 'Tap: current page · hold: all pages')}
+                      onPointerDown={(event) => beginRotationPress(90, event)}
+                      onPointerMove={moveRotationPress}
+                      onPointerUp={() => endRotationPress()}
+                      onPointerCancel={() => endRotationPress(true)}
+                      onContextMenu={(event) => event.preventDefault()}
+                      onClick={() => clickRotation(90)}
                       className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
                       <RotateCw className="size-[22px] fullscreen-page-counter-icon" />
                     </button>
@@ -7053,9 +7117,9 @@ function Workspace({
                       <PopoverTrigger asChild>
                         <button type="button" data-testid="button-page-custom-rotation"
                           aria-label={t('زاوية دوران مخصصة', 'Custom page rotation')}
-                          title={t(`زاوية الدوران ${pageSettings.rotation} درجة`, `Page rotation ${pageSettings.rotation} degrees`)}
+                          title={t(`زاوية الدوران ${currentPageRotation} درجة`, `Page rotation ${currentPageRotation} degrees`)}
                           className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
-                          <span className="relative grid place-items-center"><RotateCw className="size-[22px] fullscreen-page-counter-icon" /><span className="absolute -end-2 -bottom-2 rounded-full bg-background px-1 text-[9px] font-semibold">{pageSettings.rotation}°</span></span>
+                          <span className="relative grid place-items-center"><RotateCw className="size-[22px] fullscreen-page-counter-icon" /><span className="absolute -end-2 -bottom-2 rounded-full bg-background px-1 text-[9px] font-semibold">{currentPageRotation}°</span></span>
                         </button>
                       </PopoverTrigger>
                       <PopoverContent side="top" align="end" dir="rtl" className="w-64 space-y-3">
@@ -7073,7 +7137,7 @@ function Workspace({
                             onBlur={() => setPageRotation(pageRotationDraft)}
                             onKeyDown={(event) => {
                               if (event.key === 'Enter') event.currentTarget.blur();
-                              if (event.key === 'Escape') setPageRotationDraft(pageSettings.rotation);
+                              if (event.key === 'Escape') setPageRotationDraft(currentPageRotation);
                             }}
                             className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:border-ring" />
                           <span className="text-sm text-muted-foreground">°</span>
@@ -7279,6 +7343,7 @@ function Workspace({
                 const live = i >= rf && i <= rl;
                 const objs = cache.current.get(k);
                 const sz = layoutSizes![i];
+                const pageRotation = layer === 'board' ? 0 : pageRotationForPage(pageSettings, n);
                 const boardInfo = whiteboardPages[n - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
                 const boardAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, boardInfo);
                 const sourcePdfPage = layer === 'board'
@@ -7305,13 +7370,13 @@ function Workspace({
                         : (innerW - layout.ws[i]) / 2)}
                     cssW={layout.ws[i]}
                     cssH={layout.hs[i]}
-                    rotation={layer === 'board' ? 0 : pageSettings.rotation}
+                    rotation={pageRotation}
                     snap={activeTurnMode !== 'continuous'}
                     pageW={sz.w}
                     pageH={sz.h}
                     zoom={layer === 'page' ? Math.sqrt(layout.scaleXs[i] * layout.scaleYs[i]) : zoom}
-                    annotationScaleX={layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270) ? layout.scaleYs[i] : layout.scaleXs[i]}
-                    annotationScaleY={layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270) ? layout.scaleXs[i] : layout.scaleYs[i]}
+                    annotationScaleX={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleYs[i] : layout.scaleXs[i]}
+                    annotationScaleY={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleXs[i] : layout.scaleYs[i]}
                     pdfRenderScale={meta!.kind === 'pdf' ? layout.renderScales[i] : undefined}
                     layer={layer}
                     kind={meta!.kind}
@@ -7801,15 +7866,24 @@ function Workspace({
         {shortcutOwner && <PageSettingsPanel
           open={pageSettingsOpen}
           onOpenChange={setPageSettingsOpen}
-          settings={pageSettings}
+          settings={{ ...pageSettings, rotation: currentPageRotation }}
           onChange={(next) => {
-            const effective = normalizePageSettings(next);
+            const requestedRotation = normalizePageRotation(next.rotation);
+            const rotationChanged = requestedRotation !== currentPageRotation;
+            const rotationState = rotationChanged
+              ? withPageRotation(pageSettings, page, requestedRotation)
+              : pageSettings;
+            const effective = normalizePageSettings({
+              ...next,
+              rotation: pageSettings.rotation,
+              rotationByPage: rotationState.rotationByPage,
+            });
             if (
               effective.scrollDirection !== pageSettings.scrollDirection ||
               effective.turnMode !== pageSettings.turnMode ||
-              effective.rotation !== pageSettings.rotation
+              rotationChanged
             ) pendingLayoutPage.current = page - 1;
-            setPageSettings(next);
+            setPageSettings(effective);
             if (effective.fitMode !== pageSettings.fitMode) applyFitMode(effective.fitMode);
             if (effective.turnMode !== pageSettings.turnMode) {
               if (effective.turnMode === 'single') applyFitMode('page');
@@ -7828,7 +7902,7 @@ function Workspace({
             }
             else if (action === 'rotate') {
               pendingLayoutPage.current = page - 1;
-              setPageRotation(pageSettings.rotation + 90);
+              setPageRotation(currentPageRotation + 90);
             }
             else if (action === 'fit') applyFitMode(pageSettings.fitMode);
           }}

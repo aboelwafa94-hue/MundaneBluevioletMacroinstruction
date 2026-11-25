@@ -1,0 +1,267 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { emit, listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AnnShape, AnnotationLayer } from '@/components/annotation-layer';
+import {
+  desktopOverlaySettingsForTool,
+  desktopOverlayAnnotationKey, loadDesktopOverlayAnnotations, readDesktopOverlayStatus,
+  normalizeDesktopOverlayToolSettings, readDesktopOverlayToolSettings, saveDesktopOverlayAnnotations, writeDesktopOverlayToolSettings,
+  DESKTOP_OVERLAY_STATUS_KEY, DESKTOP_OVERLAY_TOOL_KEY, type DesktopOverlayStatus, type DesktopOverlayToolSettings,
+} from '@/lib/desktop-drawing-overlay';
+import { normalizePenSettings, DEFAULT_PEN_SETTINGS, PEN_SETTINGS_KEY, type PressureCapability } from '@/lib/pen-settings';
+import { defaultDrawingToolSettings, DRAWING_TOOL_SETTINGS_KEY, normalizeDrawingToolSettings } from '@/lib/drawing-tool-settings';
+import { defaultShapeToolSettings, normalizeShapeToolSettings, SHAPE_TOOL_SETTINGS_KEY } from '@/lib/shape-tool-settings';
+import { DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY } from '@/lib/smart-shape-settings';
+import { orderAnnotationsByInkLayer, type AnnObj, type Brush, type Tool } from '@/lib/annotations';
+import { downloadLocalFile } from '@/lib/local-file-download';
+
+type OverlayCommand = 'undo' | 'redo' | 'clear' | 'save-json' | 'export-png';
+
+function readStored<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) as T : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function svgForObjects(objects: AnnObj[], width: number, height: number, highlightBehindInk: boolean) {
+  const contents = orderAnnotationsByInkLayer(objects, highlightBehindInk).filter((object) => !object.hidden)
+    .map((object) => renderToStaticMarkup(<AnnShape key={object.id} o={object} />)).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${contents}</svg>`;
+}
+
+async function exportOverlayPng(objects: AnnObj[], width: number, height: number, name: string, highlightBehindInk: boolean) {
+  if (!objects.length) throw new Error('لا توجد كتابات لتصديرها.');
+  const maxDimension = 8192;
+  const scale = Math.min(1, maxDimension / width, maxDimension / height, Math.sqrt(32_000_000 / (width * height)));
+  const outWidth = Math.max(1, Math.round(width * scale));
+  const outHeight = Math.max(1, Math.round(height * scale));
+  const svg = new Blob([svgForObjects(objects, width, height, highlightBehindInk)], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svg);
+  try {
+    const image = new Image();
+    const loaded = new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('تعذر تجهيز صورة التعليقات.'));
+    });
+    image.src = url;
+    await loaded;
+    const canvas = document.createElement('canvas');
+    canvas.width = outWidth;
+    canvas.height = outHeight;
+    const context = canvas.getContext('2d', { alpha: true });
+    if (!context) throw new Error('تعذر إنشاء صورة التصدير.');
+    context.drawImage(image, 0, 0, outWidth, outHeight);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((value) => value ? resolve(value) : reject(new Error('تعذر إنشاء ملف PNG.')), 'image/png');
+    });
+    downloadLocalFile(await blob.arrayBuffer(), 'image/png', `${name}-overlay.png`);
+    canvas.width = 0;
+    canvas.height = 0;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function DesktopDrawingOverlayWindow() {
+  const label = useMemo(() => getCurrentWindow().label, []);
+  const annotationKey = desktopOverlayAnnotationKey(label);
+  const [objects, setObjects] = useState<AnnObj[]>(() => loadDesktopOverlayAnnotations(label));
+  const objectsRef = useRef(objects);
+  objectsRef.current = objects;
+  const undoStack = useRef<AnnObj[][]>([]);
+  const redoStack = useRef<AnnObj[][]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [status, setStatus] = useState<DesktopOverlayStatus>(() => readDesktopOverlayStatus());
+  const [drawing, setDrawing] = useState<DesktopOverlayToolSettings>(() => readDesktopOverlayToolSettings());
+  const [pressureCapability, setPressureCapability] = useState<PressureCapability>('undetected');
+  const [screenSize, setScreenSize] = useState({ width: window.innerWidth, height: window.innerHeight });
+
+  const drawingSettings = useMemo(() => normalizeDrawingToolSettings(
+    readStored(DRAWING_TOOL_SETTINGS_KEY, null), defaultDrawingToolSettings(),
+  ), []);
+  const drawingProfile = drawing.tool === 'highlight'
+    ? drawingSettings.profiles.highlight
+    : drawingSettings.profiles[drawing.brush];
+  const penSettings = useMemo(() => normalizePenSettings(readStored(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)), []);
+  const shapeToolSettings = useMemo(() => normalizeShapeToolSettings(
+    readStored(SHAPE_TOOL_SETTINGS_KEY, null), defaultShapeToolSettings(),
+  ), []);
+  const smartShapeSettings = useMemo(() => normalizeSmartShapeSettings(
+    readStored(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS),
+  ), []);
+
+  const reportError = (message: string) => {
+    void emit('desktop-overlay-feedback', { message })
+      .catch((error) => console.error('Could not report overlay status', error));
+  };
+
+  const replaceObjects = (next: AnnObj[], recordHistory = true) => {
+    if (recordHistory) {
+      undoStack.current.push(objectsRef.current);
+      if (undoStack.current.length > 100) undoStack.current.shift();
+      redoStack.current = [];
+    }
+    objectsRef.current = next;
+    setObjects(next);
+    if (!saveDesktopOverlayAnnotations(label, next)) {
+      reportError('تعذر الحفظ المحلي؛ قد تكون مساحة التخزين ممتلئة.');
+    }
+  };
+
+  useEffect(() => {
+    document.documentElement.dataset.desktopDrawingOverlay = 'true';
+    void invoke<DesktopOverlayStatus>('desktop_overlay_get_status').then(setStatus)
+      .catch((error) => console.error('Could not read overlay status', error));
+    const updateScreenSize = () => setScreenSize({ width: window.innerWidth, height: window.innerHeight });
+    const refreshDisplays = () => {
+      updateScreenSize();
+      if (label.endsWith('-0')) {
+        void invoke('desktop_overlay_refresh').catch((error) => console.error('Could not refresh overlay displays', error));
+      }
+    };
+    window.addEventListener('resize', refreshDisplays);
+    window.screen.orientation?.addEventListener('change', refreshDisplays);
+    const interval = label.endsWith('-0') ? window.setInterval(refreshDisplays, 3000) : null;
+    const unlisteners: Array<() => void> = [];
+    let cancelled = false;
+    void listen<DesktopOverlayStatus>('desktop-overlay-state', (event) => setStatus(event.payload))
+      .then((unlisten) => { if (cancelled) unlisten(); else unlisteners.push(unlisten); })
+      .catch((error) => console.error('Could not listen for overlay state', error));
+    void listen<DesktopOverlayToolSettings>('desktop-overlay-tool-settings', (event) => {
+      setDrawing(normalizeDesktopOverlayToolSettings(event.payload));
+    }).then((unlisten) => { if (cancelled) unlisten(); else unlisteners.push(unlisten); })
+      .catch((error) => console.error('Could not listen for overlay tool settings', error));
+    void listen<OverlayCommand>('desktop-overlay-command', (event) => {
+      const command = event.payload;
+      if (command === 'undo') {
+        const previous = undoStack.current.pop();
+        if (!previous) return;
+        redoStack.current.push(objectsRef.current);
+        replaceObjects(previous, false);
+      } else if (command === 'redo') {
+        const next = redoStack.current.pop();
+        if (!next) return;
+        undoStack.current.push(objectsRef.current);
+        replaceObjects(next, false);
+      } else if (command === 'clear') {
+        if (objectsRef.current.length) replaceObjects([]);
+        setSelected([]);
+      } else if (command === 'save-json') {
+        const payload = {
+          format: 'abu-el-wafa-desktop-overlay-v1',
+          display: label,
+          width: screenSize.width,
+          height: screenSize.height,
+          objects: objectsRef.current,
+        };
+        downloadLocalFile(new TextEncoder().encode(JSON.stringify(payload, null, 2)).buffer as ArrayBuffer,
+          'application/json', `desktop-overlay-${label}.json`);
+      } else if (command === 'export-png') {
+        void exportOverlayPng(objectsRef.current, screenSize.width, screenSize.height, `desktop-overlay-${label}`, drawingProfile.highlightBehindInk)
+          .catch((error) => reportError(error instanceof Error ? error.message : String(error)));
+      }
+    }).then((unlisten) => { if (cancelled) unlisten(); else unlisteners.push(unlisten); })
+      .catch((error) => console.error('Could not listen for overlay commands', error));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === DESKTOP_OVERLAY_STATUS_KEY) setStatus(readDesktopOverlayStatus());
+      if (event.key === DESKTOP_OVERLAY_TOOL_KEY) setDrawing(readDesktopOverlayToolSettings());
+      if (event.key === annotationKey) {
+        const updated = loadDesktopOverlayAnnotations(label);
+        objectsRef.current = updated;
+        setObjects(updated);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    void invoke('desktop_overlay_set_active', { label }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisteners.forEach((unlisten) => unlisten());
+      window.removeEventListener('resize', refreshDisplays);
+      window.screen.orientation?.removeEventListener('change', refreshDisplays);
+      if (interval !== null) window.clearInterval(interval);
+      window.removeEventListener('storage', onStorage);
+      delete document.documentElement.dataset.desktopDrawingOverlay;
+    };
+  }, [annotationKey, label, screenSize.height, screenSize.width]);
+
+  const updateDrawing = (patch: Partial<DesktopOverlayToolSettings>) => {
+    const next = writeDesktopOverlayToolSettings({ ...drawing, ...patch });
+    setDrawing(next);
+    void emit('desktop-overlay-tool-settings', next).catch((error) => console.error('Could not update overlay tools', error));
+  };
+  const updateTool = (tool: Tool) => {
+    const next = writeDesktopOverlayToolSettings(desktopOverlaySettingsForTool(drawing, tool));
+    setDrawing(next);
+    void emit('desktop-overlay-tool-settings', next).catch((error) => console.error('Could not update overlay tools', error));
+  };
+  const onCommit = (next: AnnObj[]) => replaceObjects(next);
+  const currentBrush = drawing.brush as Brush;
+
+  return (
+    <main data-testid="desktop-drawing-overlay" data-overlay-mode={status.mode} data-overlay-visible={status.visible}
+      className="relative h-screen w-screen overflow-hidden bg-transparent"
+      onPointerDownCapture={() => { void invoke('desktop_overlay_set_active', { label }).catch(() => undefined); }}>
+      <div className="absolute inset-0"
+        style={{
+          visibility: status.visible ? 'visible' : 'hidden',
+          pointerEvents: status.mode === 'drawing' && status.visible ? 'auto' : 'none',
+        }}>
+        <AnnotationLayer
+          annotationKey={annotationKey}
+          objects={objects}
+          pageW={screenSize.width}
+          pageH={screenSize.height}
+          scale={1}
+          scaleX={1}
+          scaleY={1}
+          tool={drawing.tool}
+          eraserMode="stroke"
+          eraserOnlyHighlighter={false}
+          eraserSensitivity={100}
+          eraserPressureEnabled={false}
+          pressureCapability={pressureCapability}
+          color={drawing.color}
+          width={drawing.width}
+          shapeOpacity={100}
+          shapeToolSettings={shapeToolSettings}
+          onSetShapeDefault={() => undefined}
+          textOpacity={100}
+          highlightOpacity={drawing.highlightOpacity}
+          textSize={16}
+          brush={currentBrush}
+          brushPresetId={drawing.brushPresetId}
+          selected={selected}
+          interactive={status.mode === 'drawing' && status.visible}
+          moveSelectedObjectInScroll={false}
+          androidAutoInputRouting={false}
+          androidFingerWritingEnabled={false}
+          windowsDesktopInput={true}
+          onSelect={setSelected}
+          onToolChange={updateTool}
+          onCommit={onCommit}
+          penSettings={penSettings}
+          drawingProfile={drawingProfile}
+          highlightBehindInk={drawingProfile.highlightBehindInk}
+          onPressureCapability={setPressureCapability}
+          onPressureReport={() => undefined}
+          smartShapeSettings={smartShapeSettings}
+          pageNumber={1}
+          isCurrentPage={true}
+          canPasteSelection={false}
+          onCopySelection={() => undefined}
+          onPasteSelection={() => undefined}
+        />
+      </div>
+      <output aria-live="polite" data-testid="desktop-overlay-hidden-indicator"
+        className="pointer-events-none absolute left-2 top-2 rounded bg-black/50 px-2 py-1 text-[10px] text-white"
+        style={{ opacity: status.visible ? 0 : 1 }}>
+        الكتابة مخفية مؤقتًا
+      </output>
+    </main>
+  );
+}

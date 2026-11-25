@@ -8,7 +8,9 @@ import {
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const ANDROID_MAX_PIXELS = 2_500_000;
-const ANDROID_SCALE_RENDER_SETTLE_MS = 100;
+// Keep pinch zoom visually immediate through CSS layout, but wait for a real
+// pause before starting another expensive PDF raster on Android WebView.
+const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
 const MAX_CONCURRENT = 2; // Core i5 3rd gen: two renders at a time keeps scrolling responsive
 const MAX_BITMAP_CACHE_BYTES = 20 * 1024 * 1024;
 const PIXEL_DIAGNOSTIC_SIZE = 48;

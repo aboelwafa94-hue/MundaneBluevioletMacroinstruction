@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, isWindowsDesktopRuntime, readSystemControlBarSettings,
-  saveSystemControlBarSettings, systemControlBarWindowSize, SYSTEM_CONTROL_BAR_KEY,
+  saveSystemControlBarSettings,
+  SYSTEM_CONTROL_BAR_ACTIONS, SYSTEM_CONTROL_BAR_KEY,
   type SystemControlBarSettings,
 } from '@/lib/system-control-bar';
 
@@ -33,22 +34,22 @@ export function SystemControlBarSettings() {
       void invoke('system_bar_close').catch((error) => console.error('Could not close System Control Bar', error));
       return;
     }
-    void invoke('system_bar_open').then(() => {
-      const dimensions = systemControlBarWindowSize(next, false);
-      const x = next.x ?? (next.edge === 'left' ? 8 : Math.max(0, window.screen.availWidth - dimensions.width - 8));
-      const y = next.y ?? Math.max(8, Math.round((window.screen.availHeight - dimensions.height) / 2));
-      return invoke('system_bar_set_layout', {
-        x, y, ...dimensions, alwaysOnTop: next.alwaysOnTop,
-      });
-    }).catch((error) => console.error('Could not update System Control Bar', error));
+    void invoke('system_bar_open').catch((error) => console.error('Could not open System Control Bar', error));
+  };
+
+  const setActionEnabled = (action: SystemControlBarSettings['actions'][number], enabled: boolean) => {
+    const selected = new Set(settings.actions);
+    if (enabled) selected.add(action);
+    else selected.delete(action);
+    update({ actions: SYSTEM_CONTROL_BAR_ACTIONS.filter(({ id }) => selected.has(id)).map(({ id }) => id) });
   };
 
   const fieldClass = 'min-h-11 rounded-lg border border-border bg-background px-3 text-sm text-foreground';
   const toggle = (key: 'enabled' | 'draggable' | 'autoHide' | 'alwaysOnTop', label: string, detail?: string) => (
     <label key={key} className="flex min-h-12 cursor-pointer items-start gap-3 rounded-lg border border-border/70 px-3 py-2.5">
       <input type="checkbox" role="switch" data-testid={`toggle-system-bar-${key}`}
-        checked={settings[key]} disabled={!supported} onChange={(event) => update({ [key]: event.target.checked })}
-        className="mt-1 size-4 accent-[hsl(var(--petrol))] disabled:cursor-not-allowed disabled:opacity-50" />
+        checked={settings[key]} onChange={(event) => update({ [key]: event.target.checked })}
+        className="mt-1 size-4 accent-[hsl(var(--petrol))]" />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">{label}</span>
         {detail && <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{detail}</span>}
@@ -57,16 +58,16 @@ export function SystemControlBarSettings() {
   );
 
   return (
-    <section data-testid="system-control-bar-settings" className="space-y-3 rounded-xl border border-border/70 bg-background/50 p-4">
+    <section data-testid="system-control-bar-settings" data-setting-id="system-control-bar-settings" className="space-y-3 rounded-xl border border-border/70 bg-background/50 p-4">
       <div>
         <h3 className="text-sm font-semibold">{t('إعدادات System Control Bar', 'System Control Bar settings')}</h3>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          {t('شريط نظام مستقل بنافذة شفافة، يعمل في Windows وإعداداته محلية. يبقى الشريط فوق البرامج، بينما تظل تعليقات المستند داخل مساحة العمل.', 'A separate transparent system window for Windows with local settings. The bar stays over other apps; document annotations remain in the workspace.')}
+          {t('افتحه من السهم العائم في Windows. اسحب مقبض التحريك الظاهر حتى وهو مطوي لوضعه في أي مكان، واختر الحافة لبدء التشغيل عليها.', 'Open it from its floating arrow in Windows. Drag the always-visible handle, even while collapsed, to place it anywhere; choose an edge for its startup position.')}
         </p>
       </div>
       {!supported && (
         <p data-testid="system-bar-windows-only" role="note" className="rounded-lg bg-secondary/70 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-          {t('ستظهر أوامر سطح المكتب وقائمة ابدأ عند تشغيل نسخة Windows المثبتة.', 'Desktop and Start Menu actions appear in the installed Windows app.')}
+          {t('شريط النافذة المستقلة يعمل في نسخة Windows المثبتة. يمكنك تجهيز الأزرار والمظهر هنا؛ تُحفظ الإعدادات محليًا لتُستخدم عند تشغيله في Windows.', 'The separate native bar runs in the installed Windows app. Configure its buttons and appearance here; preferences are saved locally for Windows.')}
         </p>
       )}
       <div className="grid gap-2 sm:grid-cols-2">
@@ -79,33 +80,55 @@ export function SystemControlBarSettings() {
         <label className="flex flex-col gap-1.5 text-xs font-medium">
           {t('موضع البدء', 'Starting side')}
           <select data-testid="select-system-bar-edge" value={settings.edge}
-            disabled={!supported}
             onChange={(event) => update({ edge: event.target.value as SystemControlBarSettings['edge'], x: null, y: null })}
             className={fieldClass}>
             <option value="left">{t('الجانب الأيسر', 'Left side')}</option>
             <option value="right">{t('الجانب الأيمن', 'Right side')}</option>
+            <option value="top">{t('أعلى الشاشة', 'Top edge')}</option>
+            <option value="bottom">{t('أسفل الشاشة', 'Bottom edge')}</option>
           </select>
         </label>
         <label className="flex flex-col gap-1.5 text-xs font-medium">
           {t('حجم الشريط', 'Bar size')} · {settings.size} px
           <input data-testid="range-system-bar-size" type="range" min="42" max="72" step="2" value={settings.size}
-            disabled={!supported}
             onChange={(event) => update({ size: Number(event.target.value) })}
-            className="h-11 accent-[hsl(var(--petrol))] disabled:cursor-not-allowed disabled:opacity-50" />
+            className="h-11 accent-[hsl(var(--petrol))]" />
         </label>
         <label className="flex flex-col gap-1.5 text-xs font-medium">
           {t('شفافية الخلفية', 'Background opacity')} · {settings.opacity}%
           <input data-testid="range-system-bar-opacity" type="range" min="25" max="100" step="5" value={settings.opacity}
-            disabled={!supported}
             onChange={(event) => update({ opacity: Number(event.target.value) })}
-            className="h-11 accent-[hsl(var(--petrol))] disabled:cursor-not-allowed disabled:opacity-50" />
+            className="h-11 accent-[hsl(var(--petrol))]" />
         </label>
       </div>
+      <div className="space-y-2 rounded-xl border border-border/70 p-3">
+        <div>
+          <h4 className="text-sm font-semibold">{t('الأزرار الظاهرة على الشريط', 'Buttons on the bar')}</h4>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {t('فعّل الأوامر التي تحتاجها وأخفِ الباقي. يبقى مقبض السحب والسهم ظاهرين للوصول السريع.', 'Enable the commands you need and hide the rest. The drag handle and arrow stay available.')}
+          </p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {SYSTEM_CONTROL_BAR_ACTIONS.map(({ id, labelAr, labelEn }) => (
+            <label key={id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border/70 px-3 py-2">
+              <input type="checkbox" data-testid={`toggle-system-bar-action-${id}`}
+                checked={settings.actions.includes(id)}
+                onChange={(event) => setActionEnabled(id, event.target.checked)}
+                className="size-4 accent-[hsl(var(--petrol))]" />
+              <span className="text-sm">{t(labelAr, labelEn)}</span>
+            </label>
+          ))}
+        </div>
+      </div>
       <button type="button" data-testid="button-system-bar-reset-position"
-        disabled={!supported}
         onClick={() => update({ x: DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS.x, y: DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS.y })}
-        className="min-h-10 rounded-lg border border-border px-3 text-xs font-medium hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-50">
-        {t('إعادة الشريط إلى موضعه الأصلي', 'Reset bar position')}
+        className="min-h-10 rounded-lg border border-border px-3 text-xs font-medium hover:bg-secondary">
+        {t('إعادة الشريط إلى موضع البداية', 'Reset to starting position')}
+      </button>
+      <button type="button" data-testid="button-system-bar-reset-settings"
+        onClick={() => update(DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS)}
+        className="min-h-10 rounded-lg border border-border px-3 text-xs font-medium hover:bg-secondary">
+        {t('إعادة إعدادات الشريط الافتراضية', 'Reset bar settings')}
       </button>
     </section>
   );

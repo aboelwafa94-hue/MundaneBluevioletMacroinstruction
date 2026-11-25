@@ -75,6 +75,7 @@ export default defineConfig({
       input: {
         main: path.resolve(import.meta.dirname, 'index.html'),
         systemControlBar: path.resolve(import.meta.dirname, 'system-control-bar.html'),
+        desktopDrawingOverlay: path.resolve(import.meta.dirname, 'desktop-drawing-overlay.html'),
       },
       output: {
         manualChunks(id) {
