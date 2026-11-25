@@ -35,6 +35,19 @@ test('right angles use a square corner marker instead of a curved arc', () => {
   const marker = rightAngleMarkerPoints(angle);
   assert.ok(marker);
   assert.equal(marker.length, 6);
+  const markerPoints = Array.from({ length: 3 }, (_, index) => ({
+    x: marker[index * 2]!,
+    y: marker[index * 2 + 1]!,
+  }));
+  assert.ok(markerPoints.every((point) => point.x >= angle.vertex.x && point.x <= 60
+    && point.y >= angle.vertex.y && point.y <= 60));
+  const upAndRight = {
+    ...angle, vertex: { x: 10, y: 60 }, firstEnd: { x: 10, y: 10 }, secondEnd: { x: 60, y: 60 },
+  };
+  const upperMarker = rightAngleMarkerPoints(upAndRight)!;
+  assert.ok(Array.from({ length: 3 }, (_, index) => ({
+    x: upperMarker[index * 2]!, y: upperMarker[index * 2 + 1]!,
+  })).every((point) => point.x >= 10 && point.x <= 19 && point.y >= 51 && point.y <= 60));
   assert.equal(rightAngleMarkerPoints(setAngleDegrees(angle, 70)), null);
 });
 

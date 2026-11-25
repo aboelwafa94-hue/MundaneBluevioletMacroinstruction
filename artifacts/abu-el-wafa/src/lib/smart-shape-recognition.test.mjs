@@ -254,6 +254,7 @@ test('straightens a rounded L gesture instead of preserving its curved corner', 
   assert.ok(Math.abs(firstDotSecond) < 1e-8);
   assert.equal(Math.hypot(startX - cornerX, startY - cornerY), 230);
   assert.equal(Math.hypot(endX - cornerX, endY - cornerY), 240);
+  assert.equal(recognizeSmartShape(flat([...firstArm, ...secondArm]), { sensitivity: 'conservative' })?.type, 'axes');
 });
 
 test('does not turn a smooth quarter-circle into coordinate axes', () => {
@@ -261,7 +262,9 @@ test('does not turn a smooth quarter-circle into coordinate axes', () => {
     const angle = Math.PI / 2 - (Math.PI / 2 * index) / 35;
     return { x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) };
   });
-  assert.equal(recognizeSmartShape(flat(points)), null);
+  for (const sensitivity of ['conservative', 'balanced', 'sensitive']) {
+    assert.equal(recognizeSmartShape(flat(points), { sensitivity }), null);
+  }
 });
 
 test('recognizes a non-orthogonal open connected polyline', () => {

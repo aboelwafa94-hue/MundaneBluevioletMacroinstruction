@@ -94,6 +94,18 @@ test('recognized axes are square and show a non-arc measurement only while selec
   assert.doesNotMatch(annotationsSource, /if \(angle && hitTest\(angle, x, y, tol\)\)/);
 });
 
+test('recognized axes are saved, selected, and restored from the same normalized geometry', () => {
+  const conversion = source.slice(source.indexOf('const makeRecognizedAnnotation'), source.indexOf('const updateShapePreviewWhileInContact'));
+  const commit = source.slice(source.indexOf('const commitRecognizedShape'), source.indexOf('const updateShapePreviewWhileInContact'));
+  assert.match(conversion, /type: shape\.type === 'triangle' \? 'triangle' : 'polyline'/);
+  assert.match(conversion, /points: shape\.points \?\? \[\]/);
+  assert.doesNotMatch(conversion, /smooth:\s*true/);
+  assert.match(commit, /commitObjects\(\[\.\.\.objectsRef\.current, converted\]\)/);
+  assert.match(commit, /onSelect\(\[converted\.id\]\)/);
+  assert.match(commit, /setRestoreStroke\(\{ ids: \[converted\.id\], stroke \}\)/);
+  assert.doesNotMatch(commit, /commitObjects\(\[\.\.\.objectsRef\.current, stroke\]\)/);
+});
+
 test('selected geometry exposes rotation, fill, border, and angle controls', () => {
   assert.match(source, /data-testid=\{displaySelectedGeometry\.type === 'polyline' && displaySelectedGeometry\.crystal\s+\? 'geometry-3d-rotation-handle' : 'geometry-rotation-handle'\}/);
   assert.match(source, /data-testid="geometry-properties"/);

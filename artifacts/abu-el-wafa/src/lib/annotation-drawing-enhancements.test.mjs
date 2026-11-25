@@ -4,6 +4,7 @@ import test from 'node:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { arrowHead, hasVariableWidthFactors, inkNibWidthFactors, normalizeShapeOpacity, offsetStrokePoints, polylineArrowHead, smoothStrokePath } from './annotations.ts';
+import { recognizeSmartShape } from './smart-shape-recognition.mjs';
 
 const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 const toolbar = await readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
@@ -21,6 +22,27 @@ test('shape recognition waits for a stationary pen contact and does not start af
   assert.match(up, /heldShapePreview\?\.stroke\.id === completed\.id/);
   assert.doesNotMatch(up, /recognizeSmartShape/);
   assert.match(settings, /رفع القلم أو الحركة قبل انتهائها يلغي التحويل/);
+});
+
+test('recognized right angles render as two straight SVG segments instead of a smoothed curve', () => {
+  const firstArm = Array.from({ length: 16 }, (_, index) => {
+    const t = index / 15;
+    return { x: 12 * Math.sin(Math.PI * t) * t, y: 230 * (1 - t) };
+  });
+  const secondArm = Array.from({ length: 20 }, (_, index) => ({ x: 240 * index / 19, y: 0 })).slice(1);
+  const recognized = recognizeSmartShape([...firstArm, ...secondArm].flatMap(({ x, y }) => [x, y]));
+  assert.equal(recognized?.type, 'axes');
+  const render = (extra = {}) => renderToStaticMarkup(React.createElement(AnnShape, {
+    o: { id: 'right-angle', type: 'polyline', color: '#167b7e', width: 3, points: recognized.points, ...extra },
+  }));
+  const svg = render({ straightSegments: true });
+  const path = svg.match(/<path d="([^"]+)"/)?.[1];
+  assert.ok(path);
+  assert.ok(path.startsWith('M'));
+  assert.equal((path.match(/L/g) ?? []).length, 2);
+  assert.doesNotMatch(path, /Q|C/);
+  assert.doesNotMatch(render(), /Q|C/);
+  assert.match(render({ points: [0, 0, 20, 5, 40, 30] }), /Q/);
 });
 
 test('the shape gallery exposes a curved-arrow tool and dotted line styling', () => {

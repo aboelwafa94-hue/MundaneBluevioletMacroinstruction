@@ -393,33 +393,14 @@ function arrowCandidate(points, diagonal) {
   return null;
 }
 
-function axesCandidate(points, diagonal) {
-  if (pathLength(points) / diagonal > 2.8) return null;
-  const vertices = rdp(points, Math.max(1.5, diagonal * 0.1));
-  if (vertices.length < 3 || vertices.length > 7) return null;
-  let best = null;
-  for (let index = 1; index < vertices.length - 1; index++) {
-    const [start, corner, end] = [vertices[0], vertices[index], vertices[vertices.length - 1]];
-    const first = { x: start.x - corner.x, y: start.y - corner.y };
-    const second = { x: end.x - corner.x, y: end.y - corner.y };
-    const firstLength = Math.hypot(first.x, first.y);
-    const secondLength = Math.hypot(second.x, second.y);
-    if (Math.min(firstLength, secondLength) < Math.max(16, diagonal * 0.2)) continue;
-    const perpendicularity = Math.abs(first.x * second.x + first.y * second.y) / (firstLength * secondLength);
-    if (perpendicularity > 0.2) continue;
-    const residual = points.reduce((sum, point) => {
-      return sum + Math.min(
-        pointSegmentDistance(point, start, corner),
-        pointSegmentDistance(point, corner, end),
-      );
-    }, 0) / points.length / diagonal;
-    if (residual > 0.03) continue;
-    if (!best || residual + perpendicularity * 0.04 < best.residual + best.perpendicularity * 0.04) {
-      best = { corner, first, second, residual, perpendicularity };
-    }
-  }
-  if (!best) return null;
-  const { corner, first, second, residual, perpendicularity } = best;
+function makeExactRightAngleAxes(start, corner, end, residual, diagonal) {
+  const first = { x: start.x - corner.x, y: start.y - corner.y };
+  const second = { x: end.x - corner.x, y: end.y - corner.y };
+  const firstLength = Math.hypot(first.x, first.y);
+  const secondLength = Math.hypot(second.x, second.y);
+  if (Math.min(firstLength, secondLength) < Math.max(16, diagonal * 0.2)) return null;
+  const perpendicularity = Math.abs(first.x * second.x + first.y * second.y) / (firstLength * secondLength);
+  if (perpendicularity > 0.2) return null;
   const sweep = Math.atan2(first.x * second.y - first.y * second.x, first.x * second.x + first.y * second.y);
   const correction = (Math.sign(sweep) * Math.PI / 2 - sweep) / 2;
   const rotate = (vector, angle) => ({
@@ -435,8 +416,36 @@ function axesCandidate(points, diagonal) {
       corner.x, corner.y,
       corner.x + correctedSecond.x, corner.y + correctedSecond.y,
     ],
-    confidence: Math.min(0.97, 0.95 - residual * 0.5 - perpendicularity * 0.04),
+    confidence: Math.min(0.99, 0.98 - residual * 0.25 - perpendicularity * 0.02),
   };
+}
+
+function axesCandidate(points, diagonal) {
+  if (pathLength(points) / diagonal > 2.8) return null;
+  const vertices = rdp(points, Math.max(1.5, diagonal * 0.1));
+  if (vertices.length < 3 || vertices.length > 7) return null;
+  let best = null;
+  for (let index = 1; index < vertices.length - 1; index++) {
+    const [start, corner, end] = [vertices[0], vertices[index], vertices[vertices.length - 1]];
+    const residual = points.reduce((sum, point) => {
+      return sum + Math.min(
+        pointSegmentDistance(point, start, corner),
+        pointSegmentDistance(point, corner, end),
+      );
+    }, 0) / points.length / diagonal;
+    if (residual > 0.03) continue;
+    const shape = makeExactRightAngleAxes(start, corner, end, residual, diagonal);
+    if (!shape) continue;
+    const first = { x: start.x - corner.x, y: start.y - corner.y };
+    const second = { x: end.x - corner.x, y: end.y - corner.y };
+    const firstLength = Math.hypot(first.x, first.y);
+    const secondLength = Math.hypot(second.x, second.y);
+    const perpendicularity = Math.abs(first.x * second.x + first.y * second.y) / (firstLength * secondLength);
+    if (!best || residual + perpendicularity * 0.04 < best.residual + best.perpendicularity * 0.04) {
+      best = { shape, residual, perpendicularity };
+    }
+  }
+  return best?.shape ?? null;
 }
 
 function cuboidTraceCandidate(points, diagonal) {
@@ -514,6 +523,10 @@ function polylineCandidate(points, diagonal) {
     turns.push(Math.acos(clamp((a.x * b.x + a.y * b.y) / (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y)), -1, 1)));
   }
   if (residual > 0.018 || turns.some((turn) => turn < 0.35 || turn > 2.75)) return null;
+  if (vertices.length === 3) {
+    const axes = makeExactRightAngleAxes(vertices[0], vertices[1], vertices[2], residual, diagonal);
+    if (axes) return axes;
+  }
   return {
     type: 'polyline', points: vertices.flatMap(({ x, y }) => [x, y]),
     confidence: Math.min(0.96, 0.96 - residual * 2),

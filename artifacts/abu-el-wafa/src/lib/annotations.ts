@@ -72,6 +72,8 @@ export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow
 export interface PolygonObj extends ShapeStyle {
   id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[];
   closed?: boolean; breaks?: number[]; crystal?: CrystalCellSpace; arrowHead?: boolean; smooth?: boolean;
+  /** Render each point as a real corner instead of smoothing through quadratic curves. */
+  straightSegments?: boolean;
 }
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;
@@ -491,6 +493,15 @@ export function strokePath(p: number[], breaks: number[] = []): string {
   return strokeRanges(p.length / 2, breaks)
     .map(([start, end]) => strokePathSegment(p.slice(start * 2, end * 2)))
     .join('');
+}
+
+export function straightPolylinePath(points: number[]): string {
+  if (points.length < 2) return '';
+  let path = `M${points[0]} ${points[1]}`;
+  for (let index = 2; index + 1 < points.length; index += 2) {
+    path += `L${points[index]} ${points[index + 1]}`;
+  }
+  return path;
 }
 
 export function smoothStrokePath(points: number[]): string {
