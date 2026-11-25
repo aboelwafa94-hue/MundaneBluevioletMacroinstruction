@@ -4,7 +4,7 @@ import {
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
 } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
+  arrowHead, bbox, fountainOutline, hasVariableWidthFactors, hitTest, imageContentRect, inkNibWidthFactors, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, offsetStrokePoints, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, strokePath,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -488,19 +488,28 @@ function PenStroke({ o }: { o: StrokeObj }) {
   const pressureStroke = !!o.widths;
   const round = (o.roundness ?? (o.brush === 'marker' ? 0 : 100)) >= 50;
   let body;
-  if (o.brush === 'fountain'
-    || (pressureStroke && (!o.brush || o.brush === 'pen'))) {
+  if (o.brush === 'fountain') {
+    const nibWidths = inkNibWidthFactors(o.points, o.widths, 'fountain', o.breaks);
+    body = <>
+      <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color}
+        fillOpacity={1} />
+      <VariableStrokeCaps o={{ ...o, widths: nibWidths }} />
+    </>;
+  } else if (o.brush === 'brush') {
+    const nibWidths = inkNibWidthFactors(o.points, o.widths, 'brush', o.breaks);
+    const bristleOffset = Math.max(0.25, o.width * 0.18);
+    body = <>
+      <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color} fillOpacity={0.92} />
+      <path d={strokePath(offsetStrokePoints(o.points, -bristleOffset, o.breaks), o.breaks)} fill="none" stroke={o.color}
+        strokeOpacity={0.18} strokeWidth={Math.max(0.35, o.width * 0.12)} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={strokePath(offsetStrokePoints(o.points, bristleOffset, o.breaks), o.breaks)} fill="none" stroke={o.color}
+        strokeOpacity={0.18} strokeWidth={Math.max(0.35, o.width * 0.12)} strokeLinecap="round" strokeLinejoin="round" />
+      <VariableStrokeCaps o={{ ...o, widths: nibWidths }} />
+    </>;
+  } else if (pressureStroke && (!o.brush || o.brush === 'pen')) {
     body = <>
       <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color}
         fillOpacity={1} />
-      <VariableStrokeCaps o={o} />
-    </>;
-  } else if (o.brush === 'brush') {
-    body = <>
-      <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color} fillOpacity={0.9} />
-      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={0.2}
-        strokeWidth={Math.max(0.45, o.width * 0.22)} strokeDasharray={`${Math.max(1, o.width * 0.35)} ${Math.max(0.7, o.width * 0.22)}`}
-        strokeLinecap="round" strokeLinejoin="round" />
       <VariableStrokeCaps o={o} />
     </>;
   } else if (o.brush === 'pencil' || o.brush === 'pencil-2b') {
@@ -516,18 +525,30 @@ function PenStroke({ o }: { o: StrokeObj }) {
           transform={`translate(${o.width * 0.22} ${o.width * 0.18})`} strokeLinecap="round" />
       </g>
     );
-  } else if (pressureStroke && (o.brush === 'marker' || o.brush === 'felt-tip')) {
+  } else if (o.brush === 'felt-tip') {
+    const lineCap = round ? 'round' : 'square';
+    const lineJoin = round ? 'round' : 'bevel';
+    const variablePressureStroke = hasVariableWidthFactors(o.widths);
+    body = <>
+      {variablePressureStroke && <>
+        <path d={fountainOutline(o.points, o.widths, o.width * 1.12, o.breaks)} fill={o.color} fillOpacity={0.2} />
+        <path d={fountainOutline(o.points, o.widths, o.width * 0.86, o.breaks)} fill={o.color} fillOpacity={0.88} />
+        <VariableStrokeCaps o={o} />
+      </>}
+      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={variablePressureStroke ? 0.22 : 0.16}
+        strokeWidth={o.width * 1.16} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
+      <path d={centerPath} fill="none" stroke={o.color} strokeOpacity={0.94}
+        strokeWidth={o.width * 0.84} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
+    </>;
+  } else if (pressureStroke && o.brush === 'marker') {
     body = <>
       <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color}
-        fillOpacity={o.brush === 'marker' ? 0.88 : 0.94} />
+        fillOpacity={0.88} />
       <VariableStrokeCaps o={o} />
     </>;
   } else if (o.brush === 'marker') {
     // Felt marker: choose chisel or rounded ends.
     body = <path d={d} fill="none" stroke={o.color} strokeOpacity={0.88} strokeWidth={o.width}
-      strokeLinecap={round ? 'round' : 'square'} strokeLinejoin={round ? 'round' : 'bevel'} />;
-  } else if (o.brush === 'felt-tip') {
-    body = <path d={d} fill="none" stroke={o.color} strokeOpacity={0.94} strokeWidth={o.width}
       strokeLinecap={round ? 'round' : 'square'} strokeLinejoin={round ? 'round' : 'bevel'} />;
   } else {
     body = <path d={d} fill="none" stroke={o.color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;

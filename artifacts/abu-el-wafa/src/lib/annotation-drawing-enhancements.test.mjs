@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { arrowHead, normalizeShapeOpacity, polylineArrowHead, smoothStrokePath } from './annotations.ts';
+import { arrowHead, hasVariableWidthFactors, inkNibWidthFactors, normalizeShapeOpacity, offsetStrokePoints, polylineArrowHead, smoothStrokePath } from './annotations.ts';
 
 const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 const toolbar = await readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
@@ -54,18 +54,52 @@ test('ink, fountain, felt-tip, brush, and graphite tools render with distinct st
   const ballpoint = renderBrush('pen');
   const fountain = renderBrush('fountain');
   const feltTip = renderBrush('felt-tip');
+  const brushWithoutPressure = renderBrush('brush');
   const brush = renderBrush('brush', [0.6, 1, 0.7]);
   const pencil = renderBrush('pencil');
   const pencil2b = renderBrush('pencil-2b');
+  const pressureBallpoint = renderBrush('pen', [0.6, 1, 0.7]);
+  const pressureFountain = renderBrush('fountain', [0.6, 1, 0.7]);
+  const pressureBrush = renderBrush('brush', [0.6, 1, 0.7]);
   const pressurePencil = renderBrush('pencil', [0.6, 1, 0.7]);
   const pressureFeltTip = renderBrush('felt-tip', [0.6, 1, 0.7]);
+  const constantPressure = [0.9, 0.9, 0.9];
   assert.match(ballpoint, /stroke-width="4"/);
   assert.match(fountain, /fill-opacity="1"/);
-  assert.match(feltTip, /stroke-opacity="0\.94"/);
-  assert.match(brush, /stroke-dasharray=/);
+  assert.match(feltTip, /stroke-width="4\.64"/);
+  assert.match(brush, /stroke-opacity="0\.18"/);
+  assert.doesNotMatch(brush, /stroke-dasharray=/);
+  assert.notEqual(ballpoint, fountain);
+  assert.notEqual(fountain, feltTip);
+  assert.notEqual(fountain, brush);
+  assert.notEqual(pressureBallpoint, pressureFountain);
+  assert.notEqual(pressureFountain, pressureFeltTip);
+  assert.notEqual(pressureFountain, pressureBrush);
+  assert.equal(renderBrush('fountain', constantPressure), fountain);
+  assert.equal(renderBrush('felt-tip', constantPressure), feltTip);
+  assert.equal(renderBrush('brush', constantPressure), brushWithoutPressure);
   assert.notEqual(pencil, pencil2b);
   assert.match(pressurePencil, /stroke-dasharray=/);
-  assert.match(pressureFeltTip, /fill-opacity="0\.94"/);
+  assert.match(pressureFeltTip, /fill-opacity="0\.2"/);
+});
+
+test('fountain and brush vary across the same stroke body without relying on pressure', () => {
+  const points = [0, 0, 10, 0, 20, 0, 25, 5, 25, 15, 20, 20, 10, 20, 0, 20];
+  const fountain = inkNibWidthFactors(points, undefined, 'fountain');
+  const brush = inkNibWidthFactors(points, undefined, 'brush');
+  const pressure = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3];
+  const pressuredFountain = inkNibWidthFactors(points, pressure, 'fountain');
+  const pressuredBrush = inkNibWidthFactors(points, pressure, 'brush');
+  const range = (values) => Math.max(...values) - Math.min(...values);
+  assert.ok(range(fountain) > 0.4, `fountain body width range: ${range(fountain)}`);
+  assert.ok(range(brush) > 0.4, `brush body width range: ${range(brush)}`);
+  assert.notDeepEqual(fountain, brush);
+  assert.notDeepEqual(pressuredFountain, fountain);
+  assert.notDeepEqual(pressuredBrush, brush);
+  assert.equal(hasVariableWidthFactors([0.9, 0.9, 0.9]), false);
+  assert.equal(hasVariableWidthFactors([0.6, 1, 0.7]), true);
+  assert.equal(offsetStrokePoints(points, 0.7).length, points.length);
+  assert.notDeepEqual(offsetStrokePoints(points, 0.7), points);
 });
 
 test('curved arrows use a smooth path and small arrowheads', () => {

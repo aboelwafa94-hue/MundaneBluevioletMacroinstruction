@@ -591,6 +591,96 @@ export function fountainOutline(p: number[], ws: number[] | undefined, w: number
     .join('');
 }
 
+export function hasVariableWidthFactors(widths: number[] | undefined): widths is number[] {
+  if (!widths || widths.length < 2) return false;
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const width of widths) {
+    if (!Number.isFinite(width) || width <= 0) continue;
+    min = Math.min(min, width);
+    max = Math.max(max, width);
+  }
+  return Number.isFinite(min) && max - min > 0.001;
+}
+
+/**
+ * Derive nib shape from the path itself, then multiply by reported pressure
+ * factors when present. No movement-speed or device-specific pressure guess.
+ */
+export function inkNibWidthFactors(
+  points: number[],
+  pressureFactors: number[] | undefined,
+  style: 'fountain' | 'brush',
+  breaks: number[] = [],
+): number[] {
+  const pointCount = Math.floor(points.length / 2);
+  const widths = new Array<number>(pointCount).fill(1);
+  const variablePressure = hasVariableWidthFactors(pressureFactors) ? pressureFactors : undefined;
+  for (const [start, end] of strokeRanges(pointCount, breaks)) {
+    for (let i = start; i < end; i++) {
+      const before = Math.max(start, i - 1);
+      const after = Math.min(end - 1, i + 1);
+      let dx = points[after * 2]! - points[before * 2]!;
+      let dy = points[after * 2 + 1]! - points[before * 2 + 1]!;
+      let length = Math.hypot(dx, dy);
+      if (length < 0.0001 && i + 1 < end) {
+        dx = points[(i + 1) * 2]! - points[i * 2]!;
+        dy = points[(i + 1) * 2 + 1]! - points[i * 2 + 1]!;
+        length = Math.hypot(dx, dy);
+      }
+      const angle = length > 0.0001 ? Math.atan2(dy, dx) : Math.PI / 4;
+      const orientation = Math.abs(Math.sin(angle - Math.PI / 4));
+      let geometryFactor: number;
+      if (style === 'fountain') {
+        // A fixed 45° broad nib lays a thin or broad stroke as its direction changes.
+        geometryFactor = 0.5 + orientation * 1.05;
+      } else {
+        const hasIncoming = i > start;
+        const hasOutgoing = i + 1 < end;
+        let turnFactor = 0;
+        if (hasIncoming && hasOutgoing) {
+          const inX = points[i * 2]! - points[(i - 1) * 2]!;
+          const inY = points[i * 2 + 1]! - points[(i - 1) * 2 + 1]!;
+          const outX = points[(i + 1) * 2]! - points[i * 2]!;
+          const outY = points[(i + 1) * 2 + 1]! - points[i * 2 + 1]!;
+          const inLength = Math.hypot(inX, inY);
+          const outLength = Math.hypot(outX, outY);
+          if (inLength > 0.0001 && outLength > 0.0001) {
+            const cosine = Math.max(-1, Math.min(1, (inX * outX + inY * outY) / (inLength * outLength)));
+            turnFactor = Math.min(1, Math.acos(cosine) / (Math.PI / 2));
+          }
+        }
+        // A flexible brush responds to bends while keeping straight strokes near nominal width.
+        geometryFactor = 0.76 + turnFactor * 1.05 + orientation * 0.18;
+      }
+      const reportedPressure = variablePressure?.[i];
+      const pressureFactor = Number.isFinite(reportedPressure)
+        ? Math.max(0.1, Math.min(2.5, reportedPressure!))
+        : 1;
+      widths[i] = geometryFactor * pressureFactor;
+    }
+  }
+  return widths;
+}
+
+/** Offset a sampled path along its local normal for subtle brush bristle tracks. */
+export function offsetStrokePoints(points: number[], distance: number, breaks: number[] = []): number[] {
+  const offset = points.slice();
+  for (const [start, end] of strokeRanges(Math.floor(points.length / 2), breaks)) {
+    for (let i = start; i < end; i++) {
+      const before = Math.max(start, i - 1);
+      const after = Math.min(end - 1, i + 1);
+      const dx = points[after * 2]! - points[before * 2]!;
+      const dy = points[after * 2 + 1]! - points[before * 2 + 1]!;
+      const length = Math.hypot(dx, dy);
+      if (length < 0.0001) continue;
+      offset[i * 2] = points[i * 2]! - dy / length * distance;
+      offset[i * 2 + 1] = points[i * 2 + 1]! + dx / length * distance;
+    }
+  }
+  return offset;
+}
+
 /** Simplify a stroke keeping per-point width factors aligned. */
 export function simplifyStroke(points: number[], widths: number[] | undefined, minDist = 0.6, breaks: number[] = []): { points: number[]; widths?: number[]; breaks?: number[] } {
   if (breaks.length) {
