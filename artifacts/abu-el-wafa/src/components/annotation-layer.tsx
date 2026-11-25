@@ -14,7 +14,7 @@ import {
 } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
-import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
+import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { positionImageToolbar } from '@/lib/image-toolbar-position';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth } from '@/lib/smart-shape-input.mjs';
@@ -41,16 +41,20 @@ import { useSettings } from '@/lib/settings';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { shapeAnnotationStyle, shapeSupportsFill, type ShapeToolSettings, type ShapeToolStyle } from '@/lib/shape-tool-settings';
 
-function AngleMeasurement({ angle, color, strokeOpacity, showArc = true }: {
+function AngleMeasurement({ angle, color, strokeOpacity, showArc = true, showRightAngleMarker = showArc }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
   color: string;
   strokeOpacity: number;
   showArc?: boolean;
+  showRightAngleMarker?: boolean;
 }) {
   const metrics = angleMetrics(angle);
   const arc = metrics.arcPoints.map((value, index) => index % 2 === 0 ? `${value},${metrics.arcPoints[index + 1]}` : '').filter(Boolean).join(' ');
+  const rightAngleMarker = showRightAngleMarker ? rightAngleMarkerPoints(angle) : null;
   return <g pointerEvents="none">
-    {showArc && <polyline points={arc} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, angle.width * 0.55)} />}
+    {showArc && !rightAngleMarker && <polyline points={arc} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, angle.width * 0.55)} />}
+    {rightAngleMarker && <polyline data-testid="right-angle-marker" points={rightAngleMarker.map((value, index) => index % 2 === 0 ? `${value},${rightAngleMarker[index + 1]}` : '').filter(Boolean).join(' ')}
+      fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={Math.max(0.7, angle.width * 0.55)} />}
     <g transform={`translate(${metrics.labelPoint.x} ${metrics.labelPoint.y})`}>
       <text data-testid="angle-measurement-label" x="0" y="0" textAnchor="middle" dominantBaseline="middle"
         fontSize={Math.max(7, metrics.label.fontSize * 0.78)} fontWeight="500"
@@ -389,14 +393,12 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
         <path d={strokePath(o.points, o.breaks)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
         {o.crystal?.showLatticeLabels && <CrystalLatticeGuide object={o} />}
       </g>;
-      const measuredAngle = angleFromPolyline(o);
       const path = o.smooth ? smoothStrokePath(o.points) : strokePath(o.points);
       return <g opacity={objectOpacity}>
         <path d={path} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash}
           strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
         {o.arrowHead && <path d={polylineArrowHead(o)} fill={color} fillOpacity={strokeOpacity}
           stroke={color} strokeWidth={o.width * 0.45} strokeLinejoin="round" />}
-        {measuredAngle && <AngleMeasurement angle={measuredAngle} color={color} strokeOpacity={strokeOpacity} />}
       </g>;
     }
     case 'angle': {
@@ -1948,6 +1950,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const displaySelectedTeacher = resizePreview && resizePreview.id === selectedTeacher?.id ? resizePreview : selectedTeacher;
   const displaySelectedTeacherBox = teacherResizeBox(displaySelectedTeacher);
   const displaySelectedGeometry = isEditableGeometry(displaySelectedTeacher) ? displaySelectedTeacher : null;
+  const selectedPolylineAngle = displaySelectedGeometry?.type === 'polyline' ? angleFromPolyline(displaySelectedGeometry) : null;
   const rotationHandlePoint = displaySelectedGeometry ? geometryRotationHandle(displaySelectedGeometry, scale) : null;
   const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
   const teacherToolbarPosition = (() => {
@@ -2059,6 +2062,15 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
                   fill="#fff" stroke="#0f6e73" strokeWidth={1.5 / scale} />
               ))
               : null}
+            {selectedPolylineAngle && displaySelectedGeometry?.type === 'polyline' && (
+              <AngleMeasurement
+                angle={selectedPolylineAngle}
+                color={displaySelectedGeometry.color}
+                strokeOpacity={normalizeShapeOpacity(displaySelectedGeometry.opacity) * (displaySelectedGeometry.strokeOpacity ?? 1)}
+                showArc={false}
+                showRightAngleMarker
+              />
+            )}
             {displaySelectedGeometry && (
               <g data-testid="geometry-edit-handles" pointerEvents="none">
                 {geometryHandlePositions(displaySelectedGeometry).map((handle) => (

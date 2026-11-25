@@ -411,8 +411,15 @@ function axesCandidate(points, diagonal) {
     );
   }, 0) / points.length / diagonal;
   if (residual > 0.02) return null;
+  const firstIsHorizontal = Math.abs(first.x) >= Math.abs(first.y);
+  const snappedStart = firstIsHorizontal
+    ? { x: start.x, y: corner.y }
+    : { x: corner.x, y: start.y };
+  const snappedEnd = firstIsHorizontal
+    ? { x: corner.x, y: end.y }
+    : { x: end.x, y: corner.y };
   return {
-    type: 'axes', points: vertices.flatMap(({ x, y }) => [x, y]),
+    type: 'axes', points: [snappedStart.x, snappedStart.y, corner.x, corner.y, snappedEnd.x, snappedEnd.y],
     confidence: Math.min(0.97, 0.97 - residual * 2 - perpendicularity * 0.04),
   };
 }

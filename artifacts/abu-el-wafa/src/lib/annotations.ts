@@ -417,10 +417,6 @@ export function hitTest(o: AnnObj, x: number, y: number, tol: number): boolean {
       const j = (i + 1) % count;
       if (distSeg(x, y, o.points[i * 2], o.points[i * 2 + 1], o.points[j * 2], o.points[j * 2 + 1]) <= r) return true;
     }
-    if (o.type === 'polyline') {
-      const angle = angleFromPolyline(o);
-      if (angle && hitTest(angle, x, y, tol)) return true;
-    }
     return false;
   }
   if (!('x1' in o)) return false;

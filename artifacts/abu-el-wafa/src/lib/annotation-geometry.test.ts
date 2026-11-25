@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { AngleObj, ImageObj, ShapeObj } from './annotations';
 import { bbox, hitTest, imageContentRect, mapAnnotationBetweenPages, normalizeImageCrop, translate } from './annotations';
 import {
-  angleFromPolyline, angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rotateGeometry, setAngleDegrees,
+  angleFromPolyline, angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees,
 } from './annotation-geometry';
 
 test('editable angle keeps its rays linked and recalculates the degree label', () => {
@@ -27,7 +27,18 @@ test('editable angle keeps its rays linked and recalculates the degree label', (
   assert.equal(Math.round(Math.hypot(moved.firstEnd.x - moved.vertex.x, moved.firstEnd.y - moved.vertex.y)), 50);
 });
 
-test('a connected two-side polyline shows the angle at its shared middle vertex', () => {
+test('right angles use a square corner marker instead of a curved arc', () => {
+  const angle: AngleObj = {
+    id: 'right', type: 'angle', color: '#123456', width: 2,
+    vertex: { x: 10, y: 10 }, firstEnd: { x: 60, y: 10 }, secondEnd: { x: 10, y: 60 },
+  };
+  const marker = rightAngleMarkerPoints(angle);
+  assert.ok(marker);
+  assert.equal(marker.length, 6);
+  assert.equal(rightAngleMarkerPoints(setAngleDegrees(angle, 70)), null);
+});
+
+test('a connected two-side polyline exposes a temporary angle label while selected', () => {
   const path = {
     id: 'path', type: 'polyline' as const, color: '#123456', width: 2,
     points: [60, 10, 10, 10, 10, 60],
@@ -36,7 +47,8 @@ test('a connected two-side polyline shows the angle at its shared middle vertex'
   assert.ok(angle);
   const metrics = angleMetrics(angle);
   assert.equal(metrics.degrees, 90);
-  assert.equal(hitTest(path, metrics.labelPoint.x, metrics.labelPoint.y, 0), true);
+  assert.equal(rightAngleMarkerPoints(angle)?.length, 6);
+  assert.equal(hitTest(path, metrics.labelPoint.x, metrics.labelPoint.y, 0), false);
   const box = bbox(path);
   assert.ok(metrics.labelPoint.x >= box.x && metrics.labelPoint.x <= box.x + box.w);
   assert.ok(metrics.labelPoint.y >= box.y && metrics.labelPoint.y <= box.y + box.h);
