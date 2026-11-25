@@ -184,9 +184,10 @@ export function BrushStudioStrokeBody({ o }: { o: StrokeObj }) {
     || style === 'synthetic' || style.startsWith('hair-') || style === 'arabic-free' || style === 'arabic-smudge'
     || style === 'arabic-powder' || style === 'chalk' || style === 'crayon' || style === 'texture' || style === 'grain'
       ? 'brush' : 'fountain';
-  const factors = inkNibWidthFactors(o.points, o.widths, nibStyle, o.breaks, preset.nibAngle);
+  const factors = inkNibWidthFactors(o.points, o.widths, nibStyle, o.breaks, preset.nibAngle, o.nibRotations, o.tilts);
   const pressureOutline = o.widths && hasVariableWidthFactors(o.widths);
-  const pressureFactors = pressureOutline ? o.widths! : factors;
+  // Keep device pressure, nib bearing, and reported tilt in one derived width profile.
+  const pressureFactors = factors;
   const angleSensitive = ['writing', 'fountain', 'marker', 'marker-rotation', 'arabic-ruqah', 'arabic-diwani',
     'arabic-thuluth', 'arabic-naskh', 'arabic-nastaliq', 'arabic-ends', 'arabic-retouch'];
   const chiselTip = style === 'marker' || style === 'marker-rotation';

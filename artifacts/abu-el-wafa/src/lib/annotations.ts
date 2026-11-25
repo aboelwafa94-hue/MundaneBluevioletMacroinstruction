@@ -786,6 +786,8 @@ export function inkNibWidthFactors(
   style: 'fountain' | 'brush' | 'marker',
   breaks: number[] = [],
   nibAngleDegrees?: number,
+  nibRotations?: number[],
+  tilts?: number[],
 ): number[] {
   const pointCount = Math.floor(points.length / 2);
   const widths = new Array<number>(pointCount).fill(1);
@@ -803,7 +805,9 @@ export function inkNibWidthFactors(
         length = Math.hypot(dx, dy);
       }
       const angle = length > 0.0001 ? Math.atan2(dy, dx) : Math.PI / 4;
-      const nibAngle = Number.isFinite(nibAngleDegrees) ? (nibAngleDegrees! * Math.PI) / 180 : Math.PI / 4;
+      const rotation = Number.isFinite(nibRotations?.[i]) ? nibRotations![i]! : 0;
+      const baseNibAngle = Number.isFinite(nibAngleDegrees) ? nibAngleDegrees! : style === 'marker' ? 30 : 45;
+      const nibAngle = (baseNibAngle + rotation) * Math.PI / 180;
       const orientation = Math.abs(Math.sin(angle - nibAngle));
       let geometryFactor: number;
       if (style === 'fountain') {
@@ -811,7 +815,7 @@ export function inkNibWidthFactors(
         geometryFactor = 0.08 + orientation * 2.3;
       } else if (style === 'marker') {
         // A chisel tip has its own 30° edge orientation, separate from the fountain nib.
-        const chiselOrientation = Math.abs(Math.sin(angle - (Number.isFinite(nibAngleDegrees) ? nibAngle! : Math.PI / 6)));
+        const chiselOrientation = Math.abs(Math.sin(angle - nibAngle));
         geometryFactor = 0.22 + chiselOrientation * 1.45;
       } else {
         const hasIncoming = i > start;
@@ -836,7 +840,9 @@ export function inkNibWidthFactors(
       const pressureFactor = Number.isFinite(reportedPressure)
         ? Math.max(0.1, Math.min(2.5, reportedPressure!))
         : 1;
-      widths[i] = geometryFactor * pressureFactor;
+      const tilt = Number.isFinite(tilts?.[i]) ? Math.max(0, Math.min(1, tilts![i]!)) : 0;
+      const tiltSpread = style === 'brush' ? 0.55 : style === 'marker' ? 0.24 : 0.12;
+      widths[i] = geometryFactor * pressureFactor * (1 + tilt * tiltSpread);
     }
   }
   return widths;

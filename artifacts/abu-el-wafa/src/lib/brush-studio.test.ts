@@ -9,11 +9,22 @@ import {
 } from './brush-studio';
 import { BrushStudioStrokeBody } from '../components/brush-studio-stroke';
 
-test('catalog contains the 47 reference entries without duplicate ids and maps every item to a family and section', () => {
-  assert.equal(BRUSH_STUDIO_PRESETS.length, 47);
+test('catalog contains the 54 reference entries without duplicate ids and maps every item to a family and section', () => {
+  assert.equal(BRUSH_STUDIO_PRESETS.length, 54);
   assert.equal(new Set(BRUSH_STUDIO_PRESETS.map((item) => item.id)).size, BRUSH_STUDIO_PRESETS.length);
   assert.deepEqual(new Set(BRUSH_STUDIO_PRESETS.map((item) => item.section)), new Set(BRUSH_STUDIO_SECTIONS.map((item) => item.id)));
   assert.deepEqual(new Set(BRUSH_STUDIO_PRESETS.map((item) => item.family)), new Set(['pen', 'pencil', 'marker', 'brush', 'arabic']));
+});
+
+test('new pen and material families have distinct procedural stroke previews', () => {
+  const points = [12, 42, 30, 25, 50, 18, 72, 22, 94, 38, 118, 45, 142, 40, 166, 25, 190, 18];
+  const render = (brushPresetId: string) => renderToStaticMarkup(createElement(BrushStudioStrokeBody, {
+    o: { id: brushPresetId, type: 'pen', brush: 'pen', brushPresetId, color: '#124b50', width: 5, points, opacity: 0.8 },
+  }));
+  const newPresets = ['ballpoint-pen', 'rollerball-pen', 'gel-pen', 'brush-pen', 'crayon-stick', 'textured-brush', 'grain-brush'];
+  const outputs = newPresets.map(render);
+  assert.equal(new Set(outputs).size, newPresets.length);
+  for (const output of outputs) assert.match(output, /#124b50/);
 });
 
 test('catalog keeps built-in equivalents available but prevents duplicate installation', () => {

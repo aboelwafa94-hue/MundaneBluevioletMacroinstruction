@@ -80,6 +80,14 @@ function interpolatedSample(values, start, end, t) {
   return a + (b - a) * t;
 }
 
+function interpolatedRotation(values, start, end, t) {
+  if (!Array.isArray(values)) return undefined;
+  const a = Number.isFinite(values[start]) ? values[start] : 0;
+  const b = Number.isFinite(values[end]) ? values[end] : a;
+  const delta = ((b - a + 540) % 360) - 180;
+  return a + delta * t;
+}
+
 /**
  * Clips only the parts of a pen/highlighter path covered by the eraser's
  * sampled circular sweep. Coordinates and radii use the same page-space units
@@ -130,13 +138,13 @@ export function eraseStrokePartially(stroke, samples, createId) {
     append(
       from,
       interpolatedWidth(stroke, index - 1, index, start),
-      interpolatedSample(stroke.nibRotations, index - 1, index, start),
+      interpolatedRotation(stroke.nibRotations, index - 1, index, start),
       interpolatedSample(stroke.tilts, index - 1, index, start),
     );
     append(
       to,
       interpolatedWidth(stroke, index - 1, index, end),
-      interpolatedSample(stroke.nibRotations, index - 1, index, end),
+      interpolatedRotation(stroke.nibRotations, index - 1, index, end),
       interpolatedSample(stroke.tilts, index - 1, index, end),
     );
     if (end < 1 - 1e-8) flush();
