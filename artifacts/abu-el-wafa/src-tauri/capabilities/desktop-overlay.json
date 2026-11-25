@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-overlay",
+  "description": "Allows the dedicated desktop drawing windows to use Tauri core APIs.",
+  "windows": [
+    "desktop-drawing-overlay-*"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

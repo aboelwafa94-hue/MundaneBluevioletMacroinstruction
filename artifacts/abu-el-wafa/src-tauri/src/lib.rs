@@ -1,5 +1,7 @@
 #[cfg(target_os = "android")]
 use std::sync::Mutex;
+#[cfg(target_os = "windows")]
+use std::sync::Mutex;
 
 #[cfg(target_os = "android")]
 use tauri::Emitter;
@@ -7,11 +9,176 @@ use tauri::Manager;
 #[cfg(not(target_os = "android"))]
 use tauri::{LogicalPosition, LogicalSize, Position, Size};
 #[cfg(target_os = "windows")]
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 #[cfg(target_os = "android")]
 use tauri_plugin_fs::FsExt;
 
 mod local_sync;
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopOverlayStatus {
+  open: bool,
+  ready: bool,
+  mode: String,
+  visible: bool,
+}
+
+#[cfg(target_os = "windows")]
+struct DesktopOverlayRuntime {
+  mode: Mutex<String>,
+  visible: Mutex<bool>,
+  active_label: Mutex<Option<String>>,
+}
+
+#[cfg(target_os = "windows")]
+impl Default for DesktopOverlayRuntime {
+  fn default() -> Self {
+    Self {
+      mode: Mutex::new("interaction".into()),
+      visible: Mutex::new(true),
+      active_label: Mutex::new(None),
+    }
+  }
+}
+
+#[cfg(target_os = "windows")]
+fn overlay_status(app: &tauri::AppHandle, runtime: &DesktopOverlayRuntime) -> DesktopOverlayStatus {
+  let open = app.webview_windows().keys().any(|label| label.starts_with("desktop-drawing-overlay-"));
+  let active_label = runtime.active_label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+  let ready = active_label.is_some_and(|label| app.get_webview_window(&label).is_some());
+  let mode = runtime.mode.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+  let visible = *runtime.visible.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  DesktopOverlayStatus { open, ready, mode, visible }
+}
+
+#[cfg(target_os = "windows")]
+fn emit_overlay_status(app: &tauri::AppHandle, runtime: &DesktopOverlayRuntime) {
+  let _ = app.emit("desktop-overlay-state", overlay_status(app, runtime));
+}
+
+#[cfg(target_os = "windows")]
+fn overlay_windows(app: &tauri::AppHandle) -> Vec<WebviewWindow> {
+  app.webview_windows().into_iter()
+    .filter_map(|(label, window)| label.starts_with("desktop-drawing-overlay-").then_some(window))
+    .collect()
+}
+
+#[cfg(target_os = "windows")]
+fn refresh_overlay_windows(app: &tauri::AppHandle, runtime: &DesktopOverlayRuntime) -> Result<(), String> {
+  match refresh_overlay_windows_inner(app, runtime) {
+    Ok(()) => Ok(()),
+    Err(error) => {
+      let _ = close_overlay_windows(app, runtime);
+      Err(error)
+    }
+  }
+}
+
+#[cfg(target_os = "windows")]
+fn refresh_overlay_windows_inner(app: &tauri::AppHandle, runtime: &DesktopOverlayRuntime) -> Result<(), String> {
+  let monitors = app.available_monitors().map_err(|error| error.to_string())?;
+  if monitors.is_empty() {
+    return Err("Windows did not report any available displays.".into());
+  }
+  let mode = runtime.mode.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+  let visible = *runtime.visible.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let labels: Vec<String> = (0..monitors.len()).map(|index| format!("desktop-drawing-overlay-{index}")).collect();
+  for (index, monitor) in monitors.iter().enumerate() {
+    let label = labels[index].clone();
+    let position = monitor.position().clone();
+    let size = monitor.size().clone();
+    let (window, created) = if let Some(existing) = app.get_webview_window(&label) {
+      (existing, false)
+    } else {
+      (WebviewWindowBuilder::new(
+        app,
+        &label,
+        WebviewUrl::App("desktop-drawing-overlay.html".into()),
+      )
+      .title("Desktop Drawing Overlay")
+      .inner_size(1.0, 1.0)
+      .position(0.0, 0.0)
+      .decorations(false)
+      .transparent(true)
+      .always_on_top(true)
+      .skip_taskbar(true)
+      .resizable(false)
+      .focused(false)
+      .visible(false)
+      .shadow(false)
+      .build()
+      .map_err(|error| error.to_string())?, true)
+    };
+    window.set_ignore_cursor_events(mode != "drawing" || !visible).map_err(|error| error.to_string())?;
+    window.set_always_on_top(true).map_err(|error| error.to_string())?;
+    let position_changed = window.outer_position().map(|current| current.x != position.x || current.y != position.y).unwrap_or(true);
+    let size_changed = window.outer_size().map(|current| current.width != size.width || current.height != size.height).unwrap_or(true);
+    if created || size_changed {
+      window.set_size(Size::Physical(size)).map_err(|error| error.to_string())?;
+    }
+    if created || position_changed {
+      window.set_position(Position::Physical(position)).map_err(|error| error.to_string())?;
+    }
+    if created || !window.is_visible().unwrap_or(false) {
+      window.show().map_err(|error| error.to_string())?;
+    }
+  }
+  for window in overlay_windows(app) {
+    if !labels.iter().any(|label| label == window.label()) {
+      window.close().map_err(|error| error.to_string())?;
+    }
+  }
+  if let Some(bar) = app.get_webview_window("system-control-bar") {
+    let _ = bar.set_always_on_top(true);
+  }
+  emit_overlay_status(app, runtime);
+  Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn close_overlay_windows(app: &tauri::AppHandle, runtime: &DesktopOverlayRuntime) -> Result<(), String> {
+  let mut close_error = None;
+  for window in overlay_windows(app) {
+    let _ = window.set_ignore_cursor_events(true);
+    if let Err(error) = window.close() {
+      close_error.get_or_insert_with(|| error.to_string());
+    }
+  }
+  *runtime.mode.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = "interaction".into();
+  *runtime.visible.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+  *runtime.active_label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+  emit_overlay_status(app, runtime);
+  match close_error {
+    Some(error) => Err(error),
+    None => Ok(()),
+  }
+}
+
+#[cfg(target_os = "windows")]
+fn send_overlay_command(
+  app: &tauri::AppHandle,
+  runtime: &DesktopOverlayRuntime,
+  command: &str,
+  all_displays: bool,
+) -> Result<(), String> {
+  let windows = overlay_windows(app);
+  if windows.is_empty() {
+    return Err("Desktop Drawing Overlay is not open.".into());
+  }
+  if all_displays {
+    for window in windows {
+      app.emit_to(window.label().to_string(), "desktop-overlay-command", command.to_string())
+        .map_err(|error| error.to_string())?;
+    }
+    return Ok(());
+  }
+  let active = runtime.active_label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+  let target = active.and_then(|label| app.get_webview_window(&label)).or_else(|| overlay_windows(app).into_iter().next())
+    .ok_or_else(|| "No overlay display is available.".to_string())?;
+  app.emit_to(target.label().to_string(), "desktop-overlay-command", command.to_string())
+    .map_err(|error| error.to_string())
+}
 
 #[cfg(target_os = "android")]
 #[derive(Default)]
@@ -128,12 +295,166 @@ fn system_bar_move() -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-fn system_bar_action(app: tauri::AppHandle, action: String) -> Result<(), String> {
+fn desktop_overlay_open(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
+  refresh_overlay_windows(&app, &runtime)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn desktop_overlay_open() -> Result<(), String> {
+  Err("Desktop Drawing Overlay is available in the Windows desktop app.".into())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn desktop_overlay_close(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
+  close_overlay_windows(&app, &runtime)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn desktop_overlay_close() -> Result<(), String> {
+  Err("Desktop Drawing Overlay is available in the Windows desktop app.".into())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn desktop_overlay_get_status(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> DesktopOverlayStatus {
+  overlay_status(&app, &runtime)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn desktop_overlay_get_status() -> DesktopOverlayStatus {
+  DesktopOverlayStatus { open: false, ready: false, mode: "interaction".into(), visible: true }
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn desktop_overlay_refresh(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
+  if overlay_status(&app, &runtime).open {
+    refresh_overlay_windows(&app, &runtime)?;
+  }
+  Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn desktop_overlay_refresh() -> Result<(), String> {
+  Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn desktop_overlay_set_mode(
+  app: tauri::AppHandle,
+  runtime: tauri::State<'_, DesktopOverlayRuntime>,
+  mode: String,
+) -> Result<(), String> {
+  if mode != "drawing" && mode != "interaction" {
+    return Err("Unknown Desktop Drawing Overlay mode.".into());
+  }
+  let windows = overlay_windows(&app);
+  if windows.is_empty() {
+    return Err("Open Desktop Drawing Overlay before changing its mode.".into());
+  }
+  *runtime.mode.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = mode.clone();
+  if mode == "drawing" {
+    *runtime.visible.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+  }
+  let visible = *runtime.visible.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  for window in windows {
+    if let Err(error) = window.set_ignore_cursor_events(mode != "drawing" || !visible) {
+      let message = error.to_string();
+      let _ = close_overlay_windows(&app, &runtime);
+      return Err(message);
+    }
+  }
+  if mode == "drawing" {
+    if let Some(bar) = app.get_webview_window("system-control-bar") {
+      let _ = bar.set_always_on_top(true);
+    }
+  }
+  emit_overlay_status(&app, &runtime);
+  Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn desktop_overlay_set_mode(_mode: String) -> Result<(), String> {
+  Err("Desktop Drawing Overlay is available in the Windows desktop app.".into())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn desktop_overlay_toggle_visibility(
+  app: tauri::AppHandle,
+  runtime: tauri::State<'_, DesktopOverlayRuntime>,
+) -> Result<(), String> {
+  let visible = {
+    let mut visible = runtime.visible.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *visible = !*visible;
+    *visible
+  };
+  if !visible {
+    *runtime.mode.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = "interaction".into();
+  }
+  for window in overlay_windows(&app) {
+    if let Err(error) = window.set_ignore_cursor_events(true) {
+      let message = error.to_string();
+      let _ = close_overlay_windows(&app, &runtime);
+      return Err(message);
+    }
+  }
+  emit_overlay_status(&app, &runtime);
+  Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn desktop_overlay_toggle_visibility() -> Result<(), String> {
+  Err("Desktop Drawing Overlay is available in the Windows desktop app.".into())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn desktop_overlay_set_active(
+  app: tauri::AppHandle,
+  runtime: tauri::State<'_, DesktopOverlayRuntime>,
+  label: String,
+) -> Result<(), String> {
+  if !label.starts_with("desktop-drawing-overlay-") || app.get_webview_window(&label).is_none() {
+    return Err("Unknown Desktop Drawing Overlay display.".into());
+  }
+  *runtime.active_label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(label);
+  emit_overlay_status(&app, &runtime);
+  Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn desktop_overlay_set_active(_label: String) -> Result<(), String> {
+  Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn system_bar_action(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>, action: String) -> Result<(), String> {
   match action.as_str() {
     "desktop" => send_windows_hotkey(&[0x5B], 0x44),
     "start-menu" => send_windows_hotkey(&[], 0x5B),
     "recent-apps" => send_windows_hotkey(&[0x5B], 0x09),
     "switch-app" => send_windows_hotkey(&[0x12], 0x09),
+    "overlay-open" => refresh_overlay_windows(&app, &runtime),
+    "overlay-close" => close_overlay_windows(&app, &runtime),
+    "overlay-draw" => desktop_overlay_set_mode(app, runtime, "drawing".into()),
+    "overlay-interact" => desktop_overlay_set_mode(app, runtime, "interaction".into()),
+    "overlay-hide-show" => desktop_overlay_toggle_visibility(app, runtime),
+    "overlay-undo" => send_overlay_command(&app, &runtime, "undo", false),
+    "overlay-redo" => send_overlay_command(&app, &runtime, "redo", false),
+    "overlay-clear" => send_overlay_command(&app, &runtime, "clear", false),
+    "overlay-save" => send_overlay_command(&app, &runtime, "save-json", false),
+    "overlay-export" => send_overlay_command(&app, &runtime, "export-png", false),
     "minimize" => app
       .get_webview_window("main")
       .ok_or_else(|| "The workspace window is unavailable.".to_string())?
@@ -225,6 +546,9 @@ pub fn run() {
     .plugin(tauri_plugin_android_fs::builder().build())
     .manage(OpenedPdfUris::default());
 
+  #[cfg(target_os = "windows")]
+  let builder = builder.manage(DesktopOverlayRuntime::default());
+
   let builder = builder.setup(|app| {
     let runtime = local_sync::initialize(app.handle().clone()).map_err(std::io::Error::other)?;
     app.manage(runtime);
@@ -238,6 +562,13 @@ pub fn run() {
     system_bar_set_layout,
     system_bar_move,
     system_bar_action,
+    desktop_overlay_open,
+    desktop_overlay_close,
+    desktop_overlay_get_status,
+    desktop_overlay_refresh,
+    desktop_overlay_set_mode,
+    desktop_overlay_toggle_visibility,
+    desktop_overlay_set_active,
     local_sync::local_sync_get_snapshot,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,

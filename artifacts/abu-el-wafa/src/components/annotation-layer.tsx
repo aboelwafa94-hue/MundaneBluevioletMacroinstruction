@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowUp, BringToFront, ClipboardPaste, Copy, CopyPlus, Crop, Download, Eye, EyeOff,
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
@@ -32,7 +32,6 @@ import {
 import {
   setAllSolutionCoversProgress, setSolutionCoverProgress, solutionCoverProgress, solutionCoverProgressAfterDrag, toggledSolutionCover,
 } from '@/lib/solution-cover-reveal.mjs';
-import { HandwritingConversionDialog } from '@/components/handwriting-conversion-dialog';
 import { PenStroke, VariableStrokeCaps } from '@/components/annotation-pen-stroke';
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
@@ -42,6 +41,11 @@ import { useSettings } from '@/lib/settings';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { shapeAnnotationStyle, shapeSupportsFill, type ShapeToolSettings, type ShapeToolStyle } from '@/lib/shape-tool-settings';
 import { curvePath, fitStrokeToCurve, insertCurveAnchorAtPoint, removeCurveAnchor } from '@/lib/smart-curves.mjs';
+
+const HandwritingConversionDialog = lazy(async () => {
+  const module = await import('@/components/handwriting-conversion-dialog');
+  return { default: module.HandwritingConversionDialog };
+});
 
 function AngleMeasurement({ angle, color, strokeOpacity, showArc = true, showRightAngleMarker = showArc }: {
   angle: Extract<AnnObj, { type: 'angle' }>;
@@ -2447,12 +2451,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         </button>
       )}
 
-      <HandwritingConversionDialog
-        open={handwritingDialogOpen}
-        strokes={handwritingDialogStrokes}
-        onOpenChange={changeHandwritingDialogOpen}
-        onConfirm={confirmHandwritingConversion}
-      />
+      {handwritingDialogOpen && <Suspense fallback={null}>
+        <HandwritingConversionDialog
+          open={handwritingDialogOpen}
+          strokes={handwritingDialogStrokes}
+          onOpenChange={changeHandwritingDialogOpen}
+          onConfirm={confirmHandwritingConversion}
+        />
+      </Suspense>}
 
       {restoreStroke && (
         <button

@@ -194,6 +194,7 @@ const navGroups: SettingsNavigationSection[] = [
     id: 'controls', title: 'التحكم ومساحة العمل', icon: LayoutGrid,
     items: [
       { id: 'shortcuts', label: 'الاختصارات والتحكم', description: 'لوحة المفاتيح وAir Mouse ومؤشر العرض', icon: Keyboard },
+      { id: 'system-control-bar', label: 'شريط النظام', description: 'إظهار أوامر سطح المكتب وإدارة الأزرار والموضع العائم', icon: Monitor },
       { id: 'calculator', label: 'الآلة الحاسبة', description: 'الدرجات والكسور والسجل والذاكرة', icon: CalculatorIcon },
       { id: 'workspace', label: 'مساحة العمل', description: 'التبويبات والتقسيم والملفات العائمة والسحب من الحواف', icon: LayoutGrid },
     ],
@@ -225,6 +226,7 @@ const navEnglish: Record<string, [string, string]> = {
   tact: ['قلم TACT', 'Pen settings'],
   whiteboard: ['السبورة البيضاء', 'Whiteboard'],
   shortcuts: ['الاختصارات والتحكم', 'Shortcuts & controls'],
+  'system-control-bar': ['شريط النظام', 'System Control Bar'],
   calculator: ['الآلة الحاسبة', 'Calculator'],
   workspace: ['مساحة العمل', 'Workspace'],
   performance: ['الأداء', 'Performance'],
@@ -244,6 +246,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   tact: ['السرعة والتنعيم واختبار القلم', 'Speed, smoothing, and pen test'],
   whiteboard: ['ملء الشاشة والعرض الافتراضي لكل الملفات', 'Fullscreen and default view for all files'],
   shortcuts: ['لوحة المفاتيح وAir Mouse ومؤشر العرض', 'Keyboard, Air Mouse, and presenter pointer'],
+  'system-control-bar': ['أزرار النظام والموضع والطي والسحب', 'System buttons, position, collapse, and dragging'],
   calculator: ['الدرجات والكسور والسجل والذاكرة', 'Angles, fractions, history, and memory'],
   workspace: ['التبويبات والتقسيم والملفات العائمة والسحب من الحواف', 'Tabs, split view, floating files, and edge gestures'],
   performance: ['أولوية الصفحات وجودة العرض والذاكرة', 'Page priority, rendering quality, and memory'],
@@ -251,6 +254,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   about: ['الإصدار والتخزين والعمل دون اتصال', 'Version, storage, and offline use'],
 };
 const searchEnglish: Record<string, [string, string, string, string]> = {
+  'system-control-bar-settings': ['إعدادات System Control Bar', 'System Control Bar settings', 'إظهار أو إخفاء أزرار النظام، وموضع الشريط العائم واتجاهه وحجمه.', 'Show or hide system buttons and adjust the floating bar position, direction, and size.'],
   'advice-library': ['إدارة النصائح', 'Manage advice', 'إضافة النصائح والصور وتصنيفها وتصديرها.', 'Add, categorize, manage, and export advice and images.'],
   language: ['لغة التطبيق', 'App language', 'التبديل بين العربية والإنجليزية لكل الواجهة.', 'Switch the interface between Arabic and English.'],
   english: ['تسميات إنجليزية مساعدة / English labels', 'Secondary English labels', 'إظهار الإنجليزية أسفل النصوص العربية.', 'Show English beside Arabic labels.'],
@@ -338,6 +342,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
   { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الرسم عندما يتوقف القلم مع بقائه ملامسًا للشاشة.' },
   { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
+  { id: 'system-control-bar-settings', categoryId: 'system-control-bar', title: 'إعدادات System Control Bar', description: 'إظهار أو إخفاء أزرار النظام، وموضع الشريط العائم واتجاهه وحجمه.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
   { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
@@ -1408,6 +1413,7 @@ export default function SettingsCenterPage() {
     pdf: docId ? 'إعدادات العرض التالية تخص المستند المفتوح حاليًا فقط؛ رقم الصفحة وموضع التمرير يبقيان محفوظين.' : 'إعدادات موضع الصفحة والتكبير محفوظة لكل PDF على حدة. افتح مستندًا لتعديل عرضه هنا.',
     annotation: docId ? 'إعدادات الأداة لهذه الوثيقة منفصلة عن التعليقات المحفوظة عليها.' : 'الإعدادات العامة للأقلام تحفظ على الجهاز، بينما ألوان وأدوات كل مستند تبقى مرتبطة به.',
     radial: 'اختر تخطيطًا دائريًا أو أفقيًا. إعدادات Smart Dock وترتيبه مستقلة ولا تتغير عند التبديل.',
+    'system-control-bar': 'إعدادات مستقلة لشريط Windows العائم؛ الأزرار والموضع محفوظان محليًا ولا يغيران Floating Bar أو Smart Dock.',
     'toolbar-customize': 'اضبط Smart Dock وحده. موضعه وترتيبه وحجمه محفوظة محليًا، وإعدادات الراديال تبقى منفصلة.',
     tact: isAndroidTauri
       ? 'إعدادات قلم Android واللمس منفصلة عن إعدادات أجهزة Windows. لا يُفترض وجود الضغط أو قدرات القلم؛ تُستخدم فقط إذا أبلغ عنها الجهاز فعليًا.'
@@ -2065,6 +2071,11 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
+      case 'system-control-bar': return (
+        <div className="space-y-3">
+          <SystemControlBarSettings />
+        </div>
+      );
       case 'radial': {
         const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
         const availableRadialOrderTools = isRadialToolbar
@@ -2201,7 +2212,14 @@ export default function SettingsCenterPage() {
               }
             </div>
           </SettingCard>
-          <SystemControlBarSettings />
+          <SettingCard id="system-control-bar-shortcut" title={t('تبحث عن System Control Bar؟', 'Looking for System Control Bar?')}
+            description={t('إعداداته لها قسم مستقل في القائمة الجانبية لتسهيل الوصول إليها.', 'Its settings have a separate section in the sidebar for quick access.')}>
+            <button type="button" data-testid="button-open-system-control-bar-settings"
+              onClick={() => setActiveSection('system-control-bar')}
+              className="min-h-11 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+              {t('فتح إعدادات شريط النظام', 'Open System Control Bar settings')}
+            </button>
+          </SettingCard>
           {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}
@@ -3096,7 +3114,7 @@ export default function SettingsCenterPage() {
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">{t('التغييرات تُحفظ تلقائيًا في التخزين المحلي.', 'Changes are saved automatically on this device.')}</p>
-          {activeSection !== 'data' && activeSection !== 'about' && (
+          {activeSection !== 'data' && activeSection !== 'about' && activeSection !== 'system-control-bar' && (
             <button type="button" data-testid="button-reset-category" onClick={() => sectionReset(activeSection)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
               <RotateCcw className="size-3.5" />{t('إعادة ضبط هذا القسم', 'Reset this section')}
