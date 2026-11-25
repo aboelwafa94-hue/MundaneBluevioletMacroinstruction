@@ -4,12 +4,13 @@ import { useLocation, useParams } from 'wouter';
 import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker,
-  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
+  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
 import { PptxDocumentActions } from '@/components/pptx-document-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/dialogs';
 import { AnnShape, AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
@@ -161,7 +162,7 @@ import {
 } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import {
-  DEFAULT_PAGE_SETTINGS, normalizePageSettings, readDefaultPageSettings, readDocumentPageSettings, saveDefaultPageSettings, saveDocumentPageSettings,
+  DEFAULT_PAGE_SETTINGS, normalizePageRotation, normalizePageSettings, readDefaultPageSettings, readDocumentPageSettings, rotatedPageBounds, saveDefaultPageSettings, saveDocumentPageSettings,
   type PageSettings,
 } from '@/lib/page-settings';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
@@ -2125,6 +2126,8 @@ function Workspace({
     () => pageSettingsState.docId === docId ? pageSettingsState.value : readDocumentPageSettings(docId),
     [pageSettingsState, docId],
   );
+  const [pageRotationDraft, setPageRotationDraft] = useState(pageSettings.rotation);
+  useEffect(() => setPageRotationDraft(pageSettings.rotation), [pageSettings.rotation]);
   const setPageSettings = (value: PageSettings) => {
     const requested = { ...DEFAULT_PAGE_SETTINGS, ...value };
     const normalized = normalizePageSettings(requested);
@@ -2139,6 +2142,10 @@ function Workspace({
         ),
       });
     }
+  };
+  const setPageRotation = (degrees: number) => {
+    pendingLayoutPage.current = page - 1;
+    setPageSettings({ ...pageSettings, rotation: normalizePageRotation(degrees) });
   };
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
   const [teacherMenuOpen, setTeacherMenuOpen] = useState(false);
@@ -3436,14 +3443,13 @@ function Workspace({
   }, currentBoardAppearance.paperSize, currentBoardAppearance.customDimensions);
   const layout = useMemo<Layout | null>(() => {
     if (!layoutSizes) return null;
-    const rotated = layer === 'page' && (pageSettings.rotation === 90 || pageSettings.rotation === 270);
     const pages = layer === 'board'
       ? layoutSizes.map((size, index) => {
         const pageAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, whiteboardPages[index]);
         const boardSize = whiteboardPageSize(pageAppearance.orientation, { width: size.w, height: size.h }, pageAppearance.paperSize, pageAppearance.customDimensions);
         return { w: boardSize.width, h: boardSize.height };
       })
-      : layoutSizes.map((size) => rotated ? { w: size.h, h: size.w } : size);
+      : layoutSizes.map((size) => rotatedPageBounds(size.w, size.h, pageSettings.rotation));
     const stretch = layer === 'board' && whiteboardDisplay.displayMode === 'stretch';
     const stretchedWidth = Math.max(1, box.w - 24) * zoom;
     const stretchedHeight = Math.max(1, box.h - pagePad - bottomPad) * zoom;
@@ -3576,10 +3582,8 @@ function Workspace({
     }
     const size = sizes?.[0];
     if (!size) { setScrollAxis('vertical'); return; }
-    const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
-    const width = rotated ? size.h : size.w;
-    const height = rotated ? size.w : size.h;
-    setScrollAxis(width > height ? 'horizontal' : 'vertical');
+    const bounds = rotatedPageBounds(size.w, size.h, pageSettings.rotation);
+    setScrollAxis(bounds.w > bounds.h ? 'horizontal' : 'vertical');
   }, [layer, isPdfFullscreen, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, sizes, setScrollAxis, meta?.kind]);
 
   /* ---------- container size + fit ---------- */
@@ -3613,9 +3617,7 @@ function Workspace({
       updateFittedZoom(1);
     } else if (isPdfFullscreen) {
       const source = sizes[fullscreenFitReferencePage.current - 1] ?? sizes[0];
-      const rotated = pageSettings.rotation === 90 || pageSettings.rotation === 270;
-      const pageWidth = rotated ? source.h : source.w;
-      const pageHeight = rotated ? source.w : source.h;
+      const { w: pageWidth, h: pageHeight } = rotatedPageBounds(source.w, source.h, pageSettings.rotation);
       const displayMode: PdfDisplayFit = fit === 'width' || fit === 'page' || fit === 'fill' ? fit : 'fill';
       const geometry = computePdfDisplayGeometry(pageWidth, pageHeight, box.w, box.h, displayMode);
       updateFittedZoom(Math.max(0.2, Math.min(12, geometry.scale)));
@@ -3623,9 +3625,10 @@ function Workspace({
       const horizontalInset = isFs ? 0 : 24;
       updateFittedZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / maxPtW)));
     } else {
-      const s = layer === 'board'
+      const source = layer === 'board'
         ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
         : sizes[fitPageReferencePage.current - 1] ?? sizes[0];
+      const s = layer === 'board' ? source : rotatedPageBounds(source.w, source.h, pageSettings.rotation);
       const horizontalFitInset = isFullscreenPptx ? 0 : 24;
       updateFittedZoom(Math.max(0.2, Math.min(4, Math.min((box.w - horizontalFitInset) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
@@ -6992,7 +6995,8 @@ function Workspace({
               </span>
             </button>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
-              data-collapse-level={fullscreenPageControlsLevel} className="flex min-w-0 items-center gap-1">
+              data-collapse-level={fullscreenPageControlsLevel}
+              className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto [scrollbar-width:none]">
               {fullscreenPageControlsLevel !== 0 && <>
                 {showFullscreenPageZoomControls && mainToolbarItems.includes('zoom-controls') && (
                   <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-0.5">
@@ -7030,6 +7034,57 @@ function Workspace({
                         zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
                       <ZoomOut className="size-[22px] fullscreen-page-counter-icon" />
                     </button>
+                    {layer === 'page' && <>
+                    <button type="button" data-testid="button-page-rotate-left"
+                      aria-label={t('تدوير الصفحة 90 درجة لليسار', 'Rotate page 90 degrees left')}
+                      title={t('تدوير 90° لليسار', 'Rotate 90° left')}
+                      onClick={() => setPageRotation(pageSettings.rotation - 90)}
+                      className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
+                      <RotateCcw className="size-[22px] fullscreen-page-counter-icon" />
+                    </button>
+                    <button type="button" data-testid="button-page-rotate-right"
+                      aria-label={t('تدوير الصفحة 90 درجة لليمين', 'Rotate page 90 degrees right')}
+                      title={t('تدوير 90° لليمين', 'Rotate 90° right')}
+                      onClick={() => setPageRotation(pageSettings.rotation + 90)}
+                      className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
+                      <RotateCw className="size-[22px] fullscreen-page-counter-icon" />
+                    </button>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button type="button" data-testid="button-page-custom-rotation"
+                          aria-label={t('زاوية دوران مخصصة', 'Custom page rotation')}
+                          title={t(`زاوية الدوران ${pageSettings.rotation} درجة`, `Page rotation ${pageSettings.rotation} degrees`)}
+                          className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
+                          <span className="relative grid place-items-center"><RotateCw className="size-[22px] fullscreen-page-counter-icon" /><span className="absolute -end-2 -bottom-2 rounded-full bg-background px-1 text-[9px] font-semibold">{pageSettings.rotation}°</span></span>
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent side="top" align="end" dir="rtl" className="w-64 space-y-3">
+                        <div>
+                          <p className="text-sm font-semibold">{t('تدوير مخصص', 'Custom rotation')}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{t('أدخل زاوية من 0 إلى 359.9 درجة.', 'Enter an angle from 0 to 359.9 degrees.')}</p>
+                        </div>
+                        <label className="flex items-center gap-2">
+                          <input data-testid="input-page-custom-rotation" type="number" min="0" max="359.9" step="1"
+                            value={pageRotationDraft}
+                            onChange={(event) => {
+                              const value = Number(event.target.value);
+                              if (Number.isFinite(value)) setPageRotationDraft(Math.max(0, Math.min(359.9, value)));
+                            }}
+                            onBlur={() => setPageRotation(pageRotationDraft)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') event.currentTarget.blur();
+                              if (event.key === 'Escape') setPageRotationDraft(pageSettings.rotation);
+                            }}
+                            className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:border-ring" />
+                          <span className="text-sm text-muted-foreground">°</span>
+                        </label>
+                        <button type="button" data-testid="button-page-rotation-reset" onClick={() => setPageRotation(0)}
+                          className="h-10 w-full rounded-lg border border-border bg-background text-sm font-medium hover:bg-secondary">
+                          {t('إعادة الدوران إلى 0°', 'Reset rotation to 0°')}
+                        </button>
+                      </PopoverContent>
+                    </Popover>
+                    </>}
                     <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />
                     <button type="button" data-testid="button-fullscreen-fit-page"
                       aria-label={t('ملاءمة العرض', 'Fit width')}
@@ -7773,7 +7828,7 @@ function Workspace({
             }
             else if (action === 'rotate') {
               pendingLayoutPage.current = page - 1;
-              setPageSettings({ ...pageSettings, rotation: ((pageSettings.rotation + 90) % 360) as PageSettings['rotation'] });
+              setPageRotation(pageSettings.rotation + 90);
             }
             else if (action === 'fit') applyFitMode(pageSettings.fitMode);
           }}
@@ -8066,8 +8121,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       <div
         className={cn('absolute overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
         style={p.rotation === 0 ? undefined : {
-          width: p.rotation === 90 || p.rotation === 270 ? p.cssH : p.cssW,
-          height: p.rotation === 90 || p.rotation === 270 ? p.cssW : p.cssH,
+          width: p.pageW * p.zoom,
+          height: p.pageH * p.zoom,
           left: '50%', top: '50%', transform: `translate(-50%, -50%) rotate(${p.rotation}deg)`,
         }}
         data-testid={p.current ? 'page-surface' : undefined}>

@@ -3,9 +3,12 @@ import test from 'node:test';
 import {
   DEFAULT_PAGE_SETTINGS,
   isHorizontalPageScrollDisabled,
+  normalizePageRotation,
+  normalizePageSettings,
   pageSettingsKey,
   readDefaultPageSettings,
   readDocumentPageSettings,
+  rotatedPageBounds,
   saveDefaultPageSettings,
   saveDocumentPageSettings,
 } from './page-settings';
@@ -63,4 +66,18 @@ test('Page Settings persist separately per document and unsupported spread direc
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('custom rotation is normalized and layout bounds keep the full rotated page visible', () => {
+  assert.equal(normalizePageRotation(70), 70);
+  assert.equal(normalizePageRotation(-90), 270);
+  assert.equal(normalizePageRotation(450), 90);
+  assert.equal(normalizePageSettings({ rotation: '80.5' }).rotation, 80.5);
+  assert.deepEqual(rotatedPageBounds(100, 200, 0), { w: 100, h: 200 });
+  const quarterTurn = rotatedPageBounds(100, 200, 90);
+  assert.ok(Math.abs(quarterTurn.w - 200) < 1e-9);
+  assert.ok(Math.abs(quarterTurn.h - 100) < 1e-9);
+  const bounds = rotatedPageBounds(100, 200, 70);
+  assert.ok(bounds.w > 200 && bounds.h > 100);
+  assert.ok(Math.abs(bounds.w - (100 * Math.cos(70 * Math.PI / 180) + 200 * Math.sin(70 * Math.PI / 180))) < 1e-9);
 });

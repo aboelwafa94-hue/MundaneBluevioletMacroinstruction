@@ -72,6 +72,10 @@ export default defineConfig({
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
     rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        systemControlBar: path.resolve(import.meta.dirname, 'system-control-bar.html'),
+      },
       output: {
         manualChunks(id) {
           const moduleId = id.replaceAll('\\', '/');

@@ -293,6 +293,10 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
+  assert.match(workspace, /data-testid="button-page-rotate-left"/);
+  assert.match(workspace, /data-testid="button-page-rotate-right"/);
+  assert.match(workspace, /data-testid="button-page-custom-rotation"/);
+  assert.match(workspace, /data-testid="button-page-rotation-reset"/);
   assert.match(workspace, /data-testid="button-fullscreen-fit-page"/);
   assert.match(workspace, /grid h-14 w-14 shrink-0 touch-manipulation/);
   assert.match(workspace, /<ZoomIn className="size-\[22px\] fullscreen-page-counter-icon" \/>/);

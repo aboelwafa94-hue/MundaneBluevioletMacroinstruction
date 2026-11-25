@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, FileText, RotateCw, SlidersHorizontal, X, ZoomIn } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
@@ -22,6 +22,8 @@ export function PageSettingsPanel({
 }) {
   const { t } = useSettings();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [rotationDraft, setRotationDraft] = useState(settings.rotation);
+  useEffect(() => setRotationDraft(settings.rotation), [settings.rotation]);
   const patch = <K extends keyof PageSettings>(key: K, value: PageSettings[K]) => onChange({ ...settings, [key]: value });
   const label = (ar: string, en: string) => t(ar, en);
   const select = (title: string, value: string, onValue: (value: string) => void, options: Array<[string, string, string, boolean?]>, testId: string) => (
@@ -131,7 +133,27 @@ export function PageSettingsPanel({
                     [['width', 'ملاءمة العرض', 'Fit width'], ['page', 'ملاءمة الصفحة', 'Fit page']], 'select-page-fit-mode')}
                   {select(t('دوران الصفحات', 'Page rotation'), String(settings.rotation),
                     (value) => patch('rotation', Number(value) as PageSettings['rotation']),
-                    [['0', '0°', '0°'], ['90', '90°', '90°'], ['180', '180°', '180°'], ['270', '270°', '270°']], 'select-page-rotation')}
+                    [
+                      ['0', '0°', '0°'], ['90', '90°', '90°'], ['180', '180°', '180°'], ['270', '270°', '270°'],
+                      ...([0, 90, 180, 270].includes(settings.rotation) ? [] : [[String(settings.rotation), `${settings.rotation}° مخصصة`, `${settings.rotation}° custom`] as [string, string, string]]),
+                    ], 'select-page-rotation')}
+                  <label className="flex min-h-[58px] items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                    <span className="text-sm font-medium">{t('زاوية مخصصة', 'Custom rotation')}</span>
+                    <span dir="ltr" className="flex items-center gap-2">
+                      <input data-testid="input-page-rotation-custom" type="number" min="0" max="359.9" step="1"
+                        value={rotationDraft} onChange={(event) => {
+                          const value = Number(event.target.value);
+                          if (Number.isFinite(value)) setRotationDraft(Math.max(0, Math.min(359.9, value)));
+                        }}
+                        onBlur={() => patch('rotation', rotationDraft)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') event.currentTarget.blur();
+                          if (event.key === 'Escape') setRotationDraft(settings.rotation);
+                        }}
+                        className="h-10 w-24 rounded-lg border border-slate-300 bg-white px-3 text-center text-sm text-slate-900 outline-none focus:border-[hsl(var(--petrol))] focus:ring-2 focus:ring-[hsl(var(--petrol)/.18)]" />
+                      <span aria-hidden="true" className="text-sm text-slate-500">°</span>
+                    </span>
+                  </label>
                   {toggle(t('حفظ التكبير وموضع القراءة عند تغيير حجم النافذة', 'Preserve zoom and reading position on resize'),
                     t('لكل مستند بصورة مستقلة.', 'Remembered separately for each document.'),
                     settings.preserveViewOnResize, (value) => patch('preserveViewOnResize', value), 'toggle-preserve-view-on-resize')}
