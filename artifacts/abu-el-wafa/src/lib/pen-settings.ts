@@ -72,11 +72,12 @@ export function shouldStartNewPenSegment({
   androidAutoInputRouting: boolean;
   pointCount: number;
 }) {
-  const maximumFastGap = Math.min(Math.max(maxGapPx * 2, maxGapPx + 16), 64);
-  const isFastMovement = Number.isFinite(elapsedMs)
-    && elapsedMs >= 0 && elapsedMs <= 32
-    && gapPx <= maximumFastGap;
-  return !androidAutoInputRouting && pointCount >= 2 && gapPx > maxGapPx && !isFastMovement;
+  // A held pointer is still one stroke: ordinary sparse samples during quick
+  // movement must connect instead of becoming isolated round-capped dots.
+  // Split only after a long pause plus a genuinely large discontinuity.
+  const severeGapPx = Math.max(maxGapPx * 4, maxGapPx + 64);
+  const longPause = Number.isFinite(elapsedMs) && elapsedMs >= 200;
+  return !androidAutoInputRouting && pointCount >= 2 && longPause && gapPx > severeGapPx;
 }
 
 export const PEN_SETTINGS_KEY = 'aew:pen-settings';

@@ -12,6 +12,7 @@ const defaults: ToolPreferences = {
   hl: '#facc15',
   level: 1,
   brush: 'pen',
+  brushPresetId: null,
   shape: 'line',
   eraserMode: 'stroke',
   eraserOnlyHighlighter: false,
@@ -97,6 +98,12 @@ test('per-tool colors are independently normalized without changing other tools'
     shape: '#cc3311',
     text: '#111827',
   });
+});
+
+test('brush studio selection persists as a validated local tool preference and can be cleared', () => {
+  assert.equal(normalizeToolPreferences({ brushPresetId: '6b-pencil' }, defaults).brushPresetId, '6b-pencil');
+  assert.equal(normalizeToolPreferences({ brushPresetId: 'unknown-brush' }, defaults).brushPresetId, null);
+  assert.equal(normalizeToolPreferences({ brushPresetId: null }, { ...defaults, brushPresetId: '6b-pencil' }).brushPresetId, null);
 });
 
 test('quick-color slots always normalize to three local hex colors', () => {

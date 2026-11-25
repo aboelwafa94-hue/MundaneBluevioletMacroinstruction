@@ -139,7 +139,7 @@ type PerformanceSettings = { renderQuality: 'economy' | 'balanced'; renderNeighb
 type CalculatorPreferences = { mode: 'deg' | 'rad'; fraction: boolean; showHist: boolean; history: Array<{ expr: string; value: number }> };
 
 const DEFAULT_TOOL_PREFS: ToolPrefs = {
-  tool: 'pen', ink: '#17212b', hl: '#facc15', level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke',
+  tool: 'pen', ink: '#17212b', hl: '#facc15', level: 1, brush: 'pen', brushPresetId: null, shape: 'line', eraserMode: 'stroke',
   eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100, textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: '#facc15', shape: '#17212b', text: '#17212b' },
@@ -1111,7 +1111,7 @@ export default function SettingsCenterPage() {
   };
   const activatePenPreset = (preset: PenPreset, index: number) => {
     setActivePenPreset(index);
-    const patch: Partial<ToolPrefs> = { tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level };
+    const patch: Partial<ToolPrefs> = { tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level, brushPresetId: null };
     updateGlobalToolPrefs(patch);
     if (toolPrefs) updateToolPrefs(patch);
     markSaved();

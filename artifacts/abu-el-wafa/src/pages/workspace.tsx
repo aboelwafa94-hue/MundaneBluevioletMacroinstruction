@@ -12,7 +12,7 @@ import { PptxDocumentActions } from '@/components/pptx-document-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/dialogs';
-import { AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
+import { AnnShape, AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { AdvicePresentationDialog } from '@/components/advice-presentation-dialog';
@@ -62,6 +62,11 @@ import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
+import {
+  addBrushStudioPreset, BRUSH_STUDIO_PRESETS, getBrushStudioPreset, hideBrushStudioPreset,
+  moveBrushStudioPreset, normalizeBrushStudioState, readBrushStudioState, removeBrushStudioPreset,
+  writeBrushStudioState, type BrushStudioFamily, type BrushStudioPreset, type BrushStudioState,
+} from '@/lib/brush-studio';
 import {
   defaultShapeToolSettings, normalizeShapeToolSettings, shapeToolStyle, SHAPE_TOOL_SETTINGS_KEY,
   type ShapeToolSettings, type ShapeToolStyle,
@@ -250,7 +255,7 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
 });
 const DEFAULT_PREFS: ToolPrefs = {
-  tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', shape: 'line',
+  tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', brushPresetId: null, shape: 'line',
   eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100, textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: HIGHLIGHT_COLORS[0], shape: INK_COLORS[0], text: INK_COLORS[0] },
@@ -2711,6 +2716,11 @@ function Workspace({
     readJSON<Partial<ToolPrefs>>(documentSettingKey(PREFS_KEY, docId), initialView.prefs ?? readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
     DEFAULT_PREFS,
   ));
+  const [brushStudioState, setBrushStudioState] = useState<BrushStudioState>(() => readBrushStudioState());
+  const [brushStudioOpen, setBrushStudioOpen] = useState(false);
+  const [brushStudioFamilyFilter, setBrushStudioFamilyFilter] = useState<BrushStudioFamily | 'all'>('all');
+  const [brushStudioSelectionId, setBrushStudioSelectionId] = useState<string | null>(null);
+  useEffect(() => { writeBrushStudioState(brushStudioState); }, [brushStudioState]);
   const [shapeToolSettings, setShapeToolSettings] = useState<ShapeToolSettings>(() =>
     normalizeShapeToolSettings(readJSON<unknown>(SHAPE_TOOL_SETTINGS_KEY, null),
       defaultShapeToolSettings({ color: prefs.toolColors.shape, width: prefs.toolSizes.shape })),
@@ -5629,6 +5639,12 @@ function Workspace({
   const isInkTool = prefs.tool === 'pen' || prefs.tool === 'pencil';
   const highlightVariant = drawingToolSettings.profiles.highlight.highlightVariant;
   const highlightMarkerMode = prefs.tool === 'highlight' && highlightVariant === 'marker';
+  const storedBrushStudioPreset = getBrushStudioPreset(prefs.brushPresetId);
+  const brushPresetMatchesCurrentTool = storedBrushStudioPreset
+    && (prefs.tool === 'pencil' ? storedBrushStudioPreset.family === 'pencil'
+      : prefs.tool === 'pen' ? ['pen', 'brush', 'arabic'].includes(storedBrushStudioPreset.family)
+        : prefs.tool === 'highlight' && highlightMarkerMode ? storedBrushStudioPreset.family === 'marker' : false);
+  const activeBrushPresetId = brushPresetMatchesCurrentTool ? storedBrushStudioPreset.id : null;
   const drawingProfileId: DrawingProfileId = prefs.tool === 'highlight'
     ? highlightMarkerMode ? 'marker' : 'highlight'
     : prefs.brush;
@@ -5706,7 +5722,18 @@ function Workspace({
         : tool === 'pencil' && !PENCIL_BRUSHES.includes(p.brush as (typeof PENCIL_BRUSHES)[number])
           ? 'pencil'
           : p.brush;
-      return { ...p, tool, brush, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) };
+      const preset = getBrushStudioPreset(p.brushPresetId);
+      const keepPreset = tool === 'pen'
+        ? !!preset && ['pen', 'brush', 'arabic'].includes(preset.family)
+        : tool === 'pencil'
+          ? preset?.family === 'pencil'
+          : tool === 'highlight'
+            ? preset?.family === 'marker'
+            : true;
+      return {
+        ...p, tool, brush, brushPresetId: keepPreset ? p.brushPresetId : null,
+        ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}),
+      };
     });
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
@@ -5923,8 +5950,48 @@ function Workspace({
     const profile = drawingToolSettings.profiles[b];
     const level = BRUSH_WIDTHS[b].reduce((best, width, index, list) =>
       Math.abs(width - profile.width) < Math.abs(list[best]! - profile.width) ? index : best, 0);
-    setPrefs((p) => ({ ...p, brush: b, tool: drawingToolForBrush(b), ink: profile.color, level }));
+    setPrefs((p) => ({ ...p, brush: b, tool: drawingToolForBrush(b), ink: profile.color, level, brushPresetId: null }));
   };
+  const openBrushStudio = (family: BrushStudioFamily | 'all') => {
+    setBrushStudioFamilyFilter(family);
+    const current = getBrushStudioPreset(prefs.brushPresetId);
+    const matches = current && (family === 'all' || current.family === family);
+    setBrushStudioSelectionId(matches ? current.id : BRUSH_STUDIO_PRESETS.find((preset) => family === 'all' || preset.family === family)?.id ?? null);
+    setBrushStudioOpen(true);
+  };
+  const changeBrushStudioFamily = (family: BrushStudioFamily | 'all') => {
+    setBrushStudioFamilyFilter(family);
+    const current = getBrushStudioPreset(brushStudioSelectionId);
+    if (current && (family === 'all' || current.family === family)) return;
+    setBrushStudioSelectionId(BRUSH_STUDIO_PRESETS.find((preset) => family === 'all' || preset.family === family)?.id ?? null);
+  };
+  const useBrushStudioPreset = (preset: BrushStudioPreset) => {
+    if (preset.existingEquivalent) {
+      if (preset.existingEquivalent === 'marker') {
+        setTool('highlight');
+        updateDrawingProfile('highlight', { highlightVariant: 'marker' });
+        setPrefs((current) => ({ ...current, tool: 'highlight', brushPresetId: null }));
+        setSel({ key: '', ids: [] });
+      } else {
+        pickBrush(preset.existingEquivalent);
+      }
+      return;
+    }
+    const tool: Tool = preset.family === 'pencil' ? 'pencil' : preset.family === 'marker' ? 'highlight' : 'pen';
+    const brush: Brush = preset.family === 'pencil' ? 'pencil' : preset.family === 'brush' ? 'brush' : 'pen';
+    setTool(tool);
+    setPrefs((current) => ({ ...current, tool, brush, brushPresetId: preset.id }));
+    if (preset.family === 'marker') updateDrawingProfile('highlight', { highlightVariant: 'marker' });
+    setSel({ key: '', ids: [] });
+  };
+  const addBrushStudio = (preset: BrushStudioPreset) => setBrushStudioState((current) =>
+    normalizeBrushStudioState(addBrushStudioPreset(current, preset.id)));
+  const removeBrushStudio = (preset: BrushStudioPreset) => setBrushStudioState((current) =>
+    normalizeBrushStudioState(removeBrushStudioPreset(current, preset.id)));
+  const hideBrushStudio = (preset: BrushStudioPreset, hidden: boolean) => setBrushStudioState((current) =>
+    normalizeBrushStudioState(hideBrushStudioPreset(current, preset.id, hidden)));
+  const moveBrushStudio = (preset: BrushStudioPreset, direction: -1 | 1) => setBrushStudioState((current) =>
+    normalizeBrushStudioState(moveBrushStudioPreset(current, preset.id, direction)));
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
     if (!preset) return;
@@ -5941,7 +6008,7 @@ function Workspace({
       },
     }));
     setActivePenPreset(index);
-    setPrefs((p) => ({ ...p, tool: drawingToolForBrush(preset.brush), brush: preset.brush, ink: preset.color, level: preset.level }));
+    setPrefs((p) => ({ ...p, tool: drawingToolForBrush(preset.brush), brush: preset.brush, ink: preset.color, level: preset.level, brushPresetId: null }));
     setSel({ key: '', ids: [] });
   };
 
@@ -7246,6 +7313,7 @@ function Workspace({
                     onPressureCapability={setPressureCapability}
                     onPressureReport={reportPressureInput}
                     brush={prefs.brush}
+                    brushPresetId={activeBrushPresetId}
                     color={activeColor}
                     width={strokeWidth}
                     highlightOpacity={prefs.highlightOpacity}
@@ -7550,6 +7618,21 @@ function Workspace({
             }}
             penPresets={penPresets}
             activePenPreset={activePenPreset}
+            brushStudioState={brushStudioState}
+            brushStudioOpen={brushStudioOpen}
+            brushStudioFamilyFilter={brushStudioFamilyFilter}
+            brushStudioSelectionId={brushStudioSelectionId}
+            activeBrushPresetId={activeBrushPresetId}
+            onOpenBrushStudio={openBrushStudio}
+            onBrushStudioOpenChange={setBrushStudioOpen}
+            onBrushStudioFamilyFilterChange={changeBrushStudioFamily}
+            onBrushStudioActivePresetChange={setBrushStudioSelectionId}
+            onAddBrushStudioPreset={addBrushStudio}
+            onRemoveBrushStudioPreset={removeBrushStudio}
+            onHideBrushStudioPreset={(preset) => hideBrushStudio(preset, true)}
+            onUnhideBrushStudioPreset={(preset) => hideBrushStudio(preset, false)}
+            onMoveBrushStudioPreset={moveBrushStudio}
+            onUseBrushStudioPreset={useBrushStudioPreset}
             penColor={drawingToolSettings.profiles[prefs.brush].color}
             onPenPreset={choosePenPreset}
             eraserMode={prefs.eraserMode}
@@ -7924,7 +8007,7 @@ interface SlotProps {
     clientX: number;
     clientY: number;
   }) => boolean;
-  tool: Tool; brush: Brush; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
+   tool: Tool; brush: Brush; brushPresetId: string | null; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void; onToolChange: (tool: Tool) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
 }
@@ -8035,6 +8118,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             eraserPressureEnabled={p.eraserPressureEnabled}
             pressureCapability={p.pressureCapability}
             brush={p.brush}
+            brushPresetId={p.current ? p.brushPresetId : undefined}
             color={p.color}
             width={p.width}
             highlightOpacity={p.highlightOpacity}

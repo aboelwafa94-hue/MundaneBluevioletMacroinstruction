@@ -68,7 +68,7 @@ export const PENCIL_BRUSHES = ['pencil', 'pencil-2b'] as const satisfies readonl
 export function drawingToolForBrush(brush: Brush): 'pen' | 'pencil' {
   return PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? 'pencil' : 'pen';
 }
-export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
+export interface StrokeObj { id: string; type: 'pen' | 'highlight'; color: string; width: number; points: number[]; brush?: Brush; brushPresetId?: string; widths?: number[]; breaks?: number[]; opacity?: number; roundness?: number }
 export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
 export interface PolygonObj extends ShapeStyle {
   id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[];
@@ -664,6 +664,7 @@ export function inkNibWidthFactors(
   pressureFactors: number[] | undefined,
   style: 'fountain' | 'brush' | 'marker',
   breaks: number[] = [],
+  nibAngleDegrees?: number,
 ): number[] {
   const pointCount = Math.floor(points.length / 2);
   const widths = new Array<number>(pointCount).fill(1);
@@ -681,14 +682,15 @@ export function inkNibWidthFactors(
         length = Math.hypot(dx, dy);
       }
       const angle = length > 0.0001 ? Math.atan2(dy, dx) : Math.PI / 4;
-      const orientation = Math.abs(Math.sin(angle - Math.PI / 4));
+      const nibAngle = Number.isFinite(nibAngleDegrees) ? (nibAngleDegrees! * Math.PI) / 180 : Math.PI / 4;
+      const orientation = Math.abs(Math.sin(angle - nibAngle));
       let geometryFactor: number;
       if (style === 'fountain') {
         // A broad, fixed-angle nib has a fine cross-stroke and a wide downstroke.
         geometryFactor = 0.08 + orientation * 2.3;
       } else if (style === 'marker') {
         // A chisel tip has its own 30° edge orientation, separate from the fountain nib.
-        const chiselOrientation = Math.abs(Math.sin(angle - Math.PI / 6));
+        const chiselOrientation = Math.abs(Math.sin(angle - (Number.isFinite(nibAngleDegrees) ? nibAngle! : Math.PI / 6)));
         geometryFactor = 0.22 + chiselOrientation * 1.45;
       } else {
         const hasIncoming = i > start;

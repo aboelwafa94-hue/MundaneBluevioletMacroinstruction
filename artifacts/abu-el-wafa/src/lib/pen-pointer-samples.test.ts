@@ -41,18 +41,27 @@ test('the terminal sample is used when a browser provides no coalesced events', 
   assert.deepEqual(orderAndDedupePointerSamples([], terminal), [terminal]);
 });
 
-test('large gaps split desktop strokes only after a segment exists; Android routing stays connected', () => {
+test('fast pen movement stays connected; only a large jump after a long pause splits desktop strokes', () => {
   assert.equal(shouldStartNewPenSegment({
     gapPx: 40, maxGapPx: 24, elapsedMs: 16, androidAutoInputRouting: false, pointCount: 2,
   }), false);
   assert.equal(shouldStartNewPenSegment({
     gapPx: 25, maxGapPx: 24, elapsedMs: 80, androidAutoInputRouting: false, pointCount: 2,
-  }), true);
+  }), false);
   assert.equal(shouldStartNewPenSegment({
     gapPx: 80, maxGapPx: 24, elapsedMs: 16, androidAutoInputRouting: false, pointCount: 2,
-  }), true);
+  }), false);
   assert.equal(shouldStartNewPenSegment({
     gapPx: 24, maxGapPx: 24, elapsedMs: 16, androidAutoInputRouting: false, pointCount: 2,
+  }), false);
+  assert.equal(shouldStartNewPenSegment({
+    gapPx: 80, maxGapPx: 24, elapsedMs: 240, androidAutoInputRouting: false, pointCount: 2,
+  }), false);
+  assert.equal(shouldStartNewPenSegment({
+    gapPx: 120, maxGapPx: 24, elapsedMs: 240, androidAutoInputRouting: false, pointCount: 2,
+  }), true);
+  assert.equal(shouldStartNewPenSegment({
+    gapPx: 300, maxGapPx: 24, elapsedMs: 16, androidAutoInputRouting: false, pointCount: 2,
   }), false);
   assert.equal(shouldStartNewPenSegment({
     gapPx: 80, maxGapPx: 24, elapsedMs: 80, androidAutoInputRouting: false, pointCount: 1,

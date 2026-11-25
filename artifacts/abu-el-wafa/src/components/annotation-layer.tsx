@@ -33,6 +33,8 @@ import {
   setAllSolutionCoversProgress, setSolutionCoverProgress, solutionCoverProgress, solutionCoverProgressAfterDrag, toggledSolutionCover,
 } from '@/lib/solution-cover-reveal.mjs';
 import { HandwritingConversionDialog } from '@/components/handwriting-conversion-dialog';
+import { BrushStudioStrokeBody } from '@/components/brush-studio-stroke';
+import { getBrushStudioPreset } from '@/lib/brush-studio';
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -502,7 +504,9 @@ function PenStroke({ o }: { o: StrokeObj }) {
   const pressureStroke = !!o.widths;
   const round = (o.roundness ?? (o.brush === 'marker' ? 0 : 100)) >= 50;
   let body;
-  if (o.brush === 'fountain') {
+  if (o.brushPresetId && getBrushStudioPreset(o.brushPresetId)) {
+    body = <BrushStudioStrokeBody o={o} />;
+  } else if (o.brush === 'fountain') {
     const nibWidths = inkNibWidthFactors(o.points, o.widths, 'fountain', o.breaks);
     body = <>
       <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color}
@@ -615,6 +619,7 @@ interface Props {
   highlightOpacity: number;
   textSize: number;
   brush?: Brush;
+  brushPresetId?: string | null;
   selected: string[];
   interactive: boolean;
   moveSelectedObjectInScroll: boolean;
@@ -734,7 +739,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
@@ -807,10 +812,6 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
   );
   const scheduleDraftRender = (next: AnnObj | null) => {
-    if (!androidAutoInputRouting) {
-      setDraft(next);
-      return;
-    }
     pendingDraftRender.current = next;
     if (draftRenderFrame.current !== null) return;
     draftRenderFrame.current = requestAnimationFrame(() => {
@@ -1333,9 +1334,9 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
       const highlightMarkerMode = pointerTool === 'highlight' && drawingProfile.highlightVariant === 'marker';
       const d: AnnObj = pointerTool === 'pen' || pointerTool === 'pencil'
-        ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
+        ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, brushPresetId: brushPresetId ?? undefined, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
         : highlightMarkerMode
-          ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush: 'marker', opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
+          ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush: 'marker', brushPresetId: brushPresetId ?? undefined, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
           : { id: uid(), type: 'highlight', color, width, points: [p.x, p.y], opacity: Math.max(0, Math.min(1, highlightOpacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) };
       draftRef.current = d;
       setDraft(d);
@@ -1539,10 +1540,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           const raw = toPage(ev);
           const gapPx = Math.hypot(ev.clientX - (g.lx ?? ev.clientX), ev.clientY - (g.ly ?? ev.clientY));
           const elapsedMs = ev.timeStamp - (g.lt ?? ev.timeStamp);
-          // Android WebView may deliver sparse stylus moves during fast strokes.
-          // Keep a single native pen contact connected there instead of turning
-          // those ordinary event gaps into visible dots. Preserve the desktop
-          // gap guard unchanged.
+          // Pointer moves from one held contact form one stroke. Ignore ordinary
+          // fast-sampling gaps; only a large jump after a long pause is separated.
           const startsNewSegment = shouldStartNewPenSegment({
             gapPx,
             maxGapPx: penSettings.maxGapPx,

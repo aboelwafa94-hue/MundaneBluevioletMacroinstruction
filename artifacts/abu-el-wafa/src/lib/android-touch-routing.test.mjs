@@ -54,10 +54,10 @@ test('Android touch setting persists locally and keeps the active-pen touch guar
   assert.match(workspace, /androidFingerWritingEnabled=\{p\.androidFingerWritingEnabled\}/);
 });
 
-test('Android pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {
+test('pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {
   assert.match(annotation, /getCoalescedEvents\?\.\(\)/);
   assert.match(annotation, /const scheduleDraftRender = \(next: AnnObj \| null\)/);
-  assert.match(annotation, /if \(!androidAutoInputRouting\) \{\s*setDraft\(next\)/);
+  assert.doesNotMatch(annotation, /if \(!androidAutoInputRouting\) \{\s*setDraft\(next\)/);
   assert.match(annotation, /draftRenderFrame\.current = requestAnimationFrame/);
   assert.match(annotation, /if \(!keepShapePreview\) scheduleDraftRender\(nd\)/);
   assert.match(annotation, /cancelScheduledDraftRender\(\);/);
