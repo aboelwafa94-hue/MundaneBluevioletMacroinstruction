@@ -220,6 +220,20 @@ test('recognizes an L gesture as coordinate axes', () => {
   const shape = recognizeSmartShape(flat(points));
   assert.equal(shape?.type, 'axes');
   assert.equal(shape?.points?.length, 6);
+  const [startX, startY, cornerX, cornerY, endX, endY] = shape.points;
+  assert.equal(startX, cornerX);
+  assert.equal(endY, cornerY);
+  assert.equal((startX - cornerX) * (endX - cornerX) + (startY - cornerY) * (endY - cornerY), 0);
+});
+
+test('snaps a slightly tilted L gesture to exact horizontal and vertical axes', () => {
+  const points = [...line(0, 90, 3, 0, 18), ...line(3, 0, 110, -4, 22).slice(1)];
+  const shape = recognizeSmartShape(flat(points));
+  assert.equal(shape?.type, 'axes');
+  assert.equal(shape?.points?.length, 6);
+  const [startX, , cornerX, cornerY, , endY] = shape.points;
+  assert.equal(startX, cornerX);
+  assert.equal(endY, cornerY);
 });
 
 test('recognizes a non-orthogonal open connected polyline', () => {

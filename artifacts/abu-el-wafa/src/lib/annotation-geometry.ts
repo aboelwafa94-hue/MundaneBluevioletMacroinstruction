@@ -67,6 +67,28 @@ export function angleMetrics(angle: AngleObj) {
   };
 }
 
+export function rightAngleMarkerPoints(angle: AngleObj): number[] | null {
+  const metrics = angleMetrics(angle);
+  if (Math.abs(Math.abs(metrics.sweep) - Math.PI / 2) > Math.PI / 180) return null;
+  const firstLength = Math.hypot(angle.firstEnd.x - angle.vertex.x, angle.firstEnd.y - angle.vertex.y);
+  const secondLength = Math.hypot(angle.secondEnd.x - angle.vertex.x, angle.secondEnd.y - angle.vertex.y);
+  if (Math.min(firstLength, secondLength) < 1) return null;
+  const first = {
+    x: (angle.firstEnd.x - angle.vertex.x) / firstLength,
+    y: (angle.firstEnd.y - angle.vertex.y) / firstLength,
+  };
+  const second = {
+    x: (angle.secondEnd.x - angle.vertex.x) / secondLength,
+    y: (angle.secondEnd.y - angle.vertex.y) / secondLength,
+  };
+  const size = Math.min(12, Math.min(firstLength, secondLength) * 0.18);
+  return [
+    angle.vertex.x + first.x * size, angle.vertex.y + first.y * size,
+    angle.vertex.x + (first.x + second.x) * size, angle.vertex.y + (first.y + second.y) * size,
+    angle.vertex.x + second.x * size, angle.vertex.y + second.y * size,
+  ];
+}
+
 function localCorners(object: ShapeObj) {
   const minX = Math.min(object.x1, object.x2), maxX = Math.max(object.x1, object.x2);
   const minY = Math.min(object.y1, object.y2), maxY = Math.max(object.y1, object.y2);

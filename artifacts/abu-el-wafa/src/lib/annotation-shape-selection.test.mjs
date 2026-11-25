@@ -5,6 +5,7 @@ import test from 'node:test';
 
 const source = await readFile(resolve(import.meta.dirname, '../components/annotation-layer.tsx'), 'utf8');
 const workspaceSource = await readFile(resolve(import.meta.dirname, '../pages/workspace.tsx'), 'utf8');
+const annotationsSource = await readFile(resolve(import.meta.dirname, './annotations.ts'), 'utf8');
 
 test('recognition covers pen, pencil, marker, and highlighter strokes after a stationary hold', () => {
   const hold = source.slice(source.indexOf('const updateShapePreviewWhileInContact'), source.indexOf('const selSet'));
@@ -82,6 +83,15 @@ test('new angle annotations stay linked so rays, arc, and measurement update tog
   assert.match(source, /fill={angleConstruction\.color} fontSize={Math\.max\(7, anglePreviewMetrics\.label\.fontSize \* 0\.78\)}/);
   assert.doesNotMatch(source, /angle-live-measurement-bg|fill="#17212b" stroke="#fff"/);
   assert.match(source, /data-testid="angle-live-measurement"/);
+});
+
+test('recognized axes are square and show a non-arc measurement only while selected', () => {
+  const polylineRenderer = source.slice(source.indexOf("case 'polyline':"), source.indexOf("case 'angle':"));
+  assert.doesNotMatch(polylineRenderer, /AngleMeasurement/);
+  assert.match(source, /const selectedPolylineAngle = displaySelectedGeometry\?\.type === 'polyline' \? angleFromPolyline\(displaySelectedGeometry\) : null/);
+  assert.match(source, /selectedPolylineAngle && displaySelectedGeometry\?\.type === 'polyline'[\s\S]*?showArc=\{false\}[\s\S]*?showRightAngleMarker/);
+  assert.match(source, /rightAngleMarkerPoints\(angle\)/);
+  assert.doesNotMatch(annotationsSource, /if \(angle && hitTest\(angle, x, y, tol\)\)/);
 });
 
 test('selected geometry exposes rotation, fill, border, and angle controls', () => {
