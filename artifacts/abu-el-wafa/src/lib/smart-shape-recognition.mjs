@@ -394,7 +394,7 @@ function arrowCandidate(points, diagonal) {
 }
 
 function axesCandidate(points, diagonal) {
-  if (pathLength(points) / diagonal > 3.2) return null;
+  if (pathLength(points) / diagonal > 2.8) return null;
   const vertices = rdp(points, Math.max(1.5, diagonal * 0.1));
   if (vertices.length < 3 || vertices.length > 7) return null;
   let best = null;
@@ -406,29 +406,35 @@ function axesCandidate(points, diagonal) {
     const secondLength = Math.hypot(second.x, second.y);
     if (Math.min(firstLength, secondLength) < Math.max(16, diagonal * 0.2)) continue;
     const perpendicularity = Math.abs(first.x * second.x + first.y * second.y) / (firstLength * secondLength);
-    if (perpendicularity > 0.24) continue;
+    if (perpendicularity > 0.2) continue;
     const residual = points.reduce((sum, point) => {
       return sum + Math.min(
         pointSegmentDistance(point, start, corner),
         pointSegmentDistance(point, corner, end),
       );
     }, 0) / points.length / diagonal;
-    if (residual > 0.04) continue;
+    if (residual > 0.03) continue;
     if (!best || residual + perpendicularity * 0.04 < best.residual + best.perpendicularity * 0.04) {
-      best = { start, corner, end, first, residual, perpendicularity };
+      best = { corner, first, second, residual, perpendicularity };
     }
   }
   if (!best) return null;
-  const { start, corner, end, first, residual, perpendicularity } = best;
-  const firstIsHorizontal = Math.abs(first.x) >= Math.abs(first.y);
-  const snappedStart = firstIsHorizontal
-    ? { x: start.x, y: corner.y }
-    : { x: corner.x, y: start.y };
-  const snappedEnd = firstIsHorizontal
-    ? { x: corner.x, y: end.y }
-    : { x: end.x, y: corner.y };
+  const { corner, first, second, residual, perpendicularity } = best;
+  const sweep = Math.atan2(first.x * second.y - first.y * second.x, first.x * second.x + first.y * second.y);
+  const correction = (Math.sign(sweep) * Math.PI / 2 - sweep) / 2;
+  const rotate = (vector, angle) => ({
+    x: vector.x * Math.cos(angle) - vector.y * Math.sin(angle),
+    y: vector.x * Math.sin(angle) + vector.y * Math.cos(angle),
+  });
+  const correctedFirst = rotate(first, -correction);
+  const correctedSecond = rotate(second, correction);
   return {
-    type: 'axes', points: [snappedStart.x, snappedStart.y, corner.x, corner.y, snappedEnd.x, snappedEnd.y],
+    type: 'axes',
+    points: [
+      corner.x + correctedFirst.x, corner.y + correctedFirst.y,
+      corner.x, corner.y,
+      corner.x + correctedSecond.x, corner.y + correctedSecond.y,
+    ],
     confidence: Math.min(0.97, 0.95 - residual * 0.5 - perpendicularity * 0.04),
   };
 }

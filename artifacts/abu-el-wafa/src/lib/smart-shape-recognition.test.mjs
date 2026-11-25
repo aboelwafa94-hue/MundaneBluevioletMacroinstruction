@@ -226,14 +226,17 @@ test('recognizes an L gesture as coordinate axes', () => {
   assert.equal((startX - cornerX) * (endX - cornerX) + (startY - cornerY) * (endY - cornerY), 0);
 });
 
-test('snaps a slightly tilted L gesture to exact horizontal and vertical axes', () => {
+test('corrects a slightly tilted L to exactly 90 degrees while preserving arm lengths', () => {
   const points = [...line(0, 90, 3, 0, 18), ...line(3, 0, 110, -4, 22).slice(1)];
   const shape = recognizeSmartShape(flat(points));
   assert.equal(shape?.type, 'axes');
   assert.equal(shape?.points?.length, 6);
-  const [startX, , cornerX, cornerY, , endY] = shape.points;
-  assert.equal(startX, cornerX);
-  assert.equal(endY, cornerY);
+  const [startX, startY, cornerX, cornerY, endX, endY] = shape.points;
+  assert.deepEqual([cornerX, cornerY], [3, 0]);
+  const firstDotSecond = (startX - cornerX) * (endX - cornerX) + (startY - cornerY) * (endY - cornerY);
+  assert.ok(Math.abs(firstDotSecond) < 1e-8);
+  assert.ok(Math.abs(Math.hypot(startX - cornerX, startY - cornerY) - Math.hypot(3, 90)) < 1e-8);
+  assert.ok(Math.abs(Math.hypot(endX - cornerX, endY - cornerY) - Math.hypot(107, -4)) < 1e-8);
 });
 
 test('straightens a rounded L gesture instead of preserving its curved corner', () => {
@@ -245,9 +248,20 @@ test('straightens a rounded L gesture instead of preserving its curved corner', 
   const shape = recognizeSmartShape(flat([...firstArm, ...secondArm]));
   assert.equal(shape?.type, 'axes');
   assert.equal(shape?.points?.length, 6);
-  const [startX, , cornerX, cornerY, , endY] = shape.points;
-  assert.equal(startX, cornerX);
-  assert.equal(endY, cornerY);
+  const [startX, startY, cornerX, cornerY, endX, endY] = shape.points;
+  assert.deepEqual([cornerX, cornerY], [0, 0]);
+  const firstDotSecond = (startX - cornerX) * (endX - cornerX) + (startY - cornerY) * (endY - cornerY);
+  assert.ok(Math.abs(firstDotSecond) < 1e-8);
+  assert.equal(Math.hypot(startX - cornerX, startY - cornerY), 230);
+  assert.equal(Math.hypot(endX - cornerX, endY - cornerY), 240);
+});
+
+test('does not turn a smooth quarter-circle into coordinate axes', () => {
+  const points = Array.from({ length: 36 }, (_, index) => {
+    const angle = Math.PI / 2 - (Math.PI / 2 * index) / 35;
+    return { x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) };
+  });
+  assert.equal(recognizeSmartShape(flat(points)), null);
 });
 
 test('recognizes a non-orthogonal open connected polyline', () => {
