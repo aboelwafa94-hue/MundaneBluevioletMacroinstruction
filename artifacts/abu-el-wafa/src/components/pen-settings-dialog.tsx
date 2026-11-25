@@ -3,10 +3,13 @@ import { Activity, Check, Eraser, PenLine, RotateCcw, X, Zap } from 'lucide-reac
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Slider } from '@/components/ui/slider';
+import { PenStroke } from '@/components/annotation-pen-stroke';
 import {
   filterPenPoint, orderAndDedupePointerSamples, TACT_OPTIMIZED_SETTINGS,
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
+import { pressureWidthFactor } from '@/lib/drawing-tool-settings';
+import type { StrokeObj } from '@/lib/annotations';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
@@ -229,6 +232,7 @@ interface ActiveTest {
   pointerId: number; pointerType: string; last: TestPoint; filtered: TestPoint; lastX: number; lastY: number;
   lastTime: number; count: number; maxGap: number; largeGaps: number; intervalSum: number; intervalCount: number;
   pressureMin: number; pressureMax: number;
+  stroke: StrokeObj;
   isPrimary: boolean; eraserDetected: boolean; buttonValues: number[]; buttonsValues: number[];
   fields: PointerFieldRanges;
 }
@@ -270,8 +274,11 @@ export function TestPenWorkspace({ open, settings, onPressureCapability, onPress
   const { t } = useSettings();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const active = useRef<ActiveTest | null>(null);
+  const nextStrokeId = useRef(0);
   const [test, setTest] = useState<TestKind>('straight');
   const [metrics, setMetrics] = useState<TestMetrics | null>(null);
+  const [strokes, setStrokes] = useState<StrokeObj[]>([]);
+  const [draftStroke, setDraftStroke] = useState<StrokeObj | null>(null);
   const width = 900, height = 340;
 
   const drawGuide = () => {
@@ -306,49 +313,61 @@ export function TestPenWorkspace({ open, settings, onPressureCapability, onPress
     if (open) drawGuide();
     active.current = null;
     setMetrics(null);
+    setStrokes([]);
+    setDraftStroke(null);
   }, [test, open]);
 
   const selectTest = (next: TestKind) => {
     active.current = null;
     setMetrics(null);
+    setStrokes([]);
+    setDraftStroke(null);
     setTest(next);
   };
-  const position = (e: React.PointerEvent<HTMLCanvasElement>): TestPoint => {
+  const position = (e: React.PointerEvent<SVGSVGElement>, event: PointerEvent = e.nativeEvent): TestPoint => {
     const rect = e.currentTarget.getBoundingClientRect();
-    return { x: ((e.clientX - rect.left) / rect.width) * width, y: ((e.clientY - rect.top) / rect.height) * height };
+    return { x: ((event.clientX - rect.left) / rect.width) * width, y: ((event.clientY - rect.top) / rect.height) * height };
   };
-  const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
     if ((e.button !== 0 && !penEraser) || (e.pointerType === 'touch' && !e.isPrimary)) return;
     e.preventDefault();
     const p = position(e);
-    const ctx = e.currentTarget.getContext('2d');
-    if (!ctx) return;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Pointer capture can be unavailable in synthetic events. */ }
-    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 0.01, p.y);
-    ctx.strokeStyle = '#0f6e73'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
     const pressure = e.nativeEvent.pressure;
+    const trackPressure = e.pointerType === 'pen' && settings.pressureMode === 'auto' && pressure > 0 && Number.isFinite(pressure);
+    const stroke: StrokeObj = {
+      id: `pen-test-${++nextStrokeId.current}`,
+      type: 'pen',
+      color: '#0f6e73',
+      width: 4,
+      points: [p.x, p.y],
+      brush: 'pen',
+      opacity: 1,
+      roundness: 100,
+      ...(trackPressure ? { widths: [pressureWidthFactor(pressure, 100)] } : {}),
+    };
     active.current = {
       pointerId: e.pointerId, pointerType: e.pointerType, last: p, filtered: p, lastX: e.clientX, lastY: e.clientY,
       lastTime: e.timeStamp, count: 1, maxGap: 0, largeGaps: 0, intervalSum: 0, intervalCount: 0,
       pressureMin: e.pointerType === 'pen' && pressure > 0 ? pressure : Number.POSITIVE_INFINITY,
       pressureMax: e.pointerType === 'pen' && pressure > 0 ? pressure : Number.NEGATIVE_INFINITY,
+      stroke,
       isPrimary: e.isPrimary, eraserDetected: false, buttonValues: [], buttonsValues: [], fields: {},
     };
     observePointerEvent(active.current, e.nativeEvent);
+    setDraftStroke(stroke);
   };
-  const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const state = active.current;
     if (!state || state.pointerId !== e.pointerId) return;
     e.preventDefault();
     const nativeEvents = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
     const events = orderAndDedupePointerSamples(nativeEvents, e.nativeEvent);
-    const ctx = e.currentTarget.getContext('2d');
-    if (!ctx) return;
+    const stroke = { ...state.stroke, points: [...state.stroke.points], breaks: state.stroke.breaks ? [...state.stroke.breaks] : undefined, widths: state.stroke.widths ? [...state.stroke.widths] : undefined };
     for (const event of events) {
       observePointerEvent(state, event);
-      const rect = e.currentTarget.getBoundingClientRect();
-      const raw = { x: ((event.clientX - rect.left) / rect.width) * width, y: ((event.clientY - rect.top) / rect.height) * height };
+      const raw = position(e, event);
       const gap = Math.hypot(event.clientX - state.lastX, event.clientY - state.lastY);
       state.maxGap = Math.max(state.maxGap, gap);
       if (gap > settings.maxGapPx) state.largeGaps++;
@@ -358,29 +377,40 @@ export function TestPenWorkspace({ open, settings, onPressureCapability, onPress
       }
       const filtered = gap > settings.maxGapPx ? raw : filterPenPoint(state.filtered, raw, settings);
       if (gap > settings.maxGapPx) {
-        ctx.moveTo(filtered.x, filtered.y);
-      } else {
-        if (settings.gapRepair && gap > 8) {
-          const steps = Math.min(4, Math.max(1, Math.ceil(gap / 8)));
-          for (let step = 1; step < steps; step++) {
-            const ratio = step / steps;
-            ctx.lineTo(state.filtered.x + (filtered.x - state.filtered.x) * ratio, state.filtered.y + (filtered.y - state.filtered.y) * ratio);
-          }
+        stroke.breaks = [...(stroke.breaks ?? []), stroke.points.length / 2];
+      } else if (settings.gapRepair && gap > 8) {
+        const steps = Math.min(4, Math.max(1, Math.ceil(gap / 8)));
+        for (let step = 1; step < steps; step++) {
+          const ratio = step / steps;
+          stroke.points.push(
+            state.filtered.x + (filtered.x - state.filtered.x) * ratio,
+            state.filtered.y + (filtered.y - state.filtered.y) * ratio,
+          );
+          if (stroke.widths) stroke.widths.push(stroke.widths.at(-1) ?? 1);
         }
-        ctx.lineTo(filtered.x, filtered.y);
       }
-      ctx.stroke();
+      stroke.points.push(filtered.x, filtered.y);
+      const sampleHasPressure = state.pointerType === 'pen' && settings.pressureMode === 'auto'
+        && event.pressure > 0 && Number.isFinite(event.pressure);
+      if (stroke.widths || sampleHasPressure) {
+        stroke.widths ??= new Array(stroke.points.length / 2 - 1).fill(1);
+        stroke.widths.push(sampleHasPressure ? pressureWidthFactor(event.pressure, 100) : stroke.widths.at(-1) ?? 1);
+      }
       const interval = event.timeStamp - state.lastTime;
       if (Number.isFinite(interval) && interval > 0 && interval < 1000) { state.intervalSum += interval; state.intervalCount++; }
       state.lastTime = event.timeStamp; state.lastX = event.clientX; state.lastY = event.clientY;
       state.last = raw; state.filtered = filtered; state.count++;
     }
+    state.stroke = stroke;
+    setDraftStroke(stroke);
   };
-  const onUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const onUp = (e: React.PointerEvent<SVGSVGElement>) => {
     const state = active.current;
     if (!state || state.pointerId !== e.pointerId) return;
     observePointerEvent(state, e.nativeEvent);
     active.current = null;
+    setStrokes((current) => [...current, state.stroke]);
+    setDraftStroke(null);
     const report = pressureReportForInput(state.pointerType, [state.pressureMin, state.pressureMax]);
     onPressureReport?.(report);
     const pressure: PressureCapability = state.pointerType !== 'pen'
@@ -410,7 +440,7 @@ export function TestPenWorkspace({ open, settings, onPressureCapability, onPress
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Activity className="size-4 text-[hsl(var(--petrol))]" />{t('اختبار القلم', 'Test Pen')}</h3>
           <p className="mt-1 text-xs text-muted-foreground">{t('ارسم بالقلم أو باللمس. الاختبار محلي ولا يحفظ رسومات على صفحاتك.', 'Draw with your pen or touch. This local test does not save marks to your documents.')}</p>
         </div>
-        <button type="button" data-testid="button-pen-test-clear" onClick={() => { active.current = null; setMetrics(null); drawGuide(); }} className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-xs hover:bg-secondary">
+        <button type="button" data-testid="button-pen-test-clear" onClick={() => { active.current = null; setMetrics(null); setStrokes([]); setDraftStroke(null); drawGuide(); }} className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-xs hover:bg-secondary">
           <Eraser className="size-3.5" />{t('مسح الاختبار', 'Clear test')}
         </button>
       </div>
@@ -423,8 +453,16 @@ export function TestPenWorkspace({ open, settings, onPressureCapability, onPress
         ))}
       </div>
       {test === 'arabic' && <p className="text-sm font-medium text-[hsl(var(--gold))]">{t('اكتب على السطر: بسم الله الرحمن الرحيم', 'Write on the line: Bismillah al-Rahman al-Rahim')}</p>}
-      <canvas ref={canvasRef} data-testid="pen-test-canvas" width={width} height={height} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-        className="block aspect-[45/17] w-full rounded-lg border border-border bg-[#fbfaf5] touch-none" />
+      <div className="relative aspect-[45/17] w-full overflow-hidden rounded-lg border border-border bg-[#fbfaf5]">
+        <canvas ref={canvasRef} data-testid="pen-test-canvas" width={width} height={height} aria-hidden="true"
+          className="pointer-events-none absolute inset-0 block h-full w-full" />
+        <svg data-testid="pen-test-surface" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none"
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+          className="absolute inset-0 h-full w-full touch-none">
+          {strokes.map((stroke) => <PenStroke key={stroke.id} o={stroke} />)}
+          {draftStroke && <PenStroke o={draftStroke} />}
+        </svg>
+      </div>
       <div className="min-h-[54px] rounded-lg bg-background/50 px-3 py-2 text-xs text-muted-foreground" data-testid="text-pen-test-stats" aria-live="polite">
         {metrics ? (
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4">

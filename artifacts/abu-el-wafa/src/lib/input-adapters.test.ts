@@ -44,7 +44,8 @@ test('reports only pointer capabilities actually present in a pen event', () => 
     pointerType: 'pen', pressure: 0.73, tiltX: 24, tiltY: -8, type: 'pointermove', buttons: 1,
   }), {
     platform: 'android', pointerType: 'pen', pressure: 0.73,
-    tiltX: 24, tiltY: -8, tiltObserved: true, hovering: false,
+    tiltX: 24, tiltY: -8, tiltObserved: true, nibRotation: Math.atan2(-8, 24) * 180 / Math.PI,
+    tiltFactor: Math.hypot(24, 8) / 90, twistObserved: false, hovering: false,
   });
 });
 
@@ -52,16 +53,28 @@ test('does not infer stylus pressure or tilt for mouse, touch, or an unreported 
   const adapter = getPlatformInputAdapter('windows');
   assert.deepEqual(
     adapter.read({ pointerType: 'mouse', pressure: 0.5, tiltX: 40, tiltY: 10, type: 'pointermove', buttons: 0 }),
-    { platform: 'windows', pointerType: 'mouse', pressure: null, tiltX: null, tiltY: null, tiltObserved: false, hovering: false },
+    { platform: 'windows', pointerType: 'mouse', pressure: null, tiltX: null, tiltY: null, tiltObserved: false, nibRotation: null, tiltFactor: null, twistObserved: false, hovering: false },
   );
   assert.deepEqual(
     adapter.read({ pointerType: 'pen', pressure: 0, tiltX: 0, tiltY: 0, type: 'pointermove', buttons: 0 }),
-    { platform: 'windows', pointerType: 'pen', pressure: 0, tiltX: 0, tiltY: 0, tiltObserved: false, hovering: true },
+    { platform: 'windows', pointerType: 'pen', pressure: 0, tiltX: 0, tiltY: 0, tiltObserved: false, nibRotation: null, tiltFactor: null, twistObserved: false, hovering: true },
   );
   assert.deepEqual(
     adapter.read({ pointerType: 'touch', pressure: 0.9, type: 'pointerdown', buttons: 1 }),
-    { platform: 'windows', pointerType: 'touch', pressure: null, tiltX: null, tiltY: null, tiltObserved: false, hovering: false },
+    { platform: 'windows', pointerType: 'touch', pressure: null, tiltX: null, tiltY: null, tiltObserved: false, nibRotation: null, tiltFactor: null, twistObserved: false, hovering: false },
   );
+});
+
+test('uses reported pen twist only when non-zero and never promotes mouse fields to stylus data', () => {
+  const adapter = getPlatformInputAdapter('android');
+  const twisted = adapter.read({ pointerType: 'pen', pressure: 0.5, tiltX: 0, tiltY: 0, twist: 72, type: 'pointermove', buttons: 1 });
+  assert.equal(twisted.nibRotation, 72);
+  assert.equal(twisted.twistObserved, true);
+  assert.equal(twisted.tiltFactor, null);
+  const defaultTwist = adapter.read({ pointerType: 'pen', tiltX: 0, tiltY: 0, twist: 0, type: 'pointermove', buttons: 1 });
+  assert.equal(defaultTwist.nibRotation, null);
+  assert.equal(defaultTwist.twistObserved, false);
+  assert.equal(adapter.read({ pointerType: 'mouse', twist: 72, type: 'pointermove', buttons: 1 }).nibRotation, null);
 });
 
 test('Android automatic routing sends stylus to ink and touch to scrolling only when enabled', () => {

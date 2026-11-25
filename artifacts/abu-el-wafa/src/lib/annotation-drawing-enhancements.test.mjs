@@ -3,16 +3,18 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { arrowHead, hasVariableWidthFactors, inkNibWidthFactors, normalizeShapeOpacity, offsetStrokePoints, polylineArrowHead, smoothStrokePath, sweptNibOutline } from './annotations.ts';
+import { arrowHead, hasVariableWidthFactors, inkNibWidthFactors, normalizeShapeOpacity, offsetStrokePoints, polylineArrowHead, simplifyStroke, smoothStrokePath, sweptNibOutline } from './annotations.ts';
 import { recognizeSmartShape } from './smart-shape-recognition.mjs';
 import { fitStrokeToCurve } from './smart-curves.mjs';
 
 const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
+const penSettingsDialog = await readFile(new URL('../components/pen-settings-dialog.tsx', import.meta.url), 'utf8');
 const toolbar = await readFile(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
 const settings = await readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
 const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 globalThis.React = React;
 const { AnnShape, StaticAnnotations } = await import('../components/annotation-layer.tsx');
+const { PenStroke } = await import('../components/annotation-pen-stroke.tsx');
 
 test('shape recognition waits for a stationary pen contact and does not start after pen-up', () => {
   const move = annotationLayer.slice(annotationLayer.indexOf('const onPointerMove'), annotationLayer.indexOf('const onPointerUp'));
@@ -44,6 +46,23 @@ test('recognized right angles render as two straight SVG segments instead of a s
   assert.doesNotMatch(path, /Q|C/);
   assert.doesNotMatch(render(), /Q|C/);
   assert.match(render({ points: [0, 0, 20, 5, 40, 30] }), /Q/);
+});
+
+test('pen settings test workspace renders strokes with the annotation SVG renderer', () => {
+  assert.match(penSettingsDialog, /import \{ PenStroke \} from '@\/components\/annotation-pen-stroke'/);
+  assert.match(penSettingsDialog, /<PenStroke key=\{stroke\.id\} o=\{stroke\} \/>/);
+  assert.match(penSettingsDialog, /<PenStroke o=\{draftStroke\} \/>/);
+  assert.match(annotationLayer, /case 'pen':\s+return <PenStroke o=\{\{ \.\.\.o, color \}\} \/>/);
+  assert.match(penSettingsDialog, /data-testid="pen-test-surface"/);
+  assert.doesNotMatch(penSettingsDialog, /ctx\.lineTo\(filtered\.x, filtered\.y\)/);
+});
+
+test('the test workspace stroke body matches the exact renderer used by annotation shapes', () => {
+  const stroke = { id: 'test-pen', type: 'pen', brush: 'fountain', color: '#0f6e73', width: 5, points: [0, 0, 12, 4, 24, 14] };
+  assert.equal(
+    renderToStaticMarkup(React.createElement(PenStroke, { o: stroke })),
+    renderToStaticMarkup(React.createElement(AnnShape, { o: stroke })),
+  );
 });
 
 test('the shape gallery exposes a curved-arrow tool and dotted line styling', () => {
@@ -152,6 +171,8 @@ test('fountain, brush, and chisel marker vary across the same stroke body withou
   const pressure = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3];
   const pressuredFountain = inkNibWidthFactors(points, pressure, 'fountain');
   const pressuredBrush = inkNibWidthFactors(points, pressure, 'brush');
+  const rotatedFountain = inkNibWidthFactors(points, pressure, 'fountain', [], 42, new Array(8).fill(70));
+  const tiltedBrush = inkNibWidthFactors(points, pressure, 'brush', [], undefined, undefined, [0, 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1]);
   const range = (values) => Math.max(...values) - Math.min(...values);
   assert.ok(range(fountain) > 0.4, `fountain body width range: ${range(fountain)}`);
   assert.ok(range(brush) > 0.4, `brush body width range: ${range(brush)}`);
@@ -161,6 +182,8 @@ test('fountain, brush, and chisel marker vary across the same stroke body withou
   assert.notDeepEqual(brush, marker);
   assert.notDeepEqual(pressuredFountain, fountain);
   assert.notDeepEqual(pressuredBrush, brush);
+  assert.notDeepEqual(rotatedFountain, pressuredFountain, 'reported nib rotation changes the body profile');
+  assert.notDeepEqual(tiltedBrush, pressuredBrush, 'reported tilt adds width variation without replacing pressure');
   assert.equal(hasVariableWidthFactors([0.9, 0.9, 0.9]), false);
   assert.equal(hasVariableWidthFactors([0.6, 1, 0.7]), true);
   assert.equal(offsetStrokePoints(points, 0.7).length, points.length);
@@ -198,6 +221,10 @@ test('Round, Flat, and Chisel render distinct geometry and flat width follows ni
     "the chisel's projected width must follow its fixed face orientation");
   const pressureOutline = sweptNibOutline([0, 0, 100, 0], [0.5, 1], 20, { kind: 'flat', angleDegrees: 0 });
   assert.notEqual(pressureOutline, horizontal, 'reported pressure must scale the same geometric tip');
+  const rotatedNib = sweptNibOutline([0, 0, 100, 0], undefined, 20, { kind: 'flat', angleDegrees: 0 }, [], [90, 90], [0, 0]);
+  const tiltedNib = sweptNibOutline([0, 0, 100, 0], undefined, 20, { kind: 'flat', angleDegrees: 0 }, [], [0, 0], [0.8, 0.8]);
+  assert.notEqual(rotatedNib, horizontal, 'reported nib rotation must rotate its actual footprint');
+  assert.notEqual(tiltedNib, horizontal, 'reported tilt must alter the actual nib face geometry');
   const separated = sweptNibOutline([0, 0, 10, 0, 90, 0, 100, 0], undefined, 20,
     { kind: 'chisel', angleDegrees: 30 }, [2]);
   assert.equal((separated.match(/M/g) ?? []).length, 2, 'discontinuous samples must remain separate subpaths');
@@ -206,6 +233,21 @@ test('Round, Flat, and Chisel render distinct geometry and flat width follows ni
     w: 320, h: 160,
   }));
   assert.match(exported, /<path d="M[^"]+" fill="#154f82"/);
+});
+
+test('stroke simplification keeps pressure, nib rotation, tilt, and breaks aligned', () => {
+  const simplified = simplifyStroke(
+    [0, 0, 0.2, 0.2, 10, 0, 10.2, 0.2, 20, 0],
+    [0.7, 0.8, 0.9, 1, 1.1],
+    1,
+    [2],
+    { nibRotations: [5, 15, 25, 35, 45], tilts: [0.1, 0.2, 0.3, 0.4, 0.5] },
+  );
+  assert.deepEqual(simplified.points, [0, 0, 0.2, 0.2, 10, 0, 20, 0]);
+  assert.deepEqual(simplified.breaks, [2]);
+  assert.deepEqual(simplified.widths, [0.7, 0.8, 0.9, 1.1]);
+  assert.deepEqual(simplified.nibRotations, [5, 15, 25, 45]);
+  assert.deepEqual(simplified.tilts, [0.1, 0.2, 0.3, 0.5]);
 });
 
 test('curved arrows use a smooth path and small arrowheads', () => {

@@ -266,3 +266,17 @@ mtime_ms = 1795608352814
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/34100f49-114f-4938-a3e9-b608764348c8/2183bed6-56e4-42e8-8eb0-aea123a5741f"
 storage_version_token = "1795608394700657"
 content_type = "image/png"
+
+[[outputs]]
+id = "WaCxYlAELQ8aOP-30bzKh"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/brush-types-comparison.png"
+type = "image"
+title = "مقارنة أنواع الأقلام والفرش"
+description = "عينات مولّدة من محرك SVG الفعلي، بنفس المسار واللون والمقاس وعامل ضغط ثابت. ليست لقطة من جهاز حقيقي."
+logical_id = "34782ca2-bf48-4a6e-a593-64c2af43b2f1"
+content_hash = "sha256:bc84d9d2d285222c390edc1b733c34578af16a450e8417784ee189b8c521bee2"
+size = 1403628
+mtime_ms = 1795624369126
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/34782ca2-bf48-4a6e-a593-64c2af43b2f1/390fd7d8-8ceb-4839-85ff-5786fce08c44"
+storage_version_token = "1795624400763514"
+content_type = "image/png"
