@@ -95,6 +95,21 @@ test('tool popovers have a visible heading without changing their dialog label',
   assert.match(source, /<h3 className="min-w-0 flex-1 text-xs font-semibold">\{label\}<\/h3>/);
 });
 
+test('opening Brush Studio closes tool settings while both surfaces keep working close buttons', async () => {
+  const [source, dialog] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/components/brush-studio-dialog.tsx'), 'utf8'),
+  ]);
+  const panel = source.slice(source.indexOf('function DrawingToolOptionsPanel'), source.indexOf('function BrushStudioHost'));
+  const host = source.slice(source.indexOf('function BrushStudioHost'), source.indexOf('function AnimatedPageCount'));
+  assert.match(panel, /onClick=\{\(\) => \{ onClose\?\.\(\); p\.onOpenBrushStudio\(studioFamily\); \}\}/);
+  assert.doesNotMatch(panel, /<BrushStudioDialog/);
+  assert.match(source, /<BrushStudioHost p=\{p\} onCloseFlyout=\{\(\) => setFly\(null\)\} \/>/);
+  assert.match(host, /onOpenChange=\{\(open\) => \{\s*if \(open\) onCloseFlyout\(\);/);
+  assert.match(source, /data-testid="button-close-tool-settings"[^>]*onClick=\{onClose\}/);
+  assert.match(dialog, /data-testid="button-close-brush-studio"/);
+});
+
 test('drawing tool settings open beside their trigger with a fixed header and scrolling content', async () => {
   const [source, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),

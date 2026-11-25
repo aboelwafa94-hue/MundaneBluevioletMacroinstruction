@@ -4,7 +4,7 @@ import {
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
 } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hasVariableWidthFactors, hitTest, imageContentRect, inkNibWidthFactors, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, offsetStrokePoints, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, straightPolylinePath, strokePath,
+  arrowHead, bbox, fountainOutline, hasVariableWidthFactors, hitTest, imageContentRect, inkNibWidthFactors, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, offsetStrokePoints, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, straightPolylinePath, strokePath, sweptNibOutline,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CurveObj, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -507,12 +507,8 @@ function PenStroke({ o }: { o: StrokeObj }) {
   if (o.brushPresetId && getBrushStudioPreset(o.brushPresetId)) {
     body = <BrushStudioStrokeBody o={o} />;
   } else if (o.brush === 'fountain') {
-    const nibWidths = inkNibWidthFactors(o.points, o.widths, 'fountain', o.breaks);
-    body = <>
-      <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color}
-        fillOpacity={1} />
-      <VariableStrokeCaps o={{ ...o, widths: nibWidths }} />
-    </>;
+     body = <path d={sweptNibOutline(o.points, o.widths, o.width, { kind: 'flat', angleDegrees: 45 }, o.breaks, o.nibRotations, o.tilts)}
+      fill={o.color} fillOpacity={1} />;
   } else if (o.brush === 'brush') {
     const nibWidths = inkNibWidthFactors(o.points, o.widths, 'brush', o.breaks);
     const bristleOffset = Math.max(0.4, o.width * 0.28);
@@ -560,11 +556,8 @@ function PenStroke({ o }: { o: StrokeObj }) {
         strokeWidth={o.width * 0.62} strokeLinecap={lineCap} strokeLinejoin={lineJoin} />
     </>;
   } else if (o.brush === 'marker') {
-    const nibWidths = inkNibWidthFactors(o.points, o.widths, 'marker', o.breaks);
-    body = <>
-      <path d={fountainOutline(o.points, nibWidths, o.width, o.breaks)} fill={o.color} fillOpacity={0.94} />
-      <VariableStrokeCaps o={{ ...o, widths: nibWidths }} />
-    </>;
+    body = <path d={sweptNibOutline(o.points, o.widths, o.width, { kind: 'chisel', angleDegrees: 20 }, o.breaks, o.nibRotations, o.tilts)}
+      fill={o.color} fillOpacity={0.94} />;
   } else {
     body = <path d={d} fill="none" stroke={o.color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />;
   }
@@ -722,7 +715,13 @@ function finalizeStroke(d: StrokeObj, g: Gesture, scale: number, settings: PenSe
   const withPressure = settings.pressureMode === 'auto' && hasVariablePressure(g);
   const source: StrokeObj = { ...d };
   if (!withPressure) delete source.widths;
-  const simplified = simplifyStroke(source.points, source.widths, (settings.handwritingEnhancement ? 0.9 : 0.5) / Math.max(scale, 0.5), source.breaks);
+  const simplified = simplifyStroke(
+    source.points,
+    source.widths,
+    (settings.handwritingEnhancement ? 0.9 : 0.5) / Math.max(scale, 0.5),
+    source.breaks,
+    { nibRotations: source.nibRotations, tilts: source.tilts },
+  );
   return { ...source, ...simplified };
 }
 
@@ -1289,6 +1288,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const p = toPage(e);
     try { svgRef.current!.setPointerCapture(e.pointerId); } catch { /* Some browser or synthetic pointer events cannot be captured. */ }
     const inputSample = inputAdapter.read(e.nativeEvent);
+    const initialTipSamples = {
+      ...(inputSample.nibRotation !== null ? { nibRotations: [inputSample.nibRotation] } : {}),
+      ...(inputSample.tiltFactor !== null ? { tilts: [inputSample.tiltFactor] } : {}),
+    };
     const pressure = e.nativeEvent.pressure;
     gesture.current = {
       kind: pointerTool, sx: p.x, sy: p.y, moved: false, lx: e.clientX, ly: e.clientY, lt: e.timeStamp, fx: p.x, fy: p.y,
@@ -1334,10 +1337,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
       const highlightMarkerMode = pointerTool === 'highlight' && drawingProfile.highlightVariant === 'marker';
       const d: AnnObj = pointerTool === 'pen' || pointerTool === 'pencil'
-        ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, brushPresetId: brushPresetId ?? undefined, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
+        ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush, brushPresetId: brushPresetId ?? undefined, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...initialTipSamples, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
         : highlightMarkerMode
-          ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush: 'marker', brushPresetId: brushPresetId ?? undefined, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
-          : { id: uid(), type: 'highlight', color, width, points: [p.x, p.y], opacity: Math.max(0, Math.min(1, highlightOpacity / 100)), roundness: drawingProfile.roundness, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) };
+          ? { id: uid(), type: 'pen', color, width, points: [p.x, p.y], brush: 'marker', brushPresetId: brushPresetId ?? undefined, opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)), roundness: drawingProfile.roundness, ...initialTipSamples, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) }
+          : { id: uid(), type: 'highlight', color, width, points: [p.x, p.y], opacity: Math.max(0, Math.min(1, highlightOpacity / 100)), roundness: drawingProfile.roundness, ...initialTipSamples, ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}) };
       draftRef.current = d;
       setDraft(d);
     } else if (pointerTool === 'triangle') {
@@ -1357,6 +1360,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       const d: StrokeObj = {
         id: uid(), type: 'pen', color: style.color, width: style.width, points: [p.x, p.y],
         opacity: style.opacity, brush: 'pen',
+        ...initialTipSamples,
         ...(trackPressure ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] } : {}),
       };
       draftRef.current = d;
@@ -1456,6 +1460,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
               brush,
               opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
               roundness: drawingProfile.roundness,
+              ...initialTipSamples,
               ...(trackPressure
                 ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] }
                 : {}),
@@ -1532,6 +1537,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
         const pts = d.points.slice();
         const ws = d.widths ? d.widths.slice() : undefined;
+        let nibRotations = d.nibRotations?.slice();
+        let tilts = d.tilts?.slice();
         const breaks = d.breaks ? d.breaks.slice() : [];
         const minStep = penSampleDistance(penSettings) / Math.max(scale, 0.5);
         for (const ev of list) {
@@ -1558,8 +1565,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           const append = (point: { x: number; y: number }, factor: number, force = false) => {
             const last = { x: pts[pts.length - 2], y: pts[pts.length - 1] };
             if (force || Math.hypot((point.x - last.x) * scale, (point.y - last.y) * scale) >= minStep) {
+              if (eventSample.nibRotation !== null && !nibRotations) nibRotations = new Array(pts.length / 2).fill(0);
+              if (eventSample.tiltFactor !== null && !tilts) tilts = new Array(pts.length / 2).fill(0);
               pts.push(point.x, point.y);
               if (ws) ws.push(factor);
+              if (nibRotations) nibRotations.push(eventSample.nibRotation ?? nibRotations.at(-1) ?? 0);
+              if (tilts) tilts.push(eventSample.tiltFactor ?? tilts.at(-1) ?? 0);
               return true;
             }
             return false;
@@ -1584,7 +1595,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           g.lt = ev.timeStamp;
           g.pressureFactor = factor;
         }
-        const nd: StrokeObj = { ...d, points: pts, ...(ws ? { widths: ws } : {}), ...(breaks.length ? { breaks } : {}) };
+        const nd: StrokeObj = {
+          ...d,
+          points: pts,
+          ...(ws ? { widths: ws } : {}),
+          ...(nibRotations ? { nibRotations } : {}),
+          ...(tilts ? { tilts } : {}),
+          ...(breaks.length ? { breaks } : {}),
+        };
         draftRef.current = nd;
         const keepShapePreview = g.kind !== 'curve' && (nd.type === 'pen' || nd.type === 'highlight')
           && updateShapePreviewWhileInContact(nd, e.pointerId);

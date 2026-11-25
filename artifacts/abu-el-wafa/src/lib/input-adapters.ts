@@ -88,6 +88,7 @@ export interface PointerEventLike {
   pressure?: unknown;
   tiltX?: unknown;
   tiltY?: unknown;
+  twist?: unknown;
   buttons?: unknown;
   type?: unknown;
 }
@@ -99,6 +100,9 @@ export interface PointerInputSample {
   tiltX: number | null;
   tiltY: number | null;
   tiltObserved: boolean;
+  nibRotation: number | null;
+  tiltFactor: number | null;
+  twistObserved: boolean;
   hovering: boolean;
 }
 
@@ -144,13 +148,27 @@ function readPointerEvent(event: PointerEventLike, platform: RuntimePlatform): P
   const rawTiltY = finiteNumber(event.tiltY);
   const tiltX = pointerType === 'pen' ? rawTiltX : null;
   const tiltY = pointerType === 'pen' ? rawTiltY : null;
+  const rawTwist = finiteNumber(event.twist);
+  const twist = pointerType === 'pen' && rawTwist !== null && rawTwist >= 0 && rawTwist <= 359 ? rawTwist : null;
+  const tiltObserved = pointerType === 'pen' && ((tiltX ?? 0) !== 0 || (tiltY ?? 0) !== 0);
+  // Zero is the browser default on devices that do not expose twist, so only
+  // treat a non-zero value as evidence of rotation data.
+  const twistObserved = pointerType === 'pen' && twist !== null && twist !== 0;
+  const tiltFactor = tiltObserved
+    ? Math.min(1, Math.hypot(tiltX ?? 0, tiltY ?? 0) / 90)
+    : null;
+  const tiltBearing = tiltObserved ? Math.atan2(tiltY ?? 0, tiltX ?? 0) * 180 / Math.PI : 0;
+  const nibRotation = tiltObserved || twistObserved ? tiltBearing + (twistObserved ? twist! : 0) : null;
   return {
     platform,
     pointerType,
     pressure,
     tiltX,
     tiltY,
-    tiltObserved: pointerType === 'pen' && ((tiltX ?? 0) !== 0 || (tiltY ?? 0) !== 0),
+    tiltObserved,
+    nibRotation,
+    tiltFactor,
+    twistObserved,
     hovering: pointerType === 'pen' && event.type === 'pointermove' && event.buttons === 0,
   };
 }

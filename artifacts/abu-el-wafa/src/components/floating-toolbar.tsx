@@ -824,7 +824,7 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-[10px] font-semibold text-muted-foreground">{t('أدواتي', 'My brushes')}</h4>
           <button type="button" data-testid={`button-open-brush-studio-${profileKind}`}
-            onClick={() => p.onOpenBrushStudio(studioFamily)}
+            onClick={() => { onClose?.(); p.onOpenBrushStudio(studioFamily); }}
             className="min-h-7 rounded-md border border-[hsl(var(--petrol)/.35)] px-2 text-[10px] font-medium text-[hsl(var(--petrol))] hover:bg-[hsl(var(--petrol)/.07)]">
             {t('استوديو الأقلام', 'Brush Studio')}
           </button>
@@ -853,43 +853,6 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
           </p>
         )}
       </section>
-      <Suspense fallback={p.brushStudioOpen ? (
-        <div role="status" data-testid="status-loading-brush-studio" className="fixed inset-0 z-[250] grid place-items-center bg-black/30 p-4">
-          <span className="rounded-xl border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-xl">
-            {t('جارٍ فتح استوديو الأقلام…', 'Opening Brush Studio…')}
-          </span>
-        </div>
-      ) : null}>
-      <BrushStudioDialog
-        open={p.brushStudioOpen}
-        onOpenChange={p.onBrushStudioOpenChange}
-        state={p.brushStudioState}
-        familyFilter={p.brushStudioFamilyFilter}
-        onFamilyFilterChange={p.onBrushStudioFamilyFilterChange}
-        activePresetId={p.brushStudioSelectionId}
-        onActivePresetChange={p.onBrushStudioActivePresetChange}
-        previewColor={profile.color}
-        previewWidth={profile.width}
-        previewOpacity={profile.opacity / 100}
-        renderPreview={(preset, input) => (
-          <svg viewBox="0 0 320 90" className="h-24 w-full" role="presentation">
-            <AnnShape o={{ id: `studio-preview-${preset.id}`, type: 'pen', brush: preset.baseBrush,
-              brushPresetId: preset.existingEquivalent ? undefined : preset.id, color: input.color, width: input.width,
-              opacity: input.opacity, roundness: 100, points: BRUSH_STUDIO_SAMPLE }} />
-          </svg>
-        )}
-        onAddPreset={p.onAddBrushStudioPreset}
-        onRemovePreset={p.onRemoveBrushStudioPreset}
-        onHidePreset={p.onHideBrushStudioPreset}
-        onUnhidePreset={p.onUnhideBrushStudioPreset}
-        onMovePreset={p.onMoveBrushStudioPreset}
-        onTryPreset={(preset) => {
-          p.onUseBrushStudioPreset(preset);
-          p.onBrushStudioOpenChange(false);
-          onClose?.();
-        }}
-      />
-      </Suspense>
       <div className="drawing-options-stack">
         <section data-testid="drawing-size-section" className="min-w-0 space-y-1.5 rounded-lg border border-border/70 bg-background/30 p-1.5">
           <h4 className="text-[10px] font-semibold text-muted-foreground">{t('السُمك والحجم', 'Thickness & size')}</h4>
@@ -998,6 +961,53 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
       </div>}
       </section>
     </div>
+  );
+}
+
+function BrushStudioHost({ p, onCloseFlyout }: { p: FloatingToolbarProps; onCloseFlyout: () => void }) {
+  const { t } = useSettings();
+  const profile = p.drawingProfile;
+  return (
+    <Suspense fallback={p.brushStudioOpen ? (
+      <div role="status" data-testid="status-loading-brush-studio" className="fixed inset-0 z-[250] grid place-items-center bg-black/30 p-4">
+        <span className="rounded-xl border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-xl">
+          {t('جارٍ فتح استوديو الأقلام…', 'Opening Brush Studio…')}
+        </span>
+      </div>
+    ) : null}>
+      <BrushStudioDialog
+        open={p.brushStudioOpen}
+        onOpenChange={(open) => {
+          if (open) onCloseFlyout();
+          p.onBrushStudioOpenChange(open);
+        }}
+        state={p.brushStudioState}
+        familyFilter={p.brushStudioFamilyFilter}
+        onFamilyFilterChange={p.onBrushStudioFamilyFilterChange}
+        activePresetId={p.brushStudioSelectionId}
+        onActivePresetChange={p.onBrushStudioActivePresetChange}
+        previewColor={profile.color}
+        previewWidth={profile.width}
+        previewOpacity={profile.opacity / 100}
+        renderPreview={(preset, input) => (
+          <svg viewBox="0 0 320 90" className="h-24 w-full" role="presentation">
+            <AnnShape o={{ id: `studio-preview-${preset.id}`, type: 'pen', brush: preset.baseBrush,
+              brushPresetId: preset.existingEquivalent ? undefined : preset.id, color: input.color, width: input.width,
+              opacity: input.opacity, roundness: 100, points: BRUSH_STUDIO_SAMPLE }} />
+          </svg>
+        )}
+        onAddPreset={p.onAddBrushStudioPreset}
+        onRemovePreset={p.onRemoveBrushStudioPreset}
+        onHidePreset={p.onHideBrushStudioPreset}
+        onUnhidePreset={p.onUnhideBrushStudioPreset}
+        onMovePreset={p.onMoveBrushStudioPreset}
+        onTryPreset={(preset) => {
+          p.onUseBrushStudioPreset(preset);
+          p.onBrushStudioOpenChange(false);
+          onCloseFlyout();
+        }}
+      />
+    </Suspense>
   );
 }
 
@@ -1714,6 +1724,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <span data-testid="floating-bar-current-tool" className="floating-bar-current-tool-label" aria-hidden="true">
           {selectedToolLabel}
         </span>
+        <BrushStudioHost p={p} onCloseFlyout={() => setFly(null)} />
       </div>
     );
   }
@@ -2282,6 +2293,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         {verticalScroll && gripControl('toolbar-vertical-fixed-grip')}
         {horizontalScroll && gripControl('toolbar-horizontal-fixed-grip')}
       </div>
+      <BrushStudioHost p={p} onCloseFlyout={() => setFly(null)} />
     </div>
   );
 }

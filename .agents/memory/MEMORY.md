@@ -11,6 +11,7 @@
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
 - [Brush Studio reference limits](brush-studio-reference-limits.md) — derive visible brush traits only; keep marks procedural and never assume unsupported pressure or tilt.
+- [Incremental drawing-engine development](incremental-drawing-engine.md) — improve the existing SVG renderer in focused stages; preserve stroke data and platform-specific behavior.
 - [Calculator fractions](calculator-fractions.md) — only the fraction key creates a stack; ordinary division stays inline, with bounded expression previews.
 - [Calculator size persistence](calculator-size-persistence.md) — preserve the user’s last chosen calculator dimensions across app restarts while fitting within the current screen.
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
