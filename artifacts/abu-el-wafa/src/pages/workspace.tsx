@@ -426,16 +426,16 @@ export default function WorkspaceRoute() {
   });
   const [showCircuitLabShortcut, setShowCircuitLabShortcut] = useState(() => {
     try {
-      return sessionStorage.getItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY) !== '1';
+      return localStorage.getItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY) !== '1';
     } catch {
       return true;
     }
   });
   const dismissCircuitLabShortcut = () => {
     try {
-      sessionStorage.setItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY, '1');
+      localStorage.setItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY, '1');
     } catch {
-      // Keep the shortcut hidden for this workspace mount if session storage is unavailable.
+      // Keep the shortcut hidden for this workspace mount if local storage is unavailable.
     }
     setShowCircuitLabShortcut(false);
   };
