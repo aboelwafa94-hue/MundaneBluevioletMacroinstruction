@@ -105,13 +105,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The ubuntu-latest runner ships the Android SDK at $ANDROID_HOME with
+      # cmdline-tools; android-actions/setup-android@v3 is not used because its
+      # `sdkmanager tools` probe fails on current SDK repositories.
       - name: Install Android NDK and accept licenses
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
 
       - name: Set up Rust 1.90.0 for Android
         uses: dtolnay/rust-toolchain@1.90.0
