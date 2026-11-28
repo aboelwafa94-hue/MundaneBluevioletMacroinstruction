@@ -1,0 +1,147 @@
+name: Build Android APK and Windows installer
+
+# One manual run produces both installers from the branch it is dispatched on.
+# Nothing is published unless publish_release is checked on dispatch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a GitHub Release with both installers
+        required: true
+        default: false
+        type: boolean
+      release_tag:
+        description: Release tag, for example v2026.11.28 (only used when publishing)
+        required: false
+        type: string
+      release_name:
+        description: Name shown on the GitHub release (only used when publishing)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows NSIS installer
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.26.1
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # The script installs the locked dependencies, runs the PDF import
+      # regression check, builds the NSIS installer and verifies the bundled
+      # PDF worker. Tauri's beforeBuildCommand builds the web assets.
+      - name: Build installer
+        id: build
+        shell: pwsh
+        run: .\artifacts\abu-el-wafa\scripts\build-windows.ps1
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: ${{ steps.build.outputs.installer_path }}
+          retention-days: 30
+
+      - name: Publish installer as a GitHub Release
+        if: inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+          INSTALLER_PATH: ${{ steps.build.outputs.installer_path }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_TAG)) { throw "release_tag is required when publish_release is checked." }
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_NAME)) { throw "release_name is required when publish_release is checked." }
+          gh release create $env:RELEASE_TAG $env:INSTALLER_PATH `
+            --repo $env:GITHUB_REPOSITORY `
+            --target $env:GITHUB_SHA `
+            --title $env:RELEASE_NAME `
+            --notes "Windows NSIS installer built from the current Abu El Wafa Studio project source."
+
+  build-android:
+    name: Build Android APK (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.26.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and accept licenses
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
+
+      - name: Set up Rust 1.90.0 for Android
+        uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: aarch64-linux-android
+
+      # Pin the debug signing key so every APK from this workflow shares one
+      # signature. Without this, each run generates a fresh debug key and the
+      # app must be uninstalled (losing local data) before every update.
+      - name: Install pinned debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          cp artifacts/abu-el-wafa/scripts/android/debug.keystore "$HOME/.android/debug.keystore"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build APK
+        run: bash artifacts/abu-el-wafa/scripts/build-android.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: generated-artifacts/android/*.apk
+          retention-days: 30
+
+      - name: Attach APK to the GitHub Release
+        if: inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -z "$RELEASE_TAG" ]; then echo "release_tag is required when publish_release is checked." >&2; exit 1; fi
+          gh release upload "$RELEASE_TAG" generated-artifacts/android/*.apk --repo "$GITHUB_REPOSITORY" --clobber
