@@ -418,12 +418,25 @@
     font-feature-settings: "kern";
     overscroll-behavior: none;
   }
+  /* Android WebView paints a translucent blue highlight over tapped elements;
+     on full-page surfaces it reads as a bluish frame covering the page. The
+     app already styles its own active/pressed states. No effect on Windows. */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
   ::selection { background: hsl(var(--primary) / 0.45); }
   *::-webkit-scrollbar { width: 10px; height: 10px; }
   *::-webkit-scrollbar-thumb { background: hsl(218 28% 22%); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
   *::-webkit-scrollbar-track { background: transparent; }
 }
 :root[data-aew-theme="light"] *::-webkit-scrollbar-thumb { background: hsl(218 18% 67%); }
+
+/* The workspace scroller sets its own overscroll policy: without it Android
+   WebView shows the default blue edge-glow at scroll limits (reads as a
+   translucent frame while scrolling) and chains overscroll to the page. */
+[data-testid="workspace-scroll"] {
+  overscroll-behavior: none;
+}
 
 .shape-picker-scroll {
   scrollbar-width: thin;
