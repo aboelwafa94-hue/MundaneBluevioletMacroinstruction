@@ -3366,6 +3366,9 @@ function Workspace({
   /* ---------- page sizes: lazy, sequential, batched ---------- */
   const pendingSizes = useRef(new Map<number, Size>());
   const sizeFlushTimer = useRef<number | null>(null);
+  // During a direct page jump, hold intermediate size flushes so resolving many
+  // uncached pages triggers one relayout at the end instead of one per batch.
+  const sizeFlushHold = useRef(false);
   const applySizes = useCallback(() => {
     sizeFlushTimer.current = null;
     const upd = [...pendingSizes.current.entries()];
@@ -3386,7 +3389,7 @@ function Workspace({
     if (known.current[i] === 1 && !pendingSizes.current.has(i)) return;
     known.current[i] = 1;
     pendingSizes.current.set(i, { w: Math.round(w * 100) / 100, h: Math.round(h * 100) / 100 });
-    if (!sizeFlushTimer.current) sizeFlushTimer.current = window.setTimeout(applySizes, 120);
+    if (!sizeFlushTimer.current && !sizeFlushHold.current) sizeFlushTimer.current = window.setTimeout(applySizes, 120);
     if (sizeCacheTimer.current != null) window.clearTimeout(sizeCacheTimer.current);
     sizeCacheTimer.current = window.setTimeout(() => {
       sizeCacheTimer.current = null;
@@ -4132,12 +4135,13 @@ function Workspace({
       pendingLayoutPage.current = null;
       cancelWheelMotion();
       void (async () => {
+        sizeFlushHold.current = true;
         try {
           const missingPages = Array.from({ length: next }, (_, index) => index)
             .filter((index) => known.current[index] !== 1);
-          for (let offset = 0; offset < missingPages.length; offset += 8) {
+          for (let offset = 0; offset < missingPages.length; offset += 24) {
             if (geometryJumpToken !== pageGeometryJumpRef.current) return;
-            const batch = missingPages.slice(offset, offset + 8);
+            const batch = missingPages.slice(offset, offset + 24);
             await Promise.all(batch.map(async (index) => {
               const pageProxy = await pdf.getPage(index + 1);
               const viewport = pageProxy.getViewport({ scale: 1 });
@@ -4195,6 +4199,10 @@ function Workspace({
               variant: 'destructive',
             });
           }
+        } finally {
+          sizeFlushHold.current = false;
+          // Flush any sizes measured before an early exit so they are not lost.
+          if (pendingSizes.current.size && !sizeFlushTimer.current) applySizes();
         }
       })();
       return;
