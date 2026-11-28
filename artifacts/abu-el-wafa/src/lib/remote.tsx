@@ -82,7 +82,7 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   fullscreen: c('KeyF', 'f'),
   toggleFiles: c('KeyO', 'o', { ctrl: true, shift: true }),
   toolText: null,
-  togglePreviousTool: null,
+  togglePreviousTool: c('KeyX', 'x'),
   shapeLine: null,
   shapeArrow: null,
   shapeRect: null,
