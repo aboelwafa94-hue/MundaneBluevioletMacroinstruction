@@ -1624,8 +1624,8 @@ export default function WorkspaceRoute() {
             className={cn('absolute inset-y-0 z-[80] touch-pan-y',
               androidEdgeGestures ? 'w-9' : 'w-4',
               edge === 'left'
-                ? cn(androidEdgeGestures ? 'left-7' : 'left-5', 'bg-gradient-to-r from-[hsl(var(--petrol)/.12)] to-transparent')
-                : cn(androidEdgeGestures ? 'right-7' : 'right-5', 'bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent'))} />
+                ? cn(androidEdgeGestures ? 'left-7' : 'left-5', !androidEdgeGestures && 'bg-gradient-to-r from-[hsl(var(--petrol)/.12)] to-transparent')
+                : cn(androidEdgeGestures ? 'right-7' : 'right-5', !androidEdgeGestures && 'bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent'))} />
         )
       ))}
       {!sharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && (['left', 'right'] as const).map((edge) => {
