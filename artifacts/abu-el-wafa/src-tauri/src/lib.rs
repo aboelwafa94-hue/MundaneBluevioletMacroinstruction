@@ -480,6 +480,7 @@ fn system_bar_action(_action: String) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WindowsKeyboardInput {
   virtual_key: u16,
   scan_code: u16,
