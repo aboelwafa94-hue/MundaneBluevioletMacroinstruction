@@ -112,9 +112,16 @@ jobs:
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null
-          # platforms;android-37 is still preview-only, so install it from the
-          # canary channel (channel 3); build-tools and NDK are stable.
-          "$SDKMANAGER" --channel=3 "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
+          # API 37 ships as minor-versioned packages (android-37.0/37.1/37.2),
+          # only listed in the canary feed; there is no "android-37" package.
+          "$SDKMANAGER" --channel=3 "platforms;android-37.0" "build-tools;35.0.0" "ndk;27.0.12077973"
+          ls "$ANDROID_HOME/platforms"
+          # AGP resolves compileSdk = 37 against the android-37 directory;
+          # link the installed minor platform to that name when needed.
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            MINOR_DIR=$(ls -d "$ANDROID_HOME"/platforms/android-37.* 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$MINOR_DIR" ]; then ln -s "$MINOR_DIR" "$ANDROID_HOME/platforms/android-37"; fi
+          fi
 
       - name: Set up Rust 1.90.0 for Android
         uses: dtolnay/rust-toolchain@1.90.0
