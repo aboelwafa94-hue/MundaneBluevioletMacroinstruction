@@ -274,10 +274,10 @@ pub async fn local_sync_pick_share(state: State<'_, LocalSyncRuntime>) -> Result
         .persist_uri_permission(&uri)
         .await
         .map_err(|_| "لم يتمكن النظام من حفظ إذن الوصول للمجلد.".to_string())?;
+      // Infallible in tauri-plugin-android-fs 30.x (URI last-segment fallback).
       let name = api
         .get_name_or_last_path_segment(&uri)
-        .await
-        .map_err(|_| "تعذر قراءة اسم المجلد المختار.".to_string())?;
+        .await;
       let root = ShareRoot {
         id: Uuid::new_v4().to_string(),
         name: name.clone(),
@@ -326,10 +326,10 @@ pub async fn local_sync_pick_destination(state: State<'_, LocalSyncRuntime>) -> 
       .persist_uri_permission(&uri)
       .await
       .map_err(|_| "لم يتمكن النظام من حفظ إذن الوصول لمجلد الوجهة.".to_string())?;
+    // Infallible in tauri-plugin-android-fs 30.x (URI last-segment fallback).
     let name = api
       .get_name_or_last_path_segment(&uri)
-      .await
-      .map_err(|_| "تعذر قراءة اسم مجلد الوجهة.".to_string())?;
+      .await;
     set_destination(&state, ShareRoot {
       id: Uuid::new_v4().to_string(),
       name: name.clone(),
