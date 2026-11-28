@@ -524,15 +524,18 @@ export function useInputMode(
     [setAndroidFingerWritingEnabled],
   );
   const setScrollAxis = useCallback((next: ScrollAxis) => {
-    cancelMomentumPan();
-    if (windowsDesktopInput) releasePanCapture();
-    else clearActivePan();
     const normalized = normalizeAxis(next);
     if (scrollAxisOverride !== undefined) {
       if (normalized !== scrollAxisOverride) onScrollAxisOverrideChange?.(normalized);
       return;
     }
+    // No-op re-assertions of the current axis must not cancel an active pan:
+    // the workspace axis-sync effect re-runs on layout updates and used to
+    // clear every real-device drag before its first move event.
     if (normalized === getScrollAxisSnapshot()) return;
+    cancelMomentumPan();
+    if (windowsDesktopInput) releasePanCapture();
+    else clearActivePan();
     axisSnapshot = normalized;
     writeJSON(AXIS_KEY, { axis: normalized });
     axisSubscribers.forEach((subscriber) => subscriber());
