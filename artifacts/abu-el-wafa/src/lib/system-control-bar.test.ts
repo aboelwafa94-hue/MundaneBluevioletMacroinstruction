@@ -29,8 +29,8 @@ test('collapsed System Control Bar remains a compact arrow, while its expanded w
   const overlayControls = systemControlBarWindowSize(DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, true, true);
   assert.deepEqual(collapsed, { width: 74, height: 118 });
   assert.equal(expanded.width, 175.5);
-  assert.equal(expanded.height, 474);
-  assert.equal(overlayControls.height, 924);
+  assert.equal(expanded.height, 524);
+  assert.equal(overlayControls.height, 974);
   assert.ok(expanded.height > collapsed.height);
   assert.deepEqual(systemControlBarWindowSize({ ...DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, edge: 'top' }, false), { width: 118, height: 74 });
   assert.deepEqual(systemControlBarWindowSize({ ...DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, edge: 'bottom' }, false), { width: 118, height: 74 });

@@ -33,7 +33,8 @@ export const DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS: SystemControlBarSettings = {
   draggable: true,
   autoHide: true,
   alwaysOnTop: true,
-  actions: SYSTEM_CONTROL_BAR_ACTIONS.filter((action) => !('optional' in action && action.optional)).map(({ id }) => id),
+  // Include the optional desktop overlay by default: annotating over other windows is a core promise of the bar.
+  actions: SYSTEM_CONTROL_BAR_ACTIONS.map(({ id }) => id),
   x: null,
   y: null,
 };
