@@ -106,6 +106,10 @@ import {
   type WorkspaceFileDropTarget, type WorkspaceFileRect, type WorkspacePaneViewScope,
 } from '@/lib/workspace-file-drawer';
 import {
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_SETTINGS_KEY, normalizeEdgeZoneSettings, resolveEdgeHandleHeight, resolveEdgeZoneCenterPct,
+  type EdgeZoneSettings,
+} from '@/lib/edge-zone-settings';
+import {
   hasReachedPageScrollTarget,
   arrowScrollStepDistance,
   shouldPreserveNativeSmoothPageNavigation,
@@ -445,6 +449,8 @@ export default function WorkspaceRoute() {
   const [sharedWhiteboardPane, setSharedWhiteboardPane] = useState<WorkspacePane | null>(null);
   const [fileDrawerSettings, setFileDrawerSettings] = useState<WorkspaceFileDrawerSettings>(() =>
     normalizeWorkspaceFileDrawerSettings(readJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS)));
+  const [edgeZoneSettings] = useState<EdgeZoneSettings>(() =>
+    normalizeEdgeZoneSettings(readJSON(EDGE_ZONE_SETTINGS_KEY, DEFAULT_EDGE_ZONE_SETTINGS)));
   const [openDocumentsDrawer, setOpenDocumentsDrawer] = useState(false);
   const [openDocumentsDrawerEdge, setOpenDocumentsDrawerEdge] = useState<WorkspaceFileDrawerEdge>('left');
   const [libraryFileDrag, setLibraryFileDrag] = useState<{ id: string; x: number; y: number; target: WorkspaceFileDropTarget } | null>(null);
@@ -1621,8 +1627,14 @@ export default function WorkspaceRoute() {
           <div key={edge} data-testid={`workspace-edge-swipe-${edge}`} aria-hidden="true"
             onPointerDown={(event) => beginEdgeGesture(edge, event, false)}
             onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
-            className={cn('absolute inset-y-0 z-[80] touch-pan-y',
-              androidEdgeGestures ? 'w-9' : 'w-4',
+            style={androidEdgeGestures ? {
+              width: edgeZoneSettings.widthPx,
+              height: `${edgeZoneSettings.lengthPct}%`,
+              top: `${resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct)}%`,
+              transform: 'translateY(-50%)',
+            } : undefined}
+            className={cn('absolute z-[80] touch-pan-y',
+              !androidEdgeGestures && 'inset-y-0 w-4',
               edge === 'left'
                 ? cn(androidEdgeGestures ? 'left-7' : 'left-5', !androidEdgeGestures && 'bg-gradient-to-r from-[hsl(var(--petrol)/.12)] to-transparent')
                 : cn(androidEdgeGestures ? 'right-7' : 'right-5', !androidEdgeGestures && 'bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent'))} />
@@ -1644,7 +1656,14 @@ export default function WorkspaceRoute() {
             if (suppressHandleClick.current) { suppressHandleClick.current = false; return; }
             activateDrawerAction(edge);
           }}
-          className={cn('theme-chrome absolute top-1/2 z-[80] grid h-16 w-4 -translate-y-1/2 place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
+          style={androidEdgeGestures ? {
+            width: edgeZoneSettings.widthPx,
+            height: resolveEdgeHandleHeight(edgeZoneSettings.lengthPct),
+            top: `${resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct, 0)}%`,
+            transform: 'translateY(-50%)',
+          } : undefined}
+          className={cn('theme-chrome absolute z-[80] grid place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
+            !androidEdgeGestures && 'top-1/2 h-16 w-4 -translate-y-1/2',
             edge === 'left' ? 'left-0 rounded-e-lg' : 'right-0 rounded-s-lg')}>
           {edge === 'left' ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
         </button>;

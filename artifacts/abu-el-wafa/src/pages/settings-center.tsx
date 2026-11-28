@@ -35,6 +35,9 @@ import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
 } from '@/lib/workspace-file-drawer';
+import {
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_LIMITS, EDGE_ZONE_SETTINGS_KEY, normalizeEdgeZoneSettings, type EdgeZoneSettings,
+} from '@/lib/edge-zone-settings';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
   pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
@@ -799,6 +802,8 @@ export default function SettingsCenterPage() {
   }));
   const [workspaceFileDrawer, setWorkspaceFileDrawer] = useState<WorkspaceFileDrawerSettings>(() =>
     normalizeWorkspaceFileDrawerSettings(readJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS)));
+  const [edgeZone, setEdgeZone] = useState<EdgeZoneSettings>(() =>
+    normalizeEdgeZoneSettings(readJSON(EDGE_ZONE_SETTINGS_KEY, DEFAULT_EDGE_ZONE_SETTINGS)));
   const [calculatorPrefs, setCalculatorPrefs] = useState<CalculatorPreferences>(() => {
     const saved = readJSON<Partial<CalculatorPreferences>>(CALCULATOR_KEY, {});
     return {
@@ -865,6 +870,7 @@ export default function SettingsCenterPage() {
   useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
   useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawer); }, [workspaceFileDrawer]);
+  useEffect(() => { writeJSON(EDGE_ZONE_SETTINGS_KEY, edgeZone); }, [edgeZone]);
 
   const markSaved = () => setSaveAt(Date.now());
   const updateAndroidInputPreferences = (patch: {
@@ -1311,6 +1317,7 @@ export default function SettingsCenterPage() {
           ...DEFAULT_WORKSPACE, openIds: current.openIds, primaryId: current.primaryId,
         }));
         setWorkspaceFileDrawer({ ...DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS });
+        setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS });
         break;
       case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE }); break;
       default: break;
@@ -2864,6 +2871,36 @@ export default function SettingsCenterPage() {
               </p>
             </div>
           </SettingCard>
+          {isAndroidTauri && (
+            <SettingCard id="workspace-edge-zone" title="حجم وموضع منطقة الحافة (Android)"
+              description="تتحكم هذه الإعدادات في شريط السحب من الحافة والمقبض الجانبي معًا، وتُطبق على Android فقط؛ سلوك Windows لا يتغير. صغّر العرض والطول لتقليل المساحة التي تحجب الكتابة بالقلم والتحريك.">
+              <div className="space-y-3">
+                <RangeField testId="slider-edge-zone-width" label="العرض (بكسل)" value={edgeZone.widthPx}
+                  min={EDGE_ZONE_LIMITS.widthMin} max={EDGE_ZONE_LIMITS.widthMax} step={1}
+                  onChange={(widthPx) => { setEdgeZone((current) => ({ ...current, widthPx })); markSaved(); }} />
+                <RangeField testId="slider-edge-zone-length" label="الطول (% من ارتفاع الشاشة)" value={edgeZone.lengthPct}
+                  min={EDGE_ZONE_LIMITS.lengthMin} max={EDGE_ZONE_LIMITS.lengthMax} step={5}
+                  onChange={(lengthPct) => { setEdgeZone((current) => ({ ...current, lengthPct })); markSaved(); }} />
+                <div className="space-y-2">
+                  <div>
+                    <p className="text-sm font-medium">الموضع الرأسي</p>
+                    <p className="text-[11px] text-muted-foreground">ثبّت المنطقة أعلى الشاشة أو في وسطها أو أسفلها</p>
+                  </div>
+                  <ChoiceButtons value={edgeZone.position} testPrefix="edge-zone-position"
+                    onChange={(position) => { setEdgeZone((current) => ({ ...current, position: position as EdgeZoneSettings['position'] })); markSaved(); }}
+                    options={[{ value: 'top', label: 'أعلى' }, { value: 'center', label: 'وسط' }, { value: 'bottom', label: 'أسفل' }]} />
+                </div>
+                <RangeField testId="slider-edge-zone-offset" label="ضبط دقيق للموضع (% للأعلى أو الأسفل)" value={edgeZone.offsetPct}
+                  min={EDGE_ZONE_LIMITS.offsetMin} max={EDGE_ZONE_LIMITS.offsetMax} step={1}
+                  onChange={(offsetPct) => { setEdgeZone((current) => ({ ...current, offsetPct })); markSaved(); }} />
+                <button type="button" data-testid="button-edge-zone-reset"
+                  onClick={() => { setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS }); markSaved(); }}
+                  className="rounded-md border border-border px-3 py-2 text-xs hover:bg-secondary">
+                  استعادة الحجم الافتراضي الأصغر
+                </button>
+              </div>
+            </SettingCard>
+          )}
         </div>
       );
       case 'performance': return (
