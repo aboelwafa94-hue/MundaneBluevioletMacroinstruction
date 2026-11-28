@@ -7836,6 +7836,10 @@ function Workspace({
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
             onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
+            onTogglePreviousTool={() => {
+              const next = toggleLastSelectedTool(prefs.tool, previousToolRef.current);
+              if (next.tool !== prefs.tool) setTool(next.tool);
+            }}
             whiteboardOpen={layer === 'board'}
             onMainToolbarAction={invokeMainToolbarAction}
             onOpenStickerLibrary={() => setStickerLibraryOpen(true)}

@@ -5,7 +5,7 @@ import {
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut, Spline,
   Pentagon, Octagon, Diamond, Box, Cuboid, Cylinder, Cone, Pyramid, Star,
-  Ruler, Lock, Unlock, Sticker,
+  Ruler, Lock, Unlock, Sticker, History,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
 import { HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
@@ -57,7 +57,7 @@ export type RadialMainAction = Exclude<MainToolbarItem, 'page-nav' | 'zoom-contr
 export type RadialUtilityAction =
   | 'previous-page' | 'next-page' | 'undo' | 'redo' | 'zoom-in' | 'zoom-out'
   | 'fit-width' | 'fit-page' | 'zoom-lock' | 'geometry-tools' | 'clear-page'
-  | 'delete-selection' | 'clear-laser-dot' | 'toggle-toolbar';
+  | 'delete-selection' | 'clear-laser-dot' | 'toggle-toolbar' | 'previous-tool';
 export type RadialToolItem = ToolbarItem | 'laser' | RadialMainAction | RadialUtilityAction;
 export type RadialOrderItem = RadialToolItem | RadialSeparator;
 export const RADIAL_SEPARATORS: RadialSeparator[] = ['radialSeparator1', 'radialSeparator2', 'radialSeparator3'];
@@ -69,7 +69,7 @@ export const RADIAL_MAIN_ACTION_IDS: RadialMainAction[] = [
 export const RADIAL_UTILITY_ACTION_IDS: RadialUtilityAction[] = [
   'previous-page', 'next-page', 'undo', 'redo', 'zoom-in', 'zoom-out',
   'fit-width', 'fit-page', 'zoom-lock', 'geometry-tools', 'clear-page',
-  'delete-selection', 'clear-laser-dot', 'toggle-toolbar',
+  'delete-selection', 'clear-laser-dot', 'toggle-toolbar', 'previous-tool',
 ];
 export const RADIAL_TOOL_IDS: RadialToolItem[] = [
   'select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'teacherTools',
@@ -90,7 +90,9 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
-  radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library'),
+  // 'previous-tool' stays out of the default layout: it is an optional button
+  // the user adds from toolbar customization (item 10).
+  radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library' && item !== 'previous-tool'),
   floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'pencil', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'],
   radialTools: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'],
   barTools: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'],
@@ -534,6 +536,7 @@ export interface FloatingToolbarProps {
   filesOpen: boolean; onToggleFiles: () => void;
   calculatorOpen: boolean; onToggleCalculator: () => void;
   onToggleBoard: () => void;
+  onTogglePreviousTool: () => void;
   whiteboardOpen: boolean;
   onMainToolbarAction: (item: MainToolbarItem) => void;
   onOpenStickerLibrary: () => void;
@@ -2589,6 +2592,7 @@ const RADIAL_UTILITY_META: Record<RadialUtilityAction, { labelAr: string; labelE
   'delete-selection': { labelAr: 'حذف المحدد', labelEn: 'Delete selection', icon: Trash2 },
   'clear-laser-dot': { labelAr: 'إخفاء نقطة مؤشر العرض', labelEn: 'Hide presenter dot', icon: CircleOff },
   'toggle-toolbar': { labelAr: 'إخفاء الشريط', labelEn: 'Hide toolbar', icon: EyeOff },
+  'previous-tool': { labelAr: 'التبديل بين آخر أداتين', labelEn: 'Toggle last two tools', icon: History },
 };
 export const RADIAL_TOOL_CATALOG = RADIAL_TOOL_IDS.map((id) => {
   if (id === 'laser') return { id, labelAr: 'مؤشر الليزر', labelEn: 'Laser pointer', icon: Crosshair };
@@ -2728,6 +2732,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
       }, undefined, false, shortcut);
       case 'files': return mainButton(entry, metadata.ar, <PanelRight className="size-4" />, () => { p.onToggleFiles(); afterAction(true); }, undefined, p.filesOpen, shortcut);
       case 'board': return mainButton(entry, metadata.ar, <Presentation className="size-4" />, () => { p.onToggleBoard(); afterAction(true); }, undefined, false, shortcut);
+      case 'previousTool': return mainButton(entry, metadata.ar, <History className="size-4" />, () => { p.onTogglePreviousTool(); afterAction(true); }, undefined, false, shortcut);
       case 'fullscreen': return mainButton(entry, metadata.ar, p.fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />, () => { p.onFullscreen(); afterAction(true); }, undefined, p.fullscreen, shortcut);
       case 'clear': return mainButton(entry, metadata.ar, <ClearIcon className="size-4" />, () => { p.onClear(); afterAction(true); }, undefined, false, shortcut, !p.canClear);
       case 'delete': return mainButton(entry, metadata.ar, <Trash2 className="size-4" />, () => { p.onDelete(); afterAction(true); }, undefined, false, shortcut, !p.selCount);
@@ -3151,6 +3156,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       case 'next-page':
         entry.disabled = p.currentPage >= p.totalPages;
         entry.onClick = p.onNextPage;
+        break;
+      case 'previous-tool':
+        entry.onClick = p.onTogglePreviousTool;
         break;
       case 'undo':
         entry.disabled = !p.canUndo;
