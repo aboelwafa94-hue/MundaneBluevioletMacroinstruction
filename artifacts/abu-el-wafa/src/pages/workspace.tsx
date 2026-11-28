@@ -106,7 +106,7 @@ import {
   type WorkspaceFileDropTarget, type WorkspaceFileRect, type WorkspacePaneViewScope,
 } from '@/lib/workspace-file-drawer';
 import {
-  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_SETTINGS_KEY, normalizeEdgeZoneSettings, resolveEdgeHandleHeight, resolveEdgeZoneCenterPct,
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_SETTINGS_KEY, EDGE_ZONE_UP_BIAS_PCT, normalizeEdgeZoneSettings, resolveEdgeHandleHeight, resolveEdgeZoneCenterPct,
   type EdgeZoneSettings,
 } from '@/lib/edge-zone-settings';
 import {
@@ -230,6 +230,7 @@ const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
 const FULLSCREEN_PAGE_CONTROLS_KEY = 'aew:fullscreen-page-controls';
+const FULLSCREEN_HORIZONTAL_PAN_LOCK_KEY = 'aew:fullscreen-horizontal-pan-lock';
 const ZOOM_LOCK_KEY = 'aew:zoom-lock';
 const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
@@ -1630,7 +1631,7 @@ export default function WorkspaceRoute() {
             style={androidEdgeGestures ? {
               width: edgeZoneSettings.widthPx,
               height: `${edgeZoneSettings.lengthPct}%`,
-              top: `${resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct)}%`,
+              top: `${Math.max(edgeZoneSettings.lengthPct / 2, resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct) - EDGE_ZONE_UP_BIAS_PCT)}%`,
               transform: 'translateY(-50%)',
             } : undefined}
             className={cn('absolute z-[80] touch-pan-y',
@@ -1659,9 +1660,9 @@ export default function WorkspaceRoute() {
           style={androidEdgeGestures ? {
             width: edgeZoneSettings.widthPx,
             height: resolveEdgeHandleHeight(edgeZoneSettings.lengthPct),
-            top: `${resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct, 0)}%`,
+            top: `${Math.max(0, resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct, 0) - EDGE_ZONE_UP_BIAS_PCT)}%`,
             transform: 'translateY(-50%)',
-          } : undefined}
+          } : { marginTop: `-${EDGE_ZONE_UP_BIAS_PCT}vh` }}
           className={cn('theme-chrome absolute z-[80] grid place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
             !androidEdgeGestures && 'top-1/2 h-16 w-4 -translate-y-1/2',
             edge === 'left' ? 'left-0 rounded-e-lg' : 'right-0 rounded-s-lg')}>
@@ -2244,6 +2245,17 @@ function Workspace({
       if (clearModeButtonClickTimerRef.current != null) window.clearTimeout(clearModeButtonClickTimerRef.current);
     };
   }, [clampModeButtonPosition]);
+  const [horizontalPanLocked, setHorizontalPanLocked] = useState(
+    () => readJSON<boolean>(FULLSCREEN_HORIZONTAL_PAN_LOCK_KEY, false) === true,
+  );
+  const horizontalPanLockedRef = useRef(false);
+  const toggleHorizontalPanLock = useCallback(() => {
+    setHorizontalPanLocked((current) => {
+      const next = current !== true;
+      writeJSON(FULLSCREEN_HORIZONTAL_PAN_LOCK_KEY, next);
+      return next;
+    });
+  }, []);
   const {
     mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers,
     androidFingerWritingEnabled, toggleAndroidFingerWriting,
@@ -2261,6 +2273,7 @@ function Workspace({
     windowsDesktopInput,
     isSelectedAnnotationTarget,
     meta?.kind === 'pptx' && layer === 'page' && pageSettings.turnMode !== 'continuous',
+    horizontalPanLockedRef,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
   const modeToggleShowsHand = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode !== 'write';
@@ -2676,6 +2689,7 @@ function Workspace({
   const isFullscreenPptx = isFs && layer === 'page' && meta?.kind === 'pptx';
   const isPdfFullscreenRef = useRef(isPdfFullscreen);
   isPdfFullscreenRef.current = isPdfFullscreen;
+  horizontalPanLockedRef.current = (isPdfFullscreen || isFullscreenPptx) && horizontalPanLocked;
   const initialZoom = initialLayer === 'board' && whiteboardDisplay.displayMode === 'stretch'
     ? 1
     : initialLayerView.zoom;
@@ -3891,6 +3905,12 @@ function Workspace({
   }, [activeTurnMode, isPdfFullscreen, page, meta?.kind, requestPptxTransition]);
   const onScroll = useCallback(() => {
     if (containerRef.current) {
+      if (horizontalPanLockedRef.current && containerRef.current.scrollWidth > containerRef.current.clientWidth) {
+        const centeredLeft = Math.max(0, (containerRef.current.scrollWidth - containerRef.current.clientWidth) / 2);
+        if (Math.abs(containerRef.current.scrollLeft - centeredLeft) > 1) {
+          containerRef.current.scrollLeft = centeredLeft;
+        }
+      }
       viewDataRef.current.scrollTop = containerRef.current.scrollTop;
       viewDataRef.current.scrollLeft = containerRef.current.scrollLeft;
     }
@@ -6836,6 +6856,7 @@ function Workspace({
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
                   onClick={() => setReaderControls((state) => {
                     const next = nextReaderControlsVisibility(state);
+                    if (next.collapseLevel === 2) setFullscreenPageControlsLevel(0);
                     return { ...state, ...next, collapsed: next.collapseLevel < 2 };
                   })}
                    className={cn(
@@ -6865,10 +6886,16 @@ function Workspace({
                        {isAddingWhiteboardPage ? <Loader2 className="size-4 animate-spin" /> : <FilePlus2 className="size-4" />}
                      </IconBtn>
                    ) : (
-                     <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                       active={zoomLocked} onClick={toggleZoomLock}>
-                       {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-                     </IconBtn>
+                     <>
+                       <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                         active={zoomLocked} onClick={toggleZoomLock}>
+                         {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
+                       </IconBtn>
+                       <IconBtn testId="button-reader-controls-pan-lock" label={horizontalPanLocked ? t('إلغاء قفل التحريك الأفقي', 'Unlock horizontal pan') : t('قفل التحريك الأفقي وتوسيط الصفحة', 'Lock horizontal pan and center the page')}
+                         active={horizontalPanLocked} onClick={toggleHorizontalPanLock}>
+                         {horizontalPanLocked ? <Lock className="size-4" /> : <ArrowLeftRight className="size-4" />}
+                       </IconBtn>
+                     </>
                    )}
                 </>}
                 {readerControls.collapseLevel === 2 && (
@@ -7062,7 +7089,11 @@ function Workspace({
                     ? t('كل الأدوات مع رقم الصفحة', 'All controls with page number')
                     : t('طي الشريط بالكامل', 'Collapse the right controls')}
               onClick={() => {
-                setFullscreenPageControlsLevel((level) => nextFullscreenPageControlsLevel(level, compactPageControls));
+                setFullscreenPageControlsLevel((level) => {
+                  const next = nextFullscreenPageControlsLevel(level, compactPageControls);
+                  if (next === 2) setReaderControls((state) => ({ ...state, collapseLevel: 0, collapseDirection: 'expand', collapsed: true }));
+                  return next;
+                });
                 setFullscreenCounterEditing(false);
                 setFullscreenCounterValue(String(page));
               }}
@@ -7246,7 +7277,7 @@ function Workspace({
         {isFs && shortcutOwner && (
           <div data-testid="fullscreen-top-utility-controls" dir="ltr"
              className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-2"
-             style={{ top: androidAutoInputRouting ? 'max(2.75rem, env(safe-area-inset-top, 0px))' : 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
+             style={{ top: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
             {fullscreenModeMenu}
             {!hidePinnedFullscreenExit && fullscreenToggleButton}
             {fullscreenUtilityMenu}
@@ -7258,10 +7289,8 @@ function Workspace({
             style={{
               right: 'max(1.5rem, env(safe-area-inset-right, 0px))',
               top: fullscreenBackOffset
-                ? 'calc(max(2.75rem, env(safe-area-inset-top, 0px)) + 3rem)'
-                : androidAutoInputRouting
-                  ? 'max(2.75rem, env(safe-area-inset-top, 0px))'
-                  : 'max(0.75rem, env(safe-area-inset-top, 0px))',
+                ? 'calc(max(0.75rem, env(safe-area-inset-top, 0px)) + 3rem)'
+                : 'max(0.75rem, env(safe-area-inset-top, 0px))',
             }}>
             <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
               onClick={backToLibrary} title={t('العودة إلى المكتبة', 'Back to library')}
@@ -7559,12 +7588,13 @@ function Workspace({
           <div
             data-testid="pptx-edge-navigation"
             dir="ltr"
-            className="pointer-events-none absolute z-[90] flex items-center justify-between"
+            className="pointer-events-none absolute z-[90] flex items-end justify-between"
             style={{
               top: (!isFs && !sharedPaneLayout ? 48 : 0) + toolbarReaderInsets.top,
               right: toolbarReaderInsets.right,
               bottom: toolbarReaderInsets.bottom,
               left: toolbarReaderInsets.left,
+              paddingBottom: 'max(13rem, calc(env(safe-area-inset-bottom, 0px) + 12rem))',
             }}
           >
             <button

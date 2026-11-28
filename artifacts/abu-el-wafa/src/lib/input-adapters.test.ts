@@ -101,6 +101,12 @@ test('scroll-mode pointer dragging moves the page horizontally and vertically to
   assert.deepEqual(surface, { scrollLeft: 64, scrollTop: 304 });
 });
 
+test('horizontal pan lock blocks sideways movement but keeps vertical pan', () => {
+  const surface = { scrollLeft: 100, scrollTop: 250 };
+  assert.deepEqual(applyPointerPan(surface, -24, 36, 1.5, true), { movedX: false, movedY: true });
+  assert.deepEqual(surface, { scrollLeft: 100, scrollTop: 304 });
+});
+
 test('touch fling advances quickly, decelerates, and bounds frame gaps', () => {
   const first = pointerFlingStep(1.2, -0.4, 16);
   const delayed = pointerFlingStep(1.2, -0.4, 200);

@@ -63,7 +63,7 @@ test('fullscreen stays fixed on the left and back navigation stays fixed on the 
   assert.match(control, /isFs \? <Minimize2 className="size-4" \/> : <Maximize2 className="size-4" \/>/);
   assert.match(workspaceSource, /!hidePinnedFullscreenExit && fullscreenToggleButton/);
   assert.doesNotMatch(workspaceSource, /\{!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton\}/);
-  assert.match(workspaceSource, /fullscreenBackOffset[\s\S]*calc\(max\(2\.75rem, env\(safe-area-inset-top, 0px\)\) \+ 3rem\)/);
+  assert.match(workspaceSource, /fullscreenBackOffset[\s\S]*calc\(max\(0\.75rem, env\(safe-area-inset-top, 0px\)\) \+ 3rem\)/);
   assert.match(workspaceSource, /fullscreenBackOffset=\{layout\.mode === 'floating' && !!layout\.secondaryId && layout\.floating\.hidden && pane === 'primary'\}/);
   assert.match(control, /onClick=\{toggleFullscreen\}/);
   assert.match(workspaceSource, /data-testid="fullscreen-right-utility-controls"/);

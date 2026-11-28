@@ -51,13 +51,15 @@ export function applyPointerPan(
   deltaX: number,
   deltaY: number,
   gain: number,
+  lockHorizontal = false,
 ): PointerPanMovement {
   if (![deltaX, deltaY, gain].every(Number.isFinite) || gain < 0) {
     return { movedX: false, movedY: false };
   }
+  const appliedDeltaX = lockHorizontal ? 0 : deltaX;
   const beforeX = surface.scrollLeft;
   const beforeY = surface.scrollTop;
-  surface.scrollLeft += deltaX * gain;
+  surface.scrollLeft += appliedDeltaX * gain;
   surface.scrollTop += deltaY * gain;
   return {
     movedX: Math.abs(surface.scrollLeft - beforeX) > 0.001,

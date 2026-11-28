@@ -231,6 +231,7 @@ export function useInputMode(
   windowsDesktopInput = false,
   isSelectedAnnotationTarget?: (target: EventTarget | null) => boolean,
   touchNavigationOnly = false,
+  horizontalPanLockedRef?: { current: boolean },
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const [androidInputPreferences, setAndroidInputPreferences] = useState<AndroidInputPreferences>(() => {
@@ -374,7 +375,7 @@ export function useInputMode(
     const tick = (now: number) => {
       if (momentumPan.current !== active) return;
       const step = pointerFlingStep(active.velocityX, active.velocityY, now - active.lastAt);
-      const movement = applyPointerPan(surface, step.deltaX, step.deltaY, 1);
+      const movement = applyPointerPan(surface, step.deltaX, step.deltaY, 1, horizontalPanLockedRef?.current === true);
       active.velocityX = movement.movedX ? step.velocityX : 0;
       active.velocityY = movement.movedY ? step.velocityY : 0;
       active.lastAt = now;
@@ -1096,7 +1097,7 @@ export function useInputMode(
               const settings = scrollSettingsRef.current;
               const gain = scrollGain(settings) * (1 - dragResistanceRef.current / 100);
               const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, 0, 1.45);
-              applyPointerPan(e.currentTarget, dx, dy, gain * boost);
+              applyPointerPan(e.currentTarget, dx, dy, gain * boost, horizontalPanLockedRef?.current === true);
             }
             pinchCenter.current = { ...center, at: now };
           }
@@ -1151,9 +1152,10 @@ export function useInputMode(
     const resistanceGain = 1 - dragResistanceRef.current / 100;
     const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, drag.burst);
     const appliedGain = gain * resistanceGain * boost;
-    applyPointerPan(e.currentTarget, dx, dy, appliedGain);
+    const panLocked = horizontalPanLockedRef?.current === true;
+    applyPointerPan(e.currentTarget, dx, dy, appliedGain, panLocked);
     const velocity = updatePointerPanVelocity(
-      drag.velocityX, drag.velocityY, dx, dy, elapsed, appliedGain,
+      drag.velocityX, drag.velocityY, panLocked ? 0 : dx, dy, elapsed, appliedGain,
     );
     drag.velocityX = velocity.velocityX;
     drag.velocityY = velocity.velocityY;

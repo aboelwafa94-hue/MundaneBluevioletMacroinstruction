@@ -36,6 +36,10 @@ export const DEFAULT_EDGE_ZONE_SETTINGS: EdgeZoneSettings = {
   offsetPct: 0,
 };
 
+// Fixed upward bias so the handle sits slightly above the zone center on both
+// platforms, keeping it clear of the bottom navigation arrows.
+export const EDGE_ZONE_UP_BIAS_PCT = 8;
+
 const edgeZonePositions = new Set<EdgeZonePosition>(['top', 'center', 'bottom']);
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
