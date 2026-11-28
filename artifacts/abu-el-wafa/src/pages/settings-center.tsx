@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 're
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Clock, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
@@ -76,6 +76,7 @@ import {
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import { SystemControlBarSettings } from '@/components/system-control-bar-settings';
+import { StealthClockSettingsCard } from '@/components/stealth-clock-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
   type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
@@ -182,6 +183,7 @@ const navGroups: SettingsNavigationSection[] = [
       { id: 'radial', label: 'الشريط العائم والراديال', description: 'التخطيط والحجم والشفافية وترتيب الراديال', icon: SlidersHorizontal },
       { id: 'toolbar-customize', label: 'تخصيص Smart Dock', description: 'تثبيت الحواف وإدارة الأدوات والترتيب', icon: LayoutGrid },
       { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
+      { id: 'clock', label: 'الساعة', description: 'الساعة الهادئة أثناء ملء الشاشة', icon: Clock },
     ],
   },
     {
@@ -238,6 +240,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   appearance: ['السمة والألوان وكثافة الواجهة', 'Theme, colors, and interface density'],
   library: ['الترتيب والمجلدات والاستيراد', 'Sorting, folders, and import'],
   advice: ['النصائح والصور والعرض أثناء الشرح', 'Advice, images, and classroom display'],
+  clock: ['الساعة الهادئة أثناء ملء الشاشة', 'Stealth clock in fullscreen'],
   pdf: ['التكبير والتمرير وعرض الصفحات', 'Zoom, scrolling, and page display'],
   annotation: ['أقلام وألوان وسماكة وأشكال', 'Pens, colors, thickness, and shapes'],
   'scientific-library': ['الرسوم والصور العلمية وإدراجها في السبورة', 'Browse scientific diagrams and add them to the whiteboard'],
@@ -259,6 +262,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   language: ['لغة التطبيق', 'App language', 'التبديل بين العربية والإنجليزية لكل الواجهة.', 'Switch the interface between Arabic and English.'],
   english: ['تسميات إنجليزية مساعدة / English labels', 'Secondary English labels', 'إظهار الإنجليزية أسفل النصوص العربية.', 'Show English beside Arabic labels.'],
   startup: ['استعادة آخر مستند عند بدء التشغيل', 'Restore last document on startup', 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.', 'Open the library or resume the last document.'],
+  'stealth-clock': ['الساعة الهادئة', 'Stealth clock', 'ساعة صغيرة هادئة تظهر عند الحاجة في أحد الأركان أثناء ملء الشاشة، مع اختيار المدينة والمنطقة الزمنية ونظام 12/24 ساعة.', 'A small quiet clock that appears on demand in a screen corner during fullscreen, with city, timezone, and 12/24-hour options.'],
   'confirm-delete': ['تأكيد قبل الحذف', 'Confirm before deleting', 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.', 'Ask before deleting a file or folder.'],
   'board-background': ['خلفية السبورة', 'Whiteboard background', 'اختيار السبورة البيضاء أو السوداء.', 'Choose a light or dark whiteboard.'],
   'whiteboard-display-default': ['طريقة عرض السبورة الافتراضية', 'Default whiteboard display', 'تُطبق على كل الملفات ما لم تضبط عرضًا خاصًا لملف.', 'Applies to all files unless a file has its own view settings.'],
@@ -349,6 +353,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
   { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
   { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
+  { id: 'stealth-clock', categoryId: 'clock', title: 'الساعة الهادئة', description: 'ساعة شفافة تظهر عند المرور على ركن الشاشة في وضع ملء الشاشة وتختفي تلقائيًا.' },
   { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
   { id: 'tact-input-shortcuts', categoryId: 'tact', title: 'اختصارات إيماءات قلم TACT', description: 'اختياري: ضغط مطوّل أو نقر مزدوج لتبديل الوضع والممحاة والتراجع والآلة الحاسبة.' },
   { id: 'button-reset-mode-button-position', categoryId: 'tact', title: 'موضع زر WRITE / SCROLL العائم', description: 'اسحب الزر إلى أي موضع، واحفظ موقعه محليًا أو أعده إلى موضعه الأول.' },
@@ -2074,6 +2079,11 @@ export default function SettingsCenterPage() {
       case 'system-control-bar': return (
         <div className="space-y-3">
           <SystemControlBarSettings />
+        </div>
+      );
+      case 'clock': return (
+        <div className="space-y-3">
+          <StealthClockSettingsCard />
         </div>
       );
       case 'radial': {
