@@ -77,6 +77,7 @@ import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import { SystemControlBarSettings } from '@/components/system-control-bar-settings';
 import { StealthClockSettingsCard } from '@/components/stealth-clock-settings';
+import { ExamClockSettingsCard } from '@/components/exam-clock-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
   type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
@@ -263,6 +264,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   english: ['تسميات إنجليزية مساعدة / English labels', 'Secondary English labels', 'إظهار الإنجليزية أسفل النصوص العربية.', 'Show English beside Arabic labels.'],
   startup: ['استعادة آخر مستند عند بدء التشغيل', 'Restore last document on startup', 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.', 'Open the library or resume the last document.'],
   'stealth-clock': ['الساعة الهادئة', 'Stealth clock', 'ساعة صغيرة هادئة تظهر عند الحاجة في أحد الأركان أثناء ملء الشاشة، مع اختيار المدينة والمنطقة الزمنية ونظام 12/24 ساعة.', 'A small quiet clock that appears on demand in a screen corner during fullscreen, with city, timezone, and 12/24-hour options.'],
+  'exam-clock': ['ساعة الامتحان', 'Exam clock', 'عدّاد تنازلي كبير في منتصف الشاشة بمدة أو وقت انتهاء، مع تنبيه بصري هادئ عند اقتراب النهاية.', 'A large center-screen countdown by duration or end time, with a calm visual alert near the end.'],
   'confirm-delete': ['تأكيد قبل الحذف', 'Confirm before deleting', 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.', 'Ask before deleting a file or folder.'],
   'board-background': ['خلفية السبورة', 'Whiteboard background', 'اختيار السبورة البيضاء أو السوداء.', 'Choose a light or dark whiteboard.'],
   'whiteboard-display-default': ['طريقة عرض السبورة الافتراضية', 'Default whiteboard display', 'تُطبق على كل الملفات ما لم تضبط عرضًا خاصًا لملف.', 'Applies to all files unless a file has its own view settings.'],
@@ -354,6 +356,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
   { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
   { id: 'stealth-clock', categoryId: 'clock', title: 'الساعة الهادئة', description: 'ساعة شفافة تظهر عند المرور على ركن الشاشة في وضع ملء الشاشة وتختفي تلقائيًا.' },
+  { id: 'exam-clock', categoryId: 'clock', title: 'ساعة الامتحان', description: 'عدّاد تنازلي كبير في منتصف الشاشة يستمر حتى عند إخفائه.' },
   { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
   { id: 'tact-input-shortcuts', categoryId: 'tact', title: 'اختصارات إيماءات قلم TACT', description: 'اختياري: ضغط مطوّل أو نقر مزدوج لتبديل الوضع والممحاة والتراجع والآلة الحاسبة.' },
   { id: 'button-reset-mode-button-position', categoryId: 'tact', title: 'موضع زر WRITE / SCROLL العائم', description: 'اسحب الزر إلى أي موضع، واحفظ موقعه محليًا أو أعده إلى موضعه الأول.' },
@@ -2084,6 +2087,7 @@ export default function SettingsCenterPage() {
       case 'clock': return (
         <div className="space-y-3">
           <StealthClockSettingsCard />
+          <ExamClockSettingsCard />
         </div>
       );
       case 'radial': {
