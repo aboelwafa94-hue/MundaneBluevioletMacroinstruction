@@ -70,8 +70,8 @@ test('laser-line style is selectable after pointer activation and saved in point
   assert.match(toolbar, /PresenterPointerOptionsPanel p=\{p\} testPrefix="toolbar"/);
   assert.match(toolbar, /PresenterPointerOptionsPanel p=\{p\} testPrefix="radial"/);
   assert.match(toolbar, /input-\$\{testPrefix\}-pointer-trail-duration/);
-  assert.match(toolbar, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)/);
-  assert.match(toolbar, /radialToolSettings = \['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
+  assert.match(toolbar, /\['eraser', 'pen', 'pencil', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)/);
+  assert.match(toolbar, /radialToolSettings = \['pen', 'pencil', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
   assert.doesNotMatch(toolbar, /button-radial-toggle-pointer/);
   assert.match(settings, /\['laser-line', 'خط ليزر', 'Laser line'\]/);
   assert.match(settings, /input-pointer-trail-duration/);

@@ -20,5 +20,5 @@ test('editing a quick color slot saves that slot and applies it to the active to
   const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
   assert.match(toolbar, /next\[index\]\s*=\s*color;[\s\S]*onColorsChange\(next\);[\s\S]*onApply\(color, opacities\[index\] \?\? undefined\)/);
   assert.match(toolbar, /const setSlotOpacity[\s\S]*onOpacitiesChange\(next\);[\s\S]*onApply\(colors\[index\]!, next\[index\]!\)/);
-  assert.match(workspace, /if \(prefs\.tool === 'pen' \|\| prefs\.tool === 'highlight'\) \{\s*updateActiveDrawingProfile\(\{ color: c, \.\.\.\(opacity === undefined \? \{\} : \{ opacity \}\) \}\)/);
+  assert.match(workspace, /if \(isInkTool \|\| prefs\.tool === 'highlight'\) \{\s*updateActiveDrawingProfile\(\{ color: c, \.\.\.\(opacity === undefined \? \{\} : \{ opacity \}\) \}\)/);
 });
