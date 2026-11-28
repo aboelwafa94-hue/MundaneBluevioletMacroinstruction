@@ -2594,13 +2594,16 @@ const RADIAL_UTILITY_META: Record<RadialUtilityAction, { labelAr: string; labelE
 };
 export const RADIAL_TOOL_CATALOG = RADIAL_TOOL_IDS.map((id) => {
   if (id === 'laser') return { id, labelAr: 'مؤشر الليزر', labelEn: 'Laser pointer', icon: Crosshair };
+  if (id === 'fullscreen') return { id, labelAr: 'ملء الشاشة', labelEn: 'Fullscreen', icon: Maximize2 };
   if (TOOLBAR_ITEMS.includes(id as ToolbarItem)) {
     const item = TOOL_META[id as ToolbarItem];
     return { id, labelAr: item.ar, labelEn: item.en, icon: item.icon };
   }
   const mainAction = MAIN_TOOLBAR_CATALOG.find((item) => item.id === id);
   if (mainAction) return { id, labelAr: mainAction.labelAr, labelEn: mainAction.labelEn, icon: mainAction.icon };
-  return { id, ...RADIAL_UTILITY_META[id as RadialUtilityAction] };
+  const utility = RADIAL_UTILITY_META[id as RadialUtilityAction];
+  // A radial id without catalog metadata must still render (the closed-radial settings grid lists every selectable id).
+  return utility ? { id, ...utility } : { id, labelAr: id, labelEn: id, icon: CircleDot };
 });
 
 function SmartDockToolbar({ p, fly, setFly }: {
