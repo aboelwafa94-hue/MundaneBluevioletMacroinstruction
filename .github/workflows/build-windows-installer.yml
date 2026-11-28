@@ -112,7 +112,9 @@ jobs:
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
+          # platforms;android-37 is still preview-only, so install it from the
+          # canary channel (channel 3); build-tools and NDK are stable.
+          "$SDKMANAGER" --channel=3 "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
 
       - name: Set up Rust 1.90.0 for Android
         uses: dtolnay/rust-toolchain@1.90.0
