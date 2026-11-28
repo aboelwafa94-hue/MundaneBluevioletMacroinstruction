@@ -961,7 +961,17 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toPage = (e: { clientX: number; clientY: number }) => {
-    const r = svgRef.current!.getBoundingClientRect();
+    const svg = svgRef.current!;
+    // getScreenCTM includes the viewBox mapping AND any CSS rotation applied
+    // to the page wrapper, so pen input stays aligned with the ink at 90/180/
+    // 270 degrees and custom angles. A bounding-rect projection is only valid
+    // for unrotated pages and was the source of the rotated-page pen offset.
+    const ctm = svg.getScreenCTM();
+    if (ctm) {
+      const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+      return { x: point.x, y: point.y };
+    }
+    const r = svg.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * pageW, y: ((e.clientY - r.top) / r.height) * pageH };
   };
   const stopSelectionAutoScroll = () => {
