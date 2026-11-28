@@ -90,9 +90,7 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
-  // 'previous-tool' stays out of the default layout: it is an optional button
-  // the user adds from toolbar customization (item 10).
-  radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library' && item !== 'previous-tool'),
+  radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library'),
   floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'pencil', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'],
   radialTools: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'],
   barTools: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'],

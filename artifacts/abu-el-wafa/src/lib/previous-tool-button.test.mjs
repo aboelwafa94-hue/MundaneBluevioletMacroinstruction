@@ -19,11 +19,11 @@ test('smart dock renderer dispatches the shared previous-tool handler', () => {
   assert.match(toolbar, /p\.onTogglePreviousTool\(\); afterAction\(true\)/);
 });
 
-test('radial toolbar offers previous-tool as an optional, non-default item', () => {
+test('radial toolbar offers previous-tool like every other utility action', () => {
   assert.match(toolbar, /\| 'delete-selection' \| 'clear-laser-dot' \| 'toggle-toolbar' \| 'previous-tool';/);
+  assert.match(toolbar, /'toggle-toolbar', 'previous-tool',\n\];/);
   assert.match(toolbar, /'previous-tool': \{ labelAr: 'التبديل بين آخر أداتين', labelEn: 'Toggle last two tools', icon: History \}/);
   assert.match(toolbar, /case 'previous-tool':\s*\n\s*entry\.onClick = p\.onTogglePreviousTool;/);
-  assert.match(toolbar, /item !== 'scientific-library' && item !== 'previous-tool'/);
 });
 
 test('workspace wires the button to the same toggle logic as the keyboard shortcut', () => {
