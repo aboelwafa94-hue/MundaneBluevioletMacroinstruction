@@ -305,6 +305,8 @@ export function useInputMode(
   const screenTouchTapSequence = useRef<AndroidMultiTouchTapSequence | null>(null);
   const screenTouchTimer = useRef<number | null>(null);
   const androidPenTapCandidate = useRef<AndroidPenPointerCandidate | null>(null);
+  const androidPenTapPassive = useRef<{ pointerId: number; x: number; y: number; startedAt: number; moved?: boolean } | null>(null);
+  const androidLastPenTap = useRef<AndroidPenTapSample | null>(null);
   const androidPendingPenTap = useRef<AndroidPendingPenTap | null>(null);
   const pinchIds = useRef<[number, number] | null>(null);
   const pinchDistance = useRef(0);
@@ -721,39 +723,12 @@ export function useInputMode(
     if (!androidAutoRouting || e.pointerType !== 'pen' || e.button !== 0
       || !preferences.penDoubleTap.enabled || !gestureAvailableRef.current
       || typeof PointerEvent !== 'function') return false;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      return false;
-    }
-    const startedAt = performance.now();
-    const previous = androidPendingPenTap.current;
-    let matchesPrevious = false;
-    if (previous) {
-      matchesPrevious = startedAt - previous.sample.endedAt <= preferences.penDoubleTap.windowMs
-        && Math.hypot(e.clientX - previous.sample.x, e.clientY - previous.sample.y) <= 24;
-      if (matchesPrevious) {
-        if (previous.timer != null) window.clearTimeout(previous.timer);
-        previous.timer = null;
-      } else {
-        flushPendingAndroidPenTap();
-      }
-    }
-    clearGestureState();
-    androidPenTapCandidate.current = {
-      pointerId: e.pointerId,
-      target: e.target,
-      down: pointerSnapshot(e.nativeEvent),
-      bufferedMoves: [],
-      startedAt,
-      matchesPrevious,
-      forwarding: false,
+    // Passive tracking only: the pen event is never intercepted, held or replayed,
+    // so ink starts on pen-down and keeps every native (coalesced) sample.
+    androidPenTapPassive.current = {
+      pointerId: e.pointerId, x: e.clientX, y: e.clientY, startedAt: performance.now(),
     };
-    setActiveStylusPointer(e.pointerId);
-    cancelConcurrentTouches();
-    e.preventDefault();
-    e.stopPropagation();
-    return true;
+    return false;
   };
   const beginTactGestureCandidate = (
     e: ReactPointerEvent<HTMLDivElement>,
@@ -1002,6 +977,8 @@ export function useInputMode(
   };
   const onPointerMoveCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (replayedAndroidPenEvents.has(e.nativeEvent) || replayedTactGestureEvents.has(e.nativeEvent)) return;
+    const passiveTap = androidPenTapPassive.current;
+    if (passiveTap?.pointerId === e.pointerId && Math.hypot(e.clientX - passiveTap.x, e.clientY - passiveTap.y) > 24) passiveTap.moved = true;
     const androidPenTap = androidPenTapCandidate.current;
     if (androidPenTap?.pointerId === e.pointerId) {
       e.preventDefault();
@@ -1165,6 +1142,24 @@ export function useInputMode(
   };
   const finishPointer = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (replayedAndroidPenEvents.has(e.nativeEvent) || replayedTactGestureEvents.has(e.nativeEvent)) return;
+    const passiveTap = androidPenTapPassive.current;
+    if (passiveTap?.pointerId === e.pointerId) {
+      androidPenTapPassive.current = null;
+      const preferences = androidInputPreferencesRef.current.penDoubleTap;
+      const endedAt = performance.now();
+      const duration = endedAt - passiveTap.startedAt;
+      if (e.type === 'pointerup' && preferences.enabled && !passiveTap.moved && duration <= Math.min(250, preferences.windowMs)) {
+        const currentTap: AndroidPenTapSample = { x: passiveTap.x, y: passiveTap.y, startedAt: passiveTap.startedAt, endedAt };
+        if (shouldRecognizeAndroidPenDoubleTap(true, preferences.windowMs, androidLastPenTap.current, currentTap)) {
+          androidLastPenTap.current = null;
+          gestureActionRef.current?.(preferences.action);
+        } else {
+          androidLastPenTap.current = currentTap;
+        }
+      } else {
+        androidLastPenTap.current = null;
+      }
+    }
     const androidPenTap = androidPenTapCandidate.current;
     if (androidPenTap?.pointerId === e.pointerId) {
       e.preventDefault();
