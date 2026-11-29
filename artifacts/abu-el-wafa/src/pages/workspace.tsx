@@ -28,6 +28,7 @@ import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
 import { shouldAutoLockHorizontalPan } from '@/lib/fullscreen-horizontal-pan';
+import { STUDENT_MODE_ARROW_VISIBLE_MS, STUDENT_MODE_KEY, studentModeArrowState, studentModeExitOpacity } from '@/lib/student-mode';
 import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardPageManager } from '@/components/whiteboard-page-manager';
@@ -2257,6 +2258,59 @@ function Workspace({
       return next;
     });
   }, []);
+
+  // Student mode: one tap hides every teaching control and keeps the pen toggle.
+  const [studentMode, setStudentMode] = useState(() => readJSON<boolean>(STUDENT_MODE_KEY, false) === true);
+  const [studentTouchAt, setStudentTouchAt] = useState<number | null>(null);
+  const applyStudentMode = useCallback((next: boolean) => {
+    setStudentMode(next);
+    writeJSON(STUDENT_MODE_KEY, next);
+    window.dispatchEvent(new CustomEvent('aew:student-mode-changed', { detail: { on: next } }));
+  }, []);
+  const toggleStudentMode = useCallback(() => applyStudentMode(!studentMode), [applyStudentMode, studentMode]);
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ on?: boolean }>).detail;
+      if (typeof detail?.on === 'boolean') setStudentMode(detail.on);
+    };
+    window.addEventListener('aew:student-mode-changed', onChanged);
+    return () => window.removeEventListener('aew:student-mode-changed', onChanged);
+  }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (studentMode) root.setAttribute('data-student-mode', 'true');
+    else root.removeAttribute('data-student-mode');
+    return () => root.removeAttribute('data-student-mode');
+  }, [studentMode]);
+  useEffect(() => {
+    if (!studentMode) {
+      setStudentTouchAt(null);
+      return;
+    }
+    let timer: number | null = null;
+    const markTouch = () => {
+      setStudentTouchAt(Date.now());
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setStudentTouchAt(null), STUDENT_MODE_ARROW_VISIBLE_MS);
+    };
+    window.addEventListener('pointerdown', markTouch, true);
+    window.addEventListener('touchstart', markTouch, true);
+    return () => {
+      window.removeEventListener('pointerdown', markTouch, true);
+      window.removeEventListener('touchstart', markTouch, true);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [studentMode]);
+  const studentArrowState = studentModeArrowState({
+    studentMode,
+    lastTouchAt: studentTouchAt,
+    now: Date.now(),
+  });
+  const studentExitOpacity = studentModeExitOpacity({
+    studentMode,
+    lastTouchAt: studentTouchAt,
+    now: Date.now(),
+  });
   const {
     mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers,
     androidFingerWritingEnabled, toggleAndroidFingerWriting,
@@ -6773,6 +6827,8 @@ function Workspace({
             onToggleCalculator={calc.toggle}
             laserVisible={presenterOn}
             onToggleLaser={togglePresenter}
+            studentMode={studentMode}
+            onToggleStudentMode={toggleStudentMode}
             onOpenSettings={goSettings}
           /></div>}
         <div style={{ order: 1000 }} className="main-toolbar-end flex shrink-0 items-center gap-1">
@@ -6926,6 +6982,11 @@ function Workspace({
                          active={horizontalPanLocked} onClick={toggleHorizontalPanLock}>
                          {horizontalPanLocked ? <Lock className="size-4" /> : <ArrowLeftRight className="size-4" />}
                        </IconBtn>
+                       <IconBtn testId="button-toggle-student-mode"
+                         label={studentMode ? t('إنهاء وضع الطالب', 'Exit student mode') : t('وضع الطالب: إخفاء كل الأدوات', 'Student mode: hide every tool')}
+                         active={studentMode} onClick={toggleStudentMode}>
+                         <EyeOff className="size-4" />
+                       </IconBtn>
                      </>
                    )}
                 </>}
@@ -7028,6 +7089,8 @@ function Workspace({
                     onToggleCalculator={calc.toggle}
                     laserVisible={presenterOn}
                     onToggleLaser={togglePresenter}
+                    studentMode={studentMode}
+                    onToggleStudentMode={toggleStudentMode}
                     onOpenSettings={goSettings}
                     showInputMode={false}
                     showCalculator={false}
@@ -7590,6 +7653,19 @@ function Workspace({
           />
         )}
 
+        {studentMode && (
+          <button
+            type="button"
+            data-testid="button-exit-student-mode"
+            aria-label={t('إنهاء وضع الطالب', 'Exit student mode')}
+            title={t('إنهاء وضع الطالب', 'Exit student mode')}
+            onClick={() => applyStudentMode(false)}
+            style={{ opacity: studentExitOpacity, bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+            className="pointer-events-auto absolute left-1/2 z-[96] grid size-10 -translate-x-1/2 place-items-center rounded-full border border-white/20 bg-slate-950/25 text-white/85 backdrop-blur-[2px] transition-opacity duration-200 hover:bg-slate-950/45 hover:text-white active:bg-slate-950/55">
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        )}
+
         {canAddNextWhiteboardPage && (
           <button
             type="button"
@@ -7622,9 +7698,11 @@ function Workspace({
         {isPptxDocument && pageCount > 1 && (
           <div
             data-testid="pptx-edge-navigation"
+            data-student-arrows={studentMode ? (studentArrowState.visible ? 'visible' : 'hidden') : 'normal'}
             dir="ltr"
-            className="pointer-events-none absolute z-[90] flex items-end justify-between"
+            className={`pointer-events-none absolute z-[90] flex items-end justify-between transition-opacity duration-200 ${studentMode && !studentArrowState.visible ? '[&_button]:pointer-events-none' : ''}`}
             style={{
+              opacity: studentMode ? studentArrowState.opacity : undefined,
               top: (!isFs && !sharedPaneLayout ? 48 : 0) + toolbarReaderInsets.top,
               right: toolbarReaderInsets.right,
               bottom: toolbarReaderInsets.bottom,

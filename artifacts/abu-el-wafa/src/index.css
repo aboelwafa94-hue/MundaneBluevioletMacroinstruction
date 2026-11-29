@@ -3245,3 +3245,32 @@ html[data-app-language="en"] [dir="rtl"] {
     animation: none !important;
   }
 }
+
+/* Student mode: every teaching control disappears, the page and the ink stay. */
+html[data-student-mode="true"] [data-testid="main-document-toolbar"],
+html[data-student-mode="true"] [data-testid="floating-toolbar"],
+html[data-student-mode="true"] [data-testid="fullscreen-reader-controls"],
+html[data-student-mode="true"] [data-testid="fullscreen-page-counter"],
+html[data-student-mode="true"] [data-testid="pdf-page-scrubber"],
+html[data-student-mode="true"] [data-testid="fullscreen-top-utility-controls"],
+html[data-student-mode="true"] [data-testid="fullscreen-right-utility-controls"],
+html[data-student-mode="true"] [data-testid="workspace-open-documents-drawer"],
+html[data-student-mode="true"] [data-testid="quick-control-center"],
+html[data-student-mode="true"] [data-testid="button-workspace-fullscreen-toggle"],
+html[data-student-mode="true"] [data-testid="button-add-whiteboard-page-gesture"],
+html[data-student-mode="true"] [data-testid="fullscreen-page-controls-toggle"],
+html[data-student-mode="true"] [data-testid="inspiration-floating-button"],
+html[data-student-mode="true"] [data-testid="button-pptx-actions"] {
+  display: none !important;
+}
+
+/* The hand/pen toggle always stays: on the tablet the screen takes a pen only. */
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"] {
+  opacity: 0.55;
+  transition: opacity 200ms ease;
+}
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"]:hover,
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"]:focus-visible,
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][data-input-mode-button-pressed="true"] {
+  opacity: 1;
+}

@@ -1,4 +1,4 @@
-import { Calculator, Keyboard, MousePointer2, PenLine, Settings2, SlidersHorizontal } from 'lucide-react';
+import { Calculator, EyeOff, Keyboard, MousePointer2, PenLine, Settings2, SlidersHorizontal } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { type ScrollPreset } from '@/lib/scroll-settings';
@@ -21,6 +21,8 @@ export interface QuickControlCenterProps {
   onOpenSettings: (section: string) => void;
   showInputMode?: boolean;
   showCalculator?: boolean;
+  studentMode?: boolean;
+  onToggleStudentMode?: () => void;
 }
 
 const buttonClass = 'min-h-9 rounded-lg border px-2.5 text-xs font-medium transition-colors';
@@ -30,6 +32,7 @@ export function QuickControlCenter({
   inputMode, onInputMode, scrollPreset, onScrollPreset, penSize, onPenSize,
   toolbarOpacity, onToolbarOpacity, calculatorVisible, onToggleCalculator,
   laserVisible, onToggleLaser, onOpenSettings, showInputMode = true, showCalculator = true,
+  studentMode = false, onToggleStudentMode,
 }: QuickControlCenterProps) {
   return (
     <Popover>
@@ -93,6 +96,12 @@ export function QuickControlCenter({
             <button type="button" data-testid="quick-toggle-calculator" aria-pressed={calculatorVisible} onClick={onToggleCalculator}
               className={cn(buttonClass, calculatorVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
               <Calculator className="me-1.5 inline size-3.5" />{calculatorVisible ? 'إخفاء الحاسبة' : 'إظهار الحاسبة'}
+            </button>
+          )}
+          {onToggleStudentMode && (
+            <button type="button" data-testid="quick-toggle-student-mode" aria-pressed={studentMode} onClick={onToggleStudentMode}
+              className={cn(buttonClass, studentMode ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
+              <EyeOff className="me-1.5 inline size-3.5" />{studentMode ? 'إنهاء وضع الطالب' : 'وضع الطالب'}
             </button>
           )}
           <button type="button" data-testid="quick-toggle-laser" aria-pressed={laserVisible} onClick={onToggleLaser}
