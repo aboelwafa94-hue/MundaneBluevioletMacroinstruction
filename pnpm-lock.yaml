@@ -155,7 +155,9 @@ overrides:
   source-map-js@^1: ^1.2.2
 
 patchedDependencies:
-  pptx-browser@4.1.5: 38b3983b250ee856c8cd76b9184825e2ff8c35b4adc1569801874cbf36d88ade
+  pptx-browser@4.1.5:
+    hash: 38b3983b250ee856c8cd76b9184825e2ff8c35b4adc1569801874cbf36d88ade
+    path: patches/pptx-browser@4.1.5.patch
 
 importers:
 
