@@ -91,9 +91,10 @@ import {
   type SmartDockConfig, type SmartDockEntry,
 } from '@/lib/smart-dock-settings';
 import {
-  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, requestPersistence,
+  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, isEncryptedBackupFile, requestPersistence,
   storageEstimate,
 } from '@/lib/db';
+import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
@@ -704,6 +705,11 @@ export default function SettingsCenterPage() {
   const [storage, setStorage] = useState<Awaited<ReturnType<typeof storageEstimate>>>(null);
   const [storageBusy, setStorageBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [backupEncrypt, setBackupEncrypt] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
+  const [pendingBackupEncrypted, setPendingBackupEncrypted] = useState(false);
+  const [restorePassphrase, setRestorePassphrase] = useState('');
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
   const [startupSplashSaving, setStartupSplashSaving] = useState(false);
   const [pendingStartupBackground, setPendingStartupBackground] = useState<File | null>(null);
@@ -1359,17 +1365,24 @@ export default function SettingsCenterPage() {
     }
   };
 
+  const backupPassphraseReady = backupPassphrase.length >= MIN_BACKUP_PASSPHRASE_LENGTH
+    && backupPassphrase === backupPassphraseConfirm;
+
   const downloadBackup = async () => {
+    if (backupEncrypt && !backupPassphraseReady) {
+      toast({ title: t('كلمة المرور غير مكتملة', 'Passphrase incomplete'), description: t(`استخدم ${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل وطابق الحقلين.`, `Use at least ${MIN_BACKUP_PASSPHRASE_LENGTH} characters and match both fields.`), variant: 'destructive' });
+      return;
+    }
     setBackupBusy(true);
     try {
-      const blob = await exportLocalBackup();
+      const blob = await exportLocalBackup(backupEncrypt ? { passphrase: backupPassphrase } : undefined);
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = `abu-el-wafa-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = `abu-el-wafa-backup-${new Date().toISOString().slice(0, 10)}${backupEncrypt ? '-encrypted' : ''}.json`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-      toast({ title: t('تم إنشاء النسخة الاحتياطية', 'Backup created'), description: formatBytes(blob.size) });
+      toast({ title: backupEncrypt ? t('تم إنشاء النسخة المشفرة', 'Encrypted backup created') : t('تم إنشاء النسخة الاحتياطية', 'Backup created'), description: formatBytes(blob.size) });
     } catch (error) {
       toast({ title: t('تعذر إنشاء النسخة', 'Could not create backup'), description: (error as Error).message, variant: 'destructive' });
     } finally {
@@ -1377,11 +1390,17 @@ export default function SettingsCenterPage() {
     }
   };
 
+  const selectBackupFile = async (file: File | null) => {
+    setPendingBackup(file);
+    setRestorePassphrase('');
+    setPendingBackupEncrypted(file ? await isEncryptedBackupFile(file) : false);
+  };
+
   const restoreBackup = async () => {
     if (!pendingBackup) return;
     setBackupBusy(true);
     try {
-      await importLocalBackup(pendingBackup);
+      await importLocalBackup(pendingBackup, pendingBackupEncrypted ? { passphrase: restorePassphrase } : undefined);
       toast({ title: t('تمت استعادة النسخة المحلية', 'Local backup restored') });
       setConfirmRestore(false);
       window.setTimeout(() => window.location.reload(), 120);
@@ -3070,18 +3089,40 @@ export default function SettingsCenterPage() {
       case 'data': return (
         <div className="space-y-3">
           <SettingCard id="backup-export" title="تصدير نسخة احتياطية محلية" description="تشمل النسخة ملفات PDF الأصلية والسبورات والتعليقات والإعدادات. قد يكون حجمها كبيرًا؛ احفظها على قرص موثوق.">
-            <button type="button" data-testid="button-export-backup" disabled={backupBusy} onClick={downloadBackup} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">
-              <HardDrive className="size-4" />{backupBusy ? 'جارٍ إنشاء النسخة…' : 'تنزيل النسخة الاحتياطية'}
+            <button type="button" data-testid="button-export-backup" disabled={backupBusy || (backupEncrypt && !backupPassphraseReady)} onClick={downloadBackup} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">
+              <HardDrive className="size-4" />{backupBusy ? 'جارٍ إنشاء النسخة…' : backupEncrypt ? 'تنزيل النسخة المشفرة' : 'تنزيل النسخة الاحتياطية'}
             </button>
+            <div className="mt-3 space-y-2 rounded-lg border border-border bg-background/40 p-3">
+              <label className="flex items-center gap-2 text-xs">
+                <input data-testid="checkbox-encrypt-backup" type="checkbox" checked={backupEncrypt} onChange={(event) => setBackupEncrypt(event.target.checked)} />
+                تشفير النسخة بكلمة مرور (اختياري)
+              </label>
+              <p className="text-xs text-muted-foreground">النسخ غير المشفرة تبقى كما هي وتُستعاد كما اعتدت. النسخة المشفرة لا تُفتح ولا تُستعاد بدون كلمة المرور، لذا احفظها في مكان آمن.</p>
+              {backupEncrypt && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input data-testid="input-backup-passphrase" type="password" autoComplete="new-password" value={backupPassphrase} onChange={(event) => setBackupPassphrase(event.target.value)} placeholder={`كلمة المرور (${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل)`} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  <input data-testid="input-backup-passphrase-confirm" type="password" autoComplete="new-password" value={backupPassphraseConfirm} onChange={(event) => setBackupPassphraseConfirm(event.target.value)} placeholder="تأكيد كلمة المرور" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                </div>
+              )}
+              {backupEncrypt && backupPassphraseConfirm.length > 0 && !backupPassphraseReady && (
+                <p className="text-xs text-destructive">كلمتا المرور غير متطابقتين أو أقصر من {MIN_BACKUP_PASSPHRASE_LENGTH} أحرف.</p>
+              )}
+            </div>
           </SettingCard>
           <SettingCard id="backup-import" title="استعادة نسخة احتياطية" description="الاستعادة تستبدل المكتبة والإعدادات الحالية بمحتوى الملف؛ تأكد من وجود نسخة إضافية قبل المتابعة.">
             <div className="flex flex-wrap items-center gap-3">
-              <input data-testid="input-import-backup" type="file" accept=".json,application/json" onChange={(event) => setPendingBackup(event.target.files?.[0] ?? null)} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
-              <button type="button" data-testid="button-restore-backup" disabled={!pendingBackup || backupBusy} onClick={() => setConfirmRestore(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm disabled:opacity-40 hover:bg-secondary">
+              <input data-testid="input-import-backup" type="file" accept=".json,application/json" onChange={(event) => { void selectBackupFile(event.target.files?.[0] ?? null); }} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
+              <button type="button" data-testid="button-restore-backup" disabled={!pendingBackup || backupBusy || (pendingBackupEncrypted && !restorePassphrase)} onClick={() => setConfirmRestore(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm disabled:opacity-40 hover:bg-secondary">
                 <Upload className="size-4" />استعادة الملف المحدد
               </button>
               {pendingBackup && <span className="text-xs text-muted-foreground">{pendingBackup.name} · {formatBytes(pendingBackup.size)}</span>}
             </div>
+            {pendingBackupEncrypted && (
+              <div className="mt-3 space-y-2 rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.05)] p-3">
+                <p className="text-xs text-muted-foreground">هذه النسخة مشفرة. أدخل كلمة المرور التي استخدمتها عند تصديرها.</p>
+                <input data-testid="input-restore-passphrase" type="password" autoComplete="current-password" value={restorePassphrase} onChange={(event) => setRestorePassphrase(event.target.value)} placeholder="كلمة مرور النسخة" className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+              </div>
+            )}
           </SettingCard>
           <SettingCard id="erase-data" title="البيانات المحلية والتخزين">
             <div className="space-y-3">
@@ -3197,7 +3238,7 @@ export default function SettingsCenterPage() {
         open={confirmRestore}
         onOpenChange={setConfirmRestore}
         title="استبدال البيانات الحالية؟"
-        description={pendingBackup ? `سيتم استبدال المكتبة والإعدادات بالنسخة «${pendingBackup.name}». هذه الخطوة لا يمكن التراجع عنها.` : 'اختر ملف نسخة احتياطية أولًا.'}
+        description={pendingBackup ? `سيتم استبدال المكتبة والإعدادات بالنسخة «${pendingBackup.name}».${pendingBackupEncrypted ? ' النسخة مشفرة وستُفتح بكلمة المرور المدخلة.' : ''} هذه الخطوة لا يمكن التراجع عنها.` : 'اختر ملف نسخة احتياطية أولًا.'}
         confirmLabel={backupBusy ? 'جارٍ الاستعادة…' : 'استعادة واستبدال'}
         onConfirm={restoreBackup}
       />

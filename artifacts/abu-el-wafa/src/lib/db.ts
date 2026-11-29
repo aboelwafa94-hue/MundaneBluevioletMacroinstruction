@@ -4,6 +4,7 @@
  * adapter behind the same function signatures.
  */
 import type { AnnObj } from './annotations';
+import { decryptBackupText, encryptBackupText, isEncryptedBackupEnvelope } from './backup-crypto';
 import { invalidatePdfCaches } from './pdf-cache-events';
 
 export type DocKind = 'pdf' | 'note' | 'pptx';
@@ -564,8 +565,12 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-/** Creates an offline JSON backup, including original PDF bytes and all local preferences. */
-export async function exportLocalBackup(): Promise<Blob> {
+/**
+ * Creates an offline JSON backup, including original PDF bytes and all local preferences.
+ * Pass `passphrase` to write an encrypted envelope instead of the plain v1 file; the
+ * default output stays the unchanged plain `abu-el-wafa-local-backup` v1 format.
+ */
+export async function exportLocalBackup(options?: { passphrase?: string }): Promise<Blob> {
   const snapshot = await run(['docs', 'folders', 'blobs', 'annotations'], 'readonly', async (tx) => {
     const docs = await req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>);
     const folders = await req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>);
@@ -605,7 +610,21 @@ export async function exportLocalBackup(): Promise<Blob> {
     annotations: snapshot.annotations,
     blobs,
   };
-  return new Blob([JSON.stringify(backup)], { type: 'application/json' });
+  const plainText = JSON.stringify(backup);
+  if (options?.passphrase) {
+    return new Blob([await encryptBackupText(plainText, options.passphrase)], { type: 'application/json' });
+  }
+  return new Blob([plainText], { type: 'application/json' });
+}
+
+/** True when the selected file is an encrypted envelope that needs a passphrase. */
+export async function isEncryptedBackupFile(file: File): Promise<boolean> {
+  try {
+    const parsed: unknown = JSON.parse(await file.text());
+    return isEncryptedBackupEnvelope(parsed);
+  } catch {
+    return false;
+  }
 }
 
 function isLocalBackup(value: unknown): value is LocalBackup {
@@ -737,9 +756,15 @@ function replaceLocalPreferences(preferences: Array<[string, string]>) {
   for (const [key, value] of preferences) localStorage.setItem(key, value);
 }
 
-/** Restores a validated local backup. The caller must get explicit user confirmation first. */
-export async function importLocalBackup(file: File): Promise<void> {
-  const parsed: unknown = JSON.parse(await file.text());
+/**
+ * Restores a validated local backup. The caller must get explicit user confirmation first.
+ * Plain v1 backups import exactly as before; encrypted envelopes need their passphrase.
+ */
+export async function importLocalBackup(file: File, options?: { passphrase?: string }): Promise<void> {
+  let parsed: unknown = JSON.parse(await file.text());
+  if (isEncryptedBackupEnvelope(parsed)) {
+    parsed = JSON.parse(await decryptBackupText(parsed, options?.passphrase ?? ''));
+  }
   validateLocalBackup(parsed);
   const backup = parsed;
   // Backups from before document kinds were added contained PDFs only.
