@@ -157,13 +157,42 @@ function cloudCandidate(points, box, diagonal) {
   if (peaks.length < 4 || peaks.length > 14) return null;
   const vertices = simplifyClosed(points, Math.max(1.2, diagonal * 0.009));
   if (vertices.length < 10 || vertices.length > 48) return null;
+  const bumps = Math.max(5, Math.min(12, peaks.length));
+  const phase = (peaks[0].index + 0.5) / binCount * Math.PI * 2;
   return {
     type: 'polyline',
-    points: vertices.flatMap(({ x, y }) => [x, y]),
+    points: scallopedCloudOutline(box, bumps, phase),
     closed: true,
     cloud: true,
     confidence: Math.min(0.97, 0.94 + Math.min(0.03, peaks.length * 0.002)),
   };
+}
+
+// A clean cloud: `bumps` even, rounded scallops on an ellipse fitted to the drawn box.
+function scallopedCloudOutline(box, bumps, phase) {
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+  const rx = box.width / 2, ry = box.height / 2;
+  const lift = 0.2; // bump height as a fraction of the base radius, kept inside the drawn box
+  const baseX = rx / (1 + lift * 0.9), baseY = ry / (1 + lift * 0.9);
+  const samples = 14;
+  const out = [];
+  for (let k = 0; k < bumps; k++) {
+    const a0 = phase + (Math.PI * 2 * k) / bumps, a1 = phase + (Math.PI * 2 * (k + 1)) / bumps;
+    const p0 = { x: cx + baseX * Math.cos(a0), y: cy + baseY * Math.sin(a0) };
+    const p1 = { x: cx + baseX * Math.cos(a1), y: cy + baseY * Math.sin(a1) };
+    const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
+    const chord = distance(p0, p1);
+    let nx = (mid.x - cx) / Math.max(1, baseX), ny = (mid.y - cy) / Math.max(1, baseY);
+    const norm = Math.hypot(nx, ny) || 1;
+    nx /= norm; ny /= norm;
+    const height = chord * 0.34;
+    for (let i = 0; i < samples; i++) {
+      const t = i / samples;
+      const bulge = height * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2));
+      out.push(p0.x + (p1.x - p0.x) * t + nx * bulge, p0.y + (p1.y - p0.y) * t + ny * bulge);
+    }
+  }
+  return out;
 }
 
 function polygonResidual(points, vertices) {
