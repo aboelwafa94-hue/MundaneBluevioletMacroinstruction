@@ -95,6 +95,7 @@ import {
   storageEstimate,
 } from '@/lib/db';
 import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
+import { AUDIT_LOG_LIMIT, clearAuditLog, listAuditEvents, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
@@ -384,6 +385,19 @@ const searchIndex: SettingsSearchResult[] = [
 function normalizeText(value: string) {
   return value.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 }
+
+const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
+  'backup.export': 'تصدير نسخة احتياطية',
+  'backup.export.encrypted': 'تصدير نسخة مشفرة',
+  'backup.import': 'استعادة نسخة احتياطية',
+  'backup.import.failed': 'فشل استعادة نسخة',
+  'library.erase': 'مسح المكتبة المحلية',
+  'document.delete': 'حذف مستند',
+  'document.restore': 'استعادة مستند من سلة المحذوفات',
+  'trash.empty': 'تفريغ سلة المحذوفات',
+  'sync.pairing.approved': 'قبول ربط جهاز',
+  'sync.peer.removed': 'إزالة جهاز مربوط',
+};
 
 function SettingCard({
   id, title, description, children, collapsible = false, defaultExpanded = false,
@@ -710,6 +724,18 @@ export default function SettingsCenterPage() {
   const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
   const [pendingBackupEncrypted, setPendingBackupEncrypted] = useState(false);
   const [restorePassphrase, setRestorePassphrase] = useState('');
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [confirmClearAudit, setConfirmClearAudit] = useState(false);
+  const [auditRefresh, setAuditRefresh] = useState(0);
+
+  useEffect(() => {
+    if (activeSection !== 'data') return;
+    let alive = true;
+    listAuditEvents(20)
+      .then((events) => { if (alive) setAuditEvents(events); })
+      .catch(() => { if (alive) setAuditEvents([]); });
+    return () => { alive = false; };
+  }, [activeSection, auditRefresh]);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
   const [startupSplashSaving, setStartupSplashSaving] = useState(false);
   const [pendingStartupBackground, setPendingStartupBackground] = useState<File | null>(null);
@@ -1394,6 +1420,29 @@ export default function SettingsCenterPage() {
     setPendingBackup(file);
     setRestorePassphrase('');
     setPendingBackupEncrypted(file ? await isEncryptedBackupFile(file) : false);
+  };
+
+  const downloadAuditLog = async () => {
+    try {
+      const events = await listAuditEvents(AUDIT_LOG_LIMIT);
+      const blob = new Blob([JSON.stringify({ format: 'abu-el-wafa-audit-log', version: 1, exportedAt: new Date().toISOString(), events }, null, 2)], { type: 'application/json' });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = `abu-el-wafa-audit-log-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      toast({ title: t('تم تنزيل سجل الأحداث', 'Audit log downloaded'), description: `${events.length}` });
+    } catch (error) {
+      toast({ title: t('تعذر تنزيل السجل', 'Could not download the audit log'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const clearAuditLogEntries = async () => {
+    await clearAuditLog();
+    setConfirmClearAudit(false);
+    setAuditRefresh((value) => value + 1);
+    toast({ title: t('تم مسح سجل الأحداث', 'Audit log cleared') });
   };
 
   const restoreBackup = async () => {
@@ -3137,6 +3186,26 @@ export default function SettingsCenterPage() {
               <p className="text-xs text-muted-foreground">هذا الإجراء لا يمسح ملفاتك الأصلية خارج التطبيق ولا يعيد ضبط تفضيلات الواجهة.</p>
             </div>
           </SettingCard>
+          <SettingCard id="audit-log" title="سجل الأحداث المحلي" description="يسجّل النسخ الاحتياطي والحذف والربط بين الأجهزة محليًا في تخزين منفصل، ولا يُحذف مع مسح المكتبة ولا يدخل داخل ملف النسخة الاحتياطية.">
+            <div className="space-y-3">
+              {auditEvents.length === 0 ? (
+                <p className="text-xs text-muted-foreground">لا توجد أحداث مسجّلة بعد.</p>
+              ) : (
+                <ul data-testid="list-audit-events" className="space-y-1.5 text-xs text-muted-foreground">
+                  {auditEvents.map((event) => (
+                    <li key={event.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <span>{AUDIT_EVENT_LABELS[event.type] ?? event.type}</span>
+                      <span dir="ltr" className="font-mono-num">{new Date(event.at).toLocaleString('ar-EG')}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="button-download-audit-log" onClick={downloadAuditLog} className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تنزيل السجل</button>
+                <button type="button" data-testid="button-clear-audit-log" onClick={() => setConfirmClearAudit(true)} className="rounded-lg border border-destructive/60 px-3 py-2 text-xs text-destructive hover:bg-destructive/10">مسح السجل</button>
+              </div>
+            </div>
+          </SettingCard>
           <SettingCard id="reset-all" title="إعادة إعدادات التطبيق">
             <p className="mb-3 text-xs text-muted-foreground">يعيد تفضيلات التطبيق فقط. تبقى ملفات المكتبة والتعليقات وسجل الحاسبة وحالة كل مستند محفوظة.</p>
             <button type="button" data-testid="button-reset-all-settings" onClick={() => setConfirmReset(true)} className="rounded-lg border border-destructive/60 px-4 py-2 text-sm text-destructive hover:bg-destructive/10">إعادة كل الإعدادات</button>
@@ -3233,6 +3302,14 @@ export default function SettingsCenterPage() {
         description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
         confirmLabel="حذف البيانات المحلية"
         onConfirm={eraseLibrary}
+      />
+      <ConfirmDialog
+        open={confirmClearAudit}
+        onOpenChange={setConfirmClearAudit}
+        title="مسح سجل الأحداث؟"
+        description="سيُمسح سجل العمليات المحلي فقط. لا تُحذف المستندات ولا التعليقات ولا الإعدادات."
+        confirmLabel="مسح السجل"
+        onConfirm={clearAuditLogEntries}
       />
       <ConfirmDialog
         open={confirmRestore}

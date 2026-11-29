@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useLocation } from 'wouter';
+import { logAuditEvent } from '@/lib/audit-log';
 import { LocalSyncScreen, type LocalSyncChange, type LocalSyncConflict, type LocalSyncHistoryEntry, type LocalSyncRemoteEntry, type LocalSyncShare, type LocalSyncTransfer, type RemoteShare } from '@/components/local-sync-screen';
 
 interface NativeDevice {
@@ -722,7 +723,12 @@ export default function LocalSyncPage() {
     onPreviewPeer: previewPeer,
     onDiscoverPeers: discoverNearbyPeers,
     onRefreshPairingCode: () => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_refresh_pairing_code'))),
-    onApprovePairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_approve_pairing', { requestId }))),
+    onApprovePairing: (requestId: string) => runAction(async () => {
+      const request = snapshot?.pairingRequests.find((item) => item.id === requestId);
+      const result = await invoke<NativeSnapshot>('local_sync_approve_pairing', { requestId });
+      setSnapshot(result);
+      await logAuditEvent('sync.pairing.approved', { device: request?.deviceName ?? requestId });
+    }),
     onRejectPairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_reject_pairing', { requestId }))),
     onCancelPairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_reject_pairing', { requestId }))),
     onRevokeDevice: (deviceId: string) => runAction(async () => {
@@ -730,6 +736,7 @@ export default function LocalSyncPage() {
       if (!device || !window.confirm(`إلغاء ثقة الجهاز «${device.name}»؟ لن يتمكن من الوصول إلى المجلدات المشتركة بعد ذلك.`)) return;
       const result = await invoke<NativeSnapshot>('local_sync_revoke_device', { deviceId });
       setSnapshot(result);
+      await logAuditEvent('sync.peer.removed', { device: device.name });
       if (deviceId === selectedPeerId) {
         setSelectedPeerId('');
         setRemoteShares([]);

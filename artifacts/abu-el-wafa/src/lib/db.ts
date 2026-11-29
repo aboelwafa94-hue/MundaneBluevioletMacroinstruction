@@ -4,6 +4,7 @@
  * adapter behind the same function signatures.
  */
 import type { AnnObj } from './annotations';
+import { logAuditEvent } from './audit-log';
 import { decryptBackupText, encryptBackupText, isEncryptedBackupEnvelope } from './backup-crypto';
 import { invalidatePdfCaches } from './pdf-cache-events';
 
@@ -172,13 +173,17 @@ export async function updateDoc(id: string, patch: Partial<DocMeta>, silent = fa
   if (!silent) emit();
 }
 export async function deleteDoc(id: string) {
+  let title: string | undefined;
   await run(['docs', 'blobs', 'annotations'], 'readwrite', async (tx) => {
+    const existing = (await req(tx.objectStore('docs').get(id))) as DocMeta | undefined;
+    title = existing?.title;
     await req(tx.objectStore('docs').delete(id));
     await req(tx.objectStore('blobs').delete(id));
     await req(tx.objectStore('annotations').delete(IDBKeyRange.bound(`${id}::`, `${id}::\uffff`)));
   });
   invalidatePdfCaches(id);
   emit();
+  await logAuditEvent('document.delete', title ? { docId: id, title } : { docId: id });
 }
 export async function getBlob(id: string): Promise<Blob | undefined> {
   return run(['blobs'], 'readonly', (tx) => req(tx.objectStore('blobs').get(id) as IDBRequest<Blob | undefined>));
@@ -521,6 +526,10 @@ export async function restorePdfAnnotations(docId: string): Promise<{
 }
 
 export async function clearAllData() {
+  const counts = await run(['docs', 'folders'], 'readonly', async (tx) => ({
+    docs: await req(tx.objectStore('docs').count()),
+    folders: await req(tx.objectStore('folders').count()),
+  }));
   await run(['docs', 'blobs', 'annotations', 'folders'], 'readwrite', async (tx) => {
     for (const s of ['docs', 'annotations', 'folders']) await req(tx.objectStore(s).clear());
     const blobs = tx.objectStore('blobs');
@@ -539,6 +548,7 @@ export async function clearAllData() {
   });
   invalidatePdfCaches();
   emit();
+  await logAuditEvent('library.erase', counts);
 }
 
 export interface LocalBackup {
@@ -612,9 +622,13 @@ export async function exportLocalBackup(options?: { passphrase?: string }): Prom
   };
   const plainText = JSON.stringify(backup);
   if (options?.passphrase) {
-    return new Blob([await encryptBackupText(plainText, options.passphrase)], { type: 'application/json' });
+    const encryptedBlob = new Blob([await encryptBackupText(plainText, options.passphrase)], { type: 'application/json' });
+    await logAuditEvent('backup.export.encrypted', { docs: backup.docs.length, blobs: backup.blobs.length, bytes: encryptedBlob.size });
+    return encryptedBlob;
   }
-  return new Blob([plainText], { type: 'application/json' });
+  const plainBlob = new Blob([plainText], { type: 'application/json' });
+  await logAuditEvent('backup.export', { docs: backup.docs.length, blobs: backup.blobs.length, bytes: plainBlob.size });
+  return plainBlob;
 }
 
 /** True when the selected file is an encrypted envelope that needs a passphrase. */
@@ -761,9 +775,23 @@ function replaceLocalPreferences(preferences: Array<[string, string]>) {
  * Plain v1 backups import exactly as before; encrypted envelopes need their passphrase.
  */
 export async function importLocalBackup(file: File, options?: { passphrase?: string }): Promise<void> {
+  try {
+    const restored = await applyLocalBackup(file, options);
+    await logAuditEvent('backup.import', { docs: restored.docs, folders: restored.folders, encrypted: restored.encrypted });
+  } catch (error) {
+    await logAuditEvent('backup.import.failed', {
+      fileName: file.name,
+      reason: error instanceof Error ? error.name : 'unknown',
+    });
+    throw error;
+  }
+}
+
+async function applyLocalBackup(file: File, options?: { passphrase?: string }): Promise<{ docs: number; folders: number; encrypted: boolean }> {
   let parsed: unknown = JSON.parse(await file.text());
-  if (isEncryptedBackupEnvelope(parsed)) {
-    parsed = JSON.parse(await decryptBackupText(parsed, options?.passphrase ?? ''));
+  const encrypted = isEncryptedBackupEnvelope(parsed);
+  if (encrypted) {
+    parsed = JSON.parse(await decryptBackupText(parsed as Parameters<typeof decryptBackupText>[0], options?.passphrase ?? ''));
   }
   validateLocalBackup(parsed);
   const backup = parsed;
@@ -795,6 +823,7 @@ export async function importLocalBackup(file: File, options?: { passphrase?: str
   }
   invalidatePdfCaches();
   emit();
+  return { docs: documents.length, folders: backup.folders.length, encrypted };
 }
 
 export async function storageEstimate(): Promise<{ usage: number; quota: number; persisted: boolean } | null> {
