@@ -155,9 +155,7 @@ overrides:
   source-map-js@^1: ^1.2.2
 
 patchedDependencies:
-  pptx-browser@4.1.5:
-    hash: 38b3983b250ee856c8cd76b9184825e2ff8c35b4adc1569801874cbf36d88ade
-    path: patches/pptx-browser@4.1.5.patch
+  pptx-browser@4.1.5: 38b3983b250ee856c8cd76b9184825e2ff8c35b4adc1569801874cbf36d88ade
 
 importers:
 
@@ -420,9 +418,6 @@ importers:
       wouter:
         specifier: ^3.3.5
         version: 3.13.0(react@19.1.0)
-      zod:
-        specifier: 'catalog:'
-        version: 3.25.76
 
   artifacts/api-server:
     dependencies:
