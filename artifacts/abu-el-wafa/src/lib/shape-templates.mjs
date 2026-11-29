@@ -187,6 +187,8 @@ const XMARK = [[0, 0], [1, 0], [0, 1], [1, 1]].flatMap(([sx, sy]) => [0, 1].map(
 const OPEN_TEMPLATES = [
   ...CHECK, // @check
   ...XMARK, // @xmark
+  { kind: 'bracket-square', tall: true, straight: true, unit: SQUARE }, // @square
+  { kind: 'bracket-square', tall: true, straight: true, unit: mirrorX(SQUARE) }, // @square
 ];
 
 /** Best matching open symbol for a single stroke, or null. `box` has minX/minY/width/height. */
