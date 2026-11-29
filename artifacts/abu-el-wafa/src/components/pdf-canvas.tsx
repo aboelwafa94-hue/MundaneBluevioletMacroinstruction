@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
+import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
 } from '@/lib/pdf-runtime-diagnostics';
@@ -174,15 +175,17 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
   const onRenderedRef = useRef(onRendered);
   onRenderedRef.current = onRendered;
 
+  const rasterScale = quantizePdfRasterScale(scale);
+
   useEffect(() => {
     let task: { cancel: () => void; promise: Promise<void> } | null = null;
     const controller = new AbortController();
     const androidDiagnosticsEnabled = isAndroidTauriRuntime();
     const generation = generationFor(docId);
-    const key = bitmapKey(docId, generation, pageNumber, scale, maxDpr);
+    const key = bitmapKey(docId, generation, pageNumber, rasterScale, maxDpr);
     const pageChanged = lastPage.current !== pageNumber;
     const androidScaleOnlyChange = androidDiagnosticsEnabled
-      && !pageChanged && lastScale.current !== null && lastScale.current !== scale;
+      && !pageChanged && lastScale.current !== null && lastScale.current !== rasterScale;
     if (pageChanged) {
       const c = ref.current;
       if (c) { c.width = 0; c.height = 0; }
@@ -200,13 +203,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
     };
     paintPlaceholder();
     lastPage.current = pageNumber;
-    lastScale.current = scale;
+    lastScale.current = rasterScale;
 
     const render = async () => {
       const renderStartedAt = performance.now();
       const devicePixelRatio = window.devicePixelRatio || 1;
       const effectiveDpr = Math.min(devicePixelRatio, MAX_DPR, Math.max(0.75, maxDpr));
-      let actualRenderScale = scale * effectiveDpr;
+      let actualRenderScale = rasterScale * effectiveDpr;
       const recordAndroidPageEvent = (event: {
         phase: 'started' | 'rendered' | 'failed' | 'cancelled';
         renderScale?: number;
@@ -277,7 +280,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         baseWidth = base.width;
         baseHeight = base.height;
         onSizeRef.current?.(pageNumber, baseWidth, baseHeight);
-        let renderScale = scale * effectiveDpr;
+        let renderScale = rasterScale * effectiveDpr;
         const maxPixels = androidDiagnosticsEnabled ? ANDROID_MAX_PIXELS : MAX_PIXELS;
         const pixels = baseWidth * baseHeight * renderScale * renderScale;
         if (pixels > maxPixels) renderScale *= Math.sqrt(maxPixels / pixels);
@@ -365,7 +368,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, docId, pageNumber, scale, maxDpr]);
+  }, [pdf, docId, pageNumber, rasterScale, maxDpr]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

@@ -17,17 +17,23 @@ test('Android PDF rendering avoids the bitmap-copy cache and bounds large image 
   assert.match(pdfRuntime, /isAndroidTauriRuntime\(\) \? \{ canvasMaxAreaInBytes: 16_000_000 \}/);
 });
 
+test('zoom rasters only on quantised scale rungs, so a pinch stops restarting renders', () => {
+  assert.match(pdfCanvas, /const rasterScale = quantizePdfRasterScale\(scale\);/);
+  assert.match(pdfCanvas, /bitmapKey\(docId, generation, pageNumber, rasterScale, maxDpr\)/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr\]\);/);
+});
+
 test('Android zoom rerenders wait for pinch settling while page changes remain immediate', () => {
   assert.match(pdfCanvas, /const ANDROID_SCALE_RENDER_SETTLE_MS = 220/);
   assert.match(pdfCanvas, /const androidScaleOnlyChange = androidDiagnosticsEnabled\s*&&\s*!pageChanged/);
   assert.match(pdfCanvas, /const renderDelay = androidScaleOnlyChange[\s\S]*?Math\.max\(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay\)/);
-  assert.match(pdfCanvas, /lastPage\.current = pageNumber;\s*lastScale\.current = scale/);
+  assert.match(pdfCanvas, /lastPage\.current = pageNumber;\s*lastScale\.current = rasterScale/);
 });
 
 test('changing page visibility priority does not cancel and restart an in-flight render', () => {
   assert.match(pdfCanvas, /const priorityRef = useRef\(priority\);\s*priorityRef\.current = priority;/);
   assert.match(pdfCanvas, /acquire\(priorityRef\.current, controller\.signal\)/);
-  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, scale, maxDpr\]\);/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr\]\);/);
 });
 
 test('library status identifies Android and desktop builds instead of always saying web prototype', () => {
