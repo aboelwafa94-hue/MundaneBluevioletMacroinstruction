@@ -5,6 +5,7 @@
  */
 import type { AnnObj } from './annotations';
 import { logAuditEvent } from './audit-log';
+import { clearTrash, getTrashEntry, removeTrashEntry, saveDeletedDocument } from './trash';
 import { decryptBackupText, encryptBackupText, isEncryptedBackupEnvelope } from './backup-crypto';
 import { invalidatePdfCaches } from './pdf-cache-events';
 
@@ -172,18 +173,58 @@ export async function updateDoc(id: string, patch: Partial<DocMeta>, silent = fa
   });
   if (!silent) emit();
 }
+/**
+ * Deletes a document after snapshotting it into the separate trash database.
+ * The snapshot is best-effort: if trash storage is unavailable the delete still
+ * happens, exactly as before this feature existed.
+ */
 export async function deleteDoc(id: string) {
-  let title: string | undefined;
+  const snapshot = await run(['docs', 'blobs', 'annotations'], 'readonly', async (tx) => {
+    const doc = (await req(tx.objectStore('docs').get(id))) as DocMeta | undefined;
+    const blob = (await req(tx.objectStore('blobs').get(id))) as Blob | undefined;
+    const keys = await req(tx.objectStore('annotations').getAllKeys(IDBKeyRange.bound(`${id}::`, `${id}::\uffff`)));
+    const values = await Promise.all(keys.map((key) => req(tx.objectStore('annotations').get(key))));
+    return { doc, blob, annotations: keys.map((key, index) => ({ key: String(key), value: values[index] })) };
+  });
+  let trashed = false;
+  if (snapshot.doc) {
+    try {
+      const payload = snapshot.blob
+        ? { type: snapshot.blob.type, data: await blobToBase64(snapshot.blob) }
+        : undefined;
+      trashed = (await saveDeletedDocument({ doc: snapshot.doc, blob: payload, annotations: snapshot.annotations })) !== null;
+    } catch {
+      trashed = false;
+    }
+  }
   await run(['docs', 'blobs', 'annotations'], 'readwrite', async (tx) => {
-    const existing = (await req(tx.objectStore('docs').get(id))) as DocMeta | undefined;
-    title = existing?.title;
     await req(tx.objectStore('docs').delete(id));
     await req(tx.objectStore('blobs').delete(id));
     await req(tx.objectStore('annotations').delete(IDBKeyRange.bound(`${id}::`, `${id}::\uffff`)));
   });
   invalidatePdfCaches(id);
   emit();
-  await logAuditEvent('document.delete', title ? { docId: id, title } : { docId: id });
+  await logAuditEvent('document.delete', snapshot.doc
+    ? { docId: id, title: snapshot.doc.title, trash: trashed }
+    : { docId: id, trash: false });
+}
+
+/** Puts a trashed document back with its original record, bytes and annotations. */
+export async function restoreDeletedDocument(trashId: string): Promise<void> {
+  const entry = await getTrashEntry(trashId);
+  if (!entry) throw new Error('العنصر غير موجود في سلة المحذوفات');
+  if (await getDoc(entry.docId)) throw new Error('يوجد مستند بالمعرّف نفسه في المكتبة');
+  const meta = entry.doc as DocMeta;
+  const blob = entry.blob
+    ? new Blob([Uint8Array.from(atob(entry.blob.data), (char) => char.charCodeAt(0))], { type: entry.blob.type })
+    : undefined;
+  const annotations = entry.annotations.map(({ key, value }) => [
+    key,
+    ((value as { objects?: AnnObj[] } | null)?.objects ?? []) as AnnObj[],
+  ] as [string, AnnObj[]]);
+  await createDoc(meta, blob, annotations);
+  await removeTrashEntry(trashId);
+  await logAuditEvent('document.restore', { docId: entry.docId, title: entry.title });
 }
 export async function getBlob(id: string): Promise<Blob | undefined> {
   return run(['blobs'], 'readonly', (tx) => req(tx.objectStore('blobs').get(id) as IDBRequest<Blob | undefined>));
@@ -548,6 +589,7 @@ export async function clearAllData() {
   });
   invalidatePdfCaches();
   emit();
+  await clearTrash().catch(() => {});
   await logAuditEvent('library.erase', counts);
 }
 

@@ -209,7 +209,7 @@ export default function Library() {
 
   const requestDeleteDocument = (doc: DocMeta) => {
     if (confirmBeforeDelete) setDelDoc(doc);
-    else deleteDoc(doc.id).then(() => toast({ title: t('تم الحذف', 'Deleted') })).catch((error) =>
+    else deleteDoc(doc.id).then(() => toast({ title: t('تم النقل إلى سلة المحذوفات', 'Moved to trash') })).catch((error) =>
       toast({ title: (error as Error).message, variant: 'destructive' }));
   };
   const requestDeleteFolder = (folder: Folder) => {
@@ -991,7 +991,7 @@ export default function Library() {
         title={t('حذف هذا الملف؟', 'Delete this file?')}
         description={t(`سيُحذف «${delDoc?.title ?? ''}» مع كل تعليقاته وسبوراته من هذا الجهاز. لا يمكن التراجع.`, 'The file and all its marks will be removed from this device.')}
         confirmLabel={t('حذف', 'Delete')}
-        onConfirm={() => { if (delDoc) deleteDoc(delDoc.id).then(() => toast({ title: t('تم الحذف', 'Deleted') })).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' })); }}
+        onConfirm={() => { if (delDoc) deleteDoc(delDoc.id).then(() => toast({ title: t('تم النقل إلى سلة المحذوفات', 'Moved to trash') })).catch((e) => toast({ title: (e as Error).message, variant: 'destructive' })); }}
       />
       <ConfirmDialog
         open={!!delFolder}

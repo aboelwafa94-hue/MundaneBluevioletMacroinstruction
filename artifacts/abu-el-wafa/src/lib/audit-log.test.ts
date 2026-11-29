@@ -103,6 +103,8 @@ test('backup, delete, and restore paths record audit events without breaking on 
     'document.delete',
     'backup.export.encrypted',
   ]);
-  assert.deepEqual(events[1].detail, { docId: 'audit-pdf', title: 'ملف' });
+  assert.equal(events[1].detail?.docId, 'audit-pdf');
+  assert.equal(events[1].detail?.title, 'ملف');
+  assert.equal(typeof events[1].detail?.trash, 'boolean');
   await clearAuditLog();
 });

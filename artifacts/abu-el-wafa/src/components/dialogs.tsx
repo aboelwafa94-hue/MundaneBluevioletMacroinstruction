@@ -232,7 +232,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         open={confirm}
         onOpenChange={setConfirm}
         title={t('حذف كل البيانات؟', 'Erase everything?')}
-        description={t('لا يمكن التراجع عن هذا. لن تتأثر ملفاتك الأصلية الموجودة خارج التطبيق.', 'This cannot be undone. Your original files outside the app are untouched.')}
+        description={t('لا يمكن التراجع عن هذا، وتُفرّغ سلة المحذوفات أيضًا. لن تتأثر ملفاتك الأصلية الموجودة خارج التطبيق.', 'This cannot be undone, and the trash is emptied too. Your original files outside the app are untouched.')}
         confirmLabel={t('نعم، احذف الكل', 'Yes, erase')}
         onConfirm={async () => {
           try { await clearAllData(); toast({ title: t('تم حذف البيانات المحلية', 'Local data erased') }); refresh(); }

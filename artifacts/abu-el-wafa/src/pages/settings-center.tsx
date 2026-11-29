@@ -91,11 +91,12 @@ import {
   type SmartDockConfig, type SmartDockEntry,
 } from '@/lib/smart-dock-settings';
 import {
-  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, isEncryptedBackupFile, requestPersistence,
+  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, isEncryptedBackupFile, requestPersistence, restoreDeletedDocument,
   storageEstimate,
 } from '@/lib/db';
 import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
-import { AUDIT_LOG_LIMIT, clearAuditLog, listAuditEvents, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
+import { AUDIT_LOG_LIMIT, clearAuditLog, listAuditEvents, logAuditEvent, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
+import { clearTrash, listTrashEntries, removeTrashEntry, TRASH_ENTRY_LIMIT, type TrashEntry } from '@/lib/trash';
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
@@ -394,6 +395,7 @@ const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
   'library.erase': 'مسح المكتبة المحلية',
   'document.delete': 'حذف مستند',
   'document.restore': 'استعادة مستند من سلة المحذوفات',
+  'trash.purge': 'حذف نهائي من سلة المحذوفات',
   'trash.empty': 'تفريغ سلة المحذوفات',
   'sync.pairing.approved': 'قبول ربط جهاز',
   'sync.peer.removed': 'إزالة جهاز مربوط',
@@ -727,6 +729,8 @@ export default function SettingsCenterPage() {
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [confirmClearAudit, setConfirmClearAudit] = useState(false);
   const [auditRefresh, setAuditRefresh] = useState(0);
+  const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
 
   useEffect(() => {
     if (activeSection !== 'data') return;
@@ -734,6 +738,9 @@ export default function SettingsCenterPage() {
     listAuditEvents(20)
       .then((events) => { if (alive) setAuditEvents(events); })
       .catch(() => { if (alive) setAuditEvents([]); });
+    listTrashEntries()
+      .then((entries) => { if (alive) setTrashEntries(entries); })
+      .catch(() => { if (alive) setTrashEntries([]); });
     return () => { alive = false; };
   }, [activeSection, auditRefresh]);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
@@ -1420,6 +1427,39 @@ export default function SettingsCenterPage() {
     setPendingBackup(file);
     setRestorePassphrase('');
     setPendingBackupEncrypted(file ? await isEncryptedBackupFile(file) : false);
+  };
+
+  const refreshTrash = async () => {
+    try { setTrashEntries(await listTrashEntries()); } catch { setTrashEntries([]); }
+  };
+
+  const restoreTrashEntry = async (entry: TrashEntry) => {
+    try {
+      await restoreDeletedDocument(entry.id);
+      await refreshTrash();
+      setAuditRefresh((value) => value + 1);
+      toast({ title: t('تمت استعادة المستند', 'Document restored'), description: entry.title });
+    } catch (error) {
+      toast({ title: t('تعذر استعادة المستند', 'Could not restore the document'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const purgeTrashEntry = async (entry: TrashEntry) => {
+    await removeTrashEntry(entry.id);
+    await logAuditEvent('trash.purge', { docId: entry.docId, title: entry.title });
+    await refreshTrash();
+    setAuditRefresh((value) => value + 1);
+    toast({ title: t('تم الحذف نهائيًا', 'Permanently deleted'), description: entry.title });
+  };
+
+  const emptyTrash = async () => {
+    const count = trashEntries.length;
+    await clearTrash();
+    await logAuditEvent('trash.empty', { count });
+    setConfirmEmptyTrash(false);
+    await refreshTrash();
+    setAuditRefresh((value) => value + 1);
+    toast({ title: t('تم تفريغ سلة المحذوفات', 'Trash emptied') });
   };
 
   const downloadAuditLog = async () => {
@@ -3186,6 +3226,29 @@ export default function SettingsCenterPage() {
               <p className="text-xs text-muted-foreground">هذا الإجراء لا يمسح ملفاتك الأصلية خارج التطبيق ولا يعيد ضبط تفضيلات الواجهة.</p>
             </div>
           </SettingCard>
+          <SettingCard id="trash" title="سلة المحذوفات" description={`المستندات المحذوفة تُحفظ هنا كنسخة كاملة (آخر ${TRASH_ENTRY_LIMIT} مستندات) ويمكن استعادتها. لا يغيّر ذلك ملفاتك الأصلية خارج التطبيق.`}>
+            <div className="space-y-3">
+              {trashEntries.length === 0 ? (
+                <p className="text-xs text-muted-foreground">لا توجد مستندات محذوفة.</p>
+              ) : (
+                <ul data-testid="list-trash-entries" className="space-y-2 text-xs">
+                  {trashEntries.map((entry) => (
+                    <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2">
+                      <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                      <span dir="ltr" className="font-mono-num text-muted-foreground">{new Date(entry.deletedAt).toLocaleString('ar-EG')}</span>
+                      <span className="flex gap-2">
+                        <button type="button" data-testid={`button-restore-trash-${entry.id}`} onClick={() => restoreTrashEntry(entry)} className="rounded-lg border border-border px-2.5 py-1.5 hover:bg-secondary">استعادة</button>
+                        <button type="button" data-testid={`button-purge-trash-${entry.id}`} onClick={() => purgeTrashEntry(entry)} className="rounded-lg border border-destructive/60 px-2.5 py-1.5 text-destructive hover:bg-destructive/10">حذف نهائي</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {trashEntries.length > 0 && (
+                <button type="button" data-testid="button-empty-trash" onClick={() => setConfirmEmptyTrash(true)} className="rounded-lg border border-destructive/60 px-3 py-2 text-xs text-destructive hover:bg-destructive/10">تفريغ السلة</button>
+              )}
+            </div>
+          </SettingCard>
           <SettingCard id="audit-log" title="سجل الأحداث المحلي" description="يسجّل النسخ الاحتياطي والحذف والربط بين الأجهزة محليًا في تخزين منفصل، ولا يُحذف مع مسح المكتبة ولا يدخل داخل ملف النسخة الاحتياطية.">
             <div className="space-y-3">
               {auditEvents.length === 0 ? (
@@ -3299,9 +3362,17 @@ export default function SettingsCenterPage() {
         open={confirmErase}
         onOpenChange={setConfirmErase}
         title="حذف ملفات المكتبة والتعليقات؟"
-        description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
+        description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات، ويُفرّغ سلة المحذوفات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
         confirmLabel="حذف البيانات المحلية"
         onConfirm={eraseLibrary}
+      />
+      <ConfirmDialog
+        open={confirmEmptyTrash}
+        onOpenChange={setConfirmEmptyTrash}
+        title="تفريغ سلة المحذوفات؟"
+        description="ستُحذف النسخ المحفوظة من المستندات المحذوفة نهائيًا. لا يمكن التراجع بعد ذلك."
+        confirmLabel="تفريغ السلة"
+        onConfirm={emptyTrash}
       />
       <ConfirmDialog
         open={confirmClearAudit}

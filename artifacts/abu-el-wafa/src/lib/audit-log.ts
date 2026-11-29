@@ -15,6 +15,7 @@ export type AuditEventType =
   | 'library.erase'
   | 'document.delete'
   | 'document.restore'
+  | 'trash.purge'
   | 'trash.empty'
   | 'sync.pairing.approved'
   | 'sync.peer.removed';
