@@ -94,6 +94,9 @@ const fourWay = (u) => (w, h) => [unitPoly(u, w, h), unitPoly(u, w, h).map(([x, 
 const flipFour = (f) => (w, h) => [f(w, h), transform(f(w, h), w, h, 'flipY'),
   f(h, w).map(([x, y]) => [y, x]), f(h, w).map(([x, y]) => [w - y, x])];
 
+/** Lemniscate (figure eight lying on its side) filling a w x h box, starting and ending at the right tip. */
+const lemniscate = (w, h) => Array.from({ length: 72 }, (_, i) => { const t = (2 * Math.PI * i) / 72; return [(w * (1 + Math.cos(t))) / 2, (h * (1 + Math.sin(2 * t))) / 2]; });
+
 // Each entry builds the closed outlines (one per orientation) for a box of size w x h. The tag marks the entry.
 const TEMPLATES = [
   { kind: 'roundrect', build: (w, h) => [0.13, 0.2, 0.28, 0.36].map((k) => roundRect(w, h, Math.min(w, h) * k)) }, // @roundrect
@@ -102,6 +105,7 @@ const TEMPLATES = [
   { kind: 'crescent', build: (w, h) => [crescent(w, h), transform(crescent(w, h), w, h, 'flipX'), crescent(h, w).map(([x, y]) => [y, x]), crescent(h, w).map(([x, y]) => [y, x]).map(([x, y]) => [x, h - y])] }, // @crescent
   { kind: 'bubble', build: (w, h) => [bubble(w, h, false), bubble(w, h, true)] }, // @bubble
   { kind: 'blockarrow', build: fourWay(BLOCK_ARROW) }, // @blockarrow
+  { kind: 'infinity', wide: true, build: (w, h) => [lemniscate(w, h)] }, // @infinity
   { kind: 'bolt', build: (w, h) => [unit(BOLT)(w, h), unit(BOLT)(w, h).map(([x, y]) => [w - x, y])] }, // @bolt
 ];
 
@@ -125,6 +129,7 @@ export function matchShapeTemplate(points, box, { maxMean = 0.028, maxWorst = 0.
   if (!stroke) return null;
   let best = null;
   for (const template of TEMPLATES) {
+    if (template.wide && w < h * 1.4) continue;
     for (const outline of template.build(w, h)) {
       const dense = resample(outline, 160, true);
       if (!dense) continue;
@@ -193,6 +198,7 @@ const OPEN_TEMPLATES = [
   { kind: 'paren', tall: true, smooth: true, unit: mirrorX(PAREN) }, // @paren
   { kind: 'bracket-curly', tall: true, smooth: true, unit: CURLY }, // @curly
   { kind: 'bracket-curly', tall: true, smooth: true, unit: mirrorX(CURLY) }, // @curly
+  { kind: 'infinity', tall: false, wide: true, smooth: false, unit: null, build: lemniscate }, // @infinity
   { kind: 'bracket-angle', tall: false, straight: true, unit: ANGLE }, // @angle
   { kind: 'bracket-angle', tall: false, straight: true, unit: mirrorX(ANGLE) }, // @angle
 ];
@@ -207,7 +213,8 @@ export function matchOpenTemplate(points, box, { maxMean = 0.03, maxWorst = 0.08
   let best = null;
   for (const template of OPEN_TEMPLATES) {
     if (template.tall && h < w * 1.5) continue;
-    const outline = template.smooth ? catmull(scaleTo(template.unit, w, h)) : scaleTo(template.unit, w, h);
+    if (template.wide && w < h * 1.4) continue;
+    const outline = template.build ? template.build(w, h) : template.smooth ? catmull(scaleTo(template.unit, w, h)) : scaleTo(template.unit, w, h);
     const dense = resample(outline, 200, false);
     if (!dense) continue;
     const forward = chamfer(stroke, dense), backward = chamfer(dense, stroke);
