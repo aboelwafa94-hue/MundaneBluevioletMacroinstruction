@@ -1273,8 +1273,7 @@ export default function WorkspaceRoute() {
     setFloatingFitRevision((revision) => revision + 1);
   };
 
-  const isSplitLayoutActive = (layout.mode === 'split' || layout.mode === 'compare') && !layout.maximizedPane;
-  const renderEdgeHandles = (handlePane?: WorkspacePane) => {
+  const renderEdgeHandles = () => {
     if (sharedWhiteboardPane || fileDrawerSettings.mode !== 'handle') return null;
     return (['left', 'right'] as const).map((edge) => {
         const action = workspaceFileDrawerActionForEdge(fileDrawerSettings, edge);
@@ -1285,16 +1284,12 @@ export default function WorkspaceRoute() {
           : action === 'open-documents'
             ? t('فتح الملفات المفتوحة', 'Open open documents')
             : shortcut ? t(shortcut.ar, shortcut.en) : t('تنفيذ اختصار الحافة', 'Run edge shortcut');
-        return <button key={edge} type="button" data-testid={handlePane ? `workspace-edge-handle-${handlePane}-${edge}` : `workspace-edge-handle-${edge}`} aria-label={label} title={label}
+        return <button key={edge} type="button" data-testid={`workspace-edge-handle-${edge}`} aria-label={label} title={label}
           onPointerDown={(event) => beginEdgeGesture(edge, event, true)}
           onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
           onClick={() => {
             if (suppressHandleClick.current) { suppressHandleClick.current = false; return; }
-            if (handlePane) {
-              // Each split pane has its own handle: focus that pane first so the drawer acts on its file.
-              paneFocus(handlePane);
-              window.setTimeout(() => activateDrawerAction(edge), 60);
-            } else activateDrawerAction(edge);
+            activateDrawerAction(edge);
           }}
           style={androidEdgeGestures ? {
             width: edgeZoneSettings.widthPx,
@@ -1354,7 +1349,6 @@ export default function WorkspaceRoute() {
         onShowScientificLibraryShortcutChange={setShowScientificLibraryShortcut}
         onOpenScientificLibrary={openScientificLibrary}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
-      {isSplitLayoutActive && renderEdgeHandles(pane)}
       {layout.mode !== 'single' && !isFullscreen && !sharedWhiteboardPane && (
         <div className="theme-chrome absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
           <span className="px-1 text-[10px] text-muted-foreground">{pane === 'primary' ? t('أساسي', 'Primary') : t('ثانوي', 'Secondary')}</span>
@@ -1683,7 +1677,7 @@ export default function WorkspaceRoute() {
                 : cn(androidEdgeGestures ? 'right-7' : 'right-5', !androidEdgeGestures && 'bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent'))} />
         )
       ))}
-      {!isSplitLayoutActive && renderEdgeHandles()}
+      {renderEdgeHandles()}
       {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
         <div data-testid="fullscreen-floating-actions" className="pointer-events-auto absolute right-3 top-3 z-[90] flex items-center gap-2">
           <button type="button" data-testid="button-fullscreen-floating-toggle"
@@ -1710,9 +1704,8 @@ export default function WorkspaceRoute() {
                 className={cn('absolute inset-0 grid place-items-center touch-none bg-border/70 hover:bg-[hsl(var(--petrol))]', layout.orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize', draggingDivider && 'bg-[hsl(var(--petrol))]')}>
                 <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
               </div>
-              {/* The divider controls sit on their own chip so the icons never touch each
-                  other or the divider line underneath them. */}
-              <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-border/60 bg-[hsl(221_46%_7%/0.92)] p-1 shadow-lg backdrop-blur-sm',
+              {/* Same small, faint icons as before; only the spacing between them changed so they never touch. */}
+              <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2',
                 layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
                 <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
                   aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
@@ -7177,8 +7170,8 @@ function Workspace({
           </div>
         )}
         </WorkspaceToolbarPortal>
-        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled && !sharedPaneLayout}>
-        {(shortcutOwner || sharedPaneLayout) && (layer === 'board' || meta?.kind === 'pdf' || meta?.kind === 'pptx') && (
+        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
+        {shortcutOwner && (layer === 'board' || meta?.kind === 'pdf' || meta?.kind === 'pptx') && (
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
             className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0"

@@ -259,7 +259,7 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /documentSettingKey\(QUICK_COLORS_KEY, docId\)/);
   assert.match(workspace, /data-testid="workspace-document-loading"/);
   assert.match(workspace, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
-  assert.match(workspace, /data-testid=\{handlePane \? `workspace-edge-handle-\$\{handlePane\}-\$\{edge\}` : `workspace-edge-handle-\$\{edge\}`\}/);
+  assert.match(workspace, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
   assert.match(workspace, /data-testid=\{`sidebar-file-\$\{d\.id\}`\}\s+onPointerDown=\{\(event\) => beginLibraryFilePointerDrag\(d\.id, event\)\}/);
   assert.match(workspace, /filesOpen \? 'z-\[90\]' : 'z-\[35\]'/);
   assert.match(workspace, /data-testid=\{`workspace-open-doc-\$\{docId\}`\}\s+onPointerDown=\{\(event\) => beginOpenDocumentDrag\(docId, event\)\}/);
