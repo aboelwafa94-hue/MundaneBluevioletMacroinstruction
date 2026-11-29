@@ -20,5 +20,6 @@ test('the laser dot keeps its red default until a colour was picked', () => {
   assert.match(pointer, /#ff2a2a 34%/);
   const remote = read('./remote.tsx');
   assert.match(remote, /laserDotColor\?: string/);
-  assert.doesNotMatch(remote, /DEFAULT_PRESENTER[^}]*laserDotColor/s);
+  const defaults = remote.slice(remote.indexOf('export const DEFAULT_PRESENTER'), remote.indexOf('export const POINTER_COLORS'));
+  assert.doesNotMatch(defaults, /laserDotColor/);
 });
