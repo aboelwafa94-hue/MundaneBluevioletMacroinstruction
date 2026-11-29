@@ -383,6 +383,8 @@ interface AnnotationClipboard {
 function viewAnchor(layout: Layout, scrollTop: number, scrollLeft = 0) {
   return capturePageFlowAnchor(layout, scrollTop, scrollLeft);
 }
+const FIT_SETTLE_WINDOW_MS = 2000;
+
 export default function WorkspaceRoute() {
   const params = useParams<{ id: string }>();
   const id = params.id ?? '';
@@ -568,7 +570,8 @@ export default function WorkspaceRoute() {
       }
     }, 500);
   }, [
-    layout.openIds, layout.primaryId, libraryDocs, snapshotSession.initializationError,
+    layout.openIds, layout.primaryId, layout.secondaryId, layout.mode, layout.orientation, layout.ratio,
+    layout.activePane, layout.maximizedPane, layout.primaryViewSource, libraryDocs, snapshotSession.initializationError,
     snapshotSession.saveLatestSnapshot, snapshotSession.sessionId, snapshotSession.startupSnapshot, toast,
   ]);
   const persistSessionSnapshotNow = useCallback(() => {
@@ -1304,7 +1307,7 @@ export default function WorkspaceRoute() {
          sharedWhiteboardDocuments={layout.mode === 'single' ? [] : sharedWhiteboardDocuments}
         hidePinnedFullscreenExit={(layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary') || !!workspacePickerMode}
         preserveZoomOnResize={layout.mode !== 'single'}
-        fitOnResizeRevision={layout.mode === 'floating' && pane === 'secondary' ? floatingFitRevision : 0}
+        fitOnResizeRevision={layout.mode === 'floating' && pane === 'secondary' ? floatingFitRevision : (layout.mode === 'split' || layout.mode === 'compare') ? (layout.orientation === 'vertical' ? 1 : 2) : 0}
         zoomSyncEnabled={layout.syncZoom}
         zoomSyncRequest={zoomSyncRequest}
         onZoomChange={reportPaneZoom}
@@ -2787,6 +2790,9 @@ function Workspace({
     if (fit) setFitRequest((request) => request + 1);
   }, [fitOnResizeRevision, fit]);
   const fitApplied = useRef(false);
+  // Panes restored with a saved layout can be measured before they reach their real size;
+  // keep re-fitting during this short settle window so the first, tiny measurement never sticks.
+  const fitMountedAt = useRef(Date.now());
   const lastFitRequest = useRef(-1);
   const [normalRestoreReady, setNormalRestoreReady] = useState(false);
   const normalRestoreFrame = useRef(0);
@@ -3793,7 +3799,8 @@ function Workspace({
         : current);
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
     if (layer === 'page' && !isFs && preserveZoomOnResize && pageSettings.preserveViewOnResize
-      && fitApplied.current && !explicitlyRequested && !toolbarInsetReflowPending.current) return;
+      && fitApplied.current && !explicitlyRequested && !toolbarInsetReflowPending.current
+      && Date.now() - fitMountedAt.current > FIT_SETTLE_WINDOW_MS) return;
     if (isPdfFullscreen && fit === 'stretch') {
       updateFittedZoom(1);
     } else if (isPdfFullscreen) {
