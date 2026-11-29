@@ -456,6 +456,38 @@ function singleWingArrowCandidate(points, diagonal) {
   };
 }
 
+/** One stroke that draws a chevron head, runs the shaft, and draws a second chevron head at the far end. */
+function doubleArrowCandidate(points, diagonal) {
+  if (points.length < 14) return null;
+  let a = points[0], b = points[1], span = 0;
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const d = distance(points[i], points[j]);
+      if (d > span) { span = d; a = points[i]; b = points[j]; }
+    }
+  }
+  if (span < 60 || span < diagonal * 0.8 || pathLength(points) > span * 3) return null;
+  const ux = (b.x - a.x) / span, uy = (b.y - a.y) / span;
+  const local = points.map((p) => ({ t: (p.x - a.x) * ux + (p.y - a.y) * uy, d: -(p.x - a.x) * uy + (p.y - a.y) * ux }));
+  const tolerance = Math.max(5, span * 0.07), zone = span * 0.3;
+  if (local.some(({ t, d }) => Math.abs(d) > tolerance && t > zone && t < span - zone)) return null;
+  const bins = new Set(local.filter(({ d }) => Math.abs(d) <= tolerance).map(({ t }) => Math.floor(clamp(t / span, 0, 0.999) * 6)));
+  if (bins.size < 6) return null;
+  for (const atFar of [false, true]) {
+    const wings = local.filter(({ t, d }) => (atFar ? t > span - zone : t < zone) && Math.abs(d) > tolerance);
+    for (const sign of [1, -1]) {
+      const side = wings.filter(({ d }) => d * sign > 0);
+      if (!side.length) return null;
+      const end = side.reduce((best, w) => (Math.abs(w.d) > Math.abs(best.d) ? w : best));
+      const inward = atFar ? span - end.t : end.t;
+      const angle = Math.atan2(Math.abs(end.d), inward);
+      const length = Math.hypot(inward, end.d);
+      if (inward <= 0 || angle < 0.25 || angle > 1.2 || length < span * 0.07 || length > span * 0.32) return null;
+    }
+  }
+  return { type: 'arrow', x1: a.x, y1: a.y, x2: b.x, y2: b.y, chevronHead: true, doubleHead: true, confidence: 0.96 };
+}
+
 function arrowCandidate(points, diagonal) {
   // A chevron-first stroke (wing, tip, wing, then the shaft back to the tail) is the same arrow drawn backwards.
   return arrowCandidateForward(points, diagonal) ?? arrowCandidateForward([...points].reverse(), diagonal);
@@ -660,6 +692,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   const diagonal = Math.hypot(box.width, box.height);
   if (!Number.isFinite(diagonal) || diagonal < 24) return null;
 
+  const doubleArrow = doubleArrowCandidate(points, diagonal);
+  if (doubleArrow && doubleArrow.confidence >= confidenceThreshold) return doubleArrow;
   const arrow = arrowCandidate(points, diagonal);
   if (arrow && arrow.confidence >= confidenceThreshold) return arrow;
   const singleWingArrow = singleWingArrowCandidate(points, diagonal);
