@@ -45,6 +45,7 @@ const BrushStudioDialog = lazy(() => import('@/components/brush-studio-dialog').
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
 export type ToolbarTheme = 'dark' | 'light';
+export type ToolbarThemeSetting = ToolbarTheme | 'auto';
 export type RadialIconStyle = 'classic' | 'modern3d';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type ToolbarItem = 'select' | 'pen' | 'pencil' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
@@ -80,13 +81,13 @@ export interface ToolbarState { dock: Dock; x: number; y: number; positioned: bo
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; locked: boolean; autoClose: boolean;
-  theme: ToolbarTheme; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
+  theme: ToolbarThemeSetting; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
   floatingBarAutoCollapse: boolean; floatingBarAutoCollapseDelay: number;
   animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialOrder: RadialOrderItem[]; floatingBarOrder: FloatingBarItem[]; radialTools: RadialToolItem[]; barTools: FloatingBarTool[]; barVisibleCount: number; barToolsRevision?: number;
   iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[]; closedRadialItemsRevision?: number; barVisibleCountRevision?: number; radialToolsRevision?: number;
 }
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
-  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'dark', radialIconStyle: 'classic', animationSpeed: 'normal',
+  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'auto', radialIconStyle: 'classic', animationSpeed: 'normal',
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
@@ -228,7 +229,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
       : DEFAULT_TOOLBAR_PRESENTATION.matepadIconSpacing,
     locked: typeof value?.locked === 'boolean' ? value.locked : DEFAULT_TOOLBAR_PRESENTATION.locked,
     autoClose: typeof value?.autoClose === 'boolean' ? value.autoClose : DEFAULT_TOOLBAR_PRESENTATION.autoClose,
-    theme: value?.theme === 'light' ? 'light' : 'dark',
+    theme: value?.theme === 'light' ? 'light' : value?.theme === 'dark' ? 'dark' : 'auto',
     radialIconStyle: value?.radialIconStyle === 'modern3d' ? 'modern3d' : 'classic',
     floatingBarTheme: value?.floatingBarTheme === 'dark' ? 'dark' : 'light',
     floatingBarIconStyle: value?.floatingBarIconStyle === 'classic' ? 'classic' : 'modern3d',
@@ -506,7 +507,7 @@ export interface FloatingToolbarProps {
   canManageDocumentAnnotations: boolean; hasDocumentAnnotationRecovery: boolean; canExportAnnotatedPdf: boolean;
   onClearCurrentPageAnnotations: () => void; onClearAllDocumentAnnotations: () => void; onRestoreDocumentAnnotations: () => void; onExportAnnotatedPdf: () => void;
   state: ToolbarState; onState: (s: ToolbarState) => void;
-  presentation: ToolbarPresentation; onPresentation: (s: ToolbarPresentation) => void;
+  presentation: ToolbarPresentation & { theme: ToolbarTheme }; onPresentation: (s: ToolbarPresentation) => void;
   smartDock: SmartDockConfig; onSmartDock: (config: SmartDockConfig) => void;
   onOpenCustomizeToolbar: () => void;
   penPresets: PenPreset[]; activePenPreset: number; onPenPreset: (index: number) => void;
@@ -4097,4 +4098,9 @@ function TBtn({ children, label, shortcut, onClick, active, disabled, testId, si
       <TooltipContent side={side}>{label}{shortcut && <span className="opacity-60 font-mono-num ms-1.5">{shortcut}</span>}</TooltipContent>
     </Tooltip>
   );
+}
+
+/** Resolves the 'auto' toolbar theme to the app theme; light/dark choices pass through. */
+export function resolveToolbarPresentationTheme(presentation: ToolbarPresentation, appTheme: ToolbarTheme): ToolbarPresentation & { theme: ToolbarTheme } {
+  return { ...presentation, theme: presentation.theme === 'auto' ? appTheme : presentation.theme };
 }

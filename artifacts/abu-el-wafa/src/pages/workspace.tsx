@@ -18,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/dialogs';
 import { AnnShape, AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
-import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
+import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, resolveToolbarPresentationTheme, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { AdvicePresentationDialog } from '@/components/advice-presentation-dialog';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
@@ -3087,6 +3087,16 @@ function Workspace({
     if (shortcutOwner) window.dispatchEvent(new Event('aew:floating-toolbar-state-change'));
   }, [shortcutOwner, tb]);
   useEffect(() => { if (shortcutOwner) writeJSON(TB_PRESENTATION_KEY, toolbarPresentation); }, [shortcutOwner, toolbarPresentation]);
+  const [appThemeMode, setAppThemeMode] = useState<'dark' | 'light'>(() => (typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light'));
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setAppThemeMode(root.classList.contains('dark') ? 'dark' : 'light');
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['class', 'data-aew-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  const resolvedToolbarPresentation = useMemo(() => resolveToolbarPresentationTheme(toolbarPresentation, appThemeMode), [toolbarPresentation, appThemeMode]);
   useEffect(() => { if (shortcutOwner) writeJSON(SMART_DOCK_KEY, smartDock); }, [shortcutOwner, smartDock]);
   useEffect(() => {
     if (isFs && shortcutOwner) setTb((current) => current.hidden ? { ...current, hidden: false } : current);
@@ -7930,8 +7940,8 @@ function Workspace({
             clearLabel={layer === 'board' ? t(`مسح سبورة الصفحة ${page}`, `Clear board ${page}`) : t(`مسح تعليقات الصفحة ${page}`, `Clear marks on page ${page}`)}
             state={tb}
             onState={setTb}
-            presentation={toolbarPresentation}
-            onPresentation={setToolbarPresentation}
+            presentation={resolvedToolbarPresentation}
+            onPresentation={(next) => setToolbarPresentation({ ...next, theme: next.theme === resolvedToolbarPresentation.theme ? toolbarPresentation.theme : next.theme })}
             smartDock={smartDock}
             onSmartDock={setSmartDock}
             onOpenCustomizeToolbar={() => goSettings('toolbar-customize')}

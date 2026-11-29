@@ -2336,7 +2336,7 @@ export default function SettingsCenterPage() {
                   onChange={(floatingBarAutoCollapseDelay) => updateToolbarPresentation({ floatingBarAutoCollapseDelay })} />}
               </>}
               {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-theme" label="مظهر الشريط" value={toolbarPresentation.theme} onChange={(theme) => updateToolbarPresentation({ theme: theme as ToolbarPresentation['theme'] })}
-                options={[{ value: 'dark', label: 'داكن' }, { value: 'light', label: 'فاتح' }]} />
+                options={[{ value: 'auto', label: 'تلقائي (مثل مظهر التطبيق)' }, { value: 'light', label: 'فاتح' }, { value: 'dark', label: 'داكن' }]} />
               }
               {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-animation" label="سرعة الحركة" value={toolbarPresentation.animationSpeed} onChange={(animationSpeed) => updateToolbarPresentation({ animationSpeed: animationSpeed as ToolbarPresentation['animationSpeed'] })}
                 options={[{ value: 'fast', label: 'سريعة' }, { value: 'normal', label: 'عادية' }, { value: 'slow', label: 'هادئة' }]} />
@@ -2523,7 +2523,7 @@ export default function SettingsCenterPage() {
                 </div>
                 <div className="rounded-xl border border-border bg-secondary p-4">
                   <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground"><span>معاينة مباشرة</span><span>{smartDock.edge === 'top' || smartDock.edge === 'bottom' ? 'أفقي' : 'رأسي'} · {smartDock.opacity}%</span></div>
-                  <div data-testid="smart-dock-live-preview" data-toolbar-theme={toolbarPresentation.theme} data-edge={smartDock.edge} className={cn('dock-preview mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
+                  <div data-testid="smart-dock-live-preview" data-toolbar-theme={toolbarPresentation.theme === 'auto' ? (typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light') : toolbarPresentation.theme} data-edge={smartDock.edge} className={cn('dock-preview mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
                     style={{ opacity: smartDock.opacity / 100, gap: `${Math.max(1, smartDock.spacing)}px` }}>
                     {smartDock.state === 'collapsed' ? <span className="rounded-full bg-[hsl(var(--gold)/.7)] px-5 py-1 text-[10px] text-background">مقبض إظهار</span> : smartDock.items.map((entry, index) => {
                       if (entry === 'separator' || entry === 'group') return <span key={`${entry}-preview-${index}`} aria-hidden className={cn('shrink-0 bg-[hsl(var(--gold)/.7)]', smartVertical ? 'h-px w-5' : 'h-5 w-px')} />;
