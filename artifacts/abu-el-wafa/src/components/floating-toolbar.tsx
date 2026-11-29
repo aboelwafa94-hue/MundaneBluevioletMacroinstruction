@@ -2386,6 +2386,72 @@ function Flyout({
   return portal ? createPortal(content, document.body) : content;
 }
 
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const valid = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#13213a';
+  const r = parseInt(valid.slice(1, 3), 16) / 255, g = parseInt(valid.slice(3, 5), 16) / 255, b = parseInt(valid.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s: max ? d / max : 0, v: max };
+}
+function hsvToHex(h: number, s: number, v: number): string {
+  const f = (n: number) => {
+    const k = (n + h / 60) % 6;
+    return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255).toString(16).padStart(2, '0');
+  };
+  return `#${f(5)}${f(3)}${f(1)}`;
+}
+
+/** Compact in-dialog colour picker: saturation/brightness square, hue strip, optional opacity. */
+function InlineColorPicker({ value, opacity, supportsOpacity, onChange, testId, t }: {
+  value: string; opacity: number; supportsOpacity: boolean;
+  onChange: (color: string, opacity: number) => void; testId: string; t: (ar: string, en: string) => string;
+}) {
+  const initial = hexToHsv(value);
+  const [hsv, setHsv] = useState(initial);
+  const [alpha, setAlpha] = useState(opacity);
+  const squareRef = useRef<HTMLDivElement | null>(null);
+  const emit = (next: { h: number; s: number; v: number }, nextAlpha: number) => {
+    setHsv(next);
+    setAlpha(nextAlpha);
+    onChange(hsvToHex(next.h, next.s, next.v), nextAlpha);
+  };
+  const pickAt = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = squareRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
+    const s = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const v = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height));
+    emit({ h: hsv.h, s, v }, alpha);
+  };
+  const hex = hsvToHex(hsv.h, hsv.s, hsv.v);
+  return <div className="space-y-2" data-testid={testId} dir="ltr">
+    <div ref={squareRef} data-testid={`${testId}-square`} role="slider" aria-label={t('التشبع والسطوع', 'Saturation and brightness')}
+      aria-valuetext={hex} tabIndex={0}
+      onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); pickAt(event); }}
+      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pickAt(event); }}
+      className="relative h-28 w-full touch-none rounded-lg border border-border/70"
+      style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${Math.round(hsv.h)} 100% 50%))` }}>
+      <span aria-hidden className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow"
+        style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, background: hex, boxShadow: '0 0 0 1px #000a' }} />
+    </div>
+    <input type="range" min={0} max={360} step={1} value={Math.round(hsv.h)} aria-label={t('الصبغة', 'Hue')}
+      data-testid={`${testId}-hue`} onChange={(event) => emit({ ...hsv, h: Number(event.target.value) }, alpha)}
+      className="h-3 w-full cursor-pointer appearance-none rounded-full"
+      style={{ background: 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' }} />
+    {supportsOpacity && <div className="flex items-center gap-2">
+      <span className="w-16 shrink-0 text-[11px]">{t('الشفافية', 'Opacity')}</span>
+      <input type="range" min={5} max={100} step={1} value={alpha} aria-label={t('الشفافية', 'Opacity')}
+        data-testid={`${testId}-opacity`} onChange={(event) => emit(hsv, Number(event.target.value))}
+        className="w-full accent-[hsl(var(--gold))]" />
+      <span className="w-9 shrink-0 text-end font-mono-num text-[11px]">{alpha}%</span>
+    </div>}
+    <div className="flex items-center gap-2 text-[11px]">
+      <span aria-hidden className="size-5 rounded-full border border-white/30" style={{ background: hex, opacity: alpha / 100 }} />
+      <span className="font-mono-num" data-testid={`${testId}-hex`}>{hex.toUpperCase()}</span>
+    </div>
+  </div>;
+}
+
 function CustomColorPicker({ value, onChange, testId, label }: {
   value: string;
   onChange: (color: string) => void;
@@ -3482,11 +3548,30 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           className={cn('size-8 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', selectedColor === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
           style={{ background: color }} />)}
       </div>
-      <CustomColorPicker value={selectedColor} onChange={chooseColor}
+      {fly === 'color' && prefix === 'radial'
+        ? <InlineColorPicker value={selectedColor} t={t}
+            opacity={quickColorEditSlot !== null ? (p.quickColorOpacities[quickColorEditSlot] ?? 100) : 100}
+            supportsOpacity={p.tool === 'pen' || p.tool === 'pencil' || p.tool === 'highlight' || p.tool === 'text' || SHAPES.includes(p.tool as ShapeTool)}
+            testId="radial-inline-color-picker"
+            onChange={(color, alpha) => {
+              if (quickColorEditSlot !== null) {
+                const next = replaceQuickColorSlot(p.quickColors, quickColorEditSlot, color);
+                if (next) {
+                  p.onQuickColors(next as [string, string, string]);
+                  const opacities = [...p.quickColorOpacities] as QuickColorOpacities;
+                  opacities[quickColorEditSlot] = alpha >= 100 ? null : alpha;
+                  p.onQuickColorOpacities(opacities);
+                  p.onQuickColor(color, alpha >= 100 ? undefined : alpha);
+                }
+              } else {
+                p.onQuickColor(color, alpha >= 100 ? undefined : alpha);
+              }
+            }} />
+        : <CustomColorPicker value={selectedColor} onChange={chooseColor}
         testId={penPalette ? `custom-pen-color-${prefix}` : `custom-color-${prefix}`}
         label={quickColorEditSlot !== null
           ? t('لون جديد للخانة السريعة', 'New quick-slot color')
-          : t('لوحة ألوان كاملة', 'Full color spectrum')} />
+          : t('لوحة ألوان كاملة', 'Full color spectrum')} />}
     </div>;
   };
   const applyMateQuickColor = (color: string, opacity: number | undefined, event: React.MouseEvent<HTMLButtonElement>, slotIndex: number) => {
@@ -3997,7 +4082,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         className={cn(
            'toolbar-popover-surface fixed z-[120] flex max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-2xl shadow-xl',
           radialToolSettings
-            ? 'radial-tool-settings-popover w-[min(340px,calc(100vw-16px))]'
+            ? cn('radial-tool-settings-popover w-[min(340px,calc(100vw-16px))]', (fly === 'color' || fly === 'width') && 'radial-tool-settings-compact')
              : 'max-h-[min(68dvh,440px)] p-2.5',
            ['eraser', 'pen', 'pencil', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'].includes(fly)
             ? radialToolSettings ? '' : 'w-[min(320px,calc(100vw-16px))]'

@@ -3277,3 +3277,6 @@ html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][da
 
 /* Render-only halo: very dark ink stays readable on a dark whiteboard. Nothing is saved into the strokes. */
 [data-board-background="dark"] [data-ink-dark="true"] { filter: drop-shadow(0 0 1.2px hsl(0 0% 100% / .95)) drop-shadow(0 0 .6px hsl(0 0% 100% / .8)); }
+
+/* Colour / thickness dialog: size to its content instead of the tall fixed sheet. */
+.radial-tool-settings-popover.radial-tool-settings-compact { height: auto; max-height: min(82dvh, 520px); }
