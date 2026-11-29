@@ -191,6 +191,8 @@ const OPEN_TEMPLATES = [
   { kind: 'bracket-square', tall: true, straight: true, unit: mirrorX(SQUARE) }, // @square
   { kind: 'paren', tall: true, smooth: true, unit: PAREN }, // @paren
   { kind: 'paren', tall: true, smooth: true, unit: mirrorX(PAREN) }, // @paren
+  { kind: 'bracket-curly', tall: true, smooth: true, unit: CURLY }, // @curly
+  { kind: 'bracket-curly', tall: true, smooth: true, unit: mirrorX(CURLY) }, // @curly
 ];
 
 /** Best matching open symbol for a single stroke, or null. `box` has minX/minY/width/height. */
