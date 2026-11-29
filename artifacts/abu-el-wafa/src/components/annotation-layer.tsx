@@ -793,6 +793,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
 const recognizedPolylineExtras = (shape: RecognizedShape): Partial<PolygonObj> => ({
   ...(shape.shapeKind ? { shapeKind: shape.shapeKind } : {}),
   ...(shape.arrowHead ? { arrowHead: true, chevronHead: true } : {}),
+  ...(shape.arrowHead && shape.doubleHead ? { doubleHead: true } : {}),
   ...(shape.smooth ? { smooth: true } : {}),
   ...(shape.breaks ? { breaks: shape.breaks } : {}),
   ...(shape.straightSegments ? { straightSegments: true } : {}),

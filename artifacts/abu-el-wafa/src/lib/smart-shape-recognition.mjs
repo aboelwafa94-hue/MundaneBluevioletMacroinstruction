@@ -558,6 +558,43 @@ function curvedArrowCandidateForward(points, diagonal) {
   return shape;
 }
 
+/** Chevron head drawn first (wing, tip, wing, back to the tip), then a curved arrow with its own head at the end. */
+function doubleCurvedArrowCandidateForward(points, diagonal) {
+  const samples = points.length > 180
+    ? Array.from({ length: 180 }, (_, i) => points[Math.round(i * (points.length - 1) / 179)])
+    : points;
+  if (samples.length < 24) return null;
+  const tolerance = Math.max(5, diagonal * 0.09);
+  for (let j = 4; j < Math.floor(samples.length * 0.4); j++) {
+    const tip = samples[j];
+    let tipFirst = -1, nearest = Infinity;
+    for (let k = 1; k < j - 1; k++) {
+      const d = distance(tip, samples[k]);
+      if (d < nearest) { nearest = d; tipFirst = k; }
+    }
+    if (tipFirst < 1 || nearest > tolerance) continue;
+    const wingA = samples[0];
+    const wingB = samples.slice(tipFirst + 1, j).reduce((best, point) => (distance(tip, point) > distance(tip, best) ? point : best), samples[tipFirst + 1]);
+    const aLen = distance(tip, wingA), bLen = distance(tip, wingB);
+    if (aLen < diagonal * 0.07 || bLen < diagonal * 0.07 || aLen > diagonal * 0.32 || bLen > diagonal * 0.32) continue;
+    const rest = curvedArrowCandidateForward(samples.slice(j), diagonal);
+    if (!rest) continue;
+    const start = { x: rest.points[0], y: rest.points[1] };
+    const next = { x: rest.points[2], y: rest.points[3] };
+    const along = { x: next.x - start.x, y: next.y - start.y };
+    const a = { x: wingA.x - tip.x, y: wingA.y - tip.y }, b = { x: wingB.x - tip.x, y: wingB.y - tip.y };
+    if ((along.x * a.y - along.y * a.x) * (along.x * b.y - along.y * b.x) >= 0) continue;
+    const angle = (v) => Math.acos(clamp((along.x * v.x + along.y * v.y) / (Math.hypot(along.x, along.y) * Math.hypot(v.x, v.y)), -1, 1));
+    if ([angle(a), angle(b)].some((value) => value < 0.25 || value > 1.3)) continue;
+    return { ...rest, doubleHead: true, confidence: 0.96 };
+  }
+  return null;
+}
+
+function doubleCurvedArrowCandidate(points, diagonal) {
+  return doubleCurvedArrowCandidateForward(points, diagonal) ?? doubleCurvedArrowCandidateForward([...points].reverse(), diagonal);
+}
+
 function curvedArrowCandidate(points, diagonal) {
   return curvedArrowCandidateForward(points, diagonal) ?? curvedArrowCandidateForward([...points].reverse(), diagonal);
 }
@@ -800,6 +837,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
 
   const doubleArrow = doubleArrowCandidate(points, diagonal);
   if (doubleArrow && doubleArrow.confidence >= confidenceThreshold) return doubleArrow;
+  const doubleCurved = doubleCurvedArrowCandidate(points, diagonal);
+  if (doubleCurved && doubleCurved.confidence >= confidenceThreshold) return doubleCurved;
   const arrow = arrowCandidate(points, diagonal);
   const curvedArrow = arrow ? null : curvedArrowCandidate(points, diagonal);
   if (curvedArrow && curvedArrow.confidence >= confidenceThreshold) return curvedArrow;

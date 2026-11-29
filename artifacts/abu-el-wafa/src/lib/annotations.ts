@@ -93,6 +93,8 @@ export interface PolygonObj extends ShapeStyle {
   heart?: boolean;
   /** Recognised arrow/curved arrow: open chevron head with round caps. */
   chevronHead?: boolean;
+  /** Recognised curved arrow with a chevron head at both ends. */
+  doubleHead?: boolean;
   /** Recognised template shape (plus, bubble, ...): drawn as a straight polygon, no per-vertex handles. */
   shapeKind?: string;
 }
@@ -614,7 +616,7 @@ export function arrowChevronPath(o: ShapeObj): string {
 }
 
 /** Chevron head(s) at the end of a polyline arrow (and its start when `doubleHead`). */
-export function polylineChevronPath(o: Pick<PolygonObj, 'points' | 'width'>): string {
+export function polylineChevronPath(o: Pick<PolygonObj, 'points' | 'width' | 'doubleHead'>): string {
   const n = Math.floor(o.points.length / 2);
   if (n < 2) return '';
   const dir = (from: number, to: number, step: number) => {
@@ -622,7 +624,9 @@ export function polylineChevronPath(o: Pick<PolygonObj, 'points' | 'width'>): st
     while (k !== to && Math.hypot(o.points[to * 2]! - o.points[k * 2]!, o.points[to * 2 + 1]! - o.points[k * 2 + 1]!) < 0.01) k += step;
     return Math.atan2(o.points[to * 2 + 1]! - o.points[k * 2 + 1]!, o.points[to * 2]! - o.points[k * 2]!);
   };
-  return chevronHeadPath(o.points[(n - 1) * 2]!, o.points[(n - 1) * 2 + 1]!, dir(n - 2, n - 1, -1), o.width);
+  const end = chevronHeadPath(o.points[(n - 1) * 2]!, o.points[(n - 1) * 2 + 1]!, dir(n - 2, n - 1, -1), o.width);
+  if (!o.doubleHead) return end;
+  return end + chevronHeadPath(o.points[0]!, o.points[1]!, dir(1, 0, -1), o.width);
 }
 
 export function polylineArrowHead(o: Pick<PolygonObj, 'points' | 'width'>): string {
