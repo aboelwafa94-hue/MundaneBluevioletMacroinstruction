@@ -1,3 +1,4 @@
+import { matchOpenTemplate, matchShapeTemplate } from './shape-templates.mjs';
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -828,6 +829,14 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   }
   const circleAlmostClosed = !isClosed && nearlyClosedCircle(points, diagonal, profile);
   if (!isClosed && !circleAlmostClosed) {
+    const symbol = matchOpenTemplate(points, box);
+    if (symbol) {
+      return {
+        type: 'polyline', points: symbol.points.flat(), shapeKind: symbol.kind, confidence: 0.95,
+        ...(symbol.straight ? { straightSegments: true } : {}), ...(symbol.smooth ? { smooth: true } : {}),
+        ...(symbol.breaks ? { breaks: symbol.breaks } : {}),
+      };
+    }
     const arc = arcCandidate(points, diagonal);
     if (arc && arc.confidence >= confidenceThreshold) return arc;
     const axes = axesCandidate(points, diagonal);
@@ -852,6 +861,10 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   if (star && star.confidence >= confidenceThreshold) return star;
   const heart = heartCandidate(points, box);
   if (heart && heart.confidence >= confidenceThreshold) return heart;
+  const template = matchShapeTemplate(points, box);
+  if (template) {
+    return { type: 'polyline', points: template.points.flat(), closed: true, shapeKind: template.kind, confidence: 0.95 };
+  }
   const triangle = triangleCandidate(points, vertices, diagonal);
   if (triangle && triangle.confidence >= confidenceThreshold) return triangle;
   const rectangle = rectangleCandidate(points, box, diagonal);

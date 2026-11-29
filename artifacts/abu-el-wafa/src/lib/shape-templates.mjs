@@ -87,26 +87,16 @@ const transform = (pts, w, h, kind) => pts.map(([x, y]) => {
 });
 
 // Each entry builds a closed outline for a box of size w x h.
+const rotated = (pts, w, h) => pts.map(([x, y]) => [h - y, x]);
+const unitPoly = (u, w, h) => u.map(([x, y]) => [x * w, y * h]);
+const fourWay = (u) => (w, h) => [unitPoly(u, w, h), unitPoly(u, w, h).map(([x, y]) => [x, h - y]),
+  unitPoly(u, h, w).map(([x, y]) => [y, x]), unitPoly(u, h, w).map(([x, y]) => [w - y, x])];
+const flipFour = (f) => (w, h) => [f(w, h), transform(f(w, h), w, h, 'flipY'),
+  f(h, w).map(([x, y]) => [y, x]), f(h, w).map(([x, y]) => [w - y, x])];
+
+// Each entry builds the closed outlines (one per orientation) for a box of size w x h. The tag marks the entry.
 const TEMPLATES = [
-  { kind: 'roundrect', build: (w, h) => [roundRect(w, h, Math.min(w, h) * 0.22)] },
-  { kind: 'plus', build: (w, h) => [plusUnit(w, h)] },
-  {
-    kind: 'semicircle',
-    build: (w, h) => [halfEllipse(w, h), transform(halfEllipse(w, h), w, h, 'flipY'),
-      halfEllipse(h, w).map(([x, y]) => [y, x]), halfEllipse(h, w).map(([x, y]) => [h - y, x]).map(([x, y]) => [w - x, y])]
-  },
-  {
-    kind: 'crescent',
-    build: (w, h) => [crescent(w, h), transform(crescent(w, h), w, h, 'flipX'),
-      crescent(h, w).map(([x, y]) => [y, x]), crescent(h, w).map(([x, y]) => [y, x]).map(([x, y]) => [x, h - y])]
-  },
-  { kind: 'bubble', build: (w, h) => [bubble(w, h, false), bubble(w, h, true)] },
-  {
-    kind: 'blockarrow',
-    build: (w, h) => [unit(BLOCK_ARROW)(w, h), unit(BLOCK_ARROW)(w, h).map(([x, y]) => [x, h - y]),
-      unit(BLOCK_ARROW)(h, w).map(([x, y]) => [y, x]), unit(BLOCK_ARROW)(h, w).map(([x, y]) => [h - y, x]).map(([x, y]) => [w - x, y])]
-  },
-  { kind: 'bolt', build: (w, h) => [unit(BOLT)(w, h), unit(BOLT)(w, h).map(([x, y]) => [w - x, y])] },
+  { kind: 'roundrect', build: (w, h) => [0.13, 0.2, 0.28, 0.36].map((k) => roundRect(w, h, Math.min(w, h) * k)) }, // @roundrect
 ];
 
 function chamfer(a, b) {
@@ -154,4 +144,68 @@ export function matchShapeTemplate(points, box, { maxMean = 0.028, maxWorst = 0.
 function corners(stroke, w, h) {
   const cs = [[0, 0], [w, 0], [w, h], [0, h]];
   return Math.min(...cs.map((c) => Math.min(...stroke.map((p) => dist(p, c)))));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Open single-stroke symbols (check mark, X mark, brackets). Same idea as above: a clean outline built for
+// the drawn box, accepted when the stroke follows it closely.
+
+function catmull(points, perSegment = 8) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(points.length - 1, i + 2)];
+    for (let k = 0; k < perSegment; k++) {
+      const t = k / perSegment, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map((c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3)));
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+const scaleTo = (pts, w, h) => pts.map(([x, y]) => [x * w, y * h]);
+const mirrorX = (pts) => pts.map(([x, y]) => [1 - x, y]);
+const CURLY = [[1, 0], [0.74, 0.02], [0.55, 0.1], [0.5, 0.22], [0.5, 0.38], [0.38, 0.46], [0.16, 0.49], [0, 0.5], [0.16, 0.51], [0.38, 0.54], [0.5, 0.62], [0.5, 0.78], [0.55, 0.9], [0.74, 0.98], [1, 1]];
+const PAREN = Array.from({ length: 25 }, (_, i) => { const y = i / 24; return [1 - 4 * y * (1 - y), y]; });
+const SQUARE = [[1, 0], [0, 0], [0, 1], [1, 1]];
+const ANGLE = [[1, 0], [0, 0.5], [1, 1]];
+
+const CHECK = [0.22, 0.32, 0.42].flatMap((apex) => [0.42, 0.56].map((startY) => (
+  { kind: 'check', tall: false, straight: true, unit: [[0, startY], [apex, 1], [1, 0]] })));
+const XMARK = [[0, 0], [1, 0], [0, 1], [1, 1]].flatMap(([sx, sy]) => [0, 1].map((connector) => {
+  const start = [sx, sy], end = [1 - sx, 1 - sy];
+  const corner = connector ? [end[0], start[1]] : [start[0], end[1]];
+  return { kind: 'xmark', tall: false, xmark: true, unit: [start, end, corner, [1 - corner[0], 1 - corner[1]]] };
+}));
+
+const OPEN_TEMPLATES = [
+];
+
+/** Best matching open symbol for a single stroke, or null. `box` has minX/minY/width/height. */
+export function matchOpenTemplate(points, box, { maxMean = 0.03, maxWorst = 0.085 } = {}) {
+  const w = box.width, h = box.height;
+  const diagonal = Math.hypot(w, h);
+  if (diagonal < 30) return null;
+  const stroke = resample(points.map((p) => [p.x - box.minX, p.y - box.minY]), 64, false);
+  if (!stroke) return null;
+  let best = null;
+  for (const template of OPEN_TEMPLATES) {
+    if (template.tall && h < w * 1.5) continue;
+    const outline = template.smooth ? catmull(scaleTo(template.unit, w, h)) : scaleTo(template.unit, w, h);
+    const dense = resample(outline, 200, false);
+    if (!dense) continue;
+    const forward = chamfer(stroke, dense), backward = chamfer(dense, stroke);
+    const mean = (forward.mean + backward.mean) / 2 / diagonal;
+    const worst = Math.max(forward.worst, backward.worst) / diagonal;
+    if (worst > maxWorst || mean > maxMean) continue;
+    if (!best || mean < best.mean) best = { template, mean, outline };
+  }
+  if (!best) return null;
+  const { template } = best;
+  const shift = (list) => list.map(([x, y]) => [x + box.minX, y + box.minY]);
+  if (template.xmark) {
+    // Drawn as two clean diagonals; the connector stays out of the result.
+    return { kind: 'xmark', score: best.mean, points: shift([[0, 0], [w, h], [w, 0], [0, h]]), breaks: [2], straight: false, smooth: false };
+  }
+  return { kind: template.kind, score: best.mean, points: shift(best.outline), breaks: null, straight: !!template.straight, smooth: !!template.smooth };
 }
