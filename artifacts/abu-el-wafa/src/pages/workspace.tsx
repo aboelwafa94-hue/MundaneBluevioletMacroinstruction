@@ -241,6 +241,8 @@ const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
 const MAIN_TOOLBAR_ITEMS_REVISION_KEY = 'aew:main-document-toolbar-revision';
 const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control';
 const WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY = 'aew:workspace-circuit-lab-shortcut-dismissed';
+// Hidden by default; the user turns it on in Settings > General.
+const WORKSPACE_CIRCUIT_LAB_SHORTCUT_ENABLED_KEY = 'aew:workspace-circuit-lab-shortcut-enabled';
 const documentSettingKey = (key: string, docId: string) => `${key}:${docId}`;
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' } & ReaderControlsVisibility;
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
@@ -439,9 +441,10 @@ export default function WorkspaceRoute() {
   });
   const [showCircuitLabShortcut, setShowCircuitLabShortcut] = useState(() => {
     try {
-      return localStorage.getItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY) !== '1';
+      return localStorage.getItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_ENABLED_KEY) === '1'
+        && localStorage.getItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY) !== '1';
     } catch {
-      return true;
+      return false;
     }
   });
   const dismissCircuitLabShortcut = () => {

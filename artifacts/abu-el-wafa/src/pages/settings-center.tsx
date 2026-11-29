@@ -921,6 +921,17 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(EDGE_ZONE_SETTINGS_KEY, edgeZone); }, [edgeZone]);
 
   const markSaved = () => setSaveAt(Date.now());
+  const [circuitShortcutShown, setCircuitShortcutShown] = useState(() => {
+    try { return localStorage.getItem('aew:workspace-circuit-lab-shortcut-enabled') === '1'; } catch { return false; }
+  });
+  const updateCircuitShortcutShown = (on: boolean) => {
+    setCircuitShortcutShown(on);
+    try {
+      localStorage.setItem('aew:workspace-circuit-lab-shortcut-enabled', on ? '1' : '0');
+      if (on) localStorage.removeItem('aew:workspace-circuit-lab-shortcut-dismissed');
+    } catch { /* optional preference */ }
+    markSaved();
+  };
   const updateAndroidInputPreferences = (patch: {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
@@ -1568,6 +1579,9 @@ export default function SettingsCenterPage() {
             <ChoiceButtons value={settings.startupBehavior} testPrefix="startup-behavior" onChange={(value) => updateSetting('startupBehavior', value as Settings['startupBehavior'])}
               options={[{ value: 'library', label: t('المكتبة', 'Library') }, { value: 'last-document', label: t('آخر مستند', 'Last document') }]} />
             <p className="mt-2 text-xs text-muted-foreground">{t('عند اختيار «آخر مستند»، تحفظ المكتبة آخر مستند فُتح وتعيد فتحه في بداية الجلسة التالية.', 'When selected, the app reopens the last document in the next session.')}</p>
+          </SettingCard>
+          <SettingCard id="circuit-lab-shortcut" title={t('اختصار مختبر الدوائر', 'Circuit lab shortcut')}>
+            <ToggleField testId="toggle-circuit-lab-shortcut" label={t('إظهار اختصار مختبر الدوائر بجانب تبويبات المستندات', 'Show the circuit lab shortcut next to the document tabs')} checked={circuitShortcutShown} onChange={updateCircuitShortcutShown} />
           </SettingCard>
           <SettingCard id="confirm-delete" title={t('تأكيد قبل الحذف', 'Confirm before deleting')}>
             <ToggleField testId="toggle-confirm-delete" label={t('اطلب تأكيدًا قبل حذف مستند أو مجلد', 'Ask before deleting a document or folder')} checked={settings.confirmBeforeDelete} onChange={(v) => updateSetting('confirmBeforeDelete', v)} />
