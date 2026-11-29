@@ -11,6 +11,9 @@ type PdfPageScrubberProps = {
   insetLeft: number;
   readerRef: { current: HTMLDivElement | null };
   isFullscreen: boolean;
+  // Vertical rail only: extra distance from the reader's right edge, used when another
+  // right-edge control (the PPTX slide arrows) occupies the edge itself.
+  rightOffset?: number;
   label: (page: number, pageCount: number) => string;
   onNavigate: (page: number) => void;
   onRequestPageInput: (page: number) => void;
@@ -26,6 +29,7 @@ export function PdfPageScrubber({
   insetLeft,
   readerRef,
   isFullscreen,
+  rightOffset = 0,
   label,
   onNavigate,
   onRequestPageInput,
@@ -242,7 +246,7 @@ export function PdfPageScrubber({
     ? {
       top: measuredInsets.top,
       bottom: measuredInsets.bottom,
-      right: measuredInsets.right,
+      right: measuredInsets.right + Math.max(0, rightOffset),
     }
     : {
       left: measuredInsets.left,

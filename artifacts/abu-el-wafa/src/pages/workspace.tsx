@@ -3643,7 +3643,9 @@ function Workspace({
   };
   const sourcePdfPageCount = meta?.kind === 'pdf' ? pdf?.numPages ?? meta.pageCount : 0;
   const pdfPageScrubberEnabled = meta?.kind === 'pdf' && layer === 'page' && pageCount > 1;
-  const compactPageControls = pdfPageScrubberEnabled || !isFs;
+  const pptxSlideScrubberEnabled = meta?.kind === 'pptx' && layer === 'page' && isFs && pageCount > 1;
+  const pageScrubberEnabled = pdfPageScrubberEnabled || pptxSlideScrubberEnabled;
+  const compactPageControls = pageScrubberEnabled || !isFs;
   const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom;
   const currentPdfSourcePage = Math.max(1, Math.min(
     sourcePdfPageCount || 1,
@@ -7222,10 +7224,10 @@ function Workspace({
                   </div>
                 )}
                 {showFullscreenPageZoomControls && fullscreenPageControlsShowNumber
-                  && (!pdfPageScrubberEnabled || fullscreenCounterEditing)
+                  && (!pageScrubberEnabled || fullscreenCounterEditing)
                   && mainToolbarItems.includes('zoom-controls')
                   && <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />}
-                {fullscreenPageControlsShowNumber && (!pdfPageScrubberEnabled || fullscreenCounterEditing) && (fullscreenCounterEditing ? (
+                {fullscreenPageControlsShowNumber && (!pageScrubberEnabled || fullscreenCounterEditing) && (fullscreenCounterEditing ? (
                   <form dir="ltr" onSubmit={(event) => {
                     event.preventDefault();
                     const requestedPage = Number.parseInt(fullscreenCounterValue, 10);
@@ -7524,7 +7526,7 @@ function Workspace({
           )}
         </div>
 
-        {pdfPageScrubberEnabled && (
+        {pageScrubberEnabled && (
           <PdfPageScrubber
             page={page}
             pageCount={pageCount}
@@ -7535,13 +7537,17 @@ function Workspace({
             insetLeft={toolbarReaderInsets.left}
             readerRef={containerRef}
             isFullscreen={isFs}
-            label={(currentPage, totalPages) => t(
+            rightOffset={pptxSlideScrubberEnabled ? 56 : 0}
+            label={(currentPage, totalPages) => pptxSlideScrubberEnabled ? t(
+              `مقبض الشرائح: الشريحة ${currentPage} من ${totalPages}. اسحبه للتنقل أو اضغط عليه لإدخال رقم.`,
+              `Slide scrubber: slide ${currentPage} of ${totalPages}. Drag to navigate or activate to enter a slide.`,
+            ) : t(
               `مقبض الصفحات: الصفحة ${currentPage} من ${totalPages}. اسحبه للتنقل أو اضغط عليه لإدخال رقم.`,
               `Page scrubber: page ${currentPage} of ${totalPages}. Drag to navigate or activate to enter a page.`,
             )}
             onNavigate={goPage}
             onRequestPageInput={(requestedPage) => {
-              if (isPdfFullscreen && isFs) {
+              if (isPdfFullscreen || isFullscreenPptx) {
                 setFullscreenCounterValue(String(requestedPage));
                 setFullscreenCounterEditing(true);
                 setFullscreenPageControlsLevel(2);

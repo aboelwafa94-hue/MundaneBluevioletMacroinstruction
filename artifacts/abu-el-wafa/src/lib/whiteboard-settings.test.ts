@@ -307,7 +307,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /fullscreenPageControlsShowNumber && \(/);
   assert.match(workspace, /showFullscreenPageZoomControls && mainToolbarItems\.includes\('zoom-controls'\)/);
    assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter"/);
-  assert.match(workspace, /const compactPageControls = pdfPageScrubberEnabled \|\| !isFs/);
+  assert.match(workspace, /const compactPageControls = pageScrubberEnabled \|\| !isFs/);
   assert.match(workspace, /: zoomBy\(1\.15\)/);
   assert.match(workspace, /: zoomBy\(1 \/ 1\.15\)/);
   assert.match(workspace, /: applyFitMode\('width'\)/);
