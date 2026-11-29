@@ -29,7 +29,7 @@ test('the exit chip fades to a quiet rest state instead of disappearing', () => 
 
 test('the hidden list covers every teaching surface and keeps the pen toggle', () => {
   assert.equal(STUDENT_MODE_KEY, 'aew:student-mode');
-  for (const id of ['main-document-toolbar', 'floating-toolbar', 'fullscreen-reader-controls', 'fullscreen-page-counter', 'pdf-page-scrubber', 'workspace-open-documents-drawer', 'quick-control-center', 'startup-advice-notice', 'dialog-advice-presentation']) {
+  for (const id of ['main-document-toolbar', 'floating-toolbar', 'fullscreen-reader-controls', 'fullscreen-page-counter', 'pdf-page-scrubber', 'workspace-open-documents-drawer', 'quick-control-center']) {
     assert.ok((STUDENT_MODE_HIDDEN_TESTIDS).includes(id), `${id} should hide`);
   }
   assert.ok((STUDENT_MODE_KEPT_TESTIDS).includes('button-pen-scroll-write-toggle'), 'the hand/pen toggle must stay');
@@ -41,7 +41,6 @@ test('the workspace hides every teaching surface and keeps the pen toggle', asyn
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../index.css', import.meta.url), 'utf8');
   const quick = await readFile(new URL('../components/quick-control-center.tsx', import.meta.url), 'utf8');
-  const advice = await readFile(new URL('../components/advice-startup-notice.tsx', import.meta.url), 'utf8');
 
   assert.match(workspace, /root\.setAttribute\('data-student-mode', 'true'\)/);
   assert.match(workspace, /data-testid="button-exit-student-mode"/);
@@ -50,10 +49,6 @@ test('the workspace hides every teaching surface and keeps the pen toggle', asyn
   assert.match(quick, /data-testid="quick-toggle-student-mode"/);
   assert.match(workspace, /data-student-arrows=\{studentMode \? \(studentArrowState\.visible \? 'visible' : 'hidden'\) : 'normal'\}/);
   assert.match(workspace, /opacity: studentMode \? studentArrowState\.opacity : undefined/);
-
-  // The advice card sits bottom-centre where the exit chip lives, so it stays off too.
-  assert.match(advice, /attributeFilter: \['data-student-mode'\]/);
-  assert.match(advice, /!visible \|\| !item \|\| studentModeOn/);
 
   for (const id of STUDENT_MODE_HIDDEN_TESTIDS) {
     assert.match(css, new RegExp(`html\\[data-student-mode="true"\\] \\[data-testid="${id}"\\]`), `${id} needs a hide rule`);

@@ -3260,9 +3260,7 @@ html[data-student-mode="true"] [data-testid="button-workspace-fullscreen-toggle"
 html[data-student-mode="true"] [data-testid="button-add-whiteboard-page-gesture"],
 html[data-student-mode="true"] [data-testid="fullscreen-page-controls-toggle"],
 html[data-student-mode="true"] [data-testid="inspiration-floating-button"],
-html[data-student-mode="true"] [data-testid="button-pptx-actions"],
-html[data-student-mode="true"] [data-testid="startup-advice-notice"],
-html[data-student-mode="true"] [data-testid="dialog-advice-presentation"] {
+html[data-student-mode="true"] [data-testid="button-pptx-actions"] {
   display: none !important;
 }
 

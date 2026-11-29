@@ -22,8 +22,6 @@ export const STUDENT_MODE_HIDDEN_TESTIDS = [
   'button-add-whiteboard-page-gesture',
   'inspiration-floating-button',
   'button-pptx-actions',
-  'startup-advice-notice',
-  'dialog-advice-presentation',
 ] as const;
 
 /** Controls that stay on screen in student mode. */
