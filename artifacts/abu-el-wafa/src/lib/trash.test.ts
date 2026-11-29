@@ -113,3 +113,53 @@ test('erasing the library also empties the trash', async () => {
   await db.clearAllData();
   assert.deepEqual(await listTrashEntries(), []);
 });
+
+test('restore brings back ink strokes, board layers and recovery records, not just the file', async () => {
+  const db = await reset();
+  const penStroke = {
+    id: 'ink-pen-1', type: 'pen', points: [12.5, 40, 18, 44, 26, 52], color: '#1f2937',
+    width: 2.5, opacity: 0.9, highlightInk: false, pressure: [0.4, 0.6, 0.9],
+  };
+  const highlighter = { id: 'ink-hl-1', type: 'highlight', points: [30, 60, 90, 60], color: '#fde047', width: 12, opacity: 0.35 };
+  const textNote = { id: 'text-1', type: 'text', x: 10, y: 20, text: 'ملاحظة', fontSize: 14, color: '#111827' };
+  const pageKey = db.annKey('ink-pdf', 'page', 2);
+  const boardKey = db.annKey('ink-pdf', 'board', 1);
+  await db.createDoc(meta('ink-pdf', 'صفحة فيها رسم'), new Blob([pdfBytes], { type: 'application/pdf' }), [
+    [pageKey, [penStroke, highlighter, textNote] as never],
+    [boardKey, [penStroke] as never],
+  ]);
+  await db.putBlob('ink-pdf', new Blob([pdfBytes], { type: 'application/pdf' }));
+
+  await db.deleteDoc('ink-pdf');
+  assert.deepEqual(await db.getAnnotations(pageKey), [], 'page ink leaves the library with the document');
+
+  const [entry] = await listTrashEntries();
+  assert.equal(entry.docId, 'ink-pdf');
+  assert.ok(entry.annotations.some(({ key }) => key === pageKey));
+  assert.ok(entry.annotations.some(({ key }) => key === boardKey));
+
+  await db.restoreDeletedDocument(entry.id);
+  assert.deepEqual(await db.getAnnotations(pageKey), [penStroke, highlighter, textNote], 'pen strokes, highlighter and text return exactly');
+  assert.deepEqual(await db.getAnnotations(boardKey), [penStroke], 'board-layer ink returns exactly');
+  assert.deepEqual(new Uint8Array(await (await db.getBlob('ink-pdf'))!.arrayBuffer()), pdfBytes);
+  assert.equal((await db.getDoc('ink-pdf'))?.title, 'صفحة فيها رسم');
+});
+
+test('annotation recovery records stored under the document prefix survive a delete and restore', async () => {
+  const db = await reset();
+  const pageKey = db.annKey('recover-pdf', 'page', 1);
+  await db.createDoc(meta('recover-pdf', 'صفحة'), new Blob([pdfBytes], { type: 'application/pdf' }), [
+    [pageKey, [{ id: 'ink-before-clear', type: 'pen', points: [1, 2, 3, 4] } as never]],
+  ]);
+  const cleared = await db.clearPdfAnnotations('recover-pdf');
+  assert.ok(cleared.clearedCount >= 1);
+  assert.equal(await db.hasPdfAnnotationRecovery('recover-pdf'), true);
+
+  await db.deleteDoc('recover-pdf');
+  const [entry] = await listTrashEntries();
+  assert.ok(entry.annotations.some(({ key }) => key === 'recover-pdf::recycle::pdf-annotations'));
+
+  await db.restoreDeletedDocument(entry.id);
+  assert.equal(await db.hasPdfAnnotationRecovery('recover-pdf'), true, 'the recovery record comes back verbatim, not reshaped');
+  assert.equal((await db.getDoc('recover-pdf'))?.title, 'صفحة');
+});

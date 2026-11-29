@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AUDIT_LOG_LIMIT, clearAuditLog, listAuditEvents, logAuditEvent } from './audit-log';
+import { AUDIT_LOG_LIMIT, clearAuditLog, listAuditEvents, logAuditEvent, verifyAuditChain } from './audit-log';
 
 class MemoryStorage {
   private values = new Map<string, string>();
@@ -107,4 +107,70 @@ test('backup, delete, and restore paths record audit events without breaking on 
   assert.equal(events[1].detail?.title, 'ملف');
   assert.equal(typeof events[1].detail?.trash, 'boolean');
   await clearAuditLog();
+});
+
+async function tamperWithEvent(target: { id: string }, patch: Record<string, unknown> | null) {
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('abu-el-wafa-audit', 1);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('events', 'readwrite');
+      const store = tx.objectStore('events');
+      if (patch) {
+        const get = store.get(target.id);
+        get.onsuccess = () => store.put({ ...(get.result as Record<string, unknown>), ...patch });
+      } else {
+        store.delete(target.id);
+      }
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
+test('the hash chain verifies a clean log and exposes an edited or removed entry', async () => {
+  await clearAuditLog();
+  await logAuditEvent('backup.export', { docs: 1 });
+  await logAuditEvent('document.delete', { docId: 'a' });
+  await logAuditEvent('library.erase', { docs: 0 });
+  const clean = await verifyAuditChain();
+  assert.equal(clean.ok, true);
+  assert.equal(clean.checked, 2, 'both links between three entries are verified');
+
+  const events = await listAuditEvents(10);
+  const middle = events[1];
+  await tamperWithEvent(middle, { type: 'backup.import' });
+  const edited = await verifyAuditChain();
+  assert.equal(edited.ok, false);
+  assert.equal(edited.brokenId, middle.id, 'an edited entry breaks the chain at that entry');
+
+  await clearAuditLog();
+  await logAuditEvent('backup.export', { docs: 1 });
+  await logAuditEvent('document.delete', { docId: 'a' });
+  await logAuditEvent('library.erase', { docs: 0 });
+  const again = await listAuditEvents(10);
+  await tamperWithEvent(again[1], null);
+  const removed = await verifyAuditChain();
+  assert.equal(removed.ok, false, 'a deleted entry breaks the chain');
+  await clearAuditLog();
+});
+
+test('no app UI path can clear or edit the audit log', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = new URL('../', import.meta.url).pathname;
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (!/\.(ts|tsx|mjs|js)$/.test(entry.name) || /\.test\./.test(entry.name)) continue;
+      if (full.endsWith(path.join('lib', 'audit-log.ts'))) continue;
+      const source = fs.readFileSync(full, 'utf8');
+      if (/clearAuditLog|button-clear-audit-log|verifyAuditChain\(\)\s*;?\s*(await)?\s*clear/.test(source)) offenders.push(full);
+    }
+  };
+  walk(root);
+  assert.deepEqual(offenders, [], 'only audit-log.ts may reference clearing the log');
 });

@@ -218,11 +218,15 @@ export async function restoreDeletedDocument(trashId: string): Promise<void> {
   const blob = entry.blob
     ? new Blob([Uint8Array.from(atob(entry.blob.data), (char) => char.charCodeAt(0))], { type: entry.blob.type })
     : undefined;
-  const annotations = entry.annotations.map(({ key, value }) => [
-    key,
-    ((value as { objects?: AnnObj[] } | null)?.objects ?? []) as AnnObj[],
-  ] as [string, AnnObj[]]);
-  await createDoc(meta, blob, annotations);
+  await createDoc(meta, blob);
+  // Restore the annotation records verbatim so ink strokes, page/board layers and
+  // any recovery records come back exactly as they were stored.
+  if (entry.annotations.length) {
+    await run(['annotations'], 'readwrite', async (tx) => {
+      const store = tx.objectStore('annotations');
+      for (const { key, value } of entry.annotations) await req(store.put(value, key));
+    });
+  }
   await removeTrashEntry(trashId);
   await logAuditEvent('document.restore', { docId: entry.docId, title: entry.title });
 }

@@ -95,7 +95,7 @@ import {
   storageEstimate,
 } from '@/lib/db';
 import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
-import { AUDIT_LOG_LIMIT, clearAuditLog, listAuditEvents, logAuditEvent, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
+import { AUDIT_LOG_LIMIT, listAuditEvents, logAuditEvent, verifyAuditChain, type AuditChainResult, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
 import { clearTrash, listTrashEntries, removeTrashEntry, TRASH_ENTRY_LIMIT, type TrashEntry } from '@/lib/trash';
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
@@ -727,9 +727,9 @@ export default function SettingsCenterPage() {
   const [pendingBackupEncrypted, setPendingBackupEncrypted] = useState(false);
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [confirmClearAudit, setConfirmClearAudit] = useState(false);
   const [auditRefresh, setAuditRefresh] = useState(0);
   const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
+  const [auditChain, setAuditChain] = useState<AuditChainResult | null>(null);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
 
   useEffect(() => {
@@ -741,6 +741,9 @@ export default function SettingsCenterPage() {
     listTrashEntries()
       .then((entries) => { if (alive) setTrashEntries(entries); })
       .catch(() => { if (alive) setTrashEntries([]); });
+    verifyAuditChain()
+      .then((result) => { if (alive) setAuditChain(result); })
+      .catch(() => { if (alive) setAuditChain(null); });
     return () => { alive = false; };
   }, [activeSection, auditRefresh]);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
@@ -1476,13 +1479,6 @@ export default function SettingsCenterPage() {
     } catch (error) {
       toast({ title: t('تعذر تنزيل السجل', 'Could not download the audit log'), description: (error as Error).message, variant: 'destructive' });
     }
-  };
-
-  const clearAuditLogEntries = async () => {
-    await clearAuditLog();
-    setConfirmClearAudit(false);
-    setAuditRefresh((value) => value + 1);
-    toast({ title: t('تم مسح سجل الأحداث', 'Audit log cleared') });
   };
 
   const restoreBackup = async () => {
@@ -3249,7 +3245,7 @@ export default function SettingsCenterPage() {
               )}
             </div>
           </SettingCard>
-          <SettingCard id="audit-log" title="سجل الأحداث المحلي" description="يسجّل النسخ الاحتياطي والحذف والربط بين الأجهزة محليًا في تخزين منفصل، ولا يُحذف مع مسح المكتبة ولا يدخل داخل ملف النسخة الاحتياطية.">
+          <SettingCard id="audit-log" title="سجل الأحداث المحلي" description="يسجّل النسخ الاحتياطي والحذف والربط بين الأجهزة محليًا في تخزين منفصل، ولا يُحذف مع مسح المكتبة ولا يدخل داخل ملف النسخة الاحتياطية. لا يمكن مسحه من داخل التطبيق؛ الأحدث فقط يظهر، والأقدم يُستبدل تلقائيًا عند بلوغ 500 حدث.">
             <div className="space-y-3">
               {auditEvents.length === 0 ? (
                 <p className="text-xs text-muted-foreground">لا توجد أحداث مسجّلة بعد.</p>
@@ -3263,9 +3259,17 @@ export default function SettingsCenterPage() {
                   ))}
                 </ul>
               )}
+              {auditChain && auditEvents.length > 0 && (
+                <p data-testid="text-audit-chain-status" className={auditChain.ok ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+                  {!auditChain.ok
+                    ? 'سلسلة السجل غير متصلة؛ قد تكون بعض الأحداث عُدّلت من خارج التطبيق.'
+                    : auditChain.checked > 0
+                      ? `تم التحقق من سلسلة السجل (${auditChain.checked} رابطًا). لا يمكن مسح السجل من داخل التطبيق.`
+                      : 'السجل مختوم بالتتابع من أول حدث. لا يمكن مسحه من داخل التطبيق.'}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <button type="button" data-testid="button-download-audit-log" onClick={downloadAuditLog} className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تنزيل السجل</button>
-                <button type="button" data-testid="button-clear-audit-log" onClick={() => setConfirmClearAudit(true)} className="rounded-lg border border-destructive/60 px-3 py-2 text-xs text-destructive hover:bg-destructive/10">مسح السجل</button>
               </div>
             </div>
           </SettingCard>
@@ -3373,14 +3377,6 @@ export default function SettingsCenterPage() {
         description="ستُحذف النسخ المحفوظة من المستندات المحذوفة نهائيًا. لا يمكن التراجع بعد ذلك."
         confirmLabel="تفريغ السلة"
         onConfirm={emptyTrash}
-      />
-      <ConfirmDialog
-        open={confirmClearAudit}
-        onOpenChange={setConfirmClearAudit}
-        title="مسح سجل الأحداث؟"
-        description="سيُمسح سجل العمليات المحلي فقط. لا تُحذف المستندات ولا التعليقات ولا الإعدادات."
-        confirmLabel="مسح السجل"
-        onConfirm={clearAuditLogEntries}
       />
       <ConfirmDialog
         open={confirmRestore}

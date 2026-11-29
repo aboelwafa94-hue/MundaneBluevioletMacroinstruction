@@ -160,3 +160,38 @@ test('the encrypted envelope rejects short passphrases and tampered payloads', a
   await assert.rejects(decryptBackupText(tampered, 'long enough passphrase'), /كلمة المرور غير صحيحة أو الملف تالف/);
   assert.equal(await decryptBackupText(JSON.parse(await encryptBackupText('{"a":1}', 'long enough passphrase')), 'long enough passphrase'), '{"a":1}');
 });
+
+test('a wrong passphrase or a damaged file never touches the existing library', async () => {
+  const db = await resetLibrary();
+  await db.putFolder({ id: 'biology', name: 'أحياء', createdAt: 1, parentId: null });
+  await db.createDoc(meta('keep-me', 'الملف الحالي'), new Blob([pdfBytes], { type: 'application/pdf' }), [
+    [db.annKey('keep-me', 'page', 1), annotation('keep-mark')],
+  ]);
+  storage.setItem('aew:toolbar', JSON.stringify({ size: 0.8 }));
+
+  // A backup of a different library, so a successful import would be visible.
+  const other = await (async () => {
+    const copy = JSON.parse(await (await db.exportLocalBackup({ passphrase: 'correct horse battery' })).text()) as Record<string, unknown>;
+    return JSON.stringify(copy);
+  })();
+  const validEnvelope = JSON.parse(other) as { ciphertext: string };
+  const truncated = JSON.stringify({ ...validEnvelope, ciphertext: validEnvelope.ciphertext.slice(0, Math.floor(validEnvelope.ciphertext.length / 2)) });
+  const garbage = 'this is not a backup file at all \u0000\u0001';
+
+  const attempts: Array<[string, File, { passphrase?: string } | undefined, RegExp]> = [
+    ['wrong passphrase', new File([other], 'enc.json'), { passphrase: 'not the passphrase' }, /كلمة المرور غير صحيحة/],
+    ['no passphrase', new File([other], 'enc.json'), undefined, /مشفرة/],
+    ['truncated ciphertext', new File([truncated], 'truncated.json'), { passphrase: 'correct horse battery' }, /كلمة المرور غير صحيحة أو الملف تالف/],
+    ['garbage file', new File([garbage], 'garbage.json'), undefined, /Unexpected|JSON|token/i],
+    ['empty file', new File([''], 'empty.json'), undefined, /Unexpected|JSON|token/i],
+  ];
+
+  for (const [label, file, options, expected] of attempts) {
+    await assert.rejects(db.importLocalBackup(file, options), expected, label);
+    assert.equal((await db.getDoc('keep-me'))?.title, 'الملف الحالي', `${label} must not clear the library`);
+    assert.deepEqual(new Uint8Array(await (await db.getBlob('keep-me'))!.arrayBuffer()), pdfBytes, `${label} must not touch stored bytes`);
+    assert.deepEqual((await db.getAnnotations(db.annKey('keep-me', 'page', 1))).map((item) => item.id), ['keep-mark'], `${label} must not touch annotations`);
+    assert.deepEqual((await db.listFolders()).map((folder) => folder.id), ['biology'], `${label} must not touch folders`);
+    assert.equal(storage.getItem('aew:toolbar'), JSON.stringify({ size: 0.8 }), `${label} must not touch preferences`);
+  }
+});
