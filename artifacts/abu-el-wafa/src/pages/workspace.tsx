@@ -1705,7 +1705,7 @@ export default function WorkspaceRoute() {
                 <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
               </div>
               {/* Same small, faint icons as before; only the spacing between them changed so they never touch. */}
-              <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2',
+              <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-12',
                 layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
                 <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
                   aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
@@ -6945,8 +6945,8 @@ function Workspace({
 
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
-        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled && !sharedPaneLayout}>
-        {(shortcutOwner || sharedPaneLayout) && (
+        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
+        {shortcutOwner && (
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
@@ -8177,7 +8177,7 @@ function Workspace({
           confirmLabel={t('مسح كل صفحات الملف', 'Clear all document pages')}
           onConfirm={() => { setAnnotationClearPrompt(null); void clearAllDocumentAnnotations(); }}
         />
-        {layout && !isFs && !shortcutOwner && !sharedPaneLayout && (
+        {layout && !isFs && !shortcutOwner && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}

@@ -356,8 +356,8 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
 test('shared bottom dock keeps its collapse layout and removes only its duplicated quick actions', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const quickControls = await readFile(new URL('../components/quick-control-center.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /\{\(shortcutOwner || sharedPaneLayout\) && \(\s*<div data-testid="fullscreen-reader-controls"/);
-  assert.match(workspace, /\{layout && !isFs && !shortcutOwner && !sharedPaneLayout && \(/);
+  assert.match(workspace, /\{shortcutOwner && \(\s*<div data-testid="fullscreen-reader-controls"/);
+  assert.match(workspace, /\{layout && !isFs && !shortcutOwner && \(/);
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
   assert.match(workspace, /testId="button-toggle-whiteboard"/);
   assert.match(workspace, /testId="button-open-calculator"/);
