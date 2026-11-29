@@ -41,6 +41,7 @@ test('the workspace hides every teaching surface and keeps the pen toggle', asyn
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../index.css', import.meta.url), 'utf8');
   const quick = await readFile(new URL('../components/quick-control-center.tsx', import.meta.url), 'utf8');
+  const advice = await readFile(new URL('../components/advice-startup-notice.tsx', import.meta.url), 'utf8');
 
   assert.match(workspace, /root\.setAttribute\('data-student-mode', 'true'\)/);
   assert.match(workspace, /data-testid="button-exit-student-mode"/);
@@ -49,6 +50,16 @@ test('the workspace hides every teaching surface and keeps the pen toggle', asyn
   assert.match(quick, /data-testid="quick-toggle-student-mode"/);
   assert.match(workspace, /data-student-arrows=\{studentMode \? \(studentArrowState\.visible \? 'visible' : 'hidden'\) : 'normal'\}/);
   assert.match(workspace, /opacity: studentMode \? studentArrowState\.opacity : undefined/);
+
+  // The advice is meant to be shown to students, so student mode keeps it on
+  // screen and only lifts it clear of the exit chip at bottom centre.
+  assert.match(advice, /attributeFilter: \['data-student-mode'\]/);
+  assert.match(advice, /studentModeOn \? 'bottom-20 sm:bottom-24' : 'bottom-4 sm:bottom-6'/);
+  assert.match(advice, /data-student-lift=\{studentModeOn \? 'true' : undefined\}/);
+  for (const id of ['startup-advice-notice', 'dialog-advice-presentation']) {
+    assert.ok(!(STUDENT_MODE_HIDDEN_TESTIDS).includes(id), `${id} must stay visible in student mode`);
+    assert.doesNotMatch(css, new RegExp(`html\\[data-student-mode="true"\\] \\[data-testid="${id}"\\]`));
+  }
 
   for (const id of STUDENT_MODE_HIDDEN_TESTIDS) {
     assert.match(css, new RegExp(`html\\[data-student-mode="true"\\] \\[data-testid="${id}"\\]`), `${id} needs a hide rule`);
