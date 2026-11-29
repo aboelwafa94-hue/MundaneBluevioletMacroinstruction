@@ -456,6 +456,111 @@ function singleWingArrowCandidate(points, diagonal) {
   };
 }
 
+/** Least-squares circle through the points (Kasa fit). Returns null when they are collinear. */
+function fitCircle(points) {
+  const n = points.length;
+  const mx = points.reduce((sum, p) => sum + p.x, 0) / n, my = points.reduce((sum, p) => sum + p.y, 0) / n;
+  let suu = 0, suv = 0, svv = 0, suuu = 0, svvv = 0, suvv = 0, svuu = 0;
+  for (const p of points) {
+    const u = p.x - mx, v = p.y - my;
+    suu += u * u; suv += u * v; svv += v * v; suuu += u * u * u; svvv += v * v * v; suvv += u * v * v; svuu += v * u * u;
+  }
+  const det = suu * svv - suv * suv;
+  if (Math.abs(det) < 1e-9) return null;
+  const rhsU = (suuu + suvv) / 2, rhsV = (svvv + svuu) / 2;
+  const uc = (rhsU * svv - rhsV * suv) / det, vc = (suu * rhsV - suv * rhsU) / det;
+  const cx = mx + uc, cy = my + vc;
+  const radius = Math.sqrt(uc * uc + vc * vc + (suu + svv) / n);
+  const rms = Math.sqrt(points.reduce((sum, p) => sum + (Math.hypot(p.x - cx, p.y - cy) - radius) ** 2, 0) / n);
+  return { cx, cy, radius, rms };
+}
+
+/** Signed swept angle of the stroke around a fitted centre, and its start/end angles. */
+function sweepAround(points, circle) {
+  const angles = points.map((p) => Math.atan2(p.y - circle.cy, p.x - circle.cx));
+  let sweep = 0;
+  for (let i = 1; i < angles.length; i++) {
+    let delta = angles[i] - angles[i - 1];
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    sweep += delta;
+  }
+  return { sweep, start: angles[0] };
+}
+
+function arcPoints(circle, start, sweep) {
+  const steps = Math.max(8, Math.ceil(Math.abs(sweep) / 0.1));
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const a = start + (sweep * i) / steps;
+    return [circle.cx + circle.radius * Math.cos(a), circle.cy + circle.radius * Math.sin(a)];
+  }).flat();
+}
+
+/** A clean open circular arc: fitted circle, swept angle kept. */
+function arcCandidate(points, diagonal) {
+  if (pathLength(points) < 40) return null;
+  const circle = fitCircle(points);
+  if (!circle || circle.rms / circle.radius > 0.035 || circle.radius > diagonal * 3) return null;
+  const { sweep, start } = sweepAround(points, circle);
+  const degrees = Math.abs(sweep) * 180 / Math.PI;
+  if (degrees < 45 || degrees > 270) return null;
+  return {
+    type: 'polyline', points: arcPoints(circle, start, sweep), smooth: true, shapeKind: 'arc',
+    confidence: Math.min(0.97, 0.99 - circle.rms / circle.radius),
+  };
+}
+
+/** A single-bend curved shaft followed by a two-wing chevron head, drawn as a clean arc with a head. */
+function curvedArrowCandidateForward(points, diagonal) {
+  const candidates = [];
+  const samples = points.length > 180
+    ? Array.from({ length: 180 }, (_, i) => points[Math.round(i * (points.length - 1) / 179)])
+    : points;
+  const total = pathLength(samples);
+  if (samples.length < 10 || total < 60) return null;
+  const tolerance = Math.max(5, diagonal * 0.09);
+  for (let i = 5; i < samples.length - 3; i++) {
+    const tip = samples[i];
+    const shaftSamples = samples.slice(0, i + 1);
+    if (pathLength(shaftSamples) < total * 0.4 || distance(samples[0], tip) < diagonal * 0.35) continue;
+    for (let j = i + 2; j < samples.length - 1; j++) {
+      if (distance(tip, samples[j]) > tolerance) continue;
+      const farthest = (from, to) => samples.slice(from, to).reduce((best, point) => (distance(tip, point) > distance(tip, best) ? point : best), samples[from]);
+      const wingA = farthest(i + 1, j), wingB = farthest(j + 1, Math.min(samples.length, j + 40));
+      const aLen = distance(tip, wingA), bLen = distance(tip, wingB);
+      if (aLen < diagonal * 0.07 || bLen < diagonal * 0.07 || aLen > diagonal * 0.32 || bLen > diagonal * 0.32) continue;
+      const circle = fitCircle(shaftSamples);
+      if (!circle || circle.rms / circle.radius > 0.07) continue;
+      const { sweep, start } = sweepAround(shaftSamples, circle);
+      const degrees = Math.abs(sweep) * 180 / Math.PI;
+      if (degrees < 25 || degrees > 260) continue;
+      // Head wings are measured against the tangent of the curve at the tip.
+      const tipAngle = start + sweep;
+      const tangent = { x: -Math.sin(tipAngle) * Math.sign(sweep), y: Math.cos(tipAngle) * Math.sign(sweep) };
+      const a = { x: wingA.x - tip.x, y: wingA.y - tip.y }, b = { x: wingB.x - tip.x, y: wingB.y - tip.y };
+      if ((tangent.x * a.y - tangent.y * a.x) * (tangent.x * b.y - tangent.y * b.x) >= 0) continue;
+      const angle = (v) => Math.acos(clamp((-tangent.x * v.x - tangent.y * v.y) / Math.hypot(v.x, v.y), -1, 1));
+      if ([angle(a), angle(b)].some((value) => value < 0.25 || value > 1.3)) continue;
+      // The tip is the end of the longest shaft that still has a valid head after it.
+      const length = pathLength(shaftSamples);
+      candidates.push({
+          length, fit: circle.rms / circle.radius, balance: Math.abs(aLen - bLen) / (aLen + bLen), type: 'polyline', points: arcPoints(circle, start, sweep), smooth: true, arrowHead: true, chevronHead: true,
+          confidence: 0.95,
+      });
+    }
+  }
+  if (!candidates.length) return null;
+  // Samples inside the head bend the fit and unbalance the wings, so take the cleanest-fitting tip with the most even wings.
+  const bestFit = Math.min(...candidates.map((c) => c.fit));
+  const best = candidates.filter((c) => c.fit <= bestFit * 1.4 + 0.006).reduce((a, c) => (c.balance < a.balance ? c : a));
+  const { length: _length, fit: _fit, balance: _balance, ...shape } = best;
+  return shape;
+}
+
+function curvedArrowCandidate(points, diagonal) {
+  return curvedArrowCandidateForward(points, diagonal) ?? curvedArrowCandidateForward([...points].reverse(), diagonal);
+}
+
 /** One stroke that draws a chevron head, runs the shaft, and draws a second chevron head at the far end. */
 function doubleArrowCandidate(points, diagonal) {
   if (points.length < 14) return null;
@@ -695,6 +800,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   const doubleArrow = doubleArrowCandidate(points, diagonal);
   if (doubleArrow && doubleArrow.confidence >= confidenceThreshold) return doubleArrow;
   const arrow = arrowCandidate(points, diagonal);
+  const curvedArrow = arrow ? null : curvedArrowCandidate(points, diagonal);
+  if (curvedArrow && curvedArrow.confidence >= confidenceThreshold) return curvedArrow;
   if (arrow && arrow.confidence >= confidenceThreshold) return arrow;
   const singleWingArrow = singleWingArrowCandidate(points, diagonal);
   if (singleWingArrow && singleWingArrow.confidence >= confidenceThreshold) return singleWingArrow;
@@ -721,6 +828,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   }
   const circleAlmostClosed = !isClosed && nearlyClosedCircle(points, diagonal, profile);
   if (!isClosed && !circleAlmostClosed) {
+    const arc = arcCandidate(points, diagonal);
+    if (arc && arc.confidence >= confidenceThreshold) return arc;
     const axes = axesCandidate(points, diagonal);
     if (axes && axes.confidence >= confidenceThreshold) return axes;
     const cuboidTrace = cuboidTraceCandidate(points, diagonal);

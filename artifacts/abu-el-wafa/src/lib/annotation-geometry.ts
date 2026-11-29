@@ -149,6 +149,8 @@ export function geometryHandlePositions(object: EditableGeometry): GeometryHandl
   if (object.type === 'polyline' && object.crystal) return [];
   // A recognised cloud has many traced vertices; per-vertex handles would look like a ring of beads.
   if (object.type === 'polyline' && object.cloud) return [];
+  // Recognised template shapes and arcs are regular outlines: dragging single vertices would only break them.
+  if (object.type === 'polyline' && object.shapeKind) return [];
   if (object.type === 'angle') return [
     { id: 'vertex', x: object.vertex.x, y: object.vertex.y, kind: 'vertex' },
     { id: 'firstEnd', x: object.firstEnd.x, y: object.firstEnd.y, kind: 'endpoint' },

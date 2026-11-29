@@ -792,7 +792,8 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   /** Additive flags a recognised polyline carries beyond its points (template shapes, curved arrows, X marks). */
 const recognizedPolylineExtras = (shape: RecognizedShape): Partial<PolygonObj> => ({
   ...(shape.shapeKind ? { shapeKind: shape.shapeKind } : {}),
-  ...(shape.arrowHead ? { arrowHead: true, chevronHead: true, ...{ smooth: shape.smooth !== false } } : {}),
+  ...(shape.arrowHead ? { arrowHead: true, chevronHead: true } : {}),
+  ...(shape.smooth ? { smooth: true } : {}),
   ...(shape.breaks ? { breaks: shape.breaks } : {}),
   ...(shape.straightSegments ? { straightSegments: true } : {}),
 });
