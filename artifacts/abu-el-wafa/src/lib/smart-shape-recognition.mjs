@@ -546,7 +546,7 @@ function curvedArrowCandidateForward(points, diagonal) {
       const length = pathLength(shaftSamples);
       candidates.push({
           length, fit: circle.rms / circle.radius, balance: Math.abs(aLen - bLen) / (aLen + bLen), type: 'polyline', points: arcPoints(circle, start, sweep), smooth: true, arrowHead: true, chevronHead: true,
-          confidence: 0.95,
+          confidence: 0.96,
       });
     }
   }
@@ -830,9 +830,9 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   const circleAlmostClosed = !isClosed && nearlyClosedCircle(points, diagonal, profile);
   if (!isClosed && !circleAlmostClosed) {
     const symbol = matchOpenTemplate(points, box);
-    if (symbol) {
+    if (symbol && 0.97 >= confidenceThreshold) {
       return {
-        type: 'polyline', points: symbol.points.flat(), shapeKind: symbol.kind, confidence: 0.95,
+        type: 'polyline', points: symbol.points.flat(), shapeKind: symbol.kind, confidence: 0.97,
         ...(symbol.straight ? { straightSegments: true } : {}), ...(symbol.smooth ? { smooth: true } : {}),
         ...(symbol.breaks ? { breaks: symbol.breaks } : {}),
       };
@@ -861,15 +861,17 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   if (star && star.confidence >= confidenceThreshold) return star;
   const heart = heartCandidate(points, box);
   if (heart && heart.confidence >= confidenceThreshold) return heart;
-  const template = matchShapeTemplate(points, box);
-  if (template) {
-    return { type: 'polyline', points: template.points.flat(), closed: true, shapeKind: template.kind, confidence: 0.95 };
+  const earlyCloud = cloudCandidate(points, box, diagonal);
+  const template = 0.97 >= confidenceThreshold ? matchShapeTemplate(points, box) : null;
+  // A bumpy outline can sit near a template by accident; when it also reads as a cloud, only a close match wins.
+  if (template && !(earlyCloud && earlyCloud.confidence >= confidenceThreshold && template.score > 0.02)) {
+    return { type: 'polyline', points: template.points.flat(), closed: true, shapeKind: template.kind, confidence: 0.97 };
   }
   const triangle = triangleCandidate(points, vertices, diagonal);
   if (triangle && triangle.confidence >= confidenceThreshold) return triangle;
   const rectangle = rectangleCandidate(points, box, diagonal);
   if (rectangle && rectangle.confidence >= confidenceThreshold) return rectangle;
-  const cloud = cloudCandidate(points, box, diagonal);
+  const cloud = earlyCloud;
   if (cloud && cloud.confidence >= confidenceThreshold) return cloud;
   const polygon = closedPolygonCandidate(points, diagonal);
   return polygon && polygon.confidence >= confidenceThreshold ? polygon : null;
