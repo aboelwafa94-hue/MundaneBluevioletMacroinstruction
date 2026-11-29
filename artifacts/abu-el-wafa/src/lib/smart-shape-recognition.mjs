@@ -113,7 +113,7 @@ function ellipseCandidate(points, box, diagonal) {
 
 function cloudCandidate(points, box, diagonal) {
   const aspect = box.width / Math.max(1, box.height);
-  if (aspect < 0.55 || aspect > 2.2) return null;
+  if (aspect < 0.22 || aspect > 4.6) return null;
   const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
   const rx = box.width / 2, ry = box.height / 2;
   const binCount = 72;
@@ -126,7 +126,7 @@ function cloudCandidate(points, box, diagonal) {
     radial[bin] = Math.max(radial[bin] ?? 0, Math.hypot(nx, ny));
   }
   const occupied = radial.map((value, index) => value === null ? -1 : index).filter((index) => index >= 0);
-  if (occupied.length < binCount * 0.7) return null;
+  if (occupied.length < binCount * 0.6) return null;
   for (let i = 0; i < binCount; i++) {
     if (radial[i] !== null) continue;
     let nearest = occupied[0];
@@ -143,18 +143,18 @@ function cloudCandidate(points, box, diagonal) {
   });
   const mean = smoothed.reduce((sum, value) => sum + value, 0) / binCount;
   const minRadius = Math.min(...smoothed), maxRadius = Math.max(...smoothed);
-  if (maxRadius / Math.max(0.01, minRadius) < 1.13 || maxRadius / Math.max(0.01, minRadius) > 1.85) return null;
+  if (maxRadius / Math.max(0.01, minRadius) < 1.09 || maxRadius / Math.max(0.01, minRadius) > 2.6) return null;
   const peaks = [];
   for (let i = 0; i < binCount; i++) {
     const value = smoothed[i];
     if (value <= smoothed[(i + binCount - 1) % binCount]
       || value < smoothed[(i + 1) % binCount]) continue;
     const nearby = Array.from({ length: 9 }, (_, offset) => smoothed[(i + offset - 4 + binCount) % binCount]);
-    if (value - Math.min(...nearby) < mean * 0.055) continue;
+    if (value - Math.min(...nearby) < mean * 0.04) continue;
     if (peaks.some((peak) => Math.min((peak.index - i + binCount) % binCount, (i - peak.index + binCount) % binCount) < 5)) continue;
     peaks.push({ index: i, value });
   }
-  if (peaks.length < 5 || peaks.length > 12) return null;
+  if (peaks.length < 4 || peaks.length > 14) return null;
   const vertices = simplifyClosed(points, Math.max(1.2, diagonal * 0.009));
   if (vertices.length < 10 || vertices.length > 48) return null;
   return {
@@ -559,6 +559,22 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   if (straight && straight.confidence >= confidenceThreshold) return straight;
 
   const isClosed = closedPath(points, diagonal, profile);
+  if (!isClosed) {
+    // A cloud is often finished past its start so the tail overlaps the first bump. Trim the overshoot, then
+    // accept it only if the trimmed loop is a real cloud (the cloud rule is the only one that uses this).
+    const tailStart = Math.floor(points.length * 0.7);
+    let cut = -1, best = Infinity;
+    for (let i = tailStart; i < points.length - 1; i++) {
+      const gap = distance(points[0], points[i]);
+      if (gap < best) { best = gap; cut = i; }
+    }
+    if (cut > 0 && best <= Math.max(4, diagonal * profile.closureRatio) && pathLength(points) > diagonal * 2) {
+      const trimmed = points.slice(0, cut + 1);
+      const trimmedBox = bounds(trimmed);
+      const overlapCloud = cloudCandidate(trimmed, trimmedBox, Math.hypot(trimmedBox.width, trimmedBox.height));
+      if (overlapCloud && overlapCloud.confidence >= confidenceThreshold) return overlapCloud;
+    }
+  }
   const circleAlmostClosed = !isClosed && nearlyClosedCircle(points, diagonal, profile);
   if (!isClosed && !circleAlmostClosed) {
     const axes = axesCandidate(points, diagonal);
