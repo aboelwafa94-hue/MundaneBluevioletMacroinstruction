@@ -18,7 +18,7 @@ import {
   WINDOWS_SCREEN_TOUCH_GESTURES_KEY,
   normalizeAndroidInputPreferences, normalizeWindowsScreenTouchGestures,
   readAndroidInputPreferences, readWindowsScreenTouchGestures,
-  shouldAllowAndroidSingleFingerShortcut, shouldRecognizeAndroidPenDoubleTap,
+  shouldAllowAndroidSingleFingerShortcut, shouldRecognizeAndroidPenDoubleTap, PEN_TAP_MAX_DISTANCE_PX, PEN_TAP_MAX_DURATION_MS,
   replayBufferedAndroidPenMoves, shouldDeferAndroidStylusGuardRelease, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
   writeWindowsScreenTouchGestures,
   ANDROID_MULTI_TOUCH_TAP_MOVE_TOLERANCE_PX,
@@ -978,7 +978,7 @@ export function useInputMode(
   const onPointerMoveCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (replayedAndroidPenEvents.has(e.nativeEvent) || replayedTactGestureEvents.has(e.nativeEvent)) return;
     const passiveTap = androidPenTapPassive.current;
-    if (passiveTap?.pointerId === e.pointerId && Math.hypot(e.clientX - passiveTap.x, e.clientY - passiveTap.y) > 24) passiveTap.moved = true;
+    if (passiveTap?.pointerId === e.pointerId && Math.hypot(e.clientX - passiveTap.x, e.clientY - passiveTap.y) > PEN_TAP_MAX_DISTANCE_PX) passiveTap.moved = true;
     const androidPenTap = androidPenTapCandidate.current;
     if (androidPenTap?.pointerId === e.pointerId) {
       e.preventDefault();
@@ -1148,7 +1148,7 @@ export function useInputMode(
       const preferences = androidInputPreferencesRef.current.penDoubleTap;
       const endedAt = performance.now();
       const duration = endedAt - passiveTap.startedAt;
-      if (e.type === 'pointerup' && preferences.enabled && !passiveTap.moved && duration <= Math.min(250, preferences.windowMs)) {
+      if (e.type === 'pointerup' && preferences.enabled && !passiveTap.moved && duration <= Math.min(PEN_TAP_MAX_DURATION_MS, preferences.windowMs)) {
         const currentTap: AndroidPenTapSample = { x: passiveTap.x, y: passiveTap.y, startedAt: passiveTap.startedAt, endedAt };
         if (shouldRecognizeAndroidPenDoubleTap(true, preferences.windowMs, androidLastPenTap.current, currentTap)) {
           androidLastPenTap.current = null;

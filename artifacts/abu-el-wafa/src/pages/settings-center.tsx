@@ -2792,6 +2792,9 @@ export default function SettingsCenterPage() {
                       className="w-full accent-[hsl(var(--petrol))] disabled:opacity-50"
                     />
                   </label>
+                  <p data-testid="warning-pen-double-tap-arabic-dots" className="rounded-lg border border-[hsl(var(--gold)/0.5)] bg-[hsl(var(--gold)/0.08)] p-3 text-xs leading-relaxed text-foreground">
+                    {t('تحذير: نقطتان سريعتان متتاليتان (مثل نقطتي ت ي ث ن ق ة) قد تُحسبان نقرة مزدوجة. الاختصار صارم: نقرتان قصيرتان جدًا في نفس الموضع تقريبًا. اتركه متوقفًا إذا كنت تكتب بالعربية.', 'Warning: two quick dots in a row (like the dots of ت ي ث ن ق ة) can count as a double-tap. The shortcut is strict: two very short taps on almost the same spot. Keep it off if you write Arabic.')}
+                  </p>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
                     {t('لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.', 'This shortcut does not detect pen proximity or provide palm rejection. Choose an action before enabling it; writing is unchanged when disabled.')}
                   </p>

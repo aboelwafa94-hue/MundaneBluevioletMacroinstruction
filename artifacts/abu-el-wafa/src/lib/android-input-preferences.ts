@@ -393,6 +393,9 @@ export function writeAndroidInputPreferences(
   }
 }
 
+export const PEN_TAP_MAX_DURATION_MS = 150;
+export const PEN_TAP_MAX_DISTANCE_PX = 6;
+
 export function shouldRecognizeAndroidPenDoubleTap(
   enabled: boolean,
   windowMs: number,
@@ -401,9 +404,11 @@ export function shouldRecognizeAndroidPenDoubleTap(
 ): boolean {
   if (!enabled || !previous) return false;
   const interval = current.startedAt - previous.endedAt;
-  const maxTapDuration = Math.min(250, windowMs);
+  // Strict on purpose: Arabic letters carry two close dots (ت ي ث ن ق ة). A real double-tap lands on
+  // the same spot, so the second tap must be within a few pixels of the first and both must be quick.
+  const maxTapDuration = Math.min(PEN_TAP_MAX_DURATION_MS, windowMs);
   return interval >= 0 && interval <= windowMs
     && previous.endedAt - previous.startedAt <= maxTapDuration
     && current.endedAt - current.startedAt <= maxTapDuration
-    && Math.hypot(current.x - previous.x, current.y - previous.y) <= 24;
+    && Math.hypot(current.x - previous.x, current.y - previous.y) <= PEN_TAP_MAX_DISTANCE_PX;
 }

@@ -464,8 +464,12 @@ test('three-finger single, double, and triple actions wait until the tap count i
 test('Android pen double tap accepts only short nearby stylus taps within the chosen interval', () => {
   const first = { x: 100, y: 80, startedAt: 1000, endedAt: 1050 };
   assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
-    x: 110, y: 84, startedAt: 1200, endedAt: 1250,
+    x: 103, y: 83, startedAt: 1200, endedAt: 1250,
   }), true);
+  // Two Arabic dots sit about 10px apart: that must never count as a double-tap.
+  assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
+    x: 110, y: 84, startedAt: 1200, endedAt: 1250,
+  }), false);
   assert.equal(shouldRecognizeAndroidPenDoubleTap(false, 300, first, {
     x: 100, y: 80, startedAt: 1200, endedAt: 1250,
   }), false);

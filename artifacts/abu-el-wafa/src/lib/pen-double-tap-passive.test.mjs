@@ -11,3 +11,12 @@ test('pen tip double-tap is detected passively and never intercepts or replays i
   assert.doesNotMatch(begin, /setPointerCapture|preventDefault|stopPropagation|androidPenTapCandidate\.current = \{/);
   assert.match(begin, /return false;\s*\};/);
 });
+
+test('tip double-tap is strict enough not to fire on the two dots of Arabic letters', async () => {
+  const prefs = readFileSync(new URL('./android-input-preferences.ts', import.meta.url), 'utf8');
+  assert.match(prefs, /PEN_TAP_MAX_DISTANCE_PX = 6/);
+  assert.match(prefs, /PEN_TAP_MAX_DURATION_MS = 150/);
+  assert.match(prefs, /enabled: false,\s*action: 'togglePenEraser'/);
+  const settings = readFileSync(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /warning-pen-double-tap-arabic-dots/);
+});
