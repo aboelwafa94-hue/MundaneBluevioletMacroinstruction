@@ -562,7 +562,7 @@ export default function Library() {
 
   return (
     <div
-      className="grain aew-app-wallpaper-surface min-h-[100dvh] flex bg-background"
+      className="grain aew-app-wallpaper-surface h-[100dvh] overflow-hidden flex bg-background"
       onDragEnter={onDragEnter}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
       onDragLeave={onDragLeave}
@@ -579,7 +579,7 @@ export default function Library() {
         data-collapsed={sidebarCollapsed}
         aria-label={t('القائمة الجانبية', 'Sidebar')}
         className={cn(
-          'hidden md:flex shrink-0 flex-col bg-sidebar border-e border-sidebar-border sticky top-0 h-[100dvh] z-10 transition-[width] duration-200',
+          'hidden md:flex shrink-0 flex-col bg-sidebar border-e border-sidebar-border h-full z-10 transition-[width] duration-200',
           sidebarCollapsed ? 'w-[68px]' : 'w-[268px]',
         )}
       >
@@ -668,9 +668,9 @@ export default function Library() {
       </aside>
 
       {/* Main */}
-      <main className="library-main relative flex-1 min-w-0 z-[2]">
+      <main className="library-main relative flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden z-[2]">
         {/* mobile brand bar */}
-        <div className="md:hidden flex items-center gap-2 px-4 h-14 border-b border-border bg-sidebar">
+        <div className="md:hidden shrink-0 flex items-center gap-2 px-4 h-14 border-b border-border bg-sidebar">
           <BrandMark className="size-8" />
           <span className="font-display text-lg">استوديو ابوالوفا</span>
           <div className="ms-auto flex gap-1">
@@ -700,7 +700,8 @@ export default function Library() {
           </div>
         </div>
 
-        <div className="px-4 md:px-10 pt-6 md:pt-9 pb-16 max-w-[1500px]">
+        <div data-testid="library-header-shell" className="shrink-0 px-4 md:px-10 pt-6 md:pt-9">
+        <div className="max-w-[1500px]">
           <header className="mb-5 flex flex-wrap items-center gap-x-2.5 gap-y-3 lg:flex-nowrap">
             <div className={cn('min-w-0 max-w-full', scope === 'library' && !activeFolder && !query.trim() ? 'w-[7rem] flex-none' : 'min-w-[10rem] flex-1')}>
               {(canGoBack || activeFolder) && <div className="mb-1 flex min-w-0 items-center gap-2">
@@ -792,6 +793,11 @@ export default function Library() {
             </p>
           )}
 
+        </div>
+        </div>
+
+        <div data-testid="library-content-scroll" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y">
+        <div className="px-4 md:px-10 pt-2 pb-16 max-w-[1500px]">
           <WorkspaceSnapshotsView
             active={scope === 'workspaces'}
             ready={!loading && !error}
@@ -932,6 +938,7 @@ export default function Library() {
               ) : null}
             </>
           )}
+        </div>
         </div>
 
         {dragging && (
