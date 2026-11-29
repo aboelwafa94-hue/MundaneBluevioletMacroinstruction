@@ -85,6 +85,8 @@ export interface PolygonObj extends ShapeStyle {
   straightSegments?: boolean;
   /** Closed smart-shape cloud: drawn as a smooth scalloped outline, without per-vertex handles. */
   cloud?: boolean;
+  /** Recognised heart (also drawn smooth, without per-vertex handles, via `cloud`). */
+  heart?: boolean;
 }
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;

@@ -8,6 +8,7 @@ export type RecognizedShape = {
   points?: number[];
   closed?: boolean;
   cloud?: boolean;
+  heart?: boolean;
 };
 
 export function recognizeSmartShape(

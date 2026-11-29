@@ -800,6 +800,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         ...(shape.type === 'axes' ? { straightSegments: true } : {}),
         ...(shape.type === 'polyline' && shape.closed ? { closed: true, fillColor: null } : {}),
         ...(shape.type === 'polyline' && shape.closed && shape.cloud ? { cloud: true } : {}),
+        ...(shape.type === 'polyline' && shape.closed && shape.heart ? { heart: true } : {}),
       };
     }
     return {

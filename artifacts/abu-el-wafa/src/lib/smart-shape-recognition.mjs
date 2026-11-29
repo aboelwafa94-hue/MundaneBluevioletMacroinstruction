@@ -318,6 +318,44 @@ function regularStarPoints(vertices, center) {
   return points;
 }
 
+// A heart: two top lobes with a dip between them, widest in the upper half, one pointed bottom. The result is a
+// clean parametric heart fitted to the drawn box (smooth, no per-vertex handles, like the cloud).
+function heartCandidate(points, box) {
+  const w = box.width, h = box.height;
+  const aspect = w / Math.max(1, h);
+  if (aspect < 0.65 || aspect > 1.5) return null;
+  const pts = points.map((p) => ({ u: (p.x - box.minX) / Math.max(1, w), v: (p.y - box.minY) / Math.max(1, h) }));
+  const topAt = (lo, hi) => {
+    const col = pts.filter((p) => p.u >= lo && p.u <= hi);
+    return col.length ? Math.min(...col.map((p) => p.v)) : null;
+  };
+  const centre = topAt(0.45, 0.55), left = topAt(0.12, 0.36), right = topAt(0.64, 0.88);
+  if (centre === null || left === null || right === null) return null;
+  const dip = centre - Math.min(left, right);
+  if (dip < 0.07 || Math.abs(left - right) > 0.16 || left > 0.22 || right > 0.22) return null;
+  const bottom = pts.filter((p) => p.v > 0.9);
+  if (!bottom.length) return null;
+  const bottomWidth = Math.max(...bottom.map((p) => p.u)) - Math.min(...bottom.map((p) => p.u));
+  if (bottomWidth > 0.32) return null;
+  const tip = pts.reduce((best, p) => (p.v > best.v ? p : best), pts[0]);
+  if (tip.u < 0.34 || tip.u > 0.66) return null;
+  const widthAt = (lo, hi) => {
+    const row = pts.filter((p) => p.v >= lo && p.v <= hi);
+    return row.length ? Math.max(...row.map((p) => p.u)) - Math.min(...row.map((p) => p.u)) : 0;
+  };
+  if (widthAt(0.2, 0.5) < 0.82) return null;
+  const heartPoints = [];
+  const count = 64;
+  for (let i = 0; i < count; i++) {
+    const t = (Math.PI * 2 * i) / count;
+    const hx = 16 * Math.sin(t) ** 3;
+    const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    heartPoints.push(box.minX + ((hx + 16) / 32) * w, box.minY + ((12 - hy) / 29) * h);
+  }
+  heartPoints.push(heartPoints[0], heartPoints[1]);
+  return { type: 'polyline', points: heartPoints, closed: true, cloud: true, heart: true, confidence: 0.96 };
+}
+
 function starCandidate(vertices, diagonal) {
   const center = vertices.reduce((sum, point) => ({ x: sum.x + point.x / vertices.length, y: sum.y + point.y / vertices.length }), { x: 0, y: 0 });
   if (vertices.length === 5) {
@@ -661,6 +699,8 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   const vertices = simplifyClosed(closed, Math.max(1.6, diagonal * 0.045));
   const star = starCandidate(vertices, diagonal);
   if (star && star.confidence >= confidenceThreshold) return star;
+  const heart = heartCandidate(points, box);
+  if (heart && heart.confidence >= confidenceThreshold) return heart;
   const triangle = triangleCandidate(points, vertices, diagonal);
   if (triangle && triangle.confidence >= confidenceThreshold) return triangle;
   const rectangle = rectangleCandidate(points, box, diagonal);
