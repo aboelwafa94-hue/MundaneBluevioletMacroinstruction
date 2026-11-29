@@ -6273,6 +6273,8 @@ function Workspace({
     const direction = action === 'scrollUp' || action === 'scrollLeft' ? -1 : 1;
     scrollByRemote(axis, direction, event, false);
   };
+  const pickPaletteColorRef = useRef<(index: number) => void>(() => {});
+  pickPaletteColorRef.current = (index) => { const color = palette[index]; if (color) pickColor(color); };
   useActionHandlers(shortcutOwner ? {
     toggleMode: () => switchInputMode(inputMode === 'write' ? 'scroll' : 'write'),
     toolPen: () => {
@@ -6319,6 +6321,12 @@ function Workspace({
     openToolbarSettings: () => goSettings('toolbar-customize'),
     openPenSettings: () => goSettings('tact'),
     openScrollSettings: () => goSettings('pdf'),
+    color1: () => pickPaletteColorRef.current(0),
+    color2: () => pickPaletteColorRef.current(1),
+    color3: () => pickPaletteColorRef.current(2),
+    color4: () => pickPaletteColorRef.current(3),
+    color5: () => pickPaletteColorRef.current(4),
+    color6: () => pickPaletteColorRef.current(5),
   } : {});
 
   /* ---------- keyboard: fixed built-ins (yield to any user binding) ---------- */
