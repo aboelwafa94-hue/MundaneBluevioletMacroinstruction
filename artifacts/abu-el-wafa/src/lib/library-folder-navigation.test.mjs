@@ -80,10 +80,10 @@ test('compact folder cards preview only three documents, including nested-folder
 });
 
 test('folder previews rise above the library sidebar while hovered, focused, or pinned open', () => {
-  assert.match(library, /<main className="library-main relative flex-1 min-w-0 z-\[2\]">/);
+  assert.match(library, /<main className="library-main relative flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden z-\[2\]">/);
   assert.match(library, /data-preview-open=\{openFolderPreviewId === f\.id\}/);
   assert.match(stylesheet, /\.library-main:has\(\.folder-hover-card:hover\),[\s\S]*?\.library-main:has\(\.folder-hover-card:focus-within\),[\s\S]*?\.library-main:has\(\.folder-hover-card\[data-preview-open="true"\]\)\s*\{\s*z-index:\s*20;/);
-  assert.match(library, /'hidden md:flex shrink-0 flex-col bg-sidebar border-e border-sidebar-border sticky top-0 h-\[100dvh\] z-10/);
+  assert.match(library, /'hidden md:flex shrink-0 flex-col bg-sidebar border-e border-sidebar-border h-full z-10/);
 });
 
 test('long library names scroll only when clipped and follow their text direction', () => {
