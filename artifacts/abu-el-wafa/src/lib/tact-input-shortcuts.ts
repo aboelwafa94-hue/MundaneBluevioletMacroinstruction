@@ -90,7 +90,7 @@ export function normalizeTactInputShortcutSettings(value: unknown): TactInputSho
   return {
     longPress: normalizeBinding(record.longPress, DEFAULT_TACT_INPUT_SHORTCUTS.longPress),
     doubleClick: normalizeBinding(record.doubleClick, DEFAULT_TACT_INPUT_SHORTCUTS.doubleClick),
-    longPressMs: Number.isFinite(longPressMs) ? Math.max(500, Math.min(1500, Math.round(longPressMs))) : DEFAULT_TACT_INPUT_SHORTCUTS.longPressMs,
+    longPressMs: Number.isFinite(longPressMs) ? Math.max(300, Math.min(2000, Math.round(longPressMs))) : DEFAULT_TACT_INPUT_SHORTCUTS.longPressMs,
     doubleClickMs: Number.isFinite(doubleClickMs) ? Math.max(150, Math.min(400, Math.round(doubleClickMs))) : DEFAULT_TACT_INPUT_SHORTCUTS.doubleClickMs,
   };
 }

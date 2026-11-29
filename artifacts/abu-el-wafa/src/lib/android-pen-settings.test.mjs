@@ -21,8 +21,9 @@ test('Android pen settings use platform-neutral names and descriptions', () => {
   assert.match(toolbar, /p\.androidRuntime[\s\S]*?لم يُرصد ضغط متغير بعد؛ نوع الإدخال/);
 });
 
-test('TACT-only controls and gesture shortcuts stay out of Android settings', () => {
-  assert.match(settings, /!isAndroidTauri && <TactInputShortcutsSettings/);
+test('TACT-only controls stay out of Android settings; the long-press card is shown on Android', () => {
+  assert.match(settings, /<TactInputShortcutsSettings onSettingsChange/);
+  assert.doesNotMatch(settings, /!isAndroidTauri && <TactInputShortcutsSettings/);
   const optimizedPreset = settings.indexOf('data-testid="button-tact-optimized"');
   assert.notEqual(optimizedPreset, -1);
   assert.match(settings.slice(Math.max(0, optimizedPreset - 180), optimizedPreset), /!isAndroidTauri/);

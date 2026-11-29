@@ -2824,7 +2824,7 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          {!isAndroidTauri && <TactInputShortcutsSettings onSettingsChange={markSaved} />}
+          <TactInputShortcutsSettings onSettingsChange={markSaved} />
           {isAndroidTauri && <ModeButtonPositionSettings onSettingsChange={markSaved} />}
           <SettingCard id="tact-pressure" title={isAndroidTauri ? 'حساسية ضغط القلم وإصلاح الفجوات' : 'الضغط وإصلاح الفجوات'}>
             <div className="space-y-3">

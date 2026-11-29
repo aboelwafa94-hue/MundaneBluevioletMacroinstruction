@@ -147,7 +147,7 @@ test('invalid gesture values are normalized to supported ranges and actions', ()
   assert.deepEqual(settings, {
     longPress: { enabled: false, action: 'toggleMode' },
     doubleClick: { enabled: true, action: 'eraser' },
-    longPressMs: 500,
+    longPressMs: 300,
     doubleClickMs: 400,
   });
 });

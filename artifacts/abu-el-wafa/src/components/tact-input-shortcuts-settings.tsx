@@ -110,7 +110,7 @@ export function TactInputShortcutsSettings({ onSettingsChange }: { onSettingsCha
             <span className="flex justify-between"><span>مدة الضغط المطوّل</span><span className="font-mono-num">{settings.longPressMs} ms</span></span>
             <input
               data-testid="slider-tact-long-press-duration"
-              type="range" min={500} max={1500} step={50} value={settings.longPressMs}
+              type="range" min={300} max={2000} step={50} value={settings.longPressMs}
               onChange={(event) => applySettings({ ...settings, longPressMs: Number(event.target.value) })}
               className="w-full accent-[hsl(var(--petrol))]"
             />
