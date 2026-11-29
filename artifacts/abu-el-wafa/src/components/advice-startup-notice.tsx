@@ -62,14 +62,33 @@ export function StartupAdviceNotice() {
     setItem(prior);
     setHistory((current) => current.slice(0, -1));
   };
+  // Student mode shows only the page and the ink. The advice card would sit over
+  // the exit chip at the bottom of the screen, so it stays off the whole time.
+  const [studentModeOn, setStudentModeOn] = useState(
+    () => document.documentElement.getAttribute('data-student-mode') === 'true',
+  );
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setStudentModeOn(root.getAttribute('data-student-mode') === 'true');
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['data-student-mode'] });
+    sync();
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!studentModeOn) return;
+    setVisible(false);
+    setPresentationOpen(false);
+  }, [studentModeOn]);
+
   const selectItem = (next: AdviceItem) => {
     rememberAdviceForDisplay(next.id);
     setHistory((current) => item && item.id !== next.id ? [...current, item].slice(-50) : current);
     setItem(next);
   };
 
-  if (!visible || !item) return <AdvicePresentationDialog
-    open={presentationOpen}
+  if (!visible || !item || studentModeOn) return <AdvicePresentationDialog
+    open={presentationOpen && !studentModeOn}
     item={item}
     onOpenChange={setPresentationOpen}
     onAnother={another}
