@@ -16,6 +16,11 @@ import { defaultShapeToolSettings, normalizeShapeToolSettings, SHAPE_TOOL_SETTIN
 import { DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY } from '@/lib/smart-shape-settings';
 import { orderAnnotationsByInkLayer, type AnnObj, type Brush, type Tool } from '@/lib/annotations';
 import { downloadLocalFile } from '@/lib/local-file-download';
+import { DesktopOverlayFloatingToolbar } from '@/components/desktop-overlay-floating-toolbar';
+import {
+  OVERLAY_FLOATING_TOOLBAR_KEY, readOverlayFloatingToolbarSettings,
+  writeOverlayFloatingToolbarSettings, type OverlayFloatingToolbarSettings,
+} from '@/lib/desktop-overlay-floating-toolbar';
 
 type OverlayCommand = 'undo' | 'redo' | 'clear' | 'save-json' | 'export-png';
 
@@ -78,6 +83,8 @@ export function DesktopDrawingOverlayWindow() {
   const [selected, setSelected] = useState<string[]>([]);
   const [status, setStatus] = useState<DesktopOverlayStatus>(() => readDesktopOverlayStatus());
   const [drawing, setDrawing] = useState<DesktopOverlayToolSettings>(() => readDesktopOverlayToolSettings());
+  const [toolbarSettings, setToolbarSettings] = useState<OverlayFloatingToolbarSettings>(() => readOverlayFloatingToolbarSettings());
+  const [penDown, setPenDown] = useState(false);
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>('undetected');
   const [screenSize, setScreenSize] = useState({ width: window.innerWidth, height: window.innerHeight });
 
@@ -170,6 +177,7 @@ export function DesktopDrawingOverlayWindow() {
     const onStorage = (event: StorageEvent) => {
       if (event.key === DESKTOP_OVERLAY_STATUS_KEY) setStatus(readDesktopOverlayStatus());
       if (event.key === DESKTOP_OVERLAY_TOOL_KEY) setDrawing(readDesktopOverlayToolSettings());
+      if (event.key === OVERLAY_FLOATING_TOOLBAR_KEY) setToolbarSettings(readOverlayFloatingToolbarSettings());
       if (event.key === annotationKey) {
         const updated = loadDesktopOverlayAnnotations(label);
         objectsRef.current = updated;
@@ -200,12 +208,30 @@ export function DesktopDrawingOverlayWindow() {
     void emit('desktop-overlay-tool-settings', next).catch((error) => console.error('Could not update overlay tools', error));
   };
   const onCommit = (next: AnnObj[]) => replaceObjects(next);
+  const undoNow = () => {
+    const previous = undoStack.current.pop();
+    if (!previous) return;
+    redoStack.current.push(objectsRef.current);
+    replaceObjects(previous, false);
+  };
+  const redoNow = () => {
+    const next = redoStack.current.pop();
+    if (!next) return;
+    undoStack.current.push(objectsRef.current);
+    replaceObjects(next, false);
+  };
+  // Opt-in toolbar: only on the first display, only while drawing (interaction mode is click-through).
+  const showToolbar = toolbarSettings.enabled && status.open && status.visible && status.mode === 'drawing' && label.endsWith('-0');
   const currentBrush = drawing.brush as Brush;
 
   return (
     <main data-testid="desktop-drawing-overlay" data-overlay-mode={status.mode} data-overlay-visible={status.visible}
       className="relative h-screen w-screen overflow-hidden bg-transparent"
-      onPointerDownCapture={() => { void invoke('desktop_overlay_set_active', { label }).catch(() => undefined); }}>
+      onPointerDownCapture={(event) => {
+        void invoke('desktop_overlay_set_active', { label }).catch(() => undefined);
+        if (toolbarSettings.enabled && !(event.target instanceof Element && event.target.closest('[data-testid="desktop-overlay-floating-toolbar"]'))) setPenDown(true);
+      }}
+      onPointerUpCapture={() => setPenDown(false)} onPointerCancelCapture={() => setPenDown(false)}>
       <div className="absolute inset-0"
         style={{
           visibility: status.visible ? 'visible' : 'hidden',
@@ -257,6 +283,12 @@ export function DesktopDrawingOverlayWindow() {
           onPasteSelection={() => undefined}
         />
       </div>
+      {showToolbar && <DesktopOverlayFloatingToolbar
+        tool={drawing} screen={screenSize} settings={toolbarSettings} penDown={penDown}
+        onTool={updateTool} onColor={(color) => updateDrawing({ color })} onWidth={(width) => updateDrawing({ width })}
+        onUndo={undoNow} onRedo={redoNow}
+        onInteract={() => { void invoke('desktop_overlay_set_mode', { mode: 'interaction' }).catch((error) => reportError(String(error))); }}
+        onMoved={(position) => setToolbarSettings(writeOverlayFloatingToolbarSettings({ ...toolbarSettings, ...position }))} />}
       <output aria-live="polite" data-testid="desktop-overlay-hidden-indicator"
         className="pointer-events-none absolute left-2 top-2 rounded bg-black/50 px-2 py-1 text-[10px] text-white"
         style={{ opacity: status.visible ? 0 : 1 }}>
