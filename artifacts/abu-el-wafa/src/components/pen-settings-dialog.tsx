@@ -5,7 +5,7 @@ import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Slider } from '@/components/ui/slider';
 import { PenStroke } from '@/components/annotation-pen-stroke';
 import {
-  filterPenPoint, orderAndDedupePointerSamples, TACT_OPTIMIZED_SETTINGS,
+  filterPenPoint, orderAndDedupePointerSamples, shouldStartNewPenSegment, TACT_OPTIMIZED_SETTINGS,
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
 import { pressureWidthFactor } from '@/lib/drawing-tool-settings';
@@ -375,8 +375,14 @@ export function TestPenWorkspace({ open, settings, onPressureCapability, onPress
         state.pressureMin = Math.min(state.pressureMin, event.pressure);
         state.pressureMax = Math.max(state.pressureMax, event.pressure);
       }
-      const filtered = gap > settings.maxGapPx ? raw : filterPenPoint(state.filtered, raw, settings);
-      if (gap > settings.maxGapPx) {
+      // Same rule as the real annotation layer: a held pointer stays one stroke;
+      // split only after a long pause plus a large jump.
+      const splits = shouldStartNewPenSegment({
+        gapPx: gap, maxGapPx: settings.maxGapPx, elapsedMs: event.timeStamp - state.lastTime,
+        androidAutoInputRouting: false, pointCount: stroke.points.length / 2,
+      });
+      const filtered = splits ? raw : filterPenPoint(state.filtered, raw, settings);
+      if (splits) {
         stroke.breaks = [...(stroke.breaks ?? []), stroke.points.length / 2];
       } else if (settings.gapRepair && gap > 8) {
         const steps = Math.min(4, Math.max(1, Math.ceil(gap / 8)));
