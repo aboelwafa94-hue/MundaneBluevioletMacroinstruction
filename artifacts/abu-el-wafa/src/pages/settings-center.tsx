@@ -77,7 +77,8 @@ import {
   resetInputModeButtonPosition, SCREEN_TOUCH_GESTURE_ACTIONS, TACT_GESTURE_ACTIONS,
 } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
-import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
+import { ModeButtonPositionSettings, TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
+import { settingsPenSectionTitle, settingsPlatform, settingsSectionVisible } from '@/lib/settings-platform';
 import { SystemControlBarSettings } from '@/components/system-control-bar-settings';
 import { StealthClockSettingsCard } from '@/components/stealth-clock-settings';
 import { ExamClockSettingsCard } from '@/components/exam-clock-settings';
@@ -659,38 +660,43 @@ export default function SettingsCenterPage() {
   );
   const isAndroidTauri = detectedInputRuntime.platform === 'android' && detectedInputRuntime.runtime === 'tauri';
   const isWindowsTauri = detectedInputRuntime.platform === 'windows' && detectedInputRuntime.runtime === 'tauri';
+  const settingsPlatformKind = settingsPlatform(detectedInputRuntime);
   const platformNavGroups = useMemo(() => {
-    if (!isAndroidTauri) return navGroups;
-    return navGroups
-      .map((group) => {
-        if (group.id === 'controls') {
-          return { ...group, items: group.items.filter((item) => item.id !== 'shortcuts') };
-        }
-        if (group.id === 'reading') {
-          return {
-            ...group,
-            items: group.items.map((item) => item.id === 'tact'
-              ? { ...item, label: 'إعدادات القلم', description: 'استجابة القلم واللمس وبيانات الضغط الفعلية' }
-              : item),
-          };
-        }
-        return group;
-      })
+    // One visibility table decides which sections exist on this platform.
+    const visible = navGroups
+      .map((group) => ({ ...group, items: group.items.filter((item) => settingsSectionVisible(item.id, settingsPlatformKind)) }))
       .filter((group) => group.items.length > 0);
-  }, [isAndroidTauri]);
-  const localizedNavGroups = useMemo(() => platformNavGroups.map((group) => ({
-    ...group,
-    title: navEnglish[group.id] ? t(...navEnglish[group.id]) : group.title,
-    items: group.items.map((item) => ({
-      ...item,
-      label: navEnglish[item.id] ? t(...navEnglish[item.id]) : item.label,
-      description: navDescriptionEnglish[item.id] ? t(...navDescriptionEnglish[item.id]) : item.description,
-    })),
-  })), [platformNavGroups, t]);
+    if (settingsPlatformKind !== 'android') return visible;
+    const penTitle = settingsPenSectionTitle(settingsPlatformKind);
+    return visible.map((group) => group.id === 'reading'
+      ? {
+        ...group,
+        items: group.items.map((item) => item.id === 'tact'
+          ? { ...item, label: penTitle.ar, description: 'استجابة القلم واللمس وبيانات الضغط الفعلية' }
+          : item),
+      }
+      : group);
+  }, [settingsPlatformKind]);
+  const localizedNavGroups = useMemo(() => {
+    const penTitle = settingsPenSectionTitle(settingsPlatformKind);
+    return platformNavGroups.map((group) => ({
+      ...group,
+      title: navEnglish[group.id] ? t(...navEnglish[group.id]) : group.title,
+      items: group.items.map((item) => ({
+        ...item,
+        // The translation table would otherwise rename the pen page back to TACT.
+        label: item.id === 'tact' && settingsPlatformKind === 'android'
+          ? t(penTitle.ar, penTitle.en)
+          : navEnglish[item.id] ? t(...navEnglish[item.id]) : item.label,
+        description: item.id === 'tact' && settingsPlatformKind === 'android'
+          ? t('استجابة القلم واللمس وبيانات الضغط الفعلية', 'Pen and touch response with the pressure values the device actually reports')
+          : navDescriptionEnglish[item.id] ? t(...navDescriptionEnglish[item.id]) : item.description,
+      })),
+    }));
+  }, [platformNavGroups, settingsPlatformKind, t]);
   const platformSearchIndex = useMemo(() => {
-    const visibleItems = isAndroidTauri
-      ? searchIndex.filter((item) => item.categoryId !== 'shortcuts' && item.id !== 'tact-input-shortcuts')
-      : searchIndex;
+    const visibleItems = searchIndex.filter((item) => settingsSectionVisible(item.categoryId, settingsPlatformKind)
+      && !(settingsPlatformKind === 'android' && item.id === 'tact-input-shortcuts'));
     return visibleItems.map((item) => {
       if (isAndroidTauri && item.id === 'tact-speed') {
         return { ...item, title: t('سرعة القلم والتنعيم', 'Android pen speed and smoothing'), description: t('ضبط استجابة قلم Android وتنعيم المسار.', 'Adjust Android pen response and stroke smoothing.') };
@@ -703,7 +709,7 @@ export default function SettingsCenterPage() {
         ? { ...item, title: t(translation[0], translation[1]), description: t(translation[2], translation[3]) }
         : item;
     });
-  }, [isAndroidTauri, t]);
+  }, [settingsPlatformKind, t]);
   const validSections = useMemo(
     () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id)).filter((id) => id !== 'scientific-library')),
     [localizedNavGroups],
@@ -2190,11 +2196,11 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
-      case 'system-control-bar': return (
+      case 'system-control-bar': return settingsSectionVisible('system-control-bar', settingsPlatformKind) ? (
         <div className="space-y-3">
           <SystemControlBarSettings />
         </div>
-      );
+      ) : null;
       case 'clock': return (
         <div className="space-y-3">
           <StealthClockSettingsCard />
@@ -2816,6 +2822,7 @@ export default function SettingsCenterPage() {
             </div>
           </SettingCard>
           {!isAndroidTauri && <TactInputShortcutsSettings onSettingsChange={markSaved} />}
+          {isAndroidTauri && <ModeButtonPositionSettings onSettingsChange={markSaved} />}
           <SettingCard id="tact-pressure" title={isAndroidTauri ? 'حساسية ضغط القلم وإصلاح الفجوات' : 'الضغط وإصلاح الفجوات'}>
             <div className="space-y-3">
               <ChoiceButtons value={penSettings.pressureMode} testPrefix="pen-pressure" onChange={(value) => updatePen({ pressureMode: value as PenSettings['pressureMode'] })}

@@ -11,7 +11,9 @@ const [settings, toolbar] = await Promise.all([
 ]);
 
 test('Android pen settings use platform-neutral names and descriptions', () => {
-  assert.match(settings, /item\.id === 'tact'[\s\S]*?label: 'إعدادات القلم'/);
+  // The pen page keeps the Android name through the translation layer too.
+  assert.match(settings, /settingsPenSectionTitle\(settingsPlatformKind\)/);
+  assert.match(settings, /item\.id === 'tact' && settingsPlatformKind === 'android'/);
   assert.match(settings, /isAndroidTauri\s*\?\s*'إعداد موحد لتمرير القلم واللمس/);
   assert.match(settings, /isAndroidTauri\s*\?\s*'لا يستطيع التطبيق معرفة الشركة المصنّعة/);
   assert.match(settings, /isAndroidTauri\s*\?\s*'يظهر هنا قلم Huawei وملفات اللمس فقط/);
