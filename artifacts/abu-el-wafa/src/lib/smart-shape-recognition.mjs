@@ -457,6 +457,11 @@ function singleWingArrowCandidate(points, diagonal) {
 }
 
 function arrowCandidate(points, diagonal) {
+  // A chevron-first stroke (wing, tip, wing, then the shaft back to the tail) is the same arrow drawn backwards.
+  return arrowCandidateForward(points, diagonal) ?? arrowCandidateForward([...points].reverse(), diagonal);
+}
+
+function arrowCandidateForward(points, diagonal) {
   if (points.length < 8 || distance(points[0], points[points.length - 1]) <= Math.max(5, diagonal * 0.16)) return null;
   const samples = points.length > 180
     ? Array.from({ length: 180 }, (_, i) => points[Math.round(i * (points.length - 1) / 179)])
@@ -468,10 +473,13 @@ function arrowCandidate(points, diagonal) {
   for (let i = 3; i < samples.length - 3; i++) {
     const tip = samples[i];
     const shaftLength = distance(start, tip);
-    if (shaftLength < total * 0.5) continue;
-    for (let j = i + 2; j < Math.min(samples.length - 1, i + 18); j++) {
+    if (shaftLength < total * 0.4) continue;
+    for (let j = i + 2; j < samples.length - 1; j++) {
       if (distance(tip, samples[j]) > tolerance) continue;
-      const branchA = samples[i + 1], branchB = samples[j + 1];
+      // Wing ends are the points farthest from the tip on each excursion, not the neighbouring samples,
+      // so the rule does not depend on how densely the stroke was sampled.
+      const farthest = (from, to) => samples.slice(from, to).reduce((best, point) => (distance(tip, point) > distance(tip, best) ? point : best), samples[from]);
+      const branchA = farthest(i + 1, j), branchB = farthest(j + 1, Math.min(samples.length, j + 40));
       const aLen = distance(tip, branchA), bLen = distance(tip, branchB);
       if (aLen < diagonal * 0.07 || bLen < diagonal * 0.07 || aLen > diagonal * 0.32 || bLen > diagonal * 0.32) continue;
       const shaft = { x: tip.x - start.x, y: tip.y - start.y };
@@ -488,7 +496,7 @@ function arrowCandidate(points, diagonal) {
       const shaftErrors = shaftPoints.map((point) => pointSegmentDistance(point, start, tip));
       if (percentile(shaftErrors, 0.9) / shaftLength > 0.045) continue;
       return {
-        type: 'arrow', x1: start.x, y1: start.y, x2: tip.x, y2: tip.y,
+        type: 'arrow', x1: start.x, y1: start.y, x2: tip.x, y2: tip.y, chevronHead: true,
         confidence: Math.min(0.99, 0.965 - Math.max(angleA, angleB) * 0.01),
       };
     }

@@ -77,7 +77,11 @@ export interface StrokeObj {
   tilts?: number[];
   opacity?: number; roundness?: number;
 }
-export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
+export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean;
+  /** Recognised arrow: open chevron head with round caps instead of the filled triangle. */
+  chevronHead?: boolean;
+  /** Recognised arrow with a head at both ends. */
+  doubleHead?: boolean }
 export interface PolygonObj extends ShapeStyle {
   id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[];
   closed?: boolean; breaks?: number[]; crystal?: CrystalCellSpace; arrowHead?: boolean; smooth?: boolean;
@@ -87,6 +91,10 @@ export interface PolygonObj extends ShapeStyle {
   cloud?: boolean;
   /** Recognised heart (also drawn smooth, without per-vertex handles, via `cloud`). */
   heart?: boolean;
+  /** Recognised arrow/curved arrow: open chevron head with round caps. */
+  chevronHead?: boolean;
+  /** Recognised template shape (plus, bubble, ...): drawn as a straight polygon, no per-vertex handles. */
+  shapeKind?: string;
 }
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;
@@ -589,6 +597,32 @@ export function arrowHead(o: ShapeObj): string {
   const len = Math.max(6, o.width * 2.8);
   const a1 = ang + Math.PI - 0.34, a2 = ang + Math.PI + 0.34;
   return `M${o.x2} ${o.y2}L${o.x2 + len * Math.cos(a1)} ${o.y2 + len * Math.sin(a1)}L${o.x2 + len * Math.cos(a2)} ${o.y2 + len * Math.sin(a2)}Z`;
+}
+
+/** Open chevron head (two wings, round caps) with the tip at (x, y) and the shaft arriving from direction `ang` (radians, tail to tip). */
+export function chevronHeadPath(x: number, y: number, ang: number, width: number): string {
+  const len = Math.max(12, width * 4.6);
+  const a1 = ang + Math.PI - 0.52, a2 = ang + Math.PI + 0.52;
+  return `M${x + len * Math.cos(a1)} ${y + len * Math.sin(a1)}L${x} ${y}L${x + len * Math.cos(a2)} ${y + len * Math.sin(a2)}`;
+}
+
+/** Chevron heads for a recognised arrow: at the tip, and at the tail when `doubleHead` is set. */
+export function arrowChevronPath(o: ShapeObj): string {
+  const ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1);
+  const head = chevronHeadPath(o.x2, o.y2, ang, o.width);
+  return o.doubleHead ? head + chevronHeadPath(o.x1, o.y1, ang + Math.PI, o.width) : head;
+}
+
+/** Chevron head(s) at the end of a polyline arrow (and its start when `doubleHead`). */
+export function polylineChevronPath(o: Pick<PolygonObj, 'points' | 'width'>): string {
+  const n = Math.floor(o.points.length / 2);
+  if (n < 2) return '';
+  const dir = (from: number, to: number, step: number) => {
+    let k = from;
+    while (k !== to && Math.hypot(o.points[to * 2]! - o.points[k * 2]!, o.points[to * 2 + 1]! - o.points[k * 2 + 1]!) < 0.01) k += step;
+    return Math.atan2(o.points[to * 2 + 1]! - o.points[k * 2 + 1]!, o.points[to * 2]! - o.points[k * 2]!);
+  };
+  return chevronHeadPath(o.points[(n - 1) * 2]!, o.points[(n - 1) * 2 + 1]!, dir(n - 2, n - 1, -1), o.width);
 }
 
 export function polylineArrowHead(o: Pick<PolygonObj, 'points' | 'width'>): string {

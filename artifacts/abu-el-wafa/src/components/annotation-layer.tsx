@@ -5,7 +5,7 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothClosedPath, smoothStrokePath, straightPolylinePath, strokePath,
+  arrowChevronPath, arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, polylineChevronPath, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothClosedPath, smoothStrokePath, straightPolylinePath, strokePath,
   TEXT_FONT, translate, unionBox, isDarkInkColor, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CurveObj, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -379,7 +379,9 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return (
         <g opacity={objectOpacity * strokeOpacity}>
           <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
-          <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />
+          {o.chevronHead
+            ? <path d={arrowChevronPath(o)} fill="none" stroke={color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+            : <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />}
         </g>
       );
     case 'curve':
@@ -414,8 +416,10 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return <g opacity={objectOpacity}>
         <path d={path} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash}
           strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
-        {o.arrowHead && <path d={polylineArrowHead(o)} fill={color} fillOpacity={strokeOpacity}
-          stroke={color} strokeWidth={o.width * 0.45} strokeLinejoin="round" />}
+        {o.arrowHead && (o.chevronHead
+          ? <path d={polylineChevronPath(o)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+          : <path d={polylineArrowHead(o)} fill={color} fillOpacity={strokeOpacity}
+            stroke={color} strokeWidth={o.width * 0.45} strokeLinejoin="round" />)}
       </g>;
     }
     case 'angle': {
@@ -785,7 +789,15 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (activeShapeHoldTimer.current) window.clearTimeout(activeShapeHoldTimer.current.timer);
     activeShapeHoldTimer.current = null;
   };
-  const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1): AnnObj => {
+  /** Additive flags a recognised polyline carries beyond its points (template shapes, curved arrows, X marks). */
+const recognizedPolylineExtras = (shape: RecognizedShape): Partial<PolygonObj> => ({
+  ...(shape.shapeKind ? { shapeKind: shape.shapeKind } : {}),
+  ...(shape.arrowHead ? { arrowHead: true, chevronHead: true, ...{ smooth: shape.smooth !== false } } : {}),
+  ...(shape.breaks ? { breaks: shape.breaks } : {}),
+  ...(shape.straightSegments ? { straightSegments: true } : {}),
+});
+
+const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1): AnnObj => {
     const recognizedWidth = stroke.width * pressureWidthFactor;
     const highlightInk = stroke.type === 'highlight' ? { highlightInk: true } : {};
     if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
@@ -801,11 +813,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         ...(shape.type === 'polyline' && shape.closed ? { closed: true, fillColor: null } : {}),
         ...(shape.type === 'polyline' && shape.closed && shape.cloud ? { cloud: true } : {}),
         ...(shape.type === 'polyline' && shape.closed && shape.heart ? { heart: true } : {}),
+        ...(shape.type === 'polyline' ? recognizedPolylineExtras(shape) : {}),
       };
     }
     return {
       id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: recognizedWidth, opacity: stroke.opacity ?? 1, ...highlightInk,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
+      ...(shape.type === 'arrow' && shape.chevronHead ? { chevronHead: true } : {}),
+      ...(shape.type === 'arrow' && shape.doubleHead ? { doubleHead: true } : {}),
     };
   };
   const commitRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1) => {

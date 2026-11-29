@@ -9,6 +9,13 @@ export type RecognizedShape = {
   closed?: boolean;
   cloud?: boolean;
   heart?: boolean;
+  chevronHead?: boolean;
+  doubleHead?: boolean;
+  arrowHead?: boolean;
+  smooth?: boolean;
+  straightSegments?: boolean;
+  breaks?: number[];
+  shapeKind?: string;
 };
 
 export function recognizeSmartShape(
