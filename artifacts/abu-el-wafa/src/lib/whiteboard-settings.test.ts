@@ -324,10 +324,10 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /bg-background text-center text-xs font-mono-num text-foreground outline-none/);
   assert.doesNotMatch(workspace, /fullscreen-page-counter" dir="ltr"\s+className="[^"]*(?:bg-\[hsl\(221_46%_7%\/0\.78\)\]|backdrop-blur-md|shadow-lg)/);
   const appCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-  assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background:\s*hsl\(221 46% 7% \/ \.32\)/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background(?:-color)?:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
-  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\][^{]*\{[^}]*background:\s*transparent !important/);
-  assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.5\)/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
+  assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/s);
   assert.doesNotMatch(appCss, /\.fullscreen-page-counter-surface\s*\{[^}]*position:\s*relative/s);
   const scrubber = await readFile(new URL('../components/pdf-page-scrubber.tsx', import.meta.url), 'utf8');
   assert.match(scrubber, /expanded \? 'h-10 w-\[4\.75rem\] [^']+' : 'h-11 w-8/);
@@ -412,7 +412,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /fullscreen-reader-controls-surface/);
   assert.doesNotMatch(dock, /className="theme-chrome fullscreen-reader-controls-surface/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-    assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\)/s);
+    assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
    const fullscreenBarRule = dockCss.match(/\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
    assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none !important;/);
@@ -422,7 +422,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
    assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > button:not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*background:\s*transparent !important/);
   assert.doesNotMatch(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*backdrop-filter:/s);
    const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
-    assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.5\)/);
+    assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/);
   assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
   assert.doesNotMatch(dock, /opacity-\d/);
 

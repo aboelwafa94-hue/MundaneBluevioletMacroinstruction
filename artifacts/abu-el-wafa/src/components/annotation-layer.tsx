@@ -1506,6 +1506,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             elapsedMs,
             androidAutoInputRouting,
             pointCount: pts.length / 2,
+            pointerType: ev.pointerType,
           });
           if (g.pointerType === ev.pointerType && Number.isFinite(ev.pressure)) {
             g.pressureMin = Math.min(g.pressureMin ?? ev.pressure, ev.pressure);

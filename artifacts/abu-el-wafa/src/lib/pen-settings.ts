@@ -65,18 +65,23 @@ export function shouldStartNewPenSegment({
   elapsedMs,
   androidAutoInputRouting,
   pointCount,
+  pointerType,
 }: {
   gapPx: number;
   maxGapPx: number;
   elapsedMs: number;
   androidAutoInputRouting: boolean;
   pointCount: number;
+  pointerType?: string;
 }) {
   // A held pointer is still one stroke: ordinary sparse samples during quick
   // movement must connect instead of becoming isolated round-capped dots.
   // Split only after a long pause plus a genuinely large discontinuity.
   const severeGapPx = Math.max(maxGapPx * 4, maxGapPx + 64);
-  const longPause = Number.isFinite(elapsedMs) && elapsedMs >= 200;
+  // A real pen reports samples in bursts while moving fast, so a pen stroke only
+  // splits after a long stall; touch and mouse keep the 200 ms rule.
+  const pauseMs = pointerType === 'pen' ? 1000 : 200;
+  const longPause = Number.isFinite(elapsedMs) && elapsedMs >= pauseMs;
   return !androidAutoInputRouting && pointCount >= 2 && longPause && gapPx > severeGapPx;
 }
 
