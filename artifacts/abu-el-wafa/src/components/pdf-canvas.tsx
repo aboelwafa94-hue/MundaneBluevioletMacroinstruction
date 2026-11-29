@@ -106,6 +106,17 @@ function bitmapKey(docId: string, generation: number, pageNumber: number, scale:
   return `${docId}:${generation}:${pageNumber}:${Math.round(scale * 100)}:${Math.round(dpr * 100)}`;
 }
 
+/** Largest cached bitmap for a page at any scale, used as a zoom placeholder. */
+function nearestRenderedPage(docId: string, generation: number, pageNumber: number) {
+  const prefix = `${docId}:${generation}:${pageNumber}:`;
+  let best: CachedPage | null = null;
+  for (const [key, entry] of renderedPages) {
+    if (!key.startsWith(prefix)) continue;
+    if (!best || entry.bitmap.width * entry.bitmap.height > best.bitmap.width * best.bitmap.height) best = entry;
+  }
+  return best;
+}
+
 function getRenderedPage(key: string) {
   const entry = renderedPages.get(key);
   if (!entry) return null;
@@ -178,6 +189,16 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       lastPage.current = pageNumber;
       setBusy(true);
     }
+    const paintPlaceholder = () => {
+      const canvas = ref.current;
+      if (!canvas || (canvas.width > 0 && canvas.height > 0)) return;
+      const cached = nearestRenderedPage(docId, generation, pageNumber);
+      if (!cached) return;
+      canvas.width = cached.bitmap.width;
+      canvas.height = cached.bitmap.height;
+      canvas.getContext('2d')?.drawImage(cached.bitmap, 0, 0);
+    };
+    paintPlaceholder();
     lastPage.current = pageNumber;
     lastScale.current = scale;
 
@@ -262,9 +283,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         if (pixels > maxPixels) renderScale *= Math.sqrt(maxPixels / pixels);
         actualRenderScale = renderScale;
         const viewport = page.getViewport({ scale: renderScale });
-        const renderCanvas = androidDiagnosticsEnabled
-          ? ref.current
-          : (off = document.createElement('canvas'));
+        // Always raster into an offscreen buffer and blit the result: rendering
+        // straight into the visible canvas resizes it, which wipes the page for
+        // the whole render and showed up as a blank / low-res flash on Android
+        // while zooming. The visible canvas keeps the previous frame meanwhile.
+        const renderCanvas = (off = document.createElement('canvas'));
         if (!renderCanvas) throw new Error('PDF_CANVAS_TARGET_NOT_READY');
         renderCanvas.width = Math.floor(viewport.width);
         renderCanvas.height = Math.floor(viewport.height);
