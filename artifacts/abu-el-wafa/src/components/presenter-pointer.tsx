@@ -141,7 +141,7 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
   const s = cfg.size;
   let dot: React.ReactNode;
   if (cfg.style === 'laser') {
-    dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: 'radial-gradient(circle, #fff6f2 0 18%, #ff2a2a 34%, rgba(255,30,30,.55) 58%, rgba(255,30,30,0) 72%)' }} />;
+    dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: cfg.laserDotColor ? `radial-gradient(circle, #fff6f2 0 18%, ${cfg.laserDotColor} 34%, color-mix(in srgb, ${cfg.laserDotColor} 55%, transparent) 58%, transparent 72%)` : 'radial-gradient(circle, #fff6f2 0 18%, #ff2a2a 34%, rgba(255,30,30,.55) 58%, rgba(255,30,30,0) 72%)' }} />;
   } else if (cfg.style === 'laser-line') {
     dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: `radial-gradient(circle, #fff6f2 0 18%, ${cfg.color} 34%, color-mix(in srgb, ${cfg.color} 55%, transparent) 58%, transparent 72%)` }} />;
   } else if (cfg.style === 'dot') {

@@ -5997,6 +5997,7 @@ function Workspace({
     setGeometryTools(next);
   };
   const pickColor = (c: string) => {
+    if (presenterOn) { remote.setPresenter({ color: c, laserDotColor: c }); return; }
     if (sel.ids.length) {
       const s = new Set(sel.ids);
       commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
@@ -6015,6 +6016,7 @@ function Workspace({
     if (prefs.tool === 'pen') updateActivePenPreset({ color: c });
   };
   const pickQuickColor = (c: string, opacity?: number) => {
+    if (presenterOn) { remote.setPresenter({ color: c, laserDotColor: c }); return; }
     setPrefs((p) => p.tool === 'highlight' && !highlightMarkerMode
       ? { ...p, hl: c, toolColors: { ...p.toolColors, highlight: c } }
       : p.tool === 'highlight' && highlightMarkerMode

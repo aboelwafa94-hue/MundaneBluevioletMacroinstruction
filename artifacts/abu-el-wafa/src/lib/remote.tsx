@@ -176,6 +176,8 @@ export interface PresenterCfg {
   style: PointerStyle;
   size: number;
   color: string;
+  /** Set only when the user picks a colour while the laser is active; the laser dot stays red until then. */
+  laserDotColor?: string;
   visible: boolean;
   presentationMode: boolean;
   trailDurationSeconds: number;
@@ -221,6 +223,7 @@ function load(): { bindings: Record<ActionId, Combo | null>; presenter: Presente
   if (!['laser', 'laser-line', 'dot', 'ring', 'spotlight'].includes(p.style)) p.style = DEFAULT_PRESENTER.style;
   p.size = Math.min(48, Math.max(8, Number(p.size) || DEFAULT_PRESENTER.size));
   if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) p.color = DEFAULT_PRESENTER.color;
+  if (p.laserDotColor !== undefined && !/^#[0-9a-f]{6}$/i.test(String(p.laserDotColor))) delete p.laserDotColor;
   p.visible = p.visible !== false;
   p.presentationMode = p.presentationMode === true;
   p.trailDurationSeconds = normalizeLaserTrailDurationSeconds(p.trailDurationSeconds);
