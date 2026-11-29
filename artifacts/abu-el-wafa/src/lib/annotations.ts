@@ -83,6 +83,8 @@ export interface PolygonObj extends ShapeStyle {
   closed?: boolean; breaks?: number[]; crystal?: CrystalCellSpace; arrowHead?: boolean; smooth?: boolean;
   /** Render each point as a real corner instead of smoothing through quadratic curves. */
   straightSegments?: boolean;
+  /** Closed smart-shape cloud: drawn as a smooth scalloped outline, without per-vertex handles. */
+  cloud?: boolean;
 }
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;
@@ -552,6 +554,19 @@ export function straightPolylinePath(points: number[]): string {
     path += `L${points[index]} ${points[index + 1]}`;
   }
   return path;
+}
+
+/** Closed smooth outline through the midpoints of a polygon's edges (each vertex is a quadratic control point). */
+export function smoothClosedPath(points: number[]): string {
+  const count = Math.floor(points.length / 2);
+  if (count < 3) return strokePath(points);
+  const px = (i: number) => points[((i + count) % count) * 2]!;
+  const py = (i: number) => points[((i + count) % count) * 2 + 1]!;
+  let path = `M${(px(0) + px(1)) / 2} ${(py(0) + py(1)) / 2}`;
+  for (let i = 1; i <= count; i++) {
+    path += `Q${px(i)} ${py(i)} ${(px(i) + px(i + 1)) / 2} ${(py(i) + py(i + 1)) / 2}`;
+  }
+  return `${path}Z`;
 }
 
 export function smoothStrokePath(points: number[]): string {

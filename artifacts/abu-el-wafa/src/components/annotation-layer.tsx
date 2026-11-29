@@ -4,7 +4,7 @@ import {
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
 } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, straightPolylinePath, strokePath,
+  arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothClosedPath, smoothStrokePath, straightPolylinePath, strokePath,
   TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CurveObj, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -398,6 +398,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
     case 'triangle':
       return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
     case 'polyline': {
+      if (o.closed && o.cloud) return <path opacity={objectOpacity} d={smoothClosedPath(o.points)} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
       if (o.closed) return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
       const legacyRightAngle = o.points.length === 6 && !o.smooth ? angleFromPolyline(o) : null;
       const exactRightAngle = o.straightSegments || (
@@ -797,6 +798,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         points: shape.points ?? [],
         ...(shape.type === 'axes' ? { straightSegments: true } : {}),
         ...(shape.type === 'polyline' && shape.closed ? { closed: true, fillColor: null } : {}),
+        ...(shape.type === 'polyline' && shape.closed && shape.cloud ? { cloud: true } : {}),
       };
     }
     return {

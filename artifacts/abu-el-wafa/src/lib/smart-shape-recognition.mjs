@@ -161,6 +161,7 @@ function cloudCandidate(points, box, diagonal) {
     type: 'polyline',
     points: vertices.flatMap(({ x, y }) => [x, y]),
     closed: true,
+    cloud: true,
     confidence: Math.min(0.97, 0.94 + Math.min(0.03, peaks.length * 0.002)),
   };
 }

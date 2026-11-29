@@ -7,6 +7,7 @@ export type RecognizedShape = {
   y2?: number;
   points?: number[];
   closed?: boolean;
+  cloud?: boolean;
 };
 
 export function recognizeSmartShape(
