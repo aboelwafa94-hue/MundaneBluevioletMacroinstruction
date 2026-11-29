@@ -9,6 +9,8 @@ import {
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
+import { MagnifierLens } from '@/components/magnifier-lens';
+import { useMagnifier } from '@/lib/magnifier';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
 import { PptxDocumentActions } from '@/components/pptx-document-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -1477,6 +1479,7 @@ export default function WorkspaceRoute() {
   );
 
   return <div className="flex h-[100dvh] min-h-0 flex-col bg-background" data-testid="multi-pdf-workspace" data-workspace-mode={layout.mode} data-fullscreen={isFullscreen ? 'true' : 'false'}>
+    <MagnifierLens />
     <StealthClock active={isFullscreen} />
     <ExamClock />
     {!isFullscreen && <header className="theme-chrome z-50 flex h-10 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
@@ -2766,6 +2769,7 @@ function Workspace({
   const zoomLocked = zoomLocks[layer] === true;
   const zoomLockedRef = useRef(zoomLocked);
   zoomLockedRef.current = zoomLocked;
+  const [magnifier, toggleMagnifier] = useMagnifier();
   const toggleZoomLock = useCallback(() => {
     setZoomLocks((current) => ({ ...current, [layer]: current[layer] !== true }));
   }, [layer]);
@@ -7001,6 +7005,11 @@ function Workspace({
                        <IconBtn testId="button-reader-controls-pan-lock" label={horizontalPanLocked ? t('إلغاء قفل التحريك الأفقي', 'Unlock horizontal pan') : t('قفل التحريك الأفقي وتوسيط الصفحة', 'Lock horizontal pan and center the page')}
                          active={horizontalPanLocked} onClick={toggleHorizontalPanLock}>
                          {horizontalPanLocked ? <Lock className="size-4" /> : <ArrowLeftRight className="size-4" />}
+                       </IconBtn>
+                       <IconBtn testId="button-reader-controls-magnifier"
+                         label={magnifier.enabled ? t('إيقاف العدسة المكبّرة', 'Turn magnifier off') : t('عدسة مكبّرة تتبع القلم', 'Magnifier lens that follows the pen')}
+                         active={magnifier.enabled} onClick={toggleMagnifier}>
+                         <ZoomIn className="size-4" />
                        </IconBtn>
                        <IconBtn testId="button-toggle-student-mode"
                          label={studentMode ? t('إنهاء وضع الطالب', 'Exit student mode') : t('وضع الطالب: إخفاء كل الأدوات', 'Student mode: hide every tool')}
