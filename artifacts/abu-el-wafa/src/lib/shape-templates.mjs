@@ -101,6 +101,7 @@ const TEMPLATES = [
   { kind: 'semicircle', build: flipFour((w, h) => halfEllipse(w, h)) }, // @semicircle
   { kind: 'crescent', build: (w, h) => [crescent(w, h), transform(crescent(w, h), w, h, 'flipX'), crescent(h, w).map(([x, y]) => [y, x]), crescent(h, w).map(([x, y]) => [y, x]).map(([x, y]) => [x, h - y])] }, // @crescent
   { kind: 'bubble', build: (w, h) => [bubble(w, h, false), bubble(w, h, true)] }, // @bubble
+  { kind: 'blockarrow', build: fourWay(BLOCK_ARROW) }, // @blockarrow
 ];
 
 function chamfer(a, b) {
