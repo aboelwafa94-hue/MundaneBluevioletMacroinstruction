@@ -283,6 +283,41 @@ function closedPolygonCandidate(points, diagonal) {
   };
 }
 
+// A true star: even points on a circle fitted to the drawn vertices (same winding and start point as the stroke).
+function regularStarPoints(vertices, center) {
+  const count = vertices.length;
+  const radii = vertices.map((point) => distance(point, center));
+  const angles = vertices.map((point) => Math.atan2(point.y - center.y, point.x - center.x));
+  const wrap = (value) => Math.atan2(Math.sin(value), Math.cos(value));
+  const pentagram = count === 5;
+  const step = (pentagram ? 4 * Math.PI / 5 : Math.PI / 5)
+    * (wrap(angles[1] - angles[0]) >= 0 ? 1 : -1);
+  let sin = 0, cos = 0;
+  angles.forEach((angle, index) => { sin += Math.sin(angle - index * step); cos += Math.cos(angle - index * step); });
+  const base = Math.atan2(sin, cos);
+  let outerR, innerR;
+  if (pentagram) {
+    outerR = radii.reduce((sum, value) => sum + value, 0) / count;
+    innerR = outerR;
+  } else {
+    const even = radii.filter((_, index) => index % 2 === 0), odd = radii.filter((_, index) => index % 2 === 1);
+    const meanEven = even.reduce((sum, value) => sum + value, 0) / even.length;
+    const meanOdd = odd.reduce((sum, value) => sum + value, 0) / odd.length;
+    outerR = Math.max(meanEven, meanOdd);
+    innerR = Math.min(0.6 * outerR, Math.max(0.38 * outerR, Math.min(meanEven, meanOdd)));
+  }
+  const evenIsOuter = pentagram || radii.filter((_, i) => i % 2 === 0).reduce((a, b) => a + b, 0) >= radii.filter((_, i) => i % 2 === 1).reduce((a, b) => a + b, 0);
+  const points = [];
+  for (let index = 0; index < count; index++) {
+    const angle = base + index * step;
+    const outer = pentagram || (index % 2 === 0) === evenIsOuter;
+    const radius = outer ? outerR : innerR;
+    points.push(center.x + Math.cos(angle) * radius, center.y + Math.sin(angle) * radius);
+  }
+  points.push(points[0], points[1]);
+  return points;
+}
+
 function starCandidate(vertices, diagonal) {
   const center = vertices.reduce((sum, point) => ({ x: sum.x + point.x / vertices.length, y: sum.y + point.y / vertices.length }), { x: 0, y: 0 });
   if (vertices.length === 5) {
@@ -297,7 +332,7 @@ function starCandidate(vertices, diagonal) {
     if (crossings !== 5 || Math.max(...radii) / Math.max(1, Math.min(...radii)) > 1.45) return null;
     return {
       type: 'star',
-      points: [...vertices.flatMap(({ x, y }) => [x, y]), vertices[0].x, vertices[0].y],
+      points: regularStarPoints(vertices, center),
       confidence: 0.95,
     };
   }
@@ -322,7 +357,7 @@ function starCandidate(vertices, diagonal) {
   if (bestRatio < 1.22 || Math.min(...radii) < diagonal * 0.09) return null;
   return {
     type: 'star',
-    points: [...vertices.flatMap(({ x, y }) => [x, y]), vertices[0].x, vertices[0].y],
+    points: regularStarPoints(ordered.length === 10 ? vertices : vertices, center),
     confidence: Math.min(0.97, 0.93 + Math.min(0.04, (bestRatio - 1.22) * 0.1)),
   };
 }
