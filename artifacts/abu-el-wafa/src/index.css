@@ -252,6 +252,11 @@
 @media (hover: hover) and (pointer: fine) {
   :root[data-aew-theme="light"] .theme-chrome button:hover { background-color: hsl(var(--secondary)); }
 }
+/* One shared background strength for both open reader bars (left and right); closed arrow handles keep their own transparent look. */
+:root {
+  --aew-reader-bar-open-opacity: .8;
+  --aew-reader-bar-open-opacity-light: .9;
+}
 .fullscreen-reader-controls-surface {
   position: relative;
   isolation: isolate;
@@ -265,7 +270,7 @@
   z-index: 0;
   inset: 8px 3px;
   border-radius: .75rem;
-  background-color: hsl(221 46% 7% / .32);
+  background-color: hsl(221 46% 7% / var(--aew-reader-bar-open-opacity));
   pointer-events: none;
 }
 .fullscreen-reader-controls-surface[data-collapse-level="0"]::before {
@@ -308,7 +313,7 @@
   z-index: 1;
 }
 :root[data-aew-theme="light"] .fullscreen-reader-controls-surface::before {
-  background-color: hsl(var(--sidebar) / .5);
+  background-color: hsl(var(--sidebar) / var(--aew-reader-bar-open-opacity-light));
 }
 .dock-preview[data-toolbar-theme="dark"] {
   border-color: hsl(218 28% 28%);
@@ -2085,7 +2090,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   inset: 8px 3px;
   border: 1px solid hsl(var(--border) / .92);
   border-radius: .75rem;
-  background: hsl(221 46% 7% / .32);
+  background: hsl(221 46% 7% / var(--aew-reader-bar-open-opacity));
   box-shadow: 0 6px 20px hsl(220 35% 4% / .2), inset 0 1px 0 hsl(0 0% 100% / .16);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -2094,7 +2099,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .fullscreen-page-counter-surface[data-collapse-level="0"]::before {
   display: none;
 }
-.fullscreen-page-counter-surface[data-collapse-level="0"] [data-testid="button-fullscreen-page-controls-toggle"] {
+.fullscreen-page-counter-surface [data-testid="button-fullscreen-page-controls-toggle"] {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
@@ -2107,7 +2112,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(var(--card-foreground));
 }
 :root[data-aew-theme="light"] .fullscreen-page-counter-surface::before {
-  background: hsl(var(--sidebar) / .5);
+  background: hsl(var(--sidebar) / var(--aew-reader-bar-open-opacity-light));
 }
 .fullscreen-page-counter-icon {
   color: currentColor;
