@@ -1697,7 +1697,9 @@ export default function WorkspaceRoute() {
                 className={cn('absolute inset-0 grid place-items-center touch-none bg-border/70 hover:bg-[hsl(var(--petrol))]', layout.orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize', draggingDivider && 'bg-[hsl(var(--petrol))]')}>
                 <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
               </div>
-              <div className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-0',
+              {/* The divider controls sit on their own chip so the icons never touch each
+                  other or the divider line underneath them. */}
+              <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-border/60 bg-[hsl(221_46%_7%/0.92)] p-1 shadow-lg backdrop-blur-sm',
                 layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
                 <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
                   aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
