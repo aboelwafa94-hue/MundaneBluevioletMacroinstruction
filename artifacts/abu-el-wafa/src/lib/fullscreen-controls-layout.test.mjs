@@ -104,3 +104,33 @@ test('every workspace reader reflects the route-level fullscreen state', () => {
   assert.match(workspaceSource, /data-testid="button-primary-pdf-fullscreen-from-floating"[\s\S]*?aria-pressed=\{isFullscreen\}[\s\S]*?aew:toggle-primary-pdf-fullscreen/);
   assert.match(workspaceSource, /document\.exitFullscreen\(\)\.catch\(\(\) => undefined\)/);
 });
+
+test('the fullscreen page-controls arrow reveals zoom and fit first, then rotate tools', () => {
+  assert.match(
+    workspaceSource,
+    /const fullscreenPageControlsShowZoom = fullscreenPageControlsLevel >= 1;/,
+    'zoom and fit must appear on the first stage',
+  );
+  assert.match(
+    workspaceSource,
+    /const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom;/,
+    'the zoom group must follow the stage, not a compact-only override',
+  );
+  assert.match(
+    workspaceSource,
+    /\{layer === 'page' && fullscreenPageControlsLevel === 2 && <>\s*<button type="button" data-testid="button-page-rotate-left"/,
+    'the rotate tools must only appear on the second stage',
+  );
+  assert.match(
+    workspaceSource,
+    /const next = nextFullscreenPageControlsLevel\(level, !isFs\);/,
+    'fullscreen must use the three-stage cycle while the windowed counter keeps two stages',
+  );
+  const zoomInIndex = workspaceSource.indexOf('data-testid="button-fullscreen-zoom-in"');
+  const zoomOutIndex = workspaceSource.indexOf('data-testid="button-fullscreen-zoom-out"');
+  const rotateIndex = workspaceSource.indexOf('data-testid="button-page-rotate-left"');
+  const fitIndex = workspaceSource.indexOf('data-testid="button-fullscreen-fit-page"');
+  assert.ok(zoomInIndex >= 0 && zoomOutIndex > zoomInIndex, 'zoom in and zoom out lead the group');
+  assert.ok(rotateIndex > zoomOutIndex, 'the rotate tools sit inside the same group');
+  assert.ok(fitIndex > rotateIndex, 'fit closes the group, so stage one shows zoom in, zoom out and fit');
+});

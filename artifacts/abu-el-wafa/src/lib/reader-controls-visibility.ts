@@ -6,11 +6,16 @@ export function normalizeFullscreenPageControlsLevel(value: unknown): Fullscreen
   return value === 1 || value === 2 ? value : 0;
 }
 
+/**
+ * Fullscreen uses a three-stage cycle: stage 1 shows zoom in / zoom out / fit,
+ * stage 2 adds the rotate tools, the third tap collapses everything. The
+ * windowed page counter keeps its two-stage collapse/expand behaviour.
+ */
 export function nextFullscreenPageControlsLevel(
   level: FullscreenPageControlsLevel,
-  hasPageScrubber = false,
+  twoStage = false,
 ): FullscreenPageControlsLevel {
-  if (hasPageScrubber) return level === 0 ? 2 : 0;
+  if (twoStage) return level === 0 ? 2 : 0;
   return ((level + 1) % 3) as FullscreenPageControlsLevel;
 }
 

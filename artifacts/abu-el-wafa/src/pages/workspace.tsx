@@ -2672,7 +2672,7 @@ function Workspace({
     normalizeFullscreenPageControlsLevel(readJSON<unknown>(FULLSCREEN_PAGE_CONTROLS_KEY, 0)),
   );
   const fullscreenPageControlsShowNumber = fullscreenPageControlsLevel >= 1;
-  const fullscreenPageControlsShowZoom = fullscreenPageControlsLevel === 2;
+  const fullscreenPageControlsShowZoom = fullscreenPageControlsLevel >= 1;
   useEffect(() => {
     writeJSON(FULLSCREEN_PAGE_CONTROLS_KEY, fullscreenPageControlsLevel);
   }, [fullscreenPageControlsLevel]);
@@ -3644,8 +3644,7 @@ function Workspace({
   const sourcePdfPageCount = meta?.kind === 'pdf' ? pdf?.numPages ?? meta.pageCount : 0;
   const pdfPageScrubberEnabled = meta?.kind === 'pdf' && layer === 'page' && pageCount > 1;
   const compactPageControls = pdfPageScrubberEnabled || !isFs;
-  const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom
-    || (compactPageControls && fullscreenPageControlsLevel === 1);
+  const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom;
   const currentPdfSourcePage = Math.max(1, Math.min(
     sourcePdfPageCount || 1,
     layerViewsRef.current.page?.page ?? initialView.layerViews?.page?.page ?? meta?.lastPage ?? 1,
@@ -7074,23 +7073,23 @@ function Workspace({
               data-collapse-level={fullscreenPageControlsLevel}
               aria-expanded={fullscreenPageControlsLevel !== 0}
               aria-controls="fullscreen-page-control-tools"
-              aria-label={compactPageControls
+              aria-label={!isFs
                 ? fullscreenPageControlsLevel === 0 ? t('إظهار أدوات التكبير', 'Show zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
                 : fullscreenPageControlsLevel === 0
-                  ? t('إظهار رقم الصفحة فقط', 'Show page number only')
+                  ? t('إظهار التكبير والملاءمة', 'Show zoom and fit')
                   : fullscreenPageControlsLevel === 1
-                    ? t('إظهار أدوات الزوم مع رقم الصفحة', 'Show zoom tools with page number')
-                    : t('طي أدوات الزوم ورقم الصفحة', 'Hide zoom and page number')}
-              title={compactPageControls
+                    ? t('إظهار أدوات التدوير', 'Show rotate tools')
+                    : t('طي أدوات الصفحة', 'Collapse page controls')}
+              title={!isFs
                 ? fullscreenPageControlsLevel === 0 ? t('أدوات التكبير', 'Zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
                 : fullscreenPageControlsLevel === 0
-                  ? t('رقم الصفحة فقط', 'Page number only')
+                  ? t('التكبير والملاءمة', 'Zoom and fit')
                   : fullscreenPageControlsLevel === 1
-                    ? t('كل الأدوات مع رقم الصفحة', 'All controls with page number')
+                    ? t('أدوات التدوير', 'Rotate tools')
                     : t('طي الشريط بالكامل', 'Collapse the right controls')}
               onClick={() => {
                 setFullscreenPageControlsLevel((level) => {
-                  const next = nextFullscreenPageControlsLevel(level, compactPageControls);
+                  const next = nextFullscreenPageControlsLevel(level, !isFs);
                   if (next === 2) setReaderControls((state) => ({ ...state, collapseLevel: 0, collapseDirection: 'expand', collapsed: true }));
                   return next;
                 });
@@ -7112,7 +7111,7 @@ function Workspace({
             </button>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
               data-collapse-level={fullscreenPageControlsLevel}
-              className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
               {fullscreenPageControlsLevel !== 0 && <>
                 {showFullscreenPageZoomControls && mainToolbarItems.includes('zoom-controls') && (
                   <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-0.5">
@@ -7150,7 +7149,7 @@ function Workspace({
                         zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
                       <ZoomOut className="size-[22px] fullscreen-page-counter-icon" />
                     </button>
-                    {layer === 'page' && <>
+                    {layer === 'page' && fullscreenPageControlsLevel === 2 && <>
                     <button type="button" data-testid="button-page-rotate-left"
                       aria-label={t('تدوير الصفحة 90 درجة لليسار', 'Rotate page 90 degrees left')}
                       title={t('ضغطة: الصفحة الحالية · ضغط مطوّل: كل الصفحات', 'Tap: current page · hold: all pages')}
