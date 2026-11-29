@@ -27,6 +27,7 @@ import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
+import { shouldAutoLockHorizontalPan } from '@/lib/fullscreen-horizontal-pan';
 import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardPageManager } from '@/components/whiteboard-page-manager';
@@ -2689,7 +2690,6 @@ function Workspace({
   const isFullscreenPptx = isFs && layer === 'page' && meta?.kind === 'pptx';
   const isPdfFullscreenRef = useRef(isPdfFullscreen);
   isPdfFullscreenRef.current = isPdfFullscreen;
-  horizontalPanLockedRef.current = (isPdfFullscreen || isFullscreenPptx) && horizontalPanLocked;
   const initialZoom = initialLayer === 'board' && whiteboardDisplay.displayMode === 'stretch'
     ? 1
     : initialLayerView.zoom;
@@ -3596,6 +3596,27 @@ function Workspace({
     }
     return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
   }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
+
+  // Sideways panning only helps once the page is wider than the reader. With
+  // fit-width, or any zoom that still fills the width, the leftover strip is just
+  // page padding, and spending it made the page drift sideways under the finger
+  // (and during vertical flings). Lock it automatically in that state; the manual
+  // lock toggle still forces the lock at any zoom.
+  const horizontalPanAutoLocked = shouldAutoLockHorizontalPan({
+    fullscreen: isPdfFullscreen || isFullscreenPptx,
+    fit,
+    contentWidth: layout?.totalWidth ?? Number.POSITIVE_INFINITY,
+    viewportWidth: box.w,
+    horizontalPadding: pagePad,
+  });
+  horizontalPanLockedRef.current = (isPdfFullscreen || isFullscreenPptx) && (horizontalPanLocked || horizontalPanAutoLocked);
+  useEffect(() => {
+    if (!horizontalPanAutoLocked) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const centeredLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+    if (Math.abs(el.scrollLeft - centeredLeft) > 1) el.scrollLeft = centeredLeft;
+  }, [horizontalPanAutoLocked, layout, zoom, fit, box.w]);
   layoutRef.current = layout;
   const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
   const rotateCurrentPageBy = (delta: number) => {

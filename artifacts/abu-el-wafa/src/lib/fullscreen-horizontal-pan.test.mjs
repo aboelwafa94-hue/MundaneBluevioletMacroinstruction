@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { shouldAutoLockHorizontalPan } from './fullscreen-horizontal-pan.ts';
+
+const base = { fullscreen: true, fit: null, contentWidth: 412, viewportWidth: 412, horizontalPadding: 12 };
+
+test('a page that fills the width never pans sideways', () => {
+  assert.equal(shouldAutoLockHorizontalPan(base), true);
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, fit: 'width' }), true);
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, fit: 'fill' }), true);
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, fit: 'stretch' }), true);
+});
+
+test('fit-width stays locked even before the layout is measured', () => {
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, fit: 'width', contentWidth: Number.POSITIVE_INFINITY }), true);
+});
+
+test('the reader padding plus rounding slack is not pannable', () => {
+  // Vertical fullscreen layouts reserve 12px of padding on each side.
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, contentWidth: 412 + 24 }), true);
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, contentWidth: 412 + 25 }), true);
+});
+
+test('zooming past the width frees horizontal pan again', () => {
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, contentWidth: 412 + 26 }), false);
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, contentWidth: 900 }), false);
+});
+
+test('windowed readers and unmeasured viewports keep free pan', () => {
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, fullscreen: false }), false);
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, viewportWidth: 0 }), false);
+  assert.equal(shouldAutoLockHorizontalPan({ ...base, contentWidth: Number.NaN }), false);
+});
+
+test('the workspace wires the auto lock into the pan lock ref', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /shouldAutoLockHorizontalPan\(\{/);
+  assert.match(workspace, /const horizontalPanAutoLocked = shouldAutoLockHorizontalPan\(\{/);
+  assert.match(
+    workspace,
+    /horizontalPanLockedRef\.current = \(isPdfFullscreen \|\| isFullscreenPptx\) && \(horizontalPanLocked \|\| horizontalPanAutoLocked\);/,
+  );
+});
