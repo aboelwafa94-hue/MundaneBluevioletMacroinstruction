@@ -2968,6 +2968,15 @@ function Workspace({
     window.addEventListener('aew:workspace-persist-view', onPersistRequested);
     return () => window.removeEventListener('aew:workspace-persist-view', onPersistRequested);
   }, [docId, pane, persistViewNow]);
+  // Zoom and pan made inside fullscreen were only kept in memory: saves are skipped
+  // while fullscreen is up, so reopening the document returned to the zoom it had
+  // before entering. Commit the view once on the way out.
+  const wasFullscreenRef = useRef(isFs);
+  useEffect(() => {
+    const was = wasFullscreenRef.current;
+    wasFullscreenRef.current = isFs;
+    if (was && !isFs) persistViewNow(true);
+  }, [isFs, persistViewNow]);
   const scheduleViewSave = useCallback(() => {
     if (!viewReadyRef.current || isPdfFullscreen) return;
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
