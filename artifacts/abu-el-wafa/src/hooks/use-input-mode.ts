@@ -432,11 +432,18 @@ export function useInputMode(
     const onWindowsStorage = (event: StorageEvent) => {
       if (event.key === WINDOWS_SCREEN_TOUCH_GESTURES_KEY) refreshWindows();
     };
+    const onVisible = () => { if (document.visibilityState !== 'hidden') { refreshAndroid(); refreshWindows(); } };
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
     window.addEventListener(ANDROID_INPUT_PREFERENCES_EVENT, refreshAndroid);
     window.addEventListener(WINDOWS_SCREEN_TOUCH_GESTURES_EVENT, refreshWindows);
     window.addEventListener('storage', onAndroidStorage);
     window.addEventListener('storage', onWindowsStorage);
     return () => {
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener(ANDROID_INPUT_PREFERENCES_EVENT, refreshAndroid);
       window.removeEventListener(WINDOWS_SCREEN_TOUCH_GESTURES_EVENT, refreshWindows);
       window.removeEventListener('storage', onAndroidStorage);

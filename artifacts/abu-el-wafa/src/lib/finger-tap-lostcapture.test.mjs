@@ -9,3 +9,9 @@ test('lostpointercapture after a finger already lifted does not invalidate the m
   assert.match(hook, /e\.type === 'lostpointercapture' && !alreadyEnded/);
   assert.match(hook, /e\.type === 'pointercancel' \|\|/);
 });
+
+test('input preferences are re-read on focus, pageshow and visibility change', () => {
+  assert.match(hook, /window\.addEventListener\('focus', onVisible\)/);
+  assert.match(hook, /window\.addEventListener\('pageshow', onVisible\)/);
+  assert.match(hook, /document\.addEventListener\('visibilitychange', onVisible\)/);
+});
