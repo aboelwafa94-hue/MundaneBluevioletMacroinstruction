@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState, type
 import {
   ArrowDown, ArrowUp, BringToFront, ClipboardPaste, Copy, CopyPlus, Crop, Download, Eye, EyeOff,
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
   arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothClosedPath, smoothStrokePath, straightPolylinePath, strokePath,
@@ -1952,6 +1953,19 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const displaySelectedTeacher = resizePreview && resizePreview.id === selectedTeacher?.id ? resizePreview : selectedTeacher;
   const displaySelectedTeacherBox = teacherResizeBox(displaySelectedTeacher);
   const displaySelectedGeometry = isEditableGeometry(displaySelectedTeacher) ? displaySelectedTeacher : null;
+  const [shapePanelOpen, setShapePanelOpen] = useState(false);
+  const displaySelectedGeometryId = displaySelectedGeometry?.id ?? null;
+  useEffect(() => { setShapePanelOpen(false); }, [displaySelectedGeometryId]);
+  useEffect(() => {
+    if (!shapePanelOpen) return undefined;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.('[data-testid="geometry-properties"], [data-testid="button-shape-properties-more"]')) return;
+      setShapePanelOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [shapePanelOpen]);
   const selectedPolylineAngle = displaySelectedGeometry?.type === 'polyline' ? angleFromPolyline(displaySelectedGeometry) : null;
   const rotationHandlePoint = displaySelectedGeometry ? geometryRotationHandle(displaySelectedGeometry, scale) : null;
   const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
@@ -2188,24 +2202,35 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           onPointerDown={(event) => event.stopPropagation()}>
           <button type="button" data-testid="button-copy-selected-annotations"
             onClick={() => onCopySelection(pageNumber, selectedObjects.map((object) => object.id))}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
-            <Copy className="size-3.5" />نسخ
+            aria-label="نسخ" title="نسخ"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+            <Copy className="size-4" />
           </button>
           {isCurrentPage && canPasteSelection && (
             <button type="button" data-testid="button-paste-annotations"
               onClick={() => onPasteSelection(pageNumber)}
-              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
-              <ClipboardPaste className="size-3.5" />لصق
+              aria-label="لصق" title="لصق"
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+              <ClipboardPaste className="size-4" />
             </button>
           )}
           <button type="button" data-testid="button-duplicate-selected-annotations" onClick={duplicateSelected}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
-            <CopyPlus className="size-3.5" />تكرار
+            aria-label="تكرار" title="تكرار"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+            <CopyPlus className="size-4" />
           </button>
           <button type="button" data-testid="button-delete-selected-annotations" onClick={deleteSelectedDiagramObjects}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] text-destructive hover:bg-destructive/10">
-            <Trash2 className="size-3.5" />حذف
+            aria-label="حذف" title="حذف"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 text-destructive hover:bg-destructive/10">
+            <Trash2 className="size-4" />
           </button>
+          {displaySelectedGeometry && (
+            <button type="button" data-testid="button-shape-properties-more" aria-label="خصائص الشكل" title="خصائص الشكل"
+              aria-expanded={shapePanelOpen} onClick={() => setShapePanelOpen((open) => !open)}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+              <MoreHorizontal className="size-4" />
+            </button>
+          )}
           {selectedTeacher?.type === 'curve' && <span data-testid="curve-edit-help" className="max-w-52 px-2 text-[9px] leading-4 text-muted-foreground">
             دبل كليك على الخط لإضافة نقطة، وعلى نقطة داخلية لحذفها.
           </span>}
@@ -2271,7 +2296,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         </section>
       )}
 
-      {tool === 'select' && displaySelectedGeometry && (
+      {tool === 'select' && displaySelectedGeometry && shapePanelOpen && (
         <GeometryPropertiesPanel
           key={displaySelectedGeometry.id}
           object={displaySelectedGeometry}
