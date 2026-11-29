@@ -931,3 +931,16 @@ export function simplifyStroke(
     ...(samples.tilts ? { tilts: outTilts } : {}),
   };
 }
+
+/** True for very dark ink (render-only helper: the stroke colour itself is never changed or saved). */
+export function isDarkInkColor(color: unknown): boolean {
+  if (typeof color !== 'string') return false;
+  let hex = color.trim().toLowerCase();
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(hex)) return false;
+  if (hex.length === 4) hex = `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
+  const channel = (offset: number) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) < 0.06;
+}
