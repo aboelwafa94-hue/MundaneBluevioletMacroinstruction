@@ -189,6 +189,8 @@ const OPEN_TEMPLATES = [
   ...XMARK, // @xmark
   { kind: 'bracket-square', tall: true, straight: true, unit: SQUARE }, // @square
   { kind: 'bracket-square', tall: true, straight: true, unit: mirrorX(SQUARE) }, // @square
+  { kind: 'paren', tall: true, smooth: true, unit: PAREN }, // @paren
+  { kind: 'paren', tall: true, smooth: true, unit: mirrorX(PAREN) }, // @paren
 ];
 
 /** Best matching open symbol for a single stroke, or null. `box` has minX/minY/width/height. */
