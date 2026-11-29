@@ -100,6 +100,7 @@ const TEMPLATES = [
   { kind: 'plus', build: (w, h) => [plusUnit(w, h)] }, // @plus
   { kind: 'semicircle', build: flipFour((w, h) => halfEllipse(w, h)) }, // @semicircle
   { kind: 'crescent', build: (w, h) => [crescent(w, h), transform(crescent(w, h), w, h, 'flipX'), crescent(h, w).map(([x, y]) => [y, x]), crescent(h, w).map(([x, y]) => [y, x]).map(([x, y]) => [x, h - y])] }, // @crescent
+  { kind: 'bubble', build: (w, h) => [bubble(w, h, false), bubble(w, h, true)] }, // @bubble
 ];
 
 function chamfer(a, b) {
