@@ -1,6 +1,6 @@
 import type { StrokeObj } from '@/lib/annotations';
 import {
-  fountainOutline, hasVariableWidthFactors, inkNibWidthFactors, offsetStrokePoints, strokePath, sweptNibOutline,
+  fountainOutline, hasVariableWidthFactors, isDotSegment, inkNibWidthFactors, offsetStrokePoints, strokePath, sweptNibOutline,
 } from '@/lib/annotations';
 import { BrushStudioStrokeBody } from '@/components/brush-studio-stroke';
 import { getBrushStudioPreset } from '@/lib/brush-studio';
@@ -31,9 +31,9 @@ export function PenStroke({ o }: { o: StrokeObj }) {
     </>;
   } else if (pressureStroke && (!o.brush || o.brush === 'pen')) {
     body = <>
-      <path d={fountainOutline(o.points, o.widths, o.width, o.breaks)} fill={o.color}
+      <path d={fountainOutline(o.points, o.widths, o.width, o.breaks, true)} fill={o.color}
         fillOpacity={1} />
-      <VariableStrokeCaps o={o} />
+      <VariableStrokeCaps o={o} dotFloor />
     </>;
   } else if (o.brush === 'pencil' || o.brush === 'pencil-2b') {
     const softGrade = o.brush === 'pencil';
@@ -72,19 +72,24 @@ export function PenStroke({ o }: { o: StrokeObj }) {
   return <g opacity={Math.max(0, Math.min(1, o.opacity ?? 1))}>{body}</g>;
 }
 
-export function VariableStrokeCaps({ o }: { o: StrokeObj }) {
+export function VariableStrokeCaps({ o, dotFloor = false }: { o: StrokeObj; dotFloor?: boolean }) {
   if ((o.roundness ?? 100) < 50 || !o.points.length) return null;
   const pointCount = Math.floor(o.points.length / 2);
   const boundaries = [0, ...(o.breaks ?? []), pointCount];
   const capIndexes = new Set<number>();
+  const dotIndexes = new Set<number>();
   for (let i = 0; i < boundaries.length - 1; i++) {
     const start = boundaries[i]!;
     const end = Math.max(start, boundaries[i + 1]! - 1);
     capIndexes.add(start);
     capIndexes.add(end);
+    if (dotFloor && isDotSegment(o.points.slice(start * 2, (end + 1) * 2), o.width)) {
+      for (let k = start; k <= end; k++) dotIndexes.add(k);
+    }
   }
   return <>{[...capIndexes].map((index) => {
-    const radius = Math.max(0, o.width * (o.widths?.[index] ?? 1) / 2);
+    const factor = o.widths?.[index] ?? 1;
+    const radius = Math.max(0, o.width * (dotIndexes.has(index) ? Math.max(1, factor) : factor) / 2);
     return <circle key={index} cx={o.points[index * 2]} cy={o.points[index * 2 + 1]} r={radius} fill={o.color} />;
   })}</>;
 }

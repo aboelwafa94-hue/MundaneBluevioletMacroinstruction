@@ -624,8 +624,16 @@ export const SHAPES = [
 ] as const satisfies readonly ShapeTool[];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */
-function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number): string {
+/** True for a dot or very short tick: total path length under 1.5x the pen width. */
+export function isDotSegment(p: number[], w: number): boolean {
+  let length = 0;
+  for (let i = 2; i + 1 < p.length; i += 2) length += Math.hypot(p[i]! - p[i - 2]!, p[i + 1]! - p[i - 1]!);
+  return length < w * 1.5;
+}
+
+function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number, dotFloor = false): string {
   const n = p.length / 2;
+  const dot = dotFloor && n >= 2 && isDotSegment(p, w);
   if (n < 2) {
     const r = Math.max(0.4, w / 2), x = p[0], y = p[1];
     return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
@@ -635,8 +643,8 @@ function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number
     const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
     let tx = p[b * 2] - p[a * 2], ty = p[b * 2 + 1] - p[a * 2 + 1];
     const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
-    const taper = Math.min(1, (i + 1) / 3, (n - i) / 3);
-    const r = (w * (ws?.[i] ?? 1) * (0.35 + 0.65 * taper)) / 2;
+    const taper = dot ? 1 : Math.min(1, (i + 1) / 3, (n - i) / 3);
+    const r = (w * (dot ? Math.max(1, ws?.[i] ?? 1) : (ws?.[i] ?? 1)) * (0.35 + 0.65 * taper)) / 2;
     const x = p[i * 2], y = p[i * 2 + 1];
     left.push(`${(x - ty * r).toFixed(2)} ${(y + tx * r).toFixed(2)}`);
     right.push(`${(x + ty * r).toFixed(2)} ${(y - tx * r).toFixed(2)}`);
@@ -644,10 +652,10 @@ function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number
   return `M${left.join('L')}L${right.reverse().join('L')}Z`;
 }
 
-export function fountainOutline(p: number[], ws: number[] | undefined, w: number, breaks: number[] = []): string {
+export function fountainOutline(p: number[], ws: number[] | undefined, w: number, breaks: number[] = [], dotFloor = false): string {
   if (!p.length) return '';
   return strokeRanges(p.length / 2, breaks)
-    .map(([start, end]) => fountainSegmentOutline(p.slice(start * 2, end * 2), ws?.slice(start, end), w))
+    .map(([start, end]) => fountainSegmentOutline(p.slice(start * 2, end * 2), ws?.slice(start, end), w, dotFloor))
     .join('');
 }
 
