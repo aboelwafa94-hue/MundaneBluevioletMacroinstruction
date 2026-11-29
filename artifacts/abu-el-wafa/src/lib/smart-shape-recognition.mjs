@@ -453,6 +453,7 @@ function singleWingArrowCandidate(points, diagonal) {
     y1: tail.y,
     x2: tip.x,
     y2: tip.y,
+    chevronHead: true,
     confidence: Math.min(0.98, 0.96 - Math.abs(angle - 0.72) * 0.018),
   };
 }
@@ -473,7 +474,17 @@ function fitCircle(points) {
   const cx = mx + uc, cy = my + vc;
   const radius = Math.sqrt(uc * uc + vc * vc + (suu + svv) / n);
   const rms = Math.sqrt(points.reduce((sum, p) => sum + (Math.hypot(p.x - cx, p.y - cy) - radius) ** 2, 0) / n);
-  return { cx, cy, radius, rms };
+  const worst = Math.max(...points.map((p) => Math.abs(Math.hypot(p.x - cx, p.y - cy) - radius)));
+  return { cx, cy, radius, rms, worst };
+}
+
+/** True when the stroke bends enough that it is a real curve, not a straight line with pen noise. */
+function bendsEnough(samples) {
+  const first = samples[0], last = samples[samples.length - 1];
+  const chord = distance(first, last);
+  if (!chord) return false;
+  const bulge = Math.max(...samples.map((point) => pointSegmentDistance(point, first, last)));
+  return bulge >= chord * 0.07;
 }
 
 /** Signed swept angle of the stroke around a fitted centre, and its start/end angles. */
@@ -531,7 +542,7 @@ function curvedArrowCandidateForward(points, diagonal) {
       const aLen = distance(tip, wingA), bLen = distance(tip, wingB);
       if (aLen < diagonal * 0.07 || bLen < diagonal * 0.07 || aLen > diagonal * 0.32 || bLen > diagonal * 0.32) continue;
       const circle = fitCircle(shaftSamples);
-      if (!circle || circle.rms / circle.radius > 0.07) continue;
+      if (!circle || circle.rms / circle.radius > 0.07 || circle.worst / circle.radius > 0.14 || !bendsEnough(shaftSamples)) continue;
       const { sweep, start } = sweepAround(shaftSamples, circle);
       const degrees = Math.abs(sweep) * 180 / Math.PI;
       if (degrees < 25 || degrees > 260) continue;
@@ -593,6 +604,100 @@ function doubleCurvedArrowCandidateForward(points, diagonal) {
 
 function doubleCurvedArrowCandidate(points, diagonal) {
   return doubleCurvedArrowCandidateForward(points, diagonal) ?? doubleCurvedArrowCandidateForward([...points].reverse(), diagonal);
+}
+
+/** A straight shaft ending in one short wing stroke at the tip. Sample based, so a densely drawn wing is fine. */
+function oneWingArrowCandidateForward(points, diagonal) {
+  const total = pathLength(points);
+  if (points.length < 10 || total < 50) return null;
+  const tail = points[0], wing = points[points.length - 1];
+  let best = null;
+  for (let i = Math.floor(points.length * 0.55); i < points.length - 3; i++) {
+    const tip = points[i];
+    const shaftLength = distance(tail, tip), wingLength = distance(tip, wing);
+    if (shaftLength < 40 || shaftPathTooShort(points, i, total)) continue;
+    if (wingLength < diagonal * 0.07 || wingLength > Math.min(diagonal * 0.3, shaftLength * 0.35)) continue;
+    const shaftErr = percentile(points.slice(0, i + 1).map((p) => pointSegmentDistance(p, tail, tip)), 0.9) / shaftLength;
+    const wingErr = percentile(points.slice(i).map((p) => pointSegmentDistance(p, tip, wing)), 0.9) / wingLength;
+    if (shaftErr > 0.04 || wingErr > 0.12) continue;
+    const back = { x: tail.x - tip.x, y: tail.y - tip.y }, branch = { x: wing.x - tip.x, y: wing.y - tip.y };
+    const angle = Math.acos(clamp((back.x * branch.x + back.y * branch.y) / (shaftLength * wingLength), -1, 1));
+    if (angle < 0.4 || angle > 1.25) continue;
+    if (!best || shaftErr + wingErr < best.err) best = { err: shaftErr + wingErr, tail, tip, angle };
+  }
+  if (!best) return null;
+  return { type: 'arrow', x1: best.tail.x, y1: best.tail.y, x2: best.tip.x, y2: best.tip.y, chevronHead: true, confidence: 0.96 };
+}
+const shaftPathTooShort = (points, tipIndex, total) => pathLength(points.slice(0, tipIndex + 1)) < total * 0.7;
+
+function oneWingArrowCandidate(points, diagonal) {
+  return oneWingArrowCandidateForward(points, diagonal) ?? oneWingArrowCandidateForward([...points].reverse(), diagonal);
+}
+
+/** Both ends of a straight line carry one short wing each (wing, tip, ..., tip, wing): a double-headed arrow. */
+function singleWingDoubleArrowCandidate(points, diagonal) {
+  const vertices = rdp(points, Math.max(1.5, diagonal * 0.025));
+  if (vertices.length !== 4) return null;
+  const [wingA, tipA, tipB, wingB] = vertices;
+  const shaftLength = distance(tipA, tipB);
+  const total = pathLength(points);
+  if (shaftLength < 60 || shaftLength < total * 0.7) return null;
+  const check = (tip, wing, other) => {
+    const length = distance(tip, wing);
+    if (length < diagonal * 0.07 || length > Math.min(diagonal * 0.3, shaftLength * 0.3)) return false;
+    const back = { x: other.x - tip.x, y: other.y - tip.y }, branch = { x: wing.x - tip.x, y: wing.y - tip.y };
+    const angle = Math.acos(clamp((back.x * branch.x + back.y * branch.y) / (shaftLength * length), -1, 1));
+    return angle >= 0.4 && angle <= 1.25;
+  };
+  if (!check(tipA, wingA, tipB) || !check(tipB, wingB, tipA)) return null;
+  const errors = points.map((point) => pointSegmentDistance(point, tipA, tipB));
+  // The wings are the only points allowed off the shaft line.
+  const onShaft = points.filter((point) => distance(point, wingA) > 1 && distance(point, wingB) > 1);
+  void errors;
+  const shaftErrors = onShaft.filter((point) => distance(point, tipA) > shaftLength * 0.2 && distance(point, tipB) > shaftLength * 0.2)
+    .map((point) => pointSegmentDistance(point, tipA, tipB));
+  if (shaftErrors.length < 4 || percentile(shaftErrors, 0.9) / shaftLength > 0.045) return null;
+  return { type: 'arrow', x1: tipA.x, y1: tipA.y, x2: tipB.x, y2: tipB.y, chevronHead: true, doubleHead: true, confidence: 0.96 };
+}
+
+/** A single-bend curve that ends with ONE short wing stroke at the tip: a curved arrow, drawn with a clean two-wing head. */
+function curvedSingleWingCandidateForward(points, diagonal) {
+  const samples = points.length > 180
+    ? Array.from({ length: 180 }, (_, i) => points[Math.round(i * (points.length - 1) / 179)])
+    : points;
+  const total = pathLength(samples);
+  if (samples.length < 14 || total < 70) return null;
+  let best = null;
+  for (let i = Math.floor(samples.length * 0.6); i < samples.length - 3; i++) {
+    const tip = samples[i], wing = samples[samples.length - 1];
+    const wingLength = distance(tip, wing);
+    const shaftSamples = samples.slice(0, i + 1);
+    const shaftPath = pathLength(shaftSamples);
+    if (wingLength < diagonal * 0.08 || wingLength > diagonal * 0.3 || shaftPath < total * 0.7) continue;
+    if (distance(samples[0], tip) < diagonal * 0.35) continue;
+    const wingErrors = samples.slice(i).map((point) => pointSegmentDistance(point, tip, wing));
+    if (percentile(wingErrors, 0.9) / wingLength > 0.12) continue;
+    const circle = fitCircle(shaftSamples);
+    if (!circle || circle.rms / circle.radius > 0.05 || circle.worst / circle.radius > 0.09 || !bendsEnough(shaftSamples)) continue;
+    const { sweep, start } = sweepAround(shaftSamples, circle);
+    const degrees = Math.abs(sweep) * 180 / Math.PI;
+    if (degrees < 25 || degrees > 260) continue;
+    const tipAngle = start + sweep;
+    const tangent = { x: -Math.sin(tipAngle) * Math.sign(sweep), y: Math.cos(tipAngle) * Math.sign(sweep) };
+    const branch = { x: wing.x - tip.x, y: wing.y - tip.y };
+    const angle = Math.acos(clamp(-(tangent.x * branch.x + tangent.y * branch.y) / wingLength, -1, 1));
+    if (angle < 0.4 || angle > 1.25) continue;
+    if (!best || circle.rms / circle.radius < best.fit) {
+      best = { fit: circle.rms / circle.radius, type: 'polyline', points: arcPoints(circle, start, sweep), smooth: true, arrowHead: true, chevronHead: true, confidence: 0.96 };
+    }
+  }
+  if (!best) return null;
+  const { fit: _fit, ...shape } = best;
+  return shape;
+}
+
+function curvedSingleWingCandidate(points, diagonal) {
+  return curvedSingleWingCandidateForward(points, diagonal) ?? curvedSingleWingCandidateForward([...points].reverse(), diagonal);
 }
 
 function curvedArrowCandidate(points, diagonal) {
@@ -839,11 +944,15 @@ export function recognizeSmartShape(flatPoints, { minConfidence, sensitivity = '
   if (doubleArrow && doubleArrow.confidence >= confidenceThreshold) return doubleArrow;
   const doubleCurved = doubleCurvedArrowCandidate(points, diagonal);
   if (doubleCurved && doubleCurved.confidence >= confidenceThreshold) return doubleCurved;
+  const oneWingDouble = singleWingDoubleArrowCandidate(points, diagonal);
+  if (oneWingDouble && oneWingDouble.confidence >= confidenceThreshold) return oneWingDouble;
   const arrow = arrowCandidate(points, diagonal);
-  const curvedArrow = arrow ? null : curvedArrowCandidate(points, diagonal);
+  const earlyWing = arrow ? null : (singleWingArrowCandidate(points, diagonal) ?? oneWingArrowCandidate(points, diagonal));
+  if (earlyWing && earlyWing.confidence >= confidenceThreshold) return earlyWing;
+  const curvedArrow = arrow ? null : (curvedArrowCandidate(points, diagonal) ?? curvedSingleWingCandidate(points, diagonal));
   if (curvedArrow && curvedArrow.confidence >= confidenceThreshold) return curvedArrow;
   if (arrow && arrow.confidence >= confidenceThreshold) return arrow;
-  const singleWingArrow = singleWingArrowCandidate(points, diagonal);
+  const singleWingArrow = singleWingArrowCandidate(points, diagonal) ?? oneWingArrowCandidate(points, diagonal);
   if (singleWingArrow && singleWingArrow.confidence >= confidenceThreshold) return singleWingArrow;
 
   const straight = lineCandidate(points, diagonal);
