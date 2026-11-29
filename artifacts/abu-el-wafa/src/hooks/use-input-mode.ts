@@ -1374,8 +1374,9 @@ export function useInputMode(
     if (e.pointerType === 'touch') {
       const isSyntheticCancel = e.type === 'pointercancel' && preserveCancel.current === e.pointerId;
       if (!isSyntheticCancel) {
+        const alreadyEnded = screenTouchCandidate.current?.contacts.get(e.pointerId)?.endedAt != null;
         updateScreenTouchContact(e.pointerId, e.clientX, e.clientY, performance.now());
-        if (e.type === 'pointercancel' || e.type === 'lostpointercapture') {
+        if (e.type === 'pointercancel' || (e.type === 'lostpointercapture' && !alreadyEnded)) {
           const candidate = screenTouchCandidate.current;
           if (candidate) candidate.invalid = true;
         }
