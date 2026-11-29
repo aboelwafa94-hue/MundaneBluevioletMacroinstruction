@@ -97,6 +97,7 @@ const flipFour = (f) => (w, h) => [f(w, h), transform(f(w, h), w, h, 'flipY'),
 // Each entry builds the closed outlines (one per orientation) for a box of size w x h. The tag marks the entry.
 const TEMPLATES = [
   { kind: 'roundrect', build: (w, h) => [0.13, 0.2, 0.28, 0.36].map((k) => roundRect(w, h, Math.min(w, h) * k)) }, // @roundrect
+  { kind: 'plus', build: (w, h) => [plusUnit(w, h)] }, // @plus
 ];
 
 function chamfer(a, b) {
