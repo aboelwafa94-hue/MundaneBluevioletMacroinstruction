@@ -290,7 +290,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /safe-area-inset-bottom/);
   assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-3/);
-  assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0"/);
+  assert.match(workspace, /\{\(shortcutOwner || sharedPaneLayout\) && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
   assert.match(workspace, /data-testid="button-page-rotate-left"/);
@@ -306,7 +306,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /data-testid="fullscreen-page-control-tools"/);
   assert.match(workspace, /fullscreenPageControlsShowNumber && \(/);
   assert.match(workspace, /showFullscreenPageZoomControls && mainToolbarItems\.includes\('zoom-controls'\)/);
-   assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter"/);
+   assert.match(workspace, /\{\(shortcutOwner || sharedPaneLayout\) && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter"/);
   assert.match(workspace, /const compactPageControls = pageScrubberEnabled \|\| !isFs/);
   assert.match(workspace, /: zoomBy\(1\.15\)/);
   assert.match(workspace, /: zoomBy\(1 \/ 1\.15\)/);
@@ -356,8 +356,8 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
 test('shared bottom dock keeps its collapse layout and removes only its duplicated quick actions', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const quickControls = await readFile(new URL('../components/quick-control-center.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /\{shortcutOwner && \(\s*<div data-testid="fullscreen-reader-controls"/);
-  assert.match(workspace, /\{layout && !isFs && !shortcutOwner && \(/);
+  assert.match(workspace, /\{\(shortcutOwner || sharedPaneLayout\) && \(\s*<div data-testid="fullscreen-reader-controls"/);
+  assert.match(workspace, /\{layout && !isFs && !shortcutOwner && !sharedPaneLayout && \(/);
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
   assert.match(workspace, /testId="button-toggle-whiteboard"/);
   assert.match(workspace, /testId="button-open-calculator"/);

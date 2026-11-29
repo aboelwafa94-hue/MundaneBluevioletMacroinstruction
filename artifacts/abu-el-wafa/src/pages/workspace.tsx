@@ -1273,6 +1273,42 @@ export default function WorkspaceRoute() {
     setFloatingFitRevision((revision) => revision + 1);
   };
 
+  const isSplitLayoutActive = (layout.mode === 'split' || layout.mode === 'compare') && !layout.maximizedPane;
+  const renderEdgeHandles = (handlePane?: WorkspacePane) => {
+    if (sharedWhiteboardPane || fileDrawerSettings.mode !== 'handle') return null;
+    return (['left', 'right'] as const).map((edge) => {
+        const action = workspaceFileDrawerActionForEdge(fileDrawerSettings, edge);
+        if (action === 'none') return null;
+        const shortcut = ACTIONS.find((entry) => entry.id === action);
+        const label = action === 'library'
+          ? t('فتح ملفات المكتبة', 'Open library files')
+          : action === 'open-documents'
+            ? t('فتح الملفات المفتوحة', 'Open open documents')
+            : shortcut ? t(shortcut.ar, shortcut.en) : t('تنفيذ اختصار الحافة', 'Run edge shortcut');
+        return <button key={edge} type="button" data-testid={handlePane ? `workspace-edge-handle-${handlePane}-${edge}` : `workspace-edge-handle-${edge}`} aria-label={label} title={label}
+          onPointerDown={(event) => beginEdgeGesture(edge, event, true)}
+          onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
+          onClick={() => {
+            if (suppressHandleClick.current) { suppressHandleClick.current = false; return; }
+            if (handlePane) {
+              // Each split pane has its own handle: focus that pane first so the drawer acts on its file.
+              paneFocus(handlePane);
+              window.setTimeout(() => activateDrawerAction(edge), 60);
+            } else activateDrawerAction(edge);
+          }}
+          style={androidEdgeGestures ? {
+            width: edgeZoneSettings.widthPx,
+            height: resolveEdgeHandleHeight(edgeZoneSettings.lengthPct),
+            top: `${Math.max(0, resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct, 0) - EDGE_ZONE_UP_BIAS_PCT)}%`,
+            transform: 'translateY(-50%)',
+          } : { marginTop: `-${EDGE_ZONE_UP_BIAS_PCT}vh` }}
+          className={cn('theme-chrome absolute z-[80] grid place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
+            !androidEdgeGestures && 'top-1/2 h-16 w-4 -translate-y-1/2',
+            edge === 'left' ? 'left-0 rounded-e-lg' : 'right-0 rounded-s-lg')}>
+          {edge === 'left' ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
+        </button>;
+      });
+  };
   const renderPane = (docId: string | null, pane: WorkspacePane) => {
   if (!docId) return <div key={pane} data-testid={`workspace-empty-${pane}`} className="flex h-full min-h-0 flex-col items-center justify-center gap-3 bg-background p-5 text-center text-sm text-muted-foreground">
       <FileText className="size-8 opacity-50" />
@@ -1318,6 +1354,7 @@ export default function WorkspaceRoute() {
         onShowScientificLibraryShortcutChange={setShowScientificLibraryShortcut}
         onOpenScientificLibrary={openScientificLibrary}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
+      {isSplitLayoutActive && renderEdgeHandles(pane)}
       {layout.mode !== 'single' && !isFullscreen && !sharedWhiteboardPane && (
         <div className="theme-chrome absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
           <span className="px-1 text-[10px] text-muted-foreground">{pane === 'primary' ? t('أساسي', 'Primary') : t('ثانوي', 'Secondary')}</span>
@@ -1646,34 +1683,7 @@ export default function WorkspaceRoute() {
                 : cn(androidEdgeGestures ? 'right-7' : 'right-5', !androidEdgeGestures && 'bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent'))} />
         )
       ))}
-      {!sharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && (['left', 'right'] as const).map((edge) => {
-        const action = workspaceFileDrawerActionForEdge(fileDrawerSettings, edge);
-        if (action === 'none') return null;
-        const shortcut = ACTIONS.find((entry) => entry.id === action);
-        const label = action === 'library'
-          ? t('فتح ملفات المكتبة', 'Open library files')
-          : action === 'open-documents'
-            ? t('فتح الملفات المفتوحة', 'Open open documents')
-            : shortcut ? t(shortcut.ar, shortcut.en) : t('تنفيذ اختصار الحافة', 'Run edge shortcut');
-        return <button key={edge} type="button" data-testid={`workspace-edge-handle-${edge}`} aria-label={label} title={label}
-          onPointerDown={(event) => beginEdgeGesture(edge, event, true)}
-          onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
-          onClick={() => {
-            if (suppressHandleClick.current) { suppressHandleClick.current = false; return; }
-            activateDrawerAction(edge);
-          }}
-          style={androidEdgeGestures ? {
-            width: edgeZoneSettings.widthPx,
-            height: resolveEdgeHandleHeight(edgeZoneSettings.lengthPct),
-            top: `${Math.max(0, resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct, 0) - EDGE_ZONE_UP_BIAS_PCT)}%`,
-            transform: 'translateY(-50%)',
-          } : { marginTop: `-${EDGE_ZONE_UP_BIAS_PCT}vh` }}
-          className={cn('theme-chrome absolute z-[80] grid place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
-            !androidEdgeGestures && 'top-1/2 h-16 w-4 -translate-y-1/2',
-            edge === 'left' ? 'left-0 rounded-e-lg' : 'right-0 rounded-s-lg')}>
-          {edge === 'left' ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
-        </button>;
-      })}
+      {!isSplitLayoutActive && renderEdgeHandles()}
       {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
         <div data-testid="fullscreen-floating-actions" className="pointer-events-auto absolute right-3 top-3 z-[90] flex items-center gap-2">
           <button type="button" data-testid="button-fullscreen-floating-toggle"
@@ -6942,8 +6952,8 @@ function Workspace({
 
       {/* Continuous canvas area */}
       <div className="relative flex-1 min-h-0">
-        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
-        {shortcutOwner && (
+        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled && !sharedPaneLayout}>
+        {(shortcutOwner || sharedPaneLayout) && (
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
             style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
@@ -7167,8 +7177,8 @@ function Workspace({
           </div>
         )}
         </WorkspaceToolbarPortal>
-        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
-        {shortcutOwner && (layer === 'board' || meta?.kind === 'pdf' || meta?.kind === 'pptx') && (
+        <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled && !sharedPaneLayout}>
+        {(shortcutOwner || sharedPaneLayout) && (layer === 'board' || meta?.kind === 'pdf' || meta?.kind === 'pptx') && (
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
             className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0"
@@ -8174,7 +8184,7 @@ function Workspace({
           confirmLabel={t('مسح كل صفحات الملف', 'Clear all document pages')}
           onConfirm={() => { setAnnotationClearPrompt(null); void clearAllDocumentAnnotations(); }}
         />
-        {layout && !isFs && !shortcutOwner && (
+        {layout && !isFs && !shortcutOwner && !sharedPaneLayout && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}

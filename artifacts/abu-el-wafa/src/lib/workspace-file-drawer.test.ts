@@ -249,7 +249,7 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /pageCount = layer === 'board' \? whiteboardPages\.length/);
   assert.match(workspace, /const targetPageCount = nextLayer === 'board'\s*\? whiteboardPages\.length/);
   assert.match(workspace, /for \(const \[ownerId, group\] of grouped\) await saveAnnotationBatch\(ownerId, group\)/);
-  assert.match(workspace, /<WorkspaceToolbarPortal host=\{toolbarPortalHost\} enabled=\{toolbarPortalEnabled\}>[\s\S]*data-testid="fullscreen-reader-controls"/);
+  assert.match(workspace, /<WorkspaceToolbarPortal host=\{toolbarPortalHost\} enabled=\{toolbarPortalEnabled && !sharedPaneLayout\}>[\s\S]*data-testid="fullscreen-reader-controls"/);
   assert.match(workspace, /data-testid="fullscreen-page-counter"/);
   assert.match(workspace, /shortcutOwner=\{layout\.activePane === pane\}/);
   assert.match(workspace, /toolbarPortalEnabled=\{layout\.mode !== 'single'\}/);
@@ -259,7 +259,7 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /documentSettingKey\(QUICK_COLORS_KEY, docId\)/);
   assert.match(workspace, /data-testid="workspace-document-loading"/);
   assert.match(workspace, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
-  assert.match(workspace, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
+  assert.match(workspace, /data-testid=\{handlePane \? `workspace-edge-handle-\$\{handlePane\}-\$\{edge\}` : `workspace-edge-handle-\$\{edge\}`\}/);
   assert.match(workspace, /data-testid=\{`sidebar-file-\$\{d\.id\}`\}\s+onPointerDown=\{\(event\) => beginLibraryFilePointerDrag\(d\.id, event\)\}/);
   assert.match(workspace, /filesOpen \? 'z-\[90\]' : 'z-\[35\]'/);
   assert.match(workspace, /data-testid=\{`workspace-open-doc-\$\{docId\}`\}\s+onPointerDown=\{\(event\) => beginOpenDocumentDrag\(docId, event\)\}/);
