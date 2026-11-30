@@ -25,6 +25,7 @@ import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
+import { shapeToStroke } from '@/lib/shape-to-stroke.mjs';
 import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
@@ -795,6 +796,17 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const polygonPoints = useRef<number[]>([]);
   const erasingRef = useRef<Set<string>>(new Set());
   const areaErasePathRef = useRef<EraserSample[]>([]);
+  // Live partial erase: the cut is applied to this working copy as the eraser moves
+  // and committed once on lift (one undo step). Never saved while the pen is down.
+  const [erasePreview, setErasePreview] = useState<AnnObj[] | null>(null);
+  const erasePreviewRef = useRef<AnnObj[] | null>(null);
+  const erasePreviewFrame = useRef<number | null>(null);
+  const resetErasePreview = () => {
+    if (erasePreviewFrame.current !== null) cancelAnimationFrame(erasePreviewFrame.current);
+    erasePreviewFrame.current = null;
+    erasePreviewRef.current = null;
+    setErasePreview(null);
+  };
   const textRef = useRef<HTMLTextAreaElement>(null);
   const editingRef = useRef<Editing | null>(null);
   editingRef.current = editing;
@@ -1365,6 +1377,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     } else if (pointerTool === 'eraser') {
       erasingRef.current = new Set();
       areaErasePathRef.current = [];
+      resetErasePreview();
       const radius = eraserRadiusFor(e.nativeEvent);
       setEraserCursor({ x: p.x, y: p.y, radius });
       eraseAt(p.x, p.y, radius);
@@ -1473,6 +1486,50 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     return Math.max(1, width * pressureFactor / 2);
   };
 
+  const applyAreaEraseLive = (samples: EraserSample[]) => {
+    if (!samples.length) return;
+    const current = erasePreviewRef.current ?? objectsRef.current;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const sample of samples) {
+      minX = Math.min(minX, sample.x - sample.radius); maxX = Math.max(maxX, sample.x + sample.radius);
+      minY = Math.min(minY, sample.y - sample.radius); maxY = Math.max(maxY, sample.y + sample.radius);
+    }
+    const metricSamples = samples.map((sample) => ({ ...sample, x: sample.x * eraserScaleX, y: sample.y * eraserScaleY }));
+    const next: AnnObj[] = [];
+    let changed = false;
+    for (const obj of current) {
+      if (obj.hidden || !isEraserTarget(obj, 'area', eraserOnlyHighlighter)) { next.push(obj); continue; }
+      const source: StrokeObj | null = obj.type === 'pen' || obj.type === 'highlight' ? obj : (shapeToStroke(obj) as StrokeObj | null);
+      if (!source) { next.push(obj); continue; }
+      let sMinX = Infinity, sMinY = Infinity, sMaxX = -Infinity, sMaxY = -Infinity;
+      for (let i = 0; i < source.points.length; i += 2) {
+        sMinX = Math.min(sMinX, source.points[i]); sMaxX = Math.max(sMaxX, source.points[i]);
+        sMinY = Math.min(sMinY, source.points[i + 1]); sMaxY = Math.max(sMaxY, source.points[i + 1]);
+      }
+      const pad = source.width * 1.5 + 2;
+      if (sMaxX + pad < minX || sMinX - pad > maxX || sMaxY + pad < minY || sMinY - pad > maxY) { next.push(obj); continue; }
+      const metricStroke: StrokeObj = {
+        ...source,
+        points: source.points.map((value: number, index: number) => value * (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
+      };
+      const pieces = eraseStrokePartially(metricStroke, metricSamples, uid) as StrokeObj[];
+      if (pieces.length === 1 && pieces[0] === metricStroke) { next.push(obj); continue; }
+      changed = true;
+      next.push(...pieces.map((piece) => ({
+        ...piece,
+        points: piece.points.map((value: number, index: number) => value / (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
+      })));
+    }
+    if (!changed) return;
+    erasePreviewRef.current = next;
+    if (erasePreviewFrame.current === null) {
+      erasePreviewFrame.current = requestAnimationFrame(() => {
+        erasePreviewFrame.current = null;
+        setErasePreview(erasePreviewRef.current);
+      });
+    }
+  };
+
   const eraseAt = (x: number, y: number, radius: number) => {
     if (eraserMode === 'area') {
       const point = { x, y, radius };
@@ -1482,9 +1539,11 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         ? { ...previous, x: previous.x * eraserScaleX, y: previous.y * eraserScaleY }
         : null;
       const pointMetric = { ...point, x: point.x * eraserScaleX, y: point.y * eraserScaleY };
-      path.push(...sampleEraserSweep(previousMetric, pointMetric, eraserSensitivity).map((sample) => ({
+      const newSamples = sampleEraserSweep(previousMetric, pointMetric, eraserSensitivity).map((sample) => ({
         ...sample, x: sample.x / eraserScaleX, y: sample.y / eraserScaleY,
-      })));
+      }));
+      path.push(...newSamples);
+      applyAreaEraseLive(newSamples);
       return;
     }
     let changed = false;
@@ -1868,25 +1927,10 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
       erasingRef.current = new Set();
       setErasing(new Set());
       if (eraserMode === 'area') {
-        const path = areaErasePathRef.current;
         areaErasePathRef.current = [];
-        const next: AnnObj[] = [];
-        for (const obj of objectsRef.current) {
-          if (!obj.hidden && (obj.type === 'pen' || obj.type === 'highlight') && isEraserTarget(obj, 'area', eraserOnlyHighlighter)) {
-            const metricStroke = {
-              ...obj,
-              points: obj.points.map((value, index) => value * (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
-            };
-            const metricPath = path.map((sample) => ({
-              ...sample, x: sample.x * eraserScaleX, y: sample.y * eraserScaleY,
-            }));
-            next.push(...eraseStrokePartially(metricStroke, metricPath, uid).map((piece) => ({
-              ...piece,
-              points: piece.points.map((value, index) => value / (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
-            })));
-          } else next.push(obj);
-        }
-        if (next.length !== objectsRef.current.length || next.some((obj, index) => obj !== objectsRef.current[index])) commitObjects(next);
+        const finalObjects = erasePreviewRef.current;
+        resetErasePreview();
+        if (finalObjects && finalObjects !== objectsRef.current) commitObjects(finalObjects);
       } else if (ids.size) commitObjects(objectsRef.current.filter((o) => !ids.has(o.id)));
     } else if (g.kind === 'resize' || g.kind === 'geometry-handle' || g.kind === 'geometry-rotate' || g.kind === 'geometry-3d-rotate') {
       const preview = resizePreview;
@@ -1938,6 +1982,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     draftRef.current = null;
     erasingRef.current = new Set();
     areaErasePathRef.current = [];
+    resetErasePreview();
     setDraft(null);
     setErasing(new Set());
     setLasso(null);
@@ -2046,11 +2091,11 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
 
   const editingId = editing?.id;
   const staticOrdered = useMemo(() => {
-    const visibleStatic = objects
+    const visibleStatic = (erasePreview ?? objects)
       .filter((o) => !erasing.has(o.id) && o.id !== editingId)
       .map((o) => resizePreview?.id === o.id ? resizePreview : o);
     return { visibleStatic, ordered: orderAnnotationsByInkLayer(visibleStatic, highlightBehindInk) };
-  }, [objects, erasing, editingId, resizePreview, highlightBehindInk]);
+  }, [objects, erasePreview, erasing, editingId, resizePreview, highlightBehindInk]);
   const visible = staticOrdered.visibleStatic;
   // A pen stroke in progress always lands after the ordered static list, so the
   // static ordering is reused while drawing. Other drafts keep the full ordering.

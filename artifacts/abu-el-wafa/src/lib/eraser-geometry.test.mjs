@@ -81,7 +81,10 @@ test('multiple eraser samples create one clipped opening without losing untouche
 
 test('eraser targeting honors stroke mode and highlighter-only mode', () => {
   assert.equal(isEraserTarget({ type: 'pen' }, 'stroke'), true);
-  assert.equal(isEraserTarget({ type: 'rect' }, 'stroke'), false);
+  assert.equal(isEraserTarget({ type: 'rect' }, 'stroke'), true);
+  assert.equal(isEraserTarget({ type: 'rect' }, 'area'), true);
+  assert.equal(isEraserTarget({ type: 'rect', fillColor: '#f00' }, 'area'), false);
+  assert.equal(isEraserTarget({ type: 'cloud' }, 'area'), false);
   assert.equal(isEraserTarget({ type: 'pen' }, 'object', true), false);
   assert.equal(isEraserTarget({ type: 'highlight' }, 'object', true), true);
 });
