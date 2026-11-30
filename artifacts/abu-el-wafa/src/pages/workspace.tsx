@@ -100,6 +100,7 @@ import {
 } from '@/lib/whiteboard-state';
 import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from '@/lib/whiteboard-page-layout';
 import { shouldUpdateWhiteboardFitZoom } from '@/lib/whiteboard-fit-stability.mjs';
+import { fitWidthReferenceWidth } from '@/lib/fit-width-reference.mjs';
 import { capturePageFlowAnchor, pageFlowScrollPosition } from '@/lib/page-flow-anchor';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
@@ -2726,6 +2727,7 @@ function Workspace({
   const [pageRotationDraft, setPageRotationDraft] = useState(currentPageRotation);
   useEffect(() => setPageRotationDraft(currentPageRotation), [currentPageRotation]);
   const fitPageReferencePage = useRef(initialPage);
+  const fitWidthReferencePage = useRef(initialPage);
   const navigationPageRef = useRef(initialPage);
   const pageGeometryJumpRef = useRef(0);
   const pendingBoardNavigation = useRef<number | null>(null);
@@ -2830,6 +2832,7 @@ function Workspace({
   const applyFitMode = useCallback((nextFit: Exclude<LayerFitMode, null>) => {
     if (zoomLockedRef.current) return;
     if (nextFit === 'page' && layer === 'page') fitPageReferencePage.current = page;
+    if (nextFit === 'width' && layer === 'page') fitWidthReferencePage.current = page;
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
       fullscreenFitReferencePage.current = page;
@@ -3831,7 +3834,18 @@ function Workspace({
       updateFittedZoom(Math.max(0.2, Math.min(12, geometry.scale)));
     } else if (fit === 'width') {
       const horizontalInset = isFs ? 0 : 24;
-      updateFittedZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / maxPtW)));
+      const widthRefSource = sizes[fitWidthReferencePage.current - 1] ?? sizes[0];
+      const widthRefBounds = widthRefSource
+        ? rotatedPageBounds(widthRefSource.w, widthRefSource.h, pageRotationForPage(pageSettings, fitWidthReferencePage.current))
+        : null;
+      const fitWidthBasis = fitWidthReferenceWidth({
+        layer,
+        spread: pageSettings.turnMode === 'spread',
+        horizontal: layout?.horizontal ?? false,
+        maxPtW,
+        referencePageWidth: widthRefBounds?.w ?? 0,
+      });
+      updateFittedZoom(Math.max(0.25, Math.min(4, (box.w - horizontalInset) / fitWidthBasis)));
     } else {
       const source = layer === 'board'
         ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
@@ -3843,7 +3857,7 @@ function Workspace({
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
     toolbarInsetReflowPending.current = false;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pageSettings.turnMode, layout?.horizontal, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
