@@ -257,7 +257,7 @@ test('Floating Bar palette applies colors, opens the custom picker directly, and
   assert.match(component, /onChange=\{\(event\) => updatePaletteColor\(index, event\.currentTarget\.value\)\}/);
   assert.match(component, /draggable data-floating-bar-color-index=\{index\}/);
   assert.match(component, /reorderPaletteColors\(from, index\)/);
-  assert.match(component, /if \(element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
+  assert.match(component, /if \(event\.pointerType === 'mouse' && element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
   assert.match(component, /data-testid=\{`custom-floating-bar-color-\$\{index\}`\}/);
   assert.match(component, /double-click to edit; drag to reorder/);
   assert.doesNotMatch(component, /data-testid="button-floating-bar-quick-colors"/);
