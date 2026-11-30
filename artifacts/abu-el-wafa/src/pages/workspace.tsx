@@ -7043,6 +7043,9 @@ function Workspace({
                   <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
                    <IconBtn testId="button-open-sticker-library-fullscreen" label={t('مكتبة الملصقات', 'Sticker library')}
                      disabled={!meta} onClick={() => setStickerLibraryOpen(true)}><Sticker className="size-4" /></IconBtn>
+                </>}
+                {readerControls.collapseLevel === 2 && (
+                  <>
                   {showScientificLibraryShortcut && <IconBtn testId="button-open-scientific-library-bottom-left"
                     label={t('المكتبة العلمية', 'Scientific library')}
                     onClick={() => { void onOpenScientificLibrary(); }}>
@@ -7071,9 +7074,7 @@ function Workspace({
                        </IconBtn>
                      </>
                    )}
-                </>}
-                {readerControls.collapseLevel === 2 && (
-                  <>
+                    <span className="mx-0.5 h-6 w-px bg-border" />
                     <IconBtn testId="button-insert-image-current-page" label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
                       disabled={!meta || imageInsertBusy} onClick={() => imageImportInputRef.current?.click()}>
                       {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
@@ -7090,14 +7091,35 @@ function Workspace({
                     <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
                     <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{zoomLabel}</span>
                     <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)} disabled={zoomLocked}><Plus className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-width" label={t('ملاءمة العرض', 'Fit width')} active={fit === 'width'} onClick={() => applyFitMode('width')} disabled={zoomLocked}><StretchHorizontal className="size-4" /></IconBtn>
-                    <IconBtn testId="button-fit-page" label={t('ملاءمة الصفحة', 'Fit page')} active={fit === 'page'} onClick={() => applyFitMode('page')} disabled={zoomLocked}><Maximize className="size-4" /></IconBtn>
-                    {meta?.kind === 'pdf' && <>
-                      <IconBtn testId="button-fit-fill" label={t('ملء مساحة العرض مع الحفاظ على النسبة وقص قابل للتحريك', 'Fill viewport proportionally; pan to see cropped edges')} active={fit === 'fill'} onClick={() => applyFitMode('fill')} disabled={zoomLocked}><Maximize2 className="size-4" /></IconBtn>
-                      <IconBtn testId="button-fit-stretch" label={t('تمديد الصفحة صراحةً مع تغيير النسبة', 'Stretch page explicitly and change its aspect ratio')} active={fit === 'stretch'} onClick={() => applyFitMode('stretch')} disabled={zoomLocked}><StretchHorizontal className="size-4" /></IconBtn>
-                      <span className="mx-0.5 h-6 w-px bg-border" />
-                      <IconBtn testId="button-fullscreen-recenter" label={t('إعادة توسيط الصفحة دون تغيير التكبير', 'Recenter page without changing zoom')} onClick={recenterPdfPage}><Crosshair className="size-4" /></IconBtn>
-                    </>}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button type="button" data-testid="button-reader-page-settings" aria-label={t('إعدادات الصفحة: الملاءمة والتوسيط', 'Page settings: fit and recenter')}
+                          title={t('إعدادات الصفحة', 'Page settings')}
+                          className="grid size-8 shrink-0 touch-manipulation place-items-center rounded-md text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"><Settings2 className="size-4" /></button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" side="top" className="theme-chrome z-[100] w-60 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
+                        <DropdownMenuLabel className="text-xs">{t('إعدادات الصفحة', 'Page settings')}</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem data-testid="button-fit-width" disabled={zoomLocked} onSelect={() => applyFitMode('width')} className="min-h-11 gap-2.5">
+                          <StretchHorizontal className="size-4" /><span>{t('ملاءمة العرض', 'Fit width')}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem data-testid="button-fit-page" disabled={zoomLocked} onSelect={() => applyFitMode('page')} className="min-h-11 gap-2.5">
+                          <Maximize className="size-4" /><span>{t('ملاءمة الصفحة', 'Fit page')}</span>
+                        </DropdownMenuItem>
+                        {meta?.kind === 'pdf' && <>
+                          <DropdownMenuItem data-testid="button-fit-fill" disabled={zoomLocked} onSelect={() => applyFitMode('fill')} className="min-h-11 gap-2.5">
+                            <Maximize2 className="size-4" /><span>{t('ملء مساحة العرض مع قص قابل للتحريك', 'Fill viewport (pan cropped edges)')}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem data-testid="button-fit-stretch" disabled={zoomLocked} onSelect={() => applyFitMode('stretch')} className="min-h-11 gap-2.5">
+                            <StretchHorizontal className="size-4" /><span>{t('تمديد الصفحة مع تغيير النسبة', 'Stretch page (changes aspect ratio)')}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem data-testid="button-fullscreen-recenter" onSelect={recenterPdfPage} className="min-h-11 gap-2.5">
+                            <Crosshair className="size-4" /><span>{t('إعادة توسيط الصفحة دون تغيير التكبير', 'Recenter page without changing zoom')}</span>
+                          </DropdownMenuItem>
+                        </>}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </>
                 )}
                 {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}

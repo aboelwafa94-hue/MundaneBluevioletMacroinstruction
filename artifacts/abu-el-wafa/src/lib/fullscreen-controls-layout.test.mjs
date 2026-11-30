@@ -142,3 +142,21 @@ test('zoom lock lives in the right fullscreen zoom strip next to zoom in/out, no
   assert.match(workspaceSource, /data-testid="button-fullscreen-zoom-lock" aria-pressed=\{zoomLocked\}[\s\S]*?onClick=\{toggleZoomLock\}/);
   assert.doesNotMatch(workspaceSource, /button-reader-controls-zoom-lock/);
 });
+
+test('reader bar: level 1 shows exactly whiteboard, calculator and sticker library; the rest and page settings are level 2', () => {
+  const start = workspaceSource.indexOf('{readerControls.collapseLevel >= 1 && <>');
+  const level2Start = workspaceSource.indexOf('{readerControls.collapseLevel === 2 && (', start);
+  assert.ok(start > 0 && level2Start > start);
+  const level1 = workspaceSource.slice(start, level2Start);
+  const level2End = workspaceSource.indexOf('{!readerControls.collapsed && <span', level2Start);
+  const level2 = workspaceSource.slice(level2Start, level2End);
+  for (const id of ['button-toggle-whiteboard', 'button-open-calculator', 'button-open-sticker-library-fullscreen']) assert.ok(level1.includes(id), id);
+  for (const id of ['button-open-scientific-library-bottom-left', 'button-add-whiteboard-page-quick', 'button-reader-controls-pan-lock',
+    'button-reader-controls-magnifier', 'button-toggle-student-mode', 'button-fit-width', 'button-fit-page']) {
+    assert.ok(!level1.includes(id), `${id} must not be in level 1`);
+    assert.ok(level2.includes(id), `${id} must be in level 2`);
+  }
+  // Fit modes sit inside one page-settings menu.
+  const menu = level2.slice(level2.indexOf('button-reader-page-settings'));
+  for (const id of ['button-fit-width', 'button-fit-page', 'button-fit-fill', 'button-fit-stretch', 'button-fullscreen-recenter']) assert.ok(menu.includes(id), id);
+});
