@@ -92,3 +92,37 @@ export function resolveEdgeZonePreviewBox(settings: EdgeZoneSettings): { widthPx
     topPct: Math.max(lengthPct / 2, resolveEdgeZoneCenterPct(lengthPct, position, offsetPct) - EDGE_ZONE_UP_BIAS_PCT),
   };
 }
+
+/** Height of the workspace header (h-10), present in normal mode and hidden in fullscreen. */
+export const WORKSPACE_HEADER_HEIGHT_PX = 40;
+/** Distance of the swipe strip from the screen side edge (1.75rem). */
+export const EDGE_ZONE_SIDE_INSET_PX = 28;
+
+export type EdgeZoneFrameRect = { x: number; y: number; w: number; h: number };
+
+/**
+ * Geometry for the settings mini-preview, as fractions (0..1) of the whole screen.
+ * Normal mode has the header above the swipe area; fullscreen hides it, so the same
+ * percentages map to a taller area. Returns the header height fraction and both strips.
+ */
+export function resolveEdgeZoneFrame(
+  screenW: number,
+  screenH: number,
+  fullscreen: boolean,
+  settings: EdgeZoneSettings,
+): { header: number; left: EdgeZoneFrameRect; right: EdgeZoneFrameRect } {
+  const w = Math.max(1, screenW);
+  const h = Math.max(1, screenH);
+  const headerPx = fullscreen ? 0 : Math.min(WORKSPACE_HEADER_HEIGHT_PX, h);
+  const bodyPx = h - headerPx;
+  const box = resolveEdgeZonePreviewBox(settings);
+  const zoneH = (box.heightPct / 100) * bodyPx;
+  const centerY = headerPx + (box.topPct / 100) * bodyPx;
+  const y = (centerY - zoneH / 2) / h;
+  const zw = box.widthPx / w;
+  return {
+    header: headerPx / h,
+    left: { x: EDGE_ZONE_SIDE_INSET_PX / w, y, w: zw, h: zoneH / h },
+    right: { x: 1 - (EDGE_ZONE_SIDE_INSET_PX + box.widthPx) / w, y, w: zw, h: zoneH / h },
+  };
+}

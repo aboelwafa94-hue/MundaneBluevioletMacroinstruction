@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { EdgeZonePreview } from '@/components/edge-zone-preview';
+import { EdgeZoneMiniPreview, EdgeZonePreview } from '@/components/edge-zone-preview';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
@@ -3004,7 +3004,12 @@ export default function SettingsCenterPage() {
             <SettingCard id="workspace-edge-zone" title="حجم وموضع منطقة الحافة (Android)"
               description="تتحكم هذه الإعدادات في شريط السحب من الحافة والمقبض الجانبي معًا، وتُطبق على Android فقط؛ سلوك Windows لا يتغير. صغّر العرض والطول لتقليل المساحة التي تحجب الكتابة بالقلم والتحريك.">
               <div className="space-y-3">
-                <EdgeZonePreview settings={edgeZone} />
+                <EdgeZonePreview settings={edgeZone}
+                  leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
+                  rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
+                <EdgeZoneMiniPreview settings={edgeZone}
+                  leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
+                  rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
                 <RangeField testId="slider-edge-zone-width" label="العرض (بكسل)" value={edgeZone.widthPx}
                   min={EDGE_ZONE_LIMITS.widthMin} max={EDGE_ZONE_LIMITS.widthMax} step={1}
                   onChange={(widthPx) => { setEdgeZone((current) => ({ ...current, widthPx })); markSaved(); }} />
