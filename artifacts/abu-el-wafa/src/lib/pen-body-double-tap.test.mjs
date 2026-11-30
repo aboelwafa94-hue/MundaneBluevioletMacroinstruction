@@ -25,7 +25,8 @@ test('Kotlin handles key 718 and the Huawei broadcast with one debounce, no user
   assert.match(kt, /aew:pen-body-double-tap/);
   const settings = read('../pages/settings-center.tsx');
   assert.match(settings, /android-pen-body-double-tap/);
-  assert.doesNotMatch(settings, /android-pen-debug|button-open-pen-debug/);
+  assert.match(settings, /button-open-pen-debug/); // small link inside the body double-tap card, not its own card
+  assert.doesNotMatch(settings, /SettingCard id="android-pen-debug"/);
 });
 
 test('one tap fires once: shared 400ms debounce for key and broadcast, key consumed only for 718, ACTION_DOWN only', () => {

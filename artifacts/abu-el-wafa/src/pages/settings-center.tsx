@@ -2902,6 +2902,9 @@ export default function SettingsCenterPage() {
                         {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>)}
                       </select>
                     </label>
+                    <button type="button" data-testid="button-open-pen-debug" onClick={() => navigate('/pen-debug')} className="text-xs text-muted-foreground underline underline-offset-2">
+                      {t('تشخيص القلم (للمطور)', 'Pen debug (advanced)')}
+                    </button>
                   </div>
                 </SettingCard>
               )}
