@@ -2681,6 +2681,9 @@ function SmartDockToolbar({ p, fly, setFly }: {
 }) {
   const { t } = useSettings();
   const SmartBrushIcon = BRUSH_META[p.brush].icon;
+  // Smart Dock follows the shared icon style; tools without a 3D asset keep their line icon.
+  const dockIcon = (id: string, fallback: ReactNode): ReactNode => p.presentation.floatingBarIconStyle !== 'modern3d' ? fallback
+    : <img src={floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} data-smart-dock-3d-icon={id} className="smart-dock-3d-icon" />;
   const activeShape = SHAPES.includes(p.tool as ShapeTool);
   const tipSide = p.smartDock.edge === 'top' ? 'bottom' : p.smartDock.edge === 'bottom' ? 'top' : p.smartDock.edge === 'left' ? 'right' : 'left';
   const hidden = p.state.hidden;
@@ -2765,38 +2768,38 @@ function SmartDockToolbar({ p, fly, setFly }: {
       case 'mode':
         return <span key={`${entry}-${index}`} data-dock-item={entry}><TBtn side={tipSide} testId="smart-dock-tool-mode" label={p.inputMode === 'write' ? t('وضع الكتابة', 'Write mode') : t('وضع التمرير', 'Scroll mode')}
           shortcut={p.keys.toggleMode} active={p.inputMode === 'write'} onClick={() => { p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'); afterAction(true); }} className="!size-[var(--dock-icon-size)] !rounded-md">
-          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}</TBtn></span>;
-      case 'select': return mainButton(entry, metadata.ar, <MousePointer2 className="size-4" />, () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
-      case 'pen': return mainButton(entry, metadata.ar, <SmartBrushIcon className="size-4" />, () => {
+          {p.inputMode === 'write' ? dockIcon('input-mode-write', <AnnotationPenIcon className="size-4" />) : dockIcon('input-mode-scroll', <Hand className="size-4" />)}</TBtn></span>;
+      case 'select': return mainButton(entry, metadata.ar, dockIcon('select', <MousePointer2 className="size-4" />), () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
+      case 'pen': return mainButton(entry, metadata.ar, dockIcon(p.brush === 'fountain' ? 'fountain' : 'pen', <SmartBrushIcon className="size-4" />), () => {
         if (p.presenterOn) { p.onTool('pen'); afterAction(true); }
         else if (p.tool === 'pen') toggleFly('pen');
         else { p.onTool('pen'); afterAction(true); }
       }, 'pen', p.tool === 'pen', shortcut);
-      case 'pencil': return mainButton(entry, metadata.ar, <Pencil className="size-4" />, () => {
+      case 'pencil': return mainButton(entry, metadata.ar, dockIcon('pencil', <Pencil className="size-4" />), () => {
         if (p.presenterOn) { p.onTool('pencil'); afterAction(true); }
         else if (p.tool === 'pencil') toggleFly('pencil');
         else { p.onTool('pencil'); afterAction(true); }
       }, 'pencil', p.tool === 'pencil');
-      case 'highlight': return mainButton(entry, metadata.ar, <Highlighter className="size-4" />, () => {
+      case 'highlight': return mainButton(entry, metadata.ar, dockIcon('highlight', <Highlighter className="size-4" />), () => {
         if (p.presenterOn) { p.onTool('highlight'); afterAction(true); }
         else if (p.tool === 'highlight') toggleFly('highlight');
         else { p.onTool('highlight'); afterAction(true); }
       }, 'highlight', p.tool === 'highlight', shortcut);
-      case 'eraser': return mainButton(entry, metadata.ar, <AnnotationEraserIcon className="size-4" />, () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
-      case 'shapes': return mainButton(entry, metadata.ar, <Shapes className="size-4" />, () => {
+      case 'eraser': return mainButton(entry, metadata.ar, dockIcon('eraser', <AnnotationEraserIcon className="size-4" />), () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
+      case 'shapes': return mainButton(entry, metadata.ar, dockIcon('shapes', <Shapes className="size-4" />), () => {
         p.onTool(p.shape);
         afterAction(true);
       }, 'shape', activeShape, shortcut);
-      case 'text': return mainButton(entry, metadata.ar, <Type className="size-4" />, () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
+      case 'text': return mainButton(entry, metadata.ar, dockIcon('text', <Type className="size-4" />), () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
       case 'color': return mainButton(entry, metadata.ar, <span className="size-4 rounded-full border border-white/30" style={{ background: p.color }} />, () => toggleFly('color'), 'color');
       case 'width': return mainButton(entry, metadata.ar, <span className="rounded-full bg-current" style={{ width: 4 + p.level * 2, height: 4 + p.level * 2 }} />, () => toggleFly('width'), 'width');
-      case 'undo': return mainButton(entry, metadata.ar, <Undo2 className="size-4" />, () => { p.onUndo(); afterAction(true); }, undefined, false, shortcut, !p.canUndo);
+      case 'undo': return mainButton(entry, metadata.ar, dockIcon('undo', <Undo2 className="size-4" />), () => { p.onUndo(); afterAction(true); }, undefined, false, shortcut, !p.canUndo);
       case 'redo': return mainButton(entry, metadata.ar, <Redo2 className="size-4" />, () => { p.onRedo(); afterAction(true); }, undefined, false, shortcut, !p.canRedo);
-      case 'laser': return mainButton(entry, metadata.ar, <Crosshair className="size-4" />, () => { p.onTogglePresenter(); afterAction(true); }, 'pointer', p.presenterOn, shortcut);
+      case 'laser': return mainButton(entry, metadata.ar, dockIcon('pointer', <Crosshair className="size-4" />), () => { p.onTogglePresenter(); afterAction(true); }, 'pointer', p.presenterOn, shortcut);
       case 'clearLaser': return mainButton(entry, metadata.ar, <CircleOff className="size-4" />, () => { p.onToggleDot(); afterAction(true); }, undefined, p.dotVisible, shortcut, !p.dotVisible);
       case 'prevPage': return mainButton(entry, metadata.ar, <ChevronLeft className="size-4" />, () => { p.onPrevPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage <= 1);
       case 'nextPage': return mainButton(entry, metadata.ar, <ChevronRight className="size-4" />, () => { p.onNextPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage >= p.totalPages);
-      case 'calculator': return mainButton(entry, metadata.ar, <CalcIcon className="size-4" />, () => { p.onToggleCalculator(); afterAction(true); }, undefined, p.calculatorOpen, shortcut);
+      case 'calculator': return mainButton(entry, metadata.ar, dockIcon('calculator', <CalcIcon className="size-4" />), () => { p.onToggleCalculator(); afterAction(true); }, undefined, p.calculatorOpen, shortcut);
       case 'scientificLibrary': return mainButton(entry, metadata.ar, <BookOpen className="size-4" />, () => {
         p.onMainToolbarAction('scientific-library');
         afterAction(true);

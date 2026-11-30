@@ -598,6 +598,7 @@ export function SmartDockFrame({
         .smart-dock-frame.is-vertical .smart-dock-children { max-height: calc(100dvh - 48px); max-width: calc(100vw - 48px); }
         .smart-dock-children > * { flex: 0 0 auto; }
         .smart-dock-frame .toolbar-action { width: var(--dock-icon-size); height: var(--dock-icon-size); }
+        .smart-dock-frame .smart-dock-3d-icon { width: calc(var(--dock-icon-size) * .92); height: calc(var(--dock-icon-size) * .92); object-fit: contain; pointer-events: none; }
         .smart-dock-frame .toolbar-action > svg { width: calc(var(--dock-icon-size) * .78); height: calc(var(--dock-icon-size) * .78); }
         .smart-dock-divider {
           display: block;
