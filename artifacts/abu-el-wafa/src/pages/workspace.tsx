@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/dialogs';
+import { syncNativeWindowFullscreen } from '@/lib/native-window-fullscreen';
 import { WorkspaceAddChooser } from '@/components/workspace-add-chooser';
 import { AnnShape, AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, resolveToolbarPresentationTheme, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
@@ -406,7 +407,11 @@ export default function WorkspaceRoute() {
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const [floatingPdfFullscreen, setFloatingPdfFullscreen] = useState(false);
   useEffect(() => {
-    const onFullscreenChange = () => setIsFullscreen(!!document.fullscreenElement);
+    const onFullscreenChange = () => {
+      const on = !!document.fullscreenElement;
+      setIsFullscreen(on);
+      syncNativeWindowFullscreen(on);
+    };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
