@@ -19,7 +19,7 @@ import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { positionImageToolbar } from '@/lib/image-toolbar-position';
 import { selectPredictedPoints } from '@/lib/pen-prediction';
-import { canUseLiveStroke, liveStrokeParts } from '@/lib/live-stroke';
+import { canUseLiveStroke, createLivePenRenderer } from '@/lib/live-stroke';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth } from '@/lib/smart-shape-input.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
@@ -764,31 +764,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   // <g> (no React render per move). Everything else keeps the draft state path.
   const [liveStrokeId, setLiveStrokeId] = useState<string | null>(null);
   const liveGroupRef = useRef<SVGGElement | null>(null);
-  const paintLiveStroke = (stroke: StrokeObj) => {
+  const liveRendererRef = useRef<{ group: SVGGElement; renderer: ReturnType<typeof createLivePenRenderer> } | null>(null);
+  const paintLiveStroke = (stroke: StrokeObj, realCount: number) => {
     const group = liveGroupRef.current;
-    const parts = group ? liveStrokeParts(scaleInkStrokeForZoom({ ...stroke, color: normalizeStoredColor(stroke.color, '#13213a') }, scale)) : null;
-    if (!group || !parts) return false;
-    const ns = 'http://www.w3.org/2000/svg';
-    let path = group.firstElementChild as SVGPathElement | null;
-    if (!path) { path = document.createElementNS(ns, 'path'); group.appendChild(path); }
-    path.setAttribute('d', parts.d);
-    if (parts.fill) {
-      path.setAttribute('fill', parts.color); path.setAttribute('fill-opacity', '1');
-      path.removeAttribute('stroke');
-    } else {
-      path.setAttribute('fill', 'none'); path.setAttribute('stroke', parts.color);
-      path.setAttribute('stroke-width', String(parts.width));
-      path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
-    }
-    while (group.children.length - 1 > parts.caps.length) group.lastElementChild?.remove();
-    parts.caps.forEach((cap, index) => {
-      let circle = group.children[index + 1] as SVGCircleElement | undefined;
-      if (!circle) { circle = document.createElementNS(ns, 'circle'); group.appendChild(circle); }
-      circle.setAttribute('cx', String(cap.cx)); circle.setAttribute('cy', String(cap.cy));
-      circle.setAttribute('r', String(cap.r)); circle.setAttribute('fill', parts.color);
-    });
-    group.setAttribute('opacity', String(parts.opacity));
-    return true;
+    if (!group) return false;
+    if (liveRendererRef.current?.group !== group) liveRendererRef.current = { group, renderer: createLivePenRenderer(group) };
+    return liveRendererRef.current.renderer.update(
+      scaleInkStrokeForZoom({ ...stroke, color: normalizeStoredColor(stroke.color, '#13213a') }, scale), realCount,
+    );
   };
   const restoreTimer = useRef<number | null>(null);
   const [restoreStroke, setRestoreStroke] = useState<{ ids: string[]; stroke: StrokeObj } | null>(null);
@@ -1692,7 +1675,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             // Live stroke layer: paint the plain pen stroke directly, skip React entirely.
             cancelScheduledDraftRender();
             if (liveStrokeId !== preview.id) flushSync(() => setLiveStrokeId(preview.id));
-            if (!paintLiveStroke(preview)) flushSync(() => setDraft(preview));
+            if (!paintLiveStroke(preview, nd.points.length / 2)) flushSync(() => setDraft(preview));
           } else if (nd.type === 'pen' || nd.type === 'highlight') {
             // Render in this event, not in a later rAF + React task: removes one frame of wait.
             cancelScheduledDraftRender();

@@ -1,6 +1,11 @@
 import type { StrokeObj } from './annotations';
 import { fountainOutline, isDotSegment, strokePath } from './annotations';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Finished outline chunk size (points). Chunks overlap by two vertices so no seam shows. */
+export const LIVE_CHUNK_POINTS = 24;
+const MIN_INCREMENTAL_POINTS = 12;
+
 export interface CapCircle { cx: number; cy: number; r: number }
 
 /** End-cap (and dot) circles for a pressure stroke. Shared by PenStroke and the live layer. */
@@ -51,4 +56,114 @@ export function liveStrokeParts(o: StrokeObj): LiveStrokeParts | null {
     };
   }
   return { d: strokePath(o.points, o.breaks), fill: false, caps: [], color: o.color, opacity, width: o.width };
+}
+
+type Pt = { l: string; r: string };
+
+/** One outline vertex pair, same math as fountainSegmentOutline (non-dot). Final once point i+1 exists. */
+export function penOutlineVertex(p: number[], ws: number[], w: number, i: number, n: number): Pt {
+  const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+  let tx = p[b * 2]! - p[a * 2]!, ty = p[b * 2 + 1]! - p[a * 2 + 1]!;
+  const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+  const taper = Math.min(1, (i + 1) / 3, (n - i) / 3);
+  const r = (w * (ws[i] ?? 1) * (0.35 + 0.65 * taper)) / 2;
+  const x = p[i * 2]!, y = p[i * 2 + 1]!;
+  return {
+    l: `${(x - ty * r).toFixed(2)} ${(y + tx * r).toFixed(2)}`,
+    r: `${(x + ty * r).toFixed(2)} ${(y - tx * r).toFixed(2)}`,
+  };
+}
+
+/** Polygon over vertices from..to (inclusive); n is the point count used for tangents/taper. */
+export function penOutlineRange(p: number[], ws: number[], w: number, from: number, to: number, n: number): string {
+  const left: string[] = [], right: string[] = [];
+  for (let i = from; i <= to; i++) {
+    const v = penOutlineVertex(p, ws, w, i, n);
+    left.push(v.l); right.push(v.r);
+  }
+  return `M${left.join('L')}L${right.reverse().join('L')}Z`;
+}
+
+/**
+ * Paints the plain-pen live stroke into an SVG group. Pressure strokes without breaks are drawn
+ * incrementally: vertices up to (realCount - 3) can no longer change, so they are frozen into
+ * chunk paths once and only the short tail path is rebuilt per move. Anything else (no pressure
+ * widths, breaks, dot-sized strokes, width/colour change) is drawn with the full outline.
+ */
+export function createLivePenRenderer(group: SVGGElement) {
+  let mode: 'none' | 'full' | 'inc' = 'none';
+  let emitted = 0;
+  let key = '';
+  let notDot = false;
+  let tail: SVGPathElement | null = null;
+  const caps: SVGCircleElement[] = [];
+
+  const clear = () => { while (group.firstChild) group.removeChild(group.firstChild); caps.length = 0; tail = null; emitted = 0; notDot = false; };
+  const newPath = (before: Node | null) => {
+    const el = document.createElementNS(SVG_NS, 'path');
+    group.insertBefore(el, before);
+    return el;
+  };
+
+  return {
+    /** stroke = what to draw (may end with display-only predicted points); realCount = real points in it. */
+    update(stroke: StrokeObj, realCount: number): boolean {
+      const parts = liveStrokeParts(stroke);
+      if (!parts) return false;
+      group.setAttribute('opacity', String(parts.opacity));
+      const n = stroke.points.length / 2;
+      const ws = stroke.widths;
+      const canInc = !!ws && !(stroke.breaks && stroke.breaks.length) && realCount >= MIN_INCREMENTAL_POINTS
+        && realCount <= n && ws.length >= realCount;
+      if (canInc && !notDot) {
+        const real = stroke.points.slice(0, realCount * 2);
+        if (!isDotSegment(real, stroke.width)) notDot = true;
+      }
+      if (!canInc || !notDot) {
+        if (mode !== 'full') { clear(); mode = 'full'; key = ''; }
+        let path = group.firstElementChild as SVGPathElement | null;
+        if (!path) { path = newPath(null); }
+        path.setAttribute('d', parts.d);
+        if (parts.fill) {
+          path.setAttribute('fill', parts.color); path.setAttribute('fill-opacity', '1'); path.removeAttribute('stroke');
+        } else {
+          path.setAttribute('fill', 'none'); path.setAttribute('stroke', parts.color);
+          path.setAttribute('stroke-width', String(parts.width));
+          path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+        }
+        // path is children[0]; caps follow it
+        caps.length = 0;
+        while (group.children.length > 1) group.lastElementChild!.remove();
+        parts.caps.forEach((cap) => {
+          const circle = document.createElementNS(SVG_NS, 'circle');
+          circle.setAttribute('cx', String(cap.cx)); circle.setAttribute('cy', String(cap.cy));
+          circle.setAttribute('r', String(cap.r)); circle.setAttribute('fill', parts.color);
+          group.appendChild(circle); caps.push(circle);
+        });
+        return true;
+      }
+      const nextKey = `${stroke.width}|${stroke.color}`;
+      if (mode !== 'inc' || key !== nextKey) { clear(); mode = 'inc'; key = nextKey; notDot = true; }
+      const p = stroke.points;
+      const finals = Math.max(0, realCount - 2);
+      while (finals - emitted >= LIVE_CHUNK_POINTS) {
+        const chunk = newPath(tail);
+        chunk.setAttribute('d', penOutlineRange(p, ws!, stroke.width, Math.max(0, emitted - 2), emitted + LIVE_CHUNK_POINTS - 1, realCount));
+        chunk.setAttribute('fill', parts.color); chunk.setAttribute('fill-opacity', '1');
+        emitted += LIVE_CHUNK_POINTS;
+      }
+      if (!tail) { tail = newPath(group.firstChild); tail.setAttribute('fill', parts.color); tail.setAttribute('fill-opacity', '1'); }
+      tail.setAttribute('d', penOutlineRange(p, ws!, stroke.width, Math.max(0, emitted - 2), n - 1, n));
+      // Caps follow the tail; kept in DOM order after all paths.
+      const capList = variableStrokeCapCircles(stroke, false);
+      while (caps.length > capList.length) caps.pop()!.remove();
+      capList.forEach((cap, index) => {
+        let circle = caps[index];
+        if (!circle) { circle = document.createElementNS(SVG_NS, 'circle'); caps[index] = circle; group.appendChild(circle); }
+        circle.setAttribute('cx', String(cap.cx)); circle.setAttribute('cy', String(cap.cy));
+        circle.setAttribute('r', String(cap.r)); circle.setAttribute('fill', parts.color);
+      });
+      return true;
+    },
+  };
 }
