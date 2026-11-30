@@ -1,6 +1,17 @@
 package com.abuelwafa.studio
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.hardware.input.InputManager
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import org.json.JSONObject
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -18,12 +29,16 @@ class MainActivity : TauriActivity() {
   private val loggedCapabilityKeys = mutableSetOf<String>()
   private var lastFingerEvent: EventStamp? = null
   private var lastStylusEvent: EventStamp? = null
+  private var lastPenButtonState = 0
+  private var penReceiver: BroadcastReceiver? = null
+  private var penDeviceListener: InputManager.InputDeviceListener? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     hideStatusBarUntilSwiped()
     window.decorView.post { hideStatusBarUntilSwiped() }
+    startPenDebug()
     if (isDebugBuild()) {
       Log.i(
         PALM_DIAGNOSTICS_TAG,
@@ -39,10 +54,152 @@ class MainActivity : TauriActivity() {
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) hideStatusBarUntilSwiped()
+    if (hasFocus) {
+      hideStatusBarUntilSwiped()
+      registerPenReceiver()
+    } else {
+      unregisterPenReceiver()
+    }
+  }
+
+  override fun onDestroy() {
+    unregisterPenReceiver()
+    penDeviceListener?.let {
+      (getSystemService(Context.INPUT_SERVICE) as? InputManager)?.unregisterInputDeviceListener(it)
+    }
+    penDeviceListener = null
+    super.onDestroy()
+  }
+
+  // ---- Pen debug logger (read-only; never consumes or changes any event) ----
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val device = InputDevice.getDevice(event.deviceId)
+    val unknown = KeyEvent.keyCodeToString(event.keyCode).startsWith("KEYCODE_UNKNOWN") ||
+      event.keyCode >= 700
+    penLog(
+      "KEY",
+      "code=${event.keyCode} name=${KeyEvent.keyCodeToString(event.keyCode)} " +
+        "action=${if (event.action == KeyEvent.ACTION_DOWN) "DOWN" else if (event.action == KeyEvent.ACTION_UP) "UP" else event.action} " +
+        "repeat=${event.repeatCount} scan=${event.scanCode} flags=0x${event.flags.toString(16)} " +
+        "source=0x${event.source.toString(16)} deviceId=${event.deviceId} device=${device?.name ?: "?"}" +
+        (if (unknown) " UNKNOWN_OR_VENDOR_KEY" else "")
+    )
+    return super.dispatchKeyEvent(event)
+  }
+
+  private fun logPenMotion(event: MotionEvent) {
+    val stylus = hasToolType(event, MotionEvent.TOOL_TYPE_STYLUS) ||
+      hasToolType(event, MotionEvent.TOOL_TYPE_ERASER) ||
+      event.isFromSource(InputDevice.SOURCE_STYLUS)
+    if (!stylus) return
+    val buttons = event.buttonState
+    val action = event.actionMasked
+    val isButtonAction = action == MotionEvent.ACTION_BUTTON_PRESS ||
+      action == MotionEvent.ACTION_BUTTON_RELEASE
+    val keyAction = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP ||
+      action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_EXIT
+    if (!isButtonAction && buttons == lastPenButtonState && !keyAction) return
+    lastPenButtonState = buttons
+    val device = InputDevice.getDevice(event.deviceId)
+    penLog(
+      "MOTION",
+      "action=${MotionEvent.actionToString(action)} actionButton=${event.actionButton} " +
+        "buttonState=$buttons tool=${toolName(event.getToolType(0))} " +
+        "source=0x${event.source.toString(16)} deviceId=${event.deviceId} device=${device?.name ?: "?"}"
+    )
+  }
+
+  private fun describeInputDevice(id: Int): String {
+    val d = InputDevice.getDevice(id) ?: return "id=$id unavailable"
+    return "id=$id name=${d.name} vendor=${d.vendorId} product=${d.productId} " +
+      "sources=0x${d.sources.toString(16)} stylus=${d.supportsSource(InputDevice.SOURCE_STYLUS)} " +
+      "keyboardType=${d.keyboardType} external=${if (Build.VERSION.SDK_INT >= 29) d.isExternal.toString() else "n/a"}"
+  }
+
+  private fun startPenDebug() {
+    penLog(
+      "INFO",
+      "device manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} display=${Build.DISPLAY} " +
+        "sdk=${Build.VERSION.SDK_INT} harmonyos=${systemProperty("hw_sc.build.platform.version")} " +
+        "emui=${systemProperty("ro.build.version.emui")}"
+    )
+    runCatching {
+      penLog(
+        "INFO",
+        "double_click_switch_mode=${Settings.Global.getInt(contentResolver, "double_click_switch_mode", -1)}"
+      )
+    }
+    InputDevice.getDeviceIds().forEach { penLog("DEVICE", "present ${describeInputDevice(it)}") }
+    val manager = getSystemService(Context.INPUT_SERVICE) as? InputManager ?: return
+    val listener = object : InputManager.InputDeviceListener {
+      override fun onInputDeviceAdded(deviceId: Int) = penLog("DEVICE", "added ${describeInputDevice(deviceId)}")
+      override fun onInputDeviceRemoved(deviceId: Int) = penLog("DEVICE", "removed id=$deviceId")
+      override fun onInputDeviceChanged(deviceId: Int) = penLog("DEVICE", "changed ${describeInputDevice(deviceId)}")
+    }
+    penDeviceListener = listener
+    manager.registerInputDeviceListener(listener, null)
+  }
+
+  private fun registerPenReceiver() {
+    if (penReceiver != null) return
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        val bundle = intent?.extras
+        @Suppress("DEPRECATION")
+        val extras = bundle?.keySet()?.joinToString(",") { key -> "$key=${bundle.get(key)}" }
+        penLog("BROADCAST", "action=${intent?.action} extras=[${extras ?: ""}]")
+      }
+    }
+    val filter = IntentFilter().apply {
+      addAction("com.huawei.stylus.action.BUTTON_DOUBLE_PRESSED")
+    }
+    runCatching {
+      if (Build.VERSION.SDK_INT >= 33) {
+        registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+      } else {
+        registerReceiver(receiver, filter)
+      }
+      penReceiver = receiver
+      penLog("INFO", "listening for com.huawei.stylus.action.BUTTON_DOUBLE_PRESSED")
+    }.onFailure { penLog("INFO", "broadcast register failed: ${it.javaClass.simpleName}") }
+  }
+
+  private fun unregisterPenReceiver() {
+    penReceiver?.let { runCatching { unregisterReceiver(it) } }
+    penReceiver = null
+  }
+
+  private fun systemProperty(name: String): String = runCatching {
+    val cls = Class.forName("android.os.SystemProperties")
+    cls.getMethod("get", String::class.java, String::class.java).invoke(null, name, "") as String
+  }.getOrDefault("").ifEmpty { "unavailable" }
+
+  private fun findWebView(view: View): WebView? {
+    if (view is WebView) return view
+    if (view is ViewGroup) {
+      for (i in 0 until view.childCount) findWebView(view.getChildAt(i))?.let { return it }
+    }
+    return null
+  }
+
+  /** Keeps a global ring buffer in the page (window.__aewPenLog) and notifies the Pen debug page. */
+  private fun penLog(tag: String, message: String) {
+    val line = "${String.format(Locale.US, "%tT", System.currentTimeMillis())} $tag $message"
+    Log.i("AEW_PEN_DEBUG", line)
+    val quoted = JSONObject.quote(line)
+    window.decorView.post {
+      val webView = findWebView(window.decorView) ?: return@post
+      webView.evaluateJavascript(
+        "(function(){var l=window.__aewPenLog=window.__aewPenLog||[];l.push($quoted);" +
+          "if(l.length>300)l.shift();window.dispatchEvent(new CustomEvent('aew:pen-native',{detail:$quoted}));})();",
+        null
+      )
+    }
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    logPenMotion(event)
     if (isDebugBuild() && isTouchAction(event.actionMasked)) {
       val route = when {
         event.actionMasked != MotionEvent.ACTION_MOVE -> "touch"
@@ -56,6 +213,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+    logPenMotion(event)
     if (isDebugBuild() && event.isFromSource(InputDevice.SOURCE_STYLUS)) {
       when (event.actionMasked) {
         MotionEvent.ACTION_HOVER_ENTER,

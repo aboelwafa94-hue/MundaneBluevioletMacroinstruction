@@ -18,6 +18,7 @@ import ScientificFormulaLibrary from '@/pages/scientific-formula-library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import LocalSyncPage from '@/pages/local-sync';
+import PenDebugPage from '@/pages/pen-debug';
 import { StartupSplash } from '@/components/startup-splash';
 import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
@@ -95,6 +96,7 @@ function Router() {
         <Route path="/settings" component={SettingsCenterPage} />
         <Route path="/advice-library" component={AdviceLibraryRoute} />
         <Route path="/local-sync" component={LocalSyncPage} />
+        <Route path="/pen-debug" component={PenDebugPage} />
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>

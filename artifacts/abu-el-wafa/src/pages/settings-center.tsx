@@ -2876,6 +2876,13 @@ export default function SettingsCenterPage() {
                 </div>
                 </SettingCard>
               )}
+              {isAndroidTauri && (
+                <SettingCard id="android-pen-debug" title={t('تشخيص القلم', 'Pen debug')} description={t('يعرض ما يرسله القلم للتطبيق (أزرار، أحداث مفاتيح، أجهزة الإدخال).', 'Shows what the pen sends to the app (buttons, key events, input devices).')}>
+                  <button type="button" data-testid="button-open-pen-debug" onClick={() => navigate('/pen-debug')} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold">
+                    {t('فتح تشخيص القلم', 'Open pen debug')}
+                  </button>
+                </SettingCard>
+              )}
             </>
           )}
           <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">
