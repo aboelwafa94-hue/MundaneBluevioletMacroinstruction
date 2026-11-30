@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/dialogs';
+import { WorkspaceAddChooser } from '@/components/workspace-add-chooser';
 import { AnnShape, AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, resolveToolbarPresentationTheme, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
@@ -472,6 +473,7 @@ export default function WorkspaceRoute() {
   const [tabManagementMenuDocId, setTabManagementMenuDocId] = useState<string | null>(null);
   const [tabDocumentChooser, setTabDocumentChooser] = useState<{ action: 'split' | 'float'; activeDocId: string } | null>(null);
   const [workspacePickerMode, setWorkspacePickerMode] = useState<WorkspaceOpenMode | null>(null);
+  const [addChooserOpen, setAddChooserOpen] = useState(false);
   const [workspacePickerAnchorDocId, setWorkspacePickerAnchorDocId] = useState('');
   useEffect(() => {
     if (!openDocumentsDrawer) return;
@@ -638,6 +640,20 @@ export default function WorkspaceRoute() {
     }
     setWorkspacePickerAnchorDocId(anchorDocId);
     setWorkspacePickerMode(mode);
+  };
+  // Opens a document that was just created/imported (it may not be in libraryDocs yet) as a new tab.
+  const openNewDocumentAsTab = async (doc: { id: string }) => {
+    const anchorDocId = layout.activePane === 'secondary' && layout.secondaryId ? layout.secondaryId : layout.primaryId || id;
+    const nextLayout = applyWorkspaceLibraryPickToLayout(layout, { mode: 'single', anchorDocId: anchorDocId || doc.id, selectedDocId: doc.id });
+    if (!nextLayout) return;
+    try {
+      await flushWorkspacePanes();
+      persistSessionSnapshotNow();
+      setLayout(nextLayout);
+      navigate(`/document/${encodeURIComponent(nextLayout.primaryId)}`);
+    } catch (error) {
+      toast({ title: t('تعذر حفظ التعليقات قبل فتح الملف', 'Could not save annotations before opening the file'), description: (error as Error).message, variant: 'destructive' });
+    }
   };
   const selectWorkspaceLibraryDocument = async (selectedDocId: string) => {
     const mode = workspacePickerMode;
@@ -1579,8 +1595,8 @@ export default function WorkspaceRoute() {
             </DropdownMenu>}
           </div>;
         })}
-        <button type="button" data-testid="button-workspace-tab-add" onClick={() => beginWorkspaceLibraryPick('single')}
-          aria-label={t('فتح ملف آخر من المكتبة في تبويب جديد', 'Open another library file in a new tab')}
+        <button type="button" data-testid="button-workspace-tab-add" onClick={() => setAddChooserOpen(true)}
+          aria-label={t('ملف جديد: ملاحظة أو من المكتبة أو من الجهاز', 'New file: note, library or device')}
           title={t('فتح ملف آخر', 'Open another file')}
           className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-dashed border-border/80 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
           <Plus aria-hidden="true" className="size-4" />
@@ -1650,6 +1666,8 @@ export default function WorkspaceRoute() {
         </div>
       </DialogContent>
     </Dialog>
+    <WorkspaceAddChooser open={addChooserOpen} onOpenChange={setAddChooserOpen}
+      onOpenFromLibrary={() => beginWorkspaceLibraryPick('single')} onOpenDocument={openNewDocumentAsTab} />
     {workspacePickerMode && <WorkspaceLibraryPicker
       open
       onOpenChange={(open) => {

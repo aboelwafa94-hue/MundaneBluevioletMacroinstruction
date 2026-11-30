@@ -6,7 +6,7 @@ import { applyWorkspaceLibraryPickToLayout } from './workspace-library-picker.mj
 const source = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 
 test('a + button at the end of the tabs opens the library picker as a new tab', () => {
-  assert.match(source, /data-testid="button-workspace-tab-add" onClick=\{\(\) => beginWorkspaceLibraryPick\('single'\)\}/);
+  assert.match(source, /data-testid="button-workspace-tab-add" onClick=\{\(\) => setAddChooserOpen\(true\)\}/);
   // The button sits inside the scrolling tablist, after the document tabs.
   assert.ok(source.indexOf('layout.openIds.map((docId) => {') < source.indexOf('button-workspace-tab-add'));
   assert.ok(source.indexOf('button-workspace-tab-add') < source.indexOf("Workspace view options"));
@@ -19,4 +19,14 @@ test('single-mode pick keeps open tabs and adds the new one', () => {
   const next = applyWorkspaceLibraryPickToLayout(layout, { mode: 'single', anchorDocId: 'a', selectedDocId: 'c' });
   assert.deepEqual(next.openIds, ['a', 'b', 'c']);
   assert.equal(next.primaryId, 'c');
+});
+
+test('the + chooser offers new note, library, PDF, PPTX and image and opens the result as a tab', () => {
+  const chooser = readFileSync(new URL('../components/workspace-add-chooser.tsx', import.meta.url), 'utf8');
+  for (const id of ['workspace-add-new-note', 'workspace-add-from-library', 'workspace-add-pdf', 'workspace-add-pptx', 'workspace-add-image']) {
+    assert.ok(chooser.includes(`data-testid="${id}"`), id);
+  }
+  assert.doesNotMatch(chooser, /docx|msword/i);
+  assert.match(source, /<WorkspaceAddChooser open=\{addChooserOpen\}[\s\S]*onOpenFromLibrary=\{\(\) => beginWorkspaceLibraryPick\('single'\)\} onOpenDocument=\{openNewDocumentAsTab\}/);
+  assert.match(source, /const openNewDocumentAsTab[\s\S]*?await flushWorkspacePanes\(\);[\s\S]*?setLayout\(nextLayout\)/);
 });
