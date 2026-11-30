@@ -788,7 +788,6 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       circle.setAttribute('r', String(cap.r)); circle.setAttribute('fill', parts.color);
     });
     group.setAttribute('opacity', String(parts.opacity));
-    if (isDarkInkColor(parts.color)) group.setAttribute('data-ink-dark', 'true'); else group.removeAttribute('data-ink-dark');
     return true;
   };
   const restoreTimer = useRef<number | null>(null);
@@ -2100,7 +2099,9 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
   // A pen stroke in progress always lands after the ordered static list, so the
   // static ordering is reused while drawing. Other drafts keep the full ordering.
   const liveStrokeActive = draft?.type === 'pen' && liveStrokeId === draft.id && canUseLiveStroke(draft);
-  const renderObjects = !draft || liveStrokeActive
+  // While live-painting, the stale draft stays in the list as the live group's placeholder,
+  // so the stroke keeps the exact z-order it has in the normal render (and after pen-up).
+  const renderObjects = !draft
     ? staticOrdered.ordered
     : draft.type === 'pen' && !draft.hidden
       ? [...staticOrdered.ordered.filter((o) => !(o.type === 'image' && o.placement === 'front')), draft,
@@ -2200,10 +2201,11 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             data-ink-dark={o.type === 'pen' && isDarkInkColor(normalizeStoredColor(o.color)) ? 'true' : undefined}
             transform={drag && selSet.has(o.id) ? `translate(${drag.dx} ${drag.dy})` : undefined}
           >
-            <AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
+            {liveStrokeActive && draft && o.id === draft.id
+              ? <g ref={liveGroupRef} data-testid="live-stroke-layer" pointerEvents="none" />
+              : <AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />}
           </g>
         ))}
-        {liveStrokeActive && <g ref={liveGroupRef} data-testid="live-stroke-layer" pointerEvents="none" />}
         {angleConstruction && (
           <line data-testid="angle-first-ray-preview" opacity={angleConstruction.opacity * angleConstruction.strokeOpacity} x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
             x2={angleConstruction.firstEnd.x} y2={angleConstruction.firstEnd.y}

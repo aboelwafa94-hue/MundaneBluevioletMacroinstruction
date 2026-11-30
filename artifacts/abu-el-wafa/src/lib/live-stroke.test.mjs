@@ -37,3 +37,10 @@ test('layer paints live strokes without setDraft and saves through the old path'
   assert.match(layer, /liveStrokeActive/);
   assert.match(layer, /predictStroke/);
 });
+
+test('live group sits in the normal z-order slot of the draft, not after all objects', () => {
+  const layer = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
+  assert.match(layer, /liveStrokeActive && draft && o\.id === draft\.id/);
+  assert.doesNotMatch(layer, /\{liveStrokeActive && <g ref=\{liveGroupRef\}/);
+  assert.match(layer, /const renderObjects = !draft\n/);
+});
