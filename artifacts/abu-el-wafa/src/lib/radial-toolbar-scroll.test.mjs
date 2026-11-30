@@ -61,7 +61,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /const closedMateArcSweep = mateFixedArcOnRight \? 1 : 0/);
   assert.match(component, /M\$\{closedMateArcX\} 10 A\$\{closedMateOrbitRadius\} \$\{closedMateOrbitRadius\} 0 0 \$\{closedMateArcSweep\}/);
   assert.match(component, /data-testid=\{`radial-closed-color-\$\{colorIndex \+ 1\}`\}/);
-  assert.match(component, /p\.presentation\.closedRadialItems\.map/);
+  assert.match(component, /closedVisibleItems\.map/);
   assert.match(component, /data-testid=\{`radial-closed-tool-\$\{item\}`\}/);
   assert.match(component, /const closedRadialItems = normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
   assert.match(component, /closedRadialItemsRevision: 1/);
@@ -97,7 +97,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /matepadIconSpacing: number/);
   assert.match(component, /matepadIconSpacing: Number\.isFinite\(value\?\.matepadIconSpacing\)/);
   assert.match(component, /const mateSpacingFactor = p\.presentation\.matepadIconSpacing \/ 100/);
-  assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(p\.presentation\.closedRadialItems\.length, mateSpacingFactor\)/);
+  assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
   assert.match(component, /const closedMateFitScale = Math\.min\(\(viewport\.width - 24\) \/ closedMateBaseWidth, \(viewport\.height - 24\) \/ closedMateBaseHeight\)/);
   assert.match(component, /mateArcLength \/ \(36 \* mateSpacingFactor\)/);
   assert.match(component, /data-radial-spacing=\{isMate \? p\.presentation\.matepadIconSpacing : undefined\}/);
