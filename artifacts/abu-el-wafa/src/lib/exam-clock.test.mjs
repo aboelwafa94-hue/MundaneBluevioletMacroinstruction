@@ -39,3 +39,11 @@ test('exam clock offers duration and explicit end time starts from app settings'
   assert.match(settingsCenter, /<ExamClockSettingsCard \/>/);
   assert.match(workspace, /<ExamClock \/>/);
 });
+
+test('settings card persists start/stop (pure helpers alone never wrote to storage)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const card = readFileSync(new URL('../components/exam-clock-settings.tsx', import.meta.url), 'utf8');
+  assert.match(card, /saveExamClockState\(startExamClock\(/);
+  assert.match(card, /saveExamClockState\(startExamClockUntil\(/);
+  assert.match(card, /saveExamClockState\(stopExamClock\(/);
+});

@@ -47,7 +47,7 @@ export function ExamClockSettingsCard() {
     const minutes = Number.parseInt(durationDraft, 10);
     if (!Number.isFinite(minutes) || minutes < 1) return;
     setState(saveExamClockState({ durationMinutes: minutes }));
-    setState(startExamClock(readExamClockState()));
+    setState(saveExamClockState(startExamClock(readExamClockState())));
   };
 
   const startByEndTime = () => {
@@ -56,7 +56,7 @@ export function ExamClockSettingsCard() {
     const target = new Date();
     target.setHours(Number(match[1]), Number(match[2]), 0, 0);
     if (target.getTime() <= Date.now()) target.setDate(target.getDate() + 1);
-    setState(startExamClockUntil(readExamClockState(), target.getTime()));
+    setState(saveExamClockState(startExamClockUntil(readExamClockState(), target.getTime())));
   };
 
   return (
@@ -79,7 +79,7 @@ export function ExamClockSettingsCard() {
               {state.hidden ? t('إظهار الساعة', 'Show clock') : t('إخفاء مؤقتًا', 'Hide temporarily')}
             </button>
             <button type="button" data-testid="button-exam-clock-stop"
-              onClick={() => setState(stopExamClock(readExamClockState()))}
+              onClick={() => setState(saveExamClockState(stopExamClock(readExamClockState())))}
               className="rounded-md border border-destructive/50 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/10">
               {t('إنهاء العد التنازلي', 'Stop countdown')}
             </button>
