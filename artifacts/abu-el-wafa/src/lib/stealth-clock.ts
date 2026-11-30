@@ -1,7 +1,7 @@
 export const STEALTH_CLOCK_KEY = 'aew:stealth-clock:v1';
 export const STEALTH_CLOCK_EVENT = 'aew:stealth-clock-change';
 
-export type StealthClockCorner = 'top-start' | 'top-end' | 'bottom-start' | 'bottom-end';
+export type StealthClockCorner = 'top-start' | 'top-end' | 'bottom-start' | 'bottom-end' | 'top-center' | 'bottom-center';
 
 export interface StealthClockCity {
   id: string;
@@ -44,7 +44,7 @@ export const STEALTH_CLOCK_CITIES: StealthClockCity[] = [
   { id: 'new-york', labelAr: 'نيويورك', labelEn: 'New York', timeZone: 'America/New_York' },
 ];
 
-export const STEALTH_CLOCK_CORNERS: StealthClockCorner[] = ['top-start', 'top-end', 'bottom-start', 'bottom-end'];
+export const STEALTH_CLOCK_CORNERS: StealthClockCorner[] = ['top-start', 'top-end', 'bottom-start', 'bottom-end', 'top-center', 'bottom-center'];
 
 export const DEFAULT_STEALTH_CLOCK_SETTINGS: StealthClockSettings = {
   enabled: false,

@@ -40,6 +40,7 @@ export function StealthClockSettingsCard() {
 
   const cornerLabel = (corner: StealthClockCorner) => {
     const top = corner.startsWith('top');
+    if (corner.endsWith('center')) return top ? t('منتصف أعلى الشاشة', 'Top center') : t('منتصف أسفل الشاشة', 'Bottom center');
     const start = corner.endsWith('start');
     const right = rtl ? start : !start;
     if (top) return right ? t('أعلى يمين الشاشة', 'Top right') : t('أعلى يسار الشاشة', 'Top left');

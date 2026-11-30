@@ -41,3 +41,12 @@ test('stealth clock is configurable from settings and mounted in the workspace',
   assert.match(settingsCenter, /\{ id: 'clock', label: 'الساعة'/);
   assert.match(workspace, /<StealthClock active=\{isFullscreen\} \/>/);
 });
+
+test('clock can also sit at top-center or bottom-center; default and saved corners are unchanged', () => {
+  assert.match(lib, /'top-center' \| 'bottom-center'/);
+  assert.match(lib, /corner: 'bottom-start'/);
+  assert.match(component, /CENTER_ZONE_HALF_WIDTH_PX/);
+  assert.match(component, /translateX\(-50%\)/);
+  assert.match(settingsCard, /منتصف أعلى الشاشة/);
+  assert.match(settingsCard, /منتصف أسفل الشاشة/);
+});

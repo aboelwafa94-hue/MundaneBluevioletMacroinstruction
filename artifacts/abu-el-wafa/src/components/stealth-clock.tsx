@@ -8,6 +8,7 @@ import {
 } from '@/lib/stealth-clock';
 
 const ZONE_SIZE_PX = 56;
+const CENTER_ZONE_HALF_WIDTH_PX = 80;
 const HIDE_AFTER_MS = 3000;
 
 /**
@@ -59,7 +60,9 @@ export function StealthClock({ active }: { active: boolean }) {
       const nearTop = corner.startsWith('top');
       const nearStart = corner.endsWith('start');
       const nearLeft = rtl ? !nearStart : nearStart;
-      const inX = nearLeft ? x <= ZONE_SIZE_PX : x >= window.innerWidth - ZONE_SIZE_PX;
+      const inX = corner.endsWith('center')
+        ? Math.abs(x - window.innerWidth / 2) <= CENTER_ZONE_HALF_WIDTH_PX
+        : nearLeft ? x <= ZONE_SIZE_PX : x >= window.innerWidth - ZONE_SIZE_PX;
       const inY = nearTop ? y <= ZONE_SIZE_PX : y >= window.innerHeight - ZONE_SIZE_PX;
       return inX && inY;
     };
@@ -107,8 +110,10 @@ export function StealthClock({ active }: { active: boolean }) {
   const nearTop = corner.startsWith('top');
   const nearStart = corner.endsWith('start');
   const nearLeft = rtl ? !nearStart : nearStart;
-  const position: Record<string, number> = nearTop ? { top: 12 } : { bottom: 12 };
-  position[nearLeft ? 'left' : 'right'] = 12;
+  const centered = corner.endsWith('center');
+  const position: Record<string, number | string> = nearTop ? { top: 12 } : { bottom: 12 };
+  if (centered) { position.left = '50%'; position.transform = 'translateX(-50%)'; }
+  else position[nearLeft ? 'left' : 'right'] = 12;
 
   return (
     <div
