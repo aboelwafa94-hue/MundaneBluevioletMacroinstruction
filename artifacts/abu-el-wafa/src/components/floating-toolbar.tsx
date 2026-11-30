@@ -2190,6 +2190,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
             </button>
           ))}
           {fly === 'width' && compactScroll && <Flyout theme={toolbarTheme} style={flyPos} label={t('السماكة', 'Stroke width')} anchorToTrigger={compactScroll} toolSettings bare onClose={() => setFly(null)}>
+            <div className="flex items-center justify-around gap-1 pb-1" role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
+              {quickSizeIndexes.map((lv) => <button key={lv} type="button" role="radio" aria-checked={p.level === lv} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`}
+                data-testid={`compact-size-${lv}`} onClick={() => p.onLevel(lv)}
+                className={cn('grid h-10 min-w-[3.5rem] flex-1 place-items-center rounded-lg', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] ring-1 ring-[hsl(var(--petrol))]' : 'hover:bg-secondary')}>
+                <svg viewBox="0 0 48 24" className="h-6 w-12" aria-hidden><path d="M4 16 C12 2, 18 22, 26 10 S40 6, 44 12" fill="none" stroke={p.color} strokeWidth={Math.max(1, Math.min(12, p.widths[lv]))} strokeLinecap="round" /></svg>
+              </button>)}
+            </div>
             <WedgeSizeSlider value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
               testId="compact-precise-tool-width" label={t('السماكة', 'Stroke width')} color={p.color} />
           </Flyout>}

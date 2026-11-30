@@ -10,3 +10,9 @@ test('only one thickness popup opens and the compact one is a wedge slider', () 
   assert.match(sz, /export function WedgeSizeSlider/);
   assert.match(sz, /clipPath: 'polygon\(0 44%, 100% 0, 100% 100%, 0 56%\)'/);
 });
+test('compact popup shows real-width stroke samples above the wedge slider', () => {
+  const i = tb.indexOf('fly === \'width\' && compactScroll');
+  const blk = tb.slice(i, i + 2500);
+  assert.match(blk, /strokeWidth=\{Math\.max\(1, Math\.min\(12, p\.widths\[lv\]\)\)\}/);
+  assert.ok(blk.indexOf('compact-size-') < blk.indexOf('<WedgeSizeSlider'));
+});
