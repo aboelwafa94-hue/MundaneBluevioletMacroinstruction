@@ -2335,7 +2335,7 @@ function Workspace({
     pageSettings.dragResistance,
     pageSettings.freeMoving,
     tactInputShortcuts,
-    (action) => tactGestureActionRef.current(action),
+    (action, temporary) => tactGestureActionRef.current(action, temporary),
     shortcutOwner,
     layer === 'board' ? whiteboardDisplay.scrollAxis : undefined,
     updateWhiteboardAxis,
