@@ -1062,6 +1062,15 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactScroll = p.state.style === 'compact';
   const horizontalScroll = compactScroll && !vertical;
   const verticalScroll = compactScroll && vertical;
+  // Tell the workspace which side the Floating Bar is docked to, so its edge-swipe zone stays below the bar and
+  // never steals the scroll swipe on a side-docked bar.
+  const dockedSideForEdgeZone = compactScroll && !p.state.hidden && !p.state.collapsed && (dock === 'left' || dock === 'right') ? dock : null;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (dockedSideForEdgeZone) root.dataset.floatingBarSide = dockedSideForEdgeZone;
+    else delete root.dataset.floatingBarSide;
+    return () => { delete root.dataset.floatingBarSide; };
+  }, [dockedSideForEdgeZone]);
   const floatingBarScrollStartKey = `${p.presentation.floatingBarOrder.join(',')}|${p.presentation.barTools.join(',')}`;
   const topDockedExpanded = compactScroll && dock === 'top' && !p.state.collapsed && !drag;
   const topDockedMerged = topDockedExpanded;

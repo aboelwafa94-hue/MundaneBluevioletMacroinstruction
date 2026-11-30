@@ -3307,3 +3307,7 @@ html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][da
 .wedge-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.25); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .wedge-range::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.25); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .tool-settings-anchored-popover.is-bare { width: min(240px, calc(100vw - 16px)); }
+
+/* A side-docked Floating Bar must receive its own scroll swipes: keep the edge-swipe zone beneath it. */
+html[data-floating-bar-side="left"] [data-testid="workspace-edge-swipe-left"],
+html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] { z-index: 25; }
