@@ -29,6 +29,7 @@ import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
 import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
+import { radialEdgeTuck } from '@/lib/edge-tuck';
 import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
@@ -2888,6 +2889,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateScrollFrame = useRef<number | null>(null);
   const mateMaxScrollStartRef = useRef(0);
   const [mateToolArcVisible, setMateToolArcVisible] = useState(true);
+  // Edge tuck: first tap on a tucked radial brings back the first arc half; a second tap opens the full radial.
+  const [edgeTuckExpanded, setEdgeTuckExpanded] = useState(false);
+  useEffect(() => { setEdgeTuckExpanded(false); }, [p.state.x, p.state.y, p.state.dock]);
   const [penHoveredRadialItem, setPenHoveredRadialItem] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -3042,6 +3046,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             ? (radialParentRect?.left ?? 0) + p.state.x + radialWidth / 2
             : viewport.width / 2;
   const mateFixedArcOnRight = radialCenterX <= viewport.width / 2;
+  const radialParentWidth = radialParent?.clientWidth ?? viewport.width;
+  const edgeTuck = !open && isMate && !drag && (p.state.dock === 'float' || (p.state.positioned && (p.state.dock === 'top' || p.state.dock === 'bottom')))
+    ? radialEdgeTuck({
+      left: Math.max(8, Math.min(p.state.x, radialParentWidth - radialWidth - 8)),
+      width: radialWidth, parentWidth: radialParentWidth,
+      centerOffset: mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22, arcOnRight: mateFixedArcOnRight,
+    })
+    : null;
+  const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
@@ -3113,6 +3126,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const animationMs = p.presentation.animationSpeed === 'fast' ? 180 : p.presentation.animationSpeed === 'slow' ? 460 : 300;
   const close = () => {
     mateQuickColorEditSlotRef.current = null;
+    setEdgeTuckExpanded(false);
     setOpen(false);
     setFly(null);
     setFlyAnchor(null);
@@ -3164,6 +3178,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       event.stopPropagation();
       return;
     }
+    if (edgeTucked) { event.preventDefault(); setEdgeTuckExpanded(true); return; }
     if (open) close();
     else setOpen(true);
   };
@@ -3833,7 +3848,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   ];
 
   return <>
-    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'pointer-events-auto absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
+    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'pointer-events-auto absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom,transform] duration-200')} style={{ ...radialPos, ...(edgeTucked && edgeTuck ? { transform: `translateX(${edgeTuck.shift}px)` } : {}), width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
      data-testid="floating-toolbar" data-toolbar-style={p.state.style}
        data-radial-fixed-side={isMate ? (mateFixedArcOnRight ? 'right' : 'left') : undefined}
        role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
@@ -3990,7 +4005,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
            <path d={`M${closedMateArcX} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 ${closedMateArcSweep} ${closedMateArcX} ${closedMateOrbitRadius * 2 + 10}`} />
         </svg>}
         <div data-testid="radial-closed-arc" onPointerDown={onClosedArcPointerDown} onClickCapture={onClosedArcClickCapture}
-          className="pointer-events-none absolute inset-0 touch-none [&>*]:pointer-events-auto [&>*]:touch-none">
+          className={cn('pointer-events-none absolute inset-0 touch-none [&>*]:pointer-events-auto [&>*]:touch-none', edgeTucked && 'invisible')}>
         {closedVisibleItems.map((item, index) => {
           const position = closedRadialPosition(index, closedVisibleItems.length);
           const colorIndex: 0 | 1 | 2 | undefined = item === 'quickColor1' ? 0 : item === 'quickColor2' ? 1 : item === 'quickColor3' ? 2 : undefined;

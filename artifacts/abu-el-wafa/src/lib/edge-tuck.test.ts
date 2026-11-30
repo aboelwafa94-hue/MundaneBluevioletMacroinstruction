@@ -20,3 +20,19 @@ test('inspiration button tucks, expands on tap, and keeps its drag handlers', ()
   for (const h of ['onPointerDown={startDrag}', 'onPointerMove={moveDrag}', 'onPointerUp={finishDrag}', 'onPointerCancel={cancelDrag}']) assert.ok(src.includes(h), h);
   assert.match(src, /floatingButtonPosition/);
 });
+
+import { radialEdgeTuck } from './edge-tuck.ts';
+test('radial tucks only at the very edge and keeps its centre icon half visible', () => {
+  const base = { width: 110, parentWidth: 1000, centerOffset: 22 };
+  assert.deepEqual(radialEdgeTuck({ ...base, left: 8, arcOnRight: true }), { side: 'left', shift: -30 });
+  assert.equal(radialEdgeTuck({ ...base, left: 300, arcOnRight: true }), null);
+  assert.deepEqual(radialEdgeTuck({ ...base, left: 1000 - 110 - 8, centerOffset: 88, arcOnRight: false }), { side: 'right', shift: 1000 - (882 + 88) });
+  assert.equal(radialEdgeTuck({ ...base, left: 500, arcOnRight: false }), null);
+});
+test('radial tuck is wired without touching the drag handlers', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); return; \}/);
+  assert.match(src, /edgeTucked && 'invisible'/);
+  assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+  assert.match(src, /const edgeTuck = !open && isMate && !drag/);
+});
