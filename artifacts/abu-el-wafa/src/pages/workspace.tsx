@@ -7762,7 +7762,7 @@ function Workspace({
             insetLeft={toolbarReaderInsets.left}
             readerRef={containerRef}
             isFullscreen={isFs}
-            rightOffset={pptxSlideScrubberEnabled ? 56 : 0}
+            rightOffset={0}
             label={(currentPage, totalPages) => pptxSlideScrubberEnabled ? t(
               `مقبض الشرائح: الشريحة ${currentPage} من ${totalPages}. اسحبه للتنقل أو اضغط عليه لإدخال رقم.`,
               `Slide scrubber: slide ${currentPage} of ${totalPages}. Drag to navigate or activate to enter a slide.`,
@@ -7860,7 +7860,7 @@ function Workspace({
               title={t('الشريحة السابقة', 'Previous slide')}
               onClick={() => stepPage(-1)}
               disabled={!canGoPrevious}
-              className="pointer-events-auto grid min-h-16 w-11 touch-manipulation place-items-center rounded-full border border-white/15 bg-slate-950/20 text-white/80 shadow-sm backdrop-blur-[2px] transition-colors hover:bg-slate-950/45 hover:text-white active:bg-slate-950/55 disabled:opacity-25 sm:w-12"
+              className={`pointer-events-auto grid min-h-16 w-11 touch-manipulation place-items-center rounded-full border border-white/15 bg-slate-950/20 text-white/80 shadow-sm backdrop-blur-[2px] transition-colors hover:bg-slate-950/45 hover:text-white active:bg-slate-950/55 disabled:opacity-25 sm:w-12 ${pptxSlideScrubberEnabled ? 'mr-14' : ''}`}
             >
               <ChevronRight className="size-7" aria-hidden="true" />
             </button>

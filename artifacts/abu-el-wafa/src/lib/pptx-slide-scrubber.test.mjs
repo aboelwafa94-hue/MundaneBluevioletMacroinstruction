@@ -17,8 +17,8 @@ test('pptx fullscreen reuses the PDF page scrubber as a slide scrubber', async (
   assert.match(workspace, /const pageScrubberEnabled = pdfPageScrubberEnabled \|\| pptxSlideScrubberEnabled;/);
   assert.match(workspace, /\{pageScrubberEnabled && \(\s*<PdfPageScrubber/);
 
-  // Same placement as the PDF rail, nudged inward past the right-edge slide arrows.
-  assert.match(workspace, /rightOffset=\{pptxSlideScrubberEnabled \? 56 : 0\}/);
+  // Same placement as the PDF rail; the right-edge slide arrow moves in instead.
+  assert.match(workspace, /rightOffset=\{0\}/);
   assert.match(workspace, /Slide scrubber: slide \$\{currentPage\} of \$\{totalPages\}/);
   assert.match(workspace, /مقبض الشرائح/);
 
@@ -42,4 +42,10 @@ test('the scrubber accepts a right offset without changing its own geometry', as
   assert.match(scrubber, /right: measuredInsets\.right \+ Math\.max\(0, rightOffset\),/);
   // The offset must not leak into the measured insets the component publishes.
   assert.match(scrubber, /data-inset-right=\{measuredInsets\.right\}/);
+});
+
+test('PPTX scrubber sits flush at the edge like PDF and the right slide arrow moves in to clear it', async () => {
+  const workspace = await readFile(workspaceUrl, 'utf8');
+  assert.doesNotMatch(workspace, /rightOffset=\{pptxSlideScrubberEnabled/);
+  assert.match(workspace, /button-pptx-previous-slide-edge"[\s\S]*?\$\{pptxSlideScrubberEnabled \? 'mr-14' : ''\}/);
 });
