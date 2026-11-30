@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { InputMode } from '@/hooks/use-input-mode';
 import { POINTER_COLORS, type ActionId, type PointerStyle } from '@/lib/remote';
 import { SmartDockFrame } from '@/components/smart-dock-frame';
-import { ToolSizeControl, WedgeSizeSlider } from '@/components/tool-size-control';
+import { EraserCircle, StrokeSample, ToolSizeControl, WedgeSizeSlider } from '@/components/tool-size-control';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import {
   SMART_DOCK_CATALOG, type SmartDockConfig, type SmartDockEntry, type SmartDockToolId,
@@ -664,8 +664,8 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
           {p.widths.map((value, index) => (
             <button key={value} type="button" data-testid={`eraser-size-${index}`} aria-label={`${t('حجم الممحاة', 'Eraser size')} ${value}`}
               aria-pressed={p.level === index} onClick={() => p.onLevel(index)}
-              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-secondary">
-              <span className="rounded-full bg-current" style={{ width: 3 + value / 2, height: 3 + value / 2 }} />
+              className={cn('grid size-10 shrink-0 place-items-center rounded-md hover:bg-secondary', p.level === index && 'ring-1 ring-[hsl(var(--petrol))]')}>
+              <EraserCircle value={value} min={p.widthMin} max={p.widthMax} />
             </button>
           ))}
         </div>
@@ -675,7 +675,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
         </div>
       </div>
       <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-        testId="eraser-precise-size" label={t('قطر الممحاة بدقة', 'Precise eraser diameter')} color={p.color} compact />
+        testId="eraser-precise-size" label={t('قطر الممحاة بدقة', 'Precise eraser diameter')} color={p.color} compact kind="eraser" />
       </section>
       <section data-testid="eraser-scope-section" className="space-y-1.5">
         <h4 className="text-[11px] font-semibold text-muted-foreground">{t('نطاق الممحاة', 'Eraser scope')}</h4>
@@ -865,7 +865,7 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
                 aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
                 onClick={() => p.onProfileQuickSize(profileId, index)}
                 className={cn('grid h-7 min-w-0 flex-1 place-items-center rounded-md border border-border transition-colors hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
-                <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
+                <StrokeSample width={value} color={profile.color} className="h-5 w-10" />
               </button>)}
             </div>
             <ToolSizeControl value={profile.width} min={profileId === 'highlight' ? 1 : profileId === 'marker' ? 1 : 0.3}
@@ -2232,10 +2232,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               <div className={cn('flex gap-1', vertical && 'flex-col')} role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
                 {[0, 1, 2, 3].map((lv) => (
                   <button key={lv} type="button" role="radio" aria-checked={p.level === lv} data-testid={`size-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} onClick={() => { p.onLevel(lv); setFly(null); }}
-                    className={cn('size-10 grid place-items-center rounded-lg transition-colors', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] text-foreground ring-1 ring-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary')}>
+                    className={cn('h-10 w-12 grid place-items-center rounded-lg transition-colors', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] text-foreground ring-1 ring-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary')}>
                     {p.tool === 'text'
                       ? <span className="font-semibold" style={{ fontSize: 10 + lv * 3 }}>ع</span>
-                      : <span className="rounded-full" style={{ width: Math.min(24, 2 + p.widths[lv] * 1.6), height: Math.min(24, 2 + p.widths[lv] * 1.6), background: p.color }} />}
+                      : <StrokeSample width={p.widths[lv]} color={p.color} className="h-6 w-10" />}
                   </button>
                 ))}
               </div>
@@ -2720,8 +2720,8 @@ function SmartDockToolbar({ p, fly, setFly }: {
     </div>;
     if (kind === 'width') return <div className="w-52 space-y-2"><div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button"
       aria-label={`${t('السماكة', 'Width')} ${width}`} aria-pressed={p.level === index} data-testid={`smart-dock-width-${index}`}
-      onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary">
-      <span className="rounded-full" style={{ width: 3 + width, height: 3 + width, background: p.color }} /></button>)}</div>
+      onClick={() => p.onLevel(index)} className="grid h-8 w-12 place-items-center rounded-md hover:bg-secondary">
+      <StrokeSample width={width} color={p.color} className="h-5 w-10" /></button>)}</div>
       <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
         testId="smart-dock-precise-width" label={t('سماكة دقيقة', 'Fine size')} color={p.color} compact /></div>;
     if (kind === 'pointer') return (
@@ -3604,8 +3604,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('السماكة', 'Thickness')}>
     {p.widths.map((width, index) => <button key={index} type="button" role="radio" aria-checked={p.level === index}
       data-testid={`radial-width-${index}`} aria-label={`${t('السماكة', 'Thickness')} ${width}`} onClick={() => setLevelClose(index)}
-      className={cn('grid size-9 place-items-center rounded-lg border border-transparent hover:bg-secondary', p.level === index && 'border-[hsl(var(--gold))] bg-secondary')}>
-      <span className="rounded-full" style={{ width: Math.min(22, 3 + width), height: Math.min(22, 3 + width), background: p.color }} />
+      className={cn('grid h-9 w-14 place-items-center rounded-lg border border-transparent hover:bg-secondary', p.level === index && 'border-[hsl(var(--gold))] bg-secondary')}>
+      <StrokeSample width={width} color={p.color} className="h-5 w-10" />
     </button>)}
     </div>
     <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}

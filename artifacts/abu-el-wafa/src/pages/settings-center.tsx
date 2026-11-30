@@ -2210,7 +2210,7 @@ export default function SettingsCenterPage() {
                 testId="document-highlight-size" label="سماكة الماركر الدقيقة" color={toolPrefs.toolColors.highlight} />
               <ToolSizeControl value={toolPrefs.toolSizes.eraser} min={2} max={128}
                 onChange={(eraser) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, eraser } })}
-                testId="document-eraser-size" label="حجم الممحاة الدقيق" color={toolPrefs.ink} />
+                testId="document-eraser-size" label="حجم الممحاة الدقيق" color={toolPrefs.ink} kind="eraser" />
               <ToolSizeControl value={toolPrefs.toolSizes.shape} min={0.25} max={24}
                 onChange={(shape) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, shape } })}
                 testId="document-shape-size" label="سماكة الأشكال الدقيقة" color={toolPrefs.toolColors.shape} />
