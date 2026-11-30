@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowUp, BringToFront, ClipboardPaste, Copy, CopyPlus, Crop, Download, Eye, EyeOff,
@@ -1487,11 +1488,13 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight' || g.kind === 'curve') {
       const d = draftRef.current;
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
-        const pts = d.points.slice();
-        const ws = d.widths ? d.widths.slice() : undefined;
-        let nibRotations = d.nibRotations?.slice();
-        let tilts = d.tilts?.slice();
-        const breaks = d.breaks ? d.breaks.slice() : [];
+        // Arrays belong to the live draft only (never the committed object), so they
+        // are extended in place instead of copied on every pen move.
+        const pts = d.points;
+        const ws = d.widths;
+        let nibRotations = d.nibRotations;
+        let tilts = d.tilts;
+        const breaks = d.breaks ?? [];
         const minStep = penSampleDistance(penSettings) / Math.max(scale, 0.5);
         for (const ev of list) {
           const eventSample = inputAdapter.read(ev);
@@ -1595,7 +1598,11 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
               };
             }
           }
-          scheduleDraftRender(preview);
+          if (nd.type === 'pen' || nd.type === 'highlight') {
+            // Render in this event, not in a later rAF + React task: removes one frame of wait.
+            cancelScheduledDraftRender();
+            flushSync(() => setDraft(preview));
+          } else scheduleDraftRender(preview);
         }
       }
     } else if (g.kind === 'geometry-handle' && g.resize && isEditableGeometry(g.resize.start)) {
@@ -2000,10 +2007,22 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     }
   };
 
-  const visible = objects
-    .filter((o) => !erasing.has(o.id) && o.id !== editing?.id)
-    .map((o) => resizePreview?.id === o.id ? resizePreview : o);
-  const renderObjects = orderAnnotationsByInkLayer([...visible, ...(draft ? [draft] : [])], highlightBehindInk);
+  const editingId = editing?.id;
+  const staticOrdered = useMemo(() => {
+    const visibleStatic = objects
+      .filter((o) => !erasing.has(o.id) && o.id !== editingId)
+      .map((o) => resizePreview?.id === o.id ? resizePreview : o);
+    return { visibleStatic, ordered: orderAnnotationsByInkLayer(visibleStatic, highlightBehindInk) };
+  }, [objects, erasing, editingId, resizePreview, highlightBehindInk]);
+  const visible = staticOrdered.visibleStatic;
+  // A pen stroke in progress always lands after the ordered static list, so the
+  // static ordering is reused while drawing. Other drafts keep the full ordering.
+  const renderObjects = !draft
+    ? staticOrdered.ordered
+    : draft.type === 'pen' && !draft.hidden
+      ? [...staticOrdered.ordered.filter((o) => !(o.type === 'image' && o.placement === 'front')), draft,
+        ...staticOrdered.ordered.filter((o) => o.type === 'image' && o.placement === 'front')]
+      : orderAnnotationsByInkLayer([...visible, draft], highlightBehindInk);
   const activeSelectionBox = resizePreview
     ? unionBox(objects.map((object) => object.id === resizePreview.id ? resizePreview : object).filter((object) => selSet.has(object.id)))
     : selBox;
