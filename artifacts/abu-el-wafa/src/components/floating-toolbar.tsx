@@ -1173,7 +1173,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const target = event.target;
     const element = target instanceof Element ? target : null;
     const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
-    if (element?.closest('[data-floating-bar-color-index]')) return;
+    // Swatches are draggable to reorder the palette with a mouse; touch and pen swipes that start on one must still scroll the bar.
+    if (event.pointerType === 'mouse' && element?.closest('[data-floating-bar-color-index]')) return;
     if (element?.closest('.toolbar-horizontal-fixed-grip, .toolbar-horizontal-fixed-mode')) return;
     const isInteractiveTarget = !isScrollHandle && Boolean(element
       ?.closest('button, input, select, textarea, a, [role="button"], [contenteditable="true"]'));
