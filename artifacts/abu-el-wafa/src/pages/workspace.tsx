@@ -1466,6 +1466,10 @@ export default function WorkspaceRoute() {
       <DropdownMenuContent align="end" side="bottom" sideOffset={6} className="theme-chrome z-[100] w-64 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
         <DropdownMenuLabel className="text-xs">{t('اختر طريقة العرض ثم اختر ملفًا من المكتبة', 'Choose a view mode, then select a library file')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem data-testid="workspace-open-mode-new-file" onSelect={() => setAddChooserOpen(true)} className="min-h-11 gap-2.5">
+          <Plus aria-hidden="true" className="size-4" /><span>{t('ملف جديد', 'New file')}</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem data-testid="workspace-open-mode-single" onSelect={() => beginWorkspaceLibraryPick('single')} className="min-h-11 gap-2.5">
           <FilePlus2 aria-hidden="true" className="size-4" /><span>{t('ملف واحد', 'Single file')}</span>
         </DropdownMenuItem>

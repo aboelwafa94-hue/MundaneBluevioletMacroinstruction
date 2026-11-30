@@ -30,3 +30,8 @@ test('the + chooser offers new note, library, PDF, PPTX and image and opens the 
   assert.match(source, /<WorkspaceAddChooser open=\{addChooserOpen\}[\s\S]*onOpenFromLibrary=\{\(\) => beginWorkspaceLibraryPick\('single'\)\} onOpenDocument=\{openNewDocumentAsTab\}/);
   assert.match(source, /const openNewDocumentAsTab[\s\S]*?await flushWorkspacePanes\(\);[\s\S]*?setLayout\(nextLayout\)/);
 });
+
+test('the open-mode menu has a "ملف جديد" row that opens the same chooser', () => {
+  assert.match(source, /data-testid="workspace-open-mode-new-file" onSelect=\{\(\) => setAddChooserOpen\(true\)\}/);
+  assert.ok(source.indexOf('workspace-open-mode-new-file') < source.indexOf('workspace-open-mode-single'));
+});
