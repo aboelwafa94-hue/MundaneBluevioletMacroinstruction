@@ -189,8 +189,7 @@ const navGroups: SettingsNavigationSection[] = [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
       { id: 'scientific-library', label: 'المكتبة العلمية', description: 'الرسوم والصور العلمية وإدراجها في السبورة', icon: Sigma },
-      { id: 'radial', label: 'الشريط العائم والراديال', description: 'التخطيط والحجم والشفافية وترتيب الراديال', icon: SlidersHorizontal },
-      { id: 'toolbar-customize', label: 'تخصيص Smart Dock', description: 'تثبيت الحواف وإدارة الأدوات والترتيب', icon: LayoutGrid },
+      { id: 'radial', label: 'الشريط والأدوات', description: 'التخطيط والراديال وFloating Bar وSmart Dock', icon: SlidersHorizontal },
       { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
       { id: 'clock', label: 'الساعة', description: 'الساعة الهادئة أثناء ملء الشاشة', icon: Clock },
     ],
@@ -232,7 +231,7 @@ const navEnglish: Record<string, [string, string]> = {
   pdf: ['عارض PDF', 'PDF viewer'],
   annotation: ['أدوات التعليق', 'Annotation tools'],
   'scientific-library': ['المكتبة العلمية', 'Scientific library'],
-  radial: ['الشريط العائم والراديال', 'Floating toolbar & radial'],
+  radial: ['الشريط والأدوات', 'Toolbar & tools'],
   'toolbar-customize': ['تخصيص Smart Dock', 'Customize Smart Dock'],
   tact: ['قلم TACT', 'Pen settings'],
   whiteboard: ['السبورة البيضاء', 'Whiteboard'],
@@ -361,8 +360,8 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
   { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
-  { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
-  { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
+  { id: 'smart-dock-tools', categoryId: 'radial', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
+  { id: 'smart-dock-docking', categoryId: 'radial', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
   { id: 'stealth-clock', categoryId: 'clock', title: 'الساعة الهادئة', description: 'ساعة شفافة تظهر عند المرور على ركن الشاشة في وضع ملء الشاشة وتختفي تلقائيًا.' },
   { id: 'exam-clock', categoryId: 'clock', title: 'ساعة الامتحان', description: 'عدّاد تنازلي كبير في منتصف الشاشة يستمر حتى عند إخفائه.' },
   { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
@@ -402,6 +401,11 @@ const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
   'sync.pairing.approved': 'قبول ربط جهاز',
   'sync.peer.removed': 'إزالة جهاز مربوط',
 };
+
+type ToolbarTab = 'layout' | 'radial' | 'dock';
+function TabOnly({ tab, current, children }: { tab: ToolbarTab; current: ToolbarTab; children: ReactNode }) {
+  return tab === current ? <>{children}</> : null;
+}
 
 function SettingCard({
   id, title, description, children, collapsible = false, defaultExpanded = false,
@@ -715,12 +719,20 @@ export default function SettingsCenterPage() {
     () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id)).filter((id) => id !== 'scientific-library')),
     [localizedNavGroups],
   );
-  const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
+  const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : initialSection === 'toolbar-customize' ? 'radial' : 'general');
   const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
+  const [toolbarTab, setToolbarTab] = useState<ToolbarTab | null>(null);
+  useEffect(() => { setToolbarTab(null); }, [activeSection]);
   const [smartPointerDrag, setSmartPointerDrag] = useState(false);
   const smartPointerDragRef = useRef<{ index: number; pointerId: number } | null>(null);
   const [query, setQuery] = useState('');
   const [focusTarget, setFocusTarget] = useState<string | null>(() => params.get('focus'));
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (focusTarget === 'smart-dock-docking' || focusTarget === 'smart-dock-tools') setToolbarTab('dock');
+    else if (focusTarget === 'floating-bar-settings' || focusTarget === 'closed-radial-items' || focusTarget === 'toolbar-order') setToolbarTab('radial');
+    else if (focusTarget === 'toolbar-layout' || focusTarget === 'toolbar-opacity' || focusTarget === 'toolbar-icon-style') setToolbarTab('layout');
+  }, [focusTarget, activeSection]);
   const [saveAt, setSaveAt] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
@@ -2224,7 +2236,10 @@ export default function SettingsCenterPage() {
           <ExamClockSettingsCard />
         </div>
       );
-      case 'radial': {
+      case 'radial':
+      case 'toolbar-customize': {
+        const toolbarTabNow: ToolbarTab = toolbarTab ?? (activeSection === 'toolbar-customize' || toolbar.style === 'smart-dock' ? 'dock' : 'layout');
+        const radialPart = (() => {
         const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
         const availableRadialOrderTools = isRadialToolbar
           ? RADIAL_TOOL_CATALOG.filter((item) => !toolbarPresentation.radialOrder.includes(item.id))
@@ -2271,15 +2286,26 @@ export default function SettingsCenterPage() {
         };
         return (
         <div className="space-y-3">
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="Smart Dock والراديال والشريط الأفقي تخطيطات منفصلة، ولكل منها موضعها وإعداداتها.">
             <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
               options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }, { value: 'smart-dock', label: 'Smart Dock' }]} />
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
+          <SettingCard id="toolbar-icon-style" title="شكل أيقونات الأدوات" description="إعداد واحد مشترك: يغيّر أيقونات Floating Bar وHuawei Radial وSmart Dock معًا.">
+            <SelectField testId="select-toolbar-icon-style" label="رسومات الأدوات"
+              value={toolbarPresentation.floatingBarIconStyle}
+              onChange={(style) => updateToolbarPresentation({ floatingBarIconStyle: style as ToolbarPresentation['floatingBarIconStyle'], radialIconStyle: style as ToolbarPresentation['radialIconStyle'] })}
+              options={[{ value: 'modern3d', label: 'Modern 3D · أدوات واقعية' }, { value: 'classic', label: 'Classic · أيقونات خطية' }]} />
+          </SettingCard>
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style === 'compact' && <SettingCard id="floating-bar-settings" title="إعدادات Floating Bar" description="هذه الإعدادات تخص Floating Bar فقط، ولا تغيّر Huawei Radial أو Smart Dock.">
             <div className="space-y-4">
               <SelectField testId="select-floating-bar-icon-style" label="رسومات الأدوات"
                 value={toolbarPresentation.floatingBarIconStyle}
-                onChange={(floatingBarIconStyle) => updateToolbarPresentation({ floatingBarIconStyle: floatingBarIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
+                onChange={(floatingBarIconStyle) => updateToolbarPresentation({ floatingBarIconStyle: floatingBarIconStyle as ToolbarPresentation['floatingBarIconStyle'], radialIconStyle: floatingBarIconStyle as ToolbarPresentation['radialIconStyle'] })}
                 options={[{ value: 'modern3d', label: 'Modern 3D · أدوات واقعية' }, { value: 'classic', label: 'Classic · أيقونات خطية' }]} />
               <SelectField testId="select-floating-bar-theme" label="مظهر الخلفية"
                 value={toolbarPresentation.floatingBarTheme}
@@ -2296,11 +2322,13 @@ export default function SettingsCenterPage() {
                 onChange={(barVisibleCount) => updateToolbarPresentation({ barVisibleCount })} />
             </div>
           </SettingCard>}
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="toolbar-opacity" title="حجم الأشرطة وشفافيتها وموضعها">
             <div className="space-y-4">
               {toolbar.style !== 'compact' && <SelectField testId="select-radial-icon-style" label={t('مظهر أيقونات Huawei Radial', 'Huawei radial icon style')}
                 value={toolbarPresentation.radialIconStyle}
-                onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'] })}
+                onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'], floatingBarIconStyle: radialIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
                 options={[{ value: 'classic', label: 'Classic' }, { value: 'modern3d', label: 'Modern 3D' }]} />}
               {toolbar.style !== 'compact' && <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />}
               {toolbar.style !== 'compact' && <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
@@ -2360,6 +2388,8 @@ export default function SettingsCenterPage() {
               }
             </div>
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="system-control-bar-shortcut" title={t('تبحث عن System Control Bar؟', 'Looking for System Control Bar?')}
             description={t('إعداداته لها قسم مستقل في القائمة الجانبية لتسهيل الوصول إليها.', 'Its settings have a separate section in the sidebar for quick access.')}>
             <button type="button" data-testid="button-open-system-control-bar-settings"
@@ -2368,12 +2398,16 @@ export default function SettingsCenterPage() {
               {t('فتح إعدادات شريط النظام', 'Open System Control Bar settings')}
             </button>
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}
               onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}
             />
           </SettingCard>}
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style !== 'smart-dock' && <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها"
             description={toolbar.style === 'compact'
               ? 'رتّب أدوات Floating Bar وأضف فواصل مستقلة؛ لن يتغير ترتيب الراديال.'
@@ -2463,17 +2497,11 @@ export default function SettingsCenterPage() {
               ))}
             </div>
           </SettingCard>}
-          <SettingCard id="radial-layout-note" title="إدارة Smart Dock">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">تخصيص Dock لا يغيّر تخطيطي Huawei MatePad أو الراديال المقسّم أو Floating Bar.</p>
-              <button type="button" data-testid="button-manage-smart-dock" onClick={() => setActiveSection('toolbar-customize')}
-                className="rounded-lg bg-secondary px-4 py-2 text-sm hover:bg-secondary/80">تخصيص Smart Dock</button>
-            </div>
-          </SettingCard>
+          </TabOnly>
         </div>
       );
-      }
-      case 'toolbar-customize': {
+        })();
+        const dockPart = (() => {
         const smartVertical = smartDock.edge === 'left' || smartDock.edge === 'right';
         const availableSmartItems = SMART_DOCK_CATALOG.filter((item) => !smartDock.items.includes(item.id));
         const smartEntryName = (entry: SmartDockEntry) => entry === 'separator'
@@ -2613,11 +2641,23 @@ export default function SettingsCenterPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                   <button type="button" data-testid="button-smart-dock-reset-arrangement" onClick={() => updateSmartDock({ items: [...DEFAULT_SMART_DOCK.items] })}
                     className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">استعادة الترتيب الافتراضي</button>
-                  <button type="button" data-testid="button-open-radial-tools-settings" onClick={() => setActiveSection('radial')}
+                  <button type="button" data-testid="button-open-radial-tools-settings" onClick={() => setToolbarTab('radial')}
                     className="rounded-lg bg-secondary px-3 py-2 text-xs hover:bg-secondary/80">تخصيص Huawei والراديال</button>
                 </div>
               </div>
             </SettingCard>
+          </div>
+        );
+        })();
+        return (
+          <div className="space-y-3">
+            <div role="tablist" data-testid="toolbar-section-tabs" className="flex flex-wrap gap-2">
+              {([['layout', 'التخطيط والمظهر'], ['radial', 'Radial وFloating Bar'], ['dock', 'Smart Dock']] as Array<[ToolbarTab, string]>).map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={toolbarTabNow === id} data-testid={`toolbar-tab-${id}`} onClick={() => setToolbarTab(id)}
+                  className={cn('min-h-10 rounded-lg border px-4 text-sm', toolbarTabNow === id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.15)] font-medium' : 'border-border hover:bg-secondary')}>{label}</button>
+              ))}
+            </div>
+            {toolbarTabNow === 'dock' ? dockPart : radialPart}
           </div>
         );
       }
