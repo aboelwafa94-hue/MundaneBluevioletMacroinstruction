@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { withTimeout } from '@/lib/with-timeout';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
@@ -13,6 +14,11 @@ const ANDROID_MAX_PIXELS = 2_500_000;
 // pause before starting another expensive PDF raster on Android WebView.
 const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
 // Two renders at a time suits an old desktop CPU; the Android tablet can take three.
+// A page that never finishes would hold one of the few global render slots forever and
+// block every other page and file, so each step gives up and frees its slot.
+const PAGE_STEP_TIMEOUT_MS = 45_000;
+const PREVIEW_STEP_TIMEOUT_MS = 15_000;
+const PAGE_TIMEOUT_MESSAGE = 'انتهت مهلة عرض الصفحة. أعد المحاولة أو حرّك الصفحة.';
 const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() ? 3 : 2;
 const MAX_BITMAP_CACHE_BYTES = 64 * 1024 * 1024;
 // Tiny per-page previews: shown at once (blurred by upscaling) while a page is
@@ -311,7 +317,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
           return;
         }
         if (!androidDiagnosticsEnabled && drawCached()) return;
-        page = await pdf.getPage(pageNumber);
+        page = await withTimeout(pdf.getPage(pageNumber), PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
@@ -334,8 +340,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         if (!renderCanvas) throw new Error('PDF_CANVAS_TARGET_NOT_READY');
         renderCanvas.width = Math.floor(viewport.width);
         renderCanvas.height = Math.floor(viewport.height);
-        task = page.render({ canvas: renderCanvas, viewport });
-        await task.promise;
+        const mainTask = page.render({ canvas: renderCanvas, viewport });
+        task = mainTask;
+        await withTimeout(mainTask.promise, PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => mainTask.cancel());
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
@@ -410,7 +417,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       try {
         release = await acquire(-1, controller.signal);
         if (controller.signal.aborted) return;
-        page = await pdf.getPage(pageNumber);
+        page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         if (controller.signal.aborted) return;
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: Math.min(1, THUMB_MAX_WIDTH / Math.max(1, base.width)) });
@@ -418,7 +425,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         small.height = Math.max(1, Math.floor(viewport.height));
         const previewTask = page.render({ canvas: small, viewport });
         task = previewTask;
-        await previewTask.promise;
+        await withTimeout(previewTask.promise, PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => previewTask.cancel());
         const target = ref.current;
         if (controller.signal.aborted || !target || target.width > 0) return;
         target.width = small.width;
