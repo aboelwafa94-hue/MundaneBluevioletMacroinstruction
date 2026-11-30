@@ -93,7 +93,8 @@ test('desktop overlay uses the annotation engine and releases underlying input i
   assert.match(overlay, /exportOverlayPng/);
   assert.match(overlay, /desktop-overlay-tool-settings/);
   assert.match(controls, /button-system-bar-overlay-mode/);
-  assert.match(controls, /desktop-overlay-tool-settings/);
+  // Tool settings are now emitted by the overlay window from the app bar; the system bar no longer edits tools.
+  assert.doesNotMatch(controls, /desktop-overlay-tool-settings/);
   assert.match(controls, /button-overlay-clear/);
   assert.match(controls, /button-overlay-undo/);
   assert.match(controls, /button-overlay-redo/);

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
+import { listen } from '@tauri-apps/api/event';
 import {
-  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, Eraser, Eye, EyeOff, FileDown, Grip,
-  Highlighter, Home, MousePointer2, Minimize2, Monitor, PanelsTopLeft, Pen, Pencil,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, Eye, EyeOff, FileDown, Grip,
+  Home, MousePointer2, Minimize2, Monitor, PanelsTopLeft,
   Redo2, Repeat2, Save, Undo2, X,
 } from 'lucide-react';
 import {
@@ -11,11 +11,7 @@ import {
   systemControlBarStartingPosition, systemControlBarWindowSize, SYSTEM_CONTROL_BAR_ACTIONS, SYSTEM_CONTROL_BAR_KEY,
   type SystemControlBarAction, type SystemControlBarSettings,
 } from '@/lib/system-control-bar';
-import {
-  desktopOverlaySettingsForBrush, desktopOverlaySettingsForTool,
-  readDesktopOverlayStatus, readDesktopOverlayToolSettings, writeDesktopOverlayToolSettings,
-  DESKTOP_OVERLAY_TOOL_KEY, type DesktopOverlayStatus, type DesktopOverlayToolSettings,
-} from '@/lib/desktop-drawing-overlay';
+import { readDesktopOverlayStatus, type DesktopOverlayStatus } from '@/lib/desktop-drawing-overlay';
 
 type DragStart = { pointerX: number; pointerY: number; windowX: number; windowY: number };
 
@@ -24,7 +20,6 @@ export function SystemControlBarWindow() {
   const [expanded, setExpanded] = useState(false);
   const [overlayControlsExpanded, setOverlayControlsExpanded] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<DesktopOverlayStatus>(() => readDesktopOverlayStatus());
-  const [overlayTool, setOverlayTool] = useState<DesktopOverlayToolSettings>(() => readDesktopOverlayToolSettings());
   const [overlayFeedback, setOverlayFeedback] = useState('');
   const [screenPosition, setScreenPosition] = useState({ x: 8, y: 220 });
   const dragStart = useRef<DragStart | null>(null);
@@ -80,7 +75,6 @@ export function SystemControlBarWindow() {
         setSettings(updated);
         void layoutFor(updated, expanded).catch((error) => console.error('Could not update System Control Bar', error));
       }
-      if (event.key === DESKTOP_OVERLAY_TOOL_KEY) setOverlayTool(readDesktopOverlayToolSettings());
     };
     window.addEventListener('storage', onStorage);
     let cancelled = false;
@@ -146,17 +140,6 @@ export function SystemControlBarWindow() {
     }
   };
 
-  const updateOverlayTool = (patch: Partial<DesktopOverlayToolSettings>) => {
-    const next = writeDesktopOverlayToolSettings({ ...overlayTool, ...patch });
-    setOverlayTool(next);
-    void emit('desktop-overlay-tool-settings', next).catch((error) => console.error('Could not update overlay tools', error));
-  };
-  const selectOverlayToolSettings = (next: DesktopOverlayToolSettings) => {
-    const saved = writeDesktopOverlayToolSettings(next);
-    setOverlayTool(saved);
-    void emit('desktop-overlay-tool-settings', saved).catch((error) => console.error('Could not update overlay tools', error));
-  };
-
   const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (!settings.draggable || event.button !== 0) return;
     event.preventDefault();
@@ -211,13 +194,6 @@ export function SystemControlBarWindow() {
       Icon: actionIcons[actionId],
     }] : [];
   });
-  const overlayTools = [
-    { tool: 'pen' as const, label: text('قلم حبر', 'Ink pen'), Icon: Pen },
-    { tool: 'pencil' as const, label: text('قلم رصاص', 'Pencil'), Icon: Pencil },
-    { tool: 'highlight' as const, label: text('هايلايتر', 'Highlighter'), Icon: Highlighter },
-    { tool: 'eraser' as const, label: text('ممحاة', 'Eraser'), Icon: Eraser },
-    { tool: 'select' as const, label: text('تحديد', 'Select'), Icon: MousePointer2 },
-  ];
   const horizontal = settings.edge === 'top' || settings.edge === 'bottom';
   const ToggleIcon = horizontal
     ? expanded
@@ -315,46 +291,7 @@ export function SystemControlBarWindow() {
                   {overlayStatus.visible ? <EyeOff className="size-4 shrink-0" /> : <Eye className="size-4 shrink-0" />}
                   {overlayStatus.visible ? text('إخفاء الكتابة مؤقتًا', 'Hide writing temporarily') : text('إظهار الكتابة', 'Show writing')}
                 </button>
-                <div className="grid grid-cols-5 gap-1" role="group" aria-label={text('أدوات الرسم', 'Drawing tools')}>
-                  {overlayTools.map(({ tool, label, Icon }) => (
-                    <button key={tool} type="button" data-testid={`button-overlay-tool-${tool}`}
-                      aria-label={label} title={label} aria-pressed={overlayTool.tool === tool}
-                      onClick={() => selectOverlayToolSettings(desktopOverlaySettingsForTool(overlayTool, tool))}
-                      className={`grid min-h-8 place-items-center rounded-md text-white transition-colors hover:bg-white/10 ${overlayTool.tool === tool ? 'bg-white/20 ring-1 ring-white/50' : ''}`}>
-                      <Icon className="size-4" aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
-                <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg px-2 text-[10px] text-white/80">
-                  {text('رأس القلم', 'Pen type')}
-                  <select data-testid="select-overlay-brush" value={overlayTool.brush}
-                    onChange={(event) => selectOverlayToolSettings(
-                      desktopOverlaySettingsForBrush(overlayTool, event.target.value as DesktopOverlayToolSettings['brush']),
-                    )}
-                    className="max-w-[95px] rounded border border-white/20 bg-slate-900 px-1.5 py-1 text-[10px] text-white">
-                    <option value="pen">{text('قلم حبر', 'Ink')}</option>
-                    <option value="fountain">{text('ريشة', 'Fountain')}</option>
-                    <option value="felt-tip">{text('رأس لباد', 'Felt tip')}</option>
-                    <option value="brush">{text('فرشاة', 'Brush')}</option>
-                    <option value="pencil">{text('رصاص HB', 'Pencil HB')}</option>
-                    <option value="pencil-2b">{text('رصاص 2B', 'Pencil 2B')}</option>
-                    <option value="marker">{text('ماركر', 'Marker')}</option>
-                  </select>
-                </label>
-                <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg px-2 text-[10px] text-white/80">
-                  {text('اللون', 'Color')}
-                  <input data-testid="input-overlay-color" type="color" value={overlayTool.color}
-                    onChange={(event) => updateOverlayTool({ color: event.currentTarget.value })}
-                    className="h-7 w-12 cursor-pointer rounded border border-white/20 bg-transparent p-0.5" />
-                </label>
-                <label className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-[10px] text-white/80">
-                  <span className="shrink-0">{text('السمك', 'Size')} · {overlayTool.width}px</span>
-                  <input data-testid="range-overlay-width" type="range" min="0.5"
-                    max={overlayTool.tool === 'highlight' ? 80 : overlayTool.brush === 'marker' ? 48 : 24}
-                    step="0.5" value={overlayTool.width}
-                    onChange={(event) => updateOverlayTool({ width: Number(event.target.value) })}
-                    className="min-w-0 flex-1 accent-white" />
-                </label>
+                {/* Drawing tools, colour and size now come from the app floating bar and radial inside the overlay. */}
                 <div className="grid grid-cols-2 gap-1">
                   <button type="button" data-testid="button-overlay-undo" onClick={() => void overlayAction('overlay-undo')}
                     className="flex min-h-8 items-center justify-center gap-1 rounded-md text-[10px] text-white hover:bg-white/10">
