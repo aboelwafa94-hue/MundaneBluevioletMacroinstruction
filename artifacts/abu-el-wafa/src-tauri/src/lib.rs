@@ -493,7 +493,9 @@ struct WindowsKeyboardInput {
 #[repr(C)]
 union WindowsInputData {
   keyboard: WindowsKeyboardInput,
-  padding: [u64; 3],
+  // The Win32 INPUT union is 32 bytes on 64-bit Windows (MOUSEINPUT); a smaller
+  // struct makes cbSize wrong and SendInput rejects every call.
+  padding: [u64; 4],
 }
 
 #[cfg(target_os = "windows")]
@@ -511,29 +513,36 @@ unsafe extern "system" {
 #[cfg(target_os = "windows")]
 fn send_windows_hotkey(modifiers: &[u16], key: u16) -> Result<(), String> {
   const KEY_UP: u32 = 0x0002;
-  let keyboard_input = |virtual_key, flags| WindowsInput {
+  const EXTENDED: u32 = 0x0001;
+  let keyboard_input = |virtual_key: u16, flags: u32| WindowsInput {
     input_type: 1,
     data: WindowsInputData {
       keyboard: WindowsKeyboardInput {
         virtual_key,
         scan_code: 0,
-        flags,
+        // The Windows keys are extended keys.
+        flags: flags | if virtual_key == 0x5B || virtual_key == 0x5C { EXTENDED } else { 0 },
         time: 0,
         extra_info: 0,
       },
     },
   };
-  let mut inputs = Vec::with_capacity(modifiers.len() * 2 + 2);
-  inputs.extend(modifiers.iter().map(|key| keyboard_input(*key, 0)));
-  inputs.push(keyboard_input(key, 0));
-  inputs.push(keyboard_input(key, KEY_UP));
-  inputs.extend(modifiers.iter().rev().map(|key| keyboard_input(*key, KEY_UP)));
-  let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<WindowsInput>() as i32) };
-  if sent == inputs.len() as u32 {
-    Ok(())
-  } else {
-    Err("Windows did not accept the requested system shortcut.".into())
-  }
+  let send = |inputs: Vec<WindowsInput>| -> Result<(), String> {
+    let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<WindowsInput>() as i32) };
+    if sent == inputs.len() as u32 {
+      Ok(())
+    } else {
+      Err("Windows did not accept the requested system shortcut.".into())
+    }
+  };
+  let mut down: Vec<WindowsInput> = modifiers.iter().map(|k| keyboard_input(*k, 0)).collect();
+  down.push(keyboard_input(key, 0));
+  send(down)?;
+  // Hold briefly so the shell sees a real key press (Start and Alt+Tab ignore a zero-length tap).
+  std::thread::sleep(std::time::Duration::from_millis(60));
+  let mut up = vec![keyboard_input(key, KEY_UP)];
+  up.extend(modifiers.iter().rev().map(|k| keyboard_input(*k, KEY_UP)));
+  send(up)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
