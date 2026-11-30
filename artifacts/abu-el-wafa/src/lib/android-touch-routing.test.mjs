@@ -59,7 +59,7 @@ test('pen input keeps every coalesced sample and batches SVG draft renders by fr
   assert.match(annotation, /const scheduleDraftRender = \(next: AnnObj \| null\)/);
   assert.doesNotMatch(annotation, /if \(!androidAutoInputRouting\) \{\s*setDraft\(next\)/);
   assert.match(annotation, /draftRenderFrame\.current = requestAnimationFrame/);
-  assert.match(annotation, /if \(!keepShapePreview\) scheduleDraftRender\(nd\)/);
+  assert.match(annotation, /if \(!keepShapePreview\) \{[\s\S]*?scheduleDraftRender\(preview\)/);
   assert.match(annotation, /cancelScheduledDraftRender\(\);/);
 });
 

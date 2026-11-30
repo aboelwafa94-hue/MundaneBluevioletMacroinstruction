@@ -17,6 +17,7 @@ import { normalizeStoredColor } from '@/lib/color-safety.js';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { positionImageToolbar } from '@/lib/image-toolbar-position';
+import { selectPredictedPoints } from '@/lib/pen-prediction';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth } from '@/lib/smart-shape-input.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
@@ -1558,7 +1559,44 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         draftRef.current = nd;
         const keepShapePreview = g.kind !== 'curve' && (nd.type === 'pen' || nd.type === 'highlight')
           && updateShapePreviewWhileInContact(nd, e.pointerId);
-        if (!keepShapePreview) scheduleDraftRender(nd);
+        if (!keepShapePreview) {
+          // Visual-only tail: the newest raw sample plus a few predicted ones, so the
+          // drawn line reaches the pen tip. draftRef (what gets saved) stays real-only.
+          let preview: StrokeObj = nd;
+          const lastRealEvent = list[list.length - 1];
+          if (penSettings.predictStroke && g.pointerType === 'pen' && g.kind !== 'curve' && lastRealEvent
+            && (nd.type === 'pen' || nd.type === 'highlight')) {
+            const predictedEvents = (e.nativeEvent.getPredictedEvents?.() ?? []) as PointerEvent[];
+            const tail = selectPredictedPoints(
+              { x: lastRealEvent.clientX, y: lastRealEvent.clientY },
+              predictedEvents.map((ev) => ({ x: ev.clientX, y: ev.clientY })),
+            ).map((point) => toPage({ clientX: point.x, clientY: point.y }));
+            const rawEnd = toPage(lastRealEvent);
+            const extra = [rawEnd, ...tail];
+            const lastX = nd.points[nd.points.length - 2];
+            const lastY = nd.points[nd.points.length - 1];
+            if (Number.isFinite(lastX) && Number.isFinite(lastY)
+              && Math.hypot((extra[extra.length - 1].x - lastX) * scale, (extra[extra.length - 1].y - lastY) * scale) > 0.4) {
+              const points = nd.points.slice();
+              const widths = nd.widths?.slice();
+              const nib = nd.nibRotations?.slice();
+              const tiltList = nd.tilts?.slice();
+              for (const point of extra) {
+                points.push(point.x, point.y);
+                if (widths) widths.push(widths[widths.length - 1] ?? 1);
+                if (nib) nib.push(nib[nib.length - 1] ?? 0);
+                if (tiltList) tiltList.push(tiltList[tiltList.length - 1] ?? 0);
+              }
+              preview = {
+                ...nd, points,
+                ...(widths ? { widths } : {}),
+                ...(nib ? { nibRotations: nib } : {}),
+                ...(tiltList ? { tilts: tiltList } : {}),
+              };
+            }
+          }
+          scheduleDraftRender(preview);
+        }
       }
     } else if (g.kind === 'geometry-handle' && g.resize && isEditableGeometry(g.resize.start)) {
       setResizePreview(resizeGeometryFromHandle(g.resize.start, g.resize.handle, p, e.shiftKey));

@@ -9,6 +9,8 @@ export interface PenSettings {
   smoothing: number;
   stabilizer: PenStabilizer;
   lowLatency: boolean;
+  /** Draw a few predicted points ahead of the pen tip (visual only) so the line does not trail the pen. */
+  predictStroke: boolean;
   handwritingEnhancement: boolean;
   handwritingConversionMode: HandwritingConversionMode;
   pressureMode: PenPressureMode;
@@ -92,6 +94,7 @@ export const DEFAULT_PEN_SETTINGS: PenSettings = {
   smoothing: 0,
   stabilizer: 'low',
   lowLatency: true,
+  predictStroke: true,
   handwritingEnhancement: false,
   handwritingConversionMode: 'off',
   pressureMode: 'auto',
@@ -104,6 +107,7 @@ export const TACT_OPTIMIZED_SETTINGS: PenSettings = {
   smoothing: 0,
   stabilizer: 'low',
   lowLatency: true,
+  predictStroke: true,
   handwritingEnhancement: false,
   handwritingConversionMode: 'off',
   pressureMode: 'auto',
@@ -120,6 +124,7 @@ export function normalizePenSettings(value: unknown): PenSettings {
     stabilizer: ['low', 'medium', 'high'].includes(input.stabilizer ?? '')
       ? input.stabilizer as PenStabilizer : DEFAULT_PEN_SETTINGS.stabilizer,
     lowLatency: typeof input.lowLatency === 'boolean' ? input.lowLatency : DEFAULT_PEN_SETTINGS.lowLatency,
+    predictStroke: typeof input.predictStroke === 'boolean' ? input.predictStroke : DEFAULT_PEN_SETTINGS.predictStroke,
     handwritingEnhancement: typeof input.handwritingEnhancement === 'boolean' ? input.handwritingEnhancement : DEFAULT_PEN_SETTINGS.handwritingEnhancement,
     handwritingConversionMode: input.handwritingConversionMode === 'manual' ? 'manual' : 'off',
     pressureMode: input.pressureMode === 'off' ? 'off' : 'auto',

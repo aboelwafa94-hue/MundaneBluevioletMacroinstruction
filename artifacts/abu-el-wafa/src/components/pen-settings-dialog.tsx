@@ -109,6 +109,7 @@ export function PenSettingsDialog({ open, onOpenChange, settings, onSettings, pr
 
             <div className="space-y-2">
               <ToggleRow id="pen-low-latency" testId="toggle-pen-low-latency" checked={settings.lowLatency} onChange={(value) => patch({ lowLatency: value })} title={t('أقل تأخير', 'Low latency')} detail={t('أولوية للاستجابة السريعة؛ إيقافه يضيف تنعيمًا بسيطًا.', 'Prioritizes immediate response; turning it off adds a little smoothing.')} />
+              <ToggleRow id="pen-predict-stroke" testId="toggle-pen-predict-stroke" checked={settings.predictStroke} onChange={(value) => patch({ predictStroke: value })} title={t('توقّع حركة القلم', 'Pen prediction')} detail={t('يرسم الخط قليلًا أمام رأس القلم لتقليل التأخر. مرئي فقط ولا يُحفظ.', 'Draws the line slightly ahead of the pen tip to reduce lag. Visual only, never saved.')} />
               <ToggleRow id="pen-handwriting-enhancement" testId="toggle-pen-handwriting-enhancement" checked={settings.handwritingEnhancement} onChange={(value) => patch({ handwritingEnhancement: value })} title={t('تحسين الكتابة', 'Handwriting enhancement')} detail={t('تنظيف خفيف للارتجاجات الصغيرة عند حفظ الخط.', 'Applies light cleanup to small jitters when saving strokes.')} />
             </div>
 

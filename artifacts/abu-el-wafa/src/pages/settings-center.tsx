@@ -2893,6 +2893,7 @@ export default function SettingsCenterPage() {
               <ChoiceButtons value={penSettings.stabilizer} testPrefix="pen-stabilizer" onChange={(value) => updatePen({ stabilizer: value as PenSettings['stabilizer'] })}
                 options={[{ value: 'low', label: 'تثبيت منخفض' }, { value: 'medium', label: 'متوسط' }, { value: 'high', label: 'مرتفع' }]} />
               <ToggleField testId="toggle-pen-low-latency" label="أقل تأخير" description="يُفضّل استجابة فورية على التنعيم الإضافي." checked={penSettings.lowLatency} onChange={(v) => updatePen({ lowLatency: v })} />
+              <ToggleField testId="toggle-pen-predict-stroke" label="توقّع حركة القلم" description="يرسم الخط قليلًا أمام رأس القلم لتقليل التأخر. مرئي فقط ولا يُحفظ." checked={penSettings.predictStroke} onChange={(v) => updatePen({ predictStroke: v })} />
               <ToggleField testId="toggle-pen-handwriting-enhancement" label="تحسين الكتابة" checked={penSettings.handwritingEnhancement} onChange={(v) => updatePen({ handwritingEnhancement: v })} />
               <div className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
                 <div className="text-sm font-medium">تحويل الخط إلى نص</div>
