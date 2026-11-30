@@ -1113,9 +1113,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
     // Capture phase: the page/drawing surface can stop pointerdown from bubbling, which left the popup open.
-    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey); };
   }, [fly]);
   useEffect(() => {
     if (!compactScroll) return;

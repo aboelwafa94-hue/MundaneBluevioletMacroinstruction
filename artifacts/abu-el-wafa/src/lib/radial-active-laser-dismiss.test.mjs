@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const toolbar = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+
+test('radial active tool ring is white + gold, not the dark ring', () => {
+  assert.match(css, /Radial active tool: unmistakable white \+ gold ring/);
+  assert.match(css, /\[data-radial-modern-3d="true"\]\.radial-tool-button\[data-active="true"\][\s\S]*?hsl\(43 96% 56%\)/);
+});
+
+test('tapping a tool while the laser is on selects that tool instead of toggling its panel', () => {
+  assert.match(toolbar, /p\.presenterOn && entry\.id !== 'laser'/);
+});
+
+test('tool popup dismisses on an outside pointerdown in the capture phase', () => {
+  assert.match(toolbar, /document\.addEventListener\('pointerdown', onDown, true\)/);
+  assert.match(toolbar, /document\.removeEventListener\('pointerdown', onDown, true\)/);
+});
