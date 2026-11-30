@@ -58,7 +58,7 @@ test('Windows System Control Bar uses a separate transparent native window and r
   assert.match(native, /WebviewUrl::App\("system-control-bar\.html"\.into\(\)\)/);
   assert.match(native, /\.transparent\(true\)[\s\S]*?\.always_on_top\(true\)[\s\S]*?\.skip_taskbar\(true\)/);
   for (const { id: action } of SYSTEM_CONTROL_BAR_ACTIONS) {
-    assert.match(window, /settings\.actions\.flatMap/);
+    assert.match(window, /const has = \(id: SystemControlBarAction\) => settings\.actions\.includes\(id\)/);
     if (action !== 'desktop-overlay') assert.match(native, new RegExp(`"${action}"`));
   }
   assert.match(window, /desktop-overlay/);
@@ -74,7 +74,7 @@ test('System Control Bar settings are discoverable, locally editable, and keep a
   assert.match(center, /id: 'system-control-bar-settings', categoryId: 'system-control-bar'/);
   assert.match(center, /button-open-system-control-bar-settings/);
   assert.match(settings, /toggle-system-bar-action-\$\{id\}/);
-  assert.match(window, /settings\.actions\.flatMap/);
+  assert.match(window, /const has = \(id: SystemControlBarAction\) => settings\.actions\.includes\(id\)/);
   assert.match(window, /data-testid="button-system-bar-drag-handle"/);
   assert.match(window, /onPointerDown=\{beginDrag\}/);
   assert.match(settings, /if \(!supported\) return/);
@@ -92,10 +92,10 @@ test('desktop overlay uses the annotation engine and releases underlying input i
   assert.match(overlay, /saveDesktopOverlayAnnotations/);
   assert.match(overlay, /exportOverlayPng/);
   assert.match(overlay, /desktop-overlay-tool-settings/);
-  assert.match(controls, /button-system-bar-overlay-mode/);
+  assert.match(controls, /id: 'overlay-mode'/);
   // Tool settings are now emitted by the overlay window from the app bar; the system bar no longer edits tools.
   assert.doesNotMatch(controls, /desktop-overlay-tool-settings/);
-  assert.match(controls, /button-overlay-clear/);
-  assert.match(controls, /button-overlay-undo/);
-  assert.match(controls, /button-overlay-redo/);
+  assert.match(controls, /id: 'overlay-clear'/);
+  assert.match(controls, /id: 'overlay-undo'/);
+  assert.match(controls, /id: 'overlay-redo'/);
 });

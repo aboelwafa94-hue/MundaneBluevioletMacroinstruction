@@ -12,7 +12,7 @@ test('system bar no longer duplicates the drawing tool block', () => {
 });
 
 test('system bar keeps windows actions and overlay mode/visibility/undo/clear', () => {
-  for (const id of ['button-system-bar-overlay-mode', 'button-system-bar-overlay-visibility', 'button-overlay-undo', 'button-overlay-clear']) {
+  for (const id of ['overlay-mode', 'overlay-visibility', 'overlay-undo', 'overlay-clear']) {
     assert.ok(bar.includes(id), id);
   }
 });
