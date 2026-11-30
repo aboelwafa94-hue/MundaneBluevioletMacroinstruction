@@ -682,6 +682,24 @@ pub fn run() {
   #[cfg(target_os = "windows")]
   let builder = builder.manage(DesktopOverlayRuntime::default());
 
+  // The system bar and drawing overlays are separate windows, so Tauri would keep the process (and the
+  // always-on-top bar tab) alive after the main window closes. Closing main ends the whole app.
+  #[cfg(target_os = "windows")]
+  let builder = builder.on_window_event(|window, event| {
+    if window.label() != "main" {
+      return;
+    }
+    if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+      let app = window.app_handle();
+      for (label, other) in app.webview_windows() {
+        if label == "system-control-bar" || label.starts_with("desktop-drawing-overlay-") {
+          let _ = other.destroy();
+        }
+      }
+      app.exit(0);
+    }
+  });
+
   let builder = builder.setup(|app| {
     let runtime = local_sync::initialize(app.handle().clone()).map_err(std::io::Error::other)?;
     app.manage(runtime);
