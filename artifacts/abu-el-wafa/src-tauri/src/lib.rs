@@ -455,6 +455,7 @@ async fn system_bar_action(app: tauri::AppHandle, runtime: tauri::State<'_, Desk
     "overlay-clear" => send_overlay_command(&app, &runtime, "clear", false),
     "overlay-save" => send_overlay_command(&app, &runtime, "save-json", false),
     "overlay-export" => send_overlay_command(&app, &runtime, "export-png", false),
+    "overlay-save-screen" => send_overlay_command(&app, &runtime, "export-screen-png", false),
     "minimize" => app
       .get_webview_window("main")
       .ok_or_else(|| "The workspace window is unavailable.".to_string())?
@@ -545,6 +546,128 @@ fn send_windows_hotkey(modifiers: &[u16], key: u16) -> Result<(), String> {
   send(up)
 }
 
+
+#[cfg(target_os = "windows")]
+#[repr(C)]
+struct ScreenBitmapInfo {
+  size: u32,
+  width: i32,
+  height: i32,
+  planes: u16,
+  bit_count: u16,
+  compression: u32,
+  size_image: u32,
+  x_pixels_per_meter: i32,
+  y_pixels_per_meter: i32,
+  colors_used: u32,
+  colors_important: u32,
+  colors: [u32; 3],
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "user32")]
+unsafe extern "system" {
+  fn GetDC(window: isize) -> isize;
+  fn ReleaseDC(window: isize, dc: isize) -> i32;
+  fn SetWindowDisplayAffinity(window: isize, affinity: u32) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "gdi32")]
+unsafe extern "system" {
+  fn CreateCompatibleDC(dc: isize) -> isize;
+  fn CreateCompatibleBitmap(dc: isize, width: i32, height: i32) -> isize;
+  fn SelectObject(dc: isize, object: isize) -> isize;
+  fn BitBlt(dest: isize, x: i32, y: i32, width: i32, height: i32, source: isize, source_x: i32, source_y: i32, rop: u32) -> i32;
+  fn GetDIBits(dc: isize, bitmap: isize, start: u32, lines: u32, bits: *mut std::ffi::c_void, info: *mut ScreenBitmapInfo, usage: u32) -> i32;
+  fn DeleteObject(object: isize) -> i32;
+  fn DeleteDC(dc: isize) -> i32;
+}
+
+/// Grabs the pixels of one display. Reply layout: [flag u8][width u32 LE][height u32 LE][BGRA top-down].
+/// flag = 1 when the overlay and system bar windows were excluded from the capture (so the caller must
+/// draw the annotations on top), 0 when they could not be excluded and the drawing is already in the pixels.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+async fn desktop_overlay_capture_screen(app: tauri::AppHandle, label: String) -> Result<tauri::ipc::Response, String> {
+  const WDA_NONE: u32 = 0x0;
+  const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+  const SRCCOPY: u32 = 0x00CC0020;
+  const CAPTUREBLT: u32 = 0x40000000;
+  let target = app.get_webview_window(&label).ok_or_else(|| "The overlay display is unavailable.".to_string())?;
+  let position = target.outer_position().map_err(|error| error.to_string())?;
+  let size = target.outer_size().map_err(|error| error.to_string())?;
+  let (width, height) = (size.width as i32, size.height as i32);
+  if width <= 0 || height <= 0 || width > 16384 || height > 16384 {
+    return Err("The display size is not valid for a screenshot.".into());
+  }
+  let mut hidden = Vec::new();
+  let mut all_excluded = true;
+  let mut windows = overlay_windows(&app);
+  if let Some(bar) = app.get_webview_window("system-control-bar") {
+    windows.push(bar);
+  }
+  for window in windows {
+    if let Ok(handle) = window.hwnd() {
+      let raw = handle.0 as isize;
+      if unsafe { SetWindowDisplayAffinity(raw, WDA_EXCLUDEFROMCAPTURE) } != 0 {
+        hidden.push(raw);
+      } else {
+        all_excluded = false;
+      }
+    } else {
+      all_excluded = false;
+    }
+  }
+  // Give the compositor a moment to apply the exclusion before reading pixels.
+  std::thread::sleep(std::time::Duration::from_millis(150));
+  let result = (|| -> Result<Vec<u8>, String> {
+    unsafe {
+      let screen = GetDC(0);
+      if screen == 0 {
+        return Err("Windows did not provide the screen for a screenshot.".into());
+      }
+      let memory = CreateCompatibleDC(screen);
+      let bitmap = CreateCompatibleBitmap(screen, width, height);
+      let mut output: Result<Vec<u8>, String> = Err("Windows could not copy the screen.".into());
+      if memory != 0 && bitmap != 0 {
+        let previous = SelectObject(memory, bitmap);
+        if BitBlt(memory, 0, 0, width, height, screen, position.x, position.y, SRCCOPY | CAPTUREBLT) != 0 {
+          let mut info = ScreenBitmapInfo {
+            size: 40, width, height: -height, planes: 1, bit_count: 32, compression: 0, size_image: 0,
+            x_pixels_per_meter: 0, y_pixels_per_meter: 0, colors_used: 0, colors_important: 0, colors: [0; 3],
+          };
+          let mut pixels = vec![0u8; (width as usize) * (height as usize) * 4];
+          let lines = GetDIBits(memory, bitmap, 0, height as u32, pixels.as_mut_ptr() as *mut std::ffi::c_void, &mut info, 0);
+          if lines != 0 {
+            let mut reply = Vec::with_capacity(pixels.len() + 9);
+            reply.push(if all_excluded { 1 } else { 0 });
+            reply.extend_from_slice(&(width as u32).to_le_bytes());
+            reply.extend_from_slice(&(height as u32).to_le_bytes());
+            reply.extend_from_slice(&pixels);
+            output = Ok(reply);
+          }
+        }
+        SelectObject(memory, previous);
+      }
+      if bitmap != 0 { DeleteObject(bitmap); }
+      if memory != 0 { DeleteDC(memory); }
+      ReleaseDC(0, screen);
+      output
+    }
+  })();
+  for raw in hidden {
+    unsafe { SetWindowDisplayAffinity(raw, WDA_NONE); }
+  }
+  result.map(tauri::ipc::Response::new)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+async fn desktop_overlay_capture_screen(_label: String) -> Result<tauri::ipc::Response, String> {
+  Err("Screen capture requires Windows.".into())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let builder = tauri::Builder::default()
@@ -579,6 +702,7 @@ pub fn run() {
     desktop_overlay_set_mode,
     desktop_overlay_toggle_visibility,
     desktop_overlay_set_active,
+    desktop_overlay_capture_screen,
     local_sync::local_sync_get_snapshot,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,

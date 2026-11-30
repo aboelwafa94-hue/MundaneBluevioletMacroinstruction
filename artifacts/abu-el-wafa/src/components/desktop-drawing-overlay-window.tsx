@@ -27,7 +27,7 @@ import {
   writeOverlayFloatingToolbarSettings, type OverlayFloatingToolbarSettings,
 } from '@/lib/desktop-overlay-floating-toolbar';
 
-type OverlayCommand = 'undo' | 'redo' | 'clear' | 'save-json' | 'export-png';
+type OverlayCommand = 'undo' | 'redo' | 'clear' | 'save-json' | 'export-png' | 'export-screen-png';
 
 function readStored<T>(key: string, fallback: T): T {
   try {
@@ -77,16 +77,70 @@ async function exportOverlayPng(objects: AnnObj[], width: number, height: number
   }
 }
 
+/** Reply of desktop_overlay_capture_screen: [flag][width u32][height u32][BGRA top-down]. */
+export function parseScreenCapture(buffer: ArrayBuffer) {
+  const view = new DataView(buffer);
+  if (buffer.byteLength < 9) throw new Error('تعذر التقاط الشاشة.');
+  const drawingExcluded = view.getUint8(0) === 1;
+  const width = view.getUint32(1, true);
+  const height = view.getUint32(5, true);
+  if (!width || !height || buffer.byteLength < 9 + width * height * 4) throw new Error('تعذر التقاط الشاشة.');
+  const bgra = new Uint8Array(buffer, 9, width * height * 4);
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = bgra[i + 2]!; rgba[i + 1] = bgra[i + 1]!; rgba[i + 2] = bgra[i]!; rgba[i + 3] = 255;
+  }
+  return { drawingExcluded, width, height, rgba };
+}
+
+async function exportScreenWithDrawingPng(
+  label: string, objects: AnnObj[], cssWidth: number, cssHeight: number, drawingVisible: boolean, highlightBehindInk: boolean,
+) {
+  const reply = await invoke<ArrayBuffer>('desktop_overlay_capture_screen', { label });
+  const shot = parseScreenCapture(reply);
+  const canvas = document.createElement('canvas');
+  canvas.width = shot.width;
+  canvas.height = shot.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('تعذر إنشاء صورة التصدير.');
+  context.putImageData(new ImageData(shot.rgba, shot.width, shot.height), 0, 0);
+  // When Windows could not hide the overlay from the capture, the drawing is already in the pixels.
+  if (shot.drawingExcluded && drawingVisible && objects.length) {
+    const svg = new Blob([svgForObjects(objects, cssWidth, cssHeight, highlightBehindInk)], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svg);
+    try {
+      const image = new Image();
+      const loaded = new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error('تعذر تجهيز صورة التعليقات.'));
+      });
+      image.src = url;
+      await loaded;
+      context.drawImage(image, 0, 0, shot.width, shot.height);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((value) => value ? resolve(value) : reject(new Error('تعذر إنشاء ملف PNG.')), 'image/png');
+  });
+  downloadLocalFile(await blob.arrayBuffer(), 'image/png', `${label}-screen.png`);
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 export function DesktopDrawingOverlayWindow() {
   const label = useMemo(() => getCurrentWindow().label, []);
   const annotationKey = desktopOverlayAnnotationKey(label);
   const [objects, setObjects] = useState<AnnObj[]>(() => loadDesktopOverlayAnnotations(label));
   const objectsRef = useRef(objects);
+  const statusRef = useRef<DesktopOverlayStatus>({ open: false, ready: false, mode: 'interaction', visible: true });
   objectsRef.current = objects;
   const undoStack = useRef<AnnObj[][]>([]);
   const redoStack = useRef<AnnObj[][]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [status, setStatus] = useState<DesktopOverlayStatus>(() => readDesktopOverlayStatus());
+  statusRef.current = status;
   const [drawing, setDrawing] = useState<DesktopOverlayToolSettings>(() => readDesktopOverlayToolSettings());
   const [toolbarSettings, setToolbarSettings] = useState<OverlayFloatingToolbarSettings>(() => readOverlayFloatingToolbarSettings());
   const [penDown, setPenDown] = useState(false);
@@ -176,6 +230,10 @@ export function DesktopDrawingOverlayWindow() {
         };
         downloadLocalFile(new TextEncoder().encode(JSON.stringify(payload, null, 2)).buffer as ArrayBuffer,
           'application/json', `desktop-overlay-${label}.json`);
+      } else if (command === 'export-screen-png') {
+        void exportScreenWithDrawingPng(label, objectsRef.current, screenSize.width, screenSize.height,
+          statusRef.current.visible, drawingProfile.highlightBehindInk)
+          .catch((error) => reportError(error instanceof Error ? error.message : String(error)));
       } else if (command === 'export-png') {
         void exportOverlayPng(objectsRef.current, screenSize.width, screenSize.height, `desktop-overlay-${label}`, drawingProfile.highlightBehindInk)
           .catch((error) => reportError(error instanceof Error ? error.message : String(error)));

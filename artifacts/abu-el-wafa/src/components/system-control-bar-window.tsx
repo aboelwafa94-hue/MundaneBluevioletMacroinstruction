@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
-  ChevronLeft, ChevronRight, Clock3, Eraser, Eye, EyeOff, Monitor, Minimize2, MousePointer2, PanelsTopLeft, PencilLine,
+  ChevronLeft, ChevronRight, Clock3, Eraser, Eye, EyeOff, FileDown, ImageDown, MoreHorizontal, Save, Monitor, Minimize2, MousePointer2, PanelsTopLeft, PencilLine,
   Power, Redo2, Repeat2, Undo2,
 } from 'lucide-react';
 import {
@@ -10,6 +10,7 @@ import {
   type SystemControlBarAction, type SystemControlBarSettings,
 } from '@/lib/system-control-bar';
 import { systemBarCompactSize, snapSystemBarToEdge, type SystemBarDockSide } from '@/lib/system-bar-compact';
+import { APP_SETTINGS_KEY, readSystemBarTheme, type SystemBarTheme } from '@/lib/system-bar-theme';
 import { readDesktopOverlayStatus, type DesktopOverlayStatus } from '@/lib/desktop-drawing-overlay';
 
 const TUCK_DELAY_MS = 3500;
@@ -35,6 +36,9 @@ export function SystemControlBarWindow() {
   const [workspaceMinimized, setWorkspaceMinimized] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<DesktopOverlayStatus>(() => readDesktopOverlayStatus());
   const [overlayFeedback, setOverlayFeedback] = useState('');
+  const [theme, setTheme] = useState<SystemBarTheme>(() => readSystemBarTheme());
+  const [menuOpen, setMenuOpen] = useState(false);
+  const light = theme === 'light';
   const [screenPosition, setScreenPosition] = useState({ x: 8, y: 220 });
   const latestY = useRef(220);
   const drag = useRef<{ pointerX: number; pointerY: number; windowX: number; windowY: number; moved: boolean } | null>(null);
@@ -88,6 +92,10 @@ export function SystemControlBarWindow() {
     buttons.push({ id: 'overlay-undo', label: text('تراجع', 'Undo'), icon: <Undo2 size={18} />, onClick: () => void overlayAction('overlay-undo') });
     buttons.push({ id: 'overlay-redo', label: text('إعادة', 'Redo'), icon: <Redo2 size={18} />, onClick: () => void overlayAction('overlay-redo') });
     buttons.push({
+      id: 'overlay-more', label: text('المزيد: حفظ وتصدير', 'More: save and export'), icon: <MoreHorizontal size={18} />, pressed: menuOpen,
+      onClick: () => setMenuOpen((value) => !value),
+    });
+    buttons.push({
       id: 'overlay-clear', label: text('مسح الشاشة', 'Clear display'), icon: <Eraser size={18} />,
       onClick: () => { if (window.confirm(text('مسح الكتابات على هذه الشاشة؟ يمكن التراجع عن المسح.', 'Clear writing on this display? You can undo the clear.'))) void overlayAction('overlay-clear'); },
     });
@@ -103,7 +111,8 @@ export function SystemControlBarWindow() {
     });
   }
   const showStop = overlayStatus.open;
-  const size = systemBarCompactSize(mode, buttons.length, showStop);
+  const showMenu = menuOpen && mode === 'bar' && overlayActive;
+  const size = systemBarCompactSize(mode, buttons.length, showStop, showMenu);
 
   const layout = useCallback((side: SystemBarDockSide, y: number, dims: { width: number; height: number }, alwaysOnTop: boolean) => {
     const bounds = { width: Math.max(1, window.screen.availWidth), height: Math.max(1, window.screen.availHeight) };
@@ -127,8 +136,12 @@ export function SystemControlBarWindow() {
     latestY.current = saved.y ?? 220;
     const onStorage = (event: StorageEvent) => {
       if (event.key === SYSTEM_CONTROL_BAR_KEY) setSettings(readSystemControlBarSettings());
+      if (event.key === APP_SETTINGS_KEY) setTheme(readSystemBarTheme());
     };
     window.addEventListener('storage', onStorage);
+    const media = window.matchMedia?.('(prefers-color-scheme: light)');
+    const onMedia = () => setTheme(readSystemBarTheme());
+    media?.addEventListener?.('change', onMedia);
     let cancelled = false;
     const unlisteners: Array<() => void> = [];
     void invoke<DesktopOverlayStatus>('desktop_overlay_get_status').then(setOverlayStatus).catch(() => undefined);
@@ -142,6 +155,7 @@ export function SystemControlBarWindow() {
       cancelled = true;
       unlisteners.forEach((unlisten) => unlisten());
       window.removeEventListener('storage', onStorage);
+      media?.removeEventListener?.('change', onMedia);
       if (tuckTimer.current !== null) window.clearTimeout(tuckTimer.current);
       delete document.documentElement.dataset.systemControlBar;
       document.documentElement.style.background = '';
@@ -197,21 +211,34 @@ export function SystemControlBarWindow() {
     setSettings(saveSystemControlBarSettings({ ...readSystemControlBarSettings(), x: pos.x, y: pos.y, edge: side }));
   };
   const open = () => { setTucked(false); setExpanded(true); };
-  const close = () => { setExpanded(false); setTucked(false); };
+  const close = () => { setExpanded(false); setTucked(false); setMenuOpen(false); };
+  const menuAction = (id: string) => { setMenuOpen(false); void overlayAction(id); };
 
   const TabArrow = dockSide === 'left' ? ChevronRight : ChevronLeft;
   const tipSide = dockSide === 'left' ? 'right' : 'left';
 
+  const panelTone = light
+    ? 'border-slate-300/80 bg-white/95 shadow-xl'
+    : 'border-white/15 bg-slate-900/90 shadow-2xl';
+  const iconTone = light ? 'text-slate-800 hover:bg-slate-900/10' : 'text-white/95 hover:bg-white/15';
+  const pressedTone = light ? 'bg-slate-900/10 ring-1 ring-slate-400' : 'bg-white/20 ring-1 ring-white/40';
+  const accentTone = light ? 'text-emerald-600' : 'text-emerald-300';
+  const menuItems = [
+    { id: 'overlay-save-screen', label: text('حفظ الشاشة مع الرسم (PNG)', 'Save screen with drawing (PNG)'), icon: <ImageDown size={16} /> },
+    { id: 'overlay-export', label: text('تصدير الرسم فقط (PNG شفاف)', 'Export drawing only (transparent PNG)'), icon: <FileDown size={16} /> },
+    { id: 'overlay-save', label: text('حفظ الرسم (JSON)', 'Save drawing (JSON)'), icon: <Save size={16} /> },
+  ];
+
   return (
-    <main data-testid="system-control-bar-window" data-mode={mode} data-dock={dockSide}
-      data-screen-x={screenPosition.x} data-screen-y={screenPosition.y} dir={isEnglish ? 'ltr' : 'rtl'}
-      className={`flex h-full w-full items-center bg-transparent ${dockSide === 'left' ? 'justify-start' : 'justify-end'}`}
+    <main data-testid="system-control-bar-window" data-mode={mode} data-dock={dockSide} data-bar-theme={theme}
+      data-screen-x={screenPosition.x} data-screen-y={screenPosition.y} dir="ltr"
+      className={`flex h-full w-full items-start gap-1 bg-transparent ${dockSide === 'left' ? 'flex-row justify-start' : 'flex-row-reverse justify-start'}`}
       style={{ width: size.width, height: size.height }}>
       {mode === 'logo' && (
         <button type="button" data-testid="button-system-bar-logo" title={text('اختصارات ويندوز', 'Windows shortcuts')}
           aria-label={text('اختصارات ويندوز', 'Windows shortcuts')}
           onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={(event) => endDrag(event, open)} onPointerCancel={(event) => endDrag(event)}
-          className="grid size-12 touch-none place-items-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 text-white shadow-[0_6px_20px_rgba(37,99,235,0.55)] ring-1 ring-white/30 transition-transform duration-200 animate-in fade-in zoom-in-90 hover:scale-105 active:scale-95">
+          className={`grid size-12 touch-none place-items-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 text-white shadow-[0_6px_20px_rgba(37,99,235,0.55)] ring-1 ${light ? 'ring-slate-300' : 'ring-white/30'} transition-transform duration-200 animate-in fade-in zoom-in-90 hover:scale-105 active:scale-95`}>
           <WindowsLogo size={24} />
         </button>
       )}
@@ -219,40 +246,52 @@ export function SystemControlBarWindow() {
         <button type="button" data-testid="button-system-bar-tab" title={text('فتح اختصارات ويندوز', 'Open Windows shortcuts')}
           aria-label={text('فتح اختصارات ويندوز', 'Open Windows shortcuts')}
           onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={(event) => endDrag(event, open)} onPointerCancel={(event) => endDrag(event)}
-          className={`grid h-12 w-[18px] touch-none place-items-center bg-gradient-to-b from-sky-500 to-indigo-600 text-white shadow-lg ring-1 ring-white/25 transition-all duration-200 animate-in fade-in slide-in-from-${dockSide === 'left' ? 'left' : 'right'}-2 hover:w-[20px] ${dockSide === 'left' ? 'rounded-e-xl' : 'rounded-s-xl'}`}>
+          className={`grid h-12 w-[18px] touch-none place-items-center bg-gradient-to-b from-sky-500 to-indigo-600 text-white shadow-lg ring-1 ${light ? 'ring-slate-300' : 'ring-white/25'} transition-all duration-200 animate-in fade-in hover:w-[20px] ${dockSide === 'left' ? 'rounded-e-xl' : 'rounded-s-xl'}`}>
           <TabArrow size={14} />
         </button>
       )}
       {mode === 'bar' && (
         <section data-testid="system-control-bar-panel"
-          className="flex h-full w-full flex-col items-center gap-1 rounded-2xl border border-white/15 bg-slate-900/90 p-1.5 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-200">
+          className={`flex h-full w-[52px] shrink-0 flex-col items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-200 ${panelTone}`}>
           <button type="button" data-testid="button-system-bar-drag-handle" title={text('اسحب لتحريك الشريط', 'Drag to move')}
             aria-label={text('اسحب لتحريك الشريط', 'Drag to move')}
             onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={(event) => endDrag(event)} onPointerCancel={(event) => endDrag(event)}
-            className="grid h-5 w-full shrink-0 cursor-grab touch-none place-items-center rounded-lg text-white/50 hover:bg-white/10">
-            <span className="h-1 w-6 rounded-full bg-white/40" />
+            className={`grid h-5 w-full shrink-0 cursor-grab touch-none place-items-center rounded-lg ${light ? 'hover:bg-slate-900/10' : 'hover:bg-white/10'}`}>
+            <span className={`h-1 w-6 rounded-full ${light ? 'bg-slate-400' : 'bg-white/40'}`} />
           </button>
           {buttons.map((button) => (
             <button key={button.id} type="button" data-testid={`button-system-bar-${button.id}`}
               title={button.label} aria-label={button.label} aria-pressed={button.pressed} onClick={button.onClick}
-              className={`grid size-10 shrink-0 place-items-center rounded-xl text-white/95 transition-all duration-150 hover:scale-105 hover:bg-white/15 active:scale-95 ${button.pressed ? 'bg-white/20 ring-1 ring-white/40' : ''} ${button.tone === 'accent' ? 'text-emerald-300' : ''}`}>
+              className={`grid size-10 shrink-0 place-items-center rounded-xl transition-all duration-150 hover:scale-105 active:scale-95 ${iconTone} ${button.pressed ? pressedTone : ''} ${button.tone === 'accent' ? accentTone : ''}`}>
               {button.icon}
             </button>
           ))}
           {showStop && (
             <button type="button" data-testid="button-system-bar-overlay-stop" onClick={() => void overlayAction('overlay-close')}
               title={text('إيقاف طبقة الرسم', 'Stop drawing overlay')} aria-label={text('إيقاف طبقة الرسم', 'Stop drawing overlay')}
-              className="mt-4 grid size-7 shrink-0 place-items-center rounded-full text-red-300 transition-colors hover:bg-red-500/25">
+              className={`mt-4 grid size-7 shrink-0 place-items-center rounded-full transition-colors hover:bg-red-500/25 ${light ? 'text-red-600' : 'text-red-300'}`}>
               <Power size={14} />
             </button>
           )}
           <button type="button" data-testid="button-system-bar-collapse" onClick={close}
             title={text('طي الشريط', 'Collapse')} aria-label={text('طي الشريط', 'Collapse')}
-            className="mt-auto grid h-6 w-full shrink-0 place-items-center rounded-lg text-white/70 hover:bg-white/10">
+            className={`mt-auto grid h-6 w-full shrink-0 place-items-center rounded-lg ${light ? 'text-slate-500 hover:bg-slate-900/10' : 'text-white/70 hover:bg-white/10'}`}>
             {tipSide === 'left' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </button>
           {overlayFeedback && <p role="status" data-testid="desktop-overlay-feedback" className="sr-only">{overlayFeedback}</p>}
         </section>
+      )}
+      {showMenu && (
+        <div role="menu" data-testid="system-bar-overflow-menu" dir={isEnglish ? 'ltr' : 'rtl'}
+          className={`mt-6 flex w-[180px] shrink-0 flex-col gap-0.5 rounded-2xl border p-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-150 ${panelTone}`}>
+          {menuItems.map((item) => (
+            <button key={item.id} type="button" role="menuitem" data-testid={`menu-system-bar-${item.id}`} onClick={() => menuAction(item.id)}
+              className={`flex min-h-10 items-center gap-2 rounded-xl px-2 text-start text-[11px] font-medium ${iconTone}`}>
+              <span className="shrink-0">{item.icon}</span>
+              <span className="min-w-0 flex-1">{item.label}</span>
+            </button>
+          ))}
+        </div>
       )}
     </main>
   );
