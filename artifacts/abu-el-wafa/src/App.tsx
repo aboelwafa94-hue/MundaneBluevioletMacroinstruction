@@ -136,7 +136,11 @@ function RoutedApplication() {
 function SystemControlBarStartup() {
   useEffect(() => {
     if (!isWindowsDesktopRuntime() || !readSystemControlBarSettings().enabled) return;
-    void invoke('system_bar_open').catch((error) => console.error('Could not open System Control Bar', error));
+    // Let the main window finish its first paint before the always-on-top bar window is created.
+    const timer = window.setTimeout(() => {
+      void invoke('system_bar_open').catch((error) => console.error('Could not open System Control Bar', error));
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, []);
   return null;
 }

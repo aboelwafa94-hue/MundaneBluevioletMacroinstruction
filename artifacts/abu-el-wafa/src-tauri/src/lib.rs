@@ -193,7 +193,7 @@ fn take_opened_pdf_uris(state: tauri::State<'_, OpenedPdfUris>) -> Vec<String> {
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-fn system_bar_open(app: tauri::AppHandle) -> Result<(), String> {
+async fn system_bar_open(app: tauri::AppHandle) -> Result<(), String> {
   #[cfg(target_os = "windows")]
   {
     if let Some(window) = app.get_webview_window("system-control-bar") {
@@ -295,7 +295,7 @@ fn system_bar_move() -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-fn desktop_overlay_open(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
+async fn desktop_overlay_open(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
   refresh_overlay_windows(&app, &runtime)
 }
 
@@ -331,7 +331,7 @@ fn desktop_overlay_get_status() -> DesktopOverlayStatus {
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-fn desktop_overlay_refresh(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
+async fn desktop_overlay_refresh(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
   if overlay_status(&app, &runtime).open {
     refresh_overlay_windows(&app, &runtime)?;
   }
@@ -439,7 +439,7 @@ fn desktop_overlay_set_active(_label: String) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-fn system_bar_action(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>, action: String) -> Result<(), String> {
+async fn system_bar_action(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>, action: String) -> Result<(), String> {
   match action.as_str() {
     "desktop" => send_windows_hotkey(&[0x5B], 0x44),
     "start-menu" => send_windows_hotkey(&[], 0x5B),
