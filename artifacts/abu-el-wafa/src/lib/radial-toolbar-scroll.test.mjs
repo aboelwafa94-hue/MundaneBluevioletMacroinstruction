@@ -14,7 +14,8 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
   assert.match(component, /onPointerDown=\{onMateRingPointerDown\} onClickCapture=\{onMateRingClickCapture\}/);
   assert.match(component, /shouldStartRadialSwipe\(\{[\s\S]*?pointerType: event\.pointerType,[\s\S]*?isIgnoredTarget,[\s\S]*?\}\)/);
-  assert.match(component, /const isInteractiveTarget = Boolean\(target\?\.closest\('button, \[role="button"\], input, select, textarea'\)\)/);
+  assert.match(component, /const isArcToolButton = Boolean\(target\?\.closest\('\[data-radial-entry\] button'\)\)/);
+  assert.match(component, /const isInteractiveTarget = !isArcToolButton && Boolean\(target\?\.closest\('button, \[role="button"\], input, select, textarea'\)\)/);
   assert.match(component, /isInteractiveTarget,[\s\S]*?allowNonPrimaryPen: allowWindowsPenFallback,[\s\S]*?\}\)\) return/);
   assert.match(component, /Math\.hypot\(deltaX, deltaY\) >= 14/);
   assert.match(component, /start\.axis === 'horizontal' \? nativeEvent\.clientX : nativeEvent\.clientY/);

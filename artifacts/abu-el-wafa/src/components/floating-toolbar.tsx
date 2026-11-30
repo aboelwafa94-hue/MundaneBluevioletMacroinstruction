@@ -3411,7 +3411,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const onMateRingPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     const isIgnoredTarget = Boolean(target?.closest('[data-radial-ignore-swipe], [data-radial-fixed-control], [data-testid="radial-tool-options"]'));
-    const isInteractiveTarget = Boolean(target?.closest('button, [role="button"], input, select, textarea'));
+    // Tool icons on the arc are buttons too, but a swipe that starts on one must still rotate the arc (a plain tap
+    // still selects the tool; a real drag suppresses the click afterwards).
+    const isArcToolButton = Boolean(target?.closest('[data-radial-entry] button'));
+    const isInteractiveTarget = !isArcToolButton && Boolean(target?.closest('button, [role="button"], input, select, textarea'));
     const ringBounds = radialRingRef.current?.getBoundingClientRect();
     const isToolHalf = isMateToolSide(event.clientX, ringBounds ?? null);
     if (!mateToolArcVisible || !isToolHalf) return;
