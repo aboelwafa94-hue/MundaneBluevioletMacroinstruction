@@ -3327,3 +3327,15 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
   background-color: hsl(221 46% 16% / .98) !important;
 }
 [data-testid="fullscreen-top-utility-controls"] button svg { stroke-width: 2.3; filter: drop-shadow(0 1px 1px hsl(0 0% 0% / .6)); }
+
+/* Matepad radial: no dark arc/ring behind the icons. Each icon keeps its own round background. */
+.radial-matepad-c-track,
+.radial-matepad-c-face,
+.radial-matepad-fixed-track,
+.radial-matepad-fixed-face,
+[data-toolbar-theme="light"] .radial-matepad-c-track,
+[data-toolbar-theme="light"] .radial-matepad-c-face,
+[data-toolbar-theme="light"] .radial-matepad-fixed-track,
+[data-toolbar-theme="light"] .radial-matepad-fixed-face {
+  stroke: transparent !important;
+}

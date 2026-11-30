@@ -11,3 +11,11 @@ test('fullscreen top-left buttons are opaque with a visible border and white ico
   assert.match(block, /color: #fff !important/);
   assert.match(block, /hsl\(0 0% 100% \/ \.38\)/);
 });
+
+test('matepad radial arc strokes are transparent in both themes', () => {
+  const block = css.slice(css.indexOf('Matepad radial: no dark arc'));
+  for (const name of ['radial-matepad-c-track', 'radial-matepad-c-face', 'radial-matepad-fixed-track', 'radial-matepad-fixed-face']) {
+    assert.ok(block.includes(`.${name}`), name);
+  }
+  assert.match(block, /stroke: transparent !important/);
+});
