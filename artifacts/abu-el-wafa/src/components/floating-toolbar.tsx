@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { InputMode } from '@/hooks/use-input-mode';
 import { POINTER_COLORS, type ActionId, type PointerStyle } from '@/lib/remote';
 import { SmartDockFrame } from '@/components/smart-dock-frame';
-import { ToolSizeControl } from '@/components/tool-size-control';
+import { ToolSizeControl, WedgeSizeSlider } from '@/components/tool-size-control';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import {
   SMART_DOCK_CATALOG, type SmartDockConfig, type SmartDockEntry, type SmartDockToolId,
@@ -2189,16 +2189,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               <span className="floating-bar-width-label">{widthLabel(p.widths[lv])}</span>
             </button>
           ))}
-          {fly === 'width' && <Flyout theme={toolbarTheme} style={flyPos} label={t('السماكة الدقيقة', 'Precise thickness')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
-            <div className="flex gap-1" role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
-              {quickSizeIndexes.map((lv) => <button key={lv} type="button" role="radio" aria-checked={p.level === lv}
-                data-testid={`compact-size-${lv}`} onClick={() => { p.onLevel(lv); setFly(null); }}
-                className={cn('size-9 grid place-items-center rounded-lg', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] ring-1 ring-[hsl(var(--petrol))]' : 'hover:bg-secondary')}>
-                <span className="rounded-full" style={{ width: Math.min(22, 2 + p.widths[lv] * 1.6), height: Math.min(22, 2 + p.widths[lv] * 1.6), background: p.color }} />
-              </button>)}
-            </div>
-            <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-              testId="compact-precise-tool-width" label={t('سماكة دقيقة', 'Fine thickness')} color={p.color} compact />
+          {fly === 'width' && compactScroll && <Flyout theme={toolbarTheme} style={flyPos} label={t('السماكة', 'Stroke width')} anchorToTrigger={compactScroll} toolSettings bare onClose={() => setFly(null)}>
+            <WedgeSizeSlider value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
+              testId="compact-precise-tool-width" label={t('السماكة', 'Stroke width')} color={p.color} />
           </Flyout>}
         </div>
 
@@ -2227,7 +2220,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               ? <span className="font-semibold text-[15px] leading-none">ع</span>
               : <span className="rounded-full bg-current" style={{ width: 5 + p.level * 3, height: 5 + p.level * 3 }} />}
           </TBtn>
-          {fly === 'width' && (
+          {fly === 'width' && !compactScroll && (
             <Flyout theme={toolbarTheme} style={flyPos} label={t('السماكة', 'Stroke width')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
               <div className={cn('flex gap-1', vertical && 'flex-col')} role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
                 {[0, 1, 2, 3].map((lv) => (
@@ -2304,7 +2297,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 }
 
 function Flyout({
-  children, style, label, theme, portal = false, anchorToTrigger = false, toolSettings = false, onClose,
+  children, style, label, theme, portal = false, anchorToTrigger = false, toolSettings = false, bare = false, onClose,
 }: {
   children: ReactNode;
   style: CSSProperties;
@@ -2313,6 +2306,7 @@ function Flyout({
   portal?: boolean;
   anchorToTrigger?: boolean;
   toolSettings?: boolean;
+  bare?: boolean;
   onClose?: () => void;
 }) {
   const { t } = useSettings();
@@ -2362,7 +2356,7 @@ function Flyout({
       data-toolbar-tool-settings={toolSettings ? 'true' : undefined}
       className={cn(
         toolSettings
-          ? 'tool-settings-anchored-popover w-[min(340px,calc(100vw-16px))]'
+          ? (bare ? 'tool-settings-anchored-popover is-bare' : 'tool-settings-anchored-popover w-[min(340px,calc(100vw-16px))]')
           : anchorToTrigger ? 'fixed z-[1300]' : `absolute ${portal ? 'z-[1300]' : 'z-40'}`,
       )}
       dir={toolSettings ? 'rtl' : undefined}

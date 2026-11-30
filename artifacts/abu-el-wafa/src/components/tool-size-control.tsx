@@ -55,3 +55,20 @@ export function ToolSizeControl({
     </div>
   );
 }
+
+/** Compact wedge slider: thin at the small end, thick at the large end, with the value written beside it. */
+export function WedgeSizeSlider({ value, min, max, onChange, testId, label, color = '#172033' }: {
+  value: number; min: number; max: number; onChange: (value: number) => void; testId: string; label: string; color?: string;
+}) {
+  const safeValue = Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
+  return (
+    <div dir="ltr" data-testid={`${testId}-control`} className="flex items-center gap-3 px-1 py-1">
+      <span data-testid={`${testId}-value`} className="w-8 shrink-0 text-start font-mono-num text-xs">{Number(safeValue.toFixed(1))}</span>
+      <div className="relative h-7 min-w-0 flex-1">
+        <div aria-hidden className="absolute inset-0 opacity-60" style={{ background: color, clipPath: 'polygon(0 44%, 100% 0, 100% 100%, 0 56%)' }} />
+        <input data-testid={`${testId}-slider`} type="range" min={min} max={max} step="0.1" value={safeValue} aria-label={label}
+          onChange={(event) => onChange(Number(event.target.value))} className="wedge-range absolute inset-0 h-full w-full" />
+      </div>
+    </div>
+  );
+}

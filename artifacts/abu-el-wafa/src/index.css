@@ -3300,3 +3300,10 @@ html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][da
     0 0 0 5.5px hsl(0 0% 0% / .45),
     0 3px 9px hsl(222 60% 2% / .35) !important;
 }
+
+.wedge-range { -webkit-appearance: none; appearance: none; background: transparent; margin: 0; touch-action: none; cursor: pointer; }
+.wedge-range::-webkit-slider-runnable-track { background: transparent; height: 100%; }
+.wedge-range::-moz-range-track { background: transparent; height: 100%; }
+.wedge-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.25); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.wedge-range::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.25); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.tool-settings-anchored-popover.is-bare { width: min(240px, calc(100vw - 16px)); }
