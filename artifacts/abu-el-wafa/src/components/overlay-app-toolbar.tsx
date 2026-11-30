@@ -28,6 +28,7 @@ import { overlayToolSettingsFromApp, type OverlayAppSync } from '@/lib/overlay-a
 import { ACTIONS, type ActionId } from '@/lib/remote';
 import type { PressureCapability } from '@/lib/pen-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import type { DesktopOverlayToolSettings } from '@/lib/desktop-drawing-overlay';
 
@@ -325,6 +326,7 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
   const setSmartDock = useCallback((next: SmartDockConfig) => setSmartDockState(normalizeSmartDock(next)), []);
 
   return (
+    <TooltipProvider delayDuration={200}>
     <div data-testid="overlay-app-toolbar" data-overlay-app-toolbar="true">
       <FloatingToolbar
         inputMode="write" onInputMode={noop}
@@ -395,5 +397,6 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
         onHideToolbar={() => setTb((c) => ({ ...c, collapsed: true }))}
       />
     </div>
+    </TooltipProvider>
   );
 }

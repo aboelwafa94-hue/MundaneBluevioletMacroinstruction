@@ -7,6 +7,7 @@ const overlayLib = readFileSync(new URL('./desktop-drawing-overlay.ts', import.m
 
 test('adapter mounts the real FloatingToolbar with the workspace storage keys', () => {
   assert.match(src, /<FloatingToolbar/);
+  assert.match(src, /<TooltipProvider/);
   for (const key of ["'aew:tools'", "'aew:toolbar-presentation'", 'DRAWING_TOOL_SETTINGS_KEY', 'SHAPE_TOOL_SETTINGS_KEY', 'QUICK_COLORS_KEY', 'SMART_DOCK_KEY']) {
     assert.ok(src.includes(key), key);
   }
