@@ -1112,6 +1112,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       if (!rootRef.current?.contains(target as Node) && !insideMenu && !insidePortaledMenu) setFly(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
+    // Capture phase: the page/drawing surface can stop pointerdown from bubbling, which left the popup open.
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
@@ -3670,6 +3671,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             data-active={entry.active ? 'true' : 'false'}
             disabled={entry.disabled} onClick={(event) => {
               if (isPalette) toggleFly('color', event);
+              else if (p.presenterOn && entry.id !== 'laser' && entry.id !== 'teacher-tools' && !entry.id.startsWith('shape-')
+                && ['pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'select'].includes(entry.id)) {
+                // Laser is on: a tool tap selects that tool (which turns the laser off) instead of toggling its panel.
+                entry.onClick(); closeAfterSelection();
+              }
               else if (entry.option && entry.active) toggleFly(entry.option, event);
               else { entry.onClick(); closeAfterSelection(); }
             }}
