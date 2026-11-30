@@ -22,7 +22,7 @@ test('native pen logger records keys, buttons, devices and the Huawei double-pre
 
 test('Pen debug page is routed, reachable from Android settings, and can copy the log', () => {
   assert.match(app, /<Route path="\/pen-debug" component=\{PenDebugPage\} \/>/);
-  assert.match(settings, /data-testid="button-open-pen-debug"[\s\S]*?navigate\('\/pen-debug'\)/);
+  assert.doesNotMatch(settings, /button-open-pen-debug/); // dev-only: reachable by URL, no settings entry
   assert.match(page, /data-testid="button-pen-debug-copy"/);
   assert.match(page, /navigator\.clipboard\.writeText/);
   assert.match(page, /aew:pen-native/);

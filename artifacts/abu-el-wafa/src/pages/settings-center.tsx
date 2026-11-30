@@ -2879,7 +2879,7 @@ export default function SettingsCenterPage() {
                 </SettingCard>
               )}
               {isAndroidTauri && (
-                <SettingCard id="android-pen-body-double-tap" title={t('النقر المزدوج على جسم القلم', 'Pen body double-tap')} description={t('نقرتان على جسم قلم MatePad. إن لم يعمل على جهازك افتح تشخيص القلم وأرسل النتيجة.', 'Double-tap on the MatePad pen body. If nothing happens on your device, open Pen debug and share the result.')}>
+                <SettingCard id="android-pen-body-double-tap" title={t('النقر المزدوج على جسم القلم', 'Pen body double-tap')} description={t('نقرتان على جسم قلم MatePad. يعتمد على وصول الحدث من النظام (Huawei) للتطبيق.', 'Double-tap on the MatePad pen body. It depends on the system (Huawei) delivering the event to the app.')}>
                   <div className="space-y-3">
                     <ToggleField
                       testId="toggle-android-pen-body-double-tap"
@@ -2903,13 +2903,6 @@ export default function SettingsCenterPage() {
                       </select>
                     </label>
                   </div>
-                </SettingCard>
-              )}
-              {isAndroidTauri && (
-                <SettingCard id="android-pen-debug" title={t('تشخيص القلم', 'Pen debug')} description={t('يعرض ما يرسله القلم للتطبيق (أزرار، أحداث مفاتيح، أجهزة الإدخال).', 'Shows what the pen sends to the app (buttons, key events, input devices).')}>
-                  <button type="button" data-testid="button-open-pen-debug" onClick={() => navigate('/pen-debug')} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold">
-                    {t('فتح تشخيص القلم', 'Open pen debug')}
-                  </button>
                 </SettingCard>
               )}
             </>

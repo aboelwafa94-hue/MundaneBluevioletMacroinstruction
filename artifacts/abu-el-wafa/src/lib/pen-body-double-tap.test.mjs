@@ -17,7 +17,7 @@ test('hook listens for the native event and runs the configured action', () => {
   assert.match(hook, /aew:pen-body-double-tap/);
   assert.match(hook, /penBodyDoubleTap/);
 });
-test('Kotlin handles key 718 and the Huawei broadcast with one debounce, debug page kept', () => {
+test('Kotlin handles key 718 and the Huawei broadcast with one debounce, no user-visible debug entry', () => {
   const kt = read('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/MainActivity.kt');
   assert.match(kt, /event\.keyCode == 718/);
   assert.match(kt, /BUTTON_DOUBLE_PRESSED"\) notifyPenBodyDoubleTap/);
@@ -25,5 +25,15 @@ test('Kotlin handles key 718 and the Huawei broadcast with one debounce, debug p
   assert.match(kt, /aew:pen-body-double-tap/);
   const settings = read('../pages/settings-center.tsx');
   assert.match(settings, /android-pen-body-double-tap/);
-  assert.match(settings, /android-pen-debug/);
+  assert.doesNotMatch(settings, /android-pen-debug|button-open-pen-debug/);
+});
+
+test('one tap fires once: shared 400ms debounce for key and broadcast, key consumed only for 718, ACTION_DOWN only', () => {
+  const kt = read('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/MainActivity.kt');
+  assert.equal((kt.match(/private fun notifyPenBodyDoubleTap/g) || []).length, 1);
+  assert.equal((kt.match(/notifyPenBodyDoubleTap\("/g) || []).length, 2);
+  assert.match(kt, /event\.action == KeyEvent\.ACTION_DOWN && event\.repeatCount == 0/);
+  assert.match(kt, /lastBodyDoubleTapAt = now/);
+  const hook = read('../hooks/use-input-mode.ts');
+  assert.equal((hook.match(/aew:pen-body-double-tap/g) || []).length, 2); // add + remove, one listener
 });
