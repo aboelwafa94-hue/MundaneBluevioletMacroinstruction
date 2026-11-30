@@ -412,6 +412,17 @@ export function useInputMode(
     dispatchAndroidPenReplay(pending.target, 'pointerdown', pending.down);
     dispatchAndroidPenReplay(pending.target, 'pointerup', pending.up);
   }, []);
+  // Pen BODY double-tap, sent by the Android layer as a window event (debounced natively).
+  useEffect(() => {
+    const onBodyDoubleTap = () => {
+      const preferences = androidInputPreferencesRef.current.penBodyDoubleTap;
+      if (!preferences?.enabled) return;
+      gestureActionRef.current?.(preferences.action);
+    };
+    window.addEventListener('aew:pen-body-double-tap', onBodyDoubleTap);
+    return () => window.removeEventListener('aew:pen-body-double-tap', onBodyDoubleTap);
+  }, []);
+
   useEffect(() => {
     const refreshAndroid = () => {
       try {

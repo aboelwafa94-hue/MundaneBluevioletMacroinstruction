@@ -16,6 +16,11 @@ export interface AndroidInputPreferences {
     action: TactGestureAction;
     windowMs: number;
   };
+  /** Double-tap on the pen BODY (Huawei M-Pencil key 718 / BUTTON_DOUBLE_PRESSED), reported by the native layer. */
+  penBodyDoubleTap: {
+    enabled: boolean;
+    action: TactGestureAction;
+  };
   multiTouchGestures: AndroidMultiTouchGestureSettings;
 }
 
@@ -116,6 +121,7 @@ export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
     action: 'togglePenEraser',
     windowMs: 300,
   },
+  penBodyDoubleTap: { enabled: true, action: 'togglePenEraser' },
   multiTouchGestures: {
     oneFingerDoubleTap: { enabled: false, action: 'undo' },
     oneFingerTripleTap: { enabled: false, action: 'redo' },
@@ -234,6 +240,9 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
     ? source.multiTouchGestures as Record<string, unknown>
     : {};
   const windowMs = Number(rawTap.windowMs);
+  const rawBody = source.penBodyDoubleTap && typeof source.penBodyDoubleTap === 'object'
+    ? source.penBodyDoubleTap as Record<string, unknown>
+    : {};
   return {
     fingerWritingEnabled: source.fingerWritingEnabled === true,
     penDoubleTap: {
@@ -244,6 +253,12 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
       windowMs: Number.isFinite(windowMs)
         ? Math.max(180, Math.min(500, Math.round(windowMs)))
         : DEFAULT_ANDROID_INPUT_PREFERENCES.penDoubleTap.windowMs,
+    },
+    penBodyDoubleTap: {
+      enabled: rawBody.enabled !== false,
+      action: typeof rawBody.action === 'string' && validTactActions.has(rawBody.action as TactGestureAction)
+        ? rawBody.action as TactGestureAction
+        : DEFAULT_ANDROID_INPUT_PREFERENCES.penBodyDoubleTap.action,
     },
     multiTouchGestures: normalizeScreenTouchGestureSettings(
       rawGestures,

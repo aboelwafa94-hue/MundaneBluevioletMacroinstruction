@@ -31,6 +31,7 @@ class MainActivity : TauriActivity() {
   private var lastStylusEvent: EventStamp? = null
   private var lastPenButtonState = 0
   private var penReceiver: BroadcastReceiver? = null
+  private var lastBodyDoubleTapAt = 0L
   private var penDeviceListener: InputManager.InputDeviceListener? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +86,24 @@ class MainActivity : TauriActivity() {
         "source=0x${event.source.toString(16)} deviceId=${event.deviceId} device=${device?.name ?: "?"}" +
         (if (unknown) " UNKNOWN_OR_VENDOR_KEY" else "")
     )
+    // Pen body double-tap (key 718 on Huawei M-Pencil). Consume only this key.
+    if (event.keyCode == 718) {
+      if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) notifyPenBodyDoubleTap("key718")
+      return true
+    }
     return super.dispatchKeyEvent(event)
+  }
+
+  /** Debounced (400 ms) so the key event and the Huawei broadcast never fire twice for one tap. */
+  private fun notifyPenBodyDoubleTap(source: String) {
+    val now = SystemClock.uptimeMillis()
+    if (now - lastBodyDoubleTapAt < 400) return
+    lastBodyDoubleTapAt = now
+    penLog("ACTION", "pen body double-tap via $source")
+    window.decorView.post {
+      val webView = findWebView(window.decorView) ?: return@post
+      webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('aew:pen-body-double-tap'));", null)
+    }
   }
 
   private fun logPenMotion(event: MotionEvent) {
@@ -149,6 +167,7 @@ class MainActivity : TauriActivity() {
         @Suppress("DEPRECATION")
         val extras = bundle?.keySet()?.joinToString(",") { key -> "$key=${bundle.get(key)}" }
         penLog("BROADCAST", "action=${intent?.action} extras=[${extras ?: ""}]")
+        if (intent?.action == "com.huawei.stylus.action.BUTTON_DOUBLE_PRESSED") notifyPenBodyDoubleTap("broadcast")
       }
     }
     val filter = IntentFilter().apply {

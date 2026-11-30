@@ -950,12 +950,14 @@ export default function SettingsCenterPage() {
   const updateAndroidInputPreferences = (patch: {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
+    penBodyDoubleTap?: Partial<AndroidInputPreferences['penBodyDoubleTap']>;
     multiTouchGestures?: ScreenTouchGesturePatch;
   }) => {
     const next = normalizeAndroidInputPreferences({
       ...androidInputPreferences,
       ...patch,
       penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
+      penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, ...patch.penBodyDoubleTap },
       multiTouchGestures: mergeScreenTouchGestureSettings(
         androidInputPreferences.multiTouchGestures,
         patch.multiTouchGestures ?? {},
@@ -2874,6 +2876,33 @@ export default function SettingsCenterPage() {
                     {t('لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.', 'This shortcut does not detect pen proximity or provide palm rejection. Choose an action before enabling it; writing is unchanged when disabled.')}
                   </p>
                 </div>
+                </SettingCard>
+              )}
+              {isAndroidTauri && (
+                <SettingCard id="android-pen-body-double-tap" title={t('النقر المزدوج على جسم القلم', 'Pen body double-tap')} description={t('نقرتان على جسم قلم MatePad. إن لم يعمل على جهازك افتح تشخيص القلم وأرسل النتيجة.', 'Double-tap on the MatePad pen body. If nothing happens on your device, open Pen debug and share the result.')}>
+                  <div className="space-y-3">
+                    <ToggleField
+                      testId="toggle-android-pen-body-double-tap"
+                      label={t('تفعيل الاختصار', 'Enable shortcut')}
+                      description={t('يعمل فقط إذا أرسل النظام الحدث للتطبيق.', 'Works only if the system delivers the event to the app.')}
+                      checked={androidInputPreferences.penBodyDoubleTap.enabled}
+                      onChange={(enabled) => updateAndroidInputPreferences({ penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, enabled } })}
+                    />
+                    <label className="grid gap-1.5 text-sm">
+                      <span>{t('الإجراء', 'Action')}</span>
+                      <select
+                        data-testid="select-android-pen-body-double-tap-action"
+                        value={androidInputPreferences.penBodyDoubleTap.action}
+                        onChange={(event) => updateAndroidInputPreferences({
+                          penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, action: event.target.value as AndroidInputPreferences['penBodyDoubleTap']['action'] },
+                        })}
+                        disabled={!androidInputPreferences.penBodyDoubleTap.enabled}
+                        className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
+                      >
+                        {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>)}
+                      </select>
+                    </label>
+                  </div>
                 </SettingCard>
               )}
               {isAndroidTauri && (
