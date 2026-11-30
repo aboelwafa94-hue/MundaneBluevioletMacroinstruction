@@ -79,3 +79,16 @@ export function resolveEdgeZoneCenterPct(
 export function resolveEdgeHandleHeight(lengthPct: number): string {
   return lengthPct >= EDGE_ZONE_LIMITS.lengthMax ? '4rem' : `${lengthPct}%`;
 }
+
+/**
+ * Box of the edge-swipe strip as the workspace draws it on Android: percentages of the
+ * container height, with the same upward bias. Used by the settings live preview.
+ */
+export function resolveEdgeZonePreviewBox(settings: EdgeZoneSettings): { widthPx: number; heightPct: number; topPct: number } {
+  const { lengthPct, position, offsetPct, widthPx } = settings;
+  return {
+    widthPx,
+    heightPct: lengthPct,
+    topPct: Math.max(lengthPct / 2, resolveEdgeZoneCenterPct(lengthPct, position, offsetPct) - EDGE_ZONE_UP_BIAS_PCT),
+  };
+}
