@@ -1,4 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MousePointer2 } from 'lucide-react';
+import { OverlayAppToolbar } from '@/components/overlay-app-toolbar';
+import { IconTooltipButton } from '@/components/icon-tooltip-button';
+import type { OverlayAppSync } from '@/lib/overlay-app-toolbar';
+import type { EraserMode } from '@/lib/annotations';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -88,16 +93,19 @@ export function DesktopDrawingOverlayWindow() {
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>('undetected');
   const [screenSize, setScreenSize] = useState({ width: window.innerWidth, height: window.innerHeight });
 
-  const drawingSettings = useMemo(() => normalizeDrawingToolSettings(
+  const [drawingSettings, setDrawingSettings] = useState(() => normalizeDrawingToolSettings(
     readStored(DRAWING_TOOL_SETTINGS_KEY, null), defaultDrawingToolSettings(),
-  ), []);
+  ));
+  const [appExtras, setAppExtras] = useState<{
+    eraserMode: EraserMode; eraserOnlyHighlighter: boolean; eraserSensitivity: number; shapeOpacity: number; textOpacity: number; textSize: number;
+  }>({ eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserSensitivity: 100, shapeOpacity: 100, textOpacity: 100, textSize: 16 });
   const drawingProfile = drawing.tool === 'highlight'
     ? drawingSettings.profiles.highlight
     : drawingSettings.profiles[drawing.brush];
   const penSettings = useMemo(() => normalizePenSettings(readStored(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)), []);
-  const shapeToolSettings = useMemo(() => normalizeShapeToolSettings(
+  const [shapeToolSettings, setShapeToolSettings] = useState(() => normalizeShapeToolSettings(
     readStored(SHAPE_TOOL_SETTINGS_KEY, null), defaultShapeToolSettings(),
-  ), []);
+  ));
   const smartShapeSettings = useMemo(() => normalizeSmartShapeSettings(
     readStored(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS),
   ), []);
@@ -207,6 +215,17 @@ export function DesktopDrawingOverlayWindow() {
     setDrawing(next);
     void emit('desktop-overlay-tool-settings', next).catch((error) => console.error('Could not update overlay tools', error));
   };
+  const onAppSync = useCallback((sync: OverlayAppSync) => {
+    setDrawing(writeDesktopOverlayToolSettings(sync.tool));
+    setDrawingSettings(sync.drawingToolSettings);
+    setShapeToolSettings(sync.shapeToolSettings);
+    setAppExtras({
+      eraserMode: sync.eraserMode, eraserOnlyHighlighter: sync.eraserOnlyHighlighter, eraserSensitivity: sync.eraserSensitivity,
+      shapeOpacity: sync.shapeOpacity, textOpacity: sync.textOpacity, textSize: sync.textSize,
+    });
+    void emit('desktop-overlay-tool-settings', sync.tool).catch(() => undefined);
+  }, []);
+  const goInteract = () => { void invoke('desktop_overlay_set_mode', { mode: 'interaction' }).catch((error) => reportError(String(error))); };
   const onCommit = (next: AnnObj[]) => replaceObjects(next);
   const undoNow = () => {
     const previous = undoStack.current.pop();
@@ -222,6 +241,8 @@ export function DesktopDrawingOverlayWindow() {
   };
   // Opt-in toolbar: only on the first display, only while drawing (interaction mode is click-through).
   const showToolbar = toolbarSettings.enabled && status.open && status.visible && status.mode === 'drawing' && label.endsWith('-0');
+  // The real app toolbar is the default; the old experimental bar replaces it only when its toggle is on.
+  const showAppToolbar = !toolbarSettings.enabled && status.open && status.visible && status.mode === 'drawing' && label.endsWith('-0');
   const currentBrush = drawing.brush as Brush;
 
   return (
@@ -246,19 +267,19 @@ export function DesktopDrawingOverlayWindow() {
           scaleX={1}
           scaleY={1}
           tool={drawing.tool}
-          eraserMode="stroke"
-          eraserOnlyHighlighter={false}
-          eraserSensitivity={100}
+          eraserMode={appExtras.eraserMode}
+          eraserOnlyHighlighter={appExtras.eraserOnlyHighlighter}
+          eraserSensitivity={appExtras.eraserSensitivity}
           eraserPressureEnabled={false}
           pressureCapability={pressureCapability}
           color={drawing.color}
           width={drawing.width}
-          shapeOpacity={100}
+          shapeOpacity={appExtras.shapeOpacity}
           shapeToolSettings={shapeToolSettings}
           onSetShapeDefault={() => undefined}
-          textOpacity={100}
+          textOpacity={appExtras.textOpacity}
           highlightOpacity={drawing.highlightOpacity}
-          textSize={16}
+          textSize={appExtras.textSize}
           brush={currentBrush}
           brushPresetId={drawing.brushPresetId}
           selected={selected}
@@ -289,6 +310,22 @@ export function DesktopDrawingOverlayWindow() {
         onUndo={undoNow} onRedo={redoNow}
         onInteract={() => { void invoke('desktop_overlay_set_mode', { mode: 'interaction' }).catch((error) => reportError(String(error))); }}
         onMoved={(position) => setToolbarSettings(writeOverlayFloatingToolbarSettings({ ...toolbarSettings, ...position }))} />}
+      {showAppToolbar && (
+        <>
+          <OverlayAppToolbar
+            pressureCapability={pressureCapability} onSync={onAppSync} initial={drawing}
+            onUndo={undoNow} onRedo={redoNow}
+            onClear={() => { if (objectsRef.current.length) replaceObjects([]); setSelected([]); }}
+            canUndo={undoStack.current.length > 0} canRedo={redoStack.current.length > 0} canClear={objects.length > 0} />
+          <div className="absolute bottom-4 left-4 z-[55]">
+            <IconTooltipButton label="وضع التفاعل مع سطح المكتب" side="top" data-testid="overlay-app-interact"
+              onClick={goInteract}
+              className="grid size-10 place-items-center rounded-full border border-white/20 bg-slate-900/90 text-emerald-300 shadow-lg backdrop-blur transition hover:scale-105 hover:bg-slate-800">
+              <MousePointer2 className="size-5" />
+            </IconTooltipButton>
+          </div>
+        </>
+      )}
       <output aria-live="polite" data-testid="desktop-overlay-hidden-indicator"
         className="pointer-events-none absolute left-2 top-2 rounded bg-black/50 px-2 py-1 text-[10px] text-white"
         style={{ opacity: status.visible ? 0 : 1 }}>
