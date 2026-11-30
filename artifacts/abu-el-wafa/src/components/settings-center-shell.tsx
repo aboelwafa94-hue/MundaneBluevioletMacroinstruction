@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { nextHeaderCompact } from '@/lib/settings-header-compact.mjs';
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -406,7 +407,10 @@ export function SettingsCenterShell({
 
         <main
           data-testid="settings-main-content"
-          onScroll={(event) => setHeaderCompact(event.currentTarget.scrollTop > 28)}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            setHeaderCompact((current) => nextHeaderCompact(current, el.scrollTop, el.scrollHeight, el.clientHeight));
+          }}
           className="min-h-0 min-w-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-9"
         >
           <div className="mx-auto max-w-5xl">
