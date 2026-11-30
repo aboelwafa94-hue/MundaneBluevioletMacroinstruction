@@ -20,7 +20,45 @@ export interface PointerPanMovement {
   movedY: boolean;
 }
 
-export const MAX_POINTER_FLING_SPEED = 2.4;
+/** Hard swipes should pass many pages, like native Android flings. */
+export const MAX_POINTER_FLING_SPEED = 7;
+/** Friction time constant (ms): a long tail, close to the Android scroller. */
+export const POINTER_FLING_DECAY_MS = 325;
+/** Safety ceiling only; the fling normally ends when its speed fades. */
+export const POINTER_FLING_MAX_MS = 2600;
+/** The fling keeps running until its speed (px/ms) drops below this. */
+export const POINTER_FLING_STOP_SPEED = 0.08;
+/** Release velocity is measured over this much recent movement. */
+export const POINTER_VELOCITY_WINDOW_MS = 100;
+
+export interface PointerPanSample { at: number; x: number; y: number }
+
+/** Append a cumulative applied-movement sample and drop samples older than the window. */
+export function pushPointerPanSample(
+  samples: PointerPanSample[],
+  at: number,
+  appliedDeltaX: number,
+  appliedDeltaY: number,
+): PointerPanSample[] {
+  if (![at, appliedDeltaX, appliedDeltaY].every(Number.isFinite)) return samples;
+  const last = samples[samples.length - 1];
+  const next = { at, x: (last?.x ?? 0) + appliedDeltaX, y: (last?.y ?? 0) + appliedDeltaY };
+  const kept = samples.filter((sample) => at - sample.at <= POINTER_VELOCITY_WINDOW_MS);
+  kept.push(next);
+  return kept;
+}
+
+/** Release velocity (px/ms) from the recent sample window, like a native velocity tracker. */
+export function pointerPanVelocityFromSamples(samples: PointerPanSample[], releaseAt: number): PointerPanVelocity | null {
+  if (samples.length < 2 || !Number.isFinite(releaseAt)) return null;
+  const recent = samples.filter((sample) => releaseAt - sample.at <= POINTER_VELOCITY_WINDOW_MS);
+  if (recent.length < 2) return { velocityX: 0, velocityY: 0 };
+  const first = recent[0];
+  const last = recent[recent.length - 1];
+  const span = last.at - first.at;
+  if (span < 8) return null;
+  return limitVelocity((last.x - first.x) / span, (last.y - first.y) / span);
+}
 
 /** Keep ordinary pointer checks, with the Windows Wacom pen-tip fallback. */
 export function canStartPointerPan(input: {
@@ -104,7 +142,7 @@ export function pointerFlingStep(velocityX: number, velocityY: number, elapsedMs
     return { deltaX: 0, deltaY: 0, velocityX: 0, velocityY: 0 };
   }
   const elapsed = Math.max(0, Math.min(32, elapsedMs));
-  const decay = Math.exp(-elapsed / 185);
+  const decay = Math.exp(-elapsed / POINTER_FLING_DECAY_MS);
   const velocity = limitVelocity(velocityX, velocityY);
   return {
     deltaX: velocity.velocityX * elapsed,
@@ -117,6 +155,11 @@ export function pointerFlingStep(velocityX: number, velocityY: number, elapsedMs
 export function shouldStartPointerFling(velocityX: number, velocityY: number): boolean {
   return Number.isFinite(velocityX) && Number.isFinite(velocityY)
     && Math.hypot(velocityX, velocityY) >= 0.3;
+}
+
+export function isPointerFlingActive(velocityX: number, velocityY: number): boolean {
+  return Number.isFinite(velocityX) && Number.isFinite(velocityY)
+    && Math.hypot(velocityX, velocityY) >= POINTER_FLING_STOP_SPEED;
 }
 
 /** Touch can fling on tablets; Windows also supports pen and mouse drags. */

@@ -5,7 +5,8 @@ import {
 } from '@/lib/scroll-settings';
 import {
   applyPointerPan, canStartPointerPan, dampPointerPanVelocity, pointerFlingStep, shouldStartPointerFling,
-  shouldUsePointerMomentum, updatePointerPanVelocity,
+  shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
+  isPointerFlingActive, POINTER_FLING_MAX_MS, type PointerPanSample,
 } from '@/lib/pointer-pan';
 import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
@@ -259,7 +260,7 @@ export function useInputMode(
   const scrollAxis = scrollAxisOverride ?? storedScrollAxis;
   const pan = useRef<{
     id: number; pointerType: string; lastX: number; lastY: number; lastAt: number; burst: number;
-    velocityX: number; velocityY: number; snapType: string | null;
+    velocityX: number; velocityY: number; snapType: string | null; samples: PointerPanSample[];
   } | null>(null);
   const panCaptureTarget = useRef<HTMLDivElement | null>(null);
   const panSurface = useRef<HTMLDivElement | null>(null);
@@ -382,8 +383,8 @@ export function useInputMode(
       active.velocityX = movement.movedX ? step.velocityX : 0;
       active.velocityY = movement.movedY ? step.velocityY : 0;
       active.lastAt = now;
-      if (!surface.isConnected || now - active.startedAt >= 460
-        || !shouldStartPointerFling(active.velocityX, active.velocityY)) {
+      if (!surface.isConnected || now - active.startedAt >= POINTER_FLING_MAX_MS
+        || !isPointerFlingActive(active.velocityX, active.velocityY)) {
         restoreScrollSnap();
         momentumPan.current = null;
         return;
@@ -1033,7 +1034,7 @@ export function useInputMode(
     pan.current = {
       id: e.pointerId, pointerType: e.pointerType,
       lastX: e.clientX, lastY: e.clientY, lastAt: startedAt, burst,
-      velocityX: 0, velocityY: 0, snapType,
+      velocityX: 0, velocityY: 0, snapType, samples: [],
     };
     if (windowsDesktopInput) panCaptureTarget.current = e.currentTarget;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
@@ -1217,6 +1218,7 @@ export function useInputMode(
     );
     drag.velocityX = velocity.velocityX;
     drag.velocityY = velocity.velocityY;
+    drag.samples = pushPointerPanSample(drag.samples, now, panLocked ? 0 : dx * appliedGain, dy * appliedGain);
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     drag.lastAt = now;
@@ -1412,10 +1414,12 @@ export function useInputMode(
     const shouldFling = e.type === 'pointerup'
       && shouldUsePointerMomentum(activePan.pointerType, windowsDesktopInput);
     if (shouldFling) {
+      const releaseNow = performance.now();
+      const sampled = pointerPanVelocityFromSamples(activePan.samples, releaseNow);
       const releaseVelocity = dampPointerPanVelocity(
-        activePan.velocityX,
-        activePan.velocityY,
-        performance.now() - activePan.lastAt,
+        sampled?.velocityX ?? activePan.velocityX,
+        sampled?.velocityY ?? activePan.velocityY,
+        releaseNow - activePan.lastAt,
       );
       startMomentumPan(
         e.currentTarget, releaseVelocity.velocityX, releaseVelocity.velocityY, activePan.snapType,
