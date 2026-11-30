@@ -1,9 +1,18 @@
 import { useSettings } from '@/lib/settings';
 
 /** A stroke sample drawn at the real line width (clamped so it still fits the swatch). */
+/** 'dark' or 'light' for a #rrggbb colour so the sample can sit on a contrasting chip in dark mode. */
+export function strokeSampleTone(color: string): 'dark' | 'light' | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return null;
+  const n = parseInt(match[1]!, 16);
+  const luminance = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  return luminance < 0.45 ? 'dark' : 'light';
+}
+
 export function StrokeSample({ width, color, className = 'h-6 w-12' }: { width: number; color: string; className?: string }) {
   return (
-    <svg viewBox="0 0 48 24" className={className} aria-hidden data-stroke-sample>
+    <svg viewBox="0 0 48 24" className={className} aria-hidden data-stroke-sample data-sample-tone={strokeSampleTone(color) ?? undefined}>
       <path d="M4 16 C12 2, 18 22, 26 10 S40 6, 44 12" fill="none" stroke={color} strokeWidth={Math.max(1, Math.min(12, width))} strokeLinecap="round" />
     </svg>
   );

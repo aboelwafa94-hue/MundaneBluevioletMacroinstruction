@@ -880,7 +880,7 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
             {p.quickColors.map((color, index) => <button key={`${color}-${index}`} type="button" role="radio"
               aria-label={`${t('لون سريع', 'Quick color')} ${index + 1}`} aria-checked={profile.color.toLowerCase() === color.toLowerCase()}
               data-testid={`${profileKind}-favorite-color-${index}`} onClick={() => p.onDrawingProfileChange(profileId, { color })}
-              className={cn('size-5 shrink-0 rounded-full border border-black/10 shadow-sm transition-transform hover:scale-110',
+              className={cn('size-5 shrink-0 rounded-full border border-black/10 shadow-sm transition-transform hover:scale-110 dark:border-white/45',
                 profile.color.toLowerCase() === color.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')}
               style={{ background: color }} />)}
             <span className="text-[10px] text-muted-foreground">{t('سريعة', 'Quick')}</span>
@@ -889,7 +889,7 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
             {(profileId === 'highlight' ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
               aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
               onClick={() => change({ color })}
-              className={cn('size-[18px] rounded-full border border-black/10 transition-transform hover:scale-110', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
+              className={cn('size-[18px] rounded-full border border-black/10 transition-transform hover:scale-110 dark:border-white/45', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
           </div>
           <CustomColorPicker value={profile.color}
             onChange={(color) => change({ color })}

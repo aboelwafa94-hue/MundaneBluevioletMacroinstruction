@@ -3339,3 +3339,7 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
 [data-toolbar-theme="light"] .radial-matepad-fixed-face {
   stroke: transparent !important;
 }
+
+/* Dark mode: stroke previews sit on a contrasting chip so dark inks and pale highlighters stay visible. */
+.dark [data-stroke-sample][data-sample-tone="dark"] { background: hsl(0 0% 92% / .94); border-radius: 6px; }
+.dark [data-stroke-sample][data-sample-tone="light"] { background: hsl(220 20% 12% / .9); border-radius: 6px; }

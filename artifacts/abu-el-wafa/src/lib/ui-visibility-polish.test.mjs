@@ -19,3 +19,10 @@ test('matepad radial arc strokes are transparent in both themes', () => {
   }
   assert.match(block, /stroke: transparent !important/);
 });
+
+test('dark-mode pen panel: swatch borders and stroke previews have contrast', () => {
+  const toolbar = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(toolbar, /hover:scale-110 dark:border-white\/45/);
+  assert.match(css, /\.dark \[data-stroke-sample\]\[data-sample-tone="dark"\]/);
+  assert.match(css, /\.dark \[data-stroke-sample\]\[data-sample-tone="light"\]/);
+});
