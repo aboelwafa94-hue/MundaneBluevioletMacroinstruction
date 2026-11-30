@@ -6,7 +6,7 @@ import { ExamClock } from '@/components/exam-clock';
 import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker,
-  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
+  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { PdfCanvas } from '@/components/pdf-canvas';
 import { MagnifierLens } from '@/components/magnifier-lens';
@@ -7119,8 +7119,8 @@ function Workspace({
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button type="button" data-testid="button-reader-page-settings" aria-label={t('إعدادات الصفحة: الملاءمة والتوسيط', 'Page settings: fit and recenter')}
-                          title={t('إعدادات الصفحة', 'Page settings')}
-                          className="grid size-8 shrink-0 touch-manipulation place-items-center rounded-md text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"><Settings2 className="size-4" /></button>
+                          title={t('الملاءمة والعرض', 'Fit and view')}
+                          className="grid size-8 shrink-0 touch-manipulation place-items-center rounded-md text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"><Scaling className="size-4" /></button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start" side="top" className="theme-chrome z-[100] w-60 border-border/80 bg-[hsl(220_38%_10%)] text-foreground">
                         <DropdownMenuLabel className="text-xs">{t('إعدادات الصفحة', 'Page settings')}</DropdownMenuLabel>
@@ -7194,6 +7194,7 @@ function Workspace({
                       onOpenAppSettings={() => goSettings('whiteboard')}
                     />
                   </>}
+                  <span data-testid="separator-whiteboard-document-settings" aria-hidden="true" className="mx-0.5 h-6 w-px bg-border" />
                   <WorkspaceSettingsMenu
                     triggerTestId="button-open-workspace-settings-fullscreen"
                     pageSettingsTestId="button-open-page-settings-fullscreen"
