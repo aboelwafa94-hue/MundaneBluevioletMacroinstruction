@@ -19,6 +19,7 @@ import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { positionImageToolbar } from '@/lib/image-toolbar-position';
 import { selectPredictedPoints } from '@/lib/pen-prediction';
+import { canUseLiveStroke, liveStrokeParts } from '@/lib/live-stroke';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth } from '@/lib/smart-shape-input.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
@@ -758,6 +759,37 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     setAngleConstructionState(next);
   };
   const draftRef = useRef<AnnObj | null>(null);
+  // Live stroke layer: the plain-pen stroke in progress is painted straight into this
+  // <g> (no React render per move). Everything else keeps the draft state path.
+  const [liveStrokeId, setLiveStrokeId] = useState<string | null>(null);
+  const liveGroupRef = useRef<SVGGElement | null>(null);
+  const paintLiveStroke = (stroke: StrokeObj) => {
+    const group = liveGroupRef.current;
+    const parts = group ? liveStrokeParts(scaleInkStrokeForZoom({ ...stroke, color: normalizeStoredColor(stroke.color, '#13213a') }, scale)) : null;
+    if (!group || !parts) return false;
+    const ns = 'http://www.w3.org/2000/svg';
+    let path = group.firstElementChild as SVGPathElement | null;
+    if (!path) { path = document.createElementNS(ns, 'path'); group.appendChild(path); }
+    path.setAttribute('d', parts.d);
+    if (parts.fill) {
+      path.setAttribute('fill', parts.color); path.setAttribute('fill-opacity', '1');
+      path.removeAttribute('stroke');
+    } else {
+      path.setAttribute('fill', 'none'); path.setAttribute('stroke', parts.color);
+      path.setAttribute('stroke-width', String(parts.width));
+      path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+    }
+    while (group.children.length - 1 > parts.caps.length) group.lastElementChild?.remove();
+    parts.caps.forEach((cap, index) => {
+      let circle = group.children[index + 1] as SVGCircleElement | undefined;
+      if (!circle) { circle = document.createElementNS(ns, 'circle'); group.appendChild(circle); }
+      circle.setAttribute('cx', String(cap.cx)); circle.setAttribute('cy', String(cap.cy));
+      circle.setAttribute('r', String(cap.r)); circle.setAttribute('fill', parts.color);
+    });
+    group.setAttribute('opacity', String(parts.opacity));
+    if (isDarkInkColor(parts.color)) group.setAttribute('data-ink-dark', 'true'); else group.removeAttribute('data-ink-dark');
+    return true;
+  };
   const restoreTimer = useRef<number | null>(null);
   const [restoreStroke, setRestoreStroke] = useState<{ ids: string[]; stroke: StrokeObj } | null>(null);
   const polygonPoints = useRef<number[]>([]);
@@ -1598,7 +1630,12 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
               };
             }
           }
-          if (nd.type === 'pen' || nd.type === 'highlight') {
+          if (preview.type === 'pen' && canUseLiveStroke(preview)) {
+            // Live stroke layer: paint the plain pen stroke directly, skip React entirely.
+            cancelScheduledDraftRender();
+            if (liveStrokeId !== preview.id) flushSync(() => setLiveStrokeId(preview.id));
+            if (!paintLiveStroke(preview)) flushSync(() => setDraft(preview));
+          } else if (nd.type === 'pen' || nd.type === 'highlight') {
             // Render in this event, not in a later rAF + React task: removes one frame of wait.
             cancelScheduledDraftRender();
             flushSync(() => setDraft(preview));
@@ -2017,7 +2054,8 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
   const visible = staticOrdered.visibleStatic;
   // A pen stroke in progress always lands after the ordered static list, so the
   // static ordering is reused while drawing. Other drafts keep the full ordering.
-  const renderObjects = !draft
+  const liveStrokeActive = draft?.type === 'pen' && liveStrokeId === draft.id && canUseLiveStroke(draft);
+  const renderObjects = !draft || liveStrokeActive
     ? staticOrdered.ordered
     : draft.type === 'pen' && !draft.hidden
       ? [...staticOrdered.ordered.filter((o) => !(o.type === 'image' && o.placement === 'front')), draft,
@@ -2120,6 +2158,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             <AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
           </g>
         ))}
+        {liveStrokeActive && <g ref={liveGroupRef} data-testid="live-stroke-layer" pointerEvents="none" />}
         {angleConstruction && (
           <line data-testid="angle-first-ray-preview" opacity={angleConstruction.opacity * angleConstruction.strokeOpacity} x1={angleConstruction.vertex.x} y1={angleConstruction.vertex.y}
             x2={angleConstruction.firstEnd.x} y2={angleConstruction.firstEnd.y}
