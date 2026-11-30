@@ -61,13 +61,16 @@ export function WorkspaceSnapshotSessionProvider({ children }: { children: React
   const deferStartupRestore = useCallback(() => {
     const snapshot = state.startupSnapshot;
     if (!snapshot) return;
-    deferWorkspaceSession(snapshot, state.sessionId);
+    // If storage refuses the write the prompt must still close, otherwise the library stays blocked behind it.
+    let writeError: string | null = null;
+    try { deferWorkspaceSession(snapshot, state.sessionId); }
+    catch (error) { writeError = (error as Error).message || 'تعذر تأجيل الاستعادة.'; }
     setState((current) => ({
       ...current,
       startupSnapshot: null,
       deferredSnapshot: snapshot,
       startupPromptHandled: true,
-      initializationError: null,
+      initializationError: writeError,
     }));
   }, [state.sessionId, state.startupSnapshot]);
 
