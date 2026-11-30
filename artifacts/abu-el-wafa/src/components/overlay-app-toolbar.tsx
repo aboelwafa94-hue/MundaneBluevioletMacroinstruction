@@ -28,6 +28,7 @@ import { overlayToolSettingsFromApp, type OverlayAppSync } from '@/lib/overlay-a
 import { ACTIONS, type ActionId } from '@/lib/remote';
 import type { PressureCapability } from '@/lib/pen-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
+import { useCalculator } from '@/components/calculator';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
 import type { DesktopOverlayToolSettings } from '@/lib/desktop-drawing-overlay';
@@ -93,6 +94,7 @@ export type OverlayAppToolbarProps = {
  * written to the same storage keys the workspace uses, so both windows agree.
  */
 export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
+  const calculator = useCalculator();
   const [prefs, setPrefs] = useState<ToolPreferences>(() => normalizeToolPreferences(readJSON<Partial<ToolPreferences>>(PREFS_KEY, {}), DEFAULT_PREFS));
   const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() =>
     normalizeDrawingToolSettings(readJSON<unknown>(DRAWING_TOOL_SETTINGS_KEY, null), defaultDrawingToolSettings()));
@@ -388,7 +390,7 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
         onZoomIn={noop} onZoomOut={noop} onFitWidth={noop} onFitPage={noop}
         onOpenToolbarSettings={noop}
         canUseTeacherTools={false} teacherToolsActive={false} onTeacherTools={noop}
-        filesOpen={false} onToggleFiles={noop} calculatorOpen={false} onToggleCalculator={noop}
+        filesOpen={false} onToggleFiles={noop} calculatorOpen={calculator.open} onToggleCalculator={calculator.toggle}
         onToggleBoard={noop}
         onTogglePreviousTool={() => { const next = previousToolRef.current; if (next !== prefs.tool) setTool(next); }}
         whiteboardOpen={false} onMainToolbarAction={noop} onOpenStickerLibrary={noop} imageInsertBusy={false}

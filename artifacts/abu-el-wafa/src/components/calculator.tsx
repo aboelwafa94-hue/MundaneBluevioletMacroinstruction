@@ -110,7 +110,7 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
   const [minimized, setMinimized] = useState(false);
   const [pinned, setPinned] = useState(() => readJSON<boolean>(CALCULATOR_BUBBLE_PIN_KEY, false));
   const [bubbleTheme, setBubbleTheme] = useState<CalculatorTheme>(() =>
-    normalizeCalculatorTheme(readJSON<{ theme?: unknown }>('aew:calculator', {}).theme),
+    normalizeCalculatorTheme(readJSON<{ theme?: unknown }>(KEY, {}).theme),
   );
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const toggle = useCallback(() => {
@@ -187,8 +187,27 @@ interface Persist {
   keypadModeExplicit: boolean;
   theme: CalculatorTheme;
 }
-const KEY = 'aew:calculator';
-const SIZE_KEY = 'aew:calculator-size';
+const MAIN_KEY = 'aew:calculator';
+const SIZE_KEY_DEFAULT = 'aew:calculator-size';
+let KEY = MAIN_KEY;
+let SIZE_KEY = SIZE_KEY_DEFAULT;
+/**
+ * The desktop overlay is a separate window with its own React tree and screen size. It keeps its own
+ * calculator storage so the two windows never overwrite each other's position, size or expression.
+ * On first use it copies the main calculator's settings (without the position).
+ */
+export function initOverlayCalculatorStorage() {
+  KEY = `${MAIN_KEY}:overlay`;
+  SIZE_KEY = `${SIZE_KEY_DEFAULT}:overlay`;
+  try {
+    if (localStorage.getItem(KEY) === null) {
+      const main = readJSON<Record<string, unknown>>(MAIN_KEY, {});
+      const { pos: _pos, expr: _expr, result: _result, ...settings } = main;
+      void _pos; void _expr; void _result;
+      localStorage.setItem(KEY, JSON.stringify(settings));
+    }
+  } catch { /* storage unavailable: calculator falls back to defaults */ }
+}
 const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
 const defaults: Persist = {
   mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null,
