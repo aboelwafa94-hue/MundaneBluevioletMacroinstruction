@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EdgeZoneMiniPreview, EdgeZonePreview } from '@/components/edge-zone-preview';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
@@ -717,6 +717,8 @@ export default function SettingsCenterPage() {
   );
   const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
   const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
+  const [smartPointerDrag, setSmartPointerDrag] = useState(false);
+  const smartPointerDragRef = useRef<{ index: number; pointerId: number } | null>(null);
   const [query, setQuery] = useState('');
   const [focusTarget, setFocusTarget] = useState<string | null>(() => params.get('focus'));
   const [saveAt, setSaveAt] = useState<number | null>(null);
@@ -2550,16 +2552,34 @@ export default function SettingsCenterPage() {
                   </div>
                 </div>
                 <div className="grid gap-4 lg:grid-cols-2">
-                  <div data-testid="smart-dock-current-list" onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, smartDock.items.length)}
+                  <div data-testid="smart-dock-current-list"
+                    onPointerMove={(event) => {
+                      const drag = smartPointerDragRef.current;
+                      if (!drag || event.pointerId !== drag.pointerId) return;
+                      const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-smart-row]'));
+                      let target = drag.index;
+                      rows.forEach((row, i) => { const r = row.getBoundingClientRect(); if (event.clientY >= r.top && event.clientY <= r.bottom) target = i; });
+                      if (target !== drag.index) { moveSmartDockEntry(drag.index, target); drag.index = target; setDragSmartIndex(target); }
+                    }}
+                    onPointerUp={() => { smartPointerDragRef.current = null; setSmartPointerDrag(false); setDragSmartIndex(null); }}
+                    onPointerCancel={() => { smartPointerDragRef.current = null; setSmartPointerDrag(false); setDragSmartIndex(null); }}
+                    onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, smartDock.items.length)}
                     className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
                     <h3 className="text-sm font-semibold">على الشريط · {smartDock.items.length}</h3>
                     {smartDock.items.length === 0 && <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">الشريط فارغ. أضف أدوات من القائمة المجاورة.</p>}
                     {smartDock.items.map((entry, index) => (
-                      <div key={`${entry}-${index}`} draggable data-testid={`smart-dock-current-${index}`}
+                      <div key={`${entry}-${index}`} draggable={!smartPointerDrag} data-smart-row data-testid={`smart-dock-current-${index}`}
                         onDragStart={(event) => { setDragSmartIndex(index); event.dataTransfer.setData('text/plain', `current:${index}`); event.dataTransfer.effectAllowed = 'move'; }}
                         onDragEnd={() => setDragSmartIndex(null)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, index)}
                         className={cn('flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-2', dragSmartIndex === index && 'opacity-50')}>
-                        <span aria-hidden className="cursor-grab text-muted-foreground">⠿</span>
+                        <span aria-hidden data-testid={`smart-dock-handle-${index}`} style={{ touchAction: 'none' }} className="grid size-9 shrink-0 cursor-grab place-items-center text-muted-foreground"
+                          onPointerDown={(event) => {
+                            if (event.pointerType === 'mouse') return;
+                            event.preventDefault();
+                            smartPointerDragRef.current = { index, pointerId: event.pointerId };
+                            setSmartPointerDrag(true); setDragSmartIndex(index);
+                            event.currentTarget.closest<HTMLElement>('[data-testid="smart-dock-current-list"]')?.setPointerCapture(event.pointerId);
+                          }}>⠿</span>
                         <span className="min-w-0 flex-1 truncate text-xs">{smartEntryName(entry)}</span>
                         <button type="button" data-testid={`button-smart-dock-up-${index}`} aria-label="تحريك للأعلى" disabled={index === 0}
                           onClick={() => moveSmartDockEntry(index, index - 1)} className="size-7 rounded border border-border text-xs disabled:opacity-30">↑</button>
