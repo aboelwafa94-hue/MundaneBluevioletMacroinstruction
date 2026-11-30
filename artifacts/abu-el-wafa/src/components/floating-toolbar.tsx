@@ -4004,7 +4004,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
            <path d={`M${closedMateArcX} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 ${closedMateArcSweep} ${closedMateArcX} ${closedMateOrbitRadius * 2 + 10}`} />
         </svg>}
-        <div data-testid="radial-closed-arc" onPointerDown={onClosedArcPointerDown} onClickCapture={onClosedArcClickCapture}
+        <div key={edgeTucked ? 'tucked' : 'open'} data-radial-pop-in data-testid="radial-closed-arc" onPointerDown={onClosedArcPointerDown} onClickCapture={onClosedArcClickCapture}
           className={cn('pointer-events-none absolute inset-0 touch-none [&>*]:pointer-events-auto [&>*]:touch-none', edgeTucked && 'invisible')}>
         {closedVisibleItems.map((item, index) => {
           const position = closedRadialPosition(index, closedVisibleItems.length);

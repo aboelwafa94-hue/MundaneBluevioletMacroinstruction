@@ -36,3 +36,13 @@ test('radial tuck is wired without touching the drag handlers', () => {
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   assert.match(src, /const edgeTuck = !open && isMate && !drag/);
 });
+
+test('radial closed arc icons pop in one after another, visual only and reduced-motion safe', () => {
+  const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(css, /@keyframes radial-icon-pop-in/);
+  assert.match(css, /\[data-radial-pop-in\] > \*:nth-child\(2\) \{ animation-delay: 45ms; \}/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\[data-radial-pop-in\] > \* \{ animation: none; \}/);
+  assert.match(src, /key=\{edgeTucked \? 'tucked' : 'open'\} data-radial-pop-in/);
+  assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+});
