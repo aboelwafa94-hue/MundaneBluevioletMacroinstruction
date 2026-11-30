@@ -361,15 +361,16 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
   assert.match(workspace, /testId="button-toggle-whiteboard"/);
   assert.match(workspace, /testId="button-open-calculator"/);
-  assert.match(workspace, /testId="button-reader-controls-zoom-lock"/);
+  assert.match(workspace, /data-testid="button-fullscreen-zoom-lock"/);
+  assert.doesNotMatch(workspace, /testId="button-reader-controls-zoom-lock"/);
   assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
   assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
   const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
   const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
   assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
-  assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"/);
-  assert.match(dock, /testId="button-reader-controls-toggle"[\s\S]*?testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"[\s\S]*?testId="button-prev-page"/);
+  assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"/);
+  assert.match(dock, /testId="button-reader-controls-toggle"[\s\S]*?testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-prev-page"/);
   assert.doesNotMatch(dock, /testId="button-header-fullscreen"/);
   assert.match(workspace, /data-testid="button-quick-presentation-mode"/);
   assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
@@ -390,7 +391,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /data-collapse-level=\{readerControls\.collapseLevel\}/);
   assert.match(dock, /const next = nextReaderControlsVisibility\(state\)/);
   assert.match(workspace, /normalizeReaderControlsVisibility\(saved, legacyCollapsed\)/);
-  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?layer === 'board' \? \([\s\S]*?button-add-whiteboard-page-quick[\s\S]*?: \([\s\S]*?button-reader-controls-zoom-lock[\s\S]*?<\/>\}/);
+  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?layer === 'board' \? \([\s\S]*?button-add-whiteboard-page-quick[\s\S]*?: \([\s\S]*?button-reader-controls-pan-lock[\s\S]*?<\/>\}/);
   assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
   assert.match(workspace, /data-testid="button-add-whiteboard-page-gesture"[\s\S]*?onPointerDown=\{startBoardAddGesture\}[\s\S]*?onWheel=\{addPageFromBoardWheel\}/);
   assert.match(workspace, /gesture\.startY - event\.clientY >= 48/);

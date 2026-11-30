@@ -134,3 +134,11 @@ test('the fullscreen page-controls arrow reveals zoom and fit first, then rotate
   assert.ok(rotateIndex > zoomOutIndex, 'the rotate tools sit inside the same group');
   assert.ok(fitIndex > rotateIndex, 'fit closes the group, so stage one shows zoom in, zoom out and fit');
 });
+
+test('zoom lock lives in the right fullscreen zoom strip next to zoom in/out, not in the left reader bar', () => {
+  const lock = workspaceSource.indexOf('data-testid="button-fullscreen-zoom-lock"');
+  assert.ok(lock > workspaceSource.indexOf('data-testid="button-fullscreen-zoom-out"'));
+  assert.ok(lock < workspaceSource.indexOf('data-testid="button-page-rotate-left"'));
+  assert.match(workspaceSource, /data-testid="button-fullscreen-zoom-lock" aria-pressed=\{zoomLocked\}[\s\S]*?onClick=\{toggleZoomLock\}/);
+  assert.doesNotMatch(workspaceSource, /button-reader-controls-zoom-lock/);
+});

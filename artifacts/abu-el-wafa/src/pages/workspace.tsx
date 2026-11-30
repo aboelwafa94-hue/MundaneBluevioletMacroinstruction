@@ -7055,10 +7055,6 @@ function Workspace({
                      </IconBtn>
                    ) : (
                      <>
-                       <IconBtn testId="button-reader-controls-zoom-lock" label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                         active={zoomLocked} onClick={toggleZoomLock}>
-                         {zoomLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-                       </IconBtn>
                        <IconBtn testId="button-reader-controls-pan-lock" label={horizontalPanLocked ? t('إلغاء قفل التحريك الأفقي', 'Unlock horizontal pan') : t('قفل التحريك الأفقي وتوسيط الصفحة', 'Lock horizontal pan and center the page')}
                          active={horizontalPanLocked} onClick={toggleHorizontalPanLock}>
                          {horizontalPanLocked ? <Lock className="size-4" /> : <ArrowLeftRight className="size-4" />}
@@ -7329,6 +7325,14 @@ function Workspace({
                       className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
                         zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
                       <ZoomOut className="size-[22px] fullscreen-page-counter-icon" />
+                    </button>
+                    <button type="button" data-testid="button-fullscreen-zoom-lock" aria-pressed={zoomLocked}
+                      aria-label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                      title={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+                      onClick={toggleZoomLock}
+                      className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
+                        zoomLocked ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
+                      {zoomLocked ? <Lock className="size-[22px] fullscreen-page-counter-icon" /> : <Unlock className="size-[22px] fullscreen-page-counter-icon" />}
                     </button>
                     {layer === 'page' && fullscreenPageControlsLevel === 2 && <>
                     <button type="button" data-testid="button-page-rotate-left"
