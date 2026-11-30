@@ -125,6 +125,7 @@ import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
+import { BASE_RENDER_PADDING, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
@@ -2021,7 +2022,6 @@ function Workspace({
   };
   const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
-  const renderNeighborPages = performanceSettings.renderNeighbors === true;
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
@@ -2776,6 +2776,9 @@ function Workspace({
     writeJSON(FULLSCREEN_PAGE_CONTROLS_KEY, fullscreenPageControlsLevel);
   }, [fullscreenPageControlsLevel]);
   const [range, setRange] = useState({ vf: 0, vl: 0 });
+  const [scrollPad, setScrollPad] = useState<RenderWindowPadding>({ back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING });
+  const scrollSpeedRef = useRef({ at: 0, pos: 0, speed: 0 });
+  const scrollPadResetRef = useRef<number | null>(null);
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   useEffect(() => {
     setTeacherMenuOpen(false);
@@ -3999,6 +4002,25 @@ function Workspace({
   const measure = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
+    {
+      // Scroll speed drives how far ahead pages are rendered, so a fast fling
+      // never outruns the rendered window and leaves blank pages.
+      const nowAt = performance.now();
+      const pos = Lo.horizontal ? el.scrollLeft : el.scrollTop;
+      const last = scrollSpeedRef.current;
+      const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
+      scrollSpeedRef.current = { at: nowAt, pos, speed };
+      const extent = Lo.horizontal ? Lo.maxW : Lo.hs.reduce((a, b) => a + b, 0) / Math.max(1, Lo.hs.length);
+      const nextPad = renderWindowPadding(speed, extent || 1);
+      setScrollPad((cur) => (cur.back === nextPad.back && cur.fwd === nextPad.fwd ? cur : nextPad));
+      if (scrollPadResetRef.current !== null) window.clearTimeout(scrollPadResetRef.current);
+      scrollPadResetRef.current = window.setTimeout(() => {
+        scrollPadResetRef.current = null;
+        scrollSpeedRef.current = { ...scrollSpeedRef.current, speed: 0 };
+        setScrollPad((cur) => (cur.back === BASE_RENDER_PADDING && cur.fwd === BASE_RENDER_PADDING
+          ? cur : { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }));
+      }, 220);
+    }
     if (isPdfFullscreen) {
       const position = el.scrollTop;
       const viewport = el.clientHeight || 1;
@@ -4694,9 +4716,8 @@ function Workspace({
     }
   }, []);
 
-  const renderPadding = renderNeighborPages ? 1 : 0;
-  const rf = Math.max(0, range.vf - renderPadding);
-  const rl = Math.min(pageCount - 1, range.vl + renderPadding);
+  const rf = Math.max(0, range.vf - scrollPad.back);
+  const rl = Math.min(pageCount - 1, range.vl + scrollPad.fwd);
   useEffect(() => {
     if (!meta) return;
     const keys: string[] = [];
@@ -6621,9 +6642,8 @@ function Workspace({
   const zoomLabel = isPdfFullscreen && fit === 'stretch'
     ? t('تمديد', 'Stretch')
     : `${Math.round(visibleScale * 100)}%`;
-  const framePadding = renderNeighborPages ? 3 : 0;
-  const frameFrom = Math.max(0, range.vf - framePadding);
-  const frameTo = Math.min(pageCount - 1, range.vl + framePadding);
+  const frameFrom = Math.max(0, rf - 2);
+  const frameTo = Math.min(pageCount - 1, rl + 2);
   const slots: number[] = [];
   if (layout && meta) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
   const canUndo = undoStack.current.length > 0;
@@ -7619,7 +7639,7 @@ function Workspace({
                   <PageSlot
                     key={`${docId}-${layer}-${n}`}
                     docId={docId}
-                    renderPriority={n === page ? 0 : live ? 1 : 2}
+                    renderPriority={n === page ? 0 : i >= range.vf && i <= range.vl ? 1 : 2}
                     onPageRendered={onPageRendered}
                     teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
                     onTeacherSelectionComplete={finishTeacherSelection}

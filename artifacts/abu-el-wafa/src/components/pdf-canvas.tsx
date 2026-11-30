@@ -12,8 +12,36 @@ const ANDROID_MAX_PIXELS = 2_500_000;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
 const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
-const MAX_CONCURRENT = 2; // Core i5 3rd gen: two renders at a time keeps scrolling responsive
-const MAX_BITMAP_CACHE_BYTES = 20 * 1024 * 1024;
+// Two renders at a time suits an old desktop CPU; the Android tablet can take three.
+const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() ? 3 : 2;
+const MAX_BITMAP_CACHE_BYTES = 64 * 1024 * 1024;
+// Tiny per-page previews: shown at once (blurred by upscaling) while a page is
+// still rendering, then replaced by the sharp render. Plain small canvases, so
+// they are safe on Android where the full ImageBitmap cache stays off.
+const THUMB_MAX_WIDTH = 240;
+const THUMB_MAX_COUNT = 120;
+const thumbnails = new Map<string, HTMLCanvasElement>();
+function thumbKey(docId: string, generation: number, pageNumber: number) { return `${docId}:${generation}:${pageNumber}`; }
+function storeThumbnail(key: string, source: HTMLCanvasElement) {
+  if (!source.width || !source.height) return;
+  const ratio = Math.min(1, THUMB_MAX_WIDTH / source.width);
+  const thumb = document.createElement('canvas');
+  thumb.width = Math.max(1, Math.round(source.width * ratio));
+  thumb.height = Math.max(1, Math.round(source.height * ratio));
+  const context = thumb.getContext('2d');
+  if (!context) return;
+  context.drawImage(source, 0, 0, thumb.width, thumb.height);
+  const old = thumbnails.get(key);
+  if (old) { old.width = 0; old.height = 0; thumbnails.delete(key); }
+  thumbnails.set(key, thumb);
+  while (thumbnails.size > THUMB_MAX_COUNT) {
+    const oldestKey = thumbnails.keys().next().value as string | undefined;
+    if (!oldestKey) break;
+    const oldest = thumbnails.get(oldestKey)!;
+    thumbnails.delete(oldestKey);
+    oldest.width = 0; oldest.height = 0;
+  }
+}
 const PIXEL_DIAGNOSTIC_SIZE = 48;
 
 /** Store only an aggregate shade ratio; never retain sampled PDF pixels. */
@@ -143,6 +171,11 @@ function storeRenderedPage(key: string, entry: CachedPage) {
 }
 
 function invalidateRenderedPages(docId?: string) {
+  for (const [key, thumb] of thumbnails) {
+    if (docId && !key.startsWith(`${docId}:`)) continue;
+    thumbnails.delete(key);
+    thumb.width = 0; thumb.height = 0;
+  }
   if (docId) cacheGenerations.set(docId, generationFor(docId) + 1);
   for (const [key, entry] of renderedPages) {
     if (docId && !key.startsWith(`${docId}:`)) continue;
@@ -196,7 +229,14 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       const canvas = ref.current;
       if (!canvas || (canvas.width > 0 && canvas.height > 0)) return;
       const cached = nearestRenderedPage(docId, generation, pageNumber);
-      if (!cached) return;
+      if (!cached) {
+        const thumb = thumbnails.get(thumbKey(docId, generation, pageNumber));
+        if (!thumb || !thumb.width) return;
+        canvas.width = thumb.width;
+        canvas.height = thumb.height;
+        canvas.getContext('2d')?.drawImage(thumb, 0, 0);
+        return;
+      }
       canvas.width = cached.bitmap.width;
       canvas.height = cached.bitmap.height;
       canvas.getContext('2d')?.drawImage(cached.bitmap, 0, 0);
@@ -325,6 +365,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         });
         setBusy(false);
         onRenderedRef.current?.(pageNumber);
+        try { storeThumbnail(thumbKey(docId, generation, pageNumber), renderCanvas); } catch { /* Preview only. */ }
         if (!androidDiagnosticsEnabled && off
           && off.width * off.height * 4 <= MAX_BITMAP_CACHE_BYTES && typeof createImageBitmap === 'function') {
           bitmapSnapshot = createImageBitmap(off);
@@ -358,6 +399,40 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         }
       }
     };
+    // A page that has nothing to show yet gets a tiny, very fast first raster so
+    // fast scrolling never shows an empty slot; the full render sharpens it.
+    const quickPreview = async () => {
+      const canvas = ref.current;
+      if (!canvas || canvas.width > 0 || canvas.height > 0) return;
+      let release: (() => void) | null = null;
+      let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+      const small = document.createElement('canvas');
+      try {
+        release = await acquire(-1, controller.signal);
+        if (controller.signal.aborted) return;
+        page = await pdf.getPage(pageNumber);
+        if (controller.signal.aborted) return;
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(1, THUMB_MAX_WIDTH / Math.max(1, base.width)) });
+        small.width = Math.max(1, Math.floor(viewport.width));
+        small.height = Math.max(1, Math.floor(viewport.height));
+        const previewTask = page.render({ canvas: small, viewport });
+        task = previewTask;
+        await previewTask.promise;
+        const target = ref.current;
+        if (controller.signal.aborted || !target || target.width > 0) return;
+        target.width = small.width;
+        target.height = small.height;
+        target.getContext('2d')?.drawImage(small, 0, 0);
+        storeThumbnail(thumbKey(docId, generation, pageNumber), small);
+      } catch { /* Cancelled or failed previews fall back to the normal render. */ } finally {
+        page?.cleanup();
+        release?.();
+        small.width = 0;
+        small.height = 0;
+      }
+    };
+    if (pageChanged || !lastPage.current) void quickPreview();
     const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
     const renderDelay = androidScaleOnlyChange
       ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
