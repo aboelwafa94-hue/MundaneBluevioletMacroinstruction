@@ -18,3 +18,8 @@ test('tool popup dismisses on an outside pointerdown in the capture phase', () =
   assert.match(toolbar, /document\.addEventListener\('pointerdown', onDown, true\)/);
   assert.match(toolbar, /document\.removeEventListener\('pointerdown', onDown, true\)/);
 });
+
+test('outside-tap dismiss keeps the popup open for taps inside it and its nested portals', () => {
+  assert.match(toolbar, /data-testid="radial-tool-options"/);
+  assert.match(toolbar, /insideNestedPortal/);
+});

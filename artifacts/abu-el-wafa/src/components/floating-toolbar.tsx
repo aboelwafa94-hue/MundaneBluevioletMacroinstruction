@@ -1109,7 +1109,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const target = e.target;
       const insideMenu = target instanceof Element && target.closest('[data-testid="radial-tool-options"]');
       const insidePortaledMenu = target instanceof Element && target.closest('[data-testid="smart-dock-frame"], [data-toolbar-flyout="smart-dock"], [data-toolbar-flyout="compact"]');
-      if (!rootRef.current?.contains(target as Node) && !insideMenu && !insidePortaledMenu) setFly(null);
+      // Pickers/selects opened from inside the popup render in their own portals; they count as inside.
+      const insideNestedPortal = target instanceof Element && target.closest('[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"], [data-radix-select-content], [data-radix-portal]');
+      if (!rootRef.current?.contains(target as Node) && !insideMenu && !insidePortaledMenu && !insideNestedPortal) setFly(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
     // Capture phase: the page/drawing surface can stop pointerdown from bubbling, which left the popup open.
