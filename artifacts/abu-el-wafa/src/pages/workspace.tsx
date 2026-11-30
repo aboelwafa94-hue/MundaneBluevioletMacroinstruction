@@ -3794,7 +3794,7 @@ function Workspace({
   };
   const sourcePdfPageCount = meta?.kind === 'pdf' ? pdf?.numPages ?? meta.pageCount : 0;
   const pdfPageScrubberEnabled = meta?.kind === 'pdf' && layer === 'page' && pageCount > 1;
-  const pptxSlideScrubberEnabled = meta?.kind === 'pptx' && layer === 'page' && isFs && pageCount > 1;
+  const pptxSlideScrubberEnabled = meta?.kind === 'pptx' && layer === 'page' && pageCount > 1;
   const pageScrubberEnabled = pdfPageScrubberEnabled || pptxSlideScrubberEnabled;
   const compactPageControls = pageScrubberEnabled || !isFs;
   const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom;

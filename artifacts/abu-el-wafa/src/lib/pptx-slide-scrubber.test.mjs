@@ -11,7 +11,7 @@ test('pptx fullscreen reuses the PDF page scrubber as a slide scrubber', async (
   assert.match(workspace, /const pdfPageScrubberEnabled = meta\?\.kind === 'pdf' && layer === 'page' && pageCount > 1;/);
   assert.match(
     workspace,
-    /const pptxSlideScrubberEnabled = meta\?\.kind === 'pptx' && layer === 'page' && isFs && pageCount > 1;/,
+    /const pptxSlideScrubberEnabled = meta\?\.kind === 'pptx' && layer === 'page' && pageCount > 1;/,
     'The slide scrubber is fullscreen only, so windowed PPTX keeps its toolbar page input',
   );
   assert.match(workspace, /const pageScrubberEnabled = pdfPageScrubberEnabled \|\| pptxSlideScrubberEnabled;/);

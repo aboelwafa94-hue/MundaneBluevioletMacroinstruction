@@ -33,6 +33,8 @@ export function computePdfPageScrubberInsets(input: {
   bottomObstructions?: PdfScrubberRect[];
   railWidth?: number;
   obstructionGap?: number;
+  /** Extra clear space kept at both ends of the rail, away from edge arrows and bottom controls. */
+  trackMargin?: number;
 }): PdfScrubberInsets {
   const {
     axis,
@@ -43,6 +45,7 @@ export function computePdfPageScrubberInsets(input: {
     bottomObstructions = [],
     railWidth = 56,
     obstructionGap = 8,
+    trackMargin = 0,
   } = input;
   const width = Math.max(0, host.right - host.left);
   const height = Math.max(0, host.bottom - host.top);
@@ -79,7 +82,8 @@ export function computePdfPageScrubberInsets(input: {
     safeBottom = Math.max(safeBottom, host.bottom - obstruction.top + obstructionGap);
   }
 
-  const boundedTop = Math.min(safeTop, readerBottom);
-  const boundedBottom = Math.min(safeBottom, Math.max(bottom, height - boundedTop));
+  const margin = axis === 'vertical' ? Math.max(0, trackMargin) : 0;
+  const boundedTop = Math.min(safeTop + margin, readerBottom);
+  const boundedBottom = Math.min(safeBottom + margin, Math.max(bottom, height - boundedTop));
   return { top: Math.max(readerTop, boundedTop), right, bottom: boundedBottom, left };
 }

@@ -109,6 +109,7 @@ export function PdfPageScrubber({
         fallback: { top: insetTop, right: insetRight, bottom: insetBottom, left: insetLeft },
         topObstructions: readRects(topObstructionSelector),
         bottomObstructions: readRects(bottomObstructionSelector),
+        trackMargin: 44,
       });
       setMeasuredInsets((current) => (
         Math.abs(current.top - next.top) < 1
