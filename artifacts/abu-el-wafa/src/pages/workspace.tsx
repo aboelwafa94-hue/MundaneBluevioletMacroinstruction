@@ -1579,6 +1579,12 @@ export default function WorkspaceRoute() {
             </DropdownMenu>}
           </div>;
         })}
+        <button type="button" data-testid="button-workspace-tab-add" onClick={() => beginWorkspaceLibraryPick('single')}
+          aria-label={t('فتح ملف آخر من المكتبة في تبويب جديد', 'Open another library file in a new tab')}
+          title={t('فتح ملف آخر', 'Open another file')}
+          className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-md border border-dashed border-border/80 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
+          <Plus aria-hidden="true" className="size-4" />
+        </button>
       </div>
       <div role="group" aria-label={t('خيارات عرض مساحة العمل', 'Workspace view options')} className="flex shrink-0 items-center gap-1">
         {workspaceOpenModeMenu}
