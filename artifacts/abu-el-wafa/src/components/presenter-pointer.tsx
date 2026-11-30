@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PresenterCfg } from '@/lib/remote';
+import { shouldSnapPresenterPointer } from '@/lib/presenter-pointer-snap.mjs';
 import { appendLaserTrailPoint, laserTrailDurationMs, laserTrailPath } from '@/lib/presenter-laser-trail.mjs';
 
 interface LaserTrail { id: number; d: string; color: string; width: number; durationMs: number }
@@ -47,7 +48,7 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
   useEffect(() => {
     const el = elRef.current;
     if (!show || !el) return;
-    let tx = -999, ty = -999, x = -999, y = -999, inside = false, raf = 0, first = true;
+    let tx = -999, ty = -999, x = -999, y = -999, inside = false, raf = 0, first = true, lastEventAt = 0;
     const tick = () => {
       raf = 0;
       if (first) { x = tx; y = ty; first = false; }
@@ -71,6 +72,10 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
       if (!overSurface && !isActiveStroke) return;
       tx = e.clientX;
       ty = e.clientY;
+      // After a pen lift / out-of-range gap, jump straight to the pen tip instead of
+      // gliding from the last contact point.
+      if (shouldSnapPresenterPointer(lastEventAt, e.timeStamp, e.type)) first = true;
+      lastEventAt = e.timeStamp;
 
       if (isActiveStroke && cfgRef.current.style === 'laser-line') {
         const nextPoints = appendLaserTrailPoint(pointsRef.current, e.clientX, e.clientY);
