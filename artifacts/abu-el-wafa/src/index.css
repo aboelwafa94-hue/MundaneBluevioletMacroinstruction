@@ -3285,3 +3285,18 @@ html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][da
 
 /* Colour / thickness dialog: size to its content instead of the tall fixed sheet. */
 .radial-tool-settings-popover.radial-tool-settings-compact { height: auto; max-height: min(82dvh, 520px); }
+
+/* Radial active tool: unmistakable white + gold ring with a thin dark edge (visible on light and dark surfaces). */
+.radial-tool-button[data-active="true"],
+.radial-c-tool-button[data-active="true"],
+.radial-tool-button.radial-classic-tool[data-active="true"],
+[data-toolbar-theme="light"] .radial-tool-button[data-active="true"],
+[data-toolbar-theme="light"] .radial-c-tool-button[data-active="true"],
+[data-radial-modern-3d="true"].radial-tool-button[data-active="true"] {
+  border-color: hsl(43 96% 56%) !important;
+  box-shadow:
+    0 0 0 2px hsl(0 0% 100%),
+    0 0 0 4.5px hsl(43 96% 56%),
+    0 0 0 5.5px hsl(0 0% 0% / .45),
+    0 3px 9px hsl(222 60% 2% / .35) !important;
+}
