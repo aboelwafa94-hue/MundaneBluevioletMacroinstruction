@@ -30,3 +30,12 @@ test('the selected radial tool is marked with the gold accent, not a black ring'
   assert.match(block, /border-color: hsl\(var\(--gold\)\)/);
   assert.doesNotMatch(block, /hsl\(0 0% 7%/);
 });
+
+test('the empty brush list tells the reader where to add pens', () => {
+  const source = read('components/floating-toolbar.tsx');
+  const empty = source.slice(source.indexOf('status-no-installed-brushes-'));
+  assert.match(empty, /\u0627\u0633\u062a\u0648\u062f\u064a\u0648/, 'empty state must point at the studio button');
+  const section = source.slice(source.indexOf('data-testid="drawing-my-brushes"'), source.indexOf('data-testid="drawing-size-section"'));
+  assert.match(section, /button-open-brush-studio-/);
+  assert.match(section, /status-no-installed-brushes-/);
+});

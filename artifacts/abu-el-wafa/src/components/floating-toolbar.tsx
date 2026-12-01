@@ -854,7 +854,8 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
           </div>
         ) : (
           <p data-testid={`status-no-installed-brushes-${profileKind}`} className="py-1 text-[10px] text-muted-foreground">
-            {t('لم تضف أدوات لهذه الفئة بعد.', 'No brushes added in this family yet.')}
+            {t('لم تضف أدوات لهذه الفئة بعد. اضغط «استوديو الأقلام» بالأعلى لإضافة قلم أو خط.',
+              'No brushes added in this family yet. Use "Brush Studio" above to add a pen or line.')}
           </p>
         )}
       </section>
