@@ -773,6 +773,7 @@ pub fn run() {
     scientific_browser::browser_read_download,
     scientific_browser::browser_discard_download,
     scientific_browser::browser_snapshot,
+    scientific_browser::browser_list_downloads,
     local_sync::local_sync_get_snapshot,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,

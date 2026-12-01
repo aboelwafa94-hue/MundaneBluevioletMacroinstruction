@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
-import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Loader2, Pencil, Plus, Search, Sigma, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, Box, BookOpen, Check, Clock3, Copy, Download, Heart, ImagePlus, Loader2, Pencil, Plus, Search, Sigma, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -500,6 +500,9 @@ export default function ScientificLibrary() {
         <div className="flex shrink-0 items-center gap-1.5">
           <Button data-testid="button-open-astronomy-simulator" aria-label={t('فتح مختبر الفلك', 'Open astronomy lab')} title={t('فتح مختبر الفلك', 'Open astronomy lab')} variant="outline" onClick={() => navigate('/astronomy-simulator?from=%2Fscientific-library')} className="min-h-11 px-2 md:px-3">
             <Sparkles className="size-4 text-accent" /><span className="hidden sm:inline">{t('مختبر الفلك', 'Astronomy lab')}</span>
+          </Button>
+          <Button data-testid="button-open-scientific-models" aria-label={t('المجسمات ثلاثية الأبعاد', '3D models')} title={t('المجسمات ثلاثية الأبعاد', '3D models')} variant="outline" onClick={() => navigate(`/scientific-models${window.location.search}`)}>
+            <Box className="size-4 text-accent" /><span className="hidden sm:inline">{t('المجسمات ثلاثية الأبعاد', '3D models')}</span>
           </Button>
           <Button data-testid="button-open-scientific-formulas" aria-label={t('فتح مكتبة الصيغ', 'Open formula library')} title={t('فتح مكتبة الصيغ', 'Open formula library')} variant="outline" onClick={() => navigate('/scientific-formulas')} className="min-h-11 px-2 md:px-3">
             <Sigma className="size-4 text-accent" /><span className="hidden sm:inline">{t('مكتبة الصيغ', 'Formula library')}</span>

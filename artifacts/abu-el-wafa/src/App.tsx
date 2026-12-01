@@ -12,6 +12,7 @@ import { WorkspaceSnapshotSessionProvider, useWorkspaceSnapshotSession } from '@
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import ScientificLibrary from '@/pages/scientific-library';
+import ScientificModels from '@/pages/scientific-models';
 import CircuitSimulator from '@/pages/circuit-simulator';
 import AstronomySimulator from '@/pages/astronomy-simulator';
 import ScientificFormulaLibrary from '@/pages/scientific-formula-library';
@@ -90,6 +91,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Library} />
         <Route path="/scientific-library" component={ScientificLibrary} />
+        <Route path="/scientific-models" component={ScientificModels} />
         <Route path="/circuit-simulator" component={CircuitSimulator} />
         <Route path="/astronomy-simulator" component={AstronomySimulator} />
         <Route path="/scientific-formulas" component={ScientificFormulaLibrary} />

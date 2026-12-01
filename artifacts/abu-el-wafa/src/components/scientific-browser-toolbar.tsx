@@ -65,9 +65,10 @@ export function ScientificBrowserToolbar() {
       await add('sci-browser-download-rejected', (p: { fileName: string; reason: string }) =>
         setNotice({ kind: 'error', text: REJECT_TEXT[p.reason] ?? 'تم رفض التنزيل.' }),
       );
-      await add('sci-browser-download-finished', (p: { fileName: string }) =>
-        setNotice({ kind: 'info', text: `تم تنزيل ${p.fileName}. الاستيراد لمكتبة المجسمات من الخطوة التالية.` }),
-      );
+      await add('sci-browser-download-finished', (p: { fileName: string }) => {
+        try { new BroadcastChannel('aew-3d-models').postMessage({ type: 'staged', fileName: p.fileName }); } catch { /* the library checks again when it gets focus */ }
+        setNotice({ kind: 'info', text: `تم تنزيل ${p.fileName}. افتح صفحة المجسمات ثلاثية الأبعاد في التطبيق عشان تستورده.` });
+      });
       try {
         const snapshot = await invoke<SnapshotPayload>('browser_snapshot');
         if (disposed) return;

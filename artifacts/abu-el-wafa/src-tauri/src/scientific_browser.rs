@@ -324,20 +324,26 @@ mod platform {
     Ok(())
   }
 
-  /// Closes the browser window and every tab. Safe to call when it is not open.
-  pub fn close_all(app: &AppHandle) {
+  /// Closes the browser window and every tab. Safe to call when it is not open. Staged downloads stay so
+  /// the library can still offer to import them; they are removed on app exit (`close_all`).
+  fn close_window(app: &AppHandle) {
     if let Some(window) = app.get_window(WINDOW_LABEL) {
       let _ = window.destroy();
     }
     let mut guard = state(app).inner.lock().unwrap_or_else(|p| p.into_inner());
     *guard = RuntimeState::default();
+  }
+
+  /// App exit: close the browser and delete anything still staged.
+  pub fn close_all(app: &AppHandle) {
+    close_window(app);
     if let Ok(dir) = download_dir(app) {
       let _ = std::fs::remove_dir_all(&dir);
     }
   }
 
   pub async fn browser_close(app: AppHandle) -> Result<(), String> {
-    close_all(&app);
+    close_window(&app);
     Ok(())
   }
 
@@ -381,7 +387,7 @@ mod platform {
       let _ = tab.close();
     }
     if now_empty {
-      close_all(&app);
+      close_window(&app);
     } else {
       layout(&app);
     }
@@ -447,6 +453,27 @@ mod platform {
     let path = download_dir(&app)?.join(name);
     let _ = std::fs::remove_file(path);
     Ok(())
+  }
+
+  #[derive(Clone, Serialize)]
+  #[serde(rename_all = "camelCase")]
+  pub struct StagedDownload {
+    file_name: String,
+    size: u64,
+  }
+
+  /// Model files the user approved in the browser and that have not been imported or discarded yet.
+  pub async fn browser_list_downloads(app: AppHandle) -> Result<Vec<StagedDownload>, String> {
+    let dir = download_dir(&app)?;
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+      let Some(name) = entry.file_name().to_str().and_then(safe_model_name) else { continue };
+      let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+      if size > 0 && size <= MAX_DOWNLOAD_BYTES {
+        found.push(StagedDownload { file_name: name, size });
+      }
+    }
+    Ok(found)
   }
 
   #[derive(Clone, Serialize)]
@@ -523,6 +550,9 @@ mod platform {
   pub async fn browser_discard_download(_app: AppHandle, _file_name: String) -> Result<(), String> { Ok(()) }
   #[derive(serde::Serialize)]
   pub struct BrowserSnapshot {}
+  #[derive(serde::Serialize)]
+  pub struct StagedDownload {}
+  pub async fn browser_list_downloads(_app: AppHandle) -> Result<Vec<StagedDownload>, String> { Ok(Vec::new()) }
   pub async fn browser_snapshot(_app: AppHandle) -> Result<BrowserSnapshot, String> { Err(NO.into()) }
 }
 
@@ -564,3 +594,5 @@ pub async fn browser_read_download(app: AppHandle, file_name: String) -> Result<
 pub async fn browser_discard_download(app: AppHandle, file_name: String) -> Result<(), String> { platform::browser_discard_download(app, file_name).await }
 #[tauri::command]
 pub async fn browser_snapshot(app: AppHandle) -> Result<platform::BrowserSnapshot, String> { platform::browser_snapshot(app).await }
+#[tauri::command]
+pub async fn browser_list_downloads(app: AppHandle) -> Result<Vec<platform::StagedDownload>, String> { platform::browser_list_downloads(app).await }

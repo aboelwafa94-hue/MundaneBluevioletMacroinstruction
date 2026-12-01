@@ -54,7 +54,7 @@ test('rust side keeps the isolation rules and the browser is closed with the app
   const lib = read('src-tauri/src/lib.rs');
   const exit = lib.slice(lib.indexOf('fn exit_whole_app'), lib.indexOf('fn app_close_flushed'));
   assert.match(exit, /scientific_browser::close_all\(app\)/);
-  for (const command of ['browser_open', 'browser_close', 'browser_tab_open', 'browser_tab_activate', 'browser_tab_close', 'browser_tab_navigate', 'browser_tab_action', 'browser_download_approve', 'browser_download_decline', 'browser_read_download', 'browser_discard_download', 'browser_snapshot']) {
+  for (const command of ['browser_open', 'browser_close', 'browser_tab_open', 'browser_tab_activate', 'browser_tab_close', 'browser_tab_navigate', 'browser_tab_action', 'browser_download_approve', 'browser_download_decline', 'browser_read_download', 'browser_discard_download', 'browser_snapshot', 'browser_list_downloads']) {
     assert.ok(lib.includes(`scientific_browser::${command},`), `${command} is registered`);
   }
 });
