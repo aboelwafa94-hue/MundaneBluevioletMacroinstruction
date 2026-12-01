@@ -234,6 +234,7 @@ export function useInputMode(
   isSelectedAnnotationTarget?: (target: EventTarget | null) => boolean,
   touchNavigationOnly = false,
   horizontalPanLockedRef?: { current: boolean },
+  onFlingStateChange?: (active: boolean) => void,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const [androidInputPreferences, setAndroidInputPreferences] = useState<AndroidInputPreferences>(() => {
@@ -270,6 +271,8 @@ export function useInputMode(
     velocityX: number; velocityY: number; maxSpeed: number;
   } | null>(null);
   const lastFling = useRef<{ velocityX: number; velocityY: number; endedAt: number } | null>(null);
+  const onFlingStateChangeRef = useRef(onFlingStateChange);
+  onFlingStateChangeRef.current = onFlingStateChange;
   const recentGestureBurst = useRef({ value: 0, at: 0 });
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
@@ -350,6 +353,7 @@ export function useInputMode(
     cancelAnimationFrame(active.frame);
     if (active.snapType !== null) active.surface.style.scrollSnapType = active.snapType;
     momentumPan.current = null;
+    onFlingStateChangeRef.current?.(false);
   }, []);
   const clearActivePan = useCallback(() => {
     const active = pan.current;
@@ -393,6 +397,7 @@ export function useInputMode(
       maxY: Math.max(0, surface.scrollHeight - surface.clientHeight),
     };
     momentumPan.current = active;
+    onFlingStateChangeRef.current?.(true);
     const tick = (now: number) => {
       if (momentumPan.current !== active) return;
       const elapsed = now - active.lastAt;
@@ -420,6 +425,7 @@ export function useInputMode(
         || !isPointerFlingActive(active.velocityX, active.velocityY)) {
         restoreScrollSnap();
         momentumPan.current = null;
+        onFlingStateChangeRef.current?.(false);
         return;
       }
       active.frame = requestAnimationFrame(tick);

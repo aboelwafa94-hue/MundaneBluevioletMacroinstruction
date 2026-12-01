@@ -79,9 +79,21 @@ type RenderJob = { priority: number; sequence: number; cancelled: boolean; start
 let active = 0;
 const queue: RenderJob[] = [];
 let queueSequence = 0;
+/** Pages at this priority are prefetch only: they never cover what is on screen. */
+const OFFSCREEN_PRIORITY = 2;
+// Android only: while a fling owns the frames, prefetch rasters wait their turn
+// instead of competing with the glide. Pages on screen keep their priority.
+let holdOffscreenRenders = false;
+
+export function setPdfRenderHold(hold: boolean) {
+  if (holdOffscreenRenders === hold) return;
+  holdOffscreenRenders = hold;
+  if (!hold) drainQueue();
+}
 
 function drainQueue() {
   while (active < MAX_CONCURRENT && queue.length) {
+    if (holdOffscreenRenders && queue[0].priority >= OFFSCREEN_PRIORITY) return;
     const job = queue.shift()!;
     if (!job.cancelled) job.start();
   }
@@ -121,7 +133,7 @@ function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
       },
     };
     signal.addEventListener('abort', job.cancel, { once: true });
-    if (active < MAX_CONCURRENT) job.start();
+    if (active < MAX_CONCURRENT && !(holdOffscreenRenders && priority >= OFFSCREEN_PRIORITY)) job.start();
     else {
       queue.push(job);
       queue.sort((a, b) => a.priority - b.priority || a.sequence - b.sequence);

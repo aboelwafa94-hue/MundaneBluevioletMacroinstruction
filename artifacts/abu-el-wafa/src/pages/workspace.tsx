@@ -10,7 +10,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
-import { PdfCanvas } from '@/components/pdf-canvas';
+import { PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
 import { MagnifierLens } from '@/components/magnifier-lens';
 import { useMagnifier } from '@/lib/magnifier';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -2387,6 +2387,18 @@ function Workspace({
     lastTouchAt: studentTouchAt,
     now: Date.now(),
   });
+  // Android only: while a fling owns the frames, hold offscreen page rasters and
+  // keep the render window at its base size. The glide itself is untouched.
+  const flingRenderHoldRef = useRef(false);
+  const handleFlingStateChange = useCallback((active: boolean) => {
+    if (!androidAutoInputRouting) return;
+    flingRenderHoldRef.current = active;
+    setPdfRenderHold(active);
+  }, [androidAutoInputRouting]);
+  useEffect(() => () => {
+    flingRenderHoldRef.current = false;
+    setPdfRenderHold(false);
+  }, []);
   const {
     mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers,
     androidFingerWritingEnabled, toggleAndroidFingerWriting,
@@ -2405,6 +2417,7 @@ function Workspace({
     isSelectedAnnotationTarget,
     meta?.kind === 'pptx' && layer === 'page' && pageSettings.turnMode !== 'continuous',
     horizontalPanLockedRef,
+    handleFlingStateChange,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
   // Edge tuck for the pen/hand toggle: near a side edge it hides half past the edge; a tap slides it out first.
@@ -4128,7 +4141,9 @@ function Workspace({
       const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
       const extent = Lo.horizontal ? Lo.maxW : Lo.hs.reduce((a, b) => a + b, 0) / Math.max(1, Lo.hs.length);
-      const nextPad = renderWindowPadding(speed, extent || 1);
+      const nextPad = flingRenderHoldRef.current
+        ? { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }
+        : renderWindowPadding(speed, extent || 1);
       setScrollPad((cur) => (cur.back === nextPad.back && cur.fwd === nextPad.fwd ? cur : nextPad));
       if (scrollPadResetRef.current !== null) window.clearTimeout(scrollPadResetRef.current);
       scrollPadResetRef.current = window.setTimeout(() => {
