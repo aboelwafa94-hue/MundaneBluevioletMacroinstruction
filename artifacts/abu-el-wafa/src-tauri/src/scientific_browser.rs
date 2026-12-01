@@ -29,7 +29,7 @@ mod platform {
   const TAB_PREFIX: &str = "sci-tab-";
   const MAX_TABS: usize = 8;
   const TOOLBAR_LOGICAL_HEIGHT: f64 = 96.0;
-  const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
+  const MAX_DOWNLOAD_BYTES: u64 = 100 * 1024 * 1024; // must equal MODEL_MAX_IMPORT_BYTES in src/lib/model-library/gltf-validate.ts
   const HOME_URL: &str = "https://www.google.com/";
 
   #[derive(Default)]

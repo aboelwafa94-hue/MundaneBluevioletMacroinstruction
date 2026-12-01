@@ -74,3 +74,11 @@ test('the existing PDF window code is untouched by the browser work', () => {
   assert.deepEqual(tauriConf.app.windows.map((w) => w.label), ['main']);
   assert.equal(/frame-src/.test(tauriConf.app.security.csp), false);
 });
+
+test('the browser download cap equals the importer cap', () => {
+  const rust = read('src-tauri/src/scientific_browser.rs');
+  const ts = read('src/lib/model-library/gltf-validate.ts');
+  const rustMb = Number(/MAX_DOWNLOAD_BYTES: u64 = (\d+) \* 1024 \* 1024/.exec(rust)?.[1]);
+  const tsMb = Number(/MODEL_MAX_IMPORT_BYTES = (\d+) \* 1024 \* 1024/.exec(ts)?.[1]);
+  assert.ok(rustMb > 0 && rustMb === tsMb, `${rustMb} vs ${tsMb}`);
+});
