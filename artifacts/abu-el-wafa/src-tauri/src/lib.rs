@@ -14,6 +14,8 @@ use tauri::{Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_fs::FsExt;
 
 mod local_sync;
+#[cfg(target_os = "android")]
+mod auto_backup_android;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -774,6 +776,8 @@ pub fn run() {
     local_sync::local_sync_rename_device,
     local_sync::local_sync_pick_share,
     local_sync::local_sync_pick_destination,
+    auto_backup_android::auto_backup_pick_folder,
+    auto_backup_android::auto_backup_write,
     take_opened_pdf_uris
   ]);
 

@@ -333,22 +333,77 @@ export function joinBackupPath(folder: string, name: string): string {
   return `${folder.replace(/[\\/]+$/, '')}${separator}${name}`;
 }
 
-export type FolderBackupWriter = (path: string, bytes: Uint8Array) => Promise<void>;
+export type FolderBackupWriter = (folder: string, fileName: string, bytes: Uint8Array) => Promise<void>;
 
-async function defaultFolderWriter(path: string, bytes: Uint8Array): Promise<void> {
-  const { writeFile } = await import('@tauri-apps/plugin-fs');
-  await writeFile(path, bytes);
+export const ANDROID_FOLDER_PREFIX = 'android-tree:';
+
+export interface AndroidBackupFolder { uri: string; documentTopTreeUri: string | null; name: string }
+
+export function encodeAndroidFolder(folder: AndroidBackupFolder): string {
+  return `${ANDROID_FOLDER_PREFIX}${JSON.stringify(folder)}`;
 }
 
-/** Desktop only: the Android picker cannot return a plain folder path. */
+export function decodeAndroidFolder(value: string): AndroidBackupFolder | null {
+  if (!value.startsWith(ANDROID_FOLDER_PREFIX)) return null;
+  try {
+    const parsed = JSON.parse(value.slice(ANDROID_FOLDER_PREFIX.length)) as Partial<AndroidBackupFolder>;
+    if (typeof parsed.uri !== 'string' || !parsed.uri) return null;
+    return {
+      uri: parsed.uri,
+      documentTopTreeUri: typeof parsed.documentTopTreeUri === 'string' ? parsed.documentTopTreeUri : null,
+      name: typeof parsed.name === 'string' ? parsed.name : parsed.uri,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Text shown in settings for the chosen folder. */
+export function describeAutoBackupFolder(value: string | null): string {
+  if (!value) return '';
+  return decodeAndroidFolder(value)?.name ?? value;
+}
+
+const toBase64 = (text: string) => {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+};
+
+async function defaultFolderWriter(folder: string, fileName: string, bytes: Uint8Array): Promise<void> {
+  const android = decodeAndroidFolder(folder);
+  if (android) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('auto_backup_write', bytes, {
+      headers: {
+        'x-folder-uri': toBase64(android.uri),
+        'x-folder-top': toBase64(android.documentTopTreeUri ?? ''),
+        'x-file-name': fileName,
+      },
+    });
+    return;
+  }
+  const { writeFile } = await import('@tauri-apps/plugin-fs');
+  await writeFile(joinBackupPath(folder, fileName), bytes);
+}
+
+/** The Windows app (folder dialog) and the Android app (persisted folder permission). */
 export function folderBackupSupported(): boolean {
   if (typeof window === 'undefined') return false;
-  if (!('__TAURI_INTERNALS__' in window)) return false;
-  return !/android/i.test(navigator.userAgent);
+  return '__TAURI_INTERNALS__' in window;
 }
 
 /** Opens the native folder picker and remembers the choice. Returns null if cancelled. */
 export async function chooseAutoBackupFolder(): Promise<string | null> {
+  if (/android/i.test(navigator.userAgent)) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const folder = await invoke<AndroidBackupFolder | null>('auto_backup_pick_folder');
+    if (!folder) return null;
+    const stored = encodeAndroidFolder(folder);
+    saveAutoBackupSettings({ folderPath: stored, folderLastSignature: null, folderLastError: null });
+    return stored;
+  }
   const { open } = await import('@tauri-apps/plugin-dialog');
   const picked = await open({ directory: true, multiple: false, title: 'اختر مجلد النسخ الاحتياطي التلقائي' });
   if (typeof picked !== 'string' || !picked) return null;
@@ -369,7 +424,7 @@ async function writeFolderBackup(
     const blob = await exportLocalBackup();
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const slot = settings.folderSlot % AUTO_BACKUP_FOLDER_SLOTS;
-    await writer(joinBackupPath(folder, folderBackupFileName(slot)), bytes);
+    await writer(folder, folderBackupFileName(slot), bytes);
     saveAutoBackupSettings({
       folderSlot: (slot + 1) % AUTO_BACKUP_FOLDER_SLOTS,
       folderLastAt: now,

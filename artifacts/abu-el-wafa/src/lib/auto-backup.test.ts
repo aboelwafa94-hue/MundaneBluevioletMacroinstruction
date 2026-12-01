@@ -6,7 +6,7 @@ import { createDoc, getAnnotations, saveAnnotationBatch } from './db';
 import {
   deleteAutoBackup, isAutoBackupDue, listAutoBackupMetas, normalizeAutoBackupInterval,
   readAutoBackupPayload, restoreAutoBackupSnapshot, runAutoBackup, saveAutoBackupSettings,
-  selectSnapshotsToDelete, folderBackupFileName, joinBackupPath, loadAutoBackupSettings, type AutoBackupMeta,
+  selectSnapshotsToDelete, folderBackupFileName, joinBackupPath, loadAutoBackupSettings, encodeAndroidFolder, decodeAndroidFolder, describeAutoBackupFolder, type AutoBackupMeta,
 } from './auto-backup';
 
 class MemoryStorage {
@@ -133,7 +133,7 @@ test('folder backup writes a full export, rotates three files, skips unchanged d
     saveAutoBackupSettings({ enabled: true, folderPath: 'D:\\Backups' });
 
     const written: Array<{ path: string; text: string }> = [];
-    const writer = async (path: string, bytes: Uint8Array) => { written.push({ path, text: new TextDecoder().decode(bytes) }); };
+    const writer = async (folder: string, name: string, bytes: Uint8Array) => { written.push({ path: joinBackupPath(folder, name), text: new TextDecoder().decode(bytes) }); };
 
     await runAutoBackup({ force: true, now: 9_000_000, folderWriter: writer });
     assert.equal(written.length, 1);
@@ -163,4 +163,13 @@ test('folder backup writes a full export, rotates three files, skips unchanged d
     if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
     else delete (globalThis as { localStorage?: unknown }).localStorage;
   }
+});
+
+test('android folder choices round-trip and display by folder name', () => {
+  const stored = encodeAndroidFolder({ uri: 'content://tree/primary%3ALessons', documentTopTreeUri: 'content://tree/primary%3A', name: 'Lessons' });
+  assert.deepEqual(decodeAndroidFolder(stored), { uri: 'content://tree/primary%3ALessons', documentTopTreeUri: 'content://tree/primary%3A', name: 'Lessons' });
+  assert.equal(describeAutoBackupFolder(stored), 'Lessons');
+  assert.equal(describeAutoBackupFolder('D:\\Backups'), 'D:\\Backups');
+  assert.equal(decodeAndroidFolder('D:\\Backups'), null);
+  assert.equal(decodeAndroidFolder('android-tree:{bad'), null);
 });
