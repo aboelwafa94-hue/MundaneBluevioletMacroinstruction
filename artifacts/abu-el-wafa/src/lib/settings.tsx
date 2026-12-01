@@ -126,6 +126,11 @@ function normalizeWallpaperOverlay(value: unknown, fallback: number) {
 }
 const SettingsCtx = createContext<Ctx | null>(null);
 
+// Keys whose stored value existed but could not be read on this load. The first
+// save after such a read is the mount echo of the fallback, so it is skipped:
+// a failed read can never write defaults over the user's stored preferences.
+const unreadableKeys = new Set<string>();
+
 export function readJSON<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -134,10 +139,15 @@ export function readJSON<T>(key: string, fallback: T): T {
     if (saved === null) return fallback;
     return typeof saved === 'object' && !Array.isArray(saved) ? { ...fallback, ...saved } : saved;
   } catch {
+    unreadableKeys.add(key);
     return fallback;
   }
 }
 export function writeJSON(key: string, v: unknown) {
+  if (unreadableKeys.has(key)) {
+    unreadableKeys.delete(key);
+    return;
+  }
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage full or blocked */ }
 }
 

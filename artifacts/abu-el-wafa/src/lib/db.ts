@@ -186,7 +186,10 @@ async function runOnce<T>(
           reject(e);
         },
       );
-    tx.oncomplete = () => { if (!failed) resolve(result); };
+    tx.oncomplete = () => {
+      if (mode === 'readwrite') ensurePersistentStorage();
+      if (!failed) resolve(result);
+    };
     tx.onerror = () => { if (!failed) reject(tx.error ?? new Error('فشل حفظ البيانات')); };
     tx.onabort = () => { if (!failed) reject(tx.error ?? new Error('أُلغيت عملية الحفظ')); };
   });
@@ -1016,6 +1019,21 @@ export async function storageEstimate(): Promise<{ usage: number; quota: number;
 export async function requestPersistence(): Promise<boolean> {
   if (!navigator.storage?.persist) return false;
   return navigator.storage.persist();
+}
+
+let persistenceRequested = false;
+
+/**
+ * Ask the browser to keep this origin's storage out of eviction. Runs once,
+ * after the first committed write, so it lands on a real save and never on a
+ * page that is only being read. Granted or denied is silent by design.
+ */
+export function ensurePersistentStorage() {
+  if (persistenceRequested) return;
+  persistenceRequested = true;
+  try {
+    void requestPersistence().catch(() => undefined);
+  } catch { /* storage API unavailable */ }
 }
 
 export function formatBytes(n: number) {

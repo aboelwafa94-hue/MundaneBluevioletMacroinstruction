@@ -22,6 +22,7 @@ import {
   annKey, createDoc, createFolderWithDocs, deleteDoc, deleteFolder, formatBytes, listDocs, listFolders, onLibraryChange, putFolder, resetDbConnection, uid, updateDoc,
   type DocMeta, type Folder, type PaperStyle,
 } from '@/lib/db';
+import { listAutoBackupMetas, restoreAutoBackupSnapshot } from '@/lib/auto-backup';
 import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import { recordPdfImportFailure } from '@/lib/pdf-runtime-diagnostics';
 import { friendlyPptxError, inspectPptx, isPptxFilename } from '@/lib/pptx';
@@ -559,6 +560,42 @@ export default function Library() {
   const heading = scope === 'workspaces' ? t('مساحات العمل', 'Workspaces') : query.trim() ? t('نتائج البحث', 'Search results') : activeFolder ? activeFolder.name : scope === 'favorites' ? t('المفضلة', 'Favorites') : scope === 'recent' ? t('آخر ما فتحت', 'Recent') : kind === 'folders' ? t('المجلدات', 'Folders') : t('مكتبتي', 'My library');
   const showFolderGrid = kind === 'folders' && !query.trim();
   const isEmptyLibrary = scope !== 'workspaces' && !loading && !error && docs.length === 0 && folders.length === 0;
+  const [recoverySnapshot, setRecoverySnapshot] = useState<{ id: string; createdAt: number; docCount: number; annotationPages: number } | null>(null);
+  const [recoveryConfirm, setRecoveryConfirm] = useState(false);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  // An empty library is exactly when a snapshot is worth surfacing: look for one
+  // instead of leaving the restore hidden in Settings.
+  useEffect(() => {
+    if (!isEmptyLibrary) { setRecoverySnapshot(null); setRecoveryConfirm(false); return; }
+    let alive = true;
+    listAutoBackupMetas()
+      .then((metas) => {
+        if (!alive) return;
+        const newest = [...metas].sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+        setRecoverySnapshot(newest ? { id: newest.id, createdAt: newest.createdAt, docCount: newest.docCount, annotationPages: newest.annotationPages } : null);
+      })
+      .catch(() => { if (alive) setRecoverySnapshot(null); });
+    return () => { alive = false; };
+  }, [isEmptyLibrary]);
+  const restoreRecoverySnapshot = async () => {
+    if (!recoverySnapshot) return;
+    setRecoveryBusy(true);
+    try {
+      const result = await restoreAutoBackupSnapshot(recoverySnapshot.id);
+      toast({
+        title: t('تمت استعادة النسخة التلقائية', 'Automatic snapshot restored'),
+        description: result.missingDocs > 0
+          ? t(`استُعيدت ${result.restoredPages} صفحة، و${result.missingDocs} ملف في النسخة لم يعد موجودًا في المكتبة`, `${result.restoredPages} pages restored; ${result.missingDocs} files in the snapshot are no longer in the library`)
+          : t(`استُعيدت ${result.restoredPages} صفحة في ${result.restoredDocs} ملف`, `${result.restoredPages} pages in ${result.restoredDocs} files restored`),
+      });
+      setRecoveryConfirm(false);
+      await reload();
+    } catch (error) {
+      toast({ title: t('تعذرت استعادة النسخة', 'Could not restore the snapshot'), description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
 
   return (
     <div
@@ -815,7 +852,32 @@ export default function Library() {
           ) : loading ? (
             <Grid>{Array.from({ length: 8 }).map((_, i) => <div key={i} className="rounded-xl bg-card border border-border overflow-hidden"><div className="aspect-[3/4] shimmer bg-muted" /><div className="p-3 space-y-2"><div className="h-3 w-3/4 rounded bg-secondary" /><div className="h-2.5 w-1/2 rounded bg-secondary" /></div></div>)}</Grid>
           ) : isEmptyLibrary ? (
-            <EmptyLibrary onImport={() => fileRef.current?.click()} onNote={() => setNoteOpen(true)} onSample={createSample} />
+            <div className="space-y-4">
+              {recoverySnapshot && (
+                <div data-testid="banner-empty-library-recovery" className="rounded-2xl border border-[hsl(184_40%_35%)] bg-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm">{t('توجد نسخة تلقائية من مكتبتك', 'An automatic snapshot of your library exists')}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {t(
+                        `${new Date(recoverySnapshot.createdAt).toLocaleString('ar-EG')} · ${recoverySnapshot.docCount} ملف · ${recoverySnapshot.annotationPages} صفحة`,
+                        `${new Date(recoverySnapshot.createdAt).toLocaleString('en-GB')} · ${recoverySnapshot.docCount} files · ${recoverySnapshot.annotationPages} pages`,
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {recoveryConfirm ? (
+                      <>
+                        <button data-testid="button-cancel-restore-empty-library" onClick={() => setRecoveryConfirm(false)} disabled={recoveryBusy} className="h-9 px-3 rounded-lg bg-secondary text-sm">{t('إلغاء', 'Cancel')}</button>
+                        <button data-testid="button-confirm-restore-empty-library" onClick={restoreRecoverySnapshot} disabled={recoveryBusy} className="h-9 px-4 rounded-lg bg-primary text-primary-foreground text-sm">{t('تأكيد الاستعادة', 'Confirm restore')}</button>
+                      </>
+                    ) : (
+                      <button data-testid="button-restore-empty-library" onClick={() => setRecoveryConfirm(true)} className="h-9 px-4 rounded-lg bg-primary text-primary-foreground inline-flex items-center gap-2 text-sm"><RotateCcw className="size-4" />{t('استعادة النسخة', 'Restore snapshot')}</button>
+                    )}
+                  </div>
+                </div>
+              )}
+              <EmptyLibrary onImport={() => fileRef.current?.click()} onNote={() => setNoteOpen(true)} onSample={createSample} />
+            </div>
           ) : showFolderGrid ? (
             <FolderGrid>
               <button data-testid="button-new-folder" onClick={() => setFolderDialog({ mode: 'create' })} className="rounded-xl border border-dashed border-input hover:border-[hsl(var(--gold))] hover:text-[hsl(var(--gold))] text-muted-foreground min-h-[120px] flex flex-col items-center justify-center gap-2 transition-colors">
