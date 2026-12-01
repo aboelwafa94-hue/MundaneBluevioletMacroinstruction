@@ -9,11 +9,12 @@ import {
   readSystemControlBarSettings, saveSystemControlBarSettings, SYSTEM_CONTROL_BAR_KEY,
   type SystemControlBarAction, type SystemControlBarSettings,
 } from '@/lib/system-control-bar';
-import { systemBarCompactSize, snapSystemBarToEdge, type SystemBarDockSide } from '@/lib/system-bar-compact';
+import { systemBarCompactSize, snapSystemBarToEdge, systemBarHiddenPixels, type SystemBarDockSide } from '@/lib/system-bar-compact';
 import { APP_SETTINGS_KEY, readSystemBarTheme, type SystemBarTheme } from '@/lib/system-bar-theme';
 import { readDesktopOverlayStatus, type DesktopOverlayStatus } from '@/lib/desktop-drawing-overlay';
 
 const TUCK_DELAY_MS = 3500;
+const BAR_IDLE_COLLAPSE_MS = 8000;
 const DRAG_THRESHOLD = 5;
 
 function WindowsLogo({ size = 24 }: { size?: number }) {
@@ -114,9 +115,9 @@ export function SystemControlBarWindow() {
   const showMenu = menuOpen && mode === 'bar' && overlayActive;
   const size = systemBarCompactSize(mode, buttons.length, showStop, showMenu);
 
-  const layout = useCallback((side: SystemBarDockSide, y: number, dims: { width: number; height: number }, alwaysOnTop: boolean) => {
+  const layout = useCallback((side: SystemBarDockSide, y: number, dims: { width: number; height: number }, alwaysOnTop: boolean, hidden = 0) => {
     const bounds = { width: Math.max(1, window.screen.availWidth), height: Math.max(1, window.screen.availHeight) };
-    const pos = snapSystemBarToEdge(side, y, dims, bounds);
+    const pos = snapSystemBarToEdge(side, y, dims, bounds, hidden);
     latestY.current = pos.y;
     setScreenPosition(pos);
     return invoke('system_bar_set_layout', { x: pos.x, y: pos.y, width: dims.width, height: dims.height, alwaysOnTop });
@@ -166,8 +167,8 @@ export function SystemControlBarWindow() {
 
   // Re-lay the native window whenever its size or docked side changes.
   useEffect(() => {
-    void layout(dockSide, latestY.current, size, settings.alwaysOnTop).catch((error) => console.error('Could not lay out System Control Bar', error));
-  }, [dockSide, size.width, size.height, settings.alwaysOnTop, layout]);
+    void layout(dockSide, latestY.current, size, settings.alwaysOnTop, systemBarHiddenPixels(mode)).catch((error) => console.error('Could not lay out System Control Bar', error));
+  }, [dockSide, size.width, size.height, settings.alwaysOnTop, layout, mode]);
 
   // The round Windows button tucks into the edge as a small tab when idle.
   useEffect(() => {
@@ -175,6 +176,15 @@ export function SystemControlBarWindow() {
     if (!expanded && !tucked) tuckTimer.current = window.setTimeout(() => setTucked(true), TUCK_DELAY_MS);
     return () => { if (tuckTimer.current !== null) window.clearTimeout(tuckTimer.current); };
   }, [expanded, tucked]);
+
+  // The open bar folds back by itself after a few idle seconds (it used to stay open for good). Any pointer
+  // activity over it, or an open overflow menu, keeps it open.
+  const [barActivity, setBarActivity] = useState(0);
+  useEffect(() => {
+    if (!expanded || menuOpen) return;
+    const timer = window.setTimeout(() => { setExpanded(false); setTucked(false); }, BAR_IDLE_COLLAPSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [expanded, menuOpen, barActivity]);
 
   const beginDrag = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
@@ -205,7 +215,7 @@ export function SystemControlBarWindow() {
     // Snap to the nearest left/right edge.
     const side: SystemBarDockSide = screenPosition.x + size.width / 2 < window.screen.availWidth / 2 ? 'left' : 'right';
     setDockSide(side);
-    const pos = snapSystemBarToEdge(side, latestY.current, size, { width: window.screen.availWidth, height: window.screen.availHeight });
+    const pos = snapSystemBarToEdge(side, latestY.current, size, { width: window.screen.availWidth, height: window.screen.availHeight }, systemBarHiddenPixels(mode));
     setScreenPosition(pos);
     void invoke('system_bar_move', pos).catch(() => undefined);
     setSettings(saveSystemControlBarSettings({ ...readSystemControlBarSettings(), x: pos.x, y: pos.y, edge: side }));
@@ -230,7 +240,7 @@ export function SystemControlBarWindow() {
   ];
 
   return (
-    <main data-testid="system-control-bar-window" data-mode={mode} data-dock={dockSide} data-bar-theme={theme}
+    <main data-testid="system-control-bar-window" data-mode={mode} onPointerMove={() => { if (expanded) setBarActivity((n) => (n + 1) % 1000000); }} onPointerDown={() => { if (expanded) setBarActivity((n) => (n + 1) % 1000000); }} data-dock={dockSide} data-bar-theme={theme}
       data-screen-x={screenPosition.x} data-screen-y={screenPosition.y} dir="ltr"
       className={`flex h-full w-full items-start gap-1 bg-transparent ${dockSide === 'left' ? 'flex-row justify-start' : 'flex-row-reverse justify-start'}`}
       style={{ width: size.width, height: size.height }}>
@@ -252,13 +262,10 @@ export function SystemControlBarWindow() {
       )}
       {mode === 'bar' && (
         <section data-testid="system-control-bar-panel"
-          className={`flex h-full w-[52px] shrink-0 flex-col items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-200 ${panelTone}`}>
-          <button type="button" data-testid="button-system-bar-drag-handle" title={text('اسحب لتحريك الشريط', 'Drag to move')}
-            aria-label={text('اسحب لتحريك الشريط', 'Drag to move')}
-            onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={(event) => endDrag(event)} onPointerCancel={(event) => endDrag(event)}
-            className={`grid h-5 w-full shrink-0 cursor-grab touch-none place-items-center rounded-lg ${light ? 'hover:bg-slate-900/10' : 'hover:bg-white/10'}`}>
-            <span className={`h-1 w-6 rounded-full ${light ? 'bg-slate-400' : 'bg-white/40'}`} />
-          </button>
+          onPointerDown={(event) => { if (event.target === event.currentTarget) beginDrag(event); }}
+          onPointerMove={(event) => { if (event.target === event.currentTarget || drag.current) moveDrag(event); }}
+          onPointerUp={(event) => endDrag(event)} onPointerCancel={(event) => endDrag(event)}
+          className={`flex h-full w-[52px] shrink-0 cursor-grab touch-none flex-col items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-200 ${panelTone}`}>
           {buttons.map((button) => (
             <button key={button.id} type="button" data-testid={`button-system-bar-${button.id}`}
               title={button.label} aria-label={button.label} aria-pressed={button.pressed} onClick={button.onClick}
@@ -273,11 +280,6 @@ export function SystemControlBarWindow() {
               <Power size={14} />
             </button>
           )}
-          <button type="button" data-testid="button-system-bar-collapse" onClick={close}
-            title={text('طي الشريط', 'Collapse')} aria-label={text('طي الشريط', 'Collapse')}
-            className={`mt-auto grid h-6 w-full shrink-0 place-items-center rounded-lg ${light ? 'text-slate-500 hover:bg-slate-900/10' : 'text-white/70 hover:bg-white/10'}`}>
-            {tipSide === 'left' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-          </button>
           {overlayFeedback && <p role="status" data-testid="desktop-overlay-feedback" className="sr-only">{overlayFeedback}</p>}
         </section>
       )}

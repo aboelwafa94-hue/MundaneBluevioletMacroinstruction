@@ -75,7 +75,7 @@ test('System Control Bar settings are discoverable, locally editable, and keep a
   assert.match(center, /button-open-system-control-bar-settings/);
   assert.match(settings, /toggle-system-bar-action-\$\{id\}/);
   assert.match(window, /const has = \(id: SystemControlBarAction\) => settings\.actions\.includes\(id\)/);
-  assert.match(window, /data-testid="button-system-bar-drag-handle"/);
+  assert.doesNotMatch(window, /button-system-bar-drag-handle|button-system-bar-collapse/);
   assert.match(window, /onPointerDown=\{beginDrag\}/);
   assert.match(settings, /if \(!supported\) return/);
   assert.doesNotMatch(settings, /disabled=\{!supported\}/);

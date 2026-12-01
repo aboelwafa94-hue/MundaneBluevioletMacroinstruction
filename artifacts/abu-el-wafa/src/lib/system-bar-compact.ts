@@ -22,7 +22,16 @@ export function systemBarCompactSize(mode: SystemBarMode, buttonCount: number, s
 /** Pin the window flush to the left or right screen edge, keeping its vertical position on screen. */
 export function snapSystemBarToEdge(
   side: SystemBarDockSide, y: number, size: { width: number; height: number }, bounds: { width: number; height: number },
+  hidden = 0,
 ) {
-  const x = side === 'left' ? 0 : Math.max(0, bounds.width - size.width);
+  // `hidden` pixels of the window stay past the screen edge (tucked in); the rest remains visible and clickable.
+  const hide = Math.max(0, Math.min(hidden, Math.floor(size.width / 2)));
+  const x = side === 'left' ? (hide ? -hide : 0) : Math.max(0, bounds.width - size.width) + hide;
   return { x, y: Math.max(0, Math.min(Math.max(0, bounds.height - size.height), Math.round(y))) };
+}
+
+/** The round Windows button (48px icon) sits half inside the edge; the open bar stays fully visible. */
+export const SYSTEM_BAR_LOGO_HIDDEN_PX = 24;
+export function systemBarHiddenPixels(mode: SystemBarMode): number {
+  return mode === 'logo' ? SYSTEM_BAR_LOGO_HIDDEN_PX : 0;
 }

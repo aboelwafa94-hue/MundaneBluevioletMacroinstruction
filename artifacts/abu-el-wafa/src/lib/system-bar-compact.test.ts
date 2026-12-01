@@ -19,3 +19,26 @@ test('snap pins to the nearest edge and clamps vertically', () => {
   assert.equal(snapSystemBarToEdge('right', 5000, size, bounds).y, 984);
   assert.equal(snapSystemBarToEdge('left', -50, size, bounds).y, 0);
 });
+
+import { readFileSync } from 'node:fs';
+import { systemBarHiddenPixels } from './system-bar-compact';
+
+test('the round Windows button tucks half into either edge, the open bar stays fully visible', () => {
+  const bounds = { width: 1920, height: 1040 };
+  const size = { width: 56, height: 56 };
+  const hidden = systemBarHiddenPixels('logo');
+  assert.equal(hidden, 24);
+  assert.deepEqual(snapSystemBarToEdge('left', 300, size, bounds, hidden), { x: -24, y: 300 });
+  assert.deepEqual(snapSystemBarToEdge('right', 300, size, bounds, hidden), { x: 1888, y: 300 });
+  assert.equal(systemBarHiddenPixels('bar'), 0);
+  assert.equal(systemBarHiddenPixels('tab'), 0);
+  assert.deepEqual(snapSystemBarToEdge('right', 300, { width: 56, height: 400 }, bounds, 0), { x: 1864, y: 300 });
+});
+
+test('the open system bar folds back after idle time and its tuck is wired into layout and drop', () => {
+  const src = readFileSync(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
+  assert.match(src, /BAR_IDLE_COLLAPSE_MS/);
+  assert.match(src, /if \(!expanded \|\| menuOpen\) return;/);
+  assert.match(src, /systemBarHiddenPixels\(mode\)\)\.catch/);
+  assert.match(src, /height: window\.screen\.availHeight \}, systemBarHiddenPixels\(mode\)\)/);
+});
