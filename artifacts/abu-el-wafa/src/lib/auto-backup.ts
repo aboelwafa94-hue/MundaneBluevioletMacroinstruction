@@ -7,7 +7,7 @@
  * the manual export in Data settings remains the full off-device backup.
  */
 import type { AnnObj } from './annotations';
-import { readAutoBackupSource, saveAnnotationBatch, type DocMeta, type Folder } from './db';
+import { exportLocalBackup, readAutoBackupSource, saveAnnotationBatch, type DocMeta, type Folder } from './db';
 
 export const AUTO_BACKUP_SETTINGS_KEY = 'aew:auto-backup:v1';
 export const AUTO_BACKUP_DB_NAME = 'abu-el-wafa-auto-backup';
@@ -35,7 +35,15 @@ export interface AutoBackupSettings {
   lastError: string | null;
   lastBytes: number;
   lastSignature: string | null;
+  /** Folder chosen by the user (desktop only). Full backups, with PDF bytes, are written here. */
+  folderPath: string | null;
+  folderSlot: number;
+  folderLastAt: number | null;
+  folderLastSignature: string | null;
+  folderLastError: string | null;
 }
+
+export const AUTO_BACKUP_FOLDER_SLOTS = 3;
 
 export interface AutoBackupAnnotationEntry {
   key: string;
@@ -101,6 +109,11 @@ export function defaultAutoBackupSettings(): AutoBackupSettings {
     lastError: null,
     lastBytes: 0,
     lastSignature: null,
+    folderPath: null,
+    folderSlot: 0,
+    folderLastAt: null,
+    folderLastSignature: null,
+    folderLastError: null,
   };
 }
 
@@ -120,6 +133,11 @@ export function normalizeAutoBackupSettings(value: unknown): AutoBackupSettings 
     lastError: typeof raw.lastError === 'string' && raw.lastError ? raw.lastError : null,
     lastBytes: typeof raw.lastBytes === 'number' && Number.isFinite(raw.lastBytes) && raw.lastBytes > 0 ? raw.lastBytes : 0,
     lastSignature: typeof raw.lastSignature === 'string' && raw.lastSignature ? raw.lastSignature : null,
+    folderPath: typeof raw.folderPath === 'string' && raw.folderPath ? raw.folderPath : null,
+    folderSlot: typeof raw.folderSlot === 'number' && Number.isInteger(raw.folderSlot) && raw.folderSlot >= 0 && raw.folderSlot < AUTO_BACKUP_FOLDER_SLOTS ? raw.folderSlot : 0,
+    folderLastAt: typeof raw.folderLastAt === 'number' && Number.isFinite(raw.folderLastAt) ? raw.folderLastAt : null,
+    folderLastSignature: typeof raw.folderLastSignature === 'string' && raw.folderLastSignature ? raw.folderLastSignature : null,
+    folderLastError: typeof raw.folderLastError === 'string' && raw.folderLastError ? raw.folderLastError : null,
   };
 }
 
@@ -306,11 +324,69 @@ export async function pruneAutoBackups(keep = AUTO_BACKUP_MAX_SNAPSHOTS): Promis
   return doomed;
 }
 
+export function folderBackupFileName(slot: number): string {
+  return `abu-el-wafa-auto-backup-${(slot % AUTO_BACKUP_FOLDER_SLOTS) + 1}.json`;
+}
+
+export function joinBackupPath(folder: string, name: string): string {
+  const separator = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
+  return `${folder.replace(/[\\/]+$/, '')}${separator}${name}`;
+}
+
+export type FolderBackupWriter = (path: string, bytes: Uint8Array) => Promise<void>;
+
+async function defaultFolderWriter(path: string, bytes: Uint8Array): Promise<void> {
+  const { writeFile } = await import('@tauri-apps/plugin-fs');
+  await writeFile(path, bytes);
+}
+
+/** Desktop only: the Android picker cannot return a plain folder path. */
+export function folderBackupSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!('__TAURI_INTERNALS__' in window)) return false;
+  return !/android/i.test(navigator.userAgent);
+}
+
+/** Opens the native folder picker and remembers the choice. Returns null if cancelled. */
+export async function chooseAutoBackupFolder(): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const picked = await open({ directory: true, multiple: false, title: 'اختر مجلد النسخ الاحتياطي التلقائي' });
+  if (typeof picked !== 'string' || !picked) return null;
+  saveAutoBackupSettings({ folderPath: picked, folderLastSignature: null, folderLastError: null });
+  return picked;
+}
+
+async function writeFolderBackup(
+  settings: AutoBackupSettings,
+  signature: string,
+  now: number,
+  writer: FolderBackupWriter,
+): Promise<void> {
+  const folder = settings.folderPath;
+  if (!folder) return;
+  if (settings.folderLastSignature === signature && !settings.folderLastError) return;
+  try {
+    const blob = await exportLocalBackup();
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const slot = settings.folderSlot % AUTO_BACKUP_FOLDER_SLOTS;
+    await writer(joinBackupPath(folder, folderBackupFileName(slot)), bytes);
+    saveAutoBackupSettings({
+      folderSlot: (slot + 1) % AUTO_BACKUP_FOLDER_SLOTS,
+      folderLastAt: now,
+      folderLastSignature: signature,
+      folderLastError: null,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    saveAutoBackupSettings({ folderLastError: message || 'تعذرت الكتابة في المجلد المختار' });
+  }
+}
+
 /**
  * Runs one automatic snapshot when it is due, or unconditionally with `force`.
  * Unchanged lesson data is not duplicated: the run reports `skipped` instead.
  */
-export async function runAutoBackup(options: { force?: boolean; now?: number } = {}): Promise<AutoBackupRunResult> {
+export async function runAutoBackup(options: { force?: boolean; now?: number; folderWriter?: FolderBackupWriter } = {}): Promise<AutoBackupRunResult> {
   const now = options.now ?? Date.now();
   const settings = loadAutoBackupSettings();
   if (!options.force && !isAutoBackupDue(settings, now)) {
@@ -319,8 +395,10 @@ export async function runAutoBackup(options: { force?: boolean; now?: number } =
   try {
     const source = await readAutoBackupSource();
     const signature = autoBackupSignature(source);
+    const writer = options.folderWriter ?? (folderBackupSupported() ? defaultFolderWriter : null);
     if (settings.lastSignature === signature && settings.lastStatus === 'saved') {
       saveAutoBackupSettings({ lastRunAt: now, lastStatus: 'skipped', lastError: null });
+      if (writer) await writeFolderBackup(loadAutoBackupSettings(), signature, now, writer);
       return { status: 'skipped' };
     }
     const payload = buildAutoBackupPayload(source, now, collectPreferences());
@@ -342,6 +420,7 @@ export async function runAutoBackup(options: { force?: boolean; now?: number } =
       lastBytes: bytes,
       lastSignature: signature,
     });
+    if (writer) await writeFolderBackup(loadAutoBackupSettings(), signature, now, writer);
     return { status: 'saved', id: meta.id, bytes };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

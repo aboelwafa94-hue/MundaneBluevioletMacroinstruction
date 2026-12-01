@@ -97,7 +97,7 @@ import {
   storageEstimate,
 } from '@/lib/db';
 import {
-  AUTO_BACKUP_INTERVAL_OPTIONS, deleteAutoBackup, listAutoBackupMetas, loadAutoBackupSettings,
+  AUTO_BACKUP_INTERVAL_OPTIONS, chooseAutoBackupFolder, deleteAutoBackup, folderBackupSupported, listAutoBackupMetas, loadAutoBackupSettings,
   restoreAutoBackupSnapshot, runAutoBackup, saveAutoBackupSettings,
   type AutoBackupMeta, type AutoBackupSettings,
 } from '@/lib/auto-backup';
@@ -1599,6 +1599,23 @@ export default function SettingsCenterPage() {
     } finally {
       setAutoBackupBusy(false);
     }
+  };
+
+  const pickAutoBackupFolder = async () => {
+    try {
+      const folder = await chooseAutoBackupFolder();
+      if (folder) {
+        setAutoBackupSettings(loadAutoBackupSettings());
+        toast({ title: 'تم اختيار مجلد النسخ', description: folder });
+        if (loadAutoBackupSettings().enabled) await createAutoBackupNow();
+      }
+    } catch (error) {
+      toast({ title: 'تعذر اختيار المجلد', description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const clearAutoBackupFolder = () => {
+    setAutoBackupSettings(saveAutoBackupSettings({ folderPath: null, folderLastSignature: null, folderLastError: null }));
   };
 
   const removeAutoBackupSnapshot = async (snapshotId: string) => {
@@ -3431,6 +3448,18 @@ export default function SettingsCenterPage() {
                   <HardDrive className="size-4" />نسخ الآن
                 </button>
               </div>
+              {folderBackupSupported() && (
+                <div data-testid="auto-backup-folder" className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-xs">
+                  <p className="font-medium">مجلد خارجي (نسخة كاملة مع ملفات PDF)</p>
+                  <p dir="ltr" className="break-all text-muted-foreground">{autoBackupSettings.folderPath ?? 'لم يتم اختيار مجلد'}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" data-testid="button-auto-backup-folder" onClick={() => { void pickAutoBackupFolder(); }} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">{autoBackupSettings.folderPath ? 'تغيير المجلد' : 'اختيار مجلد'}</button>
+                    {autoBackupSettings.folderPath && <button type="button" onClick={clearAutoBackupFolder} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">إيقاف النسخ للمجلد</button>}
+                  </div>
+                  {autoBackupSettings.folderLastAt && !autoBackupSettings.folderLastError && <p className="text-muted-foreground">آخر كتابة في المجلد: {new Date(autoBackupSettings.folderLastAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}. يحتفظ بآخر 3 ملفات بالتناوب. الملف غير مشفر، فاختر مجلدًا آمنًا.</p>}
+                  {autoBackupSettings.folderLastError && <p data-testid="text-auto-backup-folder-error" className="text-destructive">تعذرت الكتابة في المجلد: {autoBackupSettings.folderLastError}. اختر المجلد مرة أخرى أو اختر مجلدًا داخل المستندات أو سطح المكتب أو التنزيلات.</p>}
+                </div>
+              )}
               <p data-testid="text-auto-backup-status" className="text-xs text-muted-foreground">{autoBackupStatusText(autoBackupSettings)}</p>
               {autoBackupList.length > 0 && (
                 <ul className="space-y-2">

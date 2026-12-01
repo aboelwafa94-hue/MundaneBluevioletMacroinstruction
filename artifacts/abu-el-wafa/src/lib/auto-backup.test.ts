@@ -6,7 +6,7 @@ import { createDoc, getAnnotations, saveAnnotationBatch } from './db';
 import {
   deleteAutoBackup, isAutoBackupDue, listAutoBackupMetas, normalizeAutoBackupInterval,
   readAutoBackupPayload, restoreAutoBackupSnapshot, runAutoBackup, saveAutoBackupSettings,
-  selectSnapshotsToDelete, type AutoBackupMeta,
+  selectSnapshotsToDelete, folderBackupFileName, joinBackupPath, loadAutoBackupSettings, type AutoBackupMeta,
 } from './auto-backup';
 
 class MemoryStorage {
@@ -101,6 +101,64 @@ test('automatic backup keeps lesson annotations, skips unchanged data, and resto
 
     await deleteAutoBackup(metas[0].id);
     assert.equal((await listAutoBackupMetas()).length, 0);
+  } finally {
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+class TestFileReader {
+  result: string | ArrayBuffer | null = null;
+  onload: ((this: FileReader, event: ProgressEvent<FileReader>) => unknown) | null = null;
+  onerror: ((this: FileReader, event: ProgressEvent<FileReader>) => unknown) | null = null;
+  readAsDataURL(blob: Blob) {
+    void blob.arrayBuffer().then((bytes) => {
+      this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`;
+      this.onload?.call(this as unknown as FileReader, new Event('load') as ProgressEvent<FileReader>);
+    });
+  }
+}
+
+test('folder backup writes a full export, rotates three files, skips unchanged data and records errors', async () => {
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: new MemoryStorage() });
+  Object.defineProperty(globalThis, 'FileReader', { configurable: true, value: TestFileReader });
+  try {
+    assert.equal(joinBackupPath('D:\\Backups\\', 'x.json'), 'D:\\Backups\\x.json');
+    assert.equal(joinBackupPath('/home/a/b/', 'x.json'), '/home/a/b/x.json');
+    assert.equal(folderBackupFileName(4), 'abu-el-wafa-auto-backup-2.json');
+
+    await createDoc(docMeta('doc-folder-1'), new Blob(['pdf-bytes']));
+    await saveAnnotationBatch('doc-folder-1', [['doc-folder-1::page::1', annotation('f1')]]);
+    saveAutoBackupSettings({ enabled: true, folderPath: 'D:\\Backups' });
+
+    const written: Array<{ path: string; text: string }> = [];
+    const writer = async (path: string, bytes: Uint8Array) => { written.push({ path, text: new TextDecoder().decode(bytes) }); };
+
+    await runAutoBackup({ force: true, now: 9_000_000, folderWriter: writer });
+    assert.equal(written.length, 1);
+    assert.equal(written[0].path, 'D:\\Backups\\abu-el-wafa-auto-backup-1.json');
+    const parsed = JSON.parse(written[0].text);
+    assert.equal(parsed.format, 'abu-el-wafa-local-backup');
+    assert.ok(parsed.blobs.some((entry: { key: string }) => entry.key === 'doc-folder-1'));
+
+    await runAutoBackup({ force: true, now: 9_100_000, folderWriter: writer });
+    assert.equal(written.length, 1, 'unchanged data is not rewritten');
+
+    for (let n = 2; n <= 4; n += 1) {
+      await saveAnnotationBatch('doc-folder-1', [['doc-folder-1::page::1', annotation(`f${n}`)]]);
+      await runAutoBackup({ force: true, now: 9_000_000 + n * 1_000_000, folderWriter: writer });
+    }
+    assert.deepEqual(written.map((entry) => entry.path.split('\\').pop()), [
+      'abu-el-wafa-auto-backup-1.json', 'abu-el-wafa-auto-backup-2.json',
+      'abu-el-wafa-auto-backup-3.json', 'abu-el-wafa-auto-backup-1.json',
+    ]);
+
+    await saveAnnotationBatch('doc-folder-1', [['doc-folder-1::page::1', annotation('f9')]]);
+    const failing = async () => { throw new Error('denied'); };
+    const result = await runAutoBackup({ force: true, now: 20_000_000, folderWriter: failing });
+    assert.equal(result.status, 'saved', 'internal snapshot still succeeds');
+    assert.equal(loadAutoBackupSettings().folderLastError, 'denied');
   } finally {
     if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
     else delete (globalThis as { localStorage?: unknown }).localStorage;
