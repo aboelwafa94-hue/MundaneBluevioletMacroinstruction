@@ -3048,7 +3048,18 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const userClosedMateScale = p.presentation.matepadRadialClosedSize / 82;
   const closedMateFitScale = Math.min((viewport.width - 24) / closedMateBaseWidth, (viewport.height - 24) / closedMateBaseHeight);
   const closedMateScale = Math.max(0.5, Math.min(userClosedMateScale, closedMateFitScale));
-  const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
+  const baseOrbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
+  /*
+   * The selected tool carries a 2px ring and every tool with options carries a
+   * badge that sits outside its button, so the arc needs more room between
+   * neighbours than the button size alone. Widen the orbit just enough that
+   * adjacent buttons keep a ring-and-badge gap.
+   */
+  const minNeighbourChord = itemSize + 16;
+  const neighbourStepDegrees = 36 * Math.min(1, mateSpacingFactor);
+  const orbitRadius = isMate
+    ? Math.round(Math.max(baseOrbitRadius, minNeighbourChord / (2 * Math.sin((Math.PI / 180) * neighbourStepDegrees / 2))))
+    : baseOrbitRadius;
   const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
   const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
   const radialParent = rootRef.current?.offsetParent as HTMLElement | null;
