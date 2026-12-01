@@ -2989,6 +2989,10 @@ function Workspace({
     setToolbarPresentation(normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
     setSmartDockState(normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   }, [shortcutOwner]);
+  // The surface the in-memory tool state was loaded for. The write effects only run once it
+  // matches the current surface, so a layer switch never writes the old surface's state into the new key.
+  const [toolStateSurface, setToolStateSurface] = useState(toolSurface);
+  const toolStateReady = toolStateSurface === toolSurface;
   const [penPresets, setPenPresets] = useState<PenPreset[]>(() => readDocumentPenPresets(docId, toolSurface));
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0)));
   const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
@@ -3011,6 +3015,7 @@ function Workspace({
     const nextPresets = readDocumentPenPresets(docId, toolSurface);
     const nextActivePreset = Math.max(0, Math.min(2,
       readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0));
+    setToolStateSurface(toolSurface);
     setPrefs(nextPrefs);
     setPenPresets(nextPresets);
     setActivePenPreset(nextActivePreset);
@@ -3021,7 +3026,7 @@ function Workspace({
       readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)),
     ));
     setDrawingToolSettings(readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset, toolSurface));
-  }, [docId, initialView.prefs, shortcutOwner, toolPrefsStorageKey, viewStateScope]);
+  }, [docId, initialView.prefs, shortcutOwner, toolPrefsStorageKey, toolSurface, viewStateScope]);
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
   const pagePad = isFullscreenPptx ? 0 : 12;
   const bottomPad = isFullscreenPptx ? 0 : 24;
@@ -3188,6 +3193,7 @@ function Workspace({
     }
   }, [docId, toolPrefsStorageKey, viewStorageKey]);
   useEffect(() => {
+    if (!toolStateReady) return;
     const temporaryTool = temporaryTactToolRef.current;
     const storedPrefs = temporaryTool
       ? { ...prefs, tool: temporaryTool.tool, shape: temporaryTool.shape }
@@ -3196,7 +3202,7 @@ function Workspace({
     // The document key stays current on the page layer so the settings screen and the desktop
     // overlay keep reading the same state they always did; the board must not touch it.
     if (layer !== 'board') writeJSON(documentSettingKey(PREFS_KEY, docId), storedPrefs);
-  }, [prefs, docId, layer, toolPrefsStorageKey]);
+  }, [prefs, docId, layer, toolPrefsStorageKey, toolStateReady]);
   useEffect(() => {
     writeJSON(zoomLockStorageKey, zoomLocks);
   }, [zoomLockStorageKey, zoomLocks]);
@@ -3344,16 +3350,18 @@ function Workspace({
     previousFullscreen.current = isFs;
   }, [isFs, applyFitMode, layer, whiteboardDisplay.displayMode, page, zoom, fit, fitRequest, meta?.kind, docId, box.w]);
   useEffect(() => {
+    if (!toolStateReady) return;
     writeJSON(documentSettingKey(PEN_PRESETS_KEY, toolSurface), penPresets);
     if (layer !== 'board') writeJSON(documentSettingKey(PEN_PRESETS_KEY, docId), penPresets);
-  }, [docId, layer, penPresets, toolSurface]);
+  }, [docId, layer, penPresets, toolSurface, toolStateReady]);
   useEffect(() => writeJSON(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), activePenPreset), [activePenPreset, docId]);
   useEffect(() => writeJSON(documentSettingKey(QUICK_COLORS_KEY, docId), quickColors), [docId, quickColors]);
   useEffect(() => writeJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), quickColorOpacities), [docId, quickColorOpacities]);
   useEffect(() => {
+    if (!toolStateReady) return;
     writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, toolSurface), drawingToolSettings);
     if (layer !== 'board') writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), drawingToolSettings);
-  }, [docId, drawingToolSettings, layer, toolSurface]);
+  }, [docId, drawingToolSettings, layer, toolSurface, toolStateReady]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
   useEffect(() => writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports), [pressureInputReports]);
   useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);
