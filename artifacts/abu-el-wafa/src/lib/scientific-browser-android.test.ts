@@ -47,3 +47,11 @@ test('every bridge method checks the app WebView is on the app origin first', ()
   assert.equal([...bridge.matchAll(/if \(!trusted\(\)\)/g)].length, 4);
   assert.match(bridge, /host == "tauri\.localhost"/);
 });
+
+test('an incoming VIEW intent brings the existing task to the front without changing launch mode', () => {
+  assert.match(main, /override fun onNewIntent\(intent: Intent\)/);
+  assert.match(main, /super\.onNewIntent\(intent\)/);
+  assert.match(main, /appTasks\?\.firstOrNull\(\)\?\.moveToFront\(\)/);
+  assert.match(manifest, /android:launchMode="singleTask"/);
+  assert.match(manifest, /android:mimeType="application\/pdf"/);
+});

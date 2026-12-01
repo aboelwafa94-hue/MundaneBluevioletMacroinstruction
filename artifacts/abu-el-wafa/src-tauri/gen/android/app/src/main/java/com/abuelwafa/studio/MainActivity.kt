@@ -48,6 +48,23 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /**
+   * A PDF sent to an already-running app (e.g. from Telegram "Open with") arrives here. Tauri's own handler reads the
+   * intent data; this only makes sure the app's task is actually shown instead of staying behind the sender.
+   */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (intent.action == Intent.ACTION_VIEW) bringTaskToFront()
+  }
+
+  private fun bringTaskToFront() {
+    runCatching {
+      val manager = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+      manager?.appTasks?.firstOrNull()?.moveToFront()
+    }.onFailure { Log.w("AEW_INTENT", "could not bring task to front: ${it.javaClass.simpleName}") }
+  }
+
   /** Scientific Browser bridge: attached to the app's own local pages only. */
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
