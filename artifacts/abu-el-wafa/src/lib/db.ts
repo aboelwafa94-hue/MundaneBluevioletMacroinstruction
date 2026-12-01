@@ -378,6 +378,62 @@ export async function readAutoBackupSource(): Promise<{
   });
 }
 
+/** One document with its bytes and every stored annotation or board page key. */
+export async function readLessonSource(docId: string): Promise<{
+  doc: DocMeta;
+  blob: Blob | undefined;
+  annotations: Array<{ key: string; value: { objects: AnnObj[]; updatedAt: number } }>;
+} | null> {
+  return await run(['docs', 'blobs', 'annotations'], 'readonly', async (tx) => {
+    const doc = (await req(tx.objectStore('docs').get(docId))) as DocMeta | undefined;
+    if (!doc) return null;
+    const blob = (await req(tx.objectStore('blobs').get(docId))) as Blob | undefined;
+    const store = tx.objectStore('annotations');
+    const range = IDBKeyRange.bound(`${docId}::`, `${docId}::\uffff`);
+    const keys = await req(store.getAllKeys(range));
+    const values = await req(store.getAll(range) as IDBRequest<Array<{ objects: AnnObj[]; updatedAt: number }>>);
+    return {
+      doc,
+      blob: blob instanceof Blob ? blob : undefined,
+      annotations: keys.map((key, index) => ({ key: String(key), value: values[index] })),
+    };
+  });
+}
+
+/**
+ * Adds one lesson. With `replaceExisting` the lesson's own annotation keys are cleared first;
+ * nothing outside this document id is ever touched.
+ */
+export async function writeLessonRecords(input: {
+  meta: DocMeta;
+  blob?: Blob;
+  annotations: Array<{ key: string; value: { objects: AnnObj[]; updatedAt: number } }>;
+  replaceExisting: boolean;
+}): Promise<void> {
+  const { meta } = input;
+  await run(['docs', 'blobs', 'annotations'], 'readwrite', async (tx) => {
+    const annStore = tx.objectStore('annotations');
+    if (input.replaceExisting) {
+      const range = IDBKeyRange.bound(`${meta.id}::`, `${meta.id}::\uffff`);
+      const old = await req(annStore.getAllKeys(range));
+      for (const key of old) {
+        if (String(key).includes('::recycle::')) continue;
+        await req(annStore.delete(key));
+      }
+    }
+    await req(tx.objectStore('docs').put(meta));
+    if (input.blob) await req(tx.objectStore('blobs').put(input.blob, meta.id));
+    for (const entry of input.annotations) {
+      if (!entry.key.startsWith(`${meta.id}::`)) throw new Error('مفتاح تعليقات غير صالح');
+      await req(annStore.put(entry.value, entry.key));
+    }
+  });
+  if (input.blob) invalidatePdfCaches(meta.id);
+  emit();
+}
+
+export const lessonBlobToBase64 = (blob: Blob) => blobToBase64(blob);
+
 /** Writes several page layers + touches doc.updatedAt atomically. */
 export async function saveAnnotationBatch(docId: string, entries: Array<[string, AnnObj[]]>) {
   const now = Date.now();

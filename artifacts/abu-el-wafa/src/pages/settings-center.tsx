@@ -96,11 +96,17 @@ import {
   clearAllData, exportLocalBackup, formatBytes, importLocalBackup, isEncryptedBackupFile, requestPersistence, restoreDeletedDocument,
   storageEstimate,
 } from '@/lib/db';
+import type { DocMeta } from '@/lib/db';
 import {
   AUTO_BACKUP_INTERVAL_OPTIONS, chooseAutoBackupFolder, deleteAutoBackup, folderBackupSupported, listAutoBackupMetas, loadAutoBackupSettings,
   restoreAutoBackupSnapshot, runAutoBackup, saveAutoBackupSettings,
   type AutoBackupMeta, type AutoBackupSettings,
 } from '@/lib/auto-backup';
+import {
+  exportLessonPackage, importLessonPackage, isEncryptedLessonFile, listLessonChoices, readLessonPackageFile,
+  type LessonImportMode,
+} from '@/lib/lesson-package';
+import { saveLessonPackageFile } from '@/lib/lesson-package-file';
 import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
 import { AUDIT_LOG_LIMIT, listAuditEvents, logAuditEvent, verifyAuditChain, type AuditChainResult, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
 import { clearTrash, listTrashEntries, removeTrashEntry, TRASH_ENTRY_LIMIT, type TrashEntry } from '@/lib/trash';
@@ -323,6 +329,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'pdf-runtime-check': ['تشخيص استيراد PDF', 'PDF import diagnostics', 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.', 'Local PDF.js and WebView2 test; no filenames or data are sent.'],
   'backup-export': ['تصدير نسخة محلية', 'Export local backup', 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.', 'Export documents, source files, and settings as JSON.'],
   'backup-import': ['استعادة نسخة محلية', 'Restore local backup', 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.', 'Restore local data from a selected backup.'],
+  'lesson-transfer': ['نقل درس', 'Lesson transfer', 'تصدير درس واحد بكتابه وكتابتك وصفحات السبورة واستيراده دون استبدال المكتبة.', 'Export one lesson with its book, annotations and board pages and import it without replacing the library.'],
   'auto-backup': ['نسخ احتياطي تلقائي', 'Automatic backup', 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.', 'Periodic internal copy of annotations, boards, document records and settings.'],
   'erase-data': ['حذف بيانات المكتبة', 'Delete library data', 'حذف المستندات والتعليقات المحلية بعد التأكيد.', 'Delete local documents and annotations after confirmation.'],
   'radial-layout-note': ['ملاحظات تخطيط الراديال', 'Radial layout notes', 'التخطيطات المتاحة وإعدادات تخصيص الراديال.', 'Available layouts and radial customization options.'],
@@ -387,6 +394,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
+  { id: 'lesson-transfer', categoryId: 'data', title: 'نقل درس', description: 'تصدير درس واحد بكتابه وكتابتك وصفحات السبورة واستيراده على جهاز آخر دون استبدال المكتبة.' },
   { id: 'auto-backup', categoryId: 'data', title: 'نسخ احتياطي تلقائي', description: 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.' },
   { id: 'erase-data', categoryId: 'data', title: 'حذف بيانات المكتبة', description: 'حذف المستندات والتعليقات المحلية بعد التأكيد.' },
 ];
@@ -776,6 +784,15 @@ export default function SettingsCenterPage() {
   const [autoBackupList, setAutoBackupList] = useState<AutoBackupMeta[]>([]);
   const [autoBackupBusy, setAutoBackupBusy] = useState(false);
   const [confirmAutoRestore, setConfirmAutoRestore] = useState<string | null>(null);
+  const [lessonChoices, setLessonChoices] = useState<DocMeta[]>([]);
+  const [lessonDocId, setLessonDocId] = useState('');
+  const [lessonBusy, setLessonBusy] = useState(false);
+  const [lessonEncrypt, setLessonEncrypt] = useState(false);
+  const [lessonPassphrase, setLessonPassphrase] = useState('');
+  const [lessonImportFile, setLessonImportFile] = useState<File | null>(null);
+  const [lessonImportEncrypted, setLessonImportEncrypted] = useState(false);
+  const [lessonImportPassphrase, setLessonImportPassphrase] = useState('');
+  const [lessonImportMode, setLessonImportMode] = useState<LessonImportMode>('copy');
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditRefresh, setAuditRefresh] = useState(0);
   const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
@@ -794,6 +811,9 @@ export default function SettingsCenterPage() {
     verifyAuditChain()
       .then((result) => { if (alive) setAuditChain(result); })
       .catch(() => { if (alive) setAuditChain(null); });
+    listLessonChoices()
+      .then((docs) => { if (alive) { setLessonChoices(docs); setLessonDocId((current) => current || docs[0]?.id || ''); } })
+      .catch(() => { if (alive) setLessonChoices([]); });
     listAutoBackupMetas()
       .then((metas) => { if (alive) setAutoBackupList(metas); })
       .catch(() => { if (alive) setAutoBackupList([]); });
@@ -1559,6 +1579,49 @@ export default function SettingsCenterPage() {
       toast({ title: t('تعذر استعادة النسخة', 'Could not restore backup'), description: (error as Error).message, variant: 'destructive' });
     } finally {
       setBackupBusy(false);
+    }
+  };
+
+  const exportLesson = async () => {
+    if (!lessonDocId) return;
+    if (lessonEncrypt && lessonPassphrase.length < MIN_BACKUP_PASSPHRASE_LENGTH) {
+      toast({ title: 'كلمة المرور قصيرة', description: `استخدم ${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل.`, variant: 'destructive' });
+      return;
+    }
+    setLessonBusy(true);
+    try {
+      const { blob, fileName, pages } = await exportLessonPackage(lessonDocId, lessonEncrypt ? { passphrase: lessonPassphrase } : undefined);
+      const outcome = await saveLessonPackageFile(blob, fileName);
+      if (outcome !== 'cancelled') toast({ title: 'تم تصدير الدرس', description: `${pages} صفحة بكتابتها · ${formatBytes(blob.size)}` });
+    } catch (error) {
+      toast({ title: 'تعذر تصدير الدرس', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setLessonBusy(false);
+    }
+  };
+
+  const selectLessonFile = async (file: File | null) => {
+    setLessonImportFile(file);
+    setLessonImportPassphrase('');
+    setLessonImportEncrypted(file ? await isEncryptedLessonFile(file) : false);
+  };
+
+  const importLesson = async () => {
+    if (!lessonImportFile) return;
+    setLessonBusy(true);
+    try {
+      const { lesson } = await readLessonPackageFile(lessonImportFile, lessonImportPassphrase);
+      const result = await importLessonPackage(lesson, lessonImportMode);
+      toast({
+        title: result.mode === 'replace' ? 'تم تحديث الدرس' : result.existed ? 'تم استيراد الدرس كنسخة جديدة' : 'تم استيراد الدرس',
+        description: `${result.title} · ${result.pages} صفحة بكتابتها`,
+      });
+      setLessonImportFile(null);
+      setLessonChoices(await listLessonChoices());
+    } catch (error) {
+      toast({ title: 'تعذر استيراد الدرس', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setLessonBusy(false);
     }
   };
 
@@ -3425,6 +3488,35 @@ export default function SettingsCenterPage() {
                 <input data-testid="input-restore-passphrase" type="password" autoComplete="current-password" value={restorePassphrase} onChange={(event) => setRestorePassphrase(event.target.value)} placeholder="كلمة مرور النسخة" className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />
               </div>
             )}
+          </SettingCard>
+          <SettingCard id="lesson-transfer" title="نقل درس إلى جهاز آخر" description="يصدّر درسًا واحدًا في ملف واحد: الكتاب والكتابة وصفحات السبورة وآخر موضع. الاستيراد يضيف الدرس فقط ولا يستبدل باقي المكتبة.">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select data-testid="select-lesson-export" value={lessonDocId} onChange={(event) => setLessonDocId(event.target.value)} className="max-w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs">
+                  {lessonChoices.length === 0 && <option value="">لا توجد دروس</option>}
+                  {lessonChoices.map((doc) => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
+                </select>
+                <button type="button" data-testid="button-lesson-export" disabled={lessonBusy || !lessonDocId} onClick={() => { void exportLesson(); }} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-primary px-3 text-xs text-primary-foreground disabled:opacity-50"><HardDrive className="size-4" />تصدير الدرس</button>
+              </div>
+              <label className="flex items-center gap-2 text-xs">
+                <input data-testid="checkbox-lesson-encrypt" type="checkbox" checked={lessonEncrypt} onChange={(event) => setLessonEncrypt(event.target.checked)} />
+                تشفير الملف بكلمة مرور (اختياري)
+              </label>
+              {lessonEncrypt && <input type="password" autoComplete="new-password" value={lessonPassphrase} onChange={(event) => setLessonPassphrase(event.target.value)} placeholder={`كلمة المرور (${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل)`} className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />}
+              <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-xs">
+                <p className="font-medium">استيراد درس</p>
+                <input data-testid="input-lesson-import" type="file" accept=".json,application/json" onChange={(event) => { void selectLessonFile(event.target.files?.[0] ?? null); }} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
+                {lessonImportEncrypted && <input type="password" autoComplete="current-password" value={lessonImportPassphrase} onChange={(event) => setLessonImportPassphrase(event.target.value)} placeholder="كلمة مرور الملف" className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground">لو الدرس موجود عندي:</span>
+                  <select data-testid="select-lesson-import-mode" value={lessonImportMode} onChange={(event) => setLessonImportMode(event.target.value as LessonImportMode)} className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs">
+                    <option value="copy">أضفه كنسخة جديدة (آمن)</option>
+                    <option value="replace">حدّث الدرس الموجود (يستبدل كتابته الحالية)</option>
+                  </select>
+                  <button type="button" data-testid="button-lesson-import" disabled={lessonBusy || !lessonImportFile || (lessonImportEncrypted && !lessonImportPassphrase)} onClick={() => { void importLesson(); }} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs disabled:opacity-40 hover:bg-secondary"><Upload className="size-4" />استيراد</button>
+                </div>
+              </div>
+            </div>
           </SettingCard>
           <SettingCard id="auto-backup" title="نسخ احتياطي تلقائي" description="نسخة داخلية دورية لتعليقاتك وسبوراتك وبيانات ملفاتك وإعداداتك، محفوظة في قاعدة بيانات منفصلة عن المكتبة. لا تنسخ ملفات PDF نفسها، فحجمها صغير.">
             <div className="space-y-3">
