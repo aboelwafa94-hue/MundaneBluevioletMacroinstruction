@@ -177,6 +177,12 @@ function normalizeRemoteEntry(entry: NativeEntry): LocalSyncRemoteEntry {
   return { id: entry.relativePath, name: entry.name, kind: entry.kind, detailLabel };
 }
 
+// The host publishes its pairing code before its own readiness probe finishes, so the screen
+// surfaces the code while the start call is still pending instead of waiting for it.
+const START_CODE_POLL_MS = 400;
+// Never leave the screen at starting: after this the snapshot decides, not the pending call.
+const START_SETTLE_MS = 8000;
+
 export default function LocalSyncPage() {
   const [, navigate] = useLocation();
   const native = useMemo(() => isTauri(), []);
@@ -710,9 +716,34 @@ export default function LocalSyncPage() {
     }),
     onStartLocalHost: () => runAction(async () => {
       setConnectionState('starting');
-      const result = await invoke<NativeSnapshot>('local_sync_start_host');
-      setSnapshot(result);
-      setConnectionState('host');
+      const started = invoke<NativeSnapshot>('local_sync_start_host');
+      // Keep the original promise usable without leaving an unhandled rejection behind.
+      started.catch(() => undefined);
+      const poll = window.setInterval(() => {
+        void invoke<NativeSnapshot>('local_sync_get_snapshot').then((current) => {
+          if (!current.hostActive) return;
+          setSnapshot(current);
+          setConnectionState((state) => (state === 'starting' ? 'host' : state));
+        }).catch(() => undefined);
+      }, START_CODE_POLL_MS);
+      try {
+        const result = await Promise.race([
+          started,
+          new Promise<NativeSnapshot>((resolve, reject) => {
+            window.setTimeout(() => {
+              void invoke<NativeSnapshot>('local_sync_get_snapshot')
+                .then((current) => (current.hostActive
+                  ? resolve(current)
+                  : reject(new Error('تعذر بدء الاتصال المحلي في الوقت المتوقع. جرّب مرة أخرى.'))))
+                .catch(reject);
+            }, START_SETTLE_MS);
+          }),
+        ]);
+        setSnapshot(result);
+        setConnectionState('host');
+      } finally {
+        window.clearInterval(poll);
+      }
     }),
     onStopLocalHost: () => runAction(async () => {
       const result = await invoke<NativeSnapshot>('local_sync_stop_host');

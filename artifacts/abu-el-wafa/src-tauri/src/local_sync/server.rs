@@ -20,7 +20,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tauri::{AppHandle, Emitter};
-use tokio::{fs::File as AsyncFile, io::AsyncWriteExt, time::sleep};
+use tokio::{fs::File as AsyncFile, io::AsyncWriteExt, net::TcpStream, time::sleep, time::timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::io::ReaderStream;
 
@@ -117,10 +117,13 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     let certificate_task_handle = certificate_handle.clone();
     let certificate_router = certificate_router.clone();
     let certificate_task = tokio::spawn(async move {
-      let _ = axum_server::bind(certificate_address)
+      if let Err(error) = axum_server::bind(certificate_address)
         .handle(certificate_task_handle)
         .serve(certificate_router.into_make_service())
-        .await;
+        .await
+      {
+        eprintln!("Local sync certificate listener failed on {certificate_address}: {error}");
+      }
     });
 
     let secure_handle = Handle::new();
@@ -128,10 +131,13 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     let secure_router = secure_router.clone();
     let tls_config = tls_config.clone();
     let secure_task = tokio::spawn(async move {
-      let _ = axum_server::bind_rustls(secure_address, tls_config)
+      if let Err(error) = axum_server::bind_rustls(secure_address, tls_config)
         .handle(secure_task_handle)
         .serve(secure_router.into_make_service())
-        .await;
+        .await
+      {
+        eprintln!("Local sync secure listener failed on {secure_address}: {error}");
+      }
     });
     handles.push(certificate_handle);
     handles.push(secure_handle);
@@ -925,9 +931,36 @@ fn local_private_addresses() -> Result<Vec<Ipv4Addr>, String> {
       _ => None,
     })
     .collect::<Vec<_>>();
-  addresses.sort();
+  // A real LAN address is the one to advertise and probe. Link-local survives only when nothing
+  // else exists (ad-hoc or hotspot networks); virtual adapter ranges are kept last.
+  if addresses.iter().any(|ip| !ip.is_link_local()) {
+    addresses.retain(|ip| !ip.is_link_local());
+  }
+  addresses.sort_by_key(|ip| (is_virtual_adapter_address(*ip), *ip));
   addresses.dedup();
   Ok(addresses)
+}
+
+/// Ranges used by Docker, WSL, VirtualBox and similar adapters that are not the machine's LAN.
+fn is_virtual_adapter_address(ip: Ipv4Addr) -> bool {
+  let octets = ip.octets();
+  (octets[0] == 172 && (17..=31).contains(&octets[1]))
+    || (octets[0] == 192 && octets[1] == 168 && octets[2] == 56)
+    || (octets[0] == 10 && octets[1] == 0 && octets[2] == 2)
+    || ip.is_link_local()
+}
+
+/// How long a self-probe may take before the address counts as filtered rather than dead.
+const HOST_PROBE_TIMEOUT_MS: u64 = 1500;
+
+async fn probe_host_port(addr: SocketAddr) -> Result<(), String> {
+  match timeout(Duration::from_millis(HOST_PROBE_TIMEOUT_MS), TcpStream::connect(addr)).await {
+    Ok(Ok(_stream)) => Ok(()),
+    // The connection was refused: nothing is listening on that port.
+    Ok(Err(_)) => Err(format!("تعذر فتح المنفذ {addr}.")),
+    // A dropped packet (Windows Firewall) looks like a hang. The listener is bound, so keep going.
+    Err(_) => Ok(()),
+  }
 }
 
 async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> {
@@ -936,6 +969,11 @@ async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> 
     let Some(host) = host.as_ref() else {
       return Err("لم يبدأ المضيف المحلي.".into());
     };
+    // A listener that already exited means its port could not be bound: report that instead of
+    // leaving the caller waiting on a host that will never answer.
+    if host.tasks.iter().any(|task| task.is_finished()) {
+      return Err("تعذر فتح منافذ الاتصال المحلي. قد يكون المنفذ مستخدماً من برنامج آخر.".into());
+    }
     host.address_label
       .split("  ·  ")
       .next()
@@ -947,12 +985,8 @@ async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> 
     .map_err(|_| "تعذر تحويل عنوان الشبكة المحلية.".to_string())?
     .next()
     .ok_or_else(|| "تعذر تحويل عنوان الشبكة المحلية.".to_string())?;
-  tokio::net::TcpStream::connect(addr)
-    .await
-    .map_err(|_| "تعذر فتح منفذ الاتصال المشفر على الشبكة المحلية.".to_string())?;
-  tokio::net::TcpStream::connect(SocketAddr::new(addr.ip(), CERT_PORT))
-    .await
-    .map_err(|_| "تعذر فتح منفذ تعريف الشهادة على الشبكة المحلية.".to_string())?;
+  probe_host_port(addr).await?;
+  probe_host_port(SocketAddr::new(addr.ip(), CERT_PORT)).await?;
   Ok(())
 }
 
