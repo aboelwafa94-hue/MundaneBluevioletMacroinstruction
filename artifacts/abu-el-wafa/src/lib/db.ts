@@ -54,6 +54,30 @@ const ADVICE_IMAGE_BLOB_PREFIX = 'aew:advice-image:';
 const STICKER_IMAGE_BLOB_PREFIX = 'aew:sticker-image:';
 export type ThemeWallpaper = 'dark' | 'light';
 let dbPromise: Promise<IDBDatabase> | null = null;
+let cachedDb: IDBDatabase | null = null;
+
+/**
+ * Drop the cached connection so the next request opens a fresh one.
+ * Never deletes, recreates or clears stored data; only forgets the handle.
+ */
+export function resetDbConnection() {
+  dbPromise = null;
+  cachedDb = null;
+}
+
+/** Forget a connection once the browser has closed it, so later work reopens. */
+function dropConnection(db: IDBDatabase) {
+  if (cachedDb !== db) return;
+  resetDbConnection();
+}
+
+/** Raised when the cached connection was closed before a transaction could start. */
+class ClosedConnectionError extends Error {
+  constructor() {
+    super('قاعدة البيانات المحلية أُعيد فتحها');
+    this.name = 'ClosedConnectionError';
+  }
+}
 
 export function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
@@ -87,7 +111,18 @@ export function openDb(): Promise<IDBDatabase> {
           return;
         }
         settled = true;
-        db.onversionchange = () => db.close();
+        cachedDb = db;
+        // A schema upgrade requested by another window or tab closes this
+        // connection. Forgetting it lets the next request reopen instead of
+        // reusing a closed handle, which fails every transaction with
+        // "The database connection is closing" until the app restarts.
+        db.onversionchange = () => {
+          db.close();
+          dropConnection(db);
+        };
+        // The browser can also close the connection on its own (storage
+        // pressure, a renderer restart, the origin's data being cleared).
+        db.onclose = () => dropConnection(db);
         resolve(db);
       };
       req.onerror = () => fail(req.error ?? new Error('تعذر فتح قاعدة البيانات المحلية'));
@@ -110,11 +145,35 @@ async function run<T>(
   mode: IDBTransactionMode,
   fn: (tx: IDBTransaction) => Promise<T> | T,
 ): Promise<T> {
+  try {
+    return await runOnce(stores, mode, fn);
+  } catch (error) {
+    // The connection was closed under us (see dropConnection). Nothing ran yet,
+    // so reopening once and retrying cannot duplicate a write.
+    if (!(error instanceof ClosedConnectionError)) throw error;
+    resetDbConnection();
+    return runOnce(stores, mode, fn);
+  }
+}
+
+async function runOnce<T>(
+  stores: string[],
+  mode: IDBTransactionMode,
+  fn: (tx: IDBTransaction) => Promise<T> | T,
+): Promise<T> {
   const db = await openDb();
-  return new Promise<T>((resolve, reject) => {
-    const tx = mode === 'readwrite'
+  let tx: IDBTransaction;
+  try {
+    tx = mode === 'readwrite'
       ? db.transaction(stores, mode, { durability: 'strict' })
       : db.transaction(stores, mode);
+  } catch (error) {
+    // "The database connection is closing": the handle was closed while the
+    // request waited. Forget it so the caller can reopen and retry.
+    dropConnection(db);
+    throw new ClosedConnectionError();
+  }
+  return new Promise<T>((resolve, reject) => {
     let result: T;
     let failed = false;
     Promise.resolve()

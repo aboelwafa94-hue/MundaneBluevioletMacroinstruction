@@ -19,7 +19,7 @@ import { WorkspaceSnapshotsView } from '@/components/workspace-snapshots-view';
 import { useCalculator } from '@/components/calculator';
 import { BrandMark } from '@/components/brand';
 import {
-  annKey, createDoc, createFolderWithDocs, deleteDoc, deleteFolder, formatBytes, listDocs, listFolders, onLibraryChange, putFolder, uid, updateDoc,
+  annKey, createDoc, createFolderWithDocs, deleteDoc, deleteFolder, formatBytes, listDocs, listFolders, onLibraryChange, putFolder, resetDbConnection, uid, updateDoc,
   type DocMeta, type Folder, type PaperStyle,
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
@@ -810,7 +810,7 @@ export default function Library() {
               <AlertTriangle className="mx-auto size-8 text-destructive mb-3" />
               <p className="font-semibold mb-1">{t('تعذر فتح المكتبة المحلية', 'Could not open local library')}</p>
               <p data-testid="text-library-error" className="text-sm text-muted-foreground mb-5">{error}</p>
-              <button data-testid="button-retry-library" onClick={reload} className="h-9 px-4 rounded-lg bg-secondary inline-flex items-center gap-2 text-sm"><RotateCcw className="size-4" />{t('إعادة المحاولة', 'Retry')}</button>
+              <button data-testid="button-retry-library" onClick={() => { resetDbConnection(); void reload(); }} className="h-9 px-4 rounded-lg bg-secondary inline-flex items-center gap-2 text-sm"><RotateCcw className="size-4" />{t('إعادة المحاولة', 'Retry')}</button>
             </div>
           ) : loading ? (
             <Grid>{Array.from({ length: 8 }).map((_, i) => <div key={i} className="rounded-xl bg-card border border-border overflow-hidden"><div className="aspect-[3/4] shimmer bg-muted" /><div className="p-3 space-y-2"><div className="h-3 w-3/4 rounded bg-secondary" /><div className="h-2.5 w-1/2 rounded bg-secondary" /></div></div>)}</Grid>
