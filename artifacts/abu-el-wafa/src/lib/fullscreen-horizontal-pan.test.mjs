@@ -39,7 +39,7 @@ test('the workspace wires the auto lock into the pan lock ref', async () => {
   assert.match(workspace, /const horizontalPanAutoLocked = shouldAutoLockHorizontalPan\(\{/);
   assert.match(
     workspace,
-    /horizontalPanLockedRef\.current = \(\(isPdfFullscreen \|\| isFullscreenPptx\) && \(horizontalPanLocked \|\| horizontalPanAutoLocked\)\) \|\| \(normalReaderLockScope && horizontalPanAutoLocked\);/,
+    /horizontalPanLockedRef\.current = !pageSettings\.freePaperMovement\s+&& \(\(\(isPdfFullscreen \|\| isFullscreenPptx\) && \(horizontalPanLocked \|\| horizontalPanAutoLocked\)\) \|\| \(normalReaderLockScope && horizontalPanAutoLocked\)\);/,
   );
 });
 
@@ -50,4 +50,16 @@ test('normal mode fit-width also locks sideways drift (tablet report), except ho
   // The pure helper locks a width fit once it is told the reader is in scope, windowed or not.
   assert.equal(shouldAutoLockHorizontalPan({ fullscreen: true, fit: 'width', contentWidth: 1000, viewportWidth: 1000, horizontalPadding: 12 }), true);
   assert.equal(shouldAutoLockHorizontalPan({ fullscreen: true, fit: null, contentWidth: 1600, viewportWidth: 1000, horizontalPadding: 12 }), false);
+});
+
+test('Free paper movement is an opt-in page setting (default off) that bypasses every horizontal pan lock', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const ws = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const ps = await readFile(new URL('./page-settings.ts', import.meta.url), 'utf8');
+  const panel = await readFile(new URL('../components/page-settings-panel.tsx', import.meta.url), 'utf8');
+  assert.match(ps, /freePaperMovement: false,/);
+  assert.match(ps, /freePaperMovement: saved\.freePaperMovement === true/);
+  assert.match(ws, /horizontalPanLockedRef\.current = !pageSettings\.freePaperMovement/);
+  assert.match(ws, /if \(!horizontalPanAutoLocked \|\| pageSettings\.freePaperMovement\) return;/);
+  assert.match(panel, /toggle-free-paper-movement/);
 });

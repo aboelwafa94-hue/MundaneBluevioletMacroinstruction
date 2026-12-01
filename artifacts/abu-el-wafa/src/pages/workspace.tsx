@@ -3792,14 +3792,15 @@ function Workspace({
     viewportWidth: box.w,
     horizontalPadding: pagePad,
   });
-  horizontalPanLockedRef.current = ((isPdfFullscreen || isFullscreenPptx) && (horizontalPanLocked || horizontalPanAutoLocked)) || (normalReaderLockScope && horizontalPanAutoLocked);
+  horizontalPanLockedRef.current = !pageSettings.freePaperMovement
+    && (((isPdfFullscreen || isFullscreenPptx) && (horizontalPanLocked || horizontalPanAutoLocked)) || (normalReaderLockScope && horizontalPanAutoLocked));
   useEffect(() => {
-    if (!horizontalPanAutoLocked) return;
+    if (!horizontalPanAutoLocked || pageSettings.freePaperMovement) return;
     const el = containerRef.current;
     if (!el) return;
     const centeredLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
     if (Math.abs(el.scrollLeft - centeredLeft) > 1) el.scrollLeft = centeredLeft;
-  }, [horizontalPanAutoLocked, layout, zoom, fit, box.w]);
+  }, [horizontalPanAutoLocked, pageSettings.freePaperMovement, layout, zoom, fit, box.w]);
   layoutRef.current = layout;
   const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
   const rotateCurrentPageBy = (delta: number) => {
