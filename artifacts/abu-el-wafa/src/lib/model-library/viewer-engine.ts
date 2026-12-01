@@ -151,7 +151,10 @@ export class ModelViewerEngine {
     const box = new Box3().setFromObject(this.root);
     const sphere = box.getBoundingSphere(new Sphere());
     const radius = Math.max(sphere.radius, 1e-3);
-    const distance = radius / Math.sin((this.camera.fov * Math.PI) / 360) * 1.1;
+    // Fit the sphere in both directions: on a portrait screen the horizontal field of view is the narrow one.
+    const verticalHalf = (this.camera.fov * Math.PI) / 360;
+    const horizontalHalf = Math.atan(Math.tan(verticalHalf) * Math.max(this.camera.aspect, 0.1));
+    const distance = radius / Math.sin(Math.min(verticalHalf, horizontalHalf)) * 1.1;
     this.home.target.copy(sphere.center);
     this.home.position.copy(sphere.center).add(new Vector3(0.55, 0.6, 0.9).normalize().multiplyScalar(distance));
     this.camera.near = Math.max(radius / 1000, 1e-4);

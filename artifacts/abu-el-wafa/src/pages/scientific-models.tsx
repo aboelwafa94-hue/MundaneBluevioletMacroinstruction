@@ -165,14 +165,14 @@ export default function ScientificModels() {
           <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" data-testid="grid-models">
             {visible.map((model) => (
               <li key={model.id} className="overflow-hidden rounded-xl border border-border bg-card" data-testid={`card-model-${model.id}`}>
-                <button type="button" className="block aspect-square w-full bg-[#0b1220]" onClick={() => setViewing(model)} aria-label={`فتح ${model.name}`}>
+                <button type="button" className="block aspect-square w-full bg-[#0b1220]" onClick={() => { dismiss(); setViewing(model); }} aria-label={`فتح ${model.name}`}>
                   {model.thumbnail ? <img src={model.thumbnail} alt="" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted-foreground"><Box className="size-10" /></span>}
                 </button>
                 <div className="space-y-1 p-2.5">
                   <div className="truncate text-sm font-semibold" title={model.name}>{model.name}</div>
                   <div className="text-xs text-muted-foreground">{modelCategoryLabel(model.category)} · {formatBytes(model.byteSize)}{model.heavy ? ' · ثقيل' : ''}</div>
                   <div className="flex items-center gap-1 pt-1">
-                    <Button className="h-8 flex-1 text-xs" onClick={() => setViewing(model)}>فتح</Button>
+                    <Button className="h-8 flex-1 text-xs" onClick={() => { dismiss(); setViewing(model); }}>فتح</Button>
                     <Button variant="outline" size="icon" className="size-8" aria-label="تغيير الاسم" title="تغيير الاسم" onClick={() => { setRenaming(model); setRenameValue(model.name); }}><Pencil className="size-3.5" /></Button>
                     <Button variant="outline" size="icon" className="size-8" aria-label="حذف" title="حذف" onClick={() => setDeleting(model)}><Trash2 className="size-3.5" /></Button>
                   </div>

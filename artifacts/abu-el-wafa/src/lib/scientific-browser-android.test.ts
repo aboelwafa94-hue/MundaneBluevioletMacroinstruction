@@ -32,7 +32,7 @@ test('downloads are asked first, https only, glb/gltf only, size capped', () => 
 });
 
 test('the bridge is attached only to the app WebView and only exposes staging operations', () => {
-  assert.match(main, /addJavascriptInterface\(SciBrowserBridge\(this\), "AewSciBrowser"\)/);
+  assert.match(main, /addJavascriptInterface\(SciBrowserBridge\(this, webView\), "AewSciBrowser"\)/);
   const methods = [...bridge.matchAll(/@JavascriptInterface\s+fun (\w+)/g)].map((match) => match[1]);
   assert.deepEqual(methods, ['open', 'listStaged', 'readStagedChunk', 'discardStaged']);
   assert.match(bridge, /canonicalFile/);
@@ -41,4 +41,9 @@ test('the bridge is attached only to the app WebView and only exposes staging op
 test('the base64 decoder used for chunked reads round trips', async () => {
   const { decodeBase64 } = await import('./staged-downloads');
   assert.deepEqual([...decodeBase64(Buffer.from([0, 1, 2, 250, 255]).toString('base64'))], [0, 1, 2, 250, 255]);
+});
+
+test('every bridge method checks the app WebView is on the app origin first', () => {
+  assert.equal([...bridge.matchAll(/if \(!trusted\(\)\)/g)].length, 4);
+  assert.match(bridge, /host == "tauri\.localhost"/);
 });

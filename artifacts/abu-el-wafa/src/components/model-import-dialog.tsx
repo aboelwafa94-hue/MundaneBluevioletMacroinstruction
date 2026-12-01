@@ -61,7 +61,7 @@ export function ModelImportDialog({ prepared, onClose, onImported }: { prepared:
   const fieldClass = 'h-9 w-full rounded-md border border-border bg-card px-2 text-sm outline-none focus:ring-2 focus:ring-primary';
   return (
     <Dialog open={!!prepared} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent dir="rtl" className="max-w-md" data-testid="dialog-model-import">
+      <DialogContent dir="rtl" className="max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto overflow-x-hidden" data-testid="dialog-model-import">
         <DialogHeader>
           <DialogTitle>استيراد مجسم ثلاثي الأبعاد</DialogTitle>
           <DialogDescription>مش هيتحفظ حاجة على الجهاز غير لما تضغط استيراد.</DialogDescription>

@@ -17,6 +17,7 @@ export function ModelViewer({ model, onClose, onThumbnail }: { model: ModelRecor
   const engineRef = useRef<ModelViewerEngine | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
+  const [partsOpen, setPartsOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 640);
   const [parts, setParts] = useState<ViewerPart[]>([]);
   const [spinning, setSpinning] = useState(false);
   const [light, setLight] = useState(1);
@@ -80,14 +81,14 @@ export function ModelViewer({ model, onClose, onThumbnail }: { model: ModelRecor
     }
   };
 
-  const button = 'h-9 gap-1 px-3 text-xs';
+  const button = 'h-9 shrink-0 gap-1 px-2 text-xs sm:px-3';
   return (
     <div ref={wrapRef} dir="rtl" className="fixed inset-0 z-50 flex flex-col bg-background text-foreground" data-testid="model-viewer">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{model.name}</h2>
-        <Button variant="outline" className={button} onClick={() => engineRef.current?.resetCamera()} disabled={state !== 'ready'}><RotateCcw className="size-4" />إعادة الضبط</Button>
-        <Button variant="outline" className={button} disabled={state !== 'ready'} onClick={() => { const next = !spinning; setSpinning(next); engineRef.current?.setAutoRotate(next); }}>
-          {spinning ? <Pause className="size-4" /> : <Play className="size-4" />}{spinning ? 'إيقاف الدوران' : 'دوران تلقائي'}
+        <Button variant="outline" className={button} aria-label="إعادة الضبط" title="إعادة الضبط" onClick={() => engineRef.current?.resetCamera()} disabled={state !== 'ready'}><RotateCcw className="size-4" /><span className="hidden sm:inline">إعادة الضبط</span></Button>
+        <Button variant="outline" className={button} aria-label={spinning ? 'إيقاف الدوران' : 'دوران تلقائي'} title={spinning ? 'إيقاف الدوران' : 'دوران تلقائي'} disabled={state !== 'ready'} onClick={() => { const next = !spinning; setSpinning(next); engineRef.current?.setAutoRotate(next); }}>
+          {spinning ? <Pause className="size-4" /> : <Play className="size-4" />}<span className="hidden sm:inline">{spinning ? 'إيقاف الدوران' : 'دوران تلقائي'}</span>
         </Button>
         <label className="hidden items-center gap-1 text-xs sm:flex">إضاءة
           <input type="range" min={0.2} max={3} step={0.1} value={light} aria-label="الإضاءة" disabled={state !== 'ready'} onChange={(e) => { const v = Number(e.target.value); setLight(v); engineRef.current?.setLightLevel(v); }} />
@@ -101,7 +102,10 @@ export function ModelViewer({ model, onClose, onThumbnail }: { model: ModelRecor
         {state === 'error' && <div role="alert" className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-destructive">{message}</div>}
         {state === 'ready' && model.heavy && <div className="pointer-events-none absolute bottom-2 start-2 rounded bg-background/80 px-2 py-1 text-xs text-amber-500">مجسم ثقيل: لو الحركة بطيئة قلل التكبير أو أغلق باقي البرامج.</div>}
         {state === 'ready' && parts.length > 1 && (
-          <aside className="absolute end-2 top-2 max-h-[60%] w-52 max-w-[55%] overflow-y-auto rounded-md border border-border bg-background/90 p-2 text-xs" aria-label="أجزاء المجسم">
+          <button type="button" className="absolute end-2 top-2 z-10 rounded-md border border-border bg-background/90 px-2 py-1 text-xs" aria-expanded={partsOpen} data-testid="button-toggle-parts" onClick={() => setPartsOpen((open) => !open)}>الأجزاء ({parts.length})</button>
+        )}
+        {state === 'ready' && parts.length > 1 && partsOpen && (
+          <aside className="absolute end-2 top-10 max-h-[55%] w-52 max-w-[55%] overflow-y-auto rounded-md border border-border bg-background/90 p-2 text-xs" aria-label="أجزاء المجسم">
             <div className="mb-1 flex items-center justify-between font-semibold">الأجزاء ({parts.length})
               <button type="button" className="text-primary" onClick={() => { engineRef.current?.showAllParts(); setParts(engineRef.current?.parts() ?? []); }}>إظهار الكل</button>
             </div>
