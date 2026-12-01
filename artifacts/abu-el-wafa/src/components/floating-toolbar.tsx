@@ -853,10 +853,17 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
             ))}
           </div>
         ) : (
-          <p data-testid={`status-no-installed-brushes-${profileKind}`} className="py-1 text-[10px] text-muted-foreground">
-            {t('لم تضف أدوات لهذه الفئة بعد. اضغط «استوديو الأقلام» بالأعلى لإضافة قلم أو خط.',
-              'No brushes added in this family yet. Use "Brush Studio" above to add a pen or line.')}
-          </p>
+          <div className="space-y-1">
+            <p data-testid={`status-no-installed-brushes-${profileKind}`} className="py-1 text-[10px] text-muted-foreground">
+              {t('لم تضف أدوات لهذه الفئة بعد. اضغط «استوديو الأقلام» بالأعلى لإضافة قلم أو خط.',
+                'No brushes added in this family yet. Use "Brush Studio" above to add a pen or line.')}
+            </p>
+            <button type="button" data-testid={`button-open-brush-studio-empty-${profileKind}`}
+              onClick={() => { onClose?.(); p.onOpenBrushStudio(studioFamily); }}
+              className="min-h-8 w-full rounded-md border border-[hsl(var(--gold)/.55)] bg-[hsl(var(--gold)/.12)] px-2 text-[10px] font-semibold text-foreground hover:bg-[hsl(var(--gold)/.2)]">
+              {t('إضافة أدوات من استوديو الأقلام', 'Add tools from Brush Studio')}
+            </button>
+          </div>
         )}
       </section>
       <div className="drawing-options-stack">

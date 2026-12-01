@@ -38,4 +38,6 @@ test('the empty brush list tells the reader where to add pens', () => {
   const section = source.slice(source.indexOf('data-testid="drawing-my-brushes"'), source.indexOf('data-testid="drawing-size-section"'));
   assert.match(section, /button-open-brush-studio-/);
   assert.match(section, /status-no-installed-brushes-/);
+  // The empty state carries its own full-width studio entry, not just the header button.
+  assert.match(section, /button-open-brush-studio-empty-/);
 });
