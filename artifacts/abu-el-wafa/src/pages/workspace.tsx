@@ -34,6 +34,7 @@ import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
+import { ZoomPill } from '@/components/zoom-pill';
 import { shouldAutoLockHorizontalPan } from '@/lib/fullscreen-horizontal-pan';
 import { STUDENT_MODE_ARROW_VISIBLE_MS, STUDENT_MODE_KEY, studentModeArrowState, studentModeExitOpacity } from '@/lib/student-mode';
 import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
@@ -2830,6 +2831,8 @@ function Workspace({
     return Object.fromEntries(Object.entries(saved).filter(([, locked]) => typeof locked === 'boolean')) as Record<string, boolean>;
   });
   const zoomLocked = zoomLocks[layer] === true;
+  const [zoomPillPing, setZoomPillPing] = useState(0);
+  const pingZoomPill = useCallback(() => setZoomPillPing((n) => n + 1), []);
   const zoomLockedRef = useRef(zoomLocked);
   zoomLockedRef.current = zoomLocked;
   const [magnifier, toggleMagnifier] = useMagnifier();
@@ -2838,9 +2841,9 @@ function Workspace({
   }, [layer]);
   const [zoom, setZoomState] = useState(initialZoom);
   const setZoom = useCallback((nextZoom: number | ((current: number) => number)) => {
-    if (zoomLockedRef.current) return;
+    if (zoomLockedRef.current) { pingZoomPill(); return; }
     setZoomState(nextZoom);
-  }, []);
+  }, [pingZoomPill]);
   const [zoomPickMode, setZoomPickMode] = useState<PdfZoomPickMode>(null);
   useEffect(() => {
     if (zoomLocked) setZoomPickMode(null);
@@ -4002,11 +4005,11 @@ function Workspace({
     }
   }, [isPdfFullscreen, page]);
   const zoomBy = useCallback((f: number, point?: { clientX: number; clientY: number }) => {
-    if (zoomLockedRef.current) return;
+    if (zoomLockedRef.current) { pingZoomPill(); return; }
     queueZoomAnchor(point);
     setFit(null);
     setZoom((z) => Math.max(0.25, Math.min(isPdfFullscreen ? 12 : 4, Math.round(z * f * 100) / 100)));
-  }, [isPdfFullscreen, queueZoomAnchor]);
+  }, [isPdfFullscreen, queueZoomAnchor, pingZoomPill]);
   useEffect(() => {
     onZoomChange(pane, zoom);
   }, [onZoomChange, pane, zoom]);
@@ -7969,6 +7972,9 @@ function Workspace({
             </div>
           </div>
         )}
+
+        {meta && <ZoomPill label={zoomLabel} locked={zoomLocked} onToggleLock={toggleZoomLock} changeKey={zoom} pingKey={zoomPillPing}
+          lockLabel={t('تثبيت التكبير الحالي', 'Lock current zoom')} unlockLabel={t('فتح قفل التكبير', 'Unlock zoom')} />}
 
         {floatingInputControlVisible && shortcutOwner && meta && (
           <button

@@ -14,9 +14,9 @@ test('zoom lock persists by document and remains independent for each reader lay
 });
 
 test('locked zoom blocks direct changes, pinch/buttons, fit changes, and linked-pane updates', () => {
-  assert.match(workspace, /const setZoom = useCallback\(\(nextZoom:[\s\S]*?if \(zoomLockedRef\.current\) return;[\s\S]*?setZoomState\(nextZoom\)/);
+  assert.match(workspace, /const setZoom = useCallback\(\(nextZoom:[\s\S]*?if \(zoomLockedRef\.current\) \{ pingZoomPill\(\); return; \}[\s\S]*?setZoomState\(nextZoom\)/);
   assert.match(workspace, /const applyFitMode = useCallback\(\(nextFit:[\s\S]*?if \(zoomLockedRef\.current\) return;/);
-  assert.match(workspace, /const zoomBy = useCallback\([\s\S]*?if \(zoomLockedRef\.current\) return;/);
+  assert.match(workspace, /const zoomBy = useCallback\([\s\S]*?if \(zoomLockedRef\.current\) \{ pingZoomPill\(\); return; \}/);
   assert.match(workspace, /lastAppliedZoomSyncRevision\.current = zoomSyncRequest\.revision;\s*if \(zoomLockedRef\.current\) return;/);
   assert.match(workspace, /if \(!isPdfFullscreen \|\| !zoomPickMode \|\| zoomLockedRef\.current\) return;/);
 });
