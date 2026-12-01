@@ -186,6 +186,7 @@ import {
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { scientificLibraryHref, SCIENTIFIC_LIBRARY_SHORTCUT_KEY } from '@/lib/scientific-library-navigation';
+import { withSystemBarInset } from '@/lib/system-control-bar';
 import {
   nextFullscreenPageControlsLevel, nextReaderControlsVisibility, normalizeFullscreenPageControlsLevel,
   normalizeReaderControlsVisibility, type FullscreenPageControlsLevel, type ReaderControlsVisibility,
@@ -2612,7 +2613,7 @@ function Workspace({
           reader: readerRect,
         })
         : NO_TOOLBAR_READER_INSETS;
-      const insets: ToolbarReaderInsets = floatingBarInsets;
+      const insets: ToolbarReaderInsets = withSystemBarInset(floatingBarInsets);
       const insetsChanged = Math.abs(currentInsets.top - insets.top) >= 1
         || Math.abs(currentInsets.right - insets.right) >= 1
         || Math.abs(currentInsets.bottom - insets.bottom) >= 1

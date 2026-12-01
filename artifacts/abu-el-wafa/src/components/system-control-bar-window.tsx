@@ -126,8 +126,11 @@ export function SystemControlBarWindow() {
   useEffect(() => {
     document.documentElement.dataset.systemControlBar = 'true';
     document.documentElement.style.background = 'transparent';
+    // The bar is a fixed-size native window: content must never scroll or show a scrollbar.
+    document.documentElement.style.overflow = 'hidden';
     document.body.style.background = 'transparent';
     document.body.style.margin = '0';
+    document.body.style.overflow = 'hidden';
     const saved = readSystemControlBarSettings();
     setSettings(saved);
     const side: SystemBarDockSide = saved.x !== null
@@ -166,8 +169,10 @@ export function SystemControlBarWindow() {
       if (tuckTimer.current !== null) window.clearTimeout(tuckTimer.current);
       delete document.documentElement.dataset.systemControlBar;
       document.documentElement.style.background = '';
+      document.documentElement.style.overflow = '';
       document.body.style.background = '';
       document.body.style.margin = '';
+      document.body.style.overflow = '';
     };
   }, []);
 

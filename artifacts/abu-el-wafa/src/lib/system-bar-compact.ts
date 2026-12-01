@@ -9,13 +9,16 @@ const COLLAPSE = 24;
 const MENU_WIDTH = 180;
 const STOP_EXTRA = 7 * 4 + 28;
 
+/** The open bar is exactly as wide as its icon column, so the native window can sit flush against the screen edge. */
+export const SYSTEM_BAR_BAR_WIDTH_PX = BUTTON + PADDING;
+
 /** Native window size for the compact bar. Tooltips are native `title` popups, so no space is reserved for them. */
 export function systemBarCompactSize(mode: SystemBarMode, buttonCount: number, showStop: boolean, showMenu = false) {
   if (mode === 'logo') return { width: 56, height: 56 };
   if (mode === 'tab') return { width: 18, height: 48 };
   const count = Math.max(1, buttonCount);
   const height = PADDING + HANDLE + GAP + count * (BUTTON + GAP) + (showStop ? STOP_EXTRA : 0) + COLLAPSE;
-  const barWidth = BUTTON + PADDING + 4;
+  const barWidth = SYSTEM_BAR_BAR_WIDTH_PX;
   return { width: showMenu ? barWidth + GAP + MENU_WIDTH : barWidth, height };
 }
 
