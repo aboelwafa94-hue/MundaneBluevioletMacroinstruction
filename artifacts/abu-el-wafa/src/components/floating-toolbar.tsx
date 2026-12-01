@@ -8,7 +8,7 @@ import {
   Ruler, Lock, Unlock, Sticker, History,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
-import { HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
+import { HIGHLIGHT_COLORS, INK_COLORS, INK_PALETTE, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
 import { BRUSH_STUDIO_PRESETS, type BrushStudioFamily, type BrushStudioPreset, type BrushStudioState } from '@/lib/brush-studio';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
@@ -887,7 +887,7 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
             <span className="text-[10px] text-muted-foreground">{t('سريعة', 'Quick')}</span>
           </div>
           <div className="drawing-options-color-grid grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لوحة الألوان', 'Color palette')}>
-            {(profileId === 'highlight' ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
+            {(profileId === 'highlight' ? HIGHLIGHT_COLORS : INK_PALETTE).map((color) => <button key={color} type="button" role="radio" aria-label={color}
               aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
               onClick={() => change({ color })}
               className={cn('size-[18px] rounded-full border border-black/10 transition-transform hover:scale-110 dark:border-white/45', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
@@ -2725,7 +2725,7 @@ function SmartDockToolbar({ p, fly, setFly }: {
       settings={p.shapeToolSettings} onStyleChange={p.onShapeToolStyleChange}
       onSetAsDefault={p.onSetShapeDefault} onApplyToAll={p.onApplyShapeStyleToAll}
       onSelect={(shape) => { p.onShape(shape); afterAction(); }} />;
-    if (kind === 'color') return <div className="space-y-2"><div className="grid w-36 grid-cols-5 gap-1">{(p.tool === 'pen' || p.tool === 'pencil' ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" aria-label={color} aria-pressed={(p.tool === 'pen' || p.tool === 'pencil' ? p.penColor : p.color) === color}
+    if (kind === 'color') return <div className="space-y-2"><div className="grid w-36 grid-cols-5 gap-1">{(p.tool === 'pen' || p.tool === 'pencil' ? INK_PALETTE : p.palette).map((color) => <button key={color} type="button" aria-label={color} aria-pressed={(p.tool === 'pen' || p.tool === 'pencil' ? p.penColor : p.color) === color}
       data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => (p.tool === 'pen' || p.tool === 'pencil' ? p.onPenColor(color) : p.onColor(color))}
       className={cn('size-6 rounded-full', (p.tool === 'pen' || p.tool === 'pencil' ? p.penColor : p.color) === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>
       {(p.tool === 'pen' || p.tool === 'pencil') && <CustomColorPicker value={p.penColor} onChange={p.onPenColor} testId="custom-pen-color-smart-dock-palette" label={t('لون مخصص', 'Custom color')} />}
@@ -3624,7 +3624,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         {t(`سيتم استبدال اللون السريع ${quickColorEditSlot + 1}`, `This replaces quick color ${quickColorEditSlot + 1}`)}
       </p>}
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
-        {(penPalette ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" role="radio" aria-checked={selectedColor === color} aria-label={color}
+        {(penPalette ? INK_PALETTE : p.palette).map((color) => <button key={color} type="button" role="radio" aria-checked={selectedColor === color} aria-label={color}
           data-testid={`${prefix}-color-${color.slice(1)}`} onClick={() => chooseColor(color)}
           className={cn('size-8 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', selectedColor === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
           style={{ background: color }} />)}

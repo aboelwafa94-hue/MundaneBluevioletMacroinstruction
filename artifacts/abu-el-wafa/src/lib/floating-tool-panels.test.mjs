@@ -130,6 +130,6 @@ test('drawing tool settings open beside their trigger with a fixed header and sc
   assert.match(css, /\.radial-tool-settings-popover\s*\{[^}]*height:\s*min\(82dvh,\s*680px\)[^}]*max-height:\s*calc\(100dvh\s*-\s*16px\)/s);
   assert.match(source, /radialToolSettingsPosition\(\{[\s\S]*?radial:\s*toolbar[\s\S]*?viewportWidth:\s*viewport\.width[\s\S]*?viewportHeight:\s*viewport\.height/);
   assert.match(css, /\.drawing-options-color-grid\s*\{[^}]*grid-template-columns:\s*repeat\(8,\s*minmax\(0,\s*1fr\)\)/s);
-  assert.match(source, /\(profileId === 'highlight' \? HIGHLIGHT_COLORS : INK_COLORS\)\.map/);
+  assert.match(source, /\(profileId === 'highlight' \? HIGHLIGHT_COLORS : INK_PALETTE\)\.map/);
   assert.match(source, /<CustomColorPicker value=\{profile\.color\}/);
 });
