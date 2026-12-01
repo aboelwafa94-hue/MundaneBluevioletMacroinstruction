@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# Scientific Browser: keep the activity and the JavaScript bridge methods in release builds (R8 must not rename or strip them).
+-keep class com.abuelwafa.studio.SciBrowserActivity { *; }
+-keepclassmembers class com.abuelwafa.studio.SciBrowserBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
