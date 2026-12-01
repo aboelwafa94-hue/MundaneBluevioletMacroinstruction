@@ -44,8 +44,8 @@ test('the scrubber accepts a right offset without changing its own geometry', as
   assert.match(scrubber, /data-inset-right=\{measuredInsets\.right\}/);
 });
 
-test('PPTX scrubber sits flush at the edge like PDF and the right slide arrow moves in to clear it', async () => {
+test('PPTX scrubber sits flush at the edge like PDF and the right slide arrow also sits against the edge, partly tucked', async () => {
   const workspace = await readFile(workspaceUrl, 'utf8');
   assert.doesNotMatch(workspace, /rightOffset=\{pptxSlideScrubberEnabled/);
-  assert.match(workspace, /button-pptx-previous-slide-edge"[\s\S]*?\$\{pptxSlideScrubberEnabled \? 'mr-14' : ''\}/);
+  assert.match(workspace, /button-pptx-previous-slide-edge"[\s\S]*?translate-x-3/);
 });

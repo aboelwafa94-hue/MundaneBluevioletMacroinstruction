@@ -33,3 +33,13 @@ test('the workspace uses the soft mode on the android app and still exits it eve
   assert.match(src, /if \(getSoftFullscreen\(\)\) \{ setSoftFullscreen\(false\); return; \}/);
   assert.match(src, /setSoftFullscreen\(false\);\n    if \(document\.fullscreenElement\) void document\.exitFullscreen\(\)\.catch\(\(\) => undefined\);\n    navigate\('\/'\);/);
 });
+
+import { readFileSync as readSrc } from 'node:fs';
+test('PowerPoint slide arrows sit against both screen edges, partly tucked', () => {
+  const src = readSrc(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const prev = src.slice(src.indexOf('button-pptx-previous-slide-edge'), src.indexOf('button-pptx-previous-slide-edge') + 900);
+  const next = src.slice(src.indexOf('button-pptx-next-slide-edge'), src.indexOf('button-pptx-next-slide-edge') + 900);
+  assert.match(prev, /translate-x-3/);
+  assert.doesNotMatch(prev, /mr-14/);
+  assert.match(next, /-translate-x-3/);
+});
