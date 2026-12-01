@@ -91,6 +91,14 @@ export function openBrowserTab(state: BrowserTabsState, url: string = SCIENTIFIC
   return { state: { tabs: [...state.tabs, tab], activeId: tab.id, nextSeq: state.nextSeq + 1 }, tab };
 }
 
+/** Tab ids come from the native side (it owns the webviews). Registers a tab it announced. */
+export function registerBrowserTab(state: BrowserTabsState, id: string, url: string, activate = true): BrowserTabsState {
+  if (state.tabs.some((tab) => tab.id === id)) return activate ? activateBrowserTab(state, id) : state;
+  if (state.tabs.length >= SCIENTIFIC_BROWSER_MAX_TABS || !/^sci-tab-\d+$/.test(id)) return state;
+  const tab: BrowserTab = { id, url: isAllowedBrowserUrl(url) ? url : '', title: '', loading: true, canGoBack: false, canGoForward: false };
+  return { tabs: [...state.tabs, tab], activeId: activate ? id : state.activeId, nextSeq: state.nextSeq };
+}
+
 export function closeBrowserTab(state: BrowserTabsState, id: string): BrowserTabsState {
   const index = state.tabs.findIndex((tab) => tab.id === id);
   if (index < 0) return state;

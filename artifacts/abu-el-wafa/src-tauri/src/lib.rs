@@ -14,6 +14,7 @@ use tauri::{Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_fs::FsExt;
 
 mod local_sync;
+mod scientific_browser;
 #[cfg(target_os = "android")]
 mod auto_backup_android;
 
@@ -682,6 +683,8 @@ fn exit_whole_app(app: &tauri::AppHandle) {
       let _ = other.destroy();
     }
   }
+  // The scientific browser window (and its tab webviews) must never outlive the main window.
+  scientific_browser::close_all(app);
   app.exit(0);
 }
 
@@ -707,7 +710,7 @@ pub fn run() {
     .manage(OpenedPdfUris::default());
 
   #[cfg(target_os = "windows")]
-  let builder = builder.manage(DesktopOverlayRuntime::default());
+  let builder = builder.manage(DesktopOverlayRuntime::default()).manage(scientific_browser::runtime());
 
   // The system bar and drawing overlays are separate windows, so Tauri would keep the process (and the
   // always-on-top bar tab) alive after the main window closes. Closing main ends the whole app.
@@ -758,6 +761,18 @@ pub fn run() {
     desktop_overlay_set_active,
     desktop_overlay_capture_screen,
     app_close_flushed,
+    scientific_browser::browser_open,
+    scientific_browser::browser_close,
+    scientific_browser::browser_tab_open,
+    scientific_browser::browser_tab_activate,
+    scientific_browser::browser_tab_close,
+    scientific_browser::browser_tab_navigate,
+    scientific_browser::browser_tab_action,
+    scientific_browser::browser_download_approve,
+    scientific_browser::browser_download_decline,
+    scientific_browser::browser_read_download,
+    scientific_browser::browser_discard_download,
+    scientific_browser::browser_snapshot,
     local_sync::local_sync_get_snapshot,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,
