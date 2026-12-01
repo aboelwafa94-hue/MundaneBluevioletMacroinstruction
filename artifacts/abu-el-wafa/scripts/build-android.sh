@@ -53,20 +53,48 @@ else
   exit 1
 fi
 
-cd "$WORKSPACE_ROOT"
-pnpm --filter @workspace/abu-el-wafa exec tauri android build --debug --apk --target aarch64 --ci
+# ANDROID_BUILD_TYPE=release produces the release APK, which must be signed
+# with the project keystore exported through the ANDROID_KEYSTORE_* variables.
+# The default stays the debug build so existing runs keep working unchanged.
+BUILD_TYPE="${ANDROID_BUILD_TYPE:-debug}"
+if [[ "$BUILD_TYPE" != "debug" && "$BUILD_TYPE" != "release" ]]; then
+  echo "ANDROID_BUILD_TYPE must be debug or release." >&2
+  exit 1
+fi
 
-APK_SOURCE="$APP_DIR/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
+if [[ "$BUILD_TYPE" == "release" ]]; then
+  for REQUIRED_VAR in ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+    if [[ -z "${!REQUIRED_VAR:-}" ]]; then
+      echo "Release build requires $REQUIRED_VAR to be exported." >&2
+      exit 1
+    fi
+  done
+  if [[ ! -f "$ANDROID_KEYSTORE_PATH" ]]; then
+    echo "Keystore file not found at ANDROID_KEYSTORE_PATH." >&2
+    exit 1
+  fi
+  BUILD_ARGS=(--apk --target aarch64 --ci)
+  DEFAULT_APK_NAME="abu-el-wafa-studio-arm64-release.apk"
+  APK_SOURCE="$APP_DIR/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
+else
+  BUILD_ARGS=(--debug --apk --target aarch64 --ci)
+  DEFAULT_APK_NAME="abu-el-wafa-studio-arm64-debug.apk"
+  APK_SOURCE="$APP_DIR/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
+fi
+
+cd "$WORKSPACE_ROOT"
+pnpm --filter @workspace/abu-el-wafa exec tauri android build "${BUILD_ARGS[@]}"
+
 if [[ ! -f "$APK_SOURCE" ]]; then
-  APK_SOURCE="$(find "$APP_DIR/src-tauri/gen/android/app/build/outputs/apk" -type f -name '*debug.apk' -print -quit)"
+  APK_SOURCE="$(find "$APP_DIR/src-tauri/gen/android/app/build/outputs/apk" -type f -name "*-${BUILD_TYPE}.apk" ! -name '*-unsigned.apk' -print -quit)"
 fi
 if [[ -z "$APK_SOURCE" || ! -f "$APK_SOURCE" ]]; then
-  echo "Android build finished without a debug APK." >&2
+  echo "Android build finished without a signed $BUILD_TYPE APK." >&2
   exit 1
 fi
 
 OUTPUT_DIR="$WORKSPACE_ROOT/generated-artifacts/android"
-APK_OUTPUT_NAME="${ANDROID_APK_OUTPUT_NAME:-abu-el-wafa-studio-arm64-debug.apk}"
+APK_OUTPUT_NAME="${ANDROID_APK_OUTPUT_NAME:-$DEFAULT_APK_NAME}"
 if [[ ! "$APK_OUTPUT_NAME" =~ ^[A-Za-z0-9._-]+\.apk$ ]]; then
   echo "ANDROID_APK_OUTPUT_NAME must be a simple .apk filename." >&2
   exit 1
@@ -91,6 +119,8 @@ if [[ -z "$APKSIGNER" ]]; then
   echo "apksigner was not found in Android build-tools." >&2
   exit 1
 fi
-"$APKSIGNER" verify "$OUTPUT_APK"
+# Print the signing certificate so the run log shows which key signed the
+# APK, and fail if verification does not pass.
+"$APKSIGNER" verify --print-certs "$OUTPUT_APK"
 sha256sum "$OUTPUT_APK"
 ls -lh "$OUTPUT_APK"
