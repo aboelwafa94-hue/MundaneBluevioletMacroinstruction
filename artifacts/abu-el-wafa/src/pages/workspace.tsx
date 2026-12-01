@@ -75,6 +75,7 @@ import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
+import { firstStoredToolState, toolSurfaceId, toolSurfaceStorageKey } from '@/lib/surface-tool-memory';
 import {
   addBrushStudioPreset, BRUSH_STUDIO_PRESETS, getBrushStudioPreset, hideBrushStudioPreset,
   moveBrushStudioPreset, normalizeBrushStudioState, readBrushStudioState, removeBrushStudioPreset,
@@ -2082,6 +2083,10 @@ function Workspace({
   );
   const hasInitialLayerView = Boolean(initialView.layerViews?.[initialLayer] || initialView.layer === initialLayer);
   const [layer, setLayer] = useState<Layer>(initialLayer);
+  // Tool state is remembered per surface: the board keeps its own pen and colour, and each
+  // document keeps its own, so switching between them does not carry a white pen onto paper.
+  const toolSurface = toolSurfaceId(layer, docId, whiteboardScopeId);
+  const toolPrefsStorageKey = toolSurfaceStorageKey(PREFS_KEY, toolSurface);
   const [whiteboardSettingsState, setWhiteboardSettingsState] = useState(() => ({
     docId: whiteboardScopeId, value: normalizeWhiteboardFileSettingsOverrides(readJSON(whiteboardDisplaySettingsKey(whiteboardScopeId), {})),
   }));
@@ -2905,7 +2910,12 @@ function Workspace({
   }, [captureCurrentPdfAnchor, isPdfFullscreen, layer, page]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
-    readJSON<Partial<ToolPrefs>>(documentSettingKey(PREFS_KEY, docId), initialView.prefs ?? readJSON<Partial<ToolPrefs>>(PREFS_KEY, {})),
+    firstStoredToolState(
+      readJSON<Partial<ToolPrefs> | null>(toolPrefsStorageKey, null),
+      readJSON<Partial<ToolPrefs> | null>(documentSettingKey(PREFS_KEY, docId), null),
+      initialView.prefs ?? null,
+      readJSON<Partial<ToolPrefs>>(PREFS_KEY, {}),
+    ) ?? {},
     DEFAULT_PREFS,
   ));
   const [brushStudioState, setBrushStudioState] = useState<BrushStudioState>(() => readBrushStudioState());
@@ -2984,12 +2994,14 @@ function Workspace({
   const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() =>
     readDocumentDrawingToolSettings(docId, prefs, penPresets, activePenPreset));
   useLayoutEffect(() => {
-    if (!shortcutOwner || !viewStateScope) return;
+    if (!shortcutOwner) return;
     const nextPrefs = normalizeToolPreferences(
-      readJSON<Partial<ToolPrefs>>(
-        documentSettingKey(PREFS_KEY, docId),
-        initialView.prefs ?? readJSON<Partial<ToolPrefs>>(PREFS_KEY, {}),
-      ),
+      firstStoredToolState(
+        readJSON<Partial<ToolPrefs> | null>(toolPrefsStorageKey, null),
+        readJSON<Partial<ToolPrefs> | null>(documentSettingKey(PREFS_KEY, docId), null),
+        initialView.prefs ?? null,
+        readJSON<Partial<ToolPrefs>>(PREFS_KEY, {}),
+      ) ?? {},
       DEFAULT_PREFS,
     );
     const nextPresets = readDocumentPenPresets(docId);
@@ -3005,7 +3017,7 @@ function Workspace({
       readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)),
     ));
     setDrawingToolSettings(readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset));
-  }, [docId, initialView.prefs, shortcutOwner, viewStateScope]);
+  }, [docId, initialView.prefs, shortcutOwner, toolPrefsStorageKey, viewStateScope]);
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
   const pagePad = isFullscreenPptx ? 0 : 12;
   const bottomPad = isFullscreenPptx ? 0 : 24;
@@ -3156,6 +3168,7 @@ function Workspace({
     const issues = [
       ...inspectAndPreserveInvalidColors({ storageKey: PREFS_KEY, source: 'global-tool-prefs', fields: ['ink', 'hl'] }),
       ...inspectAndPreserveInvalidColors({ storageKey: documentSettingKey(PREFS_KEY, docId), source: 'document-tool-prefs', fields: ['ink', 'hl'] }),
+      ...inspectAndPreserveInvalidColors({ storageKey: toolPrefsStorageKey, source: 'surface-tool-prefs', fields: ['ink', 'hl'] }),
       ...inspectAndPreserveInvalidColors({ storageKey: viewStorageKey, source: 'document-view-state', fields: ['prefs.ink', 'prefs.hl'] }),
       ...inspectAndPreserveInvalidColors({ storageKey: PEN_PRESETS_KEY, source: 'pen-presets', fields: ['0.color', '1.color', '2.color'] }),
       ...inspectAndPreserveInvalidColors({ storageKey: documentSettingKey(PEN_PRESETS_KEY, docId), source: 'document-pen-presets', fields: ['0.color', '1.color', '2.color'] }),
@@ -3169,13 +3182,17 @@ function Workspace({
         runtime: getPdfRuntimeInfo(),
       });
     }
-  }, [docId, viewStorageKey]);
+  }, [docId, toolPrefsStorageKey, viewStorageKey]);
   useEffect(() => {
     const temporaryTool = temporaryTactToolRef.current;
-    writeJSON(documentSettingKey(PREFS_KEY, docId), temporaryTool
+    const storedPrefs = temporaryTool
       ? { ...prefs, tool: temporaryTool.tool, shape: temporaryTool.shape }
-      : prefs);
-  }, [prefs, docId]);
+      : prefs;
+    writeJSON(toolPrefsStorageKey, storedPrefs);
+    // The document key stays current on the page layer so the settings screen and the desktop
+    // overlay keep reading the same state they always did; the board must not touch it.
+    if (layer !== 'board') writeJSON(documentSettingKey(PREFS_KEY, docId), storedPrefs);
+  }, [prefs, docId, layer, toolPrefsStorageKey]);
   useEffect(() => {
     writeJSON(zoomLockStorageKey, zoomLocks);
   }, [zoomLockStorageKey, zoomLocks]);
