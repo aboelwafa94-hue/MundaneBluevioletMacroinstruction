@@ -388,6 +388,32 @@ async function defaultFolderWriter(folder: string, fileName: string, bytes: Uint
   await writeFile(joinBackupPath(folder, fileName), bytes);
 }
 
+const DEFAULT_BACKUP_FOLDER_NAME = 'Abu El Wafa Studio/backups';
+
+/**
+ * Desktop builds keep a copy of every snapshot in the user's Documents folder,
+ * outside the webview profile, so resetting or evicting the webview storage
+ * cannot take the backup with it. Android needs a folder permission the user
+ * grants once, so it keeps the folder picker instead.
+ */
+export async function ensureDefaultBackupFolder(): Promise<string | null> {
+  if (!folderBackupSupported() || /android/i.test(navigator.userAgent)) return null;
+  const settings = loadAutoBackupSettings();
+  if (settings.folderPath) return settings.folderPath;
+  try {
+    const [{ documentDir }, fs] = await Promise.all([
+      import('@tauri-apps/api/path'),
+      import('@tauri-apps/plugin-fs'),
+    ]);
+    const folder = joinBackupPath(await documentDir(), DEFAULT_BACKUP_FOLDER_NAME);
+    try { await fs.mkdir(folder, { recursive: true }); } catch { /* already there */ }
+    saveAutoBackupSettings({ folderPath: folder, folderLastSignature: null, folderLastError: null });
+    return folder;
+  } catch {
+    return null;
+  }
+}
+
 /** The Windows app (folder dialog) and the Android app (persisted folder permission). */
 export function folderBackupSupported(): boolean {
   if (typeof window === 'undefined') return false;
@@ -451,6 +477,7 @@ export async function runAutoBackup(options: { force?: boolean; now?: number; fo
     const source = await readAutoBackupSource();
     const signature = autoBackupSignature(source);
     const writer = options.folderWriter ?? (folderBackupSupported() ? defaultFolderWriter : null);
+  if (writer && !options.folderWriter) await ensureDefaultBackupFolder();
     if (settings.lastSignature === signature && settings.lastStatus === 'saved') {
       saveAutoBackupSettings({ lastRunAt: now, lastStatus: 'skipped', lastError: null });
       if (writer) await writeFolderBackup(loadAutoBackupSettings(), signature, now, writer);
