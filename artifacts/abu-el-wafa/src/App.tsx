@@ -123,6 +123,7 @@ function RoutedApplication() {
               <SystemControlBarStartup />
               <AndroidIncomingPdfBridge />
               <AutoBackupRunner />
+              <NativeCloseFlush />
               <Router />
             </WorkspaceSnapshotSessionProvider>
           </CalculatorProvider>
@@ -133,6 +134,36 @@ function RoutedApplication() {
       </TooltipProvider>
     </SettingsProvider>
   );
+}
+
+/**
+ * Windows closes the whole app from the main window's close request. Rust now holds the close,
+ * asks the page to flush (view position, last page, annotations, session) and exits once we
+ * confirm; Rust exits on its own after 1.5s if this never answers.
+ */
+function NativeCloseFlush() {
+  useEffect(() => {
+    if (!isWindowsDesktopRuntime()) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen('app-close-flush', async () => {
+      const tasks: Promise<unknown>[] = [];
+      window.dispatchEvent(new CustomEvent('aew:flush-before-close', { detail: { tasks } }));
+      await Promise.race([
+        Promise.allSettled(tasks),
+        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+      ]);
+      await invoke('app_close_flushed').catch(() => undefined);
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+  return null;
 }
 
 function SystemControlBarStartup() {

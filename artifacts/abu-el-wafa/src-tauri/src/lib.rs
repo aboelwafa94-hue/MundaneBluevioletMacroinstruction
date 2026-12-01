@@ -670,6 +670,31 @@ async fn desktop_overlay_capture_screen(_label: String) -> Result<tauri::ipc::Re
   Err("Screen capture requires Windows.".into())
 }
 
+#[cfg(target_os = "windows")]
+static CLOSE_FLUSH_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The system bar and drawing overlays are separate windows, so Tauri would keep the process alive
+/// after the main window closes. Closing main ends the whole app.
+#[cfg(target_os = "windows")]
+fn exit_whole_app(app: &tauri::AppHandle) {
+  for (label, other) in app.webview_windows() {
+    if label == "system-control-bar" || label.starts_with("desktop-drawing-overlay-") {
+      let _ = other.destroy();
+    }
+  }
+  app.exit(0);
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn app_close_flushed(app: tauri::AppHandle) {
+  exit_whole_app(&app);
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn app_close_flushed() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let builder = tauri::Builder::default()
@@ -691,14 +716,23 @@ pub fn run() {
     if window.label() != "main" {
       return;
     }
-    if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
-      let app = window.app_handle();
-      for (label, other) in app.webview_windows() {
-        if label == "system-control-bar" || label.starts_with("desktop-drawing-overlay-") {
-          let _ = other.destroy();
+    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+      // First close request: let the page flush its pending saves, then exit. If the page does not
+      // answer within 1.5s, exit anyway so the app can never hang on close.
+      if !CLOSE_FLUSH_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        api.prevent_close();
+        let app = window.app_handle().clone();
+        if window.emit("app-close-flush", ()).is_ok() {
+          std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            exit_whole_app(&app);
+          });
+          return;
         }
       }
-      app.exit(0);
+    }
+    if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+      exit_whole_app(window.app_handle());
     }
   });
 
@@ -723,6 +757,7 @@ pub fn run() {
     desktop_overlay_toggle_visibility,
     desktop_overlay_set_active,
     desktop_overlay_capture_screen,
+    app_close_flushed,
     local_sync::local_sync_get_snapshot,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,

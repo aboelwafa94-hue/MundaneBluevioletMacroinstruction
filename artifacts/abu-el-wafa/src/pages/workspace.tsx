@@ -717,9 +717,11 @@ export default function WorkspaceRoute() {
       if (document.visibilityState === 'hidden') persistSessionSnapshotNow();
     };
     window.addEventListener('pagehide', persistSessionSnapshotNow);
+    window.addEventListener('aew:flush-before-close', persistSessionSnapshotNow);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('pagehide', persistSessionSnapshotNow);
+      window.removeEventListener('aew:flush-before-close', persistSessionSnapshotNow);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [persistSessionSnapshotNow]);
@@ -3102,12 +3104,18 @@ function Workspace({
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushView();
     };
+    const onCloseFlush = (event: Event) => {
+      flushView();
+      (event as CustomEvent<{ tasks?: Promise<unknown>[] }>).detail?.tasks?.push(Promise.resolve());
+    };
     window.addEventListener('pagehide', flushView);
     window.addEventListener('beforeunload', flushView);
+    window.addEventListener('aew:flush-before-close', onCloseFlush);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('pagehide', flushView);
       window.removeEventListener('beforeunload', flushView);
+      window.removeEventListener('aew:flush-before-close', onCloseFlush);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [persistViewNow]);
@@ -4613,6 +4621,18 @@ function Workspace({
     const tm = window.setTimeout(() => updateDoc(docId, { lastPage: page }, true).catch(() => undefined), 600);
     return () => window.clearTimeout(tm);
   }, [page, docId, layer, meta, shortcutOwner, viewStateScope]);
+  // Native window close: write the last page now instead of waiting out the 600ms delay.
+  const closePageRef = useRef(page);
+  closePageRef.current = page;
+  useEffect(() => {
+    if (!meta || layer !== 'page' || (viewStateScope && !shortcutOwner)) return;
+    const onCloseFlush = (event: Event) => {
+      const tasks = (event as CustomEvent<{ tasks?: Promise<unknown>[] }>).detail?.tasks;
+      tasks?.push(updateDoc(docId, { lastPage: closePageRef.current }, true).catch(() => undefined));
+    };
+    window.addEventListener('aew:flush-before-close', onCloseFlush);
+    return () => window.removeEventListener('aew:flush-before-close', onCloseFlush);
+  }, [docId, layer, meta, shortcutOwner, viewStateScope]);
 
   /* ---------- annotations: per-page records, history, durable autosave ---------- */
   const cache = useRef(new Map<string, AnnObj[]>());
@@ -4698,11 +4718,16 @@ function Workspace({
     const onUnload = (e: BeforeUnloadEvent) => {
       if (pending.current.size) { flushRef.current(); e.preventDefault(); }
     };
+    const onCloseFlush = (event: Event) => {
+      (event as CustomEvent<{ tasks?: Promise<unknown>[] }>).detail?.tasks?.push(flushRef.current());
+    };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('aew:flush-before-close', onCloseFlush);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('aew:flush-before-close', onCloseFlush);
       flushRef.current();
       // Child layers commit in-flight strokes during their own unmount; catch those too.
       window.setTimeout(() => flushRef.current(), 0);
