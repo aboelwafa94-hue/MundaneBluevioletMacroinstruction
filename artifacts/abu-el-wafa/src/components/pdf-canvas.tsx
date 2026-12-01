@@ -3,6 +3,7 @@ import { withTimeout } from '@/lib/with-timeout';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
+import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor } from '@/lib/scroll-settle';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
 } from '@/lib/pdf-runtime-diagnostics';
@@ -456,7 +457,22 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
     const renderDelay = androidScaleOnlyChange
       ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
       : normalDelay;
-    const timer = window.setTimeout(() => { void render(); }, renderDelay);
+    // The visible page rasterises at once. A page that only entered the render
+    // window because the reader is moving waits until the surface is still, so
+    // its raster does not compete with the page the user is turning to.
+    installScrollActivityListener();
+    let timer = 0;
+    const scheduleRender = () => {
+      const delay = priorityRef.current === 0 ? renderDelay : deferredRenderDelay(performance.now(), normalDelay);
+      timer = window.setTimeout(() => {
+        if (priorityRef.current !== 0 && scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS) {
+          scheduleRender();
+          return;
+        }
+        void render();
+      }, delay);
+    };
+    scheduleRender();
     return () => {
       controller.abort();
       window.clearTimeout(timer);
