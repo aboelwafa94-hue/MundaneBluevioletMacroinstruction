@@ -844,10 +844,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   }
 }
 .radial-tool-button.radial-classic-tool[data-active="true"] {
-  border-color: hsl(41 72% 52% / .86);
-  background: hsl(45 95% 93% / .96);
+  border-color: hsl(var(--gold));
+  background: hsl(45 95% 86% / .98);
   color: hsl(221 38% 15%);
-  box-shadow: 0 2px 7px hsl(222 60% 2% / .2);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .9), 0 2px 7px hsl(222 60% 2% / .2);
   transform: scale(1.04);
 }
 .radial-classic-tool-icon { width: var(--classic-tool-icon-size, 19px); height: var(--classic-tool-icon-size, 19px); }
@@ -1046,10 +1046,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(0 0% 98%);
 }
 .radial-tool-button {
-  border-color: hsl(220 18% 40% / .48);
+  border-color: hsl(220 18% 52% / .30);
   background: hsl(0 0% 98% / .97);
   color: hsl(221 38% 15%);
-  box-shadow: 0 2px 6px hsl(222 60% 2% / .24), inset 0 1px 0 white;
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .18), inset 0 1px 0 white;
 }
 .radial-modern-3d-icon {
   display: block;
@@ -1066,18 +1066,23 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 @media (hover: hover) and (pointer: fine) {
   .radial-tool-button:hover { border-color: hsl(41 68% 50% / .9); background: hsl(0 0% 100% / .99); }
 }
+/*
+ * Active tool: gold ring plus a gold wash. The previous near-black ring was
+ * almost the same as the unselected border on a tablet, so the selected tool
+ * could not be told apart from the others.
+ */
 .radial-tool-button[data-active="true"] {
-  border-color: hsl(0 0% 7% / .96);
-  background: hsl(45 95% 93% / .96);
+  border-color: hsl(var(--gold));
+  background: hsl(45 95% 86% / .98);
   color: hsl(221 38% 15%);
-  box-shadow: 0 0 0 1.5px hsl(0 0% 7% / .9), 0 2px 7px hsl(222 60% 2% / .24);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .95), 0 2px 8px hsl(222 60% 2% / .28);
   transform: scale(1.14);
 }
 .radial-c-tool-button {
-  border-color: hsl(220 18% 40% / .48);
+  border-color: hsl(220 18% 52% / .30);
   background: hsl(0 0% 98% / .97);
   color: hsl(221 38% 15%);
-  box-shadow: 0 2px 6px hsl(222 60% 2% / .32), inset 0 1px 0 white;
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .26), inset 0 1px 0 white;
 }
 @media (hover: hover) and (pointer: fine) {
   .radial-c-tool-button:hover {
@@ -1087,10 +1092,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   }
 }
 .radial-c-tool-button[data-active="true"] {
-  border-color: hsl(0 0% 7% / .96);
-  background: hsl(45 95% 93% / .96);
+  border-color: hsl(var(--gold));
+  background: hsl(45 95% 86% / .98);
   color: hsl(221 38% 15%);
-  box-shadow: 0 0 0 1.5px hsl(0 0% 7% / .9), 0 2px 7px hsl(222 60% 2% / .24);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .95), 0 2px 8px hsl(222 60% 2% / .28);
   transform: scale(1.14);
 }
 .radial-tool-button:disabled {
