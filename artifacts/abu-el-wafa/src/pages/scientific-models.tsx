@@ -17,7 +17,7 @@ type StagedDownload = { fileName: string; size: number };
 /** "المجسمات ثلاثية الأبعاد": local 3D model library. Independent of the PDF reader and the diagram library. */
 export default function ScientificModels() {
   const [, navigate] = useLocation();
-  const { toast } = useToast();
+  const { toast, dismiss } = useToast();
   const [models, setModels] = useState<ModelRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -80,6 +80,7 @@ export default function ScientificModels() {
     if (!list || list.length === 0) return;
     setBusy(true);
     try {
+      dismiss();
       setPrepared(await prepareModelFromPickedFiles(pickedFilesFrom(list)));
     } catch (failure) {
       toast({ title: 'تعذر استيراد الملف', description: rejectionMessage(failure), variant: 'destructive' });

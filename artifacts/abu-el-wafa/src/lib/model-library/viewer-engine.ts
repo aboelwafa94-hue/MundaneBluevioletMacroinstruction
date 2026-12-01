@@ -153,7 +153,7 @@ export class ModelViewerEngine {
     const radius = Math.max(sphere.radius, 1e-3);
     const distance = radius / Math.sin((this.camera.fov * Math.PI) / 360) * 1.1;
     this.home.target.copy(sphere.center);
-    this.home.position.copy(sphere.center).add(new Vector3(0, radius * 0.25, distance));
+    this.home.position.copy(sphere.center).add(new Vector3(0.55, 0.6, 0.9).normalize().multiplyScalar(distance));
     this.camera.near = Math.max(radius / 1000, 1e-4);
     this.camera.far = distance + radius * 20;
     this.camera.updateProjectionMatrix();

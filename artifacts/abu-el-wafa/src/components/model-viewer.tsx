@@ -101,7 +101,7 @@ export function ModelViewer({ model, onClose, onThumbnail }: { model: ModelRecor
         {state === 'error' && <div role="alert" className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-destructive">{message}</div>}
         {state === 'ready' && model.heavy && <div className="pointer-events-none absolute bottom-2 start-2 rounded bg-background/80 px-2 py-1 text-xs text-amber-500">مجسم ثقيل: لو الحركة بطيئة قلل التكبير أو أغلق باقي البرامج.</div>}
         {state === 'ready' && parts.length > 1 && (
-          <aside className="absolute end-2 top-2 max-h-[70%] w-52 overflow-y-auto rounded-md border border-border bg-background/90 p-2 text-xs" aria-label="أجزاء المجسم">
+          <aside className="absolute end-2 top-2 max-h-[60%] w-52 max-w-[55%] overflow-y-auto rounded-md border border-border bg-background/90 p-2 text-xs" aria-label="أجزاء المجسم">
             <div className="mb-1 flex items-center justify-between font-semibold">الأجزاء ({parts.length})
               <button type="button" className="text-primary" onClick={() => { engineRef.current?.showAllParts(); setParts(engineRef.current?.parts() ?? []); }}>إظهار الكل</button>
             </div>
