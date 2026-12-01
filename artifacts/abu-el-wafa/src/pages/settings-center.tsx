@@ -3548,11 +3548,12 @@ export default function SettingsCenterPage() {
                     <button type="button" data-testid="button-auto-backup-folder" onClick={() => { void pickAutoBackupFolder(); }} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">{autoBackupSettings.folderPath ? 'تغيير المجلد' : 'اختيار مجلد'}</button>
                     {autoBackupSettings.folderPath && <button type="button" onClick={clearAutoBackupFolder} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">إيقاف النسخ للمجلد</button>}
                   </div>
+                  {autoBackupSettings.folderPath && !autoBackupSettings.folderLastAt && !autoBackupSettings.folderLastError && <p data-testid="text-auto-backup-folder-never" className="text-muted-foreground">لم تتم أي كتابة في المجلد بعد.</p>}
                   {autoBackupSettings.folderLastAt && !autoBackupSettings.folderLastError && <p className="text-muted-foreground">آخر كتابة في المجلد: {new Date(autoBackupSettings.folderLastAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}. يحتفظ بآخر 3 ملفات بالتناوب. الملف غير مشفر، فاختر مجلدًا آمنًا.</p>}
                   {autoBackupSettings.folderLastError && <p data-testid="text-auto-backup-folder-error" className="text-destructive">تعذرت الكتابة في المجلد: {autoBackupSettings.folderLastError}. اختر المجلد مرة أخرى (على ويندوز يبقى الوصول بعد إعادة الفتح داخل المستندات أو سطح المكتب أو التنزيلات).</p>}
                 </div>
               )}
-              <p data-testid="text-auto-backup-status" className="text-xs text-muted-foreground">{autoBackupStatusText(autoBackupSettings)}</p>
+              <p data-testid="text-auto-backup-status" className="text-xs text-muted-foreground">نسخة داخلية (بدون ملفات PDF): {autoBackupStatusText(autoBackupSettings)}</p>
               {autoBackupList.length > 0 && (
                 <ul className="space-y-2">
                   {autoBackupList.map((snapshot) => (

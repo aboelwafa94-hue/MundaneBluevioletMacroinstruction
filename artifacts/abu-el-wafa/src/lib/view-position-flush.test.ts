@@ -31,3 +31,10 @@ test('native Windows close holds the exit until the page flushes, with a timeout
   const workspace = source;
   assert.equal(workspace.split("'aew:flush-before-close'").length - 1 >= 8, true, 'view, last page, annotations, session all listen');
 });
+
+test('settings label internal snapshot and folder backup separately, with never-written state', () => {
+  const settings = readFileSync(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /نسخة داخلية \(بدون ملفات PDF\): \{autoBackupStatusText/);
+  assert.match(settings, /text-auto-backup-folder-never/);
+  assert.match(settings, /نسخة كاملة مع ملفات PDF/);
+});
