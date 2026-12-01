@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_PERFORMANCE_SETTINGS, PERFORMANCE_SETTINGS_EVENT, PERFORMANCE_SETTINGS_KEY,
-  normalizePerformanceSettings,
+  normalizePerformanceSettings, renderMaxDprForQuality,
 } from './performance-settings';
 
 test('performance settings default to economy rendering with frame timing off', () => {
@@ -30,4 +30,13 @@ test('unknown values fall back instead of leaking into the reader', () => {
 test('one key and one event are shared by the settings page and the reader', () => {
   assert.equal(PERFORMANCE_SETTINGS_KEY, 'aew:performance');
   assert.equal(PERFORMANCE_SETTINGS_EVENT, 'aew:performance-settings');
+});
+
+test('render sharpness caps at the device ratio and the quality ceiling', () => {
+  assert.equal(renderMaxDprForQuality('economy', 2.4), 1.5);
+  assert.equal(renderMaxDprForQuality('balanced', 2.4), 2);
+  assert.equal(renderMaxDprForQuality('balanced', 1), 1);
+  assert.equal(renderMaxDprForQuality('economy', 1.3), 1.3);
+  assert.equal(renderMaxDprForQuality('balanced', Number.NaN), 1);
+  assert.equal(renderMaxDprForQuality('balanced', 0), 1);
 });

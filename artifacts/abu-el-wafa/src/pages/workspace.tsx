@@ -132,7 +132,7 @@ import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExport
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { BASE_RENDER_PADDING, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
-import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings } from '@/lib/performance-settings';
+import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import { FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
@@ -2049,7 +2049,7 @@ function Workspace({
     window.addEventListener(PERFORMANCE_SETTINGS_EVENT, refreshPerformance);
     return () => window.removeEventListener(PERFORMANCE_SETTINGS_EVENT, refreshPerformance);
   }, []);
-  const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
+  const renderMaxDpr = renderMaxDprForQuality(performanceSettings.renderQuality, window.devicePixelRatio || 1);
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
     setSoftFullscreen(false);

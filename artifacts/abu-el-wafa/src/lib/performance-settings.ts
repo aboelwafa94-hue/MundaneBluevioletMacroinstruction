@@ -36,6 +36,16 @@ export function normalizePerformanceSettings(value: unknown): PerformanceSetting
   };
 }
 
+/**
+ * Raster sharpness cap per quality mode: never above the device's own pixel
+ * ratio, so low-DPR screens do not render oversized bitmaps, and high-DPR
+ * tablets get up to 1.5x (economy) or 2x (balanced).
+ */
+export function renderMaxDprForQuality(quality: RenderQuality, devicePixelRatio: number): number {
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(dpr, quality === 'balanced' ? 2 : 1.5);
+}
+
 export function readPerformanceSettings(): PerformanceSettings {
   return normalizePerformanceSettings(readJSON<Partial<PerformanceSettings>>(PERFORMANCE_SETTINGS_KEY, {}));
 }
