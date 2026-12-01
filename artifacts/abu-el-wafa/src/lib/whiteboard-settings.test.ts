@@ -324,7 +324,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /bg-background text-center text-xs font-mono-num text-foreground outline-none/);
   assert.doesNotMatch(workspace, /fullscreen-page-counter" dir="ltr"\s+className="[^"]*(?:bg-\[hsl\(221_46%_7%\/0\.78\)\]|backdrop-blur-md|shadow-lg)/);
   const appCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-  assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background(?:-color)?:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*5px 2px;[^}]*background(?:-color)?:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
   assert.match(appCss, /\.fullscreen-page-counter-surface \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
   assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/s);
@@ -337,7 +337,10 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(scrubber, /computePdfPageScrubberInsets/);
   assert.match(scrubber, /button-fullscreen-toggle-pinned/);
   assert.match(appCss, /\.fullscreen-page-counter-icon\s*\{[^}]*color:\s*currentColor;[^}]*filter:\s*none/s);
-  assert.match(appCss, /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*inherit;[^}]*font-size:\s*16px;[^}]*font-weight:\s*800;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*text-shadow:\s*none/s);
+  assert.match(appCss, /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*inherit;[^}]*font-size:\s*14px;[^}]*font-weight:\s*800;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*text-shadow:\s*none/s);
+  // Compact reader bar: 44px targets and 17px glyphs inside a ~54px bar.
+  assert.match(appCss, /\.fullscreen-page-counter-surface button\.h-14\s*\{\s*width:\s*44px;\s*height:\s*44px;\s*\}/);
+  assert.match(appCss, /\.fullscreen-page-counter-surface \.fullscreen-page-counter-icon\s*\{\s*width:\s*17px;\s*height:\s*17px;\s*\}/);
   assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-total\s*\{[^}]*font-size:\s*13px;[^}]*font-variant-numeric:\s*tabular-nums/s);
   assert.match(workspace, /input-fullscreen-page-counter/);
   assert.match(workspace, /page-number-indicator-surface[^]*bg-card\/95[^]*text-card-foreground/);

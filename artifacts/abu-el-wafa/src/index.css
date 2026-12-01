@@ -2092,7 +2092,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   content: "";
   position: absolute;
   z-index: 0;
-  inset: 8px 3px;
+  inset: 5px 2px;
   border: 1px solid hsl(var(--border) / .92);
   border-radius: .75rem;
   background: hsl(221 46% 7% / var(--aew-reader-bar-open-opacity));
@@ -2123,9 +2123,25 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: currentColor;
   filter: none;
 }
+/*
+ * Compact reader bar: the controls keep a 44px touch target (above the 36px
+ * pen-tap floor) while the glyphs and chrome shrink, so the bar takes less of
+ * the page without becoming hard to hit.
+ */
+.fullscreen-page-counter-surface button.h-14 {
+  width: 44px;
+  height: 44px;
+}
+.fullscreen-page-counter-surface .fullscreen-page-counter-icon {
+  width: 17px;
+  height: 17px;
+}
+.fullscreen-page-counter-surface .fullscreen-page-counter-number {
+  font-size: 14px;
+}
 .fullscreen-page-counter-number {
   color: inherit;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   -webkit-text-stroke: 0;
