@@ -19,6 +19,7 @@ import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import LocalSyncPage from '@/pages/local-sync';
 import PenDebugPage from '@/pages/pen-debug';
+import { AutoBackupRunner } from '@/components/auto-backup-runner';
 import { StartupSplash } from '@/components/startup-splash';
 import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
@@ -121,6 +122,7 @@ function RoutedApplication() {
             <WorkspaceSnapshotSessionProvider>
               <SystemControlBarStartup />
               <AndroidIncomingPdfBridge />
+              <AutoBackupRunner />
               <Router />
             </WorkspaceSnapshotSessionProvider>
           </CalculatorProvider>

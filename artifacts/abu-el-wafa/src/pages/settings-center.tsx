@@ -96,6 +96,11 @@ import {
   clearAllData, exportLocalBackup, formatBytes, importLocalBackup, isEncryptedBackupFile, requestPersistence, restoreDeletedDocument,
   storageEstimate,
 } from '@/lib/db';
+import {
+  AUTO_BACKUP_INTERVAL_OPTIONS, deleteAutoBackup, listAutoBackupMetas, loadAutoBackupSettings,
+  restoreAutoBackupSnapshot, runAutoBackup, saveAutoBackupSettings,
+  type AutoBackupMeta, type AutoBackupSettings,
+} from '@/lib/auto-backup';
 import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
 import { AUDIT_LOG_LIMIT, listAuditEvents, logAuditEvent, verifyAuditChain, type AuditChainResult, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
 import { clearTrash, listTrashEntries, removeTrashEntry, TRASH_ENTRY_LIMIT, type TrashEntry } from '@/lib/trash';
@@ -318,6 +323,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'pdf-runtime-check': ['تشخيص استيراد PDF', 'PDF import diagnostics', 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.', 'Local PDF.js and WebView2 test; no filenames or data are sent.'],
   'backup-export': ['تصدير نسخة محلية', 'Export local backup', 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.', 'Export documents, source files, and settings as JSON.'],
   'backup-import': ['استعادة نسخة محلية', 'Restore local backup', 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.', 'Restore local data from a selected backup.'],
+  'auto-backup': ['نسخ احتياطي تلقائي', 'Automatic backup', 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.', 'Periodic internal copy of annotations, boards, document records and settings.'],
   'erase-data': ['حذف بيانات المكتبة', 'Delete library data', 'حذف المستندات والتعليقات المحلية بعد التأكيد.', 'Delete local documents and annotations after confirmation.'],
   'radial-layout-note': ['ملاحظات تخطيط الراديال', 'Radial layout notes', 'التخطيطات المتاحة وإعدادات تخصيص الراديال.', 'Available layouts and radial customization options.'],
   'input-device-profile': ['ملف جهاز الإدخال', 'Input device profile', 'اختر ملف الإدخال المناسب دون افتراض خصائص غير مرصودة.', 'Choose an input profile without assuming unreported capabilities.'],
@@ -381,6 +387,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
+  { id: 'auto-backup', categoryId: 'data', title: 'نسخ احتياطي تلقائي', description: 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.' },
   { id: 'erase-data', categoryId: 'data', title: 'حذف بيانات المكتبة', description: 'حذف المستندات والتعليقات المحلية بعد التأكيد.' },
 ];
 
@@ -406,6 +413,24 @@ type ToolbarTab = 'layout' | 'radial' | 'dock';
 function TabOnly({ tab, current, children }: { tab: ToolbarTab; current: ToolbarTab; children: ReactNode }) {
   return tab === current ? <>{children}</> : null;
 }
+
+function autoBackupStatusText(settings: AutoBackupSettings): string {
+  const when = settings.lastRunAt
+    ? new Date(settings.lastRunAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
+  if (settings.lastStatus === 'saved' && when) return `آخر نسخة تلقائية: ${when} · ${formatBytes(settings.lastBytes)}`;
+  if (settings.lastStatus === 'skipped' && when) return `لا تغييرات جديدة منذ ${when}`;
+  if (settings.lastStatus === 'failed') return `فشلت آخر محاولة${settings.lastError ? `: ${settings.lastError}` : ''}`;
+  return 'لم تُنشأ نسخة تلقائية بعد.';
+}
+
+const AUTO_BACKUP_INTERVAL_LABELS: Record<number, string> = {
+  6: 'كل 6 ساعات',
+  12: 'كل 12 ساعة',
+  24: 'كل يوم',
+  72: 'كل 3 أيام',
+  168: 'كل أسبوع',
+};
 
 function SettingCard({
   id, title, description, children, collapsible = false, defaultExpanded = false,
@@ -747,6 +772,10 @@ export default function SettingsCenterPage() {
   const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
   const [pendingBackupEncrypted, setPendingBackupEncrypted] = useState(false);
   const [restorePassphrase, setRestorePassphrase] = useState('');
+  const [autoBackupSettings, setAutoBackupSettings] = useState<AutoBackupSettings>(() => loadAutoBackupSettings());
+  const [autoBackupList, setAutoBackupList] = useState<AutoBackupMeta[]>([]);
+  const [autoBackupBusy, setAutoBackupBusy] = useState(false);
+  const [confirmAutoRestore, setConfirmAutoRestore] = useState<string | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditRefresh, setAuditRefresh] = useState(0);
   const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
@@ -765,6 +794,9 @@ export default function SettingsCenterPage() {
     verifyAuditChain()
       .then((result) => { if (alive) setAuditChain(result); })
       .catch(() => { if (alive) setAuditChain(null); });
+    listAutoBackupMetas()
+      .then((metas) => { if (alive) setAutoBackupList(metas); })
+      .catch(() => { if (alive) setAutoBackupList([]); });
     return () => { alive = false; };
   }, [activeSection, auditRefresh]);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
@@ -1528,6 +1560,50 @@ export default function SettingsCenterPage() {
     } finally {
       setBackupBusy(false);
     }
+  };
+
+  const refreshAutoBackups = () => {
+    listAutoBackupMetas().then(setAutoBackupList).catch(() => setAutoBackupList([]));
+  };
+
+  const createAutoBackupNow = async () => {
+    setAutoBackupBusy(true);
+    try {
+      const result = await runAutoBackup({ force: true });
+      setAutoBackupSettings(loadAutoBackupSettings());
+      refreshAutoBackups();
+      if (result.status === 'saved') {
+        toast({ title: 'تم إنشاء نسخة تلقائية', description: formatBytes(result.bytes) });
+      } else if (result.status === 'skipped') {
+        toast({ title: 'لا تغييرات جديدة', description: 'النسخة الأخيرة مطابقة للبيانات الحالية.' });
+      } else if (result.status === 'failed') {
+        toast({ title: 'تعذر إنشاء النسخة التلقائية', description: result.error, variant: 'destructive' });
+      }
+    } finally {
+      setAutoBackupBusy(false);
+    }
+  };
+
+  const restoreAutoBackup = async () => {
+    const snapshotId = confirmAutoRestore;
+    if (!snapshotId) return;
+    setAutoBackupBusy(true);
+    try {
+      const result = await restoreAutoBackupSnapshot(snapshotId);
+      const missing = result.missingDocs > 0 ? ` · ${result.missingDocs} ملف غير موجود في المكتبة` : '';
+      toast({ title: 'تمت استعادة التعليقات', description: `${result.restoredPages} صفحة في ${result.restoredDocs} ملف${missing}` });
+      setConfirmAutoRestore(null);
+      refreshAutoBackups();
+    } catch (error) {
+      toast({ title: 'تعذرت استعادة النسخة التلقائية', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setAutoBackupBusy(false);
+    }
+  };
+
+  const removeAutoBackupSnapshot = async (snapshotId: string) => {
+    await deleteAutoBackup(snapshotId).catch(() => undefined);
+    refreshAutoBackups();
   };
 
   const searchProps = {
@@ -3333,6 +3409,48 @@ export default function SettingsCenterPage() {
               </div>
             )}
           </SettingCard>
+          <SettingCard id="auto-backup" title="نسخ احتياطي تلقائي" description="نسخة داخلية دورية لتعليقاتك وسبوراتك وبيانات ملفاتك وإعداداتك، محفوظة في قاعدة بيانات منفصلة عن المكتبة. لا تنسخ ملفات PDF نفسها، فحجمها صغير.">
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input data-testid="checkbox-auto-backup" type="checkbox" checked={autoBackupSettings.enabled} onChange={(event) => setAutoBackupSettings(saveAutoBackupSettings({ enabled: event.target.checked }))} />
+                تشغيل النسخ التلقائي
+              </label>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">كل</span>
+                <select
+                  data-testid="select-auto-backup-interval"
+                  value={autoBackupSettings.intervalHours}
+                  onChange={(event) => setAutoBackupSettings(saveAutoBackupSettings({ intervalHours: Number(event.target.value) }))}
+                  className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs"
+                >
+                  {AUTO_BACKUP_INTERVAL_OPTIONS.map((hours) => (
+                    <option key={hours} value={hours}>{AUTO_BACKUP_INTERVAL_LABELS[hours] ?? `${hours}`}</option>
+                  ))}
+                </select>
+                <button type="button" data-testid="button-auto-backup-now" disabled={autoBackupBusy} onClick={createAutoBackupNow} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs disabled:opacity-40 hover:bg-secondary">
+                  <HardDrive className="size-4" />نسخ الآن
+                </button>
+              </div>
+              <p data-testid="text-auto-backup-status" className="text-xs text-muted-foreground">{autoBackupStatusText(autoBackupSettings)}</p>
+              {autoBackupList.length > 0 && (
+                <ul className="space-y-2">
+                  {autoBackupList.map((snapshot) => (
+                    <li key={snapshot.id} data-testid="row-auto-backup" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
+                      <span className="font-mono-num">
+                        {new Date(snapshot.createdAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+                        {' · '}{snapshot.annotationPages} صفحة{' · '}{formatBytes(snapshot.bytes)}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <button type="button" data-testid="button-restore-auto-backup" disabled={autoBackupBusy} onClick={() => setConfirmAutoRestore(snapshot.id)} className="rounded-lg border border-border px-2 py-1 disabled:opacity-40 hover:bg-secondary">استعادة</button>
+                        <button type="button" data-testid="button-delete-auto-backup" disabled={autoBackupBusy} onClick={() => { void removeAutoBackupSnapshot(snapshot.id); }} className="rounded-lg border border-destructive/50 px-2 py-1 text-destructive disabled:opacity-40 hover:bg-destructive/10">حذف</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">النسخة التلقائية بتحمي تعليقاتك وسبوراتك لو المكتبة اتلفت أو اتحذفت بالغلط، وبترجع التعليقات للملفات اللي لسه موجودة. مش بديل عن التصدير اليدوي اللي بيحفظ ملفات PDF نفسها كمان.</p>
+            </div>
+          </SettingCard>
           <SettingCard id="erase-data" title="البيانات المحلية والتخزين">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background/40 p-3 text-sm">
@@ -3501,6 +3619,14 @@ export default function SettingsCenterPage() {
         description="ستُحذف النسخ المحفوظة من المستندات المحذوفة نهائيًا. لا يمكن التراجع بعد ذلك."
         confirmLabel="تفريغ السلة"
         onConfirm={emptyTrash}
+      />
+      <ConfirmDialog
+        open={confirmAutoRestore !== null}
+        onOpenChange={(open) => { if (!open) setConfirmAutoRestore(null); }}
+        title="استعادة التعليقات من نسخة تلقائية؟"
+        description="سيتم استبدال التعليقات الحالية للصفحات الموجودة في النسخة. ملفات PDF والإعدادات لن تتغير."
+        confirmLabel={autoBackupBusy ? 'جارٍ الاستعادة…' : 'استعادة التعليقات'}
+        onConfirm={restoreAutoBackup}
       />
       <ConfirmDialog
         open={confirmRestore}

@@ -358,6 +358,26 @@ export async function listAnnotationPageNumbers(docId: string, layer: Layer): Pr
   }).sort((a, b) => a - b);
 }
 
+/** Everything an automatic local snapshot needs, without stored file bytes. */
+export async function readAutoBackupSource(): Promise<{
+  docs: DocMeta[];
+  folders: Folder[];
+  annotations: Array<{ key: string; value: { objects: AnnObj[]; updatedAt: number } }>;
+}> {
+  return await run(['docs', 'folders', 'annotations'], 'readonly', async (tx) => {
+    const docs = await req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>);
+    const folders = await req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>);
+    const annStore = tx.objectStore('annotations');
+    const annKeys = await req(annStore.getAllKeys());
+    const annValues = await req(annStore.getAll() as IDBRequest<Array<{ objects: AnnObj[]; updatedAt: number }>>);
+    return {
+      docs,
+      folders,
+      annotations: annKeys.map((key, index) => ({ key: String(key), value: annValues[index] })),
+    };
+  });
+}
+
 /** Writes several page layers + touches doc.updatedAt atomically. */
 export async function saveAnnotationBatch(docId: string, entries: Array<[string, AnnObj[]]>) {
   const now = Date.now();
