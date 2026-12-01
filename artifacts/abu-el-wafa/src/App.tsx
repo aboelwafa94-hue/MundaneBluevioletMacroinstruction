@@ -123,6 +123,7 @@ function RoutedApplication() {
           <CalculatorProvider>
             <WorkspaceSnapshotSessionProvider>
               <SystemControlBarStartup />
+              <SystemControlBarAutoFold />
               <AndroidIncomingPdfBridge />
               <AutoBackupRunner />
               <NativeCloseFlush />
@@ -164,6 +165,16 @@ function NativeCloseFlush() {
       disposed = true;
       unlisten?.();
     };
+  }, []);
+  return null;
+}
+
+function SystemControlBarAutoFold() {
+  useEffect(() => {
+    if (!isWindowsDesktopRuntime()) return;
+    const fold = () => { void import('@tauri-apps/api/event').then(({ emit }) => emit('system-bar-collapse')).catch(() => undefined); };
+    window.addEventListener('pointerdown', fold, true);
+    return () => window.removeEventListener('pointerdown', fold, true);
   }, []);
   return null;
 }

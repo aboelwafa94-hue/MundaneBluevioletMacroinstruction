@@ -152,10 +152,16 @@ export function SystemControlBarWindow() {
       setOverlayFeedback(event.payload.message ?? 'تعذر تنفيذ العملية.');
       window.setTimeout(() => setOverlayFeedback(''), 4500);
     }).then((unlisten) => { if (cancelled) unlisten(); else unlisteners.push(unlisten); }).catch(() => undefined);
+    // Touching the main app window (away from the bar) folds an open bar back into the edge.
+    void listen('system-bar-collapse', () => { setExpanded(false); setTucked(false); setMenuOpen(false); })
+      .then((unlisten) => { if (cancelled) unlisten(); else unlisteners.push(unlisten); }).catch(() => undefined);
+    const onBlur = () => { setExpanded(false); setTucked(false); setMenuOpen(false); };
+    window.addEventListener('blur', onBlur);
     return () => {
       cancelled = true;
       unlisteners.forEach((unlisten) => unlisten());
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('blur', onBlur);
       media?.removeEventListener?.('change', onMedia);
       if (tuckTimer.current !== null) window.clearTimeout(tuckTimer.current);
       delete document.documentElement.dataset.systemControlBar;

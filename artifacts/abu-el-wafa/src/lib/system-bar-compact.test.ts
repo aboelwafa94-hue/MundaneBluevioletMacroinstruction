@@ -42,3 +42,12 @@ test('the open system bar folds back after idle time and its tuck is wired into 
   assert.match(src, /systemBarHiddenPixels\(mode\)\)\.catch/);
   assert.match(src, /height: window\.screen\.availHeight \}, systemBarHiddenPixels\(mode\)\)/);
 });
+
+test('touching the main window or leaving the bar folds the open bar back', () => {
+  const bar = readFileSync(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /listen\('system-bar-collapse'/);
+  assert.match(bar, /addEventListener\('blur', onBlur\)/);
+  assert.match(app, /emit\('system-bar-collapse'\)/);
+  assert.match(app, /<SystemControlBarAutoFold \/>/);
+});
