@@ -4,7 +4,8 @@ import {
   DEFAULT_SCROLL_SETTINGS, carryGestureBurst, gestureBoost, gestureBurst, scrollGain, type ScrollSettings,
 } from '@/lib/scroll-settings';
 import {
-  applyPointerPan, canStartPointerPan, dampPointerPanVelocity, pointerFlingStep, shouldStartPointerFling,
+  applyPointerPan, canStartPointerPan, carryFlingSpeed, dampPointerPanVelocity, flingAxisVelocity, pointerFlingStep,
+  shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
   isPointerFlingActive, POINTER_FLING_MAX_MS, type PointerPanSample,
 } from '@/lib/pointer-pan';
@@ -266,8 +267,9 @@ export function useInputMode(
   const panSurface = useRef<HTMLDivElement | null>(null);
   const momentumPan = useRef<{
     frame: number; surface: HTMLDivElement; snapType: string | null; lastAt: number; startedAt: number;
-    velocityX: number; velocityY: number;
+    velocityX: number; velocityY: number; maxSpeed: number;
   } | null>(null);
+  const lastFling = useRef<{ velocityX: number; velocityY: number; endedAt: number } | null>(null);
   const recentGestureBurst = useRef({ value: 0, at: 0 });
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
@@ -372,17 +374,37 @@ export function useInputMode(
       return;
     }
     const startedAt = performance.now();
+    const previous = lastFling.current;
+    const sincePreviousMs = previous ? startedAt - previous.endedAt : Number.POSITIVE_INFINITY;
+    const carriedX = carryFlingSpeed(velocityX, previous?.velocityX ?? 0, sincePreviousMs);
+    const carriedY = carryFlingSpeed(velocityY, previous?.velocityY ?? 0, sincePreviousMs);
+    const carriedFaster = Math.hypot(carriedX, carriedY) > Math.hypot(velocityX, velocityY) + 0.01;
     const active = {
-      frame: 0, surface, snapType, lastAt: startedAt, startedAt, velocityX, velocityY,
+      frame: 0, surface, snapType, lastAt: startedAt, startedAt,
+      velocityX: carriedX, velocityY: carriedY,
+      maxSpeed: carriedFaster ? MAX_POINTER_FLING_CARRY_SPEED : MAX_POINTER_FLING_SPEED,
     };
     momentumPan.current = active;
     const tick = (now: number) => {
       if (momentumPan.current !== active) return;
-      const step = pointerFlingStep(active.velocityX, active.velocityY, now - active.lastAt);
+      const elapsed = now - active.lastAt;
+      // A frame that advanced almost no time would move nothing and must not consume the fling.
+      if (elapsed < POINTER_FLING_MIN_FRAME_MS) {
+        active.frame = requestAnimationFrame(tick);
+        return;
+      }
+      const step = pointerFlingStep(active.velocityX, active.velocityY, elapsed, active.maxSpeed);
       const movement = applyPointerPan(surface, step.deltaX, step.deltaY, 1, horizontalPanLockedRef?.current === true);
-      active.velocityX = movement.movedX ? step.velocityX : 0;
-      active.velocityY = movement.movedY ? step.velocityY : 0;
+      active.velocityX = flingAxisVelocity(
+        step.velocityX, step.deltaX, movement.movedX, surface.scrollLeft,
+        Math.max(0, surface.scrollWidth - surface.clientWidth),
+      );
+      active.velocityY = flingAxisVelocity(
+        step.velocityY, step.deltaY, movement.movedY, surface.scrollTop,
+        Math.max(0, surface.scrollHeight - surface.clientHeight),
+      );
       active.lastAt = now;
+      lastFling.current = { velocityX: active.velocityX, velocityY: active.velocityY, endedAt: now };
       if (!surface.isConnected || now - active.startedAt >= POINTER_FLING_MAX_MS
         || !isPointerFlingActive(active.velocityX, active.velocityY)) {
         restoreScrollSnap();

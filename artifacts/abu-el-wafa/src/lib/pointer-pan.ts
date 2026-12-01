@@ -30,6 +30,14 @@ export const POINTER_FLING_MAX_MS = 2600;
 export const POINTER_FLING_STOP_SPEED = 0.08;
 /** Release velocity is measured over this much recent movement. */
 export const POINTER_VELOCITY_WINDOW_MS = 100;
+/** A frame that advances almost no time carries no movement; it must not consume the fling. */
+export const POINTER_FLING_MIN_FRAME_MS = 4;
+/** Repeating a fast swipe within this window keeps part of the previous fling speed. */
+export const POINTER_FLING_CARRY_MS = 320;
+/** How much of the previous fling speed a repeated swipe keeps. */
+export const POINTER_FLING_CARRY_FACTOR = 0.55;
+/** Repeated fast swipes may run up to this speed, above a single swipe's ceiling. */
+export const MAX_POINTER_FLING_CARRY_SPEED = MAX_POINTER_FLING_SPEED * 1.5;
 
 export interface PointerPanSample { at: number; x: number; y: number }
 
@@ -76,10 +84,14 @@ export function canStartPointerPan(input: {
   return input.button === 0 || windowsPenTipContact;
 }
 
-function limitVelocity(velocityX: number, velocityY: number): PointerPanVelocity {
+function limitVelocity(
+  velocityX: number,
+  velocityY: number,
+  maxSpeed = MAX_POINTER_FLING_SPEED,
+): PointerPanVelocity {
   const speed = Math.hypot(velocityX, velocityY);
-  if (speed <= MAX_POINTER_FLING_SPEED || speed === 0) return { velocityX, velocityY };
-  const scale = MAX_POINTER_FLING_SPEED / speed;
+  if (speed <= maxSpeed || speed === 0) return { velocityX, velocityY };
+  const scale = maxSpeed / speed;
   return { velocityX: velocityX * scale, velocityY: velocityY * scale };
 }
 
@@ -137,19 +149,50 @@ export function dampPointerPanVelocity(
 }
 
 /** Integrate one bounded frame of pointer momentum, with exponential deceleration. */
-export function pointerFlingStep(velocityX: number, velocityY: number, elapsedMs: number): PointerFlingStep {
+export function pointerFlingStep(
+  velocityX: number,
+  velocityY: number,
+  elapsedMs: number,
+  maxSpeed = MAX_POINTER_FLING_SPEED,
+): PointerFlingStep {
   if (![velocityX, velocityY, elapsedMs].every(Number.isFinite)) {
     return { deltaX: 0, deltaY: 0, velocityX: 0, velocityY: 0 };
   }
   const elapsed = Math.max(0, Math.min(32, elapsedMs));
   const decay = Math.exp(-elapsed / POINTER_FLING_DECAY_MS);
-  const velocity = limitVelocity(velocityX, velocityY);
+  const velocity = limitVelocity(velocityX, velocityY, maxSpeed);
   return {
     deltaX: velocity.velocityX * elapsed,
     deltaY: velocity.velocityY * elapsed,
     velocityX: velocity.velocityX * decay,
     velocityY: velocity.velocityY * decay,
   };
+}
+
+/**
+ * Keep a fling running through a frame that moved nothing.
+ * A zero-time or rounded frame is not the end of the document, so only the scroll edge stops an axis.
+ */
+export function flingAxisVelocity(
+  velocity: number,
+  delta: number,
+  moved: boolean,
+  position: number,
+  max: number,
+): number {
+  if (![velocity, delta, position, max].every(Number.isFinite)) return 0;
+  if (moved) return velocity;
+  const atEdge = delta > 0 ? position >= max - 0.5 : position <= 0.5;
+  return atEdge ? 0 : velocity;
+}
+
+/** A fast swipe repeated soon after a fling keeps part of that fling's speed, so repeats accelerate. */
+export function carryFlingSpeed(velocity: number, previousVelocity: number, sinceMs: number): number {
+  if (![velocity, previousVelocity, sinceMs].every(Number.isFinite) || velocity === 0) return velocity;
+  if (sinceMs < 0 || sinceMs > POINTER_FLING_CARRY_MS) return velocity;
+  if (previousVelocity === 0 || Math.sign(previousVelocity) !== Math.sign(velocity)) return velocity;
+  const carried = Math.abs(velocity) + Math.abs(previousVelocity) * POINTER_FLING_CARRY_FACTOR;
+  return Math.sign(velocity) * Math.min(MAX_POINTER_FLING_CARRY_SPEED, carried);
 }
 
 export function shouldStartPointerFling(velocityX: number, velocityY: number): boolean {
