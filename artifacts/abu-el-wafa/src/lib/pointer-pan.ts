@@ -27,7 +27,7 @@ export const POINTER_FLING_DECAY_MS = 325;
 /** Safety ceiling only; the fling normally ends when its speed fades. */
 export const POINTER_FLING_MAX_MS = 2600;
 /** The fling keeps running until its speed (px/ms) drops below this. */
-export const POINTER_FLING_STOP_SPEED = 0.08;
+export const POINTER_FLING_STOP_SPEED = 0.05;
 /** Release velocity is measured over this much recent movement. */
 export const POINTER_VELOCITY_WINDOW_MS = 100;
 /** A frame that advances almost no time carries no movement; it must not consume the fling. */
@@ -167,6 +167,12 @@ export function pointerFlingStep(
     velocityX: velocity.velocityX * decay,
     velocityY: velocity.velocityY * decay,
   };
+}
+
+/** Keep a fling inside the scrollable range while its position stays a float. */
+export function clampFlingPosition(position: number, max: number): number {
+  if (!Number.isFinite(position) || !Number.isFinite(max)) return 0;
+  return Math.max(0, Math.min(Math.max(0, max), position));
 }
 
 /**

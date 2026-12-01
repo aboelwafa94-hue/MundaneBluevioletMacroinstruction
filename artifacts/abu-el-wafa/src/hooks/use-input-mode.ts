@@ -4,7 +4,7 @@ import {
   DEFAULT_SCROLL_SETTINGS, carryGestureBurst, gestureBoost, gestureBurst, scrollGain, type ScrollSettings,
 } from '@/lib/scroll-settings';
 import {
-  applyPointerPan, canStartPointerPan, carryFlingSpeed, dampPointerPanVelocity, flingAxisVelocity, pointerFlingStep,
+  applyPointerPan, canStartPointerPan, carryFlingSpeed, clampFlingPosition, dampPointerPanVelocity, flingAxisVelocity, pointerFlingStep,
   shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
   isPointerFlingActive, POINTER_FLING_MAX_MS, type PointerPanSample,
@@ -379,10 +379,18 @@ export function useInputMode(
     const carriedX = carryFlingSpeed(velocityX, previous?.velocityX ?? 0, sincePreviousMs);
     const carriedY = carryFlingSpeed(velocityY, previous?.velocityY ?? 0, sincePreviousMs);
     const carriedFaster = Math.hypot(carriedX, carriedY) > Math.hypot(velocityX, velocityY) + 0.01;
+    const horizontalLocked = horizontalPanLockedRef?.current === true;
     const active = {
       frame: 0, surface, snapType, lastAt: startedAt, startedAt,
       velocityX: carriedX, velocityY: carriedY,
       maxSpeed: carriedFaster ? MAX_POINTER_FLING_CARRY_SPEED : MAX_POINTER_FLING_SPEED,
+      // The fling carries its own float position and touches the surface once per frame.
+      // Reading the surface back after a write forces a layout in the middle of the glide,
+      // which is what made fast flings step. The limits are read once, here.
+      positionX: surface.scrollLeft,
+      positionY: surface.scrollTop,
+      maxX: horizontalLocked ? 0 : Math.max(0, surface.scrollWidth - surface.clientWidth),
+      maxY: Math.max(0, surface.scrollHeight - surface.clientHeight),
     };
     momentumPan.current = active;
     const tick = (now: number) => {
@@ -394,15 +402,18 @@ export function useInputMode(
         return;
       }
       const step = pointerFlingStep(active.velocityX, active.velocityY, elapsed, active.maxSpeed);
-      const movement = applyPointerPan(surface, step.deltaX, step.deltaY, 1, horizontalPanLockedRef?.current === true);
-      active.velocityX = flingAxisVelocity(
-        step.velocityX, step.deltaX, movement.movedX, surface.scrollLeft,
-        Math.max(0, surface.scrollWidth - surface.clientWidth),
-      );
-      active.velocityY = flingAxisVelocity(
-        step.velocityY, step.deltaY, movement.movedY, surface.scrollTop,
-        Math.max(0, surface.scrollHeight - surface.clientHeight),
-      );
+      const nextX = clampFlingPosition(active.positionX + step.deltaX, active.maxX);
+      const nextY = clampFlingPosition(active.positionY + step.deltaY, active.maxY);
+      const movedX = Math.abs(nextX - active.positionX) > 0.0001;
+      const movedY = Math.abs(nextY - active.positionY) > 0.0001;
+      active.positionX = nextX;
+      active.positionY = nextY;
+      // Sub-pixel offsets are written as they are: rounding to whole pixels would make slow
+      // flings move in visible steps.
+      if (movedX) surface.scrollLeft = nextX;
+      if (movedY) surface.scrollTop = nextY;
+      active.velocityX = flingAxisVelocity(step.velocityX, step.deltaX, movedX, nextX, active.maxX);
+      active.velocityY = flingAxisVelocity(step.velocityY, step.deltaY, movedY, nextY, active.maxY);
       active.lastAt = now;
       lastFling.current = { velocityX: active.velocityX, velocityY: active.velocityY, endedAt: now };
       if (!surface.isConnected || now - active.startedAt >= POINTER_FLING_MAX_MS

@@ -1,10 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyPointerPan, carryFlingSpeed, flingAxisVelocity, isPointerFlingActive, pointerFlingStep,
-  shouldStartPointerFling, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
+  applyPointerPan, carryFlingSpeed, clampFlingPosition, flingAxisVelocity, isPointerFlingActive,
+  pointerFlingStep, shouldStartPointerFling, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_MIN_FRAME_MS,
 } from './pointer-pan.ts';
+
+/** The fling loop as the workspace runs it now: float position, one write per frame, no read-back. */
+function simulateGlide(releaseVelocity: number, frameMs: number, pageHeight = 1779) {
+  let velocity = releaseVelocity;
+  let position = 0;
+  const max = pageHeight * 40;
+  const frames: { delta: number; position: number }[] = [];
+  for (let i = 0; i < 2000; i += 1) {
+    const step = pointerFlingStep(0, velocity, frameMs);
+    const next = clampFlingPosition(position + step.deltaY, max);
+    const moved = Math.abs(next - position) > 0.0001;
+    const delta = next - position;
+    position = next;
+    if (moved) frames.push({ delta, position });
+    velocity = flingAxisVelocity(step.velocityY, step.deltaY, moved, next, max);
+    if (!isPointerFlingActive(0, velocity)) break;
+  }
+  return { position, frames };
+}
 
 /** Run the same frame loop the workspace uses, starting with a frame that advanced no time. */
 function simulateFling(releaseVelocity: number, frameMs = 16, pageHeight = 1779) {
@@ -64,4 +83,53 @@ test('three repeated fast swipes travel further than one', () => {
   const third = simulateFling(carryFlingSpeed(carryFlingSpeed(4, 4, 150), 6, 150));
   assert.ok(second > first);
   assert.ok(third > second);
+});
+
+test('a glide travels the same distance at 60Hz and 120Hz', () => {
+  const at60 = simulateGlide(4, 1000 / 60).position;
+  const at120 = simulateGlide(4, 1000 / 120).position;
+  assert.ok(Math.abs(at60 - at120) / at60 < 0.03, `60Hz ${at60} vs 120Hz ${at120}`);
+  const at90 = simulateGlide(4, 1000 / 90).position;
+  assert.ok(Math.abs(at60 - at90) / at60 < 0.03, `60Hz ${at60} vs 90Hz ${at90}`);
+});
+
+test('no frame in the middle of a glide stands still, and the last one is a fraction of a pixel step', () => {
+  const { frames } = simulateGlide(5, 1000 / 60);
+  assert.ok(frames.length > 30);
+  for (const frame of frames) assert.ok(Math.abs(frame.delta) > 0.05, `dead frame with delta ${frame.delta}`);
+  const last = Math.abs(frames[frames.length - 1].delta);
+  const first = Math.abs(frames[0].delta);
+  assert.ok(last < 1.2, `final step ${last}px is visible`);
+  assert.ok(last < first / 10, `final step ${last} is not a gentle tail from ${first}`);
+  // Deceleration is monotonic: no frame moves further than the one before it.
+  for (let i = 1; i < frames.length; i += 1) {
+    assert.ok(Math.abs(frames[i].delta) <= Math.abs(frames[i - 1].delta) + 1e-6);
+  }
+});
+
+test('the glide keeps sub-pixel positions instead of rounding to whole pixels', () => {
+  const { frames } = simulateGlide(1.5, 1000 / 60);
+  const fractional = frames.filter((frame) => Math.abs(frame.position - Math.round(frame.position)) > 0.01);
+  assert.ok(fractional.length > 10, 'slow glide should sit on fractional offsets');
+  const smallest = Math.min(...frames.map((frame) => Math.abs(frame.delta)));
+  assert.ok(smallest < 1, `smallest step ${smallest}px would be rounded away`);
+});
+
+test('the glide stops at the scroll edge instead of pushing past it', () => {
+  const max = 300;
+  let position = 0;
+  let velocity = 6;
+  for (let i = 0; i < 500; i += 1) {
+    const step = pointerFlingStep(0, velocity, 1000 / 60);
+    const next = clampFlingPosition(position + step.deltaY, max);
+    const moved = Math.abs(next - position) > 0.0001;
+    position = next;
+    velocity = flingAxisVelocity(step.velocityY, step.deltaY, moved, next, max);
+    if (!isPointerFlingActive(0, velocity)) break;
+  }
+  assert.equal(position, max);
+  assert.equal(velocity, 0);
+  assert.equal(clampFlingPosition(-40, max), 0);
+  assert.equal(clampFlingPosition(900, max), max);
+  assert.equal(clampFlingPosition(Number.NaN, max), 0);
 });
