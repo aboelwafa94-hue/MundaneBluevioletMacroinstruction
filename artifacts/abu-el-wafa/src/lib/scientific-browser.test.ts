@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   SCIENTIFIC_BROWSER_MAX_TABS,
@@ -71,4 +72,22 @@ test('tab count is capped and labels are unique', () => {
   state = closeBrowserTab(state, 'sci-tab-1');
   const reopened = openBrowserTab(state);
   assert.ok(reopened.tab && !labels.has(reopened.tab.id), 'labels are never reused');
+});
+
+test('windows runtime lock never borrows a temporary tauri State', () => {
+  // `State` is a temporary handle, so `state(app).inner.lock()` keeps a guard
+  // alive past the end of the statement and fails to compile (E0716). The
+  // helper must unwrap through State::inner, whose reference outlives the
+  // temporary, and call sites must only hold the returned guard.
+  const source = readFileSync(
+    new URL('../../src-tauri/src/scientific_browser.rs', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /fn state\(app: &AppHandle\) -> std::sync::MutexGuard<'_, RuntimeState>/);
+  assert.match(source, /\.state::<BrowserRuntime>\(\)\s*\.inner\(\)\s*\.inner\s*\.lock\(\)/);
+  assert.equal(
+    /state\((?:&?app|&resize_app)\)\.inner\.lock\(\)/.test(source),
+    false,
+    'a call site still dereferences the temporary State',
+  );
 });

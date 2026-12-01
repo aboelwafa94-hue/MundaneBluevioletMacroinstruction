@@ -83,8 +83,16 @@ mod platform {
     reason: String,
   }
 
-  fn state(app: &AppHandle) -> tauri::State<'_, BrowserRuntime> {
-    app.state::<BrowserRuntime>()
+  /// Returns the runtime lock. `State` is only a temporary handle, so the
+  /// runtime is reached through `State::inner`, whose reference lives for the
+  /// app handle borrow instead of dying with the temporary.
+  fn state(app: &AppHandle) -> std::sync::MutexGuard<'_, RuntimeState> {
+    app
+      .state::<BrowserRuntime>()
+      .inner()
+      .inner
+      .lock()
+      .unwrap_or_else(|p| p.into_inner())
   }
 
   fn emit_ui<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
@@ -150,7 +158,7 @@ mod platform {
       let _ = ui.set_size(PhysicalSize::new(size.width, bar));
     }
     let (tabs, active) = {
-      let guard = state(app).inner.lock().unwrap_or_else(|p| p.into_inner());
+      let guard = state(app);
       (guard.tabs.clone(), guard.active.clone())
     };
     for label in tabs {
@@ -173,7 +181,7 @@ mod platform {
   fn create_tab(app: &AppHandle, url: Url) -> Result<String, String> {
     let window = app.get_window(WINDOW_LABEL).ok_or("browser-not-open")?;
     let label = {
-      let mut guard = state(app).inner.lock().unwrap_or_else(|p| p.into_inner());
+      let mut guard = state(app);
       if guard.tabs.len() >= MAX_TABS {
         return Err("too-many-tabs".into());
       }
@@ -228,7 +236,7 @@ mod platform {
     let size = window.inner_size().map_err(|e| e.to_string())?;
     let created = window.add_child(builder, PhysicalPosition::new(0, 0), PhysicalSize::new(size.width.max(1), size.height.max(1)));
     if let Err(error) = created {
-      let mut guard = state(app).inner.lock().unwrap_or_else(|p| p.into_inner());
+      let mut guard = state(app);
       guard.tabs.retain(|t| t != &label);
       if guard.active.as_deref() == Some(label.as_str()) {
         guard.active = guard.tabs.last().cloned();
@@ -249,7 +257,7 @@ mod platform {
           return false;
         };
         let approved = {
-          let mut guard = state(app).inner.lock().unwrap_or_else(|p| p.into_inner());
+          let mut guard = state(app);
           if guard.approved_download.as_deref() == Some(url.as_str()) {
             guard.approved_download = None;
             true
@@ -313,7 +321,7 @@ mod platform {
     window.on_window_event(move |event| match event {
       WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => spawn_layout(&resize_app),
       WindowEvent::Destroyed => {
-        let mut guard = state(&resize_app).inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = state(&resize_app);
         *guard = RuntimeState::default();
       }
       _ => {}
@@ -330,7 +338,7 @@ mod platform {
     if let Some(window) = app.get_window(WINDOW_LABEL) {
       let _ = window.destroy();
     }
-    let mut guard = state(app).inner.lock().unwrap_or_else(|p| p.into_inner());
+    let mut guard = state(app);
     *guard = RuntimeState::default();
   }
 
@@ -360,7 +368,7 @@ mod platform {
       return Err("invalid-tab".into());
     }
     {
-      let mut guard = state(&app).inner.lock().unwrap_or_else(|p| p.into_inner());
+      let mut guard = state(&app);
       if !guard.tabs.contains(&id) {
         return Err("unknown-tab".into());
       }
@@ -375,7 +383,7 @@ mod platform {
       return Err("invalid-tab".into());
     }
     let now_empty = {
-      let mut guard = state(&app).inner.lock().unwrap_or_else(|p| p.into_inner());
+      let mut guard = state(&app);
       let Some(index) = guard.tabs.iter().position(|t| t == &id) else { return Err("unknown-tab".into()) };
       guard.tabs.remove(index);
       if guard.active.as_deref() == Some(id.as_str()) {
@@ -421,7 +429,7 @@ mod platform {
   /// The user said yes to the pending download. The tab re-requests the same URL and the handler lets it through once.
   pub async fn browser_download_approve(app: AppHandle) -> Result<(), String> {
     let pending = {
-      let mut guard = state(&app).inner.lock().unwrap_or_else(|p| p.into_inner());
+      let mut guard = state(&app);
       let Some(pending) = guard.pending_download.take() else { return Err("nothing-pending".into()) };
       guard.approved_download = Some(pending.url.clone());
       pending
@@ -431,7 +439,7 @@ mod platform {
   }
 
   pub async fn browser_download_decline(app: AppHandle) -> Result<(), String> {
-    let mut guard = state(&app).inner.lock().unwrap_or_else(|p| p.into_inner());
+    let mut guard = state(&app);
     guard.pending_download = None;
     guard.approved_download = None;
     Ok(())
@@ -486,7 +494,7 @@ mod platform {
   /// The toolbar asks for this once it has loaded, because tab events fired before its listeners existed are lost.
   pub async fn browser_snapshot(app: AppHandle) -> Result<BrowserSnapshot, String> {
     let (tabs, active) = {
-      let guard = state(&app).inner.lock().unwrap_or_else(|p| p.into_inner());
+      let guard = state(&app);
       (guard.tabs.clone(), guard.active.clone())
     };
     let tabs = tabs
