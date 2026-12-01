@@ -68,7 +68,8 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /data-testid="radial-closed-input-mode"/);
   assert.match(component, /const radialModeDragProps = \(id: string\) =>/);
   assert.match(component, /event\.currentTarget\.setPointerCapture\(event\.pointerId\)/);
-  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < 5/);
+  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < dragThreshold/);
+  assert.match(component, /gesture\.pointerType === .pen. \? 12 : 5/);
   assert.match(component, /control\.id === 'input-mode'[\s\S]*?radialModeDragProps\(`fixed-\$\{control\.id\}`\)/);
   assert.match(component, /radialModeDragProps\(`closed-\$\{item\}`\)/);
   assert.match(css, /\[data-radial-mode-drag="true"\]\s*\{\s*touch-action:\s*none/);

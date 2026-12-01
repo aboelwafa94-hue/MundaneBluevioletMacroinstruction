@@ -1048,7 +1048,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const [toolbarPanning, setToolbarPanning] = useState(false);
   const toolbarPanRef = useRef<{
-    pointerId: number; axis: 'x' | 'y'; startX: number; startY: number;
+    pointerId: number; pointerType: string; axis: 'x' | 'y'; startX: number; startY: number;
     startScrollLeft: number; startScrollTop: number; direction: 'ltr' | 'rtl'; dragging: boolean;
   } | null>(null);
   const suppressToolbarClickRef = useRef(false);
@@ -1196,6 +1196,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     if (!canScroll) return;
     toolbarPanRef.current = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       axis: verticalScroll ? 'y' : 'x',
       startX: event.clientX,
       startY: event.clientY,
@@ -1209,7 +1210,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const pan = toolbarPanRef.current;
     if (!pan || pan.pointerId !== event.pointerId) return;
     const delta = pan.axis === 'y' ? event.clientY - pan.startY : event.clientX - pan.startX;
-    const isDragging = pan.dragging || Math.abs(delta) >= 6;
+    // A pen tap carries a few px of jitter, so the pen needs a wider dead zone than a mouse
+    // or a tap stops selecting tools and pans instead.
+    const dragThreshold = pan.pointerType === 'pen' ? 12 : 6;
+    const isDragging = pan.dragging || Math.abs(delta) >= dragThreshold;
     if (!pan.dragging && isDragging) {
       pan.dragging = true;
       setToolbarPanning(true);
@@ -1224,7 +1228,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         currentX: event.clientX,
         startScrollLeft: pan.startScrollLeft,
         direction: pan.direction,
-        threshold: 6,
+        threshold: dragThreshold,
         alreadyDragging: pan.dragging,
       });
       event.currentTarget.scrollLeft = next.scrollLeft;
@@ -2907,7 +2911,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
   const radialSuppressClickRef = useRef(false);
   const radialSuppressTimerRef = useRef<number | null>(null);
-  const radialModeDragRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
+  const radialModeDragRef = useRef<{ pointerId: number; pointerType: string; startX: number; startY: number; dragging: boolean } | null>(null);
   const radialModeSuppressClickRef = useRef(false);
   const radialModeSuppressTimerRef = useRef<number | null>(null);
   const closedCenterGestureRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
@@ -2957,7 +2961,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           allowNonPrimaryPen: allowWindowsPenFallback,
         })) return;
         radialModeDragRef.current = {
-          pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false,
+          pointerId: event.pointerId, pointerType: event.pointerType, startX: event.clientX, startY: event.clientY, dragging: false,
         };
         try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Device may not support capture. */ }
       },
@@ -2965,7 +2969,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         hoverProps.onPointerMove(event);
         const gesture = radialModeDragRef.current;
         if (!gesture || gesture.pointerId !== event.pointerId) return;
-        if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 5) return;
+        // Same pen dead zone as the toolbar pan: tap jitter must not become a reorder drag.
+        const dragThreshold = gesture.pointerType === 'pen' ? 12 : 5;
+        if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < dragThreshold) return;
         if (!gesture.dragging) {
           gesture.dragging = true;
           onGripDown({

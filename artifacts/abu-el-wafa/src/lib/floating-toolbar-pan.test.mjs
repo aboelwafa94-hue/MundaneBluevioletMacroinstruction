@@ -299,6 +299,21 @@ test('Floating Bar keeps separate pen and pencil tools with their own settings',
   assert.match(styles, /data-testid="button-toolbar-style"\][\s\S]*?display:\s*none/s);
 });
 
+test('pen taps get a wider drag dead zone than mouse and touch', () => {
+  // A pen tap carries a few px of jitter; with the mouse/touch threshold it became a drag and
+  // the click was suppressed, so the pen intermittently failed to select tools.
+  assert.match(component, /const dragThreshold = pan\.pointerType === 'pen' \? 12 : 6;/,
+    'the toolbar pan must give the pen a 12px dead zone, mouse and touch keep 6px');
+  assert.match(component, /const dragThreshold = gesture\.pointerType === 'pen' \? 12 : 5;/,
+    'the radial reorder drag must give the pen a 12px dead zone, mouse and touch keep 5px');
+  assert.match(component, /pointerType: event\.pointerType,\s*axis: verticalScroll \? 'y' : 'x',/,
+    'the pan remembers its pointer type');
+  assert.match(component, /pointerId: event\.pointerId, pointerType: event\.pointerType, startX: event\.clientX/,
+    'the radial reorder drag remembers its pointer type');
+  assert.match(component, /threshold: dragThreshold,/,
+    'toolbarPanPosition uses the pointer-aware threshold');
+});
+
 test('quick taps select tools; pointer capture starts only after a drag threshold', () => {
   const pointerDownStart = component.indexOf('const onToolbarScrollPointerDown =');
   const pointerMoveStart = component.indexOf('const onToolbarScrollPointerMove =');
