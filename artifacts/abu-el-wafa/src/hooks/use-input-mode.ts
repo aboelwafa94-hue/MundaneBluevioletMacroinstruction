@@ -266,6 +266,9 @@ export function useInputMode(
   } | null>(null);
   const panCaptureTarget = useRef<HTMLDivElement | null>(null);
   const panSurface = useRef<HTMLDivElement | null>(null);
+  // Scroll limits read once when the drag starts, so a move never has to read the
+  // surface back after writing it.
+  const panBounds = useRef<{ maxX: number; maxY: number } | null>(null);
   const momentumPan = useRef<{
     frame: number; surface: HTMLDivElement; snapType: string | null; lastAt: number; startedAt: number;
     velocityX: number; velocityY: number; maxSpeed: number;
@@ -1081,6 +1084,10 @@ export function useInputMode(
     );
     if (burst === 0) recentGestureBurst.current = { value: 0, at: startedAt };
     panSurface.current = e.currentTarget;
+    panBounds.current = {
+      maxX: Math.max(0, e.currentTarget.scrollWidth - e.currentTarget.clientWidth),
+      maxY: Math.max(0, e.currentTarget.scrollHeight - e.currentTarget.clientHeight),
+    };
     pan.current = {
       id: e.pointerId, pointerType: e.pointerType,
       lastX: e.clientX, lastY: e.clientY, lastAt: startedAt, burst,
@@ -1206,7 +1213,7 @@ export function useInputMode(
               const settings = scrollSettingsRef.current;
               const gain = scrollGain(settings) * (1 - dragResistanceRef.current / 100);
               const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, 0, 1.45);
-              applyPointerPan(e.currentTarget, dx, dy, gain * boost, horizontalPanLockedRef?.current === true);
+              applyPointerPan(e.currentTarget, dx, dy, gain * boost, horizontalPanLockedRef?.current === true, panBounds.current);
             }
             pinchCenter.current = { ...center, at: now };
           }
@@ -1262,7 +1269,7 @@ export function useInputMode(
     const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, drag.burst);
     const appliedGain = gain * resistanceGain * boost;
     const panLocked = horizontalPanLockedRef?.current === true;
-    applyPointerPan(e.currentTarget, dx, dy, appliedGain, panLocked);
+    applyPointerPan(e.currentTarget, dx, dy, appliedGain, panLocked, panBounds.current);
     const velocity = updatePointerPanVelocity(
       drag.velocityX, drag.velocityY, panLocked ? 0 : dx, dy, elapsed, appliedGain,
     );

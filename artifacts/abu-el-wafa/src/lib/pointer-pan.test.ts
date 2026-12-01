@@ -133,3 +133,25 @@ test('the glide stops at the scroll edge instead of pushing past it', () => {
   assert.equal(clampFlingPosition(900, max), max);
   assert.equal(clampFlingPosition(Number.NaN, max), 0);
 });
+
+test('a drag that knows its scroll limits reports movement without reading the surface back', () => {
+  const atLeftEdge = { scrollLeft: 0, scrollTop: 0 };
+  assert.deepEqual(
+    applyPointerPan(atLeftEdge, -24, 36, 1.5, false, { maxX: 500, maxY: 500 }),
+    { movedX: false, movedY: true },
+  );
+  // The write itself is left to the browser to clamp; only the flags use the limits.
+  assert.equal(atLeftEdge.scrollLeft, -36);
+  assert.deepEqual(
+    applyPointerPan({ scrollLeft: 100, scrollTop: 100 }, 20, -20, 1, false, { maxX: 500, maxY: 500 }),
+    { movedX: true, movedY: true },
+  );
+  assert.deepEqual(
+    applyPointerPan({ scrollLeft: 0, scrollTop: 500 }, 0, 40, 1, false, { maxX: 500, maxY: 500 }),
+    { movedX: false, movedY: false },
+  );
+  assert.deepEqual(
+    applyPointerPan({ scrollLeft: 200, scrollTop: 200 }, 40, 40, 1, true, { maxX: 500, maxY: 500 }),
+    { movedX: false, movedY: true },
+  );
+});

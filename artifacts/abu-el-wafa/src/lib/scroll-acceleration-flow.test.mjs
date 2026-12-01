@@ -10,7 +10,7 @@ const scrollDialog = await readFile(new URL('../components/scroll-settings-dialo
 test('quick finger drags accumulate acceleration while pinch panning keeps its previous cap', () => {
   assert.match(inputMode, /drag\.burst = gestureBurst\(drag\.burst, Math\.hypot\(dx, dy\), elapsed\)/);
   assert.match(inputMode, /gestureBoost\(Math\.hypot\(dx, dy\), elapsed, settings\.acceleration, drag\.burst\)/);
-  assert.match(inputMode, /applyPointerPan\(e\.currentTarget, dx, dy, appliedGain, panLocked\)/);
+  assert.match(inputMode, /applyPointerPan\(e\.currentTarget, dx, dy, appliedGain, panLocked, panBounds\.current\)/);
   assert.match(inputMode, /gestureBoost\(Math\.hypot\(dx, dy\), elapsed, settings\.acceleration, 0, 1\.45\)/);
 });
 

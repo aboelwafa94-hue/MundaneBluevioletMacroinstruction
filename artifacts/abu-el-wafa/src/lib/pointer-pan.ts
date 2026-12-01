@@ -102,15 +102,29 @@ export function applyPointerPan(
   deltaY: number,
   gain: number,
   lockHorizontal = false,
+  bounds?: { maxX: number; maxY: number } | null,
 ): PointerPanMovement {
   if (![deltaX, deltaY, gain].every(Number.isFinite) || gain < 0) {
     return { movedX: false, movedY: false };
   }
-  const appliedDeltaX = lockHorizontal ? 0 : deltaX;
+  const appliedDeltaX = lockHorizontal ? 0 : deltaX * gain;
+  const appliedDeltaY = deltaY * gain;
   const beforeX = surface.scrollLeft;
   const beforeY = surface.scrollTop;
-  surface.scrollLeft += appliedDeltaX * gain;
-  surface.scrollTop += deltaY * gain;
+  surface.scrollLeft = beforeX + appliedDeltaX;
+  surface.scrollTop = beforeY + appliedDeltaY;
+  // With the scroll limits in hand the moved flags come from the clamped target,
+  // so the surface is never read back after the write. Reading it back forced a
+  // layout on every pointer move of a drag. The write itself is always clamped by
+  // the browser, so a stale limit can only make the flags pessimistic.
+  if (bounds) {
+    const nextX = Math.max(0, Math.min(Math.max(0, bounds.maxX), beforeX + appliedDeltaX));
+    const nextY = Math.max(0, Math.min(Math.max(0, bounds.maxY), beforeY + appliedDeltaY));
+    return {
+      movedX: Math.abs(nextX - beforeX) > 0.001,
+      movedY: Math.abs(nextY - beforeY) > 0.001,
+    };
+  }
   return {
     movedX: Math.abs(surface.scrollLeft - beforeX) > 0.001,
     movedY: Math.abs(surface.scrollTop - beforeY) > 0.001,
