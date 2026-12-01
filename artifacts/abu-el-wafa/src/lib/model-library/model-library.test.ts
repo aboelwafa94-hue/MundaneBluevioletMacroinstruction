@@ -4,6 +4,8 @@ import test from 'node:test';
 import { IDBFactory } from 'fake-indexeddb';
 import {
   MODEL_MAX_IMPORT_BYTES,
+  imageDimensions,
+  normalizeRelativeAssetPath,
   ModelRejectedError,
   bundleGltfFiles,
   cleanModelName,
@@ -84,18 +86,92 @@ test('large triangle counts are flagged heavy for the weak PC but still accepted
   assert.equal(info.heavy, true);
 });
 
-test('glTF needs every file the user picked, and nothing else', () => {
-  const gltf = { asset: { version: '2.0' }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ count: 3 }], buffers: [{ uri: 'model.bin', byteLength: 12 }], images: [{ uri: 'tex%20a.png' }] };
-  const bytes = new TextEncoder().encode(JSON.stringify(gltf));
-  assert.throws(() => inspectModelBytes(bytes, 'm.gltf'), (e: unknown) => e instanceof ModelRejectedError && e.reason === 'external-resources');
-  assert.throws(() => bundleGltfFiles(bytes, new Map([['model.bin', BIN]])), (e: unknown) => e instanceof ModelRejectedError && /ناقص/.test(e.message));
-  const bundled = bundleGltfFiles(bytes, new Map([['model.bin', BIN], ['Tex A.png', new Uint8Array([137, 80, 78, 71])]]));
-  const info = inspectModelBytes(bundled, 'm.gltf');
-  assert.equal(info.format, 'gltf');
-  for (const bad of ['../model.bin', 'C:/x.bin', 'https://a.b/x.bin', 'sub/model.bin']) {
-    const hostile = new TextEncoder().encode(JSON.stringify({ ...gltf, buffers: [{ uri: bad, byteLength: 12 }], images: [] }));
-    assert.throws(() => bundleGltfFiles(hostile, new Map([['model.bin', BIN]])), ModelRejectedError, bad);
+const png = (width: number, height: number) => {
+  const out = new Uint8Array(33);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, 0x89504e47);
+  view.setUint32(4, 0x0d0a1a0a);
+  view.setUint32(8, 13);
+  view.setUint32(12, 0x49484452);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return out;
+};
+const jpeg = (width: number, height: number) => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+const webpLossless = (width: number, height: number) => {
+  const out = new Uint8Array(30);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, 0x52494646);
+  view.setUint32(8, 0x57454250);
+  view.setUint32(12, 0x5650384c);
+  view.setUint32(21, ((width - 1) & 0x3fff) | (((height - 1) & 0x3fff) << 14), true);
+  return out;
+};
+const base64 = (data: Uint8Array) => Buffer.from(data).toString('base64');
+
+test('image headers give decoded size without decoding the image', () => {
+  assert.deepEqual(imageDimensions(png(2048, 1024)), { width: 2048, height: 1024, type: 'png' });
+  assert.deepEqual(imageDimensions(jpeg(4000, 3000)), { width: 4000, height: 3000, type: 'jpeg' });
+  assert.deepEqual(imageDimensions(webpLossless(512, 256)), { width: 512, height: 256, type: 'webp' });
+  assert.equal(imageDimensions(new Uint8Array([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])), null, 'KTX2 is not decodable here');
+});
+
+test('textures are limited by decoded size, not by file size', () => {
+  const withImage = (image: Uint8Array, count = 1) => {
+    const bin = new Uint8Array(12 + image.length);
+    bin.set(image, 12);
+    return glb(triangle({
+      buffers: [{ byteLength: bin.length }],
+      bufferViews: Array.from({ length: count }, () => ({ buffer: 0, byteOffset: 12, byteLength: image.length })),
+      images: Array.from({ length: count }, () => ({ bufferView: 0, mimeType: 'image/png' })),
+    }), bin);
+  };
+  const reason = (bytes: Uint8Array) => {
+    try { inspectModelBytes(bytes, 'a.glb'); } catch (error) { return error instanceof ModelRejectedError ? error.reason : 'other'; }
+    return 'accepted';
+  };
+  assert.equal(reason(withImage(png(2048, 2048))), 'accepted');
+  assert.equal(inspectModelBytes(withImage(png(2048, 1024)), 'a.glb').maxTextureSide, 2048);
+  assert.equal(reason(withImage(png(20000, 20000))), 'texture-too-large', 'a 33-byte header can claim 1.6GB of pixels');
+  assert.equal(reason(withImage(png(8193, 16))), 'texture-too-large');
+  assert.equal(reason(withImage(png(8192, 8192), 3)), 'texture-too-large', 'three 8K textures exceed the memory budget');
+  assert.equal(inspectModelBytes(withImage(png(8192, 8192)), 'a.glb').heavy, true);
+  assert.equal(reason(withImage(jpeg(30000, 30000))), 'texture-too-large');
+  assert.equal(reason(withImage(new Uint8Array(40).fill(7))), 'unsupported-texture');
+  const gltf = (uri: string) => new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ count: 3 }], images: [{ uri }] }));
+  assert.throws(() => inspectModelBytes(gltf(`data:image/png;base64,${base64(png(20000, 20000))}`), 'a.gltf'), (e: unknown) => e instanceof ModelRejectedError && e.reason === 'texture-too-large');
+  assert.equal(inspectModelBytes(gltf(`data:image/png;base64,${base64(png(1024, 1024))}`), 'a.gltf').textureBytes > 0, true);
+});
+
+test('relative asset paths: ordinary folders work, anything that escapes is refused', () => {
+  assert.equal(normalizeRelativeAssetPath('textures/a.png'), 'textures/a.png');
+  assert.equal(normalizeRelativeAssetPath('./textures//a%20b.png'), 'textures/a b.png');
+  assert.equal(normalizeRelativeAssetPath('textures\\a.png'), 'textures/a.png');
+  assert.equal(normalizeRelativeAssetPath('sub/../a.png'), 'a.png');
+  for (const bad of ['../a.png', 'sub/../../a.png', '/etc/passwd', 'C:/x.png', 'C:\\x.png', 'https://a.b/x.png', 'file:///x.png', 'data:text/plain,x', '%2e%2e/a.png', '']) {
+    assert.equal(normalizeRelativeAssetPath(bad), null, bad);
   }
+});
+
+test('glTF with companion files: flat pick, folder pick, case, missing, ambiguous and hostile paths', () => {
+  const base = { asset: { version: '2.0' }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ count: 3 }] };
+  const make = (buffers: string, images: string[] = []) => new TextEncoder().encode(JSON.stringify({ ...base, buffers: [{ uri: buffers, byteLength: 12 }], images: images.map((uri) => ({ uri })) }));
+  const reasonOf = (fn: () => unknown) => { try { fn(); } catch (error) { return error instanceof ModelRejectedError ? error.reason : 'other'; } return 'accepted'; };
+  const pngBytes = png(64, 64);
+
+  // folder layout: model.gltf, buffers/model.bin, textures/Tex A.png
+  const folder = new Map([['buffers/model.bin', BIN], ['textures/Tex A.png', pngBytes]]);
+  const bundled = bundleGltfFiles(make('buffers/model.bin', ['textures/Tex%20A.png']), folder);
+  assert.equal(inspectModelBytes(bundled, 'm.gltf').format, 'gltf');
+  // flat pick (names only) still resolves by unique file name
+  assert.equal(reasonOf(() => bundleGltfFiles(make('buffers/model.bin', ['textures/Tex%20A.png']), new Map([['model.bin', BIN], ['tex a.png', pngBytes]]))), 'accepted');
+  // two files with the same name in different folders and no exact path match
+  assert.equal(reasonOf(() => bundleGltfFiles(make('model.bin'), new Map([['a/model.bin', BIN], ['b/model.bin', BIN]]))), 'external-resources');
+  assert.equal(reasonOf(() => bundleGltfFiles(make('model.bin'), new Map())), 'external-resources');
+  for (const bad of ['../model.bin', 'C:/x.bin', 'https://a.b/x.bin', '/abs/model.bin', 'file:///x.bin']) {
+    assert.equal(reasonOf(() => bundleGltfFiles(make(bad), new Map([['model.bin', BIN]]))), 'external-resources', bad);
+  }
+  assert.equal(reasonOf(() => bundleGltfFiles(make('model.bin', ['t.tga']), new Map([['model.bin', BIN], ['t.tga', pngBytes]]))), 'unsupported-texture');
 });
 
 test('names are cleaned', () => {
@@ -134,5 +210,6 @@ test('real downloaded models parse when present (Grab3D cells, NASA Bennu)', { s
     if (!existsSync(file)) continue;
     const info = inspectModelBytes(new Uint8Array(readFileSync(file)), file.split('/').pop()!);
     assert.ok(info.triangles > 1000, file);
+    if (info.textureCount) assert.ok(info.maxTextureSide >= 256 && info.textureBytes > 0, `${file} texture ${info.maxTextureSide}px`);
   }
 });
