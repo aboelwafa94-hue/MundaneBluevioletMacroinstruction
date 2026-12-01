@@ -30,7 +30,7 @@ test('a hold stops prefetch rasters but never pages at on-screen priority', () =
 test('the reader only holds the render window on Android while a fling runs', () => {
   assert.match(workspace, /const handleFlingStateChange = useCallback\(\(active: boolean\) => \{\s*if \(!androidAutoInputRouting\) return;/);
   assert.match(workspace, /flingRenderHoldRef\.current = active;\s*setPdfRenderHold\(active\);/);
-  assert.match(workspace, /const nextPad = flingRenderHoldRef\.current\s*\? \{ back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING \}\s*: renderWindowPadding\(speed, extent \|\| 1\);/);
+  assert.match(workspace, /const nextPad = renderWindowForNeighbors\(renderNeighborsRef\.current,\s*flingRenderHoldRef\.current\s*\? \{ back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING \}\s*: renderWindowPadding\(speed, extent \|\| 1\)\);/);
   assert.match(workspace, /horizontalPanLockedRef,\s*handleFlingStateChange,\s*\);/);
   assert.match(workspace, /flingRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
 });
