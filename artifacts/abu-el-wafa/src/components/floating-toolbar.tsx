@@ -2902,6 +2902,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [mateScrollOffset, setMateScrollOffset] = useState(0);
   const [closedScrollOffset, setClosedScrollOffset] = useState(0);
   const closedSwipeRef = useRef<{ pointerId: number; startX: number; startY: number; lastY: number; dragging: boolean } | null>(null);
+  /*
+   * The closed (first) half keeps its own scroll scheduler. It is deliberately
+   * separate from the tool half's mate scheduler so either half's drag can be
+   * tuned without touching the other.
+   */
+  const closedPendingScroll = useRef(0);
+  const closedScrollFrame = useRef<number | null>(null);
+  const closedMaxScrollRef = useRef(0);
   const closedSuppressClickRef = useRef(false);
   const matePendingScroll = useRef(0);
   const mateScrollFrame = useRef<number | null>(null);
@@ -3109,6 +3117,23 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     };
   };
   const closedMaxScroll = Math.max(0, p.presentation.closedRadialItems.length - CLOSED_RADIAL_SLOTS);
+  closedMaxScrollRef.current = closedMaxScroll;
+  /*
+   * Coalesce the first half's drag into one state update per frame, the same
+   * way the tool half does it. Updating state on every pointermove made this
+   * half step and lag behind the finger.
+   */
+  const scheduleClosedScroll = (delta: number) => {
+    closedPendingScroll.current += delta;
+    if (closedScrollFrame.current !== null) return;
+    closedScrollFrame.current = window.requestAnimationFrame(() => {
+      closedScrollFrame.current = null;
+      const pendingDelta = closedPendingScroll.current;
+      closedPendingScroll.current = 0;
+      if (!pendingDelta) return;
+      setClosedScrollOffset((current) => Math.max(0, Math.min(closedMaxScrollRef.current, current + pendingDelta)));
+    });
+  };
   const closedFirstIndex = Math.max(0, Math.min(Math.floor(closedScrollOffset), closedMaxScroll));
   const closedVisibleItems = p.presentation.closedRadialItems.slice(closedFirstIndex, closedFirstIndex + CLOSED_RADIAL_SLOTS);
   // Swipe along the collapsed half circle (also starting on an icon) to bring the remaining icons in.
@@ -3125,7 +3150,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       e.preventDefault();
       const dy = e.clientY - st.lastY;
       st.lastY = e.clientY;
-      setClosedScrollOffset((cur) => Math.max(0, Math.min(closedMaxScroll, cur + dy / 30)));
+      scheduleClosedScroll(dy / 30);
     };
     const finish = (e: globalThis.PointerEvent) => {
       const st = closedSwipeRef.current;
@@ -3510,6 +3535,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (mateScrollFrame.current !== null) window.cancelAnimationFrame(mateScrollFrame.current);
     mateScrollFrame.current = null;
     matePendingScroll.current = 0;
+  }, []);
+  useEffect(() => () => {
+    if (closedScrollFrame.current !== null) window.cancelAnimationFrame(closedScrollFrame.current);
+    closedScrollFrame.current = null;
+    closedPendingScroll.current = 0;
   }, []);
   const normalizedMateScrollOffset = Math.max(0, Math.min(mateScrollOffset, mateMaxScrollStart));
   const mateFirstIndex = Math.max(0, Math.floor(normalizedMateScrollOffset));
