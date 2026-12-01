@@ -21,7 +21,8 @@ export const PERFORMANCE_SETTINGS_EVENT = 'aew:performance-settings';
 
 export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   renderQuality: 'economy',
-  renderNeighbors: false,
+  /** On by default: adjacent pages pre-render so page turns never flash blank. */
+  renderNeighbors: true,
   frameTiming: false,
 };
 
@@ -31,7 +32,7 @@ export function normalizePerformanceSettings(value: unknown): PerformanceSetting
     : {};
   return {
     renderQuality: candidate.renderQuality === 'balanced' ? 'balanced' : 'economy',
-    renderNeighbors: candidate.renderNeighbors === true,
+    renderNeighbors: candidate.renderNeighbors !== false,
     frameTiming: candidate.frameTiming === true,
   };
 }

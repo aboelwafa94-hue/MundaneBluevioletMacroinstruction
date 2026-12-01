@@ -5,12 +5,17 @@ import {
   normalizePerformanceSettings, renderMaxDprForQuality,
 } from './performance-settings';
 
-test('performance settings default to economy rendering with frame timing off', () => {
+test('performance settings default to economy rendering, neighbor pre-render on, frame timing off', () => {
   assert.deepEqual(DEFAULT_PERFORMANCE_SETTINGS, {
-    renderQuality: 'economy', renderNeighbors: false, frameTiming: false,
+    renderQuality: 'economy', renderNeighbors: true, frameTiming: false,
   });
   assert.deepEqual(normalizePerformanceSettings(undefined), DEFAULT_PERFORMANCE_SETTINGS);
   assert.deepEqual(normalizePerformanceSettings({}), DEFAULT_PERFORMANCE_SETTINGS);
+});
+
+test('a stored neighbor-pre-render off choice survives normalization', () => {
+  assert.equal(normalizePerformanceSettings({ renderNeighbors: false }).renderNeighbors, false);
+  assert.equal(normalizePerformanceSettings({ renderNeighbors: 'no' }).renderNeighbors, true);
 });
 
 test('a stored balanced quality and frame timing survive normalization', () => {

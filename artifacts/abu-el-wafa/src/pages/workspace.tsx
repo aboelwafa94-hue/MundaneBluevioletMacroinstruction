@@ -131,7 +131,7 @@ import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { BASE_RENDER_PADDING, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { BASE_RENDER_PADDING, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import { FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
@@ -2050,6 +2050,11 @@ function Workspace({
     return () => window.removeEventListener(PERFORMANCE_SETTINGS_EVENT, refreshPerformance);
   }, []);
   const renderMaxDpr = renderMaxDprForQuality(performanceSettings.renderQuality, window.devicePixelRatio || 1);
+  const renderNeighborsRef = useRef(performanceSettings.renderNeighbors);
+  useEffect(() => {
+    renderNeighborsRef.current = performanceSettings.renderNeighbors;
+    if (!performanceSettings.renderNeighbors) setScrollPad(NO_RENDER_PADDING);
+  }, [performanceSettings.renderNeighbors]);
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
     setSoftFullscreen(false);
@@ -4141,16 +4146,16 @@ function Workspace({
       const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
       const extent = Lo.horizontal ? Lo.maxW : Lo.hs.reduce((a, b) => a + b, 0) / Math.max(1, Lo.hs.length);
-      const nextPad = flingRenderHoldRef.current
+      const nextPad = renderWindowForNeighbors(renderNeighborsRef.current, flingRenderHoldRef.current
         ? { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }
-        : renderWindowPadding(speed, extent || 1);
+        : renderWindowPadding(speed, extent || 1));
       setScrollPad((cur) => (cur.back === nextPad.back && cur.fwd === nextPad.fwd ? cur : nextPad));
       if (scrollPadResetRef.current !== null) window.clearTimeout(scrollPadResetRef.current);
       scrollPadResetRef.current = window.setTimeout(() => {
         scrollPadResetRef.current = null;
         scrollSpeedRef.current = { ...scrollSpeedRef.current, speed: 0 };
-        setScrollPad((cur) => (cur.back === BASE_RENDER_PADDING && cur.fwd === BASE_RENDER_PADDING
-          ? cur : { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }));
+        const restPad = renderWindowForNeighbors(renderNeighborsRef.current, { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING });
+        setScrollPad((cur) => (cur.back === restPad.back && cur.fwd === restPad.fwd ? cur : restPad));
       }, 220);
     }
     if (isPdfFullscreen) {

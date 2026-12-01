@@ -23,3 +23,11 @@ export function smoothScrollSpeed(previous: number, deltaPx: number, elapsedMs: 
   if (![previous, deltaPx, elapsedMs].every(Number.isFinite) || elapsedMs <= 0 || elapsedMs > 200) return 0;
   return previous * 0.4 + (deltaPx / elapsedMs) * 0.6;
 }
+
+/** No neighbor pages rendered: only the visible range mounts. */
+export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
+
+/** The "pre-render nearby pages" toggle: off trims the window to the visible range. */
+export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPadding): RenderWindowPadding {
+  return neighbors ? pad : NO_RENDER_PADDING;
+}

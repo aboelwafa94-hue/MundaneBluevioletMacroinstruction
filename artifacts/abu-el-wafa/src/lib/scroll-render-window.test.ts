@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, renderWindowPadding, smoothScrollSpeed,
+  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed,
 } from './scroll-render-window';
 
 const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
@@ -41,4 +41,11 @@ test('pdf canvas: more Android concurrency, bigger cache, quick blurred preview 
   assert.match(canvas, /acquire\(-1, controller\.signal\)/);
   assert.match(canvas, /storeThumbnail\(thumbKey\(docId, generation, pageNumber\), renderCanvas\)/);
   assert.match(canvas, /thumbnails\.get\(thumbKey\(docId, generation, pageNumber\)\)/);
+});
+
+test('the neighbor pre-render toggle trims the window to the visible range when off', () => {
+  const fast = renderWindowPadding(40, 400);
+  assert.deepEqual(renderWindowForNeighbors(true, fast), fast);
+  assert.deepEqual(renderWindowForNeighbors(false, fast), NO_RENDER_PADDING);
+  assert.deepEqual(renderWindowForNeighbors(false, { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }), { back: 0, fwd: 0 });
 });
