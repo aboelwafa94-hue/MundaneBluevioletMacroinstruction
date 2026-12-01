@@ -15,6 +15,7 @@ import {
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
+import { inkSvgFrame } from '@/lib/free-side-room';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { positionImageToolbar } from '@/lib/image-toolbar-position';
@@ -509,9 +510,10 @@ function CrystalLatticeGuide({ object }: { object: PolygonObj }) {
   </g>;
 }
 
-export function StaticAnnotations({ objects, w, h, highlightBehindInk = false }: { objects: AnnObj[]; w: number; h: number; highlightBehindInk?: boolean }) {
+export function StaticAnnotations({ objects, w, h, highlightBehindInk = false, sideRoom = 0, scaleX = 1 }: { objects: AnnObj[]; w: number; h: number; highlightBehindInk?: boolean; sideRoom?: number; scaleX?: number }) {
+  const frame = inkSvgFrame(w, h, sideRoom, scaleX);
   return (
-    <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+    <svg className={frame.extended ? 'absolute top-0 h-full pointer-events-none' : 'absolute inset-0 w-full h-full pointer-events-none'} style={frame.style} viewBox={frame.viewBox} preserveAspectRatio="none">
       {orderAnnotationsByInkLayer(objects, highlightBehindInk).map((o) => <AnnShape key={o.id} o={o} />)}
     </svg>
   );
@@ -525,6 +527,8 @@ interface Props {
   scale: number;
   scaleX?: number;
   scaleY?: number;
+  /** Free paper movement side room in CSS px (0 = identical to the original frame). */
+  sideRoom?: number;
   tool: Tool;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean;
@@ -668,7 +672,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, sideRoom = 0, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
@@ -1009,6 +1013,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
   }, [smartShapeSettings.enabled, smartShapeSettings.holdDelayMs, smartShapeSettings.sensitivity]);
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const inkFrame = inkSvgFrame(pageW, pageH, sideRoom, scaleX ?? scale);
   const toPage = (e: { clientX: number; clientY: number }) => {
     const svg = svgRef.current!;
     // getScreenCTM includes the viewBox mapping AND any CSS rotation applied
@@ -2160,10 +2165,10 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         data-testid="annotation-surface"
         data-interactive={interactive || androidAutoInputRouting ? 'true' : 'false'}
         data-tool={tool}
-        className="absolute inset-0 w-full h-full touch-none select-none"
+        className={inkFrame.extended ? 'absolute top-0 h-full touch-none select-none' : 'absolute inset-0 w-full h-full touch-none select-none'}
         tabIndex={tool === 'polygon' ? 0 : undefined}
-        style={{ cursor, pointerEvents: 'all' }}
-        viewBox={`0 0 ${pageW} ${pageH}`}
+        style={{ cursor, pointerEvents: 'all', ...(inkFrame.style ?? {}) }}
+        viewBox={inkFrame.viewBox}
         preserveAspectRatio="none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

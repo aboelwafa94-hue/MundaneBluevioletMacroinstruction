@@ -1,4 +1,5 @@
 import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS } from '@/lib/edge-tuck';
+import { freeSideRoomPx } from '@/lib/free-side-room';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
@@ -3672,6 +3673,7 @@ function Workspace({
   const boardPageDimensions = whiteboardPageSize(currentBoardAppearance.orientation, {
     width: currentSourceSize.w, height: currentSourceSize.h,
   }, currentBoardAppearance.paperSize, currentBoardAppearance.customDimensions);
+  const freeSideRoom = freeSideRoomPx({ enabled: pageSettings.freePaperMovement, viewportWidth: box.w, layer, kind: meta?.kind, horizontal: pageSettings.scrollDirection === 'horizontal', rotation: pageSettings.rotation });
   const layout = useMemo<Layout | null>(() => {
     if (!layoutSizes) return null;
     const pages = layer === 'board'
@@ -3712,7 +3714,7 @@ function Workspace({
         manualScale: zoom,
         gap: PDF_CONTINUOUS_PAGE_GAP,
       });
-      return { ...continuous, horizontal: false };
+      return { ...continuous, lefts: continuous.lefts.map((l) => l + freeSideRoom), totalWidth: continuous.totalWidth + 2 * freeSideRoom, horizontal: false };
     }
     if (horizontal) {
       const flow = layer === 'board'
@@ -3774,8 +3776,8 @@ function Workspace({
         totalWidth = maxW + 24;
       }
     }
-    return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth, maxW, maxPtW, horizontal };
-  }, [layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
+    return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth: horizontal || activeTurnMode === 'spread' ? totalWidth : totalWidth + 2 * freeSideRoom, maxW, maxPtW, horizontal };
+  }, [freeSideRoom, layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
 
   // Sideways panning only helps once the page is wider than the reader. With
   // fit-width, or any zoom that still fills the width, the leftover strip is just
@@ -3801,6 +3803,16 @@ function Workspace({
     const centeredLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
     if (Math.abs(el.scrollLeft - centeredLeft) > 1) el.scrollLeft = centeredLeft;
   }, [horizontalPanAutoLocked, pageSettings.freePaperMovement, layout, zoom, fit, box.w]);
+  // Free paper movement: start with the page centered in its new side room (once per ON switch / document).
+  const sideRoomCenteredFor = useRef('');
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || freeSideRoom <= 0 || !layout) { sideRoomCenteredFor.current = ''; return; }
+    const key = `${docId}:${freeSideRoom}`;
+    if (sideRoomCenteredFor.current === key) return;
+    sideRoomCenteredFor.current = key;
+    el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+  }, [freeSideRoom, layout, docId]);
   layoutRef.current = layout;
   const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
   const rotateCurrentPageBy = (delta: number) => {
@@ -7738,6 +7750,7 @@ function Workspace({
                     pageW={sz.w}
                     pageH={sz.h}
                     zoom={layer === 'page' ? Math.sqrt(layout.scaleXs[i] * layout.scaleYs[i]) : zoom}
+                    sideRoom={layout.horizontal || activeTurnMode === 'spread' || pageRotation !== 0 ? 0 : freeSideRoom}
                     annotationScaleX={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleYs[i] : layout.scaleXs[i]}
                     annotationScaleY={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleXs[i] : layout.scaleYs[i]}
                     pdfRenderScale={meta!.kind === 'pdf' ? layout.renderScales[i] : undefined}
@@ -8509,7 +8522,7 @@ interface SlotProps {
   smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
-  annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number;
+  annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number; sideRoom?: number;
   rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; imageNote: boolean; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
@@ -8583,7 +8596,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       style={{ top: Math.round(p.top), left: Math.round(p.left), width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined }}
     >
       <div
-        className={cn('absolute overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
+        className={cn('absolute', (p.sideRoom ?? 0) > 0 ? 'overflow-visible' : 'overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
         style={p.rotation === 0 ? undefined : {
           width: p.pageW * p.zoom,
           height: p.pageH * p.zoom,
@@ -8629,6 +8642,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
               ? Math.sqrt((p.cssW / Math.max(1, p.pageW)) * (p.cssH / Math.max(1, p.pageH)))
               : p.zoom}
             scaleX={p.layer === 'board' ? p.cssW / Math.max(1, p.pageW) : p.annotationScaleX}
+            sideRoom={p.layer === 'page' ? (p.sideRoom ?? 0) : 0}
             scaleY={p.layer === 'board' ? p.cssH / Math.max(1, p.pageH) : p.annotationScaleY}
             tool={p.tool}
             eraserMode={p.eraserMode}
@@ -8671,7 +8685,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onPressureCapability={p.onPressureCapability}
             onPressureReport={p.onPressureReport}
           />
-        ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} highlightBehindInk={p.highlightBehindInk} /> : null}
+        ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} highlightBehindInk={p.highlightBehindInk} sideRoom={p.layer === 'page' ? (p.sideRoom ?? 0) : 0} scaleX={p.annotationScaleX} /> : null}
         {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.geometryTools?.tool && (
           <GeometryToolOverlay
             state={p.geometryTools}
