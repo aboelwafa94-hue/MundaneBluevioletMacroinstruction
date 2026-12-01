@@ -132,6 +132,8 @@ import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExport
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { BASE_RENDER_PADDING, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings } from '@/lib/performance-settings';
+import { FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
@@ -2041,7 +2043,12 @@ function Workspace({
     setAdviceHistory((history) => adviceItem && adviceItem.id !== selected.id ? [...history, adviceItem].slice(-50) : history);
     setAdviceItem(selected);
   };
-  const performanceSettings = useMemo(() => readJSON<{ renderQuality?: string; renderNeighbors?: boolean }>('aew:performance', {}), []);
+  const [performanceSettings, setPerformanceSettings] = useState(readPerformanceSettings);
+  useEffect(() => {
+    const refreshPerformance = () => setPerformanceSettings(readPerformanceSettings());
+    window.addEventListener(PERFORMANCE_SETTINGS_EVENT, refreshPerformance);
+    return () => window.removeEventListener(PERFORMANCE_SETTINGS_EVENT, refreshPerformance);
+  }, []);
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
@@ -4220,6 +4227,42 @@ function Workspace({
     });
   }, [isPdfFullscreen, measure, page, scheduleViewSave]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
+
+  // Optional frame timing: a rAF sampler that only runs while the surface is
+  // scrolling, so it costs nothing while reading or writing. Off by default.
+  useEffect(() => {
+    if (!performanceSettings.frameTiming) return;
+    const surface = containerRef.current;
+    if (!surface) return;
+    let frame = 0;
+    let idle = 0;
+    let timestamps: number[] = [];
+    const sample = (now: number) => {
+      timestamps.push(now);
+      frame = requestAnimationFrame(sample);
+    };
+    const onScrollSample = () => {
+      if (!frame) {
+        timestamps = [performance.now()];
+        frame = requestAnimationFrame(sample);
+      }
+      if (idle) window.clearTimeout(idle);
+      idle = window.setTimeout(() => {
+        idle = 0;
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        const summary = summarizeFrameTimestamps(timestamps);
+        timestamps = [];
+        if (summary) writeFrameTiming(summary);
+      }, FRAME_TIMING_IDLE_MS);
+    };
+    surface.addEventListener('scroll', onScrollSample, { passive: true });
+    return () => {
+      surface.removeEventListener('scroll', onScrollSample);
+      if (frame) cancelAnimationFrame(frame);
+      if (idle) window.clearTimeout(idle);
+    };
+  }, [performanceSettings.frameTiming]);
 
   // Keep the reading position stable across zoom, fit and lazily discovered page sizes.
   useLayoutEffect(() => {

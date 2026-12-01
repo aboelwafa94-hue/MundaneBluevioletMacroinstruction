@@ -31,6 +31,10 @@ import { useCalculator, updateCalculatorPreferences } from '@/components/calcula
 import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
 import type { WhiteboardCustomPreset } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
+import {
+  DEFAULT_PERFORMANCE_SETTINGS, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings,
+} from '@/lib/performance-settings';
+import { clearFrameTiming, readFrameTiming } from '@/lib/frame-timing';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -138,7 +142,6 @@ const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const LIBRARY_KEY = LIBRARY_PREFERENCES_KEY;
 const WORKSPACE_KEY = 'aew:multi-workspace';
-const PERFORMANCE_KEY = 'aew:performance';
 const INPUT_MODE_KEY = 'aew:input-mode';
 const CALCULATOR_KEY = 'aew:calculator';
 
@@ -157,7 +160,6 @@ type WorkspaceState = {
   maximizedPane: 'primary' | 'secondary' | null;
   floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
 };
-type PerformanceSettings = { renderQuality: 'economy' | 'balanced'; renderNeighbors: boolean };
 type CalculatorPreferences = { mode: 'deg' | 'rad'; fraction: boolean; showHist: boolean; history: Array<{ expr: string; value: number }> };
 
 const DEFAULT_TOOL_PREFS: ToolPrefs = {
@@ -171,7 +173,6 @@ const DEFAULT_PRESETS: PenPreset[] = [
   { brush: 'pencil', color: INK_COLORS[1], level: 0, width: BRUSH_WIDTHS.pencil[0] },
   { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
 ];
-const DEFAULT_PERFORMANCE: PerformanceSettings = { renderQuality: 'economy', renderNeighbors: false };
 const PDF_TIMING_METRICS = [
   { key: 'open', label: 'فتح المستند' },
   { key: 'firstPage', label: 'ظهور الصفحة الأولى' },
@@ -326,6 +327,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'workspace-file-drawer': ['درج الملفات والسحب من الحافة', 'File drawer and edge gestures', 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.', 'Choose a handle or edge gesture and assign each side.'],
   'render-quality': ['جودة العرض والذاكرة', 'Rendering quality and memory', 'تقليل كثافة العرض أو استخدام توازن أعلى.', 'Reduce rendering load or choose higher quality.'],
   'pdf-diagnostics': ['قياسات سرعة PDF', 'PDF performance metrics', 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.', 'Local timings for open, first page, navigation, and switching.'],
+  'frame-timing': ['قياس معدل الإطارات', 'Frame timing', 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.', 'Frame times while scrolling a document, stored on this device only.'],
   'pdf-runtime-check': ['تشخيص استيراد PDF', 'PDF import diagnostics', 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.', 'Local PDF.js and WebView2 test; no filenames or data are sent.'],
   'backup-export': ['تصدير نسخة محلية', 'Export local backup', 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.', 'Export documents, source files, and settings as JSON.'],
   'backup-import': ['استعادة نسخة محلية', 'Restore local backup', 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.', 'Restore local data from a selected backup.'],
@@ -391,6 +393,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'workspace-file-drawer', categoryId: 'workspace', title: 'درج الملفات والسحب من الحافة', description: 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.' },
   { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
   { id: 'pdf-diagnostics', categoryId: 'performance', title: 'قياسات سرعة PDF', description: 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.' },
+  { id: 'frame-timing', categoryId: 'performance', title: 'قياس معدل الإطارات', description: 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.' },
   { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
@@ -886,9 +889,8 @@ export default function SettingsCenterPage() {
   const [librarySort, setLibrarySort] = useState(() => readJSON<{ sort?: string }>(LIBRARY_KEY, { sort: 'opened' }).sort ?? 'opened');
   const [libraryDensity, setLibraryDensity] = useState<LibraryDensity>(() =>
     normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_KEY, {}).density));
-  const [performance, setPerformance] = useState<PerformanceSettings>(() => ({
-    ...DEFAULT_PERFORMANCE, ...readJSON<Partial<PerformanceSettings>>(PERFORMANCE_KEY, {}),
-  }));
+  const [performance, setPerformance] = useState<PerformanceSettings>(readPerformanceSettings);
+  const [frameTimingSummary, setFrameTimingSummary] = useState(() => readFrameTiming());
   const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
   const androidPageRenderEvents = isAndroidTauri ? readAndroidPdfPageRenderEvents() : [];
@@ -977,7 +979,7 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(PEN_PRESETS_KEY, penPresets); }, [penPresets]);
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
   useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort, density: libraryDensity }); }, [librarySort, libraryDensity]);
-  useEffect(() => { writeJSON(PERFORMANCE_KEY, performance); }, [performance]);
+  useEffect(() => { writePerformanceSettings(performance); }, [performance]);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
@@ -1447,7 +1449,7 @@ export default function SettingsCenterPage() {
         setWorkspaceFileDrawer({ ...DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS });
         setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS });
         break;
-      case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE }); break;
+      case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE_SETTINGS }); break;
       default: break;
     }
     markSaved();
@@ -3296,6 +3298,42 @@ export default function SettingsCenterPage() {
               <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="إيقافه يقلل استهلاك الذاكرة؛ الصفحات الظاهرة لها الأولوية دائمًا." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
               <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
                 <Activity className="size-4 shrink-0 text-[hsl(var(--petrol))]" />الصفحات الظاهرة تُعرض أولًا، واللوحات غير النشطة لا تُرسم في الخلفية.
+              </div>
+            </div>
+          </SettingCard>
+          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لزمن الإطار أثناء التمرير في المستند. لا يُرسل إلى أي مكان، ولا يعمل إلا عند تفعيله.">
+            <ToggleField testId="toggle-frame-timing" label="تسجيل زمن الإطارات أثناء التمرير"
+              description="يُطبَّق عند فتح المستند. مرّر في المستند ثم ارجع إلى هنا لرؤية القياس."
+              checked={performance.frameTiming}
+              onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
+            <div className="mt-3 grid gap-2 sm:grid-cols-4">
+              {([
+                { key: 'p50', label: 'المتوسط (p50)' },
+                { key: 'p95', label: 'الحالات البطيئة (p95)' },
+                { key: 'max', label: 'أطول إطار' },
+                { key: 'jank', label: 'إطارات متأخرة' },
+              ] as Array<{ key: 'p50' | 'p95' | 'max' | 'jank'; label: string }>).map(({ key, label }) => (
+                <div key={key} data-testid={`frame-timing-${key}`} className="rounded-lg border border-border bg-background/50 p-3">
+                  <div className="text-xs text-muted-foreground">{label}</div>
+                  <strong className="mt-1 block font-mono-num text-lg">
+                    {frameTimingSummary
+                      ? (key === 'jank' ? String(frameTimingSummary.jank) : `${frameTimingSummary[key]} ms`)
+                      : '—'}
+                  </strong>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                {frameTimingSummary
+                  ? `${frameTimingSummary.frames} إطار · ${frameTimingSummary.slow} أبطأ من 20ms · محفوظ على هذا الجهاز فقط`
+                  : 'لا يوجد قياس بعد. فعّل التسجيل ثم مرّر في مستند ثم ارجع هنا.'}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="button-refresh-frame-timing" onClick={() => setFrameTimingSummary(readFrameTiming())}
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">تحديث القياس</button>
+                <button type="button" data-testid="button-clear-frame-timing" onClick={() => { clearFrameTiming(); setFrameTimingSummary(null); }}
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:bg-secondary">مسح القياس</button>
               </div>
             </div>
           </SettingCard>
