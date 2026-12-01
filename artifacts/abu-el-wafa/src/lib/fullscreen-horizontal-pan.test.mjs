@@ -39,6 +39,15 @@ test('the workspace wires the auto lock into the pan lock ref', async () => {
   assert.match(workspace, /const horizontalPanAutoLocked = shouldAutoLockHorizontalPan\(\{/);
   assert.match(
     workspace,
-    /horizontalPanLockedRef\.current = \(isPdfFullscreen \|\| isFullscreenPptx\) && \(horizontalPanLocked \|\| horizontalPanAutoLocked\);/,
+    /horizontalPanLockedRef\.current = \(\(isPdfFullscreen \|\| isFullscreenPptx\) && \(horizontalPanLocked \|\| horizontalPanAutoLocked\)\) \|\| \(normalReaderLockScope && horizontalPanAutoLocked\);/,
   );
+});
+
+test('normal mode fit-width also locks sideways drift (tablet report), except horizontal-scroll documents', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const normalReaderLockScope = !isFs && layer === 'page' && \(meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && !\(layout\?\.horizontal\);/);
+  assert.match(workspace, /fullscreen: isPdfFullscreen \|\| isFullscreenPptx \|\| normalReaderLockScope,/);
+  // The pure helper locks a width fit once it is told the reader is in scope, windowed or not.
+  assert.equal(shouldAutoLockHorizontalPan({ fullscreen: true, fit: 'width', contentWidth: 1000, viewportWidth: 1000, horizontalPadding: 12 }), true);
+  assert.equal(shouldAutoLockHorizontalPan({ fullscreen: true, fit: null, contentWidth: 1600, viewportWidth: 1000, horizontalPadding: 12 }), false);
 });

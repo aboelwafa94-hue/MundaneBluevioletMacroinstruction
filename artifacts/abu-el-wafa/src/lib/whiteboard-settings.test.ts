@@ -200,7 +200,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /layer === 'board' && \(/);
   assert.match(workspace, /onOrientationChange=\{changeWhiteboardOrientation\}/);
   assert.match(workspace, /onDisplayModeChange=\{changeWhiteboardDisplayMode\}/);
-  assert.match(workspace, /const \[isFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
+  assert.match(workspace, /const \[domFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
   assert.match(workspace, /isFullscreen=\{isFullscreen\}/);
   assert.match(workspace, /const isFs = isFullscreen;/);
   assert.doesNotMatch(workspace, /const \[isFs, setIsFs\]/);

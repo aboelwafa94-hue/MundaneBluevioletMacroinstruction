@@ -92,7 +92,7 @@ test('the redundant standalone fullscreen bubble is removed while the other full
 });
 
 test('every workspace reader reflects the route-level fullscreen state', () => {
-  assert.match(workspaceSource, /const \[isFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
+  assert.match(workspaceSource, /const \[domFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
   assert.match(workspaceSource, /document\.addEventListener\('fullscreenchange', onFullscreenChange\)/);
   assert.match(workspaceSource, /const onFullscreenEscape = \(event: KeyboardEvent\) => \{[\s\S]*?event\.key !== 'Escape'[\s\S]*?document\.exitFullscreen\(\)\.catch\(\(\) => undefined\)/);
   assert.match(workspaceSource, /\[role="dialog"\]\[data-state="open"\][\s\S]*?\[data-testid="workspace-scroll"\]\[data-zoom-pick-mode\]/);

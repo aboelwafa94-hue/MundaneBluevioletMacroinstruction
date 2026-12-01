@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import { StealthClock } from '@/components/stealth-clock';
@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/dialogs';
 import { syncNativeWindowFullscreen } from '@/lib/native-window-fullscreen';
+import { getSoftFullscreen, isAndroidAppRuntime, setSoftFullscreen, subscribeSoftFullscreen } from '@/lib/soft-fullscreen';
 import { WorkspaceAddChooser } from '@/components/workspace-add-chooser';
 import { AnnShape, AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, resolveToolbarPresentationTheme, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
@@ -404,7 +405,9 @@ export default function WorkspaceRoute() {
   const routeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
   const androidEdgeGestures = routeInputEnvironment.platform === 'android' && routeInputEnvironment.runtime === 'tauri';
   const calculator = useCalculator();
-  const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
+  const [domFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
+  const softFullscreen = useSyncExternalStore(subscribeSoftFullscreen, getSoftFullscreen, getSoftFullscreen);
+  const isFullscreen = domFullscreen || softFullscreen;
   const [floatingPdfFullscreen, setFloatingPdfFullscreen] = useState(false);
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -417,12 +420,13 @@ export default function WorkspaceRoute() {
   }, []);
   useEffect(() => {
     const onFullscreenEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || !document.fullscreenElement) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || !(document.fullscreenElement || getSoftFullscreen())) return;
       if (document.querySelector(
         '[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [data-testid="workspace-scroll"][data-zoom-pick-mode]',
       )) return;
       event.preventDefault();
-      document.exitFullscreen().catch(() => undefined);
+      setSoftFullscreen(false);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     };
     document.addEventListener('keydown', onFullscreenEscape, true);
     return () => document.removeEventListener('keydown', onFullscreenEscape, true);
@@ -1965,6 +1969,7 @@ function Workspace({
   const androidAutoInputRouting = runtimeInputEnvironment.platform === 'android' && runtimeInputEnvironment.runtime === 'tauri';
   const windowsDesktopInput = runtimeInputEnvironment.platform === 'windows' && runtimeInputEnvironment.runtime === 'tauri';
   const backToLibrary = () => {
+    setSoftFullscreen(false);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate('/');
   };
@@ -2031,6 +2036,7 @@ function Workspace({
   const renderMaxDpr = performanceSettings.renderQuality === 'balanced' ? 1.65 : 1.05;
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
+    setSoftFullscreen(false);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate(`/settings?section=${encodeURIComponent(section)}&from=${encodeURIComponent(from)}&doc=${encodeURIComponent(docId)}`);
   }, [docId, navigate]);
@@ -2659,6 +2665,7 @@ function Workspace({
   }, []);
   // documentElement is the fullscreen root so toolbar, dialogs (portals) and calculator stay visible.
   const toggleFullscreen = useCallback(() => {
+    if (getSoftFullscreen()) { setSoftFullscreen(false); return; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     else {
       const container = containerRef.current;
@@ -2671,7 +2678,9 @@ function Workspace({
           y: Math.max(0, Math.min(1, (viewport.top + viewport.height / 2 - pageRect.top) / Math.max(1, pageRect.height))),
         };
       }
-      document.documentElement.requestFullscreen?.().catch(() => undefined);
+      // The Android app's WebView refuses the Fullscreen API (see soft-fullscreen.ts), so use the soft mode there.
+      if (isAndroidAppRuntime(isTauri())) setSoftFullscreen(true);
+      else document.documentElement.requestFullscreen?.().catch(() => undefined);
     }
   }, []);
   useEffect(() => {
@@ -3763,14 +3772,17 @@ function Workspace({
   // page padding, and spending it made the page drift sideways under the finger
   // (and during vertical flings). Lock it automatically in that state; the manual
   // lock toggle still forces the lock at any zoom.
+  // Normal (windowed) mode needs the same lock: with fit-width the 12px page padding was free to pan, so the page
+  // drifted left and right under the finger on the tablet. Horizontal-scroll documents are left alone.
+  const normalReaderLockScope = !isFs && layer === 'page' && (meta?.kind === 'pdf' || meta?.kind === 'pptx') && !(layout?.horizontal);
   const horizontalPanAutoLocked = shouldAutoLockHorizontalPan({
-    fullscreen: isPdfFullscreen || isFullscreenPptx,
+    fullscreen: isPdfFullscreen || isFullscreenPptx || normalReaderLockScope,
     fit,
     contentWidth: layout?.totalWidth ?? Number.POSITIVE_INFINITY,
     viewportWidth: box.w,
     horizontalPadding: pagePad,
   });
-  horizontalPanLockedRef.current = (isPdfFullscreen || isFullscreenPptx) && (horizontalPanLocked || horizontalPanAutoLocked);
+  horizontalPanLockedRef.current = ((isPdfFullscreen || isFullscreenPptx) && (horizontalPanLocked || horizontalPanAutoLocked)) || (normalReaderLockScope && horizontalPanAutoLocked);
   useEffect(() => {
     if (!horizontalPanAutoLocked) return;
     const el = containerRef.current;
