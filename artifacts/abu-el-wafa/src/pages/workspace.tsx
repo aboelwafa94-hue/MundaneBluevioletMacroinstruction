@@ -3088,6 +3088,29 @@ function Workspace({
     wasFullscreenRef.current = isFs;
     if (was && !isFs) persistViewNow(true);
   }, [isFs, persistViewNow]);
+  // Closing the window (or the app going to the background) used to lose the last
+  // scroll within the 280ms debounce, and everything done in fullscreen. Flush the
+  // current view synchronously, forced, so reopening returns to the same spot.
+  useEffect(() => {
+    const flushView = () => {
+      if (viewSaveTimer.current != null) {
+        window.clearTimeout(viewSaveTimer.current);
+        viewSaveTimer.current = null;
+      }
+      persistViewNow(true);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushView();
+    };
+    window.addEventListener('pagehide', flushView);
+    window.addEventListener('beforeunload', flushView);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushView);
+      window.removeEventListener('beforeunload', flushView);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [persistViewNow]);
   const scheduleViewSave = useCallback(() => {
     if (!viewReadyRef.current || isPdfFullscreen) return;
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
