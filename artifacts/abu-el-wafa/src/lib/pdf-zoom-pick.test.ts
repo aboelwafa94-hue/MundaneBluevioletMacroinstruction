@@ -155,6 +155,6 @@ describe('fullscreen PDF point-pick zoom', () => {
   it('renders written ink in page coordinates so zoom does not thicken it visually', async () => {
     const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
     assert.match(annotationLayer, /scaleInkStrokeForZoom\(o, scale\)/);
-    assert.match(annotationLayer, /viewBox=\{`0 0 \$\{pageW\} \$\{pageH\}`\}/);
+    assert.match(annotationLayer, /viewBox=\{inkFrame\.viewBox\}/);
   });
 });

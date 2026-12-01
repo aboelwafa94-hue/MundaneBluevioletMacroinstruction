@@ -15,6 +15,6 @@ test('pen input mapping uses the screen CTM so rotated pages keep pen and ink al
 });
 
 test('the interactive annotation surface keeps a 1:1 viewBox mapping for exact inverse transforms', () => {
-  assert.match(annotation, /viewBox=\{`0 0 \$\{pageW\} \$\{pageH\}`\}/);
+  assert.match(annotation, /viewBox=\{inkFrame\.viewBox\}/);
   assert.match(annotation, /preserveAspectRatio="none"/);
 });
