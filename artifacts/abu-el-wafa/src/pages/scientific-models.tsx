@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
-import { invoke } from '@tauri-apps/api/core';
 import { ArrowLeft, Box, Globe, Loader2, Pencil, Search, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -10,9 +9,9 @@ import { pickedFilesFrom, prepareModelFromPickedFiles, rejectionMessage } from '
 import { deleteModel, filterModels, listModels, renameModel } from '@/lib/model-library/model-store';
 import { MODEL_CATEGORIES, modelCategoryLabel, type ModelCategoryId, type ModelRecord } from '@/lib/model-library/model-types';
 import { openScientificBrowser, scientificBrowserAvailable } from '@/lib/scientific-browser-launch';
+import { listStagedDownloads, readStagedDownload, discardStagedDownload } from '@/lib/staged-downloads';
 import { useToast } from '@/hooks/use-toast';
 
-type StagedDownload = { fileName: string; size: number };
 
 /** "المجسمات ثلاثية الأبعاد": local 3D model library. Independent of the PDF reader and the diagram library. */
 export default function ScientificModels() {
@@ -46,11 +45,11 @@ export default function ScientificModels() {
   const checkStaged = useCallback(async () => {
     if (!scientificBrowserAvailable() || preparedRef.current) return;
     try {
-      const staged = await invoke<StagedDownload[]>('browser_list_downloads');
+      const staged = await listStagedDownloads();
       const next = staged[0];
       if (!next) return;
-      const buffer = await invoke<ArrayBuffer>('browser_read_download', { fileName: next.fileName });
-      setPrepared({ fileName: next.fileName, bytes: new Uint8Array(buffer), source: 'تنزيل من المتصفح العلمي', staged: next.fileName });
+      const bytes = await readStagedDownload(next);
+      setPrepared({ fileName: next.fileName, bytes, source: 'تنزيل من المتصفح العلمي', staged: next.fileName });
     } catch {
       // Nothing staged, or the browser commands are unavailable on this platform.
     }
@@ -92,7 +91,7 @@ export default function ScientificModels() {
   const closeImport = () => {
     const staged = prepared?.staged;
     setPrepared(null);
-    if (staged) void invoke('browser_discard_download', { fileName: staged }).catch(() => undefined);
+    if (staged) void discardStagedDownload(staged).catch(() => undefined);
   };
 
   const openBrowser = async () => {
@@ -192,7 +191,7 @@ export default function ScientificModels() {
           const staged = prepared?.staged;
           setPrepared(null);
           setModels((current) => [record, ...current]);
-          if (staged) void invoke('browser_discard_download', { fileName: staged }).catch(() => undefined);
+          if (staged) void discardStagedDownload(staged).catch(() => undefined);
           toast({ title: 'تم استيراد المجسم', description: record.name });
         }}
       />

@@ -48,6 +48,12 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** Scientific Browser bridge: attached to the app's own local pages only. */
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webView.addJavascriptInterface(SciBrowserBridge(this), "AewSciBrowser")
+  }
+
   override fun onResume() {
     super.onResume()
     hideStatusBarUntilSwiped()

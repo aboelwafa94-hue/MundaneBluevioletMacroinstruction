@@ -1,17 +1,22 @@
 import { invoke } from '@tauri-apps/api/core';
-import { isWindowsDesktopRuntime } from '@/lib/system-control-bar';
+import { androidBridge, scientificBrowserPlatform } from '@/lib/staged-downloads';
 
 export type BrowserLaunchResult = 'opened' | 'unsupported' | 'failed';
 
 export function scientificBrowserAvailable(): boolean {
-  return isWindowsDesktopRuntime();
+  return scientificBrowserPlatform() !== 'none';
 }
 
-/** Opens the Scientific Browser. The PDF reader window is not touched: the browser is its own window. */
+/**
+ * Opens the Scientific Browser. Windows: its own native window with tabs. Android: its own Activity.
+ * The PDF reader is not touched on either platform.
+ */
 export async function openScientificBrowser(url?: string): Promise<BrowserLaunchResult> {
-  if (!scientificBrowserAvailable()) return 'unsupported';
+  const platform = scientificBrowserPlatform();
+  if (platform === 'none') return 'unsupported';
   try {
-    await invoke('browser_open', { url: url ?? null });
+    if (platform === 'android') androidBridge()?.open(url ?? null);
+    else await invoke('browser_open', { url: url ?? null });
     return 'opened';
   } catch {
     return 'failed';
