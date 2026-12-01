@@ -1,4 +1,5 @@
 import { useSettings } from '@/lib/settings';
+import { CaptureRange } from '@/components/capture-range';
 
 /** A stroke sample drawn at the real line width (clamped so it still fits the swatch). */
 /** 'dark' or 'light' for a #rrggbb colour so the sample can sit on a contrasting chip in dark mode. */
@@ -71,7 +72,9 @@ export function ToolSizeControl({
   );
 }
 
-/** Compact wedge slider: thin at the small end, thick at the large end, with the value written beside it. */
+/** Compact wedge slider: thin at the small end, thick at the large end, with the value written beside it.
+ *  Uses CaptureRange (pointer-capture drag) instead of a native range: on some Android/HarmonyOS
+ *  WebViews the native control drops and re-anchors stylus drags; this keeps pen, touch and mouse identical. */
 export function WedgeSizeSlider({ value, min, max, onChange, testId, label, color = '#172033', showValue = true }: {
   value: number; min: number; max: number; onChange: (value: number) => void; testId: string; label: string; color?: string; showValue?: boolean;
 }) {
@@ -79,11 +82,11 @@ export function WedgeSizeSlider({ value, min, max, onChange, testId, label, colo
   return (
     <div dir="ltr" data-testid={`${testId}-control`} className="flex items-center gap-3 px-1 py-1">
       {showValue && <span data-testid={`${testId}-value`} className="w-8 shrink-0 text-start font-mono-num text-xs">{Number(safeValue.toFixed(1))}</span>}
-      <div className="relative h-7 min-w-0 flex-1">
+      <CaptureRange value={safeValue} min={min} max={max} step={0.1} onChange={onChange} testId={`${testId}-slider`} label={label}
+        className="h-7 min-w-0 flex-1 cursor-pointer"
+        thumbClassName="size-6 rounded-full border-2 border-black/25 bg-white shadow-md">
         <div aria-hidden className="absolute inset-0 opacity-60" style={{ background: color, clipPath: 'polygon(0 44%, 100% 0, 100% 100%, 0 56%)' }} />
-        <input data-testid={`${testId}-slider`} type="range" min={min} max={max} step="0.1" value={safeValue} aria-label={label}
-          onChange={(event) => onChange(Number(event.target.value))} className="wedge-range absolute inset-0 h-full w-full" />
-      </div>
+      </CaptureRange>
     </div>
   );
 }

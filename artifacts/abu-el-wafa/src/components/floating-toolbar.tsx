@@ -17,6 +17,7 @@ import type { InputMode } from '@/hooks/use-input-mode';
 import { POINTER_COLORS, type ActionId, type PointerStyle } from '@/lib/remote';
 import { SmartDockFrame } from '@/components/smart-dock-frame';
 import { EraserCircle, StrokeSample, ToolSizeControl, WedgeSizeSlider } from '@/components/tool-size-control';
+import { CaptureRange } from '@/components/capture-range';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import {
   SMART_DOCK_CATALOG, type SmartDockConfig, type SmartDockEntry, type SmartDockToolId,
@@ -903,10 +904,14 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
         <label className="flex items-center justify-between gap-2 text-[11px]">
           <span>{t('الشفافية', 'Opacity')}</span><output>{Math.round(profile.opacity)}%</output>
         </label>
-        <input data-testid={`${profileKind}-opacity`} aria-label={t('شفافية أداة الكتابة', 'Drawing tool opacity')}
-          type="range" min={0} max={100} step={1} value={profile.opacity}
-          onChange={(event) => change({ opacity: Number(event.currentTarget.value) })}
-          className="w-full accent-[hsl(var(--petrol))]" />
+        <CaptureRange value={profile.opacity} min={0} max={100} step={1}
+          onChange={(opacity) => change({ opacity })}
+          testId={`${profileKind}-opacity`} label={t('شفافية أداة الكتابة', 'Drawing tool opacity')}
+          className="h-4 w-full cursor-pointer"
+          fillClassName="top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]"
+          thumbClassName="size-4">
+          <span aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary/20" />
+        </CaptureRange>
       </div>
       {showRoundness && <div className="space-y-1">
         <div className="text-[11px]">{t('استدارة الرأس', 'Tip roundness')}</div>
@@ -2454,15 +2459,24 @@ function InlineColorPicker({ value, opacity, supportsOpacity, onChange, testId, 
       <span aria-hidden className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow"
         style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, background: hex, boxShadow: '0 0 0 1px #000a' }} />
     </div>
-    <input type="range" min={0} max={360} step={1} value={Math.round(hsv.h)} aria-label={t('الصبغة', 'Hue')}
-      data-testid={`${testId}-hue`} onChange={(event) => emit({ ...hsv, h: Number(event.target.value) }, alpha)}
-      className="h-3 w-full cursor-pointer appearance-none rounded-full"
-      style={{ background: 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' }} />
+    <CaptureRange value={Math.round(hsv.h)} min={0} max={360} step={1}
+      onChange={(h) => emit({ ...hsv, h }, alpha)}
+      testId={`${testId}-hue`} label={t('الصبغة', 'Hue')}
+      className="h-3 w-full cursor-pointer rounded-full"
+      hideThumb>
+      <span aria-hidden className="absolute inset-0 rounded-full"
+        style={{ background: 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' }} />
+    </CaptureRange>
     {supportsOpacity && <div className="flex items-center gap-2">
       <span className="w-16 shrink-0 text-[11px]">{t('الشفافية', 'Opacity')}</span>
-      <input type="range" min={5} max={100} step={1} value={alpha} aria-label={t('الشفافية', 'Opacity')}
-        data-testid={`${testId}-opacity`} onChange={(event) => emit(hsv, Number(event.target.value))}
-        className="w-full accent-[hsl(var(--gold))]" />
+      <CaptureRange value={alpha} min={5} max={100} step={1}
+        onChange={(nextAlpha) => emit(hsv, nextAlpha)}
+        testId={`${testId}-opacity`} label={t('الشفافية', 'Opacity')}
+        className="h-4 w-full cursor-pointer"
+        fillClassName="top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[hsl(var(--gold))]"
+        thumbClassName="size-4">
+        <span aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary/20" />
+      </CaptureRange>
       <span className="w-9 shrink-0 text-end font-mono-num text-[11px]">{alpha}%</span>
     </div>}
     <div className="flex items-center gap-2 text-[11px]">
