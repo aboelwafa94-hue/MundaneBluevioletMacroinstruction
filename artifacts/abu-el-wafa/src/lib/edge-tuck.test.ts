@@ -56,3 +56,11 @@ test('tucked radial: docked left/right tucks, drag out reveals first half, tap o
   // A dock-left radial at the edge is tucked; one far from the edge is not.
   assert.deepEqual(radialEdgeTuck({ left: 8, width: 110, parentWidth: 1200, centerOffset: 22, arcOnRight: true }), { side: 'left', shift: -30 });
 });
+
+test('pen/hand toggle tucks half into a side edge, a tap slides it out first, and it re-tucks when idle', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(src, /edgeTuckSide\(modeButtonPosition\.x, window\.innerWidth, 48, 8\)/);
+  assert.match(src, /if \(modeButtonTucked\) \{ setModeButtonExpanded\(true\); scheduleModeButtonRetuck\(\); return; \}/);
+  assert.match(src, /tuckedLeft\(modeButtonTuckSide, window\.innerWidth, 48\)/);
+});

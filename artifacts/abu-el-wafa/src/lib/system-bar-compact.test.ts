@@ -51,3 +51,8 @@ test('touching the main window or leaving the bar folds the open bar back', () =
   assert.match(app, /emit\('system-bar-collapse'\)/);
   assert.match(app, /<SystemControlBarAutoFold \/>/);
 });
+
+test('the open bar drags vertically only', () => {
+  const bar = readFileSync(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /const x = mode === 'bar' \? start\.windowX :/);
+});

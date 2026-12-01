@@ -205,7 +205,8 @@ export function SystemControlBarWindow() {
     if (!start.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     start.moved = true;
     if (!settings.draggable) return;
-    const x = Math.max(0, Math.min(window.screen.availWidth - size.width, start.windowX + dx));
+    // The open bar moves vertically only; the round button / tab may cross to the other edge.
+    const x = mode === 'bar' ? start.windowX : Math.max(0, Math.min(window.screen.availWidth - size.width, start.windowX + dx));
     const y = Math.max(0, Math.min(window.screen.availHeight - size.height, start.windowY + dy));
     latestY.current = y;
     setScreenPosition({ x, y });

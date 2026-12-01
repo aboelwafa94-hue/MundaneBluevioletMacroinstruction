@@ -1,3 +1,4 @@
+import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS } from '@/lib/edge-tuck';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
@@ -2387,6 +2388,15 @@ function Workspace({
     horizontalPanLockedRef,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
+  // Edge tuck for the pen/hand toggle: near a side edge it hides half past the edge; a tap slides it out first.
+  const [modeButtonExpanded, setModeButtonExpanded] = useState(false);
+  const modeButtonRetuckRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const modeButtonTuckSide = typeof window === 'undefined' ? null : edgeTuckSide(modeButtonPosition.x, window.innerWidth, 48, 8);
+  const modeButtonTucked = modeButtonTuckSide !== null && !modeButtonExpanded && !modeButtonDragRef.current?.moved;
+  const scheduleModeButtonRetuck = () => {
+    if (modeButtonRetuckRef.current) clearTimeout(modeButtonRetuckRef.current);
+    modeButtonRetuckRef.current = setTimeout(() => setModeButtonExpanded(false), EDGE_TUCK_IDLE_MS);
+  };
   const modeToggleShowsHand = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode !== 'write';
   const modeToggleIconUrl = modeToggleShowsHand
     ? (theme === 'dark' ? handModeDarkIconUrl : handModeLightIconUrl)
@@ -7977,13 +7987,16 @@ function Workspace({
                 clearModeButtonClickTimerRef.current = null;
                 return;
               }
+              if (modeButtonTucked) { setModeButtonExpanded(true); scheduleModeButtonRetuck(); return; }
+              if (modeButtonTuckSide) scheduleModeButtonRetuck();
               if (androidAutoInputRouting) toggleAndroidFingerWriting();
               else switchInputMode(inputMode === 'write' ? 'scroll' : 'write');
             }}
             className={cn(
               'workspace-mode fixed z-[46] grid size-12 place-items-center rounded-full border-0 bg-transparent p-0 transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--gold))]',
             )}
-            style={{ left: modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
+            data-edge-tucked={modeButtonTucked ? modeButtonTuckSide : undefined}
+            style={{ left: modeButtonTucked && modeButtonTuckSide ? tuckedLeft(modeButtonTuckSide, window.innerWidth, 48) : modeButtonPosition.x, top: modeButtonPosition.y, touchAction: 'none', cursor: modeButtonDragRef.current?.moved ? 'grabbing' : 'grab' }}
           >
             <img
               src={modeToggleIconUrl}
