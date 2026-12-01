@@ -289,11 +289,12 @@ const DEFAULT_PEN_PRESETS: PenPreset[] = [
   { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
   { brush: 'felt-tip', color: INK_COLORS[1], level: 1, width: BRUSH_WIDTHS['felt-tip'][1] },
 ];
-function readDocumentPenPresets(docId: string): PenPreset[] {
-  const stored = readJSON<Partial<PenPreset>[]>(
-    documentSettingKey(PEN_PRESETS_KEY, docId),
+function readDocumentPenPresets(docId: string, surfaceId = docId): PenPreset[] {
+  const stored = firstStoredToolState(
+    readJSON<Partial<PenPreset>[] | null>(documentSettingKey(PEN_PRESETS_KEY, surfaceId), null),
+    readJSON<Partial<PenPreset>[] | null>(documentSettingKey(PEN_PRESETS_KEY, docId), null),
     readJSON<Partial<PenPreset>[]>(PEN_PRESETS_KEY, []),
-  );
+  ) ?? [];
   return DEFAULT_PEN_PRESETS.map((fallback, index) => {
     const candidate = stored[index];
     const brush = PEN_BRUSHES.includes(candidate?.brush as (typeof PEN_BRUSHES)[number])
@@ -315,6 +316,7 @@ function readDocumentDrawingToolSettings(
   prefs: ToolPrefs,
   penPresets: PenPreset[],
   activePenPreset: number,
+  surfaceId = docId,
 ): DrawingToolSettings {
   const brushColors: Partial<Record<Brush, string>> = {};
   const brushWidths: Partial<Record<Brush, number>> = {};
@@ -340,7 +342,9 @@ function readDocumentDrawingToolSettings(
     highlightWidth: prefs.toolSizes.highlight,
     highlightOpacity: prefs.highlightOpacity,
   });
-  const documentSettings = readJSON<DrawingToolSettings | null>(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), null);
+  const surfaceSettings = readJSON<DrawingToolSettings | null>(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, surfaceId), null);
+  const documentSettings = surfaceSettings
+    ?? readJSON<DrawingToolSettings | null>(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), null);
   const existingSettings = normalizeDrawingToolSettings(
     documentSettings ?? readJSON(DRAWING_TOOL_SETTINGS_KEY, null),
     fallback,
@@ -2985,14 +2989,14 @@ function Workspace({
     setToolbarPresentation(normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
     setSmartDockState(normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   }, [shortcutOwner]);
-  const [penPresets, setPenPresets] = useState<PenPreset[]>(() => readDocumentPenPresets(docId));
+  const [penPresets, setPenPresets] = useState<PenPreset[]>(() => readDocumentPenPresets(docId, toolSurface));
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0)));
   const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
     normalizeQuickColors(readJSON(documentSettingKey(QUICK_COLORS_KEY, docId), readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS))));
   const [quickColorOpacities, setQuickColorOpacities] = useState<QuickColorOpacities>(() =>
     normalizeQuickColorOpacities(readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES))));
   const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() =>
-    readDocumentDrawingToolSettings(docId, prefs, penPresets, activePenPreset));
+    readDocumentDrawingToolSettings(docId, prefs, penPresets, activePenPreset, toolSurface));
   useLayoutEffect(() => {
     if (!shortcutOwner) return;
     const nextPrefs = normalizeToolPreferences(
@@ -3004,7 +3008,7 @@ function Workspace({
       ) ?? {},
       DEFAULT_PREFS,
     );
-    const nextPresets = readDocumentPenPresets(docId);
+    const nextPresets = readDocumentPenPresets(docId, toolSurface);
     const nextActivePreset = Math.max(0, Math.min(2,
       readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0));
     setPrefs(nextPrefs);
@@ -3016,7 +3020,7 @@ function Workspace({
     setQuickColorOpacities(normalizeQuickColorOpacities(
       readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)),
     ));
-    setDrawingToolSettings(readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset));
+    setDrawingToolSettings(readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset, toolSurface));
   }, [docId, initialView.prefs, shortcutOwner, toolPrefsStorageKey, viewStateScope]);
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
   const pagePad = isFullscreenPptx ? 0 : 12;
@@ -3339,11 +3343,17 @@ function Workspace({
     }
     previousFullscreen.current = isFs;
   }, [isFs, applyFitMode, layer, whiteboardDisplay.displayMode, page, zoom, fit, fitRequest, meta?.kind, docId, box.w]);
-  useEffect(() => writeJSON(documentSettingKey(PEN_PRESETS_KEY, docId), penPresets), [docId, penPresets]);
+  useEffect(() => {
+    writeJSON(documentSettingKey(PEN_PRESETS_KEY, toolSurface), penPresets);
+    if (layer !== 'board') writeJSON(documentSettingKey(PEN_PRESETS_KEY, docId), penPresets);
+  }, [docId, layer, penPresets, toolSurface]);
   useEffect(() => writeJSON(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), activePenPreset), [activePenPreset, docId]);
   useEffect(() => writeJSON(documentSettingKey(QUICK_COLORS_KEY, docId), quickColors), [docId, quickColors]);
   useEffect(() => writeJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), quickColorOpacities), [docId, quickColorOpacities]);
-  useEffect(() => writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), drawingToolSettings), [docId, drawingToolSettings]);
+  useEffect(() => {
+    writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, toolSurface), drawingToolSettings);
+    if (layer !== 'board') writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), drawingToolSettings);
+  }, [docId, drawingToolSettings, layer, toolSurface]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
   useEffect(() => writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports), [pressureInputReports]);
   useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);
