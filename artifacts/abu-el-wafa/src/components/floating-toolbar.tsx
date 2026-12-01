@@ -3047,9 +3047,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             : viewport.width / 2;
   const mateFixedArcOnRight = radialCenterX <= viewport.width / 2;
   const radialParentWidth = radialParent?.clientWidth ?? viewport.width;
-  const edgeTuck = !open && isMate && !drag && (p.state.dock === 'float' || (p.state.positioned && (p.state.dock === 'top' || p.state.dock === 'bottom')))
+  // Docked left/right radials sit at the screen edge by definition, so they tuck too (before, only a free-floating
+  // radial did, and dropping it at the edge docked it, which made the tuck unreachable).
+  const edgeTuck = !open && isMate && !drag && (p.state.dock === 'float' || p.state.dock === 'left' || p.state.dock === 'right' || (p.state.positioned && (p.state.dock === 'top' || p.state.dock === 'bottom')))
     ? radialEdgeTuck({
-      left: Math.max(8, Math.min(p.state.x, radialParentWidth - radialWidth - 8)),
+      left: p.state.dock === 'left' ? 8
+        : p.state.dock === 'right' ? radialParentWidth - radialWidth - 8
+        : Math.max(8, Math.min(p.state.x, radialParentWidth - radialWidth - 8)),
       width: radialWidth, parentWidth: radialParentWidth,
       centerOffset: mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22, arcOnRight: mateFixedArcOnRight,
     })
@@ -3142,6 +3146,23 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const onRadialCenterPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     const gesture = closedCenterGestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
+    // Tucked at the edge: pulling the centre icon out of the edge reveals the first half of the circle.
+    if (edgeTucked && edgeTuck && !gesture.dragging) {
+      const dx = event.clientX - gesture.startX;
+      const dy = event.clientY - gesture.startY;
+      const outward = edgeTuck.side === 'left' ? dx : -dx;
+      if (outward >= 10 && outward > Math.abs(dy)) {
+        closedCenterGestureRef.current = null;
+        setEdgeTuckExpanded(true);
+        radialCenterSuppressClickRef.current = true;
+        if (radialSuppressTimerRef.current !== null) window.clearTimeout(radialSuppressTimerRef.current);
+        radialSuppressTimerRef.current = window.setTimeout(() => {
+          radialCenterSuppressClickRef.current = false;
+          radialSuppressTimerRef.current = null;
+        }, 500);
+        return;
+      }
+    }
     if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >= 7) {
       gesture.dragging = true;
       onGripDown({
@@ -3178,7 +3199,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       event.stopPropagation();
       return;
     }
-    if (edgeTucked) { event.preventDefault(); setEdgeTuckExpanded(true); return; }
+    // Tapping the tucked centre icon opens the whole circle (both halves); dragging it out shows the first half only.
+    if (edgeTucked) { event.preventDefault(); setEdgeTuckExpanded(true); setOpen(true); return; }
     if (open) close();
     else setOpen(true);
   };

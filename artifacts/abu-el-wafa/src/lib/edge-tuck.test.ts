@@ -31,7 +31,7 @@ test('radial tucks only at the very edge and keeps its centre icon half visible'
 });
 test('radial tuck is wired without touching the drag handlers', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
-  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); return; \}/);
+  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); setOpen\(true\); return; \}/);
   assert.match(src, /edgeTucked && 'invisible'/);
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   assert.match(src, /const edgeTuck = !open && isMate && !drag/);
@@ -45,4 +45,14 @@ test('radial closed arc icons pop in one after another, visual only and reduced-
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\[data-radial-pop-in\] > \* \{ animation: none; \}/);
   assert.match(src, /key=\{edgeTucked \? 'tucked' : 'open'\} data-radial-pop-in/);
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+});
+
+test('tucked radial: docked left/right tucks, drag out reveals first half, tap opens whole circle', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /p\.state\.dock === 'left' \|\| p\.state\.dock === 'right'/);
+  assert.match(src, /left: p\.state\.dock === 'left' \? 8/);
+  assert.match(src, /const outward = edgeTuck\.side === 'left' \? dx : -dx;/);
+  assert.match(src, /outward >= 10 && outward > Math\.abs\(dy\)/);
+  // A dock-left radial at the edge is tucked; one far from the edge is not.
+  assert.deepEqual(radialEdgeTuck({ left: 8, width: 110, parentWidth: 1200, centerOffset: 22, arcOnRight: true }), { side: 'left', shift: -30 });
 });
