@@ -31,7 +31,7 @@ test('radial tucks only at the very edge and keeps its centre icon half visible'
 });
 test('radial tuck is wired without touching the drag handlers', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
-  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); setOpen\(true\); return; \}/);
+  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); return; \}/);
   assert.match(src, /edgeTucked && 'invisible'/);
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   assert.match(src, /const edgeTuck = !open && isMate && !drag/);
@@ -63,4 +63,17 @@ test('pen/hand toggle tucks half into a side edge, a tap slides it out first, an
   assert.match(src, /edgeTuckSide\(modeButtonPosition\.x, window\.innerWidth, 48, 8\)/);
   assert.match(src, /if \(modeButtonTucked\) \{ setModeButtonExpanded\(true\); scheduleModeButtonRetuck\(\); return; \}/);
   assert.match(src, /tuckedLeft\(modeButtonTuckSide, window\.innerWidth, 48\)/);
+});
+
+test('tucked radial: first tap reveals the first half only, the second tap opens the rest', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); return; \}/);
+  assert.doesNotMatch(src, /setEdgeTuckExpanded\(true\); setOpen\(true\)/);
+});
+
+test('radial at the side edge collapses from any state and the revealed centre sits above the edge-swipe strip', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /const edgeTuck = open \? null : edgeTuckGeom;/);
+  assert.match(src, /if \(open && edgeTuckGeom\) close\(\);/);
+  assert.match(src, /edgeTuckExpanded \? 'z-\[85\]'/);
 });

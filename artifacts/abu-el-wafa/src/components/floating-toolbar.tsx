@@ -3049,7 +3049,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialParentWidth = radialParent?.clientWidth ?? viewport.width;
   // Docked left/right radials sit at the screen edge by definition, so they tuck too (before, only a free-floating
   // radial did, and dropping it at the edge docked it, which made the tuck unreachable).
-  const edgeTuck = !open && isMate && !drag && (p.state.dock === 'float' || p.state.dock === 'left' || p.state.dock === 'right' || (p.state.positioned && (p.state.dock === 'top' || p.state.dock === 'bottom')))
+  const edgeTuckGeom = isMate && !drag && (p.state.dock === 'float' || p.state.dock === 'left' || p.state.dock === 'right' || (p.state.positioned && (p.state.dock === 'top' || p.state.dock === 'bottom')))
     ? radialEdgeTuck({
       left: p.state.dock === 'left' ? 8
         : p.state.dock === 'right' ? radialParentWidth - radialWidth - 8
@@ -3058,7 +3058,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       centerOffset: mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22, arcOnRight: mateFixedArcOnRight,
     })
     : null;
+  const edgeTuck = open ? null : edgeTuckGeom;
   const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
+  // Any state (first half, both halves) collapses to the centre icon when it is moved next to a side edge.
+  useEffect(() => { if (open && edgeTuckGeom) close(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag, p.state.x, p.state.y, p.state.dock]);
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
@@ -3200,8 +3204,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       event.stopPropagation();
       return;
     }
-    // Tapping the tucked centre icon opens the whole circle (both halves); dragging it out shows the first half only.
-    if (edgeTucked) { event.preventDefault(); setEdgeTuckExpanded(true); setOpen(true); return; }
+    // Tucked at the edge: tap 1 shows the first half (the closed arc), tap 2 (now untucked) opens the other half. Dragging out also shows the first half.
+    if (edgeTucked) { event.preventDefault(); setEdgeTuckExpanded(true); return; }
     if (open) close();
     else setOpen(true);
   };
@@ -3871,7 +3875,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   ];
 
   return <>
-    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'pointer-events-auto absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom,transform] duration-200')} style={{ ...radialPos, ...(edgeTucked && edgeTuck ? { transform: `translateX(${edgeTuck.shift}px)` } : {}), width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
+    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'pointer-events-auto absolute select-none', fly ? 'z-[70]' : edgeTuckExpanded ? 'z-[85]' : 'z-30', !drag && 'transition-[top,left,right,bottom,transform] duration-200')} style={{ ...radialPos, ...(edgeTucked && edgeTuck ? { transform: `translateX(${edgeTuck.shift}px)` } : {}), width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
      data-testid="floating-toolbar" data-toolbar-style={p.state.style}
        data-radial-fixed-side={isMate ? (mateFixedArcOnRight ? 'right' : 'left') : undefined}
        role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
