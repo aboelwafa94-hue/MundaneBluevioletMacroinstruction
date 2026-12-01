@@ -34,7 +34,7 @@ test('radial tuck is wired without touching the drag handlers', () => {
   assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); return; \}/);
   assert.match(src, /edgeTucked && 'invisible'/);
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
-  assert.match(src, /const edgeTuck = !open && isMate && !drag/);
+  assert.match(src, /const edgeTuckGeom = isMate && !drag/);
 });
 
 test('radial closed arc icons pop in one after another, visual only and reduced-motion safe', () => {
