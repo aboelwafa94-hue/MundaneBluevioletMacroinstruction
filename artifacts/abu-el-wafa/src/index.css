@@ -3364,3 +3364,6 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
 @media (prefers-reduced-motion: reduce) {
   [data-radial-pop-in] > * { animation: none; }
 }
+
+/* 3D models route: hide the floating tip card so it cannot cover grid buttons or viewer controls. */
+:root[data-hide-floating-tips="true"] [data-testid="startup-advice-notice"] { display: none; }

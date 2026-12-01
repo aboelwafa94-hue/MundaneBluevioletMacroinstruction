@@ -55,6 +55,12 @@ export default function ScientificModels() {
     }
   }, []);
 
+  // The floating tip card would cover card buttons and viewer controls on phones; hide it on this route only.
+  useEffect(() => {
+    document.documentElement.setAttribute('data-hide-floating-tips', 'true');
+    return () => document.documentElement.removeAttribute('data-hide-floating-tips');
+  }, []);
+
   useEffect(() => {
     void refresh();
     void checkStaged();

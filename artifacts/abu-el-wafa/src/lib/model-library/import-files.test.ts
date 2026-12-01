@@ -48,3 +48,12 @@ test('only one model per import, nothing else is accepted, oversize is refused b
   await assert.rejects(prepareModelFromPickedFiles([big]), (e: unknown) => e instanceof ModelRejectedError && e.reason === 'too-large');
   assert.equal(read, false);
 });
+
+test('the 3D models route hides the floating tip card and restores it on leaving', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../pages/scientific-models.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+  assert.match(page, /setAttribute\('data-hide-floating-tips', 'true'\)/);
+  assert.match(page, /removeAttribute\('data-hide-floating-tips'\)/);
+  assert.match(css, /data-hide-floating-tips="true"\] \[data-testid="startup-advice-notice"\]/);
+});
