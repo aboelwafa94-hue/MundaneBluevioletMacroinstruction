@@ -1893,9 +1893,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           <TBtn side={tipSide} testId="tool-pen" label={t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
             shortcut={p.keys.toolPen} active={p.tool === 'pen'}
             onClick={() => {
-              if (p.presenterOn) { setFly(null); p.onTool('pen'); return; }
-              if (p.tool === 'pen') toggle('pen');
-              else { setFly(null); p.onTool('pen'); }
+              setFly(null); p.onTool('pen');
             }}>
             {floatingBarIcon(barPenIconId, <BrushI className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
@@ -1909,9 +1907,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           <TBtn side={tipSide} testId="tool-pencil" label={t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
             active={p.tool === 'pencil'}
             onClick={() => {
-              if (p.presenterOn) { setFly(null); p.onTool('pencil'); return; }
-              if (p.tool === 'pencil') toggle('pencil');
-              else { setFly(null); p.onTool('pencil'); }
+              setFly(null); p.onTool('pencil');
             }}>
             {floatingBarIcon('pencil', <Pencil className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
@@ -1923,9 +1919,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
         <div className={cn('relative flex items-center', !barToolVisible('highlight') && 'hidden')} style={{ order: barOrder.indexOf('highlight') + 1 }}>
           <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => {
-            if (p.presenterOn) { setFly(null); p.onTool('highlight'); return; }
-            if (p.tool === 'highlight') toggle('highlight');
-            else { setFly(null); p.onTool('highlight'); }
+            setFly(null); p.onTool('highlight');
           }}>
             {floatingBarIcon('highlight', <Highlighter className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
@@ -1958,9 +1952,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: barOrder.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
             onClick={() => {
-              if (p.presenterOn) { setFly(null); p.onTool('eraser'); return; }
-              if (p.presentation.floatingBarIconStyle === 'modern3d' && p.tool === 'eraser') toggle('eraser');
-              else { setFly(null); p.onTool('eraser'); }
+              setFly(null); p.onTool('eraser');
             }}>
             {floatingBarIcon('eraser', <AnnotationEraserIcon className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
@@ -3797,13 +3789,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             aria-expanded={isPalette ? fly === 'color' : undefined}
             data-active={entry.active ? 'true' : 'false'}
             disabled={entry.disabled} onClick={(event) => {
+              // A tap always selects the tool: selecting also clears presenter/laser
+              // mode, even when the tapped tool is already the active one. Settings
+              // stay reachable through the options badge beside the button.
               if (isPalette) toggleFly('color', event);
-              else if (p.presenterOn && entry.id !== 'laser' && entry.id !== 'teacher-tools' && !entry.id.startsWith('shape-')
-                && ['pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'select'].includes(entry.id)) {
-                // Laser is on: a tool tap selects that tool (which turns the laser off) instead of toggling its panel.
-                entry.onClick(); closeAfterSelection();
-              }
-              else if (entry.option && entry.active) toggleFly(entry.option, event);
               else { entry.onClick(); closeAfterSelection(); }
             }}
             className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-100 disabled:pointer-events-none',
@@ -4133,14 +4122,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 aria-pressed={active}
                 disabled={entry.disabled}
                 data-color-indicator={showColorIndicator ? 'true' : undefined}
-                onClick={(event) => {
-                  if (entry.option && active) {
-                    if (!open) setOpen(true);
-                    toggleFly(entry.option, event);
-                  } else {
-                    entry.onClick();
-                    closeAfterSelection();
-                  }
+                onClick={() => {
+                  entry.onClick();
+                  closeAfterSelection();
                 }}
                 className={cn('radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm',
                   active && 'radial-fixed-control-active')}
