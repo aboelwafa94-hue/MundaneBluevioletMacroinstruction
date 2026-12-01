@@ -52,7 +52,7 @@ test('tucked radial: docked left/right tucks, drag out reveals first half, tap o
   assert.match(src, /p\.state\.dock === 'left' \|\| p\.state\.dock === 'right'/);
   assert.match(src, /left: p\.state\.dock === 'left' \? 8/);
   assert.match(src, /const outward = edgeTuck\.side === 'left' \? dx : -dx;/);
-  assert.match(src, /outward >= 10 && outward > Math\.abs\(dy\)/);
+  assert.match(src, /outward >= 5 && outward > Math\.abs\(dy\)/);
   // A dock-left radial at the edge is tucked; one far from the edge is not.
   assert.deepEqual(radialEdgeTuck({ left: 8, width: 110, parentWidth: 1200, centerOffset: 22, arcOnRight: true }), { side: 'left', shift: -30 });
 });

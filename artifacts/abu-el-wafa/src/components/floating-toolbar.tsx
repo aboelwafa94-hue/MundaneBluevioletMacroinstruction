@@ -3151,7 +3151,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       const dx = event.clientX - gesture.startX;
       const dy = event.clientY - gesture.startY;
       const outward = edgeTuck.side === 'left' ? dx : -dx;
-      if (outward >= 10 && outward > Math.abs(dy)) {
+      // Must stay below the 7px drag threshold below, or the grip drag wins and the reveal never fires.
+      if (outward >= 5 && outward > Math.abs(dy)) {
         closedCenterGestureRef.current = null;
         setEdgeTuckExpanded(true);
         radialCenterSuppressClickRef.current = true;
