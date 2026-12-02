@@ -2840,6 +2840,8 @@ function Workspace({
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const currentPageRotation = pageRotationForPage(pageSettings, page);
   const [pageRotationDraft, setPageRotationDraft] = useState(currentPageRotation);
   useEffect(() => setPageRotationDraft(currentPageRotation), [currentPageRotation]);
@@ -3707,12 +3709,12 @@ function Workspace({
   }, [applySizes, docId]);
 
   const onPageRendered = useCallback((renderedPage: number) => {
-    if (renderedPage === page) setRenderedPageDocId(docId);
+    if (renderedPage === pageRef.current) setRenderedPageDocId(docId);
     if (meta?.kind !== 'pdf') return;
     finishPdfTiming('firstPage', docId, renderedPage);
     finishPdfTiming('pageJump', docId, renderedPage);
-    if (renderedPage === page) finishPdfTiming('documentSwitch', docId, renderedPage);
-  }, [docId, meta?.kind, page]);
+    if (renderedPage === pageRef.current) finishPdfTiming('documentSwitch', docId, renderedPage);
+  }, [docId, meta?.kind]);
 
   useEffect(() => {
     return () => {
@@ -4002,8 +4004,6 @@ function Workspace({
     updateBox();
     return () => ro.disconnect();
   }, [meta]);
-  const pageRef = useRef(page);
-  pageRef.current = page;
   const maxPtW = layout?.maxPtW ?? 0;
   useEffect(() => {
     if (!fit || !sizes || !box.w) return;
@@ -4969,7 +4969,7 @@ function Workspace({
   const exportScientificDiagramCopy = useCallback(async () => {
     if (!meta?.imageNote || !meta.scientificDiagramEditor) return;
     try {
-      const key = annotationKeyFor('page', page);
+      const key = annotationKeyFor('page', pageRef.current);
       const source = meta.scientificDiagramEditor === 'raster' ? await getBlob(docId) : null;
       if (meta.scientificDiagramEditor === 'raster' && !source) throw new Error('الصورة الأصلية غير موجودة في التخزين المحلي.');
       const objects = cache.current.get(key) ?? await getAnnotations(key);
@@ -4981,14 +4981,14 @@ function Workspace({
     } catch (reason) {
       toast({ title: 'تعذر حفظ النسخة المشروحة', description: (reason as Error).message, variant: 'destructive' });
     }
-  }, [annotationKeyFor, docId, meta, page, sizes, toast]);
+  }, [annotationKeyFor, docId, meta, sizes, toast]);
 
   const restoreScientificDiagramOriginal = useCallback(() => {
     if (!meta?.scientificDiagramEditor) return;
     if (!window.confirm('سيُزال الشرح الحالي من نسخة العمل وتعود مكوّنات الرسم إلى حالتها الأصلية. لن يتغير الرسم الموجود في المكتبة. هل تريد المتابعة؟')) return;
     void (async () => {
       try {
-        const key = annotationKeyFor('page', page);
+        const key = annotationKeyFor('page', pageRef.current);
         if (meta.scientificDiagramEditor === 'vector') {
           const source = await getBlob(docId);
           if (!source) throw new Error('ملف الرسم الأصلي غير موجود.');
@@ -5004,7 +5004,7 @@ function Workspace({
         toast({ title: 'تعذرت استعادة الأصل', description: (reason as Error).message, variant: 'destructive' });
       }
     })();
-  }, [annotationKeyFor, commit, docId, meta, page, toast]);
+  }, [annotationKeyFor, commit, docId, meta, toast]);
 
   const commitGroup = useCallback((rawChanges: HistChange[]) => {
     const changes = rawChanges.filter((change) => change.before !== change.after);
@@ -5082,7 +5082,7 @@ function Workspace({
     const destinationKey = annotationKeyFor(layer, targetPage);
     try {
       const existing = await loadAnnotationRecord(destinationKey);
-      const destinationAnchor = targetPage === page
+      const destinationAnchor = targetPage === pageRef.current
         ? { x: clipboard.anchor.x + 24 / Math.max(zoom, 0.5), y: clipboard.anchor.y + 24 / Math.max(zoom, 0.5) }
         : { x: destinationSize.w / 2, y: destinationSize.h / 2 };
       const scaleX = destinationSize.w / clipboard.sourcePageWidth;
@@ -5119,7 +5119,7 @@ function Workspace({
     } catch (error) {
       toast({ title: 'تعذر لصق العناصر', description: (error as Error).message, variant: 'destructive' });
     }
-  }, [annotationKeyFor, commit, docId, layer, loadAnnotationRecord, meta?.kind, page, pageCount, setPrefs, sizes, toast, whiteboardPages, zoom]);
+  }, [annotationKeyFor, commit, docId, layer, loadAnnotationRecord, meta?.kind, pageCount, setPrefs, sizes, toast, whiteboardPages, zoom]);
   const pasteSelectionOnPage = useCallback((pageNumber: number) => { void pasteAnnotationClipboard(pageNumber); }, [pasteAnnotationClipboard]);
   const moveSelectionAcrossPdfPages = useCallback((input: {
     sourcePage: number;
@@ -5196,11 +5196,11 @@ function Workspace({
     return () => window.removeEventListener('keydown', onClipboardShortcut);
   }, [copyAnnotationSelection, docId, layer, meta?.kind, page, pasteAnnotationClipboard, sel]);
   const commitGeometryObject = useCallback((input: AnnObj | AnnObj[]) => {
-    const key = annotationKeyFor('page', page);
+    const key = annotationKeyFor('page', pageRef.current);
     const additions = Array.isArray(input) ? input : [input];
     void loadAnnotationRecord(key).then((objects) => commit(key, [...objects, ...additions]))
       .catch((error) => setSaveError(`تعذر حفظ الشكل: ${(error as Error).message}`));
-  }, [commit, docId, loadAnnotationRecord, page]);
+  }, [commit, docId, loadAnnotationRecord]);
 
   const startTeacherAction = useCallback((action: TeacherAction) => {
     setTeacherMenuOpen(false);
@@ -5918,10 +5918,10 @@ function Workspace({
 
       const asset = await saveWhiteboardPhoto(file, dimensions);
       const pageDimensions = layer === 'board'
-        ? whiteboardPages[page - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h }
+        ? whiteboardPages[pageRef.current - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h }
         : {
-            width: sizes?.[page - 1]?.w ?? meta.pageWidth ?? NOTE_SIZE.w,
-            height: sizes?.[page - 1]?.h ?? meta.pageHeight ?? NOTE_SIZE.h,
+            width: sizes?.[pageRef.current - 1]?.w ?? meta.pageWidth ?? NOTE_SIZE.w,
+            height: sizes?.[pageRef.current - 1]?.h ?? meta.pageHeight ?? NOTE_SIZE.h,
           };
       const placement = fitImageToPage(dimensions, pageDimensions);
       const image: ImageObj = {
@@ -5936,7 +5936,7 @@ function Workspace({
         lockAspectRatio: true,
         ...(crop ? { crop } : {}),
       };
-      const key = annotationKeyFor(layer, page);
+      const key = annotationKeyFor(layer, pageRef.current);
       const current = await loadAnnotationRecord(key);
       commit(key, [...current, image]);
       setPrefs((currentPrefs) => ({ ...currentPrefs, tool: 'select' }));
@@ -5961,7 +5961,7 @@ function Workspace({
       setImageInsertBusy(false);
     }
   }, [
-    annotationKeyFor, commit, flush, layer, loadAnnotationRecord, meta, page, saveWhiteboardPhoto,
+    annotationKeyFor, commit, flush, layer, loadAnnotationRecord, meta, saveWhiteboardPhoto,
     setPrefs, setSel, sizes, t, toast, whiteboardPages,
   ]);
 

@@ -28,3 +28,17 @@ test('pen/profile objects passed to PageSlot are memoized', () => {
   assert.match(src, /const updateGeometryTools = useCallback\(/, 'updateGeometryTools must be stable');
   assert.match(src, /const setShapeStyleAsDefault = useCallback\(/, 'setShapeStyleAsDefault must be stable');
 });
+
+test('callbacks passed to PageSlot do not depend on the live page state', () => {
+  // page changes on most scroll commits; a page dependency re-arms the memo
+  // for every visible page. These callbacks read the current page via pageRef.
+  for (const name of ['onPageRendered', 'pasteAnnotationClipboard', 'commitGeometryObject', 'exportScientificDiagramCopy', 'restoreScientificDiagramOriginal', 'insertImageOnActivePage']) {
+    const startIdx = src.indexOf(`const ${name} = useCallback(`);
+    assert.ok(startIdx >= 0, `${name} not found`);
+    const endIdx = src.indexOf(']);', startIdx);
+    assert.ok(endIdx > startIdx, `${name} dependency list not found`);
+    const segment = src.slice(startIdx, endIdx + 3);
+    const deps = segment.slice(segment.lastIndexOf('['), segment.lastIndexOf(']') + 1);
+    assert.ok(!/(^|[\s,])page([,\s\]])/.test(deps), `${name} must not depend on page`);
+  }
+});
