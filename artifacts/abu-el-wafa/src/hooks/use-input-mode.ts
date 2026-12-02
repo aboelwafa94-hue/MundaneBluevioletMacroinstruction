@@ -133,6 +133,15 @@ function pointerSnapshot(event: PointerEvent): PointerEventInit {
   };
 }
 
+// Replayed strokes must keep the hardware's full sample density: a synthetic
+// PointerEvent reports no coalesced events, so one synthetic move per native
+// move collapses the stroke to one point and one pressure per frame.
+function pointerMoveSnapshots(event: PointerEvent): PointerEventInit[] {
+  const coalesced = event.getCoalescedEvents?.() ?? [];
+  if (coalesced.length > 0) return coalesced.map((sample) => pointerSnapshot(sample));
+  return [pointerSnapshot(event)];
+}
+
 function dispatchAndroidPenReplay(
   target: EventTarget,
   type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
@@ -1160,10 +1169,12 @@ export function useInputMode(
       if (tactWrite.replayStarted) {
         e.preventDefault();
         e.stopPropagation();
-        dispatchTactGestureReplay(tactWrite, 'pointermove', sample);
+        for (const move of pointerMoveSnapshots(e.nativeEvent)) {
+          dispatchTactGestureReplay(tactWrite, 'pointermove', move);
+        }
         return;
       }
-      tactWrite.bufferedMoves.push(sample);
+      tactWrite.bufferedMoves.push(...pointerMoveSnapshots(e.nativeEvent));
       if (!tactWrite.fired
         && Math.hypot(e.clientX - tactWrite.x, e.clientY - tactWrite.y) > TACT_GESTURE_MOVE_TOLERANCE_PX) {
         if (tactWrite.timer != null) window.clearTimeout(tactWrite.timer);
