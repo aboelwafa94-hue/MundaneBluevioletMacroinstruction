@@ -29,6 +29,7 @@ export interface PdfContinuousPageLayout {
   totalWidth: number;
   maxW: number;
   maxPtW: number;
+  averagePageHeight: number;
 }
 
 export interface VisiblePdfPageRange {
@@ -125,6 +126,7 @@ export function computePdfContinuousPageLayout(input: {
   const hs = pages.map((page) => Math.max(1, Math.round(finiteDimension(page.h) * scaleY)));
   const maxW = Math.max(0, ...ws);
   const pageStackHeight = hs.reduce((sum, height) => sum + height, 0) + Math.max(0, pages.length - 1) * gap;
+  const averagePageHeight = hs.length ? hs.reduce((sum, height) => sum + height, 0) / hs.length : 0;
   const total = Math.max(finiteDimension(viewportHeight), pageStackHeight);
   const verticalInset = Math.max(0, (total - pageStackHeight) / 2);
   const totalWidth = Math.max(finiteDimension(viewportWidth), maxW);
@@ -147,6 +149,7 @@ export function computePdfContinuousPageLayout(input: {
     totalWidth,
     maxW,
     maxPtW: Math.max(0, ...pages.map((page) => finiteDimension(page.w))),
+    averagePageHeight,
   };
 }
 

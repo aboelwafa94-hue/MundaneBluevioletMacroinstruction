@@ -411,7 +411,7 @@ function WorkspaceToolbarPortal({ host, enabled, children }: {
 interface Layout {
   tops: number[]; lefts: number[]; hs: number[]; ws: number[];
   scaleXs: number[]; scaleYs: number[]; renderScales: number[];
-  total: number; totalWidth: number; maxW: number; maxPtW: number; horizontal: boolean;
+  total: number; totalWidth: number; maxW: number; maxPtW: number; averagePageHeight: number; horizontal: boolean;
 }
 interface HistChange { key: string; before: AnnObj[]; after: AnnObj[] }
 interface HistEntry extends HistChange { grouped?: HistChange[] }
@@ -3897,6 +3897,7 @@ function Workspace({
     const stretchedHeight = Math.max(1, box.h - pagePad - bottomPad) * zoom;
     const ws = pages.map((size) => Math.round(stretch ? stretchedWidth : size.w * zoom));
     const hs = pages.map((size) => Math.round(stretch ? stretchedHeight : size.h * zoom));
+    const averagePageHeight = hs.length ? hs.reduce((sum, height) => sum + height, 0) / hs.length : 0;
     const scaleXs = pages.map(() => zoom);
     const scaleYs = pages.map(() => zoom);
     const renderScales = pages.map(() => zoom);
@@ -3985,7 +3986,7 @@ function Workspace({
         totalWidth = maxW + 24;
       }
     }
-    return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth: horizontal || activeTurnMode === 'spread' ? totalWidth : totalWidth + 2 * freeSideRoom, maxW, maxPtW, horizontal };
+    return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth: horizontal || activeTurnMode === 'spread' ? totalWidth : totalWidth + 2 * freeSideRoom, maxW, maxPtW, averagePageHeight, horizontal };
   }, [freeSideRoom, layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
 
   // Sideways panning only helps once the page is wider than the reader. With
@@ -4288,7 +4289,7 @@ function Workspace({
       const last = scrollSpeedRef.current;
       const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
-      const extent = Lo.horizontal ? Lo.maxW : Lo.hs.reduce((a, b) => a + b, 0) / Math.max(1, Lo.hs.length);
+      const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
       const nextPad = renderWindowForNeighbors(renderNeighborsRef.current, flingRenderHoldRef.current
         ? { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }
         : renderWindowPadding(speed, extent || 1));

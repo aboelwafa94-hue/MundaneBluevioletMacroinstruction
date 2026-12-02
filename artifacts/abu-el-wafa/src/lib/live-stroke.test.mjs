@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import React, { createElement } from 'react';
 globalThis.React = React;
 import { renderToStaticMarkup } from 'react-dom/server';
-import { canUseLiveStroke, liveStrokeParts } from './live-stroke.ts';
+import { canUseLiveStroke, liveStrokeParts, plainStrokeFrame, LIVE_CHUNK_POINTS } from './live-stroke.ts';
+import { strokePath } from './annotations.ts';
 
 const base = { id: 's', type: 'pen', color: '#123456', width: 3, points: [0, 0, 10, 4, 20, 9, 30, 9], opacity: 0.8 };
 const withWidths = { ...base, widths: [0.6, 0.9, 1.1, 0.7] };
@@ -61,8 +62,38 @@ test('incremental outline vertices are identical to the full outline (final vert
   }
   assert.ok(LIVE_CHUNK_POINTS >= 8);
 });
-test('live renderer uses chunked tail and falls back to the full outline without pressure widths or with breaks', () => {
+test('unpressured live stroke chunks stitch back to the exact saved quadratic path', () => {
+  for (const count of [2, 3, 27, 75, 320]) {
+    const points = [];
+    for (let i = 0; i < count; i++) points.push(10 + i * 1.3, 80 + Math.sin(i / 5) * 24);
+    let emitted = 1;
+    const chunks = [];
+    for (let realCount = 1; realCount <= count; realCount++) {
+      const currentPoints = points.slice(0, realCount * 2);
+      const frame = plainStrokeFrame(currentPoints, realCount, emitted);
+      chunks.push(...frame.chunks);
+      emitted = frame.nextControl;
+      assert.ok((frame.tail.match(/Q/g) ?? []).length <= LIVE_CHUNK_POINTS - 1);
+    }
+    const frame = plainStrokeFrame(points, count, emitted);
+    chunks.push(...frame.chunks, frame.tail);
+    const stitched = chunks.map((path, index) => index === 0 ? path : path.replace(/^M[^QL]*(?=[QL])/, '')).join('');
+    assert.equal(stitched, strokePath(points), `path with ${count} samples`);
+  }
+});
+test('predicted points stay in the replaceable tail and are never frozen', () => {
+  const points = [];
+  for (let i = 0; i < 120; i++) points.push(i, Math.cos(i / 8));
+  const frame = plainStrokeFrame(points, 100, 1);
+  const frozenControls = frame.chunks.reduce((sum, path) => sum + (path.match(/Q/g) ?? []).length, 0);
+  assert.ok(frozenControls <= 98);
+  assert.ok(frame.tail.includes(`Q${points[198]} ${points[199]}`));
+});
+test('live renderer incrementally chunks uniform pen strokes and pressure strokes', () => {
   const src = readFileSync(new URL('./live-stroke.ts', import.meta.url), 'utf8');
+  assert.match(src, /plainStrokeFrame\(stroke\.points, realCount, emittedPlainControls\)/);
   assert.match(src, /canInc = !!ws && !\(stroke\.breaks && stroke\.breaks\.length\)/);
   assert.match(src, /isDotSegment\(real, stroke\.width\)/);
+  assert.match(src, /if \(canInc && notDot\)/);
+  assert.match(src, /const parts = liveStrokeParts\(stroke\)/);
 });

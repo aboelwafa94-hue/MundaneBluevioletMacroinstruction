@@ -13,9 +13,19 @@ test('static ordering is memoised and the pen draft is appended without re-sorti
   assert.match(layer, /const staticOrdered = useMemo/);
   assert.match(layer, /draft\.type === 'pen' && !draft\.hidden/);
 });
-test('pen move extends draft arrays in place and renders in the event', () => {
+test('pen samples stay in place; live ink paints directly and complex previews coalesce by frame', () => {
   assert.doesNotMatch(layer, /const pts = d\.points\.slice\(\)/);
-  assert.match(layer, /flushSync\(\(\) => setDraft\(preview\)\)/);
+  assert.match(layer, /scheduleDraftRender\(preview\)/);
+  assert.match(layer, /paintLiveStroke\(preview, nd\.points\.length \/ 2\)/);
+});
+test('smart-shape recognition is delayed until the configured stationary hold', () => {
+  const start = layer.indexOf('const updateShapePreviewWhileInContact');
+  const end = layer.indexOf('const selSet', start);
+  const update = layer.slice(start, end);
+  assert.doesNotMatch(update, /const shape = recognizeSmartShape\(stroke\.points/);
+  assert.match(update, /hold\.timer = window\.setTimeout/);
+  assert.match(update, /recognizeSmartShape\(completed\.points/);
+  assert.match(update, /cancelScheduledDraftRender\(\);\s*setDraft\(makeRecognizedAnnotation/);
 });
 test('scaled stroke keeps identity per zoom and changes width with zoom', async () => {
   const { scaleInkStrokeForZoom } = await import('./annotation-scale.ts');

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
+  shouldDeferVisiblePageRaster,
 } from './scroll-settle.ts';
 
 test('a still reader rasterises a waiting page at its base delay', () => {
@@ -16,4 +17,11 @@ test('a moving reader holds the raster until the surface settles, capped', () =>
   assert.equal(deferredRenderDelay(1050, 120), 210);
   noteScrollActivity(2000);
   assert.equal(deferredRenderDelay(2000, 120), Math.min(SCROLL_SETTLE_MAX_WAIT_MS, 120 + SCROLL_SETTLE_IDLE_MS));
+});
+
+test('new visible-page rasters wait for scroll idle while direct page views stay immediate', () => {
+  assert.equal(shouldDeferVisiblePageRaster(0, true, 50), true);
+  assert.equal(shouldDeferVisiblePageRaster(0, true, SCROLL_SETTLE_IDLE_MS), false);
+  assert.equal(shouldDeferVisiblePageRaster(0, false, 50), false);
+  assert.equal(shouldDeferVisiblePageRaster(1, true, 50), false);
 });

@@ -3,7 +3,7 @@ import { withTimeout } from '@/lib/with-timeout';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
-import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor } from '@/lib/scroll-settle';
+import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor, shouldDeferVisiblePageRaster } from '@/lib/scroll-settle';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
 } from '@/lib/pdf-runtime-diagnostics';
@@ -236,6 +236,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
     const generation = generationFor(docId);
     const key = bitmapKey(docId, generation, pageNumber, rasterScale, maxDpr);
     const pageChanged = lastPage.current !== pageNumber;
+    const deferVisibleRaster = shouldDeferVisiblePageRaster(
+      priorityRef.current,
+      pageChanged,
+      scrollIdleFor(performance.now()),
+    );
     const androidScaleOnlyChange = androidDiagnosticsEnabled
       && !pageChanged && lastScale.current !== null && lastScale.current !== rasterScale;
     if (pageChanged) {
@@ -257,7 +262,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       if (motionActive && thumb && thumb.width) {
         canvas.width = thumb.width;
         canvas.height = thumb.height;
-        canvas.getContext('2d')?.drawImage(thumb, 0, 0);
+        const context = canvas.getContext('2d');
+        if (context) {
+          context.drawImage(thumb, 0, 0);
+          setBusy(false);
+        }
         return;
       }
       const cached = nearestRenderedPage(docId, generation, pageNumber);
@@ -265,12 +274,20 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         if (!thumb || !thumb.width) return;
         canvas.width = thumb.width;
         canvas.height = thumb.height;
-        canvas.getContext('2d')?.drawImage(thumb, 0, 0);
+        const context = canvas.getContext('2d');
+        if (context) {
+          context.drawImage(thumb, 0, 0);
+          setBusy(false);
+        }
         return;
       }
       canvas.width = cached.bitmap.width;
       canvas.height = cached.bitmap.height;
-      canvas.getContext('2d')?.drawImage(cached.bitmap, 0, 0);
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.drawImage(cached.bitmap, 0, 0);
+        setBusy(false);
+      }
     };
     paintPlaceholder();
     lastPage.current = pageNumber;
@@ -455,7 +472,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         if (controller.signal.aborted || !target || target.width > 0) return;
         target.width = small.width;
         target.height = small.height;
-        target.getContext('2d')?.drawImage(small, 0, 0);
+        const context = target.getContext('2d');
+        if (context) {
+          context.drawImage(small, 0, 0);
+          setBusy(false);
+        }
         storeThumbnail(thumbKey(docId, generation, pageNumber), small);
       } catch { /* Cancelled or failed previews fall back to the normal render. */ } finally {
         page?.cleanup();
@@ -475,9 +496,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
     installScrollActivityListener();
     let timer = 0;
     const scheduleRender = () => {
-      const delay = priorityRef.current === 0 ? renderDelay : deferredRenderDelay(performance.now(), normalDelay);
+      const deferForMotion = priorityRef.current !== 0 || deferVisibleRaster;
+      const delay = deferForMotion
+        ? deferredRenderDelay(performance.now(), priorityRef.current === 0 ? renderDelay : normalDelay)
+        : renderDelay;
       timer = window.setTimeout(() => {
-        if (priorityRef.current !== 0 && scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS) {
+        if (deferForMotion && scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS) {
           scheduleRender();
           return;
         }

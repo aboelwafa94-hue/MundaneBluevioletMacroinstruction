@@ -171,6 +171,7 @@ describe('PDF display geometry', () => {
     assert.equal(layout.ws[0], 900);
     assert.equal(layout.ws[1] / layout.hs[1], pages[1].w / pages[1].h);
     assert.ok(layout.total > layout.hs.reduce((sum, height) => sum + height, 0));
+    assert.equal(layout.averagePageHeight, layout.hs.reduce((sum, height) => sum + height, 0) / pages.length);
   });
 
   it('keeps PDF page spacing at 2px after zoom, independent from whiteboard spacing', () => {

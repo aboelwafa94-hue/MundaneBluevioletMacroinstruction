@@ -17,10 +17,12 @@ test('motion-active mounts prefer the cheap thumbnail over the full-resolution c
   assert.match(body, /const motionActive = scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS;/,
     'placeholder must read the existing scroll-activity signal');
   const motionThumb = body.indexOf('if (motionActive && thumb && thumb.width) {');
-  const fullCopy = body.indexOf('canvas.getContext(\'2d\')?.drawImage(cached.bitmap, 0, 0);');
+  const fullCopy = body.indexOf('context.drawImage(cached.bitmap, 0, 0);');
   assert.ok(motionThumb !== -1, 'motion branch must paint the thumbnail');
   assert.ok(fullCopy !== -1, 'full-resolution copy path must still exist');
   assert.ok(motionThumb < fullCopy, 'thumbnail branch must come before the full copy');
+  assert.match(body, /context\.drawImage\(thumb, 0, 0\);\s*setBusy\(false\);/,
+    'a painted motion placeholder must appear instead of remaining behind the busy shimmer');
 });
 
 test('the no-blank fallback never exceeds today\'s behavior', () => {
@@ -33,4 +35,11 @@ test('the no-blank fallback never exceeds today\'s behavior', () => {
 test('the thumbnail is stored for every rendered or previewed page', () => {
   const stores = src.match(/storeThumbnail\(thumbKey\(docId, generation, pageNumber\)/g) || [];
   assert.ok(stores.length >= 2, 'full render and quick preview must both store thumbnails');
+});
+
+test('a successfully painted quick preview is visible before the full raster finishes', () => {
+  const start = src.indexOf('const quickPreview = async () => {');
+  const end = src.indexOf('if (pageChanged || !lastPage.current)', start);
+  const body = src.slice(start, end);
+  assert.match(body, /context\.drawImage\(small, 0, 0\);\s*setBusy\(false\);/);
 });

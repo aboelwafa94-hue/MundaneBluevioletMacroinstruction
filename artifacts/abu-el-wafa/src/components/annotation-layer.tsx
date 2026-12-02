@@ -875,12 +875,6 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
       recognizedShapePreview.current = null;
       return false;
     }
-    const shape = recognizeSmartShape(stroke.points, { sensitivity: smartShapeSettings.sensitivity });
-    if (!shape || shape.confidence < 0.92) {
-      clearActiveShapeHoldTimer();
-      recognizedShapePreview.current = null;
-      return false;
-    }
     const end = { x: stroke.points[stroke.points.length - 2]!, y: stroke.points[stroke.points.length - 1]! };
     const stableTolerance = 3.5 / Math.max(scale, 0.5);
     const existingPreview = recognizedShapePreview.current;
@@ -889,12 +883,15 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         ? { x: existingPreview.stroke.points.at(-2)!, y: existingPreview.stroke.points.at(-1)! }
         : end;
       if (Math.hypot(end.x - previewEnd.x, end.y - previewEnd.y) <= stableTolerance) return true;
+      recognizedShapePreview.current = null;
     }
     const currentHold = activeShapeHoldTimer.current;
     if (currentHold?.strokeId === stroke.id
-      && Math.hypot(end.x - currentHold.x, end.y - currentHold.y) <= stableTolerance) {
-      return recognizedShapePreview.current?.stroke.id === stroke.id;
-    }
+      && Math.hypot(end.x - currentHold.x, end.y - currentHold.y) <= stableTolerance) return false;
+    // Shape detection is intentionally deferred until the contact has stayed
+    // still for the user's hold interval. Running the full recognizer on every
+    // coalesced pointer event stalls ordinary handwriting, especially on older
+    // Windows and Android CPUs.
     clearActiveShapeHoldTimer();
     recognizedShapePreview.current = null;
     const hold = { timer: 0, strokeId: stroke.id, x: end.x, y: end.y };
@@ -929,6 +926,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         hasVariablePressure(currentGesture),
       );
       recognizedShapePreview.current = { stroke: completed, shape: finalShape, pressureWidthFactor };
+      cancelScheduledDraftRender();
       setDraft(makeRecognizedAnnotation(completed, finalShape, pressureWidthFactor));
     }, smartShapeSettings.holdDelayMs);
     activeShapeHoldTimer.current = hold;
@@ -1682,9 +1680,9 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             if (liveStrokeId !== preview.id) flushSync(() => setLiveStrokeId(preview.id));
             if (!paintLiveStroke(preview, nd.points.length / 2)) flushSync(() => setDraft(preview));
           } else if (nd.type === 'pen' || nd.type === 'highlight') {
-            // Render in this event, not in a later rAF + React task: removes one frame of wait.
-            cancelScheduledDraftRender();
-            flushSync(() => setDraft(preview));
+            // Keep every input sample in draftRef, but coalesce complex SVG previews
+            // to one update per display frame instead of blocking each pointer event.
+            scheduleDraftRender(preview);
           } else scheduleDraftRender(preview);
         }
       }

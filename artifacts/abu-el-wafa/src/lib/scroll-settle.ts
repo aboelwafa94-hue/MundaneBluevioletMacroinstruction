@@ -9,6 +9,11 @@
 export const SCROLL_SETTLE_IDLE_MS = 140;
 export const SCROLL_SETTLE_MAX_WAIT_MS = 520;
 
+/** Let the cheap placeholder cover a newly visible page before its full raster competes with an active scroll. */
+export function shouldDeferVisiblePageRaster(priority: number, pageChanged: boolean, idleForMs: number) {
+  return priority === 0 && pageChanged && idleForMs < SCROLL_SETTLE_IDLE_MS;
+}
+
 let lastScrollAt = 0;
 let listening = false;
 
