@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+// During active scrolling a mounting page must not pay a full-resolution
+// bitmap copy as its placeholder: the measured scroll-stall contributor.
+// It shows the tiny thumbnail instead and sharpens via the deferred render.
+const src = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+
+const start = src.indexOf('const paintPlaceholder = () => {');
+assert.notEqual(start, -1, 'paintPlaceholder must exist');
+const end = src.indexOf('paintPlaceholder();', start);
+assert.ok(end > start, 'paintPlaceholder body must end before its call site');
+const body = src.slice(start, end);
+
+test('motion-active mounts prefer the cheap thumbnail over the full-resolution copy', () => {
+  assert.match(body, /const motionActive = scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS;/,
+    'placeholder must read the existing scroll-activity signal');
+  const motionThumb = body.indexOf('if (motionActive && thumb && thumb.width) {');
+  const fullCopy = body.indexOf('canvas.getContext(\'2d\')?.drawImage(cached.bitmap, 0, 0);');
+  assert.ok(motionThumb !== -1, 'motion branch must paint the thumbnail');
+  assert.ok(fullCopy !== -1, 'full-resolution copy path must still exist');
+  assert.ok(motionThumb < fullCopy, 'thumbnail branch must come before the full copy');
+});
+
+test('the no-blank fallback never exceeds today\'s behavior', () => {
+  assert.match(body, /if \(!thumb \|\| !thumb\.width\) return;/,
+    'without any cached pixels the placeholder still paints nothing, as today');
+  assert.match(body, /if \(!cached\) \{/,
+    'with no thumbnail, the full-resolution cached copy remains the fallback');
+});
+
+test('the thumbnail is stored for every rendered or previewed page', () => {
+  const stores = src.match(/storeThumbnail\(thumbKey\(docId, generation, pageNumber\)/g) || [];
+  assert.ok(stores.length >= 2, 'full render and quick preview must both store thumbnails');
+});

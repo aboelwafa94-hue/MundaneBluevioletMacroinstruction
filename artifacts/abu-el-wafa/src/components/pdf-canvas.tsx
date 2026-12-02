@@ -247,9 +247,21 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
     const paintPlaceholder = () => {
       const canvas = ref.current;
       if (!canvas || (canvas.width > 0 && canvas.height > 0)) return;
+      // While the reader is moving, copying a full-resolution cached page onto
+      // a freshly mounted canvas is a measured stall cost. Show the tiny
+      // thumbnail instead; the deferred render sharpens the page when
+      // scrolling settles. With no thumbnail, fall back to today's copy so a
+      // page never goes blanker than it does today.
+      const motionActive = scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS;
+      const thumb = thumbnails.get(thumbKey(docId, generation, pageNumber));
+      if (motionActive && thumb && thumb.width) {
+        canvas.width = thumb.width;
+        canvas.height = thumb.height;
+        canvas.getContext('2d')?.drawImage(thumb, 0, 0);
+        return;
+      }
       const cached = nearestRenderedPage(docId, generation, pageNumber);
       if (!cached) {
-        const thumb = thumbnails.get(thumbKey(docId, generation, pageNumber));
         if (!thumb || !thumb.width) return;
         canvas.width = thumb.width;
         canvas.height = thumb.height;
