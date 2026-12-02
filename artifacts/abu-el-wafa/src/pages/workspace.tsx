@@ -209,6 +209,27 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 const NOTE_SIZE = { w: 595, h: 842 };
+const DEFAULT_BOARD_INFO = { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
+// PageSlot is memoized, so every prop must keep a stable identity across
+// scroll-driven re-renders. Board appearance objects are shared per inputs
+// instead of rebuilt on every Workspace render.
+const boardAppearanceCache = new WeakMap<object, WeakMap<object, WhiteboardPageAppearance>>();
+function stableBoardAppearance(
+  defaults: WhiteboardPageAppearance,
+  info: Parameters<typeof resolveWhiteboardPageAppearance>[1],
+): WhiteboardPageAppearance {
+  if (!info) return resolveWhiteboardPageAppearance(defaults, info);
+  let byInfo = boardAppearanceCache.get(defaults);
+  if (!byInfo) {
+    byInfo = new WeakMap();
+    boardAppearanceCache.set(defaults, byInfo);
+  }
+  const hit = byInfo.get(info);
+  if (hit) return hit;
+  const value = resolveWhiteboardPageAppearance(defaults, info);
+  byInfo.set(info, value);
+  return value;
+}
 const GAP = 30;
 const PDF_CONTINUOUS_PAGE_GAP = 2;
 async function imageFileDimensions(file: Blob) {
@@ -2971,9 +2992,9 @@ function Workspace({
       },
     }, current));
   };
-  const setShapeStyleAsDefault = (style: ShapeToolStyle) => {
+  const setShapeStyleAsDefault = useCallback((style: ShapeToolStyle) => {
     setShapeToolSettings((current) => normalizeShapeToolSettings({ ...current, defaultStyle: style }, current));
-  };
+  }, []);
   const applyShapeStyleToAll = (style: ShapeToolStyle) => {
     setShapeToolSettings((current) => normalizeShapeToolSettings({ defaultStyle: style, tools: {} }, current));
   };
@@ -5099,6 +5120,7 @@ function Workspace({
       toast({ title: 'تعذر لصق العناصر', description: (error as Error).message, variant: 'destructive' });
     }
   }, [annotationKeyFor, commit, docId, layer, loadAnnotationRecord, meta?.kind, page, pageCount, setPrefs, sizes, toast, whiteboardPages, zoom]);
+  const pasteSelectionOnPage = useCallback((pageNumber: number) => { void pasteAnnotationClipboard(pageNumber); }, [pasteAnnotationClipboard]);
   const moveSelectionAcrossPdfPages = useCallback((input: {
     sourcePage: number;
     objects: AnnObj[];
@@ -5581,6 +5603,7 @@ function Workspace({
     setSel({ key: '', ids: [] });
   }, [sel, commit]);
 
+  const cancelTeacherSelection = useCallback(() => setTeacherSelectionMode(null), []);
   const onSelect = useCallback((k: string, ids: string[]) => {
     setSel((cur) => (ids.length ? { key: k, ids } : cur.key === k || !cur.ids.length ? { key: '', ids: [] } : cur));
   }, []);
@@ -6128,9 +6151,9 @@ function Workspace({
   const drawingProfileId: DrawingProfileId = prefs.tool === 'highlight'
     ? highlightMarkerMode ? 'marker' : 'highlight'
     : prefs.brush;
-  const drawingProfile = highlightMarkerMode
+  const drawingProfile = useMemo(() => highlightMarkerMode
     ? { ...drawingToolSettings.profiles.marker, highlightVariant: 'marker' as const }
-    : drawingToolSettings.profiles[drawingProfileId];
+    : drawingToolSettings.profiles[drawingProfileId], [highlightMarkerMode, drawingToolSettings, drawingProfileId]);
   const activeColor = isShape ? shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool).color
     : prefs.tool === 'text' ? prefs.toolColors.text
       : (isInkTool || prefs.tool === 'highlight') ? drawingProfile.color : prefs.ink;
@@ -6163,11 +6186,11 @@ function Workspace({
   }));
   const stabilizerRank = { low: 0, medium: 1, high: 2 } as const;
   const profileStabilizer = drawingProfile.stabilization >= 60 ? 'high' : drawingProfile.stabilization >= 25 ? 'medium' : 'low';
-  const effectivePenSettings: PenSettings = {
+  const effectivePenSettings: PenSettings = useMemo(() => ({
     ...penSettings,
     smoothing: Math.min(100, penSettings.smoothing + drawingProfile.smoothing),
     stabilizer: stabilizerRank[profileStabilizer] > stabilizerRank[penSettings.stabilizer] ? profileStabilizer : penSettings.stabilizer,
-  };
+  }), [penSettings, drawingProfile, profileStabilizer]);
   const updateActivePenPreset = (patch: Partial<PenPreset>) => setPenPresets((current) => current.map((preset, index) =>
     index === activePenPreset && preset.brush === prefs.brush ? { ...preset, ...patch } : preset));
   const updateDrawingProfile = (id: DrawingProfileId, patch: Partial<DrawingToolProfile>) => {
@@ -6263,10 +6286,10 @@ function Workspace({
     }
     return undefined;
   };
-  const updateGeometryTools = (next: GeometryToolState | null) => {
+  const updateGeometryTools = useCallback((next: GeometryToolState | null) => {
     if (next?.tool && (inputMode !== 'write' || presenterOn || remote.presenter.visible)) switchInputMode('write');
     setGeometryTools(next);
-  };
+  }, [inputMode, presenterOn, remote.presenter.visible, switchInputMode]);
   const pickColor = (c: string) => {
     if (presenterOn) { remote.setPresenter({ color: c, laserDotColor: c }); return; }
     if (sel.ids.length) {
@@ -7826,8 +7849,8 @@ function Workspace({
                 const objs = cache.current.get(k);
                 const sz = layoutSizes![i];
                 const pageRotation = layer === 'board' ? 0 : pageRotationForPage(pageSettings, n);
-                const boardInfo = whiteboardPages[n - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
-                const boardAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, boardInfo);
+                const boardInfo = whiteboardPages[n - 1] ?? DEFAULT_BOARD_INFO;
+                const boardAppearance = stableBoardAppearance(defaultBoardAppearance, boardInfo);
                 const sourcePdfPage = layer === 'board'
                   ? sourcePageForBoardPage(sourceReferences, n, sourcePdfPageCount)
                   : null;
@@ -7839,7 +7862,7 @@ function Workspace({
                     onPageRendered={onPageRendered}
                     teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
                     onTeacherSelectionComplete={finishTeacherSelection}
-                    onTeacherSelectionCancel={() => setTeacherSelectionMode(null)}
+                    onTeacherSelectionCancel={cancelTeacherSelection}
                     windowsDesktopInput={windowsDesktopInput}
                     n={n}
                     annK={k}
@@ -7939,7 +7962,7 @@ function Workspace({
                       && hasAnnotationClipboard
                       && annotationClipboardRef.current?.documentId === docId}
                     onCopySelection={copyAnnotationSelection}
-                    onPasteSelection={(pageNumber) => { void pasteAnnotationClipboard(pageNumber); }}
+                    onPasteSelection={pasteSelectionOnPage}
                     onMoveSelectionAcrossPages={moveSelectionAcrossPdfPages}
                   />
                 );
