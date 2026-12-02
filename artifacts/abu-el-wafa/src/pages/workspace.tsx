@@ -1,5 +1,7 @@
 import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS } from '@/lib/edge-tuck';
 import { freeSideRoomPx } from '@/lib/free-side-room';
+import { isUsablePageSize, lookaheadPages, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
+import { SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/lib/scroll-settle';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
@@ -3150,6 +3152,10 @@ function Workspace({
   const sizeCacheTimer = useRef<number | null>(null);
   const sizesRef = useRef(sizes);
   sizesRef.current = sizes;
+  // Sizes measured from the document itself in this session. Only these are
+  // persisted; the fallback layout size is never stored as a real size.
+  const measuredSizes = useRef(new Map<number, Size>());
+  const storedSizes = useRef<CachedPageSize[] | null>(null);
   onScrollContainerRef.current = onScrollContainer;
   const persistViewNow = useCallback((force = false) => {
     if (!viewReadyRef.current || (isPdfFullscreenRef.current && !force)) return;
@@ -3532,6 +3538,8 @@ function Workspace({
             pageHeight: dimensions.height,
           };
           known.current = new Uint8Array(count).fill(1);
+          measuredSizes.current = new Map(Array.from({ length: count }, (_, index) => [index, { w: dimensions.width, h: dimensions.height }] as [number, Size]));
+          storedSizes.current = null;
           startPage.current = pptxPage;
           setMeta(pptxMeta);
           setPage(pptxPage);
@@ -3561,6 +3569,8 @@ function Workspace({
           return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? { w, h } : null;
         }) : null;
         known.current = new Uint8Array(n);
+        measuredSizes.current = new Map();
+        storedSizes.current = cached?.length === n ? cached : null;
         const fallback = cachedSizes?.[startPage.current - 1] ?? cachedSizes?.find((entry): entry is Size => entry !== null) ?? { w: 595, h: 842 };
         const initial = Array.from({ length: n }, (_, index) => {
           const s = cachedSizes?.[index];
@@ -3571,7 +3581,9 @@ function Workspace({
           const firstVisible = await doc.getPage(startPage.current);
           const viewport = firstVisible.getViewport({ scale: 1 });
           firstVisible.cleanup();
-          initial[startPage.current - 1] = { w: Math.round(viewport.width * 100) / 100, h: Math.round(viewport.height * 100) / 100 };
+          const startSize = roundPageSize(viewport.width, viewport.height);
+          initial[startPage.current - 1] = startSize;
+          measuredSizes.current.set(startPage.current - 1, startSize);
           known.current[startPage.current - 1] = 1;
         }
         if (!alive) return;
@@ -3679,6 +3691,22 @@ function Workspace({
   // During a direct page jump, hold intermediate size flushes so resolving many
   // uncached pages triggers one relayout at the end instead of one per batch.
   const sizeFlushHold = useRef(false);
+  // Persist only sizes measured from the document. Stored entries are kept until
+  // a real measurement replaces them, so a fallback is never saved as real.
+  const writeSizeCache = useCallback(() => {
+    const count = sizesRef.current?.length ?? 0;
+    if (!count) return;
+    const merged = mergeMeasuredSizes(storedSizes.current, measuredSizes.current, count);
+    storedSizes.current = merged;
+    writeJSON(sizeKey(docId), merged);
+  }, [docId]);
+  const scheduleSizeCacheWrite = useCallback(() => {
+    if (sizeCacheTimer.current != null) window.clearTimeout(sizeCacheTimer.current);
+    sizeCacheTimer.current = window.setTimeout(() => {
+      sizeCacheTimer.current = null;
+      writeSizeCache();
+    }, 900);
+  }, [writeSizeCache]);
   const applySizes = useCallback(() => {
     sizeFlushTimer.current = null;
     const upd = [...pendingSizes.current.entries()];
@@ -3696,17 +3724,17 @@ function Workspace({
   }, []);
   const reportSize = useCallback((pageNum: number, w: number, h: number) => {
     const i = pageNum - 1;
-    if (known.current[i] === 1 && !pendingSizes.current.has(i)) return;
+    if (!isUsablePageSize(w, h)) return;
+    const next = roundPageSize(w, h);
+    // A size restored from storage is not a measurement, so it never blocks the
+    // first real one for that page.
+    if (!shouldApplyMeasurement(measuredSizes.current.get(i), next, pendingSizes.current.has(i))) return;
+    measuredSizes.current.set(i, next);
     known.current[i] = 1;
-    pendingSizes.current.set(i, { w: Math.round(w * 100) / 100, h: Math.round(h * 100) / 100 });
+    pendingSizes.current.set(i, next);
     if (!sizeFlushTimer.current && !sizeFlushHold.current) sizeFlushTimer.current = window.setTimeout(applySizes, 120);
-    if (sizeCacheTimer.current != null) window.clearTimeout(sizeCacheTimer.current);
-    sizeCacheTimer.current = window.setTimeout(() => {
-      sizeCacheTimer.current = null;
-      const currentSizes = sizesRef.current;
-      if (currentSizes) writeJSON(sizeKey(docId), currentSizes.map((size, index) => known.current[index] ? [size.w, size.h] : null));
-    }, 900);
-  }, [applySizes, docId]);
+    scheduleSizeCacheWrite();
+  }, [applySizes, scheduleSizeCacheWrite]);
 
   const onPageRendered = useCallback((renderedPage: number) => {
     if (renderedPage === pageRef.current) setRenderedPageDocId(docId);
@@ -3719,17 +3747,68 @@ function Workspace({
   useEffect(() => {
     return () => {
       if (sizeCacheTimer.current != null) window.clearTimeout(sizeCacheTimer.current);
-      const currentSizes = sizesRef.current;
-      if (currentSizes) {
-        const snapshot = currentSizes.map((size, index) => {
-          const pending = pendingSizes.current.get(index);
-          const value = pending ?? size;
-          return known.current[index] ? [value.w, value.h] as [number, number] : null;
-        });
-        writeJSON(sizeKey(docId), snapshot);
-      }
+      writeSizeCache();
     };
-  }, [docId]);
+  }, [writeSizeCache]);
+
+  /* ---------- page sizes: exact metadata for the pages just ahead ---------- */
+  // Read the geometry of the pages below the viewport while the reader is still,
+  // using pdf.js page metadata only: no raster, no image decode. Exact sizes are
+  // then already known before those pages scroll into view, so a slot does not
+  // grow under the reader's finger. Pages outside the window keep the fallback
+  // until they are reached.
+  const PAGE_SIZE_LOOKAHEAD = 24;
+  const PAGE_SIZE_LOOKAHEAD_BEHIND = 4;
+  const PAGE_SIZE_RETRY_MS = 600;
+  const PAGE_SIZE_MAX_FAILURES = 3;
+  useEffect(() => {
+    if (!pdf || meta?.kind !== 'pdf') return;
+    let cancelled = false;
+    let timer: number | null = null;
+    // Kept across retries so a pass that paused mid-way resumes its own list
+    // instead of recomputing it and dropping the pages it had not reached.
+    let pendingTargets: number[] | null = null;
+    const schedule = (delay: number) => {
+      if (cancelled) return;
+      if (timer != null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => { timer = null; void seed(); }, delay);
+    };
+    const seed = async () => {
+      const targets = pendingTargets ?? lookaheadPages(pageRef.current, pdf.numPages, PAGE_SIZE_LOOKAHEAD, (index) => measuredSizes.current.has(index), PAGE_SIZE_LOOKAHEAD_BEHIND);
+      pendingTargets = targets;
+      let failures = 0;
+      for (const pageNumber of targets) {
+        if (cancelled) return;
+        // Never resolve geometry while the reader is moving: that is the layout
+        // change we are trying to keep out of the gesture. Resume once it is
+        // still, so pages that entered the window during a fling are not left
+        // on the fallback until the page number happens to change again.
+        if (shouldPauseLookahead(scrollIdleFor(performance.now()), SCROLL_SETTLE_IDLE_MS)) {
+          schedule(PAGE_SIZE_RETRY_MS);
+          return;
+        }
+        try {
+          const pageProxy = await pdf.getPage(pageNumber);
+          if (cancelled) return;
+          const viewport = pageProxy.getViewport({ scale: 1 });
+          reportSize(pageNumber, viewport.width, viewport.height);
+        } catch {
+          // A single page that refuses metadata must not stop the rest.
+          failures += 1;
+          const retry = retryDelayAfterFailure(failures, PAGE_SIZE_RETRY_MS, PAGE_SIZE_MAX_FAILURES);
+          if (retry === null) return;
+          schedule(retry);
+          return;
+        }
+      }
+      pendingTargets = null;
+    };
+    schedule(800);
+    return () => {
+      cancelled = true;
+      if (timer != null) window.clearTimeout(timer);
+    };
+  }, [pdf, meta?.kind, page, reportSize]);
 
   /* ---------- layout ---------- */
   const activeTurnMode = layer === 'board' || isPdfFullscreen ? 'continuous' : pageSettings.turnMode;
