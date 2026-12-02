@@ -80,15 +80,37 @@ export function lookaheadPages(
   if (!Number.isFinite(pageCount) || pageCount < 1 || !(windowSize >= 1)) return [];
   const current = Math.min(Math.max(1, Math.floor(currentPage) || 1), Math.floor(pageCount));
   const behind = Math.max(0, Math.floor(behindPages));
-  // Pages just behind the reader are included: a pass that was paused mid-way
-  // must not leave a page it had already passed on the fallback for good.
+  // Keep the normal behind-window, but extend it across any earlier gap. A
+  // fast fling or a cancelled pass must not leave an unmeasured page behind.
   const first = Math.max(1, current - behind);
+  let gapStart = first;
+  while (gapStart > 1 && !isMeasured(gapStart - 2)) gapStart -= 1;
+  // Only bridge a gap when it is bounded by a previously measured page. If
+  // the whole prefix is still unknown, retain the bounded lookbehind window.
+  const start = gapStart < first && gapStart > 1 ? gapStart : first;
   const last = Math.min(Math.floor(pageCount), current + Math.floor(windowSize) - 1);
   const out: number[] = [];
-  for (let pageNumber = first; pageNumber <= last; pageNumber += 1) {
+  for (let pageNumber = start; pageNumber <= last; pageNumber += 1) {
     if (!isMeasured(pageNumber - 1)) out.push(pageNumber);
   }
   return out;
+}
+
+/** Merge an updated viewport window with targets retained from a cancelled pass. */
+export function mergeLookaheadTargets(
+  pending: readonly number[],
+  requested: readonly number[],
+  pageCount: number,
+  isMeasured: (index: number) => boolean,
+): number[] {
+  const seen = new Set<number>();
+  const merged: number[] = [];
+  for (const pageNumber of [...requested, ...pending]) {
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount || seen.has(pageNumber)) continue;
+    seen.add(pageNumber);
+    if (!isMeasured(pageNumber - 1)) merged.push(pageNumber);
+  }
+  return merged;
 }
 
 /**

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isUsablePageSize, lookaheadPages, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, samePageSize, shouldApplyMeasurement, shouldPauseLookahead,
+  isUsablePageSize, lookaheadPages, mergeLookaheadTargets, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, samePageSize, shouldApplyMeasurement, shouldPauseLookahead,
 } from './page-size-cache.ts';
 
 test('a fallback layout size is never persisted as a measured size', () => {
@@ -78,4 +78,16 @@ test('lookahead also covers pages just behind the reader so a paused pass can fi
   assert.deepEqual(lookaheadPages(27, 40, 3, () => false, 4), [23, 24, 25, 26, 27, 28, 29]);
   assert.deepEqual(lookaheadPages(2, 40, 3, () => false, 4), [1, 2, 3, 4]);
   assert.deepEqual(lookaheadPages(27, 40, 3, () => false), [27, 28, 29]);
+});
+
+test('lookahead bridges unmeasured gaps left behind after a fast page change', () => {
+  const measured = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+  assert.deepEqual(lookaheadPages(30, 40, 3, (index) => measured.has(index), 4), [25, 26, 27, 28, 29, 30, 31, 32]);
+});
+
+test('pending lookahead targets survive a cancelled pass and drop completed pages', () => {
+  assert.deepEqual(
+    mergeLookaheadTargets([2, 3, 4, 5], [5, 6, 7], 10, (index) => index === 2),
+    [5, 6, 7, 2, 4],
+  );
 });

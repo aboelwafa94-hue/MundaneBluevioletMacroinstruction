@@ -1,6 +1,6 @@
 import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS } from '@/lib/edge-tuck';
 import { freeSideRoomPx } from '@/lib/free-side-room';
-import { isUsablePageSize, lookaheadPages, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
+import { isUsablePageSize, lookaheadPages, mergeLookaheadTargets, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
 import { SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/lib/scroll-settle';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -110,7 +110,7 @@ import {
 import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from '@/lib/whiteboard-page-layout';
 import { shouldUpdateWhiteboardFitZoom } from '@/lib/whiteboard-fit-stability.mjs';
 import { fitWidthReferenceWidth } from '@/lib/fit-width-reference.mjs';
-import { capturePageFlowAnchor, pageFlowScrollPosition } from '@/lib/page-flow-anchor';
+import { capturePageFlowAnchor, capturePageFlowGeometryAnchor, pageFlowGeometryScrollPosition, pageFlowScrollPosition, type PageFlowGeometryAnchor } from '@/lib/page-flow-anchor';
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -3688,6 +3688,7 @@ function Workspace({
   /* ---------- page sizes: lazy, sequential, batched ---------- */
   const pendingSizes = useRef(new Map<number, Size>());
   const sizeFlushTimer = useRef<number | null>(null);
+  const pendingGeometryAnchor = useRef<PageFlowGeometryAnchor | null>(null);
   // During a direct page jump, hold intermediate size flushes so resolving many
   // uncached pages triggers one relayout at the end instead of one per batch.
   const sizeFlushHold = useRef(false);
@@ -3709,9 +3710,36 @@ function Workspace({
   }, [writeSizeCache]);
   const applySizes = useCallback(() => {
     sizeFlushTimer.current = null;
+    const idleFor = scrollIdleFor(performance.now());
+    if (!sizeFlushHold.current && shouldPauseLookahead(idleFor, SCROLL_SETTLE_IDLE_MS)) {
+      sizeFlushTimer.current = window.setTimeout(
+        applySizes,
+        Math.max(40, SCROLL_SETTLE_IDLE_MS - idleFor),
+      );
+      return;
+    }
     const upd = [...pendingSizes.current.entries()];
     pendingSizes.current.clear();
     if (!upd.length) return;
+    const currentSizes = sizesRef.current;
+    const changedIndexes = new Set(upd
+      .filter(([index, size]) => {
+        const current = currentSizes?.[index];
+        return current && (Math.abs(current.w - size.w) > 0.5 || Math.abs(current.h - size.h) > 0.5);
+      })
+      .map(([index]) => index));
+    if (changedIndexes.size && viewReadyRef.current && !sizeFlushHold.current && !pendingGeometryAnchor.current) {
+      const element = containerRef.current;
+      const currentLayout = layoutRef.current;
+      if (element && currentLayout) {
+        pendingGeometryAnchor.current = capturePageFlowGeometryAnchor(
+          currentLayout,
+          element.scrollTop,
+          element.scrollLeft,
+          changedIndexes,
+        );
+      }
+    }
     setSizes((cur) => {
       if (!cur) return cur;
       let changed = false;
@@ -3761,23 +3789,28 @@ function Workspace({
   const PAGE_SIZE_LOOKAHEAD_BEHIND = 4;
   const PAGE_SIZE_RETRY_MS = 600;
   const PAGE_SIZE_MAX_FAILURES = 3;
+  const lookaheadTargets = useRef<number[]>([]);
+  const lookaheadFailures = useRef(new Map<number, number>());
+  const lookaheadPdf = useRef<PDFDocumentProxy | null>(null);
   useEffect(() => {
     if (!pdf || meta?.kind !== 'pdf') return;
+    if (lookaheadPdf.current !== pdf) {
+      lookaheadPdf.current = pdf;
+      lookaheadTargets.current = [];
+      lookaheadFailures.current.clear();
+    }
     let cancelled = false;
     let timer: number | null = null;
-    // Kept across retries so a pass that paused mid-way resumes its own list
-    // instead of recomputing it and dropping the pages it had not reached.
-    let pendingTargets: number[] | null = null;
     const schedule = (delay: number) => {
       if (cancelled) return;
       if (timer != null) window.clearTimeout(timer);
       timer = window.setTimeout(() => { timer = null; void seed(); }, delay);
     };
     const seed = async () => {
-      const targets = pendingTargets ?? lookaheadPages(pageRef.current, pdf.numPages, PAGE_SIZE_LOOKAHEAD, (index) => measuredSizes.current.has(index), PAGE_SIZE_LOOKAHEAD_BEHIND);
-      pendingTargets = targets;
-      let failures = 0;
-      for (const pageNumber of targets) {
+      const isMeasured = (index: number) => measuredSizes.current.has(index);
+      const requested = lookaheadPages(pageRef.current, pdf.numPages, PAGE_SIZE_LOOKAHEAD, isMeasured, PAGE_SIZE_LOOKAHEAD_BEHIND);
+      lookaheadTargets.current = mergeLookaheadTargets(lookaheadTargets.current, requested, pdf.numPages, isMeasured);
+      for (const pageNumber of [...lookaheadTargets.current]) {
         if (cancelled) return;
         // Never resolve geometry while the reader is moving: that is the layout
         // change we are trying to keep out of the gesture. Resume once it is
@@ -3792,16 +3825,21 @@ function Workspace({
           if (cancelled) return;
           const viewport = pageProxy.getViewport({ scale: 1 });
           reportSize(pageNumber, viewport.width, viewport.height);
+          lookaheadFailures.current.delete(pageNumber);
+          lookaheadTargets.current = lookaheadTargets.current.filter((target) => target !== pageNumber);
         } catch {
           // A single page that refuses metadata must not stop the rest.
-          failures += 1;
+          const failures = (lookaheadFailures.current.get(pageNumber) ?? 0) + 1;
+          lookaheadFailures.current.set(pageNumber, failures);
           const retry = retryDelayAfterFailure(failures, PAGE_SIZE_RETRY_MS, PAGE_SIZE_MAX_FAILURES);
-          if (retry === null) return;
+          if (retry === null) {
+            lookaheadTargets.current = lookaheadTargets.current.filter((target) => target !== pageNumber);
+            continue;
+          }
           schedule(retry);
           return;
         }
       }
-      pendingTargets = null;
     };
     schedule(800);
     return () => {
@@ -4543,6 +4581,12 @@ function Workspace({
       el.scrollLeft = scroll.left;
       el.scrollTop = scroll.top;
       pendingZoomAnchor.current = null;
+    } else if (pendingGeometryAnchor.current) {
+      const pending = pendingGeometryAnchor.current;
+      pendingGeometryAnchor.current = null;
+      const position = pageFlowGeometryScrollPosition(layout, pending);
+      if (layout.horizontal) el.scrollLeft = position;
+      else el.scrollTop = position;
     } else if (navTarget.current != null && performance.now() < navLock.current) {
       if (!shouldPreserveNativeSmoothPageNavigation({
         smooth: smoothPageNavigation.current,
