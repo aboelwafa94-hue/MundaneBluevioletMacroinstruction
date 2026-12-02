@@ -2085,6 +2085,11 @@ function Workspace({
   const whiteboardFileDefaults = useMemo<WhiteboardFileSettingsOverrides>(() => whiteboardPageState.scopeId === whiteboardScopeId
     ? { ...appWhiteboardDefaults, ...whiteboardPageState.value.defaults }
     : appWhiteboardDefaults, [appWhiteboardDefaults, whiteboardPageState, whiteboardScopeId]);
+  // The hydration effect below rewrites whiteboardPageState, which rebuilds this
+  // object. Reading it from a ref keeps that effect from depending on an identity
+  // that its own write changes, which used to re-run the hydration on every commit.
+  const whiteboardFileDefaultsRef = useRef(whiteboardFileDefaults);
+  whiteboardFileDefaultsRef.current = whiteboardFileDefaults;
   const annotationKeyFor = useCallback((annotationLayer: Layer, annotationPage: number) =>
     annKey(annotationLayer === 'board' ? sharedWhiteboardIdRef.current ?? docId : docId, annotationLayer, annotationPage),
   [docId]);
@@ -3622,7 +3627,7 @@ function Workspace({
           }
         }
       }
-      const next = normalizeWhiteboardPageState(saved, count, legacyPageNumbers, fallbackSizes, whiteboardFileDefaults);
+      const next = normalizeWhiteboardPageState(saved, count, legacyPageNumbers, fallbackSizes, whiteboardFileDefaultsRef.current);
       if (!alive) return;
       setWhiteboardPageState({ scopeId, value: next });
       setHydratedWhiteboardScope(scopeId);
@@ -3643,7 +3648,7 @@ function Workspace({
       }
     });
     return () => { alive = false; };
-  }, [docId, initialView, layer, meta, pdf, sourceReferenceScopeId, t, toast, whiteboardFileDefaults, whiteboardScopeId]);
+  }, [docId, initialView, layer, meta, pdf, sourceReferenceScopeId, t, toast, whiteboardScopeId]);
 
   /* ---------- page sizes: lazy, sequential, batched ---------- */
   const pendingSizes = useRef(new Map<number, Size>());
