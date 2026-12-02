@@ -128,15 +128,18 @@ export function ScientificBrowserToolbar() {
     await run(allow ? 'browser_download_approve' : 'browser_download_decline');
   };
 
-  const buttonClass = 'grid h-8 w-8 place-items-center rounded-md border border-border bg-card text-foreground hover:bg-muted disabled:opacity-40';
+  // A disabled control keeps its shape and border and only loses contrast, so the
+  // icon still reads as a button instead of fading into the bar.
+  const buttonClass = 'grid h-8 w-8 place-items-center rounded-md border border-border bg-card text-foreground hover:bg-muted disabled:border-border/60 disabled:bg-card disabled:text-muted-foreground/45';
+  const navIcon = 'h-5 w-5';
 
   return (
     <div dir="rtl" className="flex h-[100dvh] select-none flex-col gap-1 overflow-hidden bg-background px-2 py-1 text-foreground">
       <div className="flex items-center gap-1">
-        <button type="button" className={buttonClass} title="رجوع" aria-label="رجوع" disabled={!active} onClick={() => act('back')}><ArrowRight className="h-4 w-4" /></button>
-        <button type="button" className={buttonClass} title="تقدم" aria-label="تقدم" disabled={!active} onClick={() => act('forward')}><ArrowLeft className="h-4 w-4" /></button>
-        <button type="button" className={buttonClass} title="تحديث" aria-label="تحديث" disabled={!active} onClick={() => act('reload')}><RotateCw className={`h-4 w-4 ${active?.loading ? 'animate-spin' : ''}`} /></button>
-        <button type="button" className={buttonClass} title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية" disabled={!active} onClick={() => act('home')}><Home className="h-4 w-4" /></button>
+        <button type="button" data-testid="button-browser-back" className={buttonClass} title="رجوع" aria-label="رجوع" disabled={!active} onClick={() => act('back')}><ArrowRight className={navIcon} strokeWidth={2.6} /></button>
+        <button type="button" data-testid="button-browser-forward" className={buttonClass} title="تقدم" aria-label="تقدم" disabled={!active} onClick={() => act('forward')}><ArrowLeft className={navIcon} strokeWidth={2.6} /></button>
+        <button type="button" data-testid="button-browser-reload" className={buttonClass} title="تحديث" aria-label="تحديث" disabled={!active} onClick={() => act('reload')}><RotateCw className={`${navIcon} ${active?.loading ? 'animate-spin' : ''}`} strokeWidth={2.4} /></button>
+        <button type="button" data-testid="button-browser-home" className={buttonClass} title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية" disabled={!active} onClick={() => act('home')}><Home className={navIcon} strokeWidth={2.4} /></button>
         <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={submit}>
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
