@@ -2026,7 +2026,7 @@ function Workspace({
   const [adviceItem, setAdviceItem] = useState<AdviceItem | null>(null);
   const [advicePresentationOpen, setAdvicePresentationOpen] = useState(false);
   const [adviceHistory, setAdviceHistory] = useState<AdviceItem[]>([]);
-  const chooseAdvice = async () => {
+  const chooseAdvice = useCallback(async () => {
     try {
       const next = await chooseAdviceForDisplay();
       if (!next) {
@@ -2039,8 +2039,8 @@ function Workspace({
     } catch (error) {
       toast({ title: t('تعذر فتح النصيحة', 'Could not open advice'), description: (error as Error).message, variant: 'destructive' });
     }
-  };
-  const chooseAnotherAdvice = async (category?: string) => {
+  }, [t, toast]);
+  const chooseAnotherAdvice = useCallback(async (category?: string) => {
     try {
       const next = await chooseAdviceForDisplay(10, category);
       if (!next) {
@@ -2052,18 +2052,18 @@ function Workspace({
     } catch (error) {
       toast({ title: t('تعذر اختيار نصيحة أخرى', 'Could not select another tip'), description: (error as Error).message, variant: 'destructive' });
     }
-  };
-  const previousAdvice = () => {
+  }, [t, toast, adviceItem]);
+  const previousAdvice = useCallback(() => {
     const previous = adviceHistory.at(-1);
     if (!previous) return;
     setAdviceItem(previous);
     setAdviceHistory((history) => history.slice(0, -1));
-  };
-  const selectAdvice = (selected: AdviceItem) => {
+  }, [adviceHistory]);
+  const selectAdvice = useCallback((selected: AdviceItem) => {
     rememberAdviceForDisplay(selected.id);
     setAdviceHistory((history) => adviceItem && adviceItem.id !== selected.id ? [...history, adviceItem].slice(-50) : history);
     setAdviceItem(selected);
-  };
+  }, [adviceItem]);
   const [performanceSettings, setPerformanceSettings] = useState(readPerformanceSettings);
   useEffect(() => {
     const refreshPerformance = () => setPerformanceSettings(readPerformanceSettings());
@@ -7025,6 +7025,42 @@ function Workspace({
     </DropdownMenu>
   );
 
+  // Always-mounted closed dialogs do not depend on scroll state. Memoizing the
+  // layer keeps their provider/portal subtrees out of scroll-driven commits.
+  const closedDialogLayer = useMemo(() => (
+    <>
+      <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} pdfActionsAvailable={meta?.kind === 'pdf'}
+        onClose={() => setTeacherMenuOpen(false)}
+        onSelect={startTeacherAction} onOpenScientificLibrary={() => { void onOpenScientificLibrary(); }} />
+      <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
+      <AdvicePresentationDialog
+        open={advicePresentationOpen}
+        item={adviceItem}
+        onOpenChange={setAdvicePresentationOpen}
+        onAnother={chooseAnotherAdvice}
+        onPrevious={adviceHistory.length ? previousAdvice : undefined}
+        onSelectItem={selectAdvice}
+      />
+      <Suspense fallback={null}>
+        <StickerLibraryDialog
+          open={stickerLibraryOpen}
+          onOpenChange={setStickerLibraryOpen}
+          onInsert={async (file, crop) => {
+            const inserted = await insertImageOnActivePage(file, crop);
+            if (!inserted) throw new Error(t('تعذر إدراج الملصق. راجع رسالة الخطأ ثم حاول مرة أخرى.', 'The sticker was not inserted. Review the error and try again.'));
+          }}
+        />
+      </Suspense>
+      {shortcutOwner && <InspirationFloatingButton hidden={advicePresentationOpen} onOpen={() => { void chooseAdvice(); }} />}
+    </>
+  ), [
+    teacherMenuOpen, isFs, meta?.kind, startTeacherAction, onOpenScientificLibrary,
+    examQuestionOpen, addExamQuestion,
+    advicePresentationOpen, adviceItem, chooseAnotherAdvice, previousAdvice, adviceHistory.length, selectAdvice,
+    stickerLibraryOpen, insertImageOnActivePage, t,
+    shortcutOwner, chooseAdvice,
+  ]);
+
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       <input
@@ -7219,29 +7255,7 @@ function Workspace({
         onShowScientificLibraryShortcutChange={onShowScientificLibraryShortcutChange}
         t={t}
       />
-      <TeacherToolsMenu open={teacherMenuOpen} fullscreen={isFs} pdfActionsAvailable={meta?.kind === 'pdf'}
-        onClose={() => setTeacherMenuOpen(false)}
-        onSelect={startTeacherAction} onOpenScientificLibrary={() => { void onOpenScientificLibrary(); }} />
-      <ExamQuestionDialog open={examQuestionOpen} onOpenChange={setExamQuestionOpen} onSave={(draft) => { void addExamQuestion(draft); }} />
-      <AdvicePresentationDialog
-        open={advicePresentationOpen}
-        item={adviceItem}
-        onOpenChange={setAdvicePresentationOpen}
-        onAnother={chooseAnotherAdvice}
-        onPrevious={adviceHistory.length ? previousAdvice : undefined}
-        onSelectItem={selectAdvice}
-      />
-      <Suspense fallback={null}>
-        <StickerLibraryDialog
-          open={stickerLibraryOpen}
-          onOpenChange={setStickerLibraryOpen}
-          onInsert={async (file, crop) => {
-            const inserted = await insertImageOnActivePage(file, crop);
-            if (!inserted) throw new Error(t('تعذر إدراج الملصق. راجع رسالة الخطأ ثم حاول مرة أخرى.', 'The sticker was not inserted. Review the error and try again.'));
-          }}
-        />
-      </Suspense>
-      {shortcutOwner && <InspirationFloatingButton hidden={advicePresentationOpen} onOpen={() => { void chooseAdvice(); }} />}
+      {closedDialogLayer}
 
       {renderError && !isFs && (
         <div className="shrink-0 flex items-center gap-2 px-4 py-2 text-sm bg-[hsl(5_45%_16%)] text-[hsl(5_70%_80%)]">
