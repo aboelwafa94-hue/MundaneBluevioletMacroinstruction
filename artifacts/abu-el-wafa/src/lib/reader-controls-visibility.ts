@@ -7,9 +7,9 @@ export function normalizeFullscreenPageControlsLevel(value: unknown): Fullscreen
 }
 
 /**
- * Fullscreen uses a three-stage cycle: stage 1 shows zoom in / zoom out / fit,
- * stage 2 adds the rotate tools, the third tap collapses everything. The
- * windowed page counter keeps its two-stage collapse/expand behaviour.
+ * PDF page controls cycle through zoom, rotation, then fully collapsed.
+ * Other surfaces keep a two-stage zoom/collapse cycle because they do not
+ * support per-page rotation.
  */
 export function nextFullscreenPageControlsLevel(
   level: FullscreenPageControlsLevel,

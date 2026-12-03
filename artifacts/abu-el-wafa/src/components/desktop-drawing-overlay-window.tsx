@@ -8,7 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AnnShape, AnnotationLayer } from '@/components/annotation-layer';
+import { AnnShape, AnnotationLayer, type TemporarySelectionReturnStyle } from '@/components/annotation-layer';
 import {
   desktopOverlaySettingsForTool,
   desktopOverlayAnnotationKey, loadDesktopOverlayAnnotations, readDesktopOverlayStatus,
@@ -139,6 +139,8 @@ export function DesktopDrawingOverlayWindow() {
   const undoStack = useRef<AnnObj[][]>([]);
   const redoStack = useRef<AnnObj[][]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const [persistentSelectionMode, setPersistentSelectionMode] = useState(false);
+  const [temporarySelectionReturnStyle, setTemporarySelectionReturnStyle] = useState<TemporarySelectionReturnStyle | null>(null);
   const [status, setStatus] = useState<DesktopOverlayStatus>(() => readDesktopOverlayStatus());
   statusRef.current = status;
   const [drawing, setDrawing] = useState<DesktopOverlayToolSettings>(() => readDesktopOverlayToolSettings());
@@ -268,13 +270,17 @@ export function DesktopDrawingOverlayWindow() {
     setDrawing(next);
     void emit('desktop-overlay-tool-settings', next).catch((error) => console.error('Could not update overlay tools', error));
   };
-  const updateTool = (tool: Tool) => {
+  const updateTool = (tool: Tool, temporarySelection = false) => {
+    setPersistentSelectionMode(tool === 'select' && !temporarySelection);
+    if (tool !== 'select' || !temporarySelection) setTemporarySelectionReturnStyle(null);
     const next = writeDesktopOverlayToolSettings(desktopOverlaySettingsForTool(drawing, tool));
     setDrawing(next);
     void emit('desktop-overlay-tool-settings', next).catch((error) => console.error('Could not update overlay tools', error));
   };
   const onAppSync = useCallback((sync: OverlayAppSync) => {
     setDrawing(writeDesktopOverlayToolSettings(sync.tool));
+    setPersistentSelectionMode(sync.tool.tool === 'select');
+    setTemporarySelectionReturnStyle(null);
     setDrawingSettings(sync.drawingToolSettings);
     setShapeToolSettings(sync.shapeToolSettings);
     setAppExtras({
@@ -341,13 +347,16 @@ export function DesktopDrawingOverlayWindow() {
           brush={currentBrush}
           brushPresetId={drawing.brushPresetId}
           selected={selected}
+          persistentSelectionMode={persistentSelectionMode}
+          temporarySelectionReturnStyle={temporarySelectionReturnStyle}
+          onTemporarySelectionReturnStyleChange={setTemporarySelectionReturnStyle}
           interactive={status.mode === 'drawing' && status.visible}
           moveSelectedObjectInScroll={false}
           androidAutoInputRouting={false}
           androidFingerWritingEnabled={false}
           windowsDesktopInput={true}
           onSelect={setSelected}
-          onToolChange={updateTool}
+          onToolChange={(tool) => updateTool(tool, tool === 'select')}
           onCommit={onCommit}
           penSettings={penSettings}
           drawingProfile={drawingProfile}

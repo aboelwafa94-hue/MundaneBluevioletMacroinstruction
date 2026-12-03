@@ -24,7 +24,7 @@ import { ConfirmDialog } from '@/components/dialogs';
 import { syncNativeWindowFullscreen } from '@/lib/native-window-fullscreen';
 import { getSoftFullscreen, isAndroidAppRuntime, setSoftFullscreen, subscribeSoftFullscreen } from '@/lib/soft-fullscreen';
 import { WorkspaceAddChooser } from '@/components/workspace-add-chooser';
-import { AnnShape, AnnotationLayer, StaticAnnotations } from '@/components/annotation-layer';
+import { AnnShape, AnnotationLayer, StaticAnnotations, type TemporarySelectionReturnStyle } from '@/components/annotation-layer';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FloatingToolbar, normalizeToolbarPresentation, resolveToolbarPresentationTheme, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { PresenterPointer } from '@/components/presenter-pointer';
 import { AdvicePresentationDialog } from '@/components/advice-presentation-dialog';
@@ -2864,7 +2864,11 @@ function Workspace({
     normalizeFullscreenPageControlsLevel(readJSON<unknown>(FULLSCREEN_PAGE_CONTROLS_KEY, 0)),
   );
   const fullscreenPageControlsShowNumber = fullscreenPageControlsLevel >= 1;
-  const fullscreenPageControlsShowZoom = fullscreenPageControlsLevel >= 1;
+  const hasPageRotationControls = layer === 'page' && meta?.kind === 'pdf';
+  const fullscreenPageControlsShowZoom = hasPageRotationControls
+    ? fullscreenPageControlsLevel === 1
+    : fullscreenPageControlsLevel !== 0;
+  const fullscreenPageControlsShowRotation = hasPageRotationControls && fullscreenPageControlsLevel === 2;
   useEffect(() => {
     writeJSON(FULLSCREEN_PAGE_CONTROLS_KEY, fullscreenPageControlsLevel);
   }, [fullscreenPageControlsLevel]);
@@ -3086,6 +3090,8 @@ function Workspace({
   const pagePad = isFullscreenPptx ? 0 : 12;
   const bottomPad = isFullscreenPptx ? 0 : 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
+  const [persistentSelectionMode, setPersistentSelectionMode] = useState(false);
+  const [temporarySelectionReturnStyle, setTemporarySelectionReturnStyle] = useState<TemporarySelectionReturnStyle | null>(null);
   const [hasAnnotationClipboard, setHasAnnotationClipboard] = useState(false);
   const annotationClipboardRef = useRef<AnnotationClipboard | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
@@ -6364,7 +6370,9 @@ function Workspace({
   };
   const updateActiveDrawingProfile = (patch: Partial<DrawingToolProfile>) => updateDrawingProfile(drawingProfileId, patch);
 
-  const setTool = useCallback((tool: Tool) => {
+  const setTool = useCallback((tool: Tool, temporarySelection = false) => {
+    setPersistentSelectionMode(tool === 'select' && !temporarySelection);
+    if (tool !== 'select' || !temporarySelection) setTemporarySelectionReturnStyle(null);
     setZoomPickMode(null);
     if (tool === 'select') {
       if (presenterOn || remote.presenter.visible) stopPresenter();
@@ -6393,6 +6401,10 @@ function Workspace({
     });
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
+  const setAnnotationTool = useCallback(
+    (tool: Tool) => setTool(tool, tool === 'select'),
+    [setTool],
+  );
   tactGestureActionRef.current = (action, temporary = false) => {
     if (!shortcutOwner) return;
     if (temporary) {
@@ -7678,26 +7690,29 @@ function Workspace({
               data-collapse-level={fullscreenPageControlsLevel}
               aria-expanded={fullscreenPageControlsLevel !== 0}
               aria-controls="fullscreen-page-control-tools"
-              aria-label={!isFs
-                ? fullscreenPageControlsLevel === 0 ? t('إظهار أدوات التكبير', 'Show zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
-                : fullscreenPageControlsLevel === 0
-                  ? t('إظهار التكبير والملاءمة', 'Show zoom and fit')
-                  : fullscreenPageControlsLevel === 1
-                    ? t('إظهار أدوات التدوير', 'Show rotate tools')
-                    : t('طي أدوات الصفحة', 'Collapse page controls')}
-              title={!isFs
-                ? fullscreenPageControlsLevel === 0 ? t('أدوات التكبير', 'Zoom controls') : t('طي أدوات التكبير', 'Hide zoom controls')
-                : fullscreenPageControlsLevel === 0
-                  ? t('التكبير والملاءمة', 'Zoom and fit')
-                  : fullscreenPageControlsLevel === 1
-                    ? t('أدوات التدوير', 'Rotate tools')
-                    : t('طي الشريط بالكامل', 'Collapse the right controls')}
+               aria-label={hasPageRotationControls
+                 ? fullscreenPageControlsLevel === 0
+                   ? t('إظهار أدوات التكبير', 'Show zoom controls')
+                   : fullscreenPageControlsLevel === 1
+                     ? t('إظهار أدوات التدوير', 'Show rotate tools')
+                     : t('طي أدوات الصفحة', 'Collapse page controls')
+                 : fullscreenPageControlsLevel === 0
+                   ? t('إظهار أدوات التكبير', 'Show zoom controls')
+                   : t('طي أدوات التكبير', 'Hide zoom controls')}
+               title={hasPageRotationControls
+                 ? fullscreenPageControlsLevel === 0
+                   ? t('أدوات التكبير', 'Zoom controls')
+                   : fullscreenPageControlsLevel === 1
+                     ? t('أدوات التدوير', 'Rotate tools')
+                     : t('طي الشريط بالكامل', 'Collapse the right controls')
+                 : fullscreenPageControlsLevel === 0
+                   ? t('أدوات التكبير', 'Zoom controls')
+                   : t('طي أدوات التكبير', 'Hide zoom controls')}
               onClick={() => {
-                setFullscreenPageControlsLevel((level) => {
-                  const next = nextFullscreenPageControlsLevel(level, !isFs);
-                  if (next === 2) setReaderControls((state) => ({ ...state, collapseLevel: 0, collapseDirection: 'expand', collapsed: true }));
-                  return next;
-                });
+                const next = nextFullscreenPageControlsLevel(fullscreenPageControlsLevel, !hasPageRotationControls);
+                setFullscreenPageControlsLevel(next);
+                if (next !== 1) setZoomPickMode(null);
+                if (next === 2) setReaderControls((state) => ({ ...state, collapseLevel: 0, collapseDirection: 'expand', collapsed: true }));
                 setFullscreenCounterEditing(false);
                 setFullscreenCounterValue(String(page));
               }}
@@ -7762,7 +7777,19 @@ function Workspace({
                         zoomLocked ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
                       {zoomLocked ? <Lock className="size-[22px] fullscreen-page-counter-icon" /> : <Unlock className="size-[22px] fullscreen-page-counter-icon" />}
                     </button>
-                    {layer === 'page' && fullscreenPageControlsLevel === 2 && <>
+                    <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />
+                    <button type="button" data-testid="button-fullscreen-fit-page"
+                      aria-label={t('ملاءمة العرض', 'Fit width')}
+                      title={t('ملاءمة عرض الصفحة الحالية', 'Fit the current page to width')}
+                      onClick={() => isPdfFullscreen ? fitCurrentPdfWidth() : applyFitMode('width')}
+                      disabled={zoomLocked}
+                      className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
+                      <ArrowLeftRight className="size-[22px] fullscreen-page-counter-icon" />
+                    </button>
+                  </div>
+                )}
+                {fullscreenPageControlsShowRotation && mainToolbarItems.includes('zoom-controls') && (
+                  <div role="group" aria-label={t('تدوير الصفحة', 'Page rotation controls')} className="flex items-center gap-0.5">
                     <button type="button" data-testid="button-page-rotate-left"
                       aria-label={t('تدوير الصفحة 90 درجة لليسار', 'Rotate page 90 degrees left')}
                       title={t('ضغطة: الصفحة الحالية · ضغط مطوّل: كل الصفحات', 'Tap: current page · hold: all pages')}
@@ -7822,19 +7849,9 @@ function Workspace({
                         </button>
                       </PopoverContent>
                     </Popover>
-                    </>}
-                    <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />
-                    <button type="button" data-testid="button-fullscreen-fit-page"
-                      aria-label={t('ملاءمة العرض', 'Fit width')}
-                      title={t('ملاءمة عرض الصفحة الحالية', 'Fit the current page to width')}
-                      onClick={() => isPdfFullscreen ? fitCurrentPdfWidth() : applyFitMode('width')}
-                      disabled={zoomLocked}
-                      className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
-                      <ArrowLeftRight className="size-[22px] fullscreen-page-counter-icon" />
-                    </button>
                   </div>
                 )}
-                {showFullscreenPageZoomControls && fullscreenPageControlsShowNumber
+                {fullscreenPageControlsShowNumber
                   && (!pageScrubberEnabled || fullscreenCounterEditing)
                   && mainToolbarItems.includes('zoom-controls')
                   && <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />}
@@ -8086,6 +8103,9 @@ function Workspace({
                       ? cache.current.get(annotationKeyFor('page', sourcePdfPage))
                       : undefined}
                     tool={prefs.tool}
+                    persistentSelectionMode={persistentSelectionMode}
+                    temporarySelectionReturnStyle={temporarySelectionReturnStyle}
+                    onTemporarySelectionReturnStyleChange={setTemporarySelectionReturnStyle}
                     inputMode={inputMode}
                     androidAutoInputRouting={androidAutoInputRouting}
                     androidFingerWritingEnabled={androidFingerWritingEnabled}
@@ -8114,7 +8134,7 @@ function Workspace({
                     selected={sel.key === k ? sel.ids : EMPTY}
                     onCommit={commit}
                     onSelect={onSelect}
-                    onToolChange={setTool}
+                    onToolChange={setAnnotationTool}
                     onError={setRenderError}
                     onSize={reportSize}
                     boardLabel={layer === 'board'
@@ -8162,7 +8182,8 @@ function Workspace({
               if (isPdfFullscreen || isFullscreenPptx) {
                 setFullscreenCounterValue(String(requestedPage));
                 setFullscreenCounterEditing(true);
-                setFullscreenPageControlsLevel(2);
+                setFullscreenPageControlsLevel(hasPageRotationControls ? 1 : 2);
+                setZoomPickMode(null);
               } else {
                 document.querySelector<HTMLInputElement>(
                   '[data-testid="main-document-toolbar"] [data-testid="input-page-number"]',
@@ -8839,7 +8860,9 @@ interface SlotProps {
     clientX: number;
     clientY: number;
   }) => boolean;
-   tool: Tool; brush: Brush; brushPresetId: string | null; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
+   tool: Tool; persistentSelectionMode: boolean; temporarySelectionReturnStyle: TemporarySelectionReturnStyle | null;
+   onTemporarySelectionReturnStyleChange: (style: TemporarySelectionReturnStyle | null) => void;
+   brush: Brush; brushPresetId: string | null; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void; onToolChange: (tool: Tool) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
 }
@@ -8945,6 +8968,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             sideRoom={p.layer === 'page' ? (p.sideRoom ?? 0) : 0}
             scaleY={p.layer === 'board' ? p.cssH / Math.max(1, p.pageH) : p.annotationScaleY}
             tool={p.tool}
+            persistentSelectionMode={p.persistentSelectionMode}
+            temporarySelectionReturnStyle={p.temporarySelectionReturnStyle}
+            onTemporarySelectionReturnStyleChange={p.onTemporarySelectionReturnStyleChange}
             eraserMode={p.eraserMode}
             eraserOnlyHighlighter={p.eraserOnlyHighlighter}
             eraserSensitivity={p.eraserSensitivity}

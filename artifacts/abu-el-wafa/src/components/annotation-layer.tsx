@@ -6,7 +6,7 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 import {
-  arrowChevronPath, arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, polylineChevronPath, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothClosedPath, smoothStrokePath, straightPolylinePath, strokePath,
+  arrowChevronPath, arrowHead, bbox, drawingToolForBrush, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, polylineChevronPath, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothClosedPath, smoothStrokePath, straightPolylinePath, strokePath,
   TEXT_FONT, translate, unionBox, isDarkInkColor, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CurveObj, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
@@ -519,6 +519,17 @@ export function StaticAnnotations({ objects, w, h, highlightBehindInk = false, s
   );
 }
 
+export type TemporarySelectionReturnStyle = Pick<
+  StrokeObj,
+  'type' | 'color' | 'width' | 'brush' | 'brushPresetId' | 'opacity' | 'roundness'
+> & { pressureSensitivity: number };
+
+function inkToolForTemporarySelection(style?: TemporarySelectionReturnStyle | null): Tool {
+  if (!style) return 'pen';
+  if (style.type === 'highlight' || style.brush === 'marker') return 'highlight';
+  return drawingToolForBrush(style.brush ?? 'pen');
+}
+
 interface Props {
   annotationKey: string;
   objects: AnnObj[];
@@ -546,6 +557,10 @@ interface Props {
   brush?: Brush;
   brushPresetId?: string | null;
   selected: string[];
+  /** Manual Select-tool activation remains active on blank-space contact. */
+  persistentSelectionMode?: boolean;
+  temporarySelectionReturnStyle?: TemporarySelectionReturnStyle | null;
+  onTemporarySelectionReturnStyleChange?: (style: TemporarySelectionReturnStyle | null) => void;
   interactive: boolean;
   moveSelectedObjectInScroll: boolean;
   androidAutoInputRouting: boolean;
@@ -580,6 +595,7 @@ interface Props {
 interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number; opacity?: number }
 interface Gesture {
   kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; lt?: number; fx?: number; fy?: number;
+  additive?: boolean;
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
   tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
@@ -672,7 +688,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, sideRoom = 0, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, sideRoom = 0, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, persistentSelectionMode = false, temporarySelectionReturnStyle, onTemporarySelectionReturnStyleChange, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
@@ -699,6 +715,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const [editing, setEditing] = useState<Editing | null>(null);
   const [handwritingDialogOpen, setHandwritingDialogOpen] = useState(false);
   const [handwritingDialogStrokes, setHandwritingDialogStrokes] = useState<StrokeObj[]>([]);
+  const temporarySelectionReturnStyleRef = useRef<TemporarySelectionReturnStyle | null>(null);
   const [imageCropPanelOpen, setImageCropPanelOpen] = useState(false);
   const [showImageToolbarLabels, setShowImageToolbarLabels] = useState(() => {
     try {
@@ -861,6 +878,18 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     const converted = makeRecognizedAnnotation(stroke, shape, pressureWidthFactor);
     commitObjects([...objectsRef.current, converted]);
     onSelect([converted.id]);
+    const returnStyle: TemporarySelectionReturnStyle = {
+      type: stroke.type,
+      color: stroke.color,
+      width: stroke.width,
+      brush: stroke.brush,
+      brushPresetId: stroke.brushPresetId,
+      opacity: stroke.opacity,
+      roundness: stroke.roundness,
+      pressureSensitivity: drawingProfile.pressureSensitivity,
+    };
+    temporarySelectionReturnStyleRef.current = returnStyle;
+    onTemporarySelectionReturnStyleChange?.(returnStyle);
     onToolChange('select');
     clearRestoreTimer();
     setRestoreStroke({ ids: [converted.id], stroke });
@@ -1112,9 +1141,14 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     }
     onSelect([...next]);
   };
-  const clearSelectionAndReturnToPen = (hit: AnnObj | null) => {
+  const clearSelectionAndReturnToInkTool = (hit: AnnObj | null) => {
     onSelect(hit ? [hit.id] : []);
-    if (!hit) onToolChange('pen');
+    if (!hit) {
+      const style = temporarySelectionReturnStyle ?? temporarySelectionReturnStyleRef.current;
+      temporarySelectionReturnStyleRef.current = null;
+      onTemporarySelectionReturnStyleChange?.(null);
+      onToolChange(inkToolForTemporarySelection(style));
+    }
   };
   const selectedObjects = objects.filter((object) => !object.hidden && selSet.has(object.id));
   const selectedEditableGeometries = selectedObjects.filter((object): object is EditableGeometry => isEditableGeometry(object));
@@ -1267,6 +1301,11 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     activePointer.current = { id: e.pointerId, type: e.pointerType };
     if (movingSelectedObjectInScroll) scrollSelectionPointers.current.add(e.pointerId);
     const pointerTool = penEraser ? 'eraser' : movingSelectedObjectInScroll ? 'select' : tool;
+    if (pointerTool !== 'select'
+      && pointerTool !== 'pen' && pointerTool !== 'pencil' && pointerTool !== 'highlight') {
+      temporarySelectionReturnStyleRef.current = null;
+      onTemporarySelectionReturnStyleChange?.(null);
+    }
     const p = toPage(e);
     try { svgRef.current!.setPointerCapture(e.pointerId); } catch { /* Some browser or synthetic pointer events cannot be captured. */ }
     const inputSample = inputAdapter.read(e.nativeEvent);
@@ -1412,7 +1451,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         && p.x >= selBox.x && p.x <= selBox.x + selBox.w
         && p.y >= selBox.y && p.y <= selBox.y + selBox.h;
       const hitsSelectedObject = selectedObjects.some((object) => hitTest(object, p.x, p.y, tol));
-      if (insideSelectionBounds && (selectedObjects.length > 1 || hitsSelectedObject)) {
+      if (insideSelectionBounds && hitsSelectedObject) {
         gesture.current.kind = 'move';
         setDrag({ dx: 0, dy: 0 });
       } else {
@@ -1422,30 +1461,37 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
           gesture.current.kind = 'move';
           setDrag({ dx: 0, dy: 0 });
         } else {
-          if (e.shiftKey) {
-            onSelect([]);
+          if (e.shiftKey || persistentSelectionMode) {
+            const additive = persistentSelectionMode && e.shiftKey;
+            if (!additive) onSelect([]);
             gesture.current.kind = 'lasso';
+            gesture.current.additive = additive;
             setLasso([p.x, p.y]);
           } else {
             // When selection mode came from creating a shape, the first
-            // contact on empty space should begin writing immediately rather
-            // than spending a separate tap to switch tools.
+            // blank contact resumes the ink tool that created it and starts
+            // the next stroke without requiring another tap.
             onSelect([]);
-            onToolChange('pen');
-            gesture.current.kind = 'pen';
+            const resumeStyle = temporarySelectionReturnStyle ?? temporarySelectionReturnStyleRef.current;
+            const resumeTool = inkToolForTemporarySelection(resumeStyle);
+            temporarySelectionReturnStyleRef.current = null;
+            onTemporarySelectionReturnStyleChange?.(null);
+            onToolChange(resumeTool);
+            gesture.current.kind = resumeTool === 'highlight' ? 'highlight' : resumeTool === 'pencil' ? 'pencil' : 'pen';
             const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
             const stroke: StrokeObj = {
               id: uid(),
-              type: 'pen',
-              color,
-              width,
+              type: resumeStyle?.type ?? 'pen',
+              color: resumeStyle?.color ?? color,
+              width: resumeStyle?.width ?? width,
               points: [p.x, p.y],
-              brush,
-              opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
-              roundness: drawingProfile.roundness,
+              ...(resumeStyle?.brush ? { brush: resumeStyle.brush } : resumeStyle ? {} : { brush }),
+              ...(resumeStyle?.brushPresetId ? { brushPresetId: resumeStyle.brushPresetId } : resumeStyle ? {} : brushPresetId ? { brushPresetId } : {}),
+              opacity: resumeStyle?.opacity ?? Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
+              roundness: resumeStyle?.roundness ?? drawingProfile.roundness,
               ...initialTipSamples,
               ...(trackPressure
-                ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] }
+                ? { widths: [penFactor(e.nativeEvent, 1, resumeStyle?.pressureSensitivity ?? drawingProfile.pressureSensitivity)] }
                 : {}),
             };
             draftRef.current = stroke;
@@ -1949,8 +1995,14 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
       if (!g.moved) {
         const hit = topHit(g.sx, g.sy);
         if (hit) selectHit(hit, e.shiftKey);
-        else clearSelectionAndReturnToPen(hit);
-      } else onSelect(lassoSelect(objects.filter((object) => !object.hidden), poly));
+        else if (!(persistentSelectionMode && g.additive)) {
+          if (persistentSelectionMode) onSelect([]);
+          else clearSelectionAndReturnToInkTool(hit);
+        }
+      } else {
+        const lassoIds = lassoSelect(objects.filter((object) => !object.hidden), poly);
+        onSelect(g.additive ? [...new Set([...selected, ...lassoIds])] : lassoIds);
+      }
     }
   };
 
@@ -2661,7 +2713,10 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             clearRestoreTimer();
             if (tool === 'select') {
               onSelect([]);
-              onToolChange('pen');
+              const style = temporarySelectionReturnStyle ?? temporarySelectionReturnStyleRef.current;
+              temporarySelectionReturnStyleRef.current = null;
+              onTemporarySelectionReturnStyleChange?.(null);
+              onToolChange(inkToolForTemporarySelection(style));
             }
           }}
           className="absolute bottom-2 start-2 z-20 rounded-full border border-[hsl(var(--gold)/.6)] bg-card px-3 py-1.5 text-xs font-medium text-gold-contrast shadow-lg hover:bg-secondary"

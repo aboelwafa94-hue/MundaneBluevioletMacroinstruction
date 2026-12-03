@@ -6,7 +6,7 @@
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
 - [Smart shape recognition](smart-shape-recognition.md) — enable recognition by default, keep it user-toggleable, pressure-independent, high-confidence, and reversible.
-- [Selection-to-pen transition](selection-to-pen-transition.md) — a first contact on blank space outside a selected annotation should start ink immediately.
+- [Selection tool modes](selection-to-pen-transition.md) — auto-selected shapes resume the ink tool that drew them; deliberate Select mode stays active and supports multi-selection.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.

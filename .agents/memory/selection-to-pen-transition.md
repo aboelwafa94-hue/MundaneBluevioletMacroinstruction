@@ -3,8 +3,8 @@ name: Selection-to-pen transition
 description: How blank-space contact resumes freehand drawing after selecting or creating a shape.
 ---
 
-When selection is active, the first contact on blank space outside the actual selected annotation should clear the selection, switch to pen, and start the stroke from that same contact. Keep tapping or dragging an annotation available for selecting and moving it; do not treat empty corners inside a single shape's bounding box as part of the shape. Preserve deliberate lasso selection through an explicit modifier.
+Keep two selection behaviors distinct. After smart recognition converts an ink stroke into a shape, its temporary selection should resume the original ink tool (including marker/highlighter or pencil) on the first blank-space contact, starting the next stroke at that same contact. When the user explicitly chooses the Select tool, keep it active on blank space: a blank drag starts a lasso, a blank tap clears selection without switching tools, and Shift adds items to the current multi-selection. Tapping or dragging an annotation must still select or move it; do not treat empty corners inside an annotation's bounding box as a hit.
 
-**Why:** The user said switching tools on a separate tap forces repeated touches and prevents immediate writing where intended.
+**Why:** The user wants quick continuation with the same pen or marker after shape recognition, plus a separate, persistent selection mode for selecting multiple annotations without unexpectedly switching tools.
 
-**How to apply:** Start the pen gesture during the same pointer-down event that changes the tool, and check both pen and touch input paths. Keep annotation-hit and resize-handle behavior unchanged.
+**How to apply:** Capture the original ink style before smart-shape selection; resume it on blank contact. Mark toolbar-selected Select as persistent. Test pen, pencil, marker, blank taps, lasso drags, Shift-additive selection, and pen/touch input separately.

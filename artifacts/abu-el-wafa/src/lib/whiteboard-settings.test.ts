@@ -443,7 +443,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   });
 });
 
-test('fullscreen right controls cycle collapsed, page number, all controls, then collapsed', () => {
+test('PDF right controls cycle zoom, rotation, and collapse while other surfaces keep zoom/collapse', () => {
   assert.equal(normalizeFullscreenPageControlsLevel(0), 0);
   assert.equal(normalizeFullscreenPageControlsLevel(1), 1);
   assert.equal(normalizeFullscreenPageControlsLevel(2), 2);
@@ -451,17 +451,17 @@ test('fullscreen right controls cycle collapsed, page number, all controls, then
 
   let level = 0;
   level = nextFullscreenPageControlsLevel(level);
-  assert.equal(level, 1, 'first tap reveals the page counter only');
+  assert.equal(level, 1, 'first tap reveals the zoom tools');
   level = nextFullscreenPageControlsLevel(level);
-  assert.equal(level, 2, 'second tap reveals zoom controls and keeps the page counter');
+  assert.equal(level, 2, 'second tap switches to rotation tools');
   level = nextFullscreenPageControlsLevel(level);
   assert.equal(level, 0, 'third tap collapses the right-side controls completely');
 
-  let pdfLevel: 0 | 1 | 2 = 0;
-  pdfLevel = nextFullscreenPageControlsLevel(pdfLevel, true);
-  assert.equal(pdfLevel, 2, 'a PDF scrubber makes the first tap reveal zoom controls');
-  pdfLevel = nextFullscreenPageControlsLevel(pdfLevel, true);
-  assert.equal(pdfLevel, 0, 'the next tap hides the zoom controls');
+  let nonPdfLevel: 0 | 1 | 2 = 0;
+  nonPdfLevel = nextFullscreenPageControlsLevel(nonPdfLevel, true);
+  assert.equal(nonPdfLevel, 2, 'surfaces without page rotation show zoom tools on the first tap');
+  nonPdfLevel = nextFullscreenPageControlsLevel(nonPdfLevel, true);
+  assert.equal(nonPdfLevel, 0, 'the next tap hides those zoom tools');
   assert.equal(nextFullscreenPageControlsLevel(1, true), 0, 'legacy page-only state also returns to collapsed');
 });
 

@@ -105,11 +105,11 @@ test('every workspace reader reflects the route-level fullscreen state', () => {
   assert.match(workspaceSource, /document\.exitFullscreen\(\)\.catch\(\(\) => undefined\)/);
 });
 
-test('the fullscreen page-controls arrow reveals zoom and fit first, then rotate tools', () => {
+test('the page-controls arrow switches from zoom tools to rotation tools, then closes', () => {
   assert.match(
     workspaceSource,
-    /const fullscreenPageControlsShowZoom = fullscreenPageControlsLevel >= 1;/,
-    'zoom and fit must appear on the first stage',
+    /const fullscreenPageControlsShowZoom = hasPageRotationControls\s*\?\s*fullscreenPageControlsLevel === 1\s*:\s*fullscreenPageControlsLevel !== 0;/,
+    'zoom and fit must appear on the first PDF stage',
   );
   assert.match(
     workspaceSource,
@@ -118,21 +118,21 @@ test('the fullscreen page-controls arrow reveals zoom and fit first, then rotate
   );
   assert.match(
     workspaceSource,
-    /\{layer === 'page' && fullscreenPageControlsLevel === 2 && <>\s*<button type="button" data-testid="button-page-rotate-left"/,
-    'the rotate tools must only appear on the second stage',
+    /const fullscreenPageControlsShowRotation = hasPageRotationControls && fullscreenPageControlsLevel === 2;/,
+    'rotation tools must occupy the second PDF stage',
   );
   assert.match(
     workspaceSource,
-    /const next = nextFullscreenPageControlsLevel\(level, !isFs\);/,
-    'fullscreen must use the three-stage cycle while the windowed counter keeps two stages',
+    /const next = nextFullscreenPageControlsLevel\(fullscreenPageControlsLevel, !hasPageRotationControls\);[\s\S]*?if \(next !== 1\) setZoomPickMode\(null\);/,
+    'leaving the zoom stage must cancel point-pick mode',
   );
   const zoomInIndex = workspaceSource.indexOf('data-testid="button-fullscreen-zoom-in"');
   const zoomOutIndex = workspaceSource.indexOf('data-testid="button-fullscreen-zoom-out"');
   const rotateIndex = workspaceSource.indexOf('data-testid="button-page-rotate-left"');
   const fitIndex = workspaceSource.indexOf('data-testid="button-fullscreen-fit-page"');
-  assert.ok(zoomInIndex >= 0 && zoomOutIndex > zoomInIndex, 'zoom in and zoom out lead the group');
-  assert.ok(rotateIndex > zoomOutIndex, 'the rotate tools sit inside the same group');
-  assert.ok(fitIndex > rotateIndex, 'fit closes the group, so stage one shows zoom in, zoom out and fit');
+  assert.ok(zoomInIndex >= 0 && zoomOutIndex > zoomInIndex, 'zoom in and zoom out lead the zoom group');
+  assert.ok(fitIndex > zoomOutIndex && fitIndex < rotateIndex, 'fit belongs to zoom, before the separate rotation group');
+  assert.match(workspaceSource, /\{fullscreenPageControlsShowRotation && mainToolbarItems\.includes\('zoom-controls'\) && \(\s*<div role="group" aria-label=\{t\('تدوير الصفحة', 'Page rotation controls'\)/);
 });
 
 test('zoom lock lives in the right fullscreen zoom strip next to zoom in/out, not in the left reader bar', () => {

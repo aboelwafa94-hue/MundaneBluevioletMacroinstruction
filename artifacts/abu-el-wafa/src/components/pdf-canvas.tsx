@@ -25,9 +25,11 @@ const MAX_BITMAP_CACHE_BYTES = 64 * 1024 * 1024;
 // Tiny per-page previews: shown at once (blurred by upscaling) while a page is
 // still rendering, then replaced by the sharp render. Plain small canvases, so
 // they are safe on Android where the full ImageBitmap cache stays off.
-const THUMB_MAX_WIDTH = 240;
-const THUMB_MAX_COUNT = 120;
+const THUMB_MAX_WIDTH = 320;
+const THUMB_MAX_COUNT = 64;
+const MAX_THUMB_CACHE_BYTES = 48 * 1024 * 1024;
 const thumbnails = new Map<string, HTMLCanvasElement>();
+let thumbnailCacheBytes = 0;
 function thumbKey(docId: string, generation: number, pageNumber: number) { return `${docId}:${generation}:${pageNumber}`; }
 function storeThumbnail(key: string, source: HTMLCanvasElement) {
   if (!source.width || !source.height) return;
@@ -39,13 +41,24 @@ function storeThumbnail(key: string, source: HTMLCanvasElement) {
   if (!context) return;
   context.drawImage(source, 0, 0, thumb.width, thumb.height);
   const old = thumbnails.get(key);
-  if (old) { old.width = 0; old.height = 0; thumbnails.delete(key); }
+  if (old) {
+    thumbnailCacheBytes -= old.width * old.height * 4;
+    old.width = 0; old.height = 0;
+    thumbnails.delete(key);
+  }
+  const bytes = thumb.width * thumb.height * 4;
+  if (bytes > MAX_THUMB_CACHE_BYTES) {
+    thumb.width = 0; thumb.height = 0;
+    return;
+  }
   thumbnails.set(key, thumb);
-  while (thumbnails.size > THUMB_MAX_COUNT) {
+  thumbnailCacheBytes += bytes;
+  while (thumbnails.size > THUMB_MAX_COUNT || thumbnailCacheBytes > MAX_THUMB_CACHE_BYTES) {
     const oldestKey = thumbnails.keys().next().value as string | undefined;
     if (!oldestKey) break;
     const oldest = thumbnails.get(oldestKey)!;
     thumbnails.delete(oldestKey);
+    thumbnailCacheBytes -= oldest.width * oldest.height * 4;
     oldest.width = 0; oldest.height = 0;
   }
 }
@@ -193,6 +206,7 @@ function invalidateRenderedPages(docId?: string) {
   for (const [key, thumb] of thumbnails) {
     if (docId && !key.startsWith(`${docId}:`)) continue;
     thumbnails.delete(key);
+    thumbnailCacheBytes -= thumb.width * thumb.height * 4;
     thumb.width = 0; thumb.height = 0;
   }
   if (docId) cacheGenerations.set(docId, generationFor(docId) + 1);

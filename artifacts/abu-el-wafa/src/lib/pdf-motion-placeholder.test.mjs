@@ -37,6 +37,17 @@ test('the thumbnail is stored for every rendered or previewed page', () => {
   assert.ok(stores.length >= 2, 'full render and quick preview must both store thumbnails');
 });
 
+test('motion previews are clearer while their memory stays bounded', () => {
+  assert.match(src, /const THUMB_MAX_WIDTH = 320;/,
+    'motion previews should reduce the visible pixelation of page edges');
+  assert.match(src, /const THUMB_MAX_COUNT = 64;/,
+    'keep the number of retained previews bounded');
+  assert.match(src, /const MAX_THUMB_CACHE_BYTES = 48 \* 1024 \* 1024;/,
+    'bound previews by actual pixel memory for unusual page sizes');
+  assert.match(src, /while \(thumbnails\.size > THUMB_MAX_COUNT \|\| thumbnailCacheBytes > MAX_THUMB_CACHE_BYTES\)/,
+    'evict old previews when either bound is reached');
+});
+
 test('a successfully painted quick preview is visible before the full raster finishes', () => {
   const start = src.indexOf('const quickPreview = async () => {');
   const end = src.indexOf('if (pageChanged || !lastPage.current)', start);
