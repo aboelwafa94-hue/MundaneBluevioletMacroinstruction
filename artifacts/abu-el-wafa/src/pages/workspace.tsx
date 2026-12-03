@@ -1640,9 +1640,22 @@ export default function WorkspaceRoute() {
             if (suppressHandleClick.current) { suppressHandleClick.current = false; return; }
             activateDrawerAction(edge);
           }}
-          className={cn('theme-chrome absolute top-1/2 z-[80] grid h-16 w-4 -translate-y-1/2 place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
-            edge === 'left' ? 'left-0 rounded-e-lg' : 'right-0 rounded-s-lg')}>
-          {edge === 'left' ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
+           className={cn('absolute top-1/2 z-[80] grid w-4 -translate-y-1/2 place-items-center border-0 bg-transparent p-0 touch-none',
+             edge === 'left' ? 'left-0' : 'right-0')}
+           style={{
+             height: `max(64px, ${fileDrawerSettings.handleLengthPercent}vh)`,
+             maxHeight: 'calc(100vh - 16px)',
+           }}>
+          <span aria-hidden="true"
+            className={cn('pointer-events-none grid w-full place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
+              edge === 'left' ? 'rounded-e-lg' : 'rounded-s-lg')}
+            style={{
+              height: `${fileDrawerSettings.handleLengthPercent}vh`,
+              minHeight: 20,
+              maxHeight: 'calc(100vh - 16px)',
+            }}>
+            {edge === 'left' ? <ChevronRight className="size-2.5" /> : <ChevronLeft className="size-2.5" />}
+          </span>
         </button>;
       })}
       {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (

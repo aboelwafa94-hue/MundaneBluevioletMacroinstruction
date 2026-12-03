@@ -10,6 +10,7 @@ export type WorkspaceFileDrawerSettings = {
   mode: WorkspaceFileDrawerMode;
   leftAction: WorkspaceFileDrawerAction;
   rightAction: WorkspaceFileDrawerAction;
+  handleLengthPercent: number;
   androidTouchZone: AndroidEdgeSwipeZone;
   androidTouchDistance: AndroidEdgeSwipeDistance;
 };
@@ -22,6 +23,7 @@ export const DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS: WorkspaceFileDrawerSettings
   mode: 'edge',
   leftAction: 'open-documents',
   rightAction: 'library',
+  handleLengthPercent: 5,
   androidTouchZone: 'wide',
   androidTouchDistance: 'balanced',
 };
@@ -45,6 +47,9 @@ export function normalizeWorkspaceFileDrawerSettings(value: unknown): WorkspaceF
     rightAction: drawerActions.has(saved.rightAction ?? '')
       ? saved.rightAction as WorkspaceFileDrawerAction
       : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.rightAction,
+    handleLengthPercent: Number.isFinite(saved.handleLengthPercent)
+      ? Math.max(2, Math.min(100, Math.round(saved.handleLengthPercent!)))
+      : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.handleLengthPercent,
     androidTouchZone: androidTouchZones.has(saved.androidTouchZone as AndroidEdgeSwipeZone)
       ? saved.androidTouchZone as AndroidEdgeSwipeZone
       : DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS.androidTouchZone,
