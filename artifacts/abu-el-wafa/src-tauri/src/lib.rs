@@ -535,6 +535,33 @@ fn send_windows_hotkey(modifiers: &[u16], key: u16) -> Result<(), String> {
   }
 }
 
+#[cfg(target_os = "android")]
+#[derive(serde::Deserialize)]
+struct LocalNetworkPermissionResult {
+  granted: bool,
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn local_sync_request_network_permission(
+  plugin: tauri::State<'_, tauri::plugin::PluginHandle<tauri::Wry>>,
+) -> Result<bool, String> {
+  let result = plugin
+    .run_mobile_plugin_async::<LocalNetworkPermissionResult>(
+      "requestLocalNetworkAccess",
+      serde_json::Value::Null,
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+  Ok(result.granted)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn local_sync_request_network_permission() -> bool {
+  true
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let builder = tauri::Builder::default()
@@ -544,6 +571,18 @@ pub fn run() {
   #[cfg(target_os = "android")]
   let builder = builder
     .plugin(tauri_plugin_android_fs::builder().build())
+    .plugin(
+      tauri::plugin::Builder::<tauri::Wry>::new("local-network-access")
+        .setup(|app, api| {
+          let handle = api.register_android_plugin(
+            "com.abuelwafa.studio",
+            "LocalNetworkPermissionPlugin",
+          )?;
+          app.manage(handle);
+          Ok(())
+        })
+        .build(),
+    )
     .manage(OpenedPdfUris::default());
 
   #[cfg(target_os = "windows")]
@@ -570,6 +609,7 @@ pub fn run() {
     desktop_overlay_toggle_visibility,
     desktop_overlay_set_active,
     local_sync::local_sync_get_snapshot,
+    local_sync_request_network_permission,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,
     local_sync::local_sync_refresh_pairing_code,
@@ -601,6 +641,7 @@ pub fn run() {
     system_bar_move,
     system_bar_action,
     local_sync::local_sync_get_snapshot,
+    local_sync_request_network_permission,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,
     local_sync::local_sync_refresh_pairing_code,
