@@ -5,6 +5,7 @@ import {
   applyStartupSplashPreset,
   clampStartupLayerPosition,
   createDefaultStartupSplashDesign,
+  hasStartupSplashChanges,
   normalizeStartupSplashDesign,
   startupTextContrastIssues,
 } from './startup-splash-design';
@@ -12,6 +13,8 @@ import {
 const splashStyle = new URL('../components/startup-splash.css', import.meta.url);
 const stageStyle = new URL('../components/startup-splash-stage.css', import.meta.url);
 const splashComponent = new URL('../components/startup-splash.tsx', import.meta.url);
+const startupEditor = new URL('../components/startup-screen-editor.tsx', import.meta.url);
+const settingsPage = new URL('../pages/settings-center.tsx', import.meta.url);
 
 test('startup screen covers the window without blocking the app and has a split loading indicator', async () => {
   const [splashCss, stageCss, component] = await Promise.all([
@@ -77,6 +80,22 @@ test('startup layout presets and drag positions keep layers inside the canvas', 
   assert.equal(normalized.portrait.x, 65);
   assert.equal(normalized.portrait.y, 60);
   assert.equal(normalized.texts.arabicName.x, 80);
+});
+
+test('changing or clearing only the startup image enables saving', () => {
+  const design = createDefaultStartupSplashDesign();
+  assert.equal(hasStartupSplashChanges(design, design), false, 'no changes stay clean');
+  assert.equal(hasStartupSplashChanges(design, design, true), true, 'a staged image or removal is a saveable change');
+  assert.equal(hasStartupSplashChanges({ ...design, preset: 'custom' }, design), true, 'design edits remain saveable');
+});
+
+test('startup image drafts are connected to the editor save state', async () => {
+  const [editor, page] = await Promise.all([
+    readFile(startupEditor, 'utf8'),
+    readFile(settingsPage, 'utf8'),
+  ]);
+  assert.match(editor, /hasStartupSplashChanges\(draft,\s*currentDesign,\s*hasPendingImageChanges\)/);
+  assert.match(page, /hasPendingImageChanges=\{Boolean\([\s\S]*?startupBackgroundCleared[\s\S]*?startupPortraitCleared/);
 });
 
 test('invalid and older startup settings normalize safely without losing the saved layer content', () => {

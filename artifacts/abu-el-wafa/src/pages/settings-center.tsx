@@ -1705,6 +1705,10 @@ export default function SettingsCenterPage() {
               defaultDesign={startupDefaultDesign}
               backgroundUrl={startupEditorBackgroundUrl}
               portraitUrl={startupEditorPortraitUrl}
+              hasPendingImageChanges={Boolean(
+                pendingStartupBackground || pendingStartupPortrait
+                || startupBackgroundCleared || startupPortraitCleared,
+              )}
               saving={startupSplashSaving}
               language={settings.language}
               onSave={(design) => void saveStartupSplashDraft(design)}
