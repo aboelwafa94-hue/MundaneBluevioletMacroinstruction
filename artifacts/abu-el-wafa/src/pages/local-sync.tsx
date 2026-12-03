@@ -206,6 +206,17 @@ export default function LocalSyncPage() {
   const remoteSharesRequest = useRef(0);
   const busyRef = useRef(false);
 
+  const ensureLocalNetworkPermission = useCallback(async () => {
+    if (!native) return false;
+    const granted = await invoke<boolean>('local_sync_request_network_permission');
+    if (!granted) {
+      setConnectionState('permission-required');
+      setErrorMessage(undefined);
+      return false;
+    }
+    return true;
+  }, [native]);
+
   const refreshSnapshot = useCallback(async () => {
     if (!native) return;
     const result = await invoke<NativeSnapshot>('local_sync_get_snapshot');
@@ -214,13 +225,14 @@ export default function LocalSyncPage() {
   }, [native, selectedPeerId]);
 
   const loadRemoteShares = useCallback(async (peerId: string) => {
+    if (!await ensureLocalNetworkPermission()) return;
     const requestId = ++remoteSharesRequest.current;
     const result = await invoke<Array<{ id: string; name: string }>>('local_sync_remote_shares', { peerId });
     if (requestId !== remoteSharesRequest.current) return;
     setRemoteShares(result.map((share) => ({ ...share })));
     setConnectionState('connected');
     setErrorMessage(undefined);
-  }, []);
+  }, [ensureLocalNetworkPermission]);
 
   useEffect(() => {
     if (!native) return;
@@ -316,6 +328,7 @@ export default function LocalSyncPage() {
     setBusy(true);
     setErrorMessage(undefined);
     try {
+      if (!await ensureLocalNetworkPermission()) return undefined;
       return await invoke<NativePeerPreview>('local_sync_preview_peer', { address });
     } catch (error) {
       setErrorMessage(friendlyError(error));
@@ -324,7 +337,7 @@ export default function LocalSyncPage() {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [native]);
+  }, [ensureLocalNetworkPermission, native]);
 
   const connectPeerForPairing = useCallback(async (address: string, code: string, fingerprint: string): Promise<boolean> => {
     if (!native || busyRef.current) return false;
@@ -333,6 +346,10 @@ export default function LocalSyncPage() {
     setErrorMessage(undefined);
     setConnectionState('connecting');
     try {
+      if (!await ensureLocalNetworkPermission()) {
+        setConnectionState('permission-required');
+        return false;
+      }
       const device = await invoke<NativeDevice>('local_sync_connect_peer', { address, code, fingerprint });
       setSnapshot((current) => current
         ? { ...current, devices: [...current.devices.filter((item) => item.id !== device.id), device] }
@@ -361,7 +378,7 @@ export default function LocalSyncPage() {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [loadRemoteShares, native]);
+  }, [ensureLocalNetworkPermission, loadRemoteShares, native]);
 
   const discoverNearbyPeers = useCallback(() => {
     if (!native || busyRef.current) return;
@@ -370,6 +387,7 @@ export default function LocalSyncPage() {
     setDiscoveringPeers(true);
     void runAction(async () => {
       try {
+        if (!await ensureLocalNetworkPermission()) return;
         const result = await invoke<NativeDiscoveredPeer[]>('local_sync_discover_peers');
         setDiscoveredPeers(result);
         if (!result.length) {
@@ -382,7 +400,7 @@ export default function LocalSyncPage() {
         setDiscoveringPeers(false);
       }
     });
-  }, [native, runAction]);
+  }, [ensureLocalNetworkPermission, native, runAction]);
 
   const addHistory = useCallback((job: TransferJob, state: LocalSyncHistoryEntry['state'], detailLabel: string) => {
     setHistory((current) => [{
@@ -401,6 +419,9 @@ export default function LocalSyncPage() {
         return [next, ...current.filter((item) => item.id !== currentJob.id)];
       });
       try {
+        if (!await ensureLocalNetworkPermission()) {
+          throw new Error('اسمح للتطبيق بالوصول إلى الشبكة المحلية لإكمال نقل الملفات.');
+        }
         if (currentJob.kind === 'download') {
           await invoke('local_sync_download_remote_file', {
             transferId: currentJob.id,
@@ -446,7 +467,7 @@ export default function LocalSyncPage() {
     };
     persistTransferJob(transferJobs.current, job);
     await runAttempt(job);
-  }, [addHistory]);
+  }, [addHistory, ensureLocalNetworkPermission]);
 
   const makeJob = useCallback((
     kind: TransferJob['kind'],
@@ -708,6 +729,10 @@ export default function LocalSyncPage() {
       if (selectedPeerId) await loadRemoteShares(selectedPeerId);
     }),
     onStartLocalHost: () => runAction(async () => {
+      if (!await ensureLocalNetworkPermission()) {
+        setConnectionState('permission-required');
+        return;
+      }
       setConnectionState('starting');
       const result = await invoke<NativeSnapshot>('local_sync_start_host');
       setSnapshot(result);
@@ -803,7 +828,11 @@ export default function LocalSyncPage() {
       discoveredPeers={discoveredPeers}
       discoveryError={discoveryError}
       discoveringPeers={discoveringPeers}
-      permissionMessage={!native ? 'افتح التطبيق المثبت على Windows أو Android لاستخدام الاتصال المحلي واختيار المجلدات بأمان. هذه المعاينة لا تشغّل نقل الملفات.' : undefined}
+      permissionMessage={!native
+        ? 'افتح التطبيق المثبت على Windows أو Android لاستخدام الاتصال المحلي واختيار المجلدات بأمان. هذه المعاينة لا تشغّل نقل الملفات.'
+        : connectionState === 'permission-required'
+          ? 'اسمح للتطبيق بالوصول إلى الشبكة المحلية من نافذة Android، ثم أعد محاولة إتاحة الجهاز أو الاتصال.'
+          : undefined}
       errorMessage={errorMessage ?? snapshot?.errorMessage}
       onSelectRemoteDevice={native ? selectPeer : () => undefined}
       {...nativeActions}
