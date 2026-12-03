@@ -4362,6 +4362,34 @@ function Workspace({
       setPage(cur + 1);
     }
   }, [activeTurnMode, isPdfFullscreen, page, meta?.kind, requestPptxTransition]);
+  const syncVisibleRangeOnScroll = useCallback(() => {
+    const el = containerRef.current, Lo = layoutRef.current;
+    if (!el || !Lo || !Lo.tops.length) return;
+
+    // A side-scrollbar drag can move beyond the mounted page window in one
+    // native scroll event. Mount the destination slots immediately; the
+    // heavier page and anchor bookkeeping stays coalesced in measure().
+    if (isPdfFullscreen) {
+      const visible = getVisiblePdfPageRange(Lo.tops, Lo.hs, el.scrollTop, el.clientHeight || 1);
+      setRange((current) => current.vf === visible.first && current.vl === visible.last
+        ? current
+        : { vf: visible.first, vl: visible.last });
+      return;
+    }
+
+    const position = Lo.horizontal ? el.scrollLeft : el.scrollTop;
+    const viewport = Lo.horizontal ? el.clientWidth || 1 : el.clientHeight || 1;
+    const starts = Lo.horizontal ? Lo.lefts : Lo.tops;
+    const extents = Lo.horizontal ? Lo.ws : Lo.hs;
+    const visible = getVisiblePdfPageRange(starts, extents, position, viewport, 0.38);
+    let vf = visible.first;
+    if (activeTurnMode === 'spread') {
+      while (vf > 0 && starts[vf - 1] === starts[vf]) vf--;
+    }
+    setRange((current) => current.vf === vf && current.vl === visible.last
+      ? current
+      : { vf, vl: visible.last });
+  }, [activeTurnMode, isPdfFullscreen]);
   const onScroll = useCallback(() => {
     if (containerRef.current) {
       if (horizontalPanLockedRef.current && containerRef.current.scrollWidth > containerRef.current.clientWidth) {
@@ -4373,6 +4401,7 @@ function Workspace({
       viewDataRef.current.scrollTop = containerRef.current.scrollTop;
       viewDataRef.current.scrollLeft = containerRef.current.scrollLeft;
     }
+    syncVisibleRangeOnScroll();
     scheduleViewSave();
     if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
@@ -4389,7 +4418,7 @@ function Workspace({
         };
       }
     });
-  }, [isPdfFullscreen, measure, page, scheduleViewSave]);
+  }, [isPdfFullscreen, measure, page, scheduleViewSave, syncVisibleRangeOnScroll]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
   // Optional frame timing: a rAF sampler that only runs while the surface is

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
   shouldDeferVisiblePageRaster,
 } from './scroll-settle.ts';
+
+const workspaceSource = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 
 test('a still reader rasterises a waiting page at its base delay', () => {
   noteScrollActivity(1000);
@@ -24,4 +27,15 @@ test('new visible-page rasters wait for scroll idle while direct page views stay
   assert.equal(shouldDeferVisiblePageRaster(0, true, SCROLL_SETTLE_IDLE_MS), false);
   assert.equal(shouldDeferVisiblePageRaster(0, false, 50), false);
   assert.equal(shouldDeferVisiblePageRaster(1, true, 50), false);
+});
+
+test('scroll events update the visible page window before frame-coalesced bookkeeping', () => {
+  const start = workspaceSource.indexOf('const onScroll = useCallback(() => {');
+  const end = workspaceSource.indexOf('}, [isPdfFullscreen, measure, page, scheduleViewSave, syncVisibleRangeOnScroll]);', start);
+  assert.ok(start >= 0 && end > start, 'workspace scroll handler must exist');
+  const body = workspaceSource.slice(start, end);
+  const sync = body.indexOf('syncVisibleRangeOnScroll();');
+  const frame = body.indexOf('requestAnimationFrame(');
+  assert.ok(sync >= 0, 'scroll handler must synchronize visible page slots immediately');
+  assert.ok(frame > sync, 'visible page slots must update before deferred measurement');
 });
