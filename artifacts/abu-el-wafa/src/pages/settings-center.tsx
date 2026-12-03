@@ -2800,6 +2800,17 @@ export default function SettingsCenterPage() {
               <ChoiceButtons value={workspaceFileDrawer.mode} testPrefix="workspace-file-drawer-mode"
                 onChange={(mode) => setWorkspaceFileDrawer((current) => ({ ...current, mode }))}
                 options={[{ value: 'handle', label: 'مقبض جانبي' }, { value: 'edge', label: 'سحب من الحافة' }]} />
+              {workspaceFileDrawer.mode === 'handle' && <div className="space-y-2 rounded-lg border border-border/70 bg-background/40 p-3">
+                <RangeField testId="slider-workspace-edge-handle-length" label="طول المقبض المرئي"
+                  value={workspaceFileDrawer.handleLengthPercent} min={2} max={100} step={1}
+                  onChange={(handleLengthPercent) => {
+                    setWorkspaceFileDrawer((current) => ({ ...current, handleLengthPercent }));
+                    markSaved();
+                  }} />
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  يتغير الجزء الظاهر فقط؛ مساحة اللمس والسحب تظل كبيرة لتسهيل الإمساك بالمقبض.
+                </p>
+              </div>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <SelectField label="السحب من الحافة اليمنى يفتح" value={workspaceFileDrawer.rightAction} testId="select-file-drawer-right-action"
                   onChange={(rightAction) => setWorkspaceFileDrawer((current) => ({ ...current, rightAction: rightAction as WorkspaceFileDrawerSettings['rightAction'] }))}
