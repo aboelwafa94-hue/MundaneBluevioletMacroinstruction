@@ -1059,6 +1059,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const suppressPaletteClickRef = useRef(false);
   const [draggedPaletteIndex, setDraggedPaletteIndex] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
+  const dragFrameRef = useRef<number | null>(null);
   const [toolbarPanning, setToolbarPanning] = useState(false);
   const toolbarPanRef = useRef<{
     pointerId: number; pointerType: string; axis: 'x' | 'y'; startX: number; startY: number;
@@ -1070,7 +1071,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const previousToolSelectionRef = useRef(toolSelectionSignature);
   const dragInfo = useRef<{
     ox: number; oy: number; pw: number; ph: number; w: number; h: number; boundsHeight: number; px: number; py: number;
-    startX: number; startY: number; moved: boolean; collapsedFloatingBar: boolean;
+    startX: number; startY: number; x: number; y: number; moved: boolean; collapsedFloatingBar: boolean;
   } | null>(null);
   const { dock } = p.state;
   const vertical = toolbarDockAxis(dock) === 'vertical';
@@ -1492,7 +1493,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       w: floatingWidth, h: r.height,
       boundsHeight: r.height + (horizontalScroll && !p.state.collapsed ? 30 : 0),
       px: pb.left, py: pb.top,
-      startX: e.clientX, startY: e.clientY, moved: false,
+      startX: e.clientX, startY: e.clientY, x: startX, y: r.top - pb.top, moved: false,
       collapsedFloatingBar: p.state.style === 'compact' && p.state.collapsed,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1502,12 +1503,23 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const onGripMove = (e: React.PointerEvent) => {
     const d = dragInfo.current; if (!d) return;
     if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 5) d.moved = true;
-    setDrag({
-      x: Math.max(0, Math.min(d.pw - d.w, e.clientX - d.px - d.ox)),
-      y: Math.max(0, Math.min(d.ph - d.boundsHeight, e.clientY - d.py - d.oy)),
+    d.x = Math.max(0, Math.min(d.pw - d.w, e.clientX - d.px - d.ox));
+    d.y = Math.max(0, Math.min(d.ph - d.boundsHeight, e.clientY - d.py - d.oy));
+    if (dragFrameRef.current !== null) return;
+    dragFrameRef.current = window.requestAnimationFrame(() => {
+      dragFrameRef.current = null;
+      const latest = dragInfo.current;
+      const root = rootRef.current;
+      if (!latest || !root) return;
+      root.style.left = `${latest.x}px`;
+      root.style.top = `${latest.y}px`;
     });
   };
   const onGripUp = (e: React.PointerEvent) => {
+    if (dragFrameRef.current !== null) {
+      window.cancelAnimationFrame(dragFrameRef.current);
+      dragFrameRef.current = null;
+    }
     const d = dragInfo.current; dragInfo.current = null;
     if (!d) { setDrag(null); return; }
     if (d.collapsedFloatingBar && !d.moved) { setDrag(null); return; }
@@ -1546,6 +1558,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       window.removeEventListener('pointercancel', up, true);
     };
   }, [drag]);
+  useEffect(() => () => {
+    if (dragFrameRef.current !== null) window.cancelAnimationFrame(dragFrameRef.current);
+  }, []);
   const onGripKey = (e: React.KeyboardEvent) => {
     if (p.presentation.locked) return;
     const step = e.shiftKey ? 40 : 12;
@@ -1627,7 +1642,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     <Tooltip>
       <TooltipTrigger asChild>
         <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
-          onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+          onPointerDown={onGripDown} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
           className={cn('toolbar-floating-grip grid place-items-center text-[hsl(216_16%_50%)] hover:text-[hsl(var(--gold))] cursor-grab active:cursor-grabbing touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', positionClass)}>
           <span aria-hidden="true" className={cn('toolbar-grip-line', vertical ? 'toolbar-grip-line-vertical' : 'toolbar-grip-line-horizontal')} />
         </button>
@@ -1752,7 +1767,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           aria-label={t(`فتح الشريط، الأداة الحالية: ${selectedToolLabel}`, `Expand floating bar; current tool: ${selectedToolLabel}`)}
           title={t(`اسحب لتحريك الشريط · ${selectedToolLabel}`, `Drag to move · ${selectedToolLabel}`)}
           onPointerDown={onGripDown}
-          onPointerMove={onGripMove}
           onPointerUp={onGripUp}
           onPointerCancel={onGripUp}
           onKeyDown={onGripKey}
@@ -3010,9 +3024,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         if (!gesture || gesture.pointerId !== event.pointerId) return;
         // Same pen dead zone as the toolbar pan: tap jitter must not become a reorder drag.
         const dragThreshold = gesture.pointerType === 'pen' ? 12 : 5;
+        let started = false;
         if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < dragThreshold) return;
         if (!gesture.dragging) {
           gesture.dragging = true;
+          started = true;
           onGripDown({
             button: event.button,
             clientX: gesture.startX,
@@ -3023,7 +3039,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         }
         event.preventDefault();
         event.stopPropagation();
-        onGripMove(event);
+        if (started) onGripMove(event);
       },
       onPointerUp: finish,
       onPointerCancel: finish,
@@ -3241,8 +3257,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         return;
       }
     }
+    let started = false;
     if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >= 7) {
       gesture.dragging = true;
+      started = true;
       onGripDown({
         button: 0, pointerId: gesture.pointerId, clientX: gesture.startX, clientY: gesture.startY,
         currentTarget: event.currentTarget,
@@ -3251,7 +3269,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (gesture.dragging) {
       event.preventDefault();
       event.stopPropagation();
-      onGripMove(event);
+      if (started) onGripMove(event);
     }
   };
   const onRadialCenterPointerUp = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -4052,7 +4070,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               onPointerDown={(event) => {
                 if ((event.target as HTMLElement).closest('[data-testid="button-radial-close"]')) return;
                 onGripDown(event);
-              }} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+              }} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
               className="radial-center-surface radial-c-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
               title={t('اسحب لتحريك الشريط؛ اضغط الدائرة للإغلاق', 'Drag to move; click the center to close')}>
@@ -4079,7 +4097,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 onPointerDown={(event) => {
                   if ((event.target as HTMLElement).closest('[data-testid="button-radial-close"]')) return;
                   onGripDown(event);
-                }} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+                }} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
                 className="radial-center-surface radial-classic-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
                 title={t('اسحب لتحريك الشريط؛ اضغط الوسط للإغلاق', 'Drag to move; click the center to close')}>
                 <button type="button" data-testid="button-radial-close" aria-label={t('إغلاق الأدوات', 'Close tools')} onClick={close}
@@ -4097,7 +4115,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 <X className="size-3.5" />
               </button>
               <button type="button" data-testid="button-radial-grip" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
-                disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+                disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
                 className="grid size-3.5 place-items-center rounded-full text-muted-foreground hover:text-[hsl(var(--gold))] touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-2.5" /></button>
             </div>}
       </>}
@@ -4235,7 +4253,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           <span className="radial-mode-label absolute -bottom-1 rounded-full px-1.5 py-0.5 text-[8px] font-semibold tracking-wide">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
         </button>
         <button type="button" data-testid="button-radial-grip-closed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
-          disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+          disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
           className="radial-closed-grip absolute -bottom-7 grid size-6 place-items-center rounded-full text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>
         <div className="absolute start-[60px] top-1">
           <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}

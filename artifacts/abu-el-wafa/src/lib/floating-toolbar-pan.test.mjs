@@ -17,6 +17,16 @@ test('Floating Bar can pan from tool buttons on touch without turning a drag int
   assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
 });
 
+test('toolbar dragging paints at animation-frame rate without rerendering for every pointer event', () => {
+  const moveHandler = component.slice(component.indexOf('const onGripMove ='), component.indexOf('const onGripUp ='));
+  assert.match(moveHandler, /window\.requestAnimationFrame/);
+  assert.match(moveHandler, /root\.style\.left = `\$\{latest\.x\}px`/);
+  assert.match(moveHandler, /root\.style\.top = `\$\{latest\.y\}px`/);
+  assert.doesNotMatch(moveHandler, /setDrag\(/);
+  assert.match(component, /window\.cancelAnimationFrame\(dragFrameRef\.current\)/);
+  assert.doesNotMatch(component, /onPointerMove=\{onGripMove\}/);
+});
+
 test('Shape library keeps wheel, pen, and touch scrolling with a narrow quiet scrollbar', () => {
   assert.match(component, /shape-picker-scroll max-h-\[min\(56dvh,24rem\)\][^"]*overflow-y-auto overscroll-contain/);
   assert.match(styles, /\.shape-picker-scroll\s*\{[^}]*scrollbar-width:\s*thin/s);
