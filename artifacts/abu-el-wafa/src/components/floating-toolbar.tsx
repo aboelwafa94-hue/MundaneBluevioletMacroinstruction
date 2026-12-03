@@ -3547,8 +3547,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     ...shapeEntries,
     ...utilityEntries,
   ];
-  const mateToolArcStart = mateFixedArcOnRight ? 100 : 80;
-  const mateToolArcEnd = mateFixedArcOnRight ? 260 : -80;
+  // The utility-menu ellipsis sits at 90°. Leave a 40° gap before the first
+  // tool so its touch target and option badge do not collide with that control.
+  // The X direction mirrors the same angular arc when the radial moves sides.
+  const mateToolArcStart = 130;
+  const mateToolArcEnd = 260;
   const mateArcLength = orbitRadius * (Math.abs(mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
   const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / (36 * mateSpacingFactor)) + 1));
   const mateMaxScrollStart = Math.max(0, mateEntries.length - mateVisibleCount);
