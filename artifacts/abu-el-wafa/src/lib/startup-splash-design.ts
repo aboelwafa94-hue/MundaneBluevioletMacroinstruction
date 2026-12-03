@@ -364,6 +364,14 @@ export function normalizeStartupSplashDesign(
   };
 }
 
+export function hasStartupSplashChanges(
+  draft: StartupSplashDesign,
+  saved: StartupSplashDesign,
+  hasPendingImageChanges = false,
+): boolean {
+  return hasPendingImageChanges || JSON.stringify(draft) !== JSON.stringify(saved);
+}
+
 export function applyStartupSplashPreset(
   current: StartupSplashDesign,
   preset: Exclude<StartupLayoutPreset, 'custom'>,

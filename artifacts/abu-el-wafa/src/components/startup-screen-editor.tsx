@@ -5,6 +5,7 @@ import {
 import {
   applyStartupSplashPreset,
   clampStartupLayerPosition,
+  hasStartupSplashChanges,
   normalizeStartupSplashDesign,
   startupTextContrastIssues,
   type StartupBackgroundKind,
@@ -27,6 +28,7 @@ export interface StartupScreenEditorProps {
   defaultDesign: StartupSplashDesign;
   backgroundUrl?: string | null;
   portraitUrl?: string | null;
+  hasPendingImageChanges?: boolean;
   saving: boolean;
   language?: 'ar' | 'en';
   onSave(design: StartupSplashDesign): void;
@@ -153,6 +155,7 @@ export function StartupScreenEditor({
   defaultDesign,
   backgroundUrl,
   portraitUrl,
+  hasPendingImageChanges = false,
   saving,
   language = 'ar',
   onSave,
@@ -169,7 +172,7 @@ export function StartupScreenEditor({
   const dragStart = useRef<StartupSplashDesign | null>(null);
   const inputId = language === 'ar' ? 'ar' : 'en';
   const currentJson = useMemo(() => JSON.stringify(currentDesign), [currentDesign]);
-  const dirty = JSON.stringify(draft) !== currentJson;
+  const dirty = hasStartupSplashChanges(draft, currentDesign, hasPendingImageChanges);
 
   useEffect(() => {
     const normalized = normalizeStartupSplashDesign(currentDesign);
