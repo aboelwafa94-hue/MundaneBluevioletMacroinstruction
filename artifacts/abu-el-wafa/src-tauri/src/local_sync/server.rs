@@ -40,6 +40,7 @@ const CERT_PORT: u16 = TLS_PORT - 1;
 pub(super) const MAX_TRANSFER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_PAIR_ATTEMPTS: u8 = 5;
 const PAIRING_LIFETIME_MS: u64 = 10 * 60 * 1000;
+const DISCOVERY_START_TIMEOUT_MS: u64 = 1500;
 
 #[derive(Clone)]
 struct ServerContext {
@@ -157,12 +158,20 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
   }
 
   let address_label = published_addresses.join("  ·  ");
-  let discovery_error = match discovery::start_responder(runtime.clone()).await {
-    Ok(task) => {
+  // Device discovery is optional: a slow or unavailable UDP bind must not prevent
+  // the host, QR pairing, or manual IP pairing from becoming available.
+  let discovery_error = match timeout(
+    Duration::from_millis(DISCOVERY_START_TIMEOUT_MS),
+    discovery::start_responder(runtime.clone()),
+  )
+  .await
+  {
+    Ok(Ok(task)) => {
       tasks.push(task);
       None
     }
-    Err(error) => Some(error),
+    Ok(Err(error)) => Some(error),
+    Err(_) => Some("تأخر بدء اكتشاف الأجهزة. يظل الربط عبر QR أو عنوان IP متاحاً.".to_string()),
   };
   let host = HostRuntime {
     address_label,

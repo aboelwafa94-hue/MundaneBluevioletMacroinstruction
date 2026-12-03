@@ -40,6 +40,12 @@ test('the local host readiness probe can never hang the start call', () => {
   assert.doesNotMatch(serverRs, /TcpStream::connect\([^)]*\)\s*\n\s*\.await\s*\n\s*\.map_err/);
 });
 
+test('slow optional UDP discovery cannot block QR and manual host pairing', () => {
+  assert.match(serverRs, /const DISCOVERY_START_TIMEOUT_MS: u64 = 1500;/);
+  assert.match(serverRs, /timeout\(\s*Duration::from_millis\(DISCOVERY_START_TIMEOUT_MS\),\s*discovery::start_responder\(runtime\.clone\(\)\),\s*\)/);
+  assert.match(serverRs, /تأخر بدء اكتشاف الأجهزة\. يظل الربط عبر QR أو عنوان IP متاحاً/);
+});
+
 test('a listener that failed to bind is reported instead of swallowed', () => {
   assert.doesNotMatch(serverRs, /let _ = axum_server::bind/);
   assert.match(serverRs, /Local sync certificate listener failed on/);
@@ -58,7 +64,22 @@ test('the screen shows the pairing code while the start call is still pending', 
   assert.match(syncPage, /const START_CODE_POLL_MS = 400;/);
   assert.match(syncPage, /const START_SETTLE_MS = 8000;/);
   assert.match(syncPage, /window\.setInterval\(\(\) => \{/);
-  assert.match(syncPage, /setConnectionState\(\(state\) => \(state === 'starting' \? 'host' : state\)\)/);
+  assert.match(syncPage, /setConnectionState\(\(state\) => \(state === 'starting' \|\| state === 'error' \? 'host' : state\)\)/);
   assert.match(syncPage, /await Promise\.race\(\[/);
   assert.match(syncPage, /window\.clearInterval\(poll\);/);
+});
+
+test('a late host start repairs the offline state after the UI fallback', () => {
+  assert.match(syncPage, /let startTimedOut = false;/);
+  assert.match(syncPage, /void started\.then\(\(result\) => \{\s*if \(!startTimedOut\) return;[\s\S]{0,160}setSnapshot\(result\)/);
+  assert.match(syncPage, /window\.clearTimeout\(settleTimer\)/);
+  const localSyncScreen = readFileSync(new URL('../components/local-sync-screen.tsx', import.meta.url), 'utf8');
+  assert.match(localSyncScreen, /data-testid="button-show-host-pairing-qr"/);
+  assert.match(localSyncScreen, /disabled=\{!props\.hostPairingCode\}/);
+});
+
+test('the QR panel explains when the host goes offline instead of spinning forever', () => {
+  const pairingDialog = readFileSync(new URL('../components/local-sync-pairing-dialog.tsx', import.meta.url), 'utf8');
+  assert.match(pairingDialog, /state-local-qr-host-unavailable/);
+  assert.match(pairingDialog, /!host\s*\?[\s\S]{0,220}أتح هذا الجهاز أولاً/);
 });
