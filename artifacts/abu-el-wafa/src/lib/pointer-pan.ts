@@ -32,6 +32,8 @@ export const POINTER_FLING_STOP_SPEED = 0.025;
 export const POINTER_VELOCITY_WINDOW_MS = 100;
 /** A frame that advances almost no time carries no movement; it must not consume the fling. */
 export const POINTER_FLING_MIN_FRAME_MS = 4;
+/** Preserve ordinary dropped-frame time without allowing a long background pause to jump the page. */
+export const POINTER_FLING_MAX_FRAME_MS = 80;
 /** Repeating a fast swipe within this window keeps part of the previous fling speed. */
 export const POINTER_FLING_CARRY_MS = 320;
 /** How much of the previous fling speed a repeated swipe keeps. */
@@ -162,7 +164,7 @@ export function dampPointerPanVelocity(
   return limitVelocity(velocityX * decay, velocityY * decay);
 }
 
-/** Integrate one bounded frame of pointer momentum, with exponential deceleration. */
+/** Integrate one bounded frame of pointer momentum with exact exponential deceleration. */
 export function pointerFlingStep(
   velocityX: number,
   velocityY: number,
@@ -172,12 +174,12 @@ export function pointerFlingStep(
   if (![velocityX, velocityY, elapsedMs].every(Number.isFinite)) {
     return { deltaX: 0, deltaY: 0, velocityX: 0, velocityY: 0 };
   }
-  const elapsed = Math.max(0, Math.min(32, elapsedMs));
+  const elapsed = Math.max(0, Math.min(POINTER_FLING_MAX_FRAME_MS, elapsedMs));
   const decay = Math.exp(-elapsed / POINTER_FLING_DECAY_MS);
   const velocity = limitVelocity(velocityX, velocityY, maxSpeed);
   return {
-    deltaX: velocity.velocityX * elapsed,
-    deltaY: velocity.velocityY * elapsed,
+    deltaX: velocity.velocityX * POINTER_FLING_DECAY_MS * (1 - decay),
+    deltaY: velocity.velocityY * POINTER_FLING_DECAY_MS * (1 - decay),
     velocityX: velocity.velocityX * decay,
     velocityY: velocity.velocityY * decay,
   };

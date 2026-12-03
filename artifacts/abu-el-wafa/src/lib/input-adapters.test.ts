@@ -6,7 +6,7 @@ import {
   shouldMoveSelectedAnnotationInScrollMode, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
 import {
-  applyPointerPan, canStartPointerPan, dampPointerPanVelocity, MAX_POINTER_FLING_SPEED, POINTER_FLING_DECAY_MS, pointerFlingStep,
+  applyPointerPan, canStartPointerPan, dampPointerPanVelocity, MAX_POINTER_FLING_SPEED, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, pointerFlingStep,
   pushPointerPanSample, pointerPanVelocityFromSamples, isPointerFlingActive, POINTER_FLING_MAX_MS,
   shouldStartPointerFling, shouldUsePointerMomentum, updatePointerPanVelocity,
 } from './pointer-pan';
@@ -111,13 +111,15 @@ test('horizontal pan lock blocks sideways movement but keeps vertical pan', () =
 test('touch fling advances quickly, decelerates, and bounds frame gaps', () => {
   const first = pointerFlingStep(1.2, -0.4, 16);
   const delayed = pointerFlingStep(1.2, -0.4, 200);
+  const firstDecay = Math.exp(-16 / POINTER_FLING_DECAY_MS);
+  const delayedDecay = Math.exp(-POINTER_FLING_MAX_FRAME_MS / POINTER_FLING_DECAY_MS);
   assert.deepEqual(first, {
-    deltaX: 19.2,
-    deltaY: -6.4,
-    velocityX: 1.2 * Math.exp(-16 / POINTER_FLING_DECAY_MS),
-    velocityY: -0.4 * Math.exp(-16 / POINTER_FLING_DECAY_MS),
+    deltaX: 1.2 * POINTER_FLING_DECAY_MS * (1 - firstDecay),
+    deltaY: -0.4 * POINTER_FLING_DECAY_MS * (1 - firstDecay),
+    velocityX: 1.2 * firstDecay,
+    velocityY: -0.4 * firstDecay,
   });
-  assert.equal(delayed.deltaX, 1.2 * 32);
+  assert.equal(delayed.deltaX, 1.2 * POINTER_FLING_DECAY_MS * (1 - delayedDecay));
   assert.equal(shouldStartPointerFling(0.4, 0), true);
   assert.equal(shouldStartPointerFling(0.1, 0.1), false);
   assert.equal(shouldStartPointerFling(Number.NaN, 1), false);

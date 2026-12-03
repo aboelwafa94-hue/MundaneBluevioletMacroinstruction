@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyPointerPan, carryFlingSpeed, clampFlingPosition, flingAxisVelocity, isPointerFlingActive,
   pointerFlingStep, shouldStartPointerFling, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
-  POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
+  POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
 } from './pointer-pan.ts';
 
 /** The fling loop as the workspace runs it now: float position, one write per frame, no read-back. */
@@ -101,6 +101,17 @@ test('a glide travels the same distance at 60Hz and 120Hz', () => {
   assert.ok(Math.abs(at60 - at120) / at60 < 0.03, `60Hz ${at60} vs 120Hz ${at120}`);
   const at90 = simulateGlide(4, 1000 / 90).position;
   assert.ok(Math.abs(at60 - at90) / at60 < 0.03, `60Hz ${at60} vs 90Hz ${at90}`);
+});
+
+test('fling distance is independent of frame grouping and includes normal frame gaps', () => {
+  const first = pointerFlingStep(4, 0, 16);
+  const split = pointerFlingStep(first.velocityX, 0, 50);
+  const combined = pointerFlingStep(4, 0, 66);
+  assert.ok(Math.abs(first.deltaX + split.deltaX - combined.deltaX) < 1e-9);
+  assert.equal(POINTER_FLING_MAX_FRAME_MS, 80);
+  const delayed = pointerFlingStep(4, 0, 200);
+  const bounded = pointerFlingStep(4, 0, POINTER_FLING_MAX_FRAME_MS);
+  assert.deepEqual(delayed, bounded, 'long pauses should be bounded rather than causing a large jump');
 });
 
 test('no frame in the middle of a glide stands still, and the last one is a fraction of a pixel step', () => {
