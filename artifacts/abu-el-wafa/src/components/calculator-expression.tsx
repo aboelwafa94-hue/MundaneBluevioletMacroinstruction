@@ -103,6 +103,25 @@ function outerGroupEnd(source: string) {
   return -1;
 }
 
+function isStandaloneFractionGroup(source: string) {
+  let depth = 0;
+  let slashCount = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === '(') depth++;
+    else if (char === ')') depth--;
+    else if (depth === 0 && char === '/') {
+      slashCount++;
+      if (slashCount > 1) return false;
+    } else if (depth === 0 && '+-*÷'.includes(char)) {
+      const previous = source[index - 1];
+      if ('+-'.includes(char) && (index === 0 || /[+\-*/^(,eE]/.test(previous))) continue;
+      return false;
+    }
+  }
+  return slashCount === 1;
+}
+
 function hasOnlyUnclosedLeadingGroup(source: string) {
   if (!source.startsWith('(')) return false;
   const openGroups: number[] = [];
@@ -196,7 +215,13 @@ function renderExpression(source: string, depth: number, offset: number, options
     );
   }
   if (groupEnd === source.length - 1) {
-    return <span className="calc-expression-group">{renderPlainText('(', offset, options)}<span>{renderExpression(source.slice(1, -1), depth + 1, offset + 1, options)}</span>{renderPlainText(')', offset + source.length - 1, options)}</span>;
+    const inner = source.slice(1, -1);
+    if (isStandaloneFractionGroup(inner)) {
+      // Keep parentheses for evaluation, but hide redundant grouping around a
+      // single stacked fraction so products read as "1 × [fraction]".
+      return renderExpression(inner, depth + 1, offset + 1, options);
+    }
+    return <span className="calc-expression-group">{renderPlainText('(', offset, options)}<span>{renderExpression(inner, depth + 1, offset + 1, options)}</span>{renderPlainText(')', offset + source.length - 1, options)}</span>;
   }
 
   const addIndex = lastTopLevelOperator(source, '+-');

@@ -12,7 +12,7 @@
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
 - [Brush Studio reference limits](brush-studio-reference-limits.md) — derive visible brush traits only; keep marks procedural and never assume unsupported pressure or tilt.
 - [Incremental drawing-engine development](incremental-drawing-engine.md) — improve the existing SVG renderer in focused stages; preserve stroke data and platform-specific behavior.
-- [Calculator fractions](calculator-fractions.md) — only the fraction key creates a stack; ordinary division stays inline, with bounded expression previews.
+- [Calculator fractions](calculator-fractions.md) — keep a coefficient outside a multiplied fraction; ordinary division stays inline and editable.
 - [Calculator size persistence](calculator-size-persistence.md) — preserve the user’s last chosen calculator dimensions across app restarts while fitting within the current screen.
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
 - [Solution-cover reveal](solution-cover-reveal.md) — keep a persistent edge handle for quarter-step vertical reveals; eye toggles full reveal/cover, deletion stays separate, and ink is untouched.

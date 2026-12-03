@@ -9,6 +9,7 @@ import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-sta
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
+import { fractionTemplateForInsertion } from '@/lib/calculator-fraction';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
 import { CALCULATOR_THEMES, normalizeCalculatorTheme, type CalculatorTheme } from '@/lib/calculator-theme';
 import { resolveThemePaletteRecord, themePaletteCalculatorCssVariables } from '@/lib/theme-palette-catalog';
@@ -583,6 +584,7 @@ function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange
     setError(null);
     setActiveFraction((current) => {
       if (s === '()/()') return { slashIndex: start + 2, part: 'numerator' };
+      if (s === '(()/())') return { slashIndex: start + 3, part: 'numerator' };
       if (s === '/') return { slashIndex: start, part: 'denominator' };
       if (!current || base !== expr || (start <= current.slashIndex && end > current.slashIndex)) return null;
       return { ...current, slashIndex: current.slashIndex + (start <= current.slashIndex ? s.length - (end - start) : 0) };
@@ -699,7 +701,14 @@ function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange
       case 'solve': insert('solve(,2)', 6); return;
       case 'integral': insert('integral(,0,1)', 9); return;
       case 'derivative': insert('d/dx(, 0)', 5); return;
-      case 'fraction': insert('()/()', 1); return;
+      case 'fraction': {
+        const fractionSource = justEval.current ? '' : expr;
+        const input = inputRef.current;
+        const cursor = justEval.current || !input ? fractionSource.length : input.selectionStart ?? fractionSource.length;
+        const template = fractionTemplateForInsertion(fractionSource, cursor);
+        insert(template.template, template.cursorOffset);
+        return;
+      }
       case 'logBase': insert('log(,)', 4); return;
       case 'preAns': insert('Ans'); return;
       case 'up': moveFractionPart('numerator'); return;
