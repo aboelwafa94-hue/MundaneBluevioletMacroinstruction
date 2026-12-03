@@ -83,14 +83,16 @@ test('each calculator theme is selectable and scoped to the calculator', async (
   assert.doesNotMatch(styles, /:root\[data-calculator-theme=/);
 });
 
-test('the minimized calculator keeps its touch target and restores the existing calculator', async () => {
+test('the minimized calculator restores, while closing it removes the restore bubble', async () => {
   const component = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   const bubbles = await readFile(new URL('../components/floating-bubble-stack.tsx', import.meta.url), 'utf8');
   const styles = await readFile(new URL('../components/calculator.css', import.meta.url), 'utf8');
 
   assert.match(component, /<CalculatorRestoreBubble visible=\{minimized && !open\} onOpen=\{restore\} theme=\{bubbleTheme\}/);
   assert.match(component, /const restore = useCallback\(\(\) => \{ setOpen\(true\); setMinimized\(false\); \}/);
-  assert.match(component, /onClose=\{\(\) => \{ setOpen\(false\); setMinimized\(true\); \}\}/);
+  assert.match(component, /onClose=\{\(\) => \{ setOpen\(false\); setMinimized\(false\); \}\}/);
+  assert.match(component, /onMinimize=\{\(\) => \{ setOpen\(false\); setMinimized\(true\); \}\}/);
+  assert.match(component, /aria-label=\{t\('إغلاق الحاسبة مع الاحتفاظ بالعمليات', 'Close calculator, keep calculations'\)\}/);
   assert.match(bubbles, /const BUBBLE_SIZE = 48/);
   assert.match(bubbles, /size-12 touch-none place-items-center/);
   assert.match(bubbles, /onClick=\{\(\) => \{\s*if \(ignoreClickRef\.current\) return;\s*restoreBubble\(bubble\);/);

@@ -151,7 +151,7 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
         {children}
         <CalculatorRestoreBubble visible={minimized && !open} onOpen={restore} theme={bubbleTheme} />
         <Calculator visible={open} pinned={pinned} fullscreen={isFullscreen} onTogglePinned={togglePinned} onThemeChange={syncBubbleTheme}
-          onClose={() => { setOpen(false); setMinimized(true); }}
+          onClose={() => { setOpen(false); setMinimized(false); }}
           onMinimize={() => { setOpen(false); setMinimized(true); }} />
       </Ctx.Provider>
     </FloatingBubbleProvider>
@@ -963,7 +963,7 @@ function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange
           {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
         </button>
         <button type="button" data-testid="button-calc-minimize" aria-label={t('تصغير مع الاحتفاظ بالعمليات', 'Minimize and keep calculations')} onClick={onMinimize} className="p-1.5 rounded-md hover:bg-secondary" title={t('تصغير', 'Minimize')}><Minus className="size-4" /></button>
-        <button type="button" data-testid="button-calc-close" aria-label={t('إخفاء الحاسبة دون مسح', 'Hide calculator without clearing')} onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إخفاء دون مسح', 'Hide without clearing')}><X className="size-4" /></button>
+        <button type="button" data-testid="button-calc-close" aria-label={t('إغلاق الحاسبة مع الاحتفاظ بالعمليات', 'Close calculator, keep calculations')} onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إغلاق الحاسبة', 'Close calculator')}><X className="size-4" /></button>
       </div>
 
       <div className={cn('calculator-body', showHist && isAndroidTauri && 'calculator-body--history')}>
