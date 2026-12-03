@@ -10,11 +10,11 @@ const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
 
-test('the fling physics are untouched: same speed, decay, ceiling and stop point', () => {
+test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
   assert.equal(MAX_POINTER_FLING_SPEED, 7);
   assert.equal(POINTER_FLING_DECAY_MS, 325);
   assert.equal(POINTER_FLING_MAX_MS, 2600);
-  assert.equal(POINTER_FLING_STOP_SPEED, 0.05);
+  assert.equal(POINTER_FLING_STOP_SPEED, 0.025);
   assert.equal(POINTER_FLING_CARRY_FACTOR, 0.55);
   assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
 });

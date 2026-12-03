@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyPointerPan, carryFlingSpeed, clampFlingPosition, flingAxisVelocity, isPointerFlingActive,
   pointerFlingStep, shouldStartPointerFling, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
-  POINTER_FLING_CARRY_MS, POINTER_FLING_MIN_FRAME_MS,
+  POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
 } from './pointer-pan.ts';
 
 /** The fling loop as the workspace runs it now: float position, one write per frame, no read-back. */
@@ -56,6 +56,16 @@ test('a slow drag releases almost no inertia, so it stays precise', () => {
   assert.ok(simulateFling(0.2) < simulateFling(4) / 10);
 });
 
+test('the finer stop threshold adds only a short, low-speed deceleration tail', () => {
+  assert.equal(POINTER_FLING_STOP_SPEED, 0.025);
+  assert.equal(isPointerFlingActive(POINTER_FLING_STOP_SPEED, 0), true);
+  assert.equal(isPointerFlingActive(POINTER_FLING_STOP_SPEED - 0.001, 0), false);
+  const addedTailMs = POINTER_FLING_DECAY_MS * Math.log(0.05 / POINTER_FLING_STOP_SPEED);
+  const addedTravelPx = (0.05 - POINTER_FLING_STOP_SPEED) * POINTER_FLING_DECAY_MS;
+  assert.ok(addedTailMs > 220 && addedTailMs < 230, `extra tail ${addedTailMs}ms`);
+  assert.ok(addedTravelPx < 9, `extra drift ${addedTravelPx}px`);
+});
+
 test('a frame that moved nothing only ends the fling at the scroll edge', () => {
   assert.equal(flingAxisVelocity(3, 48, false, 400, 1000), 3);
   assert.equal(flingAxisVelocity(3, 48, true, 400, 1000), 3);
@@ -99,7 +109,8 @@ test('no frame in the middle of a glide stands still, and the last one is a frac
   for (const frame of frames) assert.ok(Math.abs(frame.delta) > 0.05, `dead frame with delta ${frame.delta}`);
   const last = Math.abs(frames[frames.length - 1].delta);
   const first = Math.abs(frames[0].delta);
-  assert.ok(last < 1.2, `final step ${last}px is visible`);
+  assert.ok(POINTER_FLING_STOP_SPEED < 0.05, 'the glide should continue into a finer low-speed tail');
+  assert.ok(last < 0.5, `final step ${last}px should be hard to perceive`);
   assert.ok(last < first / 10, `final step ${last} is not a gentle tail from ${first}`);
   // Deceleration is monotonic: no frame moves further than the one before it.
   for (let i = 1; i < frames.length; i += 1) {
