@@ -2420,16 +2420,17 @@ function Workspace({
     lastTouchAt: studentTouchAt,
     now: Date.now(),
   });
-  // Android only: while a fling owns the frames, hold offscreen page rasters and
-  // keep the render window at its base size. The glide itself is untouched.
-  const flingRenderHoldRef = useRef(false);
-  const handleFlingStateChange = useCallback((active: boolean) => {
+  // Android only: defer offscreen page rasters during a finger drag and its
+  // following fling; visible pages keep their normal priority.
+  const scrollMotionRenderHoldRef = useRef(false);
+  const handleScrollMotionStateChange = useCallback((state: 'drag' | 'fling' | null) => {
     if (!androidAutoInputRouting) return;
-    flingRenderHoldRef.current = active;
+    const active = state !== null;
+    scrollMotionRenderHoldRef.current = active;
     setPdfRenderHold(active);
   }, [androidAutoInputRouting]);
   useEffect(() => () => {
-    flingRenderHoldRef.current = false;
+    scrollMotionRenderHoldRef.current = false;
     setPdfRenderHold(false);
   }, []);
   const {
@@ -2450,7 +2451,7 @@ function Workspace({
     isSelectedAnnotationTarget,
     meta?.kind === 'pptx' && layer === 'page' && pageSettings.turnMode !== 'continuous',
     horizontalPanLockedRef,
-    handleFlingStateChange,
+    handleScrollMotionStateChange,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
   // Edge tuck for the pen/hand toggle: near a side edge it hides half past the edge; a tap slides it out first.
@@ -4296,7 +4297,7 @@ function Workspace({
       const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
-      const nextPad = renderWindowForNeighbors(renderNeighborsRef.current, flingRenderHoldRef.current
+      const nextPad = renderWindowForNeighbors(renderNeighborsRef.current, scrollMotionRenderHoldRef.current
         ? { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }
         : renderWindowPadding(speed, extent || 1));
       setScrollPad((cur) => (cur.back === nextPad.back && cur.fwd === nextPad.fwd ? cur : nextPad));

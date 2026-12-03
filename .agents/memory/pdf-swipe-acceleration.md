@@ -3,8 +3,8 @@ name: PDF swipe acceleration
 description: Expected scroll behavior for fast and repeated reader swipes.
 ---
 
-Keep slow finger drags precise, but let a fast long swipe or several quick consecutive swipes travel across multiple PDF pages. Keep pinch-centering movement capped separately so stronger scroll acceleration does not make zoom gestures jump.
+On Android, keep one-finger contact movement 1:1 with the page; use release momentum, not extra gain during the drag, for longer travel. Preserve fast/repeated swipes across multiple pages and keep pinch-centering movement capped separately. Keep the custom touch route while the full-page annotation surface handles pen, palm rejection, and pinch; do not enable native WebView scrolling without device validation.
 
-**Why:** The user said reaching a distant page through one-by-one scrolling is too slow and asked for full-screen flicks and quick repeated swipes to advance several pages.
+**Why:** The user wants Huawei-like finger tracking without speed amplification, while retaining natural momentum and existing pen/multitouch behavior. Native WebView scrolling can claim or cancel the same pointer stream used by the full-page annotation overlay.
 
-**How to apply:** When changing reader acceleration, verify touch panning, wheel scrolling, and pinch-centering separately; preserve the user-facing acceleration toggle.
+**How to apply:** Keep Android direct touch at unity gain and base release velocity on actual movement. Preserve acceleration settings for other input paths; test touch panning, wheel scrolling, pinch-centering, writing, and palm rejection separately.

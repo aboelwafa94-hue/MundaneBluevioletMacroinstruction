@@ -20,6 +20,19 @@ export interface PointerPanMovement {
   movedY: boolean;
 }
 
+/** Android finger scrolling follows the contact; desktop and other inputs keep their configured gain. */
+export function pointerPanGain(
+  pointerType: string,
+  exactTouchScroll: boolean,
+  gain: number,
+  dragResistance: number,
+  boost: number,
+): number {
+  if (exactTouchScroll && pointerType === 'touch') return 1;
+  if (![gain, dragResistance, boost].every(Number.isFinite)) return 1;
+  return gain * (1 - Math.max(0, Math.min(80, dragResistance)) / 100) * boost;
+}
+
 /** Hard swipes should pass many pages, like native Android flings. */
 export const MAX_POINTER_FLING_SPEED = 7;
 /** Friction time constant (ms): a long tail, close to the Android scroller. */

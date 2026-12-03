@@ -29,7 +29,7 @@
 - [Radial laser migration](radial-laser-migration.md) — migrate the legacy laser shortcut once; preserve its removal after the new settings revision is saved.
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.
-- [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep slow drags precise while letting fast or repeated swipes cover multiple pages; do not amplify pinch-centering pans.
+- [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep Android finger tracking 1:1; use momentum for long travel and preserve the custom pen/palm/pinch route.
 - [PPTX touch gestures](pptx-touch-gesture-routing.md) — single-touch slide swipes must preserve multi-touch zoom and keep Android stylus writing out of navigation.
 - [Mixed-size PDF page jumps](pdf-page-geometry-jumps.md) — resolve uncached page dimensions through the destination before calculating its scroll position.
 - [Crystal-system shape library](crystal-system-shapes.md) — include all seven crystal systems and use one teal-and-gold geometric tool icon across the toolbar and radial menu.

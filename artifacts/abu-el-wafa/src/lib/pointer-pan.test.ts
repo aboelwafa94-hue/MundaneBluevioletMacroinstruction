@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyPointerPan, carryFlingSpeed, clampFlingPosition, flingAxisVelocity, isPointerFlingActive,
+  applyPointerPan, carryFlingSpeed, clampFlingPosition, flingAxisVelocity, isPointerFlingActive, pointerPanGain,
   pointerFlingStep, shouldStartPointerFling, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
 } from './pointer-pan.ts';
@@ -54,6 +54,12 @@ test('a fast swipe keeps its inertia after release instead of dying on the first
 test('a slow drag releases almost no inertia, so it stays precise', () => {
   assert.equal(shouldStartPointerFling(0.2, 0), false);
   assert.ok(simulateFling(0.2) < simulateFling(4) / 10);
+});
+
+test('Android finger tracking stays 1:1 while other pointer settings remain unchanged', () => {
+  assert.equal(pointerPanGain('touch', true, 1.5525, 65, 2.8), 1);
+  assert.ok(Math.abs(pointerPanGain('touch', false, 1.5, 20, 2) - 2.4) < 1e-9);
+  assert.ok(Math.abs(pointerPanGain('pen', true, 1.5, 20, 2) - 2.4) < 1e-9);
 });
 
 test('the finer stop threshold adds only a short, low-speed deceleration tail', () => {
