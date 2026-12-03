@@ -716,6 +716,7 @@ export default function WorkspaceRoute() {
       mode,
       anchorDocId,
       selectedDocId,
+      allowDuplicatePdf: mode === 'split' && selectedDoc.kind === 'pdf',
     });
     if (!nextLayout) {
       toast({ title: t('اختر ملفًا مختلفًا عن الملف الحالي لهذا الوضع', 'Choose a different file for this view mode') });

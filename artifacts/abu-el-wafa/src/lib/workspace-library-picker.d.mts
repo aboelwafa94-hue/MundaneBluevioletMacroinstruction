@@ -3,6 +3,7 @@ export type WorkspaceLibraryPickRequest = {
   mode: WorkspaceOpenMode;
   anchorDocId: string;
   selectedDocId: string;
+  allowDuplicatePdf?: boolean;
 };
 
 export function applyWorkspaceLibraryPickToLayout<T extends object>(

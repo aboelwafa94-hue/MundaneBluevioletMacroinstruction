@@ -1191,7 +1191,9 @@ export function WorkspaceLibraryPicker({
   const [kind, setKind] = useState<'all' | 'pdf' | 'pptx' | 'note'>('all');
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const density = normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_PREFERENCES_KEY, {}).density);
-  const anchorTitle = documents.find((doc) => doc.id === anchorDocId)?.title ?? '';
+  const anchorDoc = documents.find((doc) => doc.id === anchorDocId);
+  const anchorTitle = anchorDoc?.title ?? '';
+  const canDuplicateAnchorPdf = mode === 'split' && anchorDoc?.kind === 'pdf';
   const folderPath = useMemo(() => folderPathParts(currentFolderId, folders), [currentFolderId, folders]);
   const visibleFolders = useMemo(() => folders.filter((folder) => {
     if (!query.trim() && (folder.parentId ?? null) !== currentFolderId) return false;
@@ -1199,7 +1201,7 @@ export function WorkspaceLibraryPicker({
     return matchesLibrarySearch(folder.name, fullPath, query);
   }), [currentFolderId, folders, query]);
   const visible = useMemo(() => documents.filter((doc) => {
-    if (mode !== 'single' && doc.id === anchorDocId) return false;
+    if (mode !== 'single' && doc.id === anchorDocId && !(mode === 'split' && doc.kind === 'pdf')) return false;
     if (kind !== 'all' && doc.kind !== kind) return false;
     if (!query.trim() && currentFolderId && doc.folderId !== currentFolderId) return false;
     const path = folderPathLabel(folders.find((folder) => folder.id === doc.folderId), folders);
@@ -1229,7 +1231,9 @@ export function WorkspaceLibraryPicker({
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {mode === 'single'
               ? t('اختر من كتبك وملفاتك الموجودة في المكتبة.', 'Select from the books and files in your library.')
-              : t(`الملف الحالي: ${anchorTitle}. اختر ملفًا آخر.`, `Current file: ${anchorTitle}. Choose a different file.`)}
+              : canDuplicateAnchorPdf
+                ? t(`الملف الحالي: ${anchorTitle}. اختر ملفًا آخر أو افتح نسخة ثانية من PDF نفسه.`, `Current PDF: ${anchorTitle}. Choose another file or open a second view of this PDF.`)
+                : t(`الملف الحالي: ${anchorTitle}. اختر ملفًا آخر.`, `Current file: ${anchorTitle}. Choose a different file.`)}
           </p>
         </DialogHeader>
 
@@ -1325,6 +1329,9 @@ export function WorkspaceLibraryPicker({
                       index={index}
                       density={density}
                       folders={folders}
+                      pickerHint={mode === 'split' && doc.id === anchorDocId && doc.kind === 'pdf'
+                        ? t('فتح نسخة ثانية', 'Open a second view')
+                        : undefined}
                       onOpen={() => { void onSelect(doc.id); }}
                       onFav={() => undefined}
                       onRename={() => undefined}
@@ -1595,10 +1602,10 @@ function PickerMiniThumb({ doc }: { doc: DocMeta }) {
   );
 }
 
-function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive, pickerMode = false, onTitleLongPress }: {
+function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDelete, onMove, onNewFolder, draggable, onDragStart, onDragEnd, onDrop, onDragOver, onDragLeave, dropActive, pickerMode = false, pickerHint, onTitleLongPress }: {
   doc: DocMeta; index: number; density: LibraryDensity; folders: Folder[]; onOpen: () => void; onFav: () => void; onRename: () => void; onDelete: () => void; onMove: (fid: string | null) => void; onNewFolder: () => void;
   draggable: boolean; onDragStart: (event: React.DragEvent<HTMLDivElement>) => void; onDragEnd: () => void; onDrop: (event: React.DragEvent<HTMLDivElement>) => void; onDragOver: (event: React.DragEvent<HTMLDivElement>) => void; onDragLeave: () => void; dropActive: boolean;
-  pickerMode?: boolean; onTitleLongPress?: () => void;
+  pickerMode?: boolean; pickerHint?: string; onTitleLongPress?: () => void;
 }) {
   const { t, language } = useSettings();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -1626,7 +1633,7 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
       <div className="relative">
         <Tooltip>
           <TooltipTrigger asChild>
-            <button data-testid={`button-open-${doc.id}`} aria-label={doc.title} onClick={onOpen} className={cn('block w-full aspect-[3/4] overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring', density === 'compact' ? 'rounded-md' : 'rounded-lg')}>
+            <button data-testid={`button-open-${doc.id}`} aria-label={pickerHint ? `${doc.title} — ${pickerHint}` : doc.title} onClick={onOpen} className={cn('block w-full aspect-[3/4] overflow-hidden bg-[hsl(var(--paper))] shadow-[0_10px_30px_-14px_hsl(222_60%_2%/0.9)] ring-1 ring-[hsl(220_30%_30%/0.5)] transition-transform duration-200 group-hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-ring', density === 'compact' ? 'rounded-md' : 'rounded-lg')}>
               {doc.thumbnail ? (
                 <img src={doc.thumbnail} alt={doc.title} loading="lazy" className={cn('w-full h-full object-top', pickerMode ? 'object-contain' : 'object-cover')} />
               ) : doc.kind === 'pptx' ? (
@@ -1651,6 +1658,7 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
                 {doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
               </span>
               {doc.sample && <span className="absolute top-2 start-2 text-[10px] px-1.5 py-0.5 rounded bg-[hsl(var(--gold))] text-[hsl(220_45%_10%)] font-semibold">{t('عينة مدمجة', 'Built-in sample')}</span>}
+              {pickerHint && <span data-testid={`workspace-library-picker-same-pdf-${doc.id}`} className="absolute top-2 end-2 rounded bg-[hsl(var(--petrol))] px-1.5 py-1 text-[10px] font-semibold text-white">{pickerHint}</span>}
             </button>
           </TooltipTrigger>
           <TooltipContent side="top" sideOffset={8} data-testid={`tooltip-library-file-${doc.id}`}>
@@ -1659,6 +1667,7 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
               {doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
               {' · '}{t(`${doc.pageCount} صفحة`, `${doc.pageCount} pages`)}
             </span>
+            {pickerHint && <span className="mt-1 block text-xs font-normal text-[hsl(var(--gold))]">{pickerHint}</span>}
           </TooltipContent>
         </Tooltip>
         {!pickerMode && <button data-testid={`button-favorite-${doc.id}`} onClick={onFav} aria-pressed={doc.favorite}
@@ -1670,7 +1679,7 @@ function DocCard({ doc, index, density, folders, onOpen, onFav, onRename, onDele
       </div>
       <div className="mt-1.5 flex items-start gap-1 rounded-lg border border-border/30 bg-card/65 px-2 py-1.5 backdrop-blur-sm">
         <div className="min-w-0 flex-1">
-          <button onClick={onOpen} aria-label={doc.title} className={cn('min-h-[2.5em] w-full text-start font-medium transition-colors hover:text-[hsl(var(--gold))]', density === 'large' ? 'text-sm' : density === 'compact' ? 'text-xs' : 'text-[13px]')}>
+          <button onClick={onOpen} aria-label={pickerHint ? `${doc.title} — ${pickerHint}` : doc.title} className={cn('min-h-[2.5em] w-full text-start font-medium transition-colors hover:text-[hsl(var(--gold))]', density === 'large' ? 'text-sm' : density === 'compact' ? 'text-xs' : 'text-[13px]')}>
             <LibraryNameMarquee name={doc.title} maxLines={2} textClassName="leading-snug" className="min-h-[2.5em] w-full" testId={`library-doc-name-${doc.id}`} />
           </button>
           <div className={cn('mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground', density === 'compact' ? 'text-[10px]' : density === 'large' ? 'text-xs' : 'text-[11px]')}>

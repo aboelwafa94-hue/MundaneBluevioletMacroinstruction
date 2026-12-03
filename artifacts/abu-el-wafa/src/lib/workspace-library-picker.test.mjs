@@ -60,14 +60,39 @@ test('split, floating, and compare keep the active file and other open tabs', ()
   }
 });
 
-test('same-file secondary picks are rejected without changing the workspace', () => {
+test('the same PDF can open in both split panes only when explicitly allowed', () => {
   const current = layout();
   assert.equal(
     applyWorkspaceLibraryPickToLayout(current, { mode: 'split', anchorDocId: 'current', selectedDocId: 'current' }),
     null,
   );
+  const result = applyWorkspaceLibraryPickToLayout(current, {
+    mode: 'split',
+    anchorDocId: 'current',
+    selectedDocId: 'current',
+    allowDuplicatePdf: true,
+  });
+  assert.equal(result?.mode, 'split');
+  assert.equal(result?.primaryId, 'current');
+  assert.equal(result?.secondaryId, 'current');
+  assert.deepEqual(result?.openIds, ['current', 'older']);
+  assert.equal(result?.activePane, 'primary');
   assert.equal(current.secondaryId, null);
   assert.deepEqual(current.openIds, ['current', 'older']);
+});
+
+test('same-file selection remains unavailable for floating and compare modes', () => {
+  for (const mode of ['floating', 'compare']) {
+    assert.equal(
+      applyWorkspaceLibraryPickToLayout(layout(), {
+        mode,
+        anchorDocId: 'current',
+        selectedDocId: 'current',
+        allowDuplicatePdf: true,
+      }),
+      null,
+    );
+  }
 });
 
 test('a different active secondary file keeps its document-level view when moved into the primary pane', () => {
@@ -141,6 +166,9 @@ test('the picker is a floating dialog in the workspace and reuses the library bo
   assert.match(library, /workspace-library-picker-folder-\$\{folder\.id\}/);
   assert.match(library, /setCurrentFolderId\(folder\.id\)/);
   assert.match(library, /LIBRARY_DENSITY_LAYOUTS\[density\]\.minCardWidth \+ 12/);
+  assert.match(library, /mode === 'split' && doc\.id === anchorDocId && doc\.kind === 'pdf'/);
+  assert.match(library, /workspace-library-picker-same-pdf-\$\{doc\.id\}/);
+  assert.match(workspace, /allowDuplicatePdf: mode === 'split' && selectedDoc\.kind === 'pdf'/);
   assert.match(library, /اختر الملف الذي سيظهر بجانب الملف الحالي/);
   assert.match(library, /اختر الملف الذي تريد فتحه في نافذة عائمة/);
   assert.match(library, /اختر الملف الذي تريد مقارنته بالملف الحالي/);

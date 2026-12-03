@@ -7,7 +7,10 @@ export function applyWorkspaceLibraryPickToLayout(layout, request) {
     || !Array.isArray(layout.openIds)) return null;
   const selectedDocId = request.selectedDocId;
   const anchorDocId = layout.openIds.includes(request.anchorDocId) ? request.anchorDocId : layout.primaryId;
-  if (request.mode !== 'single' && (!anchorDocId || selectedDocId === anchorDocId)) return null;
+  const duplicatePdfSplit = request.mode === 'split'
+    && request.allowDuplicatePdf === true
+    && selectedDocId === anchorDocId;
+  if (request.mode !== 'single' && (!anchorDocId || (selectedDocId === anchorDocId && !duplicatePdfSplit))) return null;
   const openIds = layout.openIds.includes(selectedDocId) ? layout.openIds : [...layout.openIds, selectedDocId];
   if (request.mode === 'single') {
     const primaryViewSource = (layout.mode === 'split' || layout.mode === 'compare')
