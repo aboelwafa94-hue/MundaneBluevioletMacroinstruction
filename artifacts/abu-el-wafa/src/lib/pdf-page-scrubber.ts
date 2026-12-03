@@ -24,6 +24,68 @@ export type PdfScrubberInsets = {
   left: number;
 };
 
+export type PdfScrubberPanelPosition = {
+  top: number;
+  left: number;
+};
+
+export function clampPdfScrubberPanelPosition(input: {
+  position: PdfScrubberPanelPosition;
+  panelWidth: number;
+  panelHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  margin?: number;
+}): PdfScrubberPanelPosition {
+  const { position, panelWidth, panelHeight, viewportWidth, viewportHeight, margin = 8 } = input;
+  const maxLeft = Math.max(margin, viewportWidth - panelWidth - margin);
+  const maxTop = Math.max(margin, viewportHeight - panelHeight - margin);
+  return {
+    left: Math.min(maxLeft, Math.max(margin, Number.isFinite(position.left) ? position.left : margin)),
+    top: Math.min(maxTop, Math.max(margin, Number.isFinite(position.top) ? position.top : margin)),
+  };
+}
+
+export function positionPdfScrubberPanel(input: {
+  axis: 'horizontal' | 'vertical';
+  anchor: PdfScrubberRect;
+  panelWidth: number;
+  panelHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  gap?: number;
+  margin?: number;
+}): PdfScrubberPanelPosition {
+  const { axis, anchor, panelWidth, panelHeight, viewportWidth, viewportHeight, gap = 8, margin = 8 } = input;
+  let left: number;
+  let top: number;
+
+  if (axis === 'vertical') {
+    const leftSide = anchor.left - panelWidth - gap;
+    const rightSide = anchor.right + gap;
+    const fitsLeft = leftSide >= margin;
+    const fitsRight = rightSide + panelWidth <= viewportWidth - margin;
+    left = fitsLeft ? leftSide : fitsRight ? rightSide : leftSide;
+    top = anchor.top + (anchor.bottom - anchor.top - panelHeight) / 2;
+  } else {
+    const above = anchor.top - panelHeight - gap;
+    const below = anchor.bottom + gap;
+    const fitsAbove = above >= margin;
+    const fitsBelow = below + panelHeight <= viewportHeight - margin;
+    top = fitsAbove ? above : fitsBelow ? below : above;
+    left = anchor.left + (anchor.right - anchor.left - panelWidth) / 2;
+  }
+
+  return clampPdfScrubberPanelPosition({
+    position: { top, left },
+    panelWidth,
+    panelHeight,
+    viewportWidth,
+    viewportHeight,
+    margin,
+  });
+}
+
 export function computePdfPageScrubberInsets(input: {
   axis: 'horizontal' | 'vertical';
   host: PdfScrubberRect;

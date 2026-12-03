@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { computePdfPageScrubberInsets, pageAtScrubberProgress, pageScrubberProgress } from '@/lib/pdf-page-scrubber';
+import { createPortal } from 'react-dom';
+import { Check, CornerDownLeft, GripVertical, X } from 'lucide-react';
+import { useSettings } from '@/lib/settings';
+import {
+  clampPdfScrubberPanelPosition,
+  computePdfPageScrubberInsets,
+  pageAtScrubberProgress,
+  pageScrubberProgress,
+  positionPdfScrubberPanel,
+  type PdfScrubberPanelPosition,
+} from '@/lib/pdf-page-scrubber';
 
 type PdfPageScrubberProps = {
   page: number;
@@ -13,7 +23,6 @@ type PdfPageScrubberProps = {
   isFullscreen: boolean;
   label: (page: number, pageCount: number) => string;
   onNavigate: (page: number) => void;
-  onRequestPageInput: (page: number) => void;
 };
 
 export function PdfPageScrubber({
@@ -28,19 +37,28 @@ export function PdfPageScrubber({
   isFullscreen,
   label,
   onNavigate,
-  onRequestPageInput,
 }: PdfPageScrubberProps) {
+  const { t } = useSettings();
   const [expanded, setExpanded] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [previewPage, setPreviewPage] = useState(page);
   const [measuredInsets, setMeasuredInsets] = useState({ top: insetTop, right: insetRight, bottom: insetBottom, left: insetLeft });
+  const [pageInputOpen, setPageInputOpen] = useState(false);
+  const [pageInputValue, setPageInputValue] = useState(String(page));
+  const [pageInputError, setPageInputError] = useState('');
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
+  const [panelPosition, setPanelPosition] = useState<PdfScrubberPanelPosition>();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const pageInputRef = useRef<HTMLInputElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const pointerStartRef = useRef({ x: 0, y: 0 });
   const movedRef = useRef(false);
   const suppressClickRef = useRef(false);
-  const expandedAtPointerDownRef = useRef(false);
+  const pageInputOpenRef = useRef(false);
+  const panelDragRef = useRef<{ pointerId: number; startX: number; startY: number; origin: PdfScrubberPanelPosition } | null>(null);
   const hideTimerRef = useRef<number | null>(null);
 
   const clearHideTimer = useCallback(() => {
@@ -50,21 +68,99 @@ export function PdfPageScrubber({
     }
   }, []);
 
+  const closePageInput = useCallback(() => {
+    pageInputOpenRef.current = false;
+    setPageInputOpen(false);
+    setPageInputError('');
+  }, []);
+
+  const openPageInput = useCallback(() => {
+    clearHideTimer();
+    pageInputOpenRef.current = true;
+    setExpanded(true);
+    setPageInputValue(String(previewPage));
+    setPageInputError('');
+    setPanelPosition(undefined);
+    setPortalHost(document.fullscreenElement instanceof HTMLElement
+      ? document.fullscreenElement
+      : document.body);
+    setPageInputOpen(true);
+  }, [clearHideTimer, previewPage]);
+
   const revealTemporarily = useCallback(() => {
     clearHideTimer();
     setExpanded(true);
     hideTimerRef.current = window.setTimeout(() => {
-      if (pointerIdRef.current === null) setExpanded(false);
+      if (pointerIdRef.current === null && !pageInputOpenRef.current) setExpanded(false);
       hideTimerRef.current = null;
     }, 1000);
   }, [clearHideTimer]);
 
   useEffect(() => {
     setPreviewPage(page);
+    if (!pageInputOpenRef.current) setPageInputValue(String(page));
     revealTemporarily();
   }, [page, revealTemporarily]);
 
   useEffect(() => () => clearHideTimer(), [clearHideTimer]);
+
+  useLayoutEffect(() => {
+    if (!pageInputOpen || !portalHost) return;
+    const panel = panelRef.current;
+    const anchor = thumbRef.current?.getBoundingClientRect();
+    if (!panel || !anchor) return;
+
+    const size = {
+      panelWidth: panel.offsetWidth || 232,
+      panelHeight: panel.offsetHeight || 340,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+    setPanelPosition((current) => current
+      ? clampPdfScrubberPanelPosition({ position: current, ...size })
+      : positionPdfScrubberPanel({
+        axis,
+        anchor: { left: anchor.left, top: anchor.top, right: anchor.right, bottom: anchor.bottom },
+        ...size,
+      }));
+    pageInputRef.current?.focus({ preventScroll: true });
+    pageInputRef.current?.select();
+
+    const clampCurrentPosition = () => {
+      const currentPanel = panelRef.current;
+      if (!currentPanel) return;
+      setPanelPosition((current) => current
+        ? clampPdfScrubberPanelPosition({
+          position: current,
+          panelWidth: currentPanel.offsetWidth,
+          panelHeight: currentPanel.offsetHeight,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        })
+        : current);
+    };
+    window.addEventListener('resize', clampCurrentPosition);
+    return () => window.removeEventListener('resize', clampCurrentPosition);
+  }, [axis, pageInputOpen, portalHost]);
+
+  useEffect(() => {
+    if (!pageInputOpen) return;
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node
+        && (panelRef.current?.contains(target) || hostRef.current?.contains(target))) return;
+      closePageInput();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePageInput();
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [closePageInput, pageInputOpen]);
 
   useLayoutEffect(() => {
     const host = hostRef.current?.parentElement;
@@ -161,11 +257,11 @@ export function PdfPageScrubber({
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     event.preventDefault();
     event.stopPropagation();
+    if (pageInputOpenRef.current) closePageInput();
     pointerIdRef.current = event.pointerId;
     pointerStartRef.current = { x: event.clientX, y: event.clientY };
     movedRef.current = false;
     suppressClickRef.current = false;
-    expandedAtPointerDownRef.current = expanded;
     setDragging(true);
     clearHideTimer();
     setExpanded(true);
@@ -207,8 +303,7 @@ export function PdfPageScrubber({
       suppressClickRef.current = false;
       return;
     }
-    if (expandedAtPointerDownRef.current) onRequestPageInput(previewPage);
-    else revealTemporarily();
+    openPageInput();
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -221,7 +316,7 @@ export function PdfPageScrubber({
     else if (event.key === 'End') nextPage = pageCount;
     else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onRequestPageInput(previewPage);
+      openPageInput();
       return;
     }
     if (nextPage !== null) {
@@ -230,6 +325,79 @@ export function PdfPageScrubber({
       onNavigate(nextPage);
       revealTemporarily();
     }
+  };
+
+  const submitPageInput = () => {
+    const requestedPage = Number.parseInt(pageInputValue, 10);
+    if (!Number.isFinite(requestedPage) || requestedPage < 1 || requestedPage > pageCount) {
+      setPageInputError(t(`أدخل رقمًا من 1 إلى ${pageCount}.`, `Enter a page from 1 to ${pageCount}.`));
+      return;
+    }
+    setPreviewPage(requestedPage);
+    setPageInputValue(String(requestedPage));
+    closePageInput();
+    onNavigate(requestedPage);
+  };
+
+  const editPageInput = (insert: string, removeSelection = false) => {
+    const input = pageInputRef.current;
+    if (!input) return;
+    const start = input.selectionStart ?? pageInputValue.length;
+    const end = input.selectionEnd ?? start;
+    let next: string;
+    let caret: number;
+    if (removeSelection) {
+      if (start !== end) {
+        next = pageInputValue.slice(0, start) + pageInputValue.slice(end);
+        caret = start;
+      } else if (start > 0) {
+        next = pageInputValue.slice(0, start - 1) + pageInputValue.slice(end);
+        caret = start - 1;
+      } else return;
+    } else {
+      next = pageInputValue.slice(0, start) + insert + pageInputValue.slice(end);
+      caret = start + insert.length;
+    }
+    setPageInputValue(next);
+    setPageInputError('');
+    requestAnimationFrame(() => {
+      if (document.activeElement === input) input.setSelectionRange(caret, caret);
+    });
+  };
+
+  const startPanelDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    if (!panelPosition) return;
+    event.preventDefault();
+    event.stopPropagation();
+    panelDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin: panelPosition,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const movePanel = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = panelDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    const panel = panelRef.current;
+    setPanelPosition(clampPdfScrubberPanelPosition({
+      position: {
+        left: drag.origin.left + event.clientX - drag.startX,
+        top: drag.origin.top + event.clientY - drag.startY,
+      },
+      panelWidth: panel?.offsetWidth ?? 232,
+      panelHeight: panel?.offsetHeight ?? 340,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    }));
+  };
+
+  const endPanelDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (panelDragRef.current?.pointerId === event.pointerId) panelDragRef.current = null;
   };
 
   if (pageCount <= 1) return null;
@@ -251,6 +419,7 @@ export function PdfPageScrubber({
     };
 
   return (
+    <>
     <div
       ref={hostRef}
       data-testid="pdf-page-scrubber"
@@ -273,9 +442,12 @@ export function PdfPageScrubber({
         {expanded && <div className={`absolute rounded-full bg-[hsl(var(--gold)/0.58)] shadow-[0_0_10px_hsl(var(--gold)/0.4)] ${axis === 'vertical' ? 'inset-y-0 left-1/2 w-1 -translate-x-1/2' : 'inset-x-0 top-0 h-1'}`} />}
       </div>
       <button
+        ref={thumbRef}
         type="button"
         role="slider"
         data-testid="pdf-page-scrubber-thumb"
+        aria-haspopup="dialog"
+        aria-expanded={pageInputOpen}
         aria-label={label(previewPage, pageCount)}
         aria-valuemin={1}
         aria-valuemax={pageCount}
@@ -303,5 +475,126 @@ export function PdfPageScrubber({
           </span>}
       </button>
     </div>
+    {pageInputOpen && portalHost && createPortal(
+      <div
+        ref={panelRef}
+        data-testid="pdf-scrubber-page-keypad"
+        role="dialog"
+        aria-label={t('إدخال رقم الصفحة من شريط التنقل', 'Enter a page from the scrubber')}
+        dir="rtl"
+        className="fixed z-[120] max-h-[min(82dvh,24rem)] w-[min(14.5rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-border bg-card p-3 text-card-foreground shadow-xl backdrop-blur-md"
+        style={{ top: panelPosition?.top ?? -1000, left: panelPosition?.left ?? 8 }}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <div className="mb-2 flex items-center gap-2 border-b border-border/70 pb-2">
+          <button
+            type="button"
+            aria-label={t('تحريك لوحة رقم الصفحة', 'Move page number keypad')}
+            title={t('اسحب لتحريك اللوحة', 'Drag to move')}
+            onPointerDown={startPanelDrag}
+            onPointerMove={movePanel}
+            onPointerUp={endPanelDrag}
+            onPointerCancel={endPanelDrag}
+            onLostPointerCapture={endPanelDrag}
+            className="grid size-8 shrink-0 touch-none place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground active:cursor-grabbing"
+          >
+            <GripVertical className="size-4" aria-hidden="true" />
+          </button>
+          <span className="min-w-0 flex-1 text-xs font-semibold">{t('رقم الصفحة', 'Page number')} · {pageCount}</span>
+          <button
+            type="button"
+            aria-label={t('إغلاق لوحة رقم الصفحة', 'Close page number keypad')}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => { closePageInput(); pageInputRef.current?.blur(); }}
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        <form
+          onSubmit={(event) => { event.preventDefault(); submitPageInput(); }}
+          className="mb-2 flex items-center gap-2"
+        >
+          <label htmlFor="pdf-scrubber-page-value" className="sr-only">{t('اكتب رقم الصفحة', 'Enter page number')}</label>
+          <input
+            ref={pageInputRef}
+            id="pdf-scrubber-page-value"
+            data-testid="input-pdf-scrubber-page"
+            type="text"
+            inputMode="none"
+            dir="ltr"
+            autoComplete="off"
+            value={pageInputValue}
+            onChange={(event) => {
+              setPageInputValue(event.target.value.replace(/[^0-9]/g, ''));
+              setPageInputError('');
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                closePageInput();
+              }
+            }}
+            className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-center font-mono-num text-base text-foreground outline-none focus:border-ring"
+          />
+          <span dir="ltr" className="shrink-0 text-xs font-mono-num text-muted-foreground">/ {pageCount}</span>
+        </form>
+        {pageInputError && <p role="alert" className="mb-2 text-xs text-destructive">{pageInputError}</p>}
+        <div className="grid grid-cols-3 gap-1.5">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+            <button
+              key={digit}
+              type="button"
+              aria-label={digit}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => editPageInput(digit)}
+              className="grid h-10 min-w-0 place-items-center rounded-lg border border-border/80 bg-background text-base font-semibold text-foreground shadow-sm hover:bg-secondary active:scale-[.98]"
+            >
+              {digit}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-label={t('مسح الرقم', 'Clear number')}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => { setPageInputValue(''); setPageInputError(''); }}
+            className="grid h-10 min-w-0 place-items-center rounded-lg border border-border/80 bg-background text-xs font-semibold text-foreground shadow-sm hover:bg-secondary active:scale-[.98]"
+          >
+            {t('مسح', 'Clear')}
+          </button>
+          <button
+            type="button"
+            aria-label="0"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => editPageInput('0')}
+            className="grid h-10 min-w-0 place-items-center rounded-lg border border-border/80 bg-background text-base font-semibold text-foreground shadow-sm hover:bg-secondary active:scale-[.98]"
+          >
+            0
+          </button>
+          <button
+            type="button"
+            aria-label={t('حذف آخر رقم', 'Delete last digit')}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => editPageInput('', true)}
+            className="grid h-10 min-w-0 place-items-center rounded-lg border border-border/80 bg-background text-base font-semibold text-foreground shadow-sm hover:bg-secondary active:scale-[.98]"
+          >
+            ⌫
+          </button>
+        </div>
+        <button
+          type="button"
+          data-testid="button-pdf-scrubber-page-submit"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={submitPageInput}
+          disabled={!pageInputValue.trim() || Number(pageInputValue) < 1 || Number(pageInputValue) > pageCount}
+          className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {t('انتقال إلى الصفحة', 'Go to page')}
+          <CornerDownLeft className="size-4" aria-hidden="true" />
+        </button>
+      </div>,
+      portalHost,
+    )}
+    </>
   );
 }
