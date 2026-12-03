@@ -7481,17 +7481,6 @@ function Workspace({
               `Page scrubber: page ${currentPage} of ${totalPages}. Drag to navigate or activate to enter a page.`,
             )}
             onNavigate={goPage}
-            onRequestPageInput={(requestedPage) => {
-              if (isPdfFullscreen && isFs) {
-                setFullscreenCounterValue(String(requestedPage));
-                setFullscreenCounterEditing(true);
-                setFullscreenPageControlsLevel(2);
-              } else {
-                document.querySelector<HTMLInputElement>(
-                  '[data-testid="main-document-toolbar"] [data-testid="input-page-number"]',
-                )?.focus();
-              }
-            }}
           />
         )}
 

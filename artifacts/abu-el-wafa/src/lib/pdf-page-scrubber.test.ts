@@ -1,6 +1,41 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { computePdfPageScrubberInsets, pageAtScrubberProgress, pageScrubberProgress } from './pdf-page-scrubber';
+import {
+  clampPdfScrubberPanelPosition,
+  computePdfPageScrubberInsets,
+  pageAtScrubberProgress,
+  pageScrubberProgress,
+  positionPdfScrubberPanel,
+} from './pdf-page-scrubber';
+
+test('positions the page keypad beside the vertical scrubber and clamps it to the screen', () => {
+  assert.deepEqual(positionPdfScrubberPanel({
+    axis: 'vertical',
+    anchor: { left: 960, top: 380, right: 1000, bottom: 420 },
+    panelWidth: 224,
+    panelHeight: 300,
+    viewportWidth: 1000,
+    viewportHeight: 800,
+  }), { left: 728, top: 250 });
+  assert.deepEqual(clampPdfScrubberPanelPosition({
+    position: { left: 980, top: -100 },
+    panelWidth: 224,
+    panelHeight: 300,
+    viewportWidth: 1000,
+    viewportHeight: 800,
+  }), { left: 768, top: 8 });
+});
+
+test('positions the page keypad above a horizontal scrubber when there is room', () => {
+  assert.deepEqual(positionPdfScrubberPanel({
+    axis: 'horizontal',
+    anchor: { left: 470, top: 740, right: 530, bottom: 780 },
+    panelWidth: 224,
+    panelHeight: 300,
+    viewportWidth: 1000,
+    viewportHeight: 800,
+  }), { left: 388, top: 432 });
+});
 
 test('maps page numbers to a stable scrubber position', () => {
   assert.equal(pageScrubberProgress(1, 101), 0);
