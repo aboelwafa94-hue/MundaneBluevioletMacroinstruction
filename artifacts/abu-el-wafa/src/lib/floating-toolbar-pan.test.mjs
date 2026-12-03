@@ -46,6 +46,13 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.match(component, /\{verticalScroll && gripControl\('toolbar-vertical-fixed-grip'\)\}/);
 });
 
+test('side-docked compact bar fills the usable height below and above page controls', () => {
+  assert.match(component, /const verticalSideDocked = verticalScroll && !drag && \(dock === 'left' \|\| dock === 'right'\)/);
+  assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: 56,\s*bottom: 56,\s*transform: 'none'\s*\}/);
+  assert.match(component, /height: verticalSideDocked \? '100%' : undefined/);
+  assert.match(component, /maxHeight: verticalScroll\s*\?\s*verticalSideDocked \? '100%' : `min/);
+});
+
 test('Floating Bar uses an overlay drag line without adding toolbar height', () => {
   assert.match(component, /barVisibleCount:\s*8/);
   assert.match(component, /const updatedBarVisibleCount = value\?\.barVisibleCountRevision === 2\s*\?\s*storedBarVisibleCount\s*:\s*storedBarVisibleCount === 6 \? 8\s*:\s*storedBarVisibleCount === 10 \? 12/);

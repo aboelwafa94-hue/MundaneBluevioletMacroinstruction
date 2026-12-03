@@ -1564,14 +1564,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedHorizontal = compactScroll && (dock === 'top' || dock === 'bottom');
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
+  const verticalSideDocked = verticalScroll && !drag && (dock === 'left' || dock === 'right');
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
     ? { top: 0, bottom: 'auto' }
     : dock === 'bottom' ? { bottom: 0, top: 'auto' }
       : dock === 'left' ? { left: 0, right: 'auto' }
         : dock === 'right' ? { right: 0, left: 'auto' } : {};
+  const compactVerticalSideStyle: CSSProperties = verticalSideDocked
+    ? { top: 56, bottom: 56, transform: 'none' }
+    : {};
   const pos = {
     ...toolbarPositionStyle(p.state, p.fullscreen, drag),
     ...compactFlushStyle,
+    ...compactVerticalSideStyle,
     ...(compactDockedExpanded ? { left: 0, right: 0, transform: 'none' } : {}),
     ...(compactCollapsedEdge ? { left: '50%', right: 'auto', transform: 'translateX(-50%)' } : {}),
   } as CSSProperties;
@@ -1640,6 +1645,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     else if (f === 'eraser') p.onTool('eraser');
     else if (f === 'shape') p.onTool(p.shape);
     setFly((cur) => (cur === f ? null : f));
+  };
+  const selectDrawingTool = (tool: 'pen' | 'pencil' | 'highlight' | 'eraser') => {
+    if (p.tool === tool) {
+      toggle(tool);
+      return;
+    }
+    setFly(null);
+    p.onTool(tool);
   };
   const onPresenterIconClick = () => {
     if (p.presenterOn) {
@@ -1814,13 +1827,16 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           maxWidth: compactDockedExpanded ? '100%' : horizontalScroll
             ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 46 : 50}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
             : verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
+          height: verticalSideDocked ? '100%' : undefined,
           width: topDockedMerged
             ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 0px) - var(--fullscreen-toolbar-right-reserve, 0px))'
             : compactDockedExpanded ? '100%' : verticalScroll
             ? `min(${verticalRailWidth}px, calc(100vw - 16px))`
             : horizontalScroll ? 'max-content' : undefined,
+          minHeight: verticalSideDocked ? 0 : undefined,
           maxHeight: verticalScroll
-            ? `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))` : undefined,
+            ? verticalSideDocked ? '100%' : `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))`
+            : undefined,
         } as CSSProperties}
       >
         <div className={cn('toolbar-fixed-controls flex shrink-0 items-center gap-0.5', verticalScroll && 'flex-col')} data-testid="toolbar-fixed-controls">
@@ -1898,11 +1914,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center gap-0.5', !barToolVisible('pen') && 'hidden')} style={{ order: barOrder.indexOf('pen') + 1 }}>
-          <TBtn side={tipSide} testId="tool-pen" label={t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
+          <TBtn side={tipSide} testId="tool-pen" label={p.tool === 'pen'
+            ? t(`${BRUSH_META[p.brush].ar} · المس مرة أخرى للإعدادات`, `${BRUSH_META[p.brush].en} · tap again for settings`)
+            : t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
             shortcut={p.keys.toolPen} active={p.tool === 'pen'}
-            onClick={() => {
-              setFly(null); p.onTool('pen');
-            }}>
+            onClick={() => selectDrawingTool('pen')}>
             {floatingBarIcon(barPenIconId, <BrushI className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-pen" aria-label={t('خيارات قلم الحبر', 'Ink pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
@@ -1912,11 +1928,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center gap-0.5', !barToolVisible('pencil') && 'hidden')} style={{ order: barOrder.indexOf('pencil') + 1 }}>
-          <TBtn side={tipSide} testId="tool-pencil" label={t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
+          <TBtn side={tipSide} testId="tool-pencil" label={p.tool === 'pencil'
+            ? t(`${BRUSH_META[p.brush].ar} · المس مرة أخرى للإعدادات`, `${BRUSH_META[p.brush].en} · tap again for settings`)
+            : t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
             active={p.tool === 'pencil'}
-            onClick={() => {
-              setFly(null); p.onTool('pencil');
-            }}>
+            onClick={() => selectDrawingTool('pencil')}>
             {floatingBarIcon('pencil', <Pencil className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-pencil" aria-label={t('خيارات قلم الرصاص', 'Pencil options')} aria-expanded={fly === 'pencil'} onClick={() => toggle('pencil')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
@@ -1926,9 +1942,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('highlight') && 'hidden')} style={{ order: barOrder.indexOf('highlight') + 1 }}>
-          <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => {
-            setFly(null); p.onTool('highlight');
-          }}>
+          <TBtn side={tipSide} testId="tool-highlight" label={p.tool === 'highlight'
+            ? t('قلم تظليل · المس مرة أخرى للإعدادات', 'Highlighter · tap again for settings')
+            : t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'}
+            onClick={() => selectDrawingTool('highlight')}>
             {floatingBarIcon('highlight', <Highlighter className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
@@ -1958,10 +1975,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </div>
         )}
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: barOrder.indexOf('eraser') + 1 }}>
-          <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
-            onClick={() => {
-              setFly(null); p.onTool('eraser');
-            }}>
+          <TBtn side={tipSide} testId="tool-eraser" label={p.tool === 'eraser'
+            ? t('ممحاة · المس مرة أخرى للإعدادات', 'Eraser · tap again for settings')
+            : t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
+            onClick={() => selectDrawingTool('eraser')}>
             {floatingBarIcon('eraser', <AnnotationEraserIcon className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}

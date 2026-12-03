@@ -13,14 +13,17 @@ test('a tap on a radial tool always selects it instead of opening its settings',
   assert.match(source, /if \(isPalette\) toggleFly\('color', event\);\s*else \{ entry\.onClick\(\); closeAfterSelection\(\); \}/);
 });
 
-test('floating bar tool buttons select on tap instead of toggling their panel', () => {
+test('floating bar selects new tools and opens settings when the selected drawing tool is tapped again', () => {
   const source = read('components/floating-toolbar.tsx');
+  const selection = source.slice(source.indexOf('const selectDrawingTool'), source.indexOf('const onPresenterIconClick'));
+  const toggle = source.slice(source.indexOf('const toggle ='), source.indexOf('const selectQuickWidth'));
+  assert.match(selection, /if \(p\.tool === tool\)\s*\{\s*toggle\(tool\);/);
+  assert.match(selection, /setFly\(null\);\s*p\.onTool\(tool\);/);
+  assert.match(toggle, /if \(f === 'pen'\) p\.onTool\('pen'\)/);
   for (const tool of ['pen', 'pencil', 'highlight', 'eraser']) {
-    const button = new RegExp(`testId="tool-${tool}"[\\s\\S]{0,320}?onClick=\\{\\(\\) => \\{[\\s\\S]{0,120}?p\\.onTool\\('${tool}'\\);`);
-    assert.match(source, button, `${tool} button must call onTool`);
+    assert.match(source, new RegExp(`testId="tool-${tool}"[\\s\\S]{0,420}?selectDrawingTool\\('${tool}'\\)`), `${tool} button uses repeat-tap settings access`);
+    if (tool !== 'pen') assert.match(toggle, new RegExp(`else if \\(f === '${tool}'\\) p\\.onTool\\('${tool}'\\)`), `${tool} settings stay associated with the active tool`);
   }
-  assert.doesNotMatch(source, /if \(p\.tool === 'pen'\) toggle\('pen'\)/);
-  assert.doesNotMatch(source, /if \(p\.tool === 'pencil'\) toggle\('pencil'\)/);
 });
 
 test('the selected radial tool is marked with the gold accent, not a black ring', () => {
