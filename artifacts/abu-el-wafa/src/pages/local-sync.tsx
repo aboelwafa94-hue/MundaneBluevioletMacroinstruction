@@ -724,6 +724,22 @@ export default function LocalSyncPage() {
     : undefined;
 
   const nativeActions = native ? {
+    onBeginPairing: async () => {
+      if (busyRef.current) return false;
+      busyRef.current = true;
+      setBusy(true);
+      setErrorMessage(undefined);
+      try {
+        return await ensureLocalNetworkPermission();
+      } catch (error) {
+        setConnectionState('error');
+        setErrorMessage(friendlyError(error));
+        return false;
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
     onRefresh: () => runAction(async () => {
       await refreshSnapshot();
       if (selectedPeerId) await loadRemoteShares(selectedPeerId);
