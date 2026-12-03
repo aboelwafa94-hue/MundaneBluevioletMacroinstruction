@@ -86,6 +86,10 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   const closedMate = component.slice(closedMateStart, closedOtherStylesStart);
   assert.doesNotMatch(closedMate, /button-radial-grip-closed|QuickColorRack/);
   assert.match(closedMate, /data-testid="button-radial-open"/);
+  assert.match(component, /data-radial-level=\{isMate \? mateRadialLevel : undefined\}/);
+  assert.match(component, /nextRadialOpenLevel\(mateRadialLevel\)/);
+  assert.match(component, /mateRadialLevel === 1 && <>/);
+  assert.match(component, /radialNearScreenEdge\(rect, viewport\)/);
   assert.doesNotMatch(component, /data-testid="radial-scroll-position"/);
   assert.match(component, /\{open && !isMate && <div className="radial-utility-rail/);
   assert.match(component, /id: 'utility-menu', angle: 90,[\s\S]*?toggleFly\('utility', event\)/);

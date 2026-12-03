@@ -36,6 +36,7 @@ import { MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-to
 import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { RADIAL_MODERN_3D_ASSET_NAMES, radialModern3DIconIsMirrored } from '@/lib/radial-modern-3d-assets';
 import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
+import { nextRadialOpenLevel, radialNearScreenEdge, type RadialOpenLevel } from '@/lib/radial-open-level';
 import {
   shapeSupportsFill, shapeToolStyle, type ShapeLineStyle, type ShapeToolSettings, type ShapeToolStyle,
 } from '@/lib/shape-tool-settings';
@@ -2788,6 +2789,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const allowWindowsPenFallback = !p.androidRuntime && /windows/i.test(navigator.userAgent);
   const { t } = useSettings();
   const [open, setOpen] = useState(false);
+  const [mateRadialLevel, setMateRadialLevel] = useState<RadialOpenLevel>(0);
   const [page, setPage] = useState(0);
   const [mateScrollOffset, setMateScrollOffset] = useState(0);
   const matePendingScroll = useRef(0);
@@ -2975,12 +2977,17 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : p.tool === 'pen' || p.tool === 'pencil' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
       : t(TOOL_META[p.tool as ToolbarItem].ar, TOOL_META[p.tool as ToolbarItem].en);
   const animationMs = p.presentation.animationSpeed === 'fast' ? 180 : p.presentation.animationSpeed === 'slow' ? 460 : 300;
-  const close = () => {
+  const close = useCallback(() => {
     mateQuickColorEditSlotRef.current = null;
+    setMateRadialLevel(0);
     setOpen(false);
     setFly(null);
     setFlyAnchor(null);
     setFlyPosition(null);
+  }, [setFly]);
+  const openMateFull = () => {
+    setMateRadialLevel(2);
+    setOpen(true);
   };
   const onRadialCenterPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (p.presentation.locked || event.button > 0) return;
@@ -3028,9 +3035,26 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       event.stopPropagation();
       return;
     }
+    if (isMate) {
+      const nextLevel = nextRadialOpenLevel(mateRadialLevel);
+      if (nextLevel === 0) close();
+      else {
+        setMateRadialLevel(nextLevel);
+        setOpen(nextLevel === 2);
+      }
+      return;
+    }
     if (open) close();
     else setOpen(true);
   };
+  useLayoutEffect(() => {
+    if (!isMate || mateRadialLevel === 0 || drag) return;
+    const center = rootRef.current?.querySelector<HTMLElement>(
+      '[data-testid="button-radial-open"], [data-testid="button-radial-close"]',
+    );
+    const rect = center?.getBoundingClientRect();
+    if (rect && radialNearScreenEdge(rect, viewport)) close();
+  }, [close, drag, isMate, mateRadialLevel, open, p.state.dock, p.state.positioned, p.state.x, p.state.y, rootRef, viewport]);
   const closeAfterSelection = () => { if (p.presentation.autoClose) close(); };
   const choose = (tool: ToolbarItem) => {
     if (tool === 'teacherTools') p.onTeacherTools();
@@ -3491,7 +3515,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     lastMateQuickColorTapRef.current = color.toLowerCase();
     if (repeatedTap) {
       mateQuickColorEditSlotRef.current = slotIndex;
-      if (!open) setOpen(true);
+      if (!open) openMateFull();
       toggleFly('color', event);
       return;
     }
@@ -3667,11 +3691,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   ];
 
   return <>
-    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'pointer-events-auto absolute select-none', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
+    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', isMate && mateRadialLevel === 0 ? 'pointer-events-none' : 'pointer-events-auto', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
      data-testid="floating-toolbar" data-toolbar-style={p.state.style}
        data-radial-fixed-side={isMate ? (mateFixedArcOnRight ? 'right' : 'left') : undefined}
        role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
-      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
+      data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-level={isMate ? mateRadialLevel : undefined} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{
       width: open ? radialWidth : isMate ? closedMateBaseWidth : radialWidth,
       height: open ? openSize : isMate ? closedMateBaseHeight : radialHeight,
@@ -3819,6 +3843,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             </div>}
       </>}
       {!open && isMate && <>
+        {mateRadialLevel === 1 && <>
         {p.presentation.closedRadialItems.length > 0 && <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0"
           viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
            <path d={`M${closedMateArcX} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 ${closedMateArcSweep} ${closedMateArcX} ${closedMateOrbitRadius * 2 + 10}`} />
@@ -3862,7 +3887,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               {...radialPenHoverProps(`closed-${item}`)}
               data-testid="radial-closed-width-settings" aria-label={t('ضبط سُمك الخط', 'Adjust line thickness')}
               title={t('ضبط سُمك الخط', 'Adjust line thickness')} aria-expanded={open && fly === 'width'}
-              onClick={(event) => { if (!open) setOpen(true); toggleFly('width', event); }}
+              onClick={(event) => { if (!open) openMateFull(); toggleFly('width', event); }}
               className="radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
               style={{ left: position.left - 14, top: position.top - 14, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
               <span className="radial-tool-motion-icon">{radialIconVisual('width-settings',
@@ -3905,7 +3930,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 data-color-indicator={showColorIndicator ? 'true' : undefined}
                 onClick={(event) => {
                   if (entry.option && active) {
-                    if (!open) setOpen(true);
+                    if (!open) openMateFull();
                     toggleFly(entry.option, event);
                   } else {
                     entry.onClick();
@@ -3922,15 +3947,19 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             <TooltipContent side={position.top > closedMateCenterY ? 'top' : 'bottom'}>{entry.label}</TooltipContent>
           </Tooltip>;
         })}
+        </>}
         <Tooltip>
           <TooltipTrigger asChild>
-            <button type="button" data-testid="button-radial-open" aria-label={t(`فتح الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Open tools; current tool ${centerToolLabel}`)}
+            <button type="button" data-testid="button-radial-open" aria-label={t(
+              mateRadialLevel === 1 ? 'فتح القوس الثاني' : `فتح القوس الأول؛ الأداة الحالية ${centerToolLabel}`,
+              mateRadialLevel === 1 ? 'Open second arc' : `Open first arc; current tool ${centerToolLabel}`,
+            )}
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
-              aria-expanded={open} onClick={onRadialCenterClick}
+              aria-expanded={mateRadialLevel > 0} onClick={onRadialCenterClick}
               onPointerDown={onRadialCenterPointerDown} onPointerMove={onRadialCenterPointerMove}
               onPointerUp={onRadialCenterPointerUp} onPointerCancel={onRadialCenterPointerUp}
               onKeyDown={onGripKey}
-              className={cn('radial-closed-center absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
+              className={cn('radial-closed-center pointer-events-auto absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
                 p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
               style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
               {radialIconVisual(centerToolIconId,
@@ -3940,7 +3969,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
             </button>
           </TooltipTrigger>
-          <TooltipContent side="top">{t(`الأداة الحالية: ${centerToolLabel} — انقر للفتح أو اسحب للتحريك`, `Current tool: ${centerToolLabel} — click to open or drag to move`)}</TooltipContent>
+          <TooltipContent side="top">{t(
+            mateRadialLevel === 1 ? 'الأداة الحالية: انقر لفتح القوس الثاني أو اسحب للتحريك' : `الأداة الحالية: ${centerToolLabel} — انقر لفتح القوس الأول أو اسحب للتحريك`,
+            mateRadialLevel === 1 ? 'Current tool: click to open the second arc or drag to move' : `Current tool: ${centerToolLabel} — click to open the first arc or drag to move`,
+          )}</TooltipContent>
         </Tooltip>
       </>}
       {!open && !isMate && <>

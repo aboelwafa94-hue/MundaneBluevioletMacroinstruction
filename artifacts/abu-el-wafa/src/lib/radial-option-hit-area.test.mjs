@@ -29,7 +29,7 @@ test('tapping an active tool in the collapsed radial opens its options panel', (
 
   assert.ok(closedToolButton, 'expected the collapsed radial tool button');
   assert.match(closedToolButton, /if \(entry\.option && active\)/);
-  assert.match(closedToolButton, /if \(!open\) setOpen\(true\)/);
+  assert.match(closedToolButton, /if \(!open\) openMateFull\(\)/);
   assert.match(closedToolButton, /toggleFly\(entry\.option, event\)/);
   assert.match(component, /id: 'laser',[^}]*active: p\.presenterOn, option: 'pointer'/s);
 });
