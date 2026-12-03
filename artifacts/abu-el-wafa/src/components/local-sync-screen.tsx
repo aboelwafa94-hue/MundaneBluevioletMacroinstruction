@@ -117,7 +117,7 @@ export interface LocalSyncScreenProps {
   onRefresh?: () => void;
   onStartLocalHost?: () => void;
   onStopLocalHost?: () => void;
-  onBeginPairing?: () => void;
+  onBeginPairing?: () => Promise<boolean>;
   onConnectPeer?: (address: string, code: string, fingerprint: string) => Promise<boolean>;
   onPreviewPeer?: (address: string) => Promise<PairingPeerPreview | undefined>;
   onDiscoverPeers?: () => void;
@@ -221,7 +221,8 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
     setBrowsePath(path);
     props.onBrowseRemotePath?.(path);
   };
-  const openPairing = (mode: 'choose' | 'show-qr' = 'choose') => {
+  const openPairing = async (mode: 'choose' | 'show-qr' = 'choose') => {
+    if (props.onBeginPairing && !await props.onBeginPairing()) return;
     setPairDialogInitialMode(mode);
     setPairDialogOpen(true);
   };
@@ -264,13 +265,13 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
               <div className="mt-5 flex flex-wrap gap-2.5">
                 {hostActive ? <Button data-testid="button-stop-local-host" variant="outline" onClick={props.onStopLocalHost} disabled={!props.onStopLocalHost || isBusy} className={actionClass}><WifiOff className="size-4" aria-hidden="true" /> إيقاف المشاركة <span dir="ltr" className="text-[10px] opacity-70">Stop host</span></Button> :
                   <Button data-testid="button-start-local-host" onClick={props.onStartLocalHost} disabled={!props.onStartLocalHost || isBusy} className={actionClass}><Wifi className="size-4" aria-hidden="true" /> إتاحة هذا الجهاز <span dir="ltr" className="text-[10px] opacity-80">Make available</span></Button>}
-                <Button data-testid="button-begin-pairing" variant="secondary" onClick={() => openPairing()} disabled={isBusy} className={actionClass}><ScanLine className="size-4" aria-hidden="true" /> ربط جهاز <span dir="ltr" className="text-[10px] opacity-75">Pair device</span></Button>
+                <Button data-testid="button-begin-pairing" variant="secondary" onClick={() => void openPairing()} disabled={isBusy} className={actionClass}><ScanLine className="size-4" aria-hidden="true" /> ربط جهاز <span dir="ltr" className="text-[10px] opacity-75">Pair device</span></Button>
               </div>
               {hostActive && <div data-testid="panel-host-pairing-info" className="mt-3 flex flex-wrap items-center gap-2">
                 {hostAddressLabel && <p data-testid="text-local-host-address" dir="ltr" className="inline-flex rounded-md bg-secondary/80 px-2.5 py-1 font-mono-num text-xs text-muted-foreground">{hostAddressLabel}</p>}
                 {props.hostPairingCode && <p data-testid="text-host-pairing-code" className="inline-flex items-center gap-2 rounded-md bg-[hsl(var(--gold)/.10)] px-2.5 py-1 text-xs text-foreground"><span>رمز الربط</span><span dir="ltr" className="font-mono-num tracking-[.15em]">{props.hostPairingCode}</span>{props.hostPairingCodeExpiryLabel && <span data-testid="text-host-pairing-code-expiry" className="text-muted-foreground">{props.hostPairingCodeExpiryLabel}</span>}</p>}
                 {props.hostFingerprintLabel && <p data-testid="text-host-fingerprint" className="inline-flex min-w-0 items-center gap-2 rounded-md bg-secondary/80 px-2.5 py-1 text-xs"><span className="shrink-0 text-muted-foreground">بصمة شهادة المضيف</span><span dir="ltr" className="break-all font-mono-num text-foreground">{props.hostFingerprintLabel}</span></p>}
-                <Button variant="outline" size="sm" data-testid="button-show-host-pairing-qr" onClick={() => openPairing('show-qr')} disabled={!props.hostPairingCode || isBusy} className="min-h-8 rounded-lg text-xs"><QrCode className="size-3.5" aria-hidden="true" /> عرض QR</Button>
+                <Button variant="outline" size="sm" data-testid="button-show-host-pairing-qr" onClick={() => void openPairing('show-qr')} disabled={!props.hostPairingCode || isBusy} className="min-h-8 rounded-lg text-xs"><QrCode className="size-3.5" aria-hidden="true" /> عرض QR</Button>
                 {props.onRefreshPairingCode && <Button variant="outline" size="sm" data-testid="button-refresh-pairing-code" onClick={props.onRefreshPairingCode} disabled={isBusy} className="min-h-8 rounded-lg text-xs"><RefreshCw className="size-3.5" aria-hidden="true" /> تحديث الرمز</Button>}
                 {!props.hostPairingCode && props.hostPairingCodeExpiryLabel && <span data-testid="text-host-pairing-code-expiry" className="text-xs text-muted-foreground">{props.hostPairingCodeExpiryLabel}</span>}
               </div>}
