@@ -29,8 +29,8 @@ test('collapsed System Control Bar remains a compact arrow, while its expanded w
   const overlayControls = systemControlBarWindowSize(DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, true, true);
   assert.deepEqual(collapsed, { width: 74, height: 118 });
   assert.equal(expanded.width, 175.5);
-  assert.equal(expanded.height, 474);
-  assert.equal(overlayControls.height, 924);
+  assert.equal(expanded.height, 524);
+  assert.equal(overlayControls.height, 974);
   assert.ok(expanded.height > collapsed.height);
   assert.deepEqual(systemControlBarWindowSize({ ...DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, edge: 'top' }, false), { width: 118, height: 74 });
   assert.deepEqual(systemControlBarWindowSize({ ...DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, edge: 'bottom' }, false), { width: 118, height: 74 });
@@ -58,7 +58,7 @@ test('Windows System Control Bar uses a separate transparent native window and r
   assert.match(native, /WebviewUrl::App\("system-control-bar\.html"\.into\(\)\)/);
   assert.match(native, /\.transparent\(true\)[\s\S]*?\.always_on_top\(true\)[\s\S]*?\.skip_taskbar\(true\)/);
   for (const { id: action } of SYSTEM_CONTROL_BAR_ACTIONS) {
-    assert.match(window, /settings\.actions\.flatMap/);
+    assert.match(window, /const has = \(id: SystemControlBarAction\) => settings\.actions\.includes\(id\)/);
     if (action !== 'desktop-overlay') assert.match(native, new RegExp(`"${action}"`));
   }
   assert.match(window, /desktop-overlay/);
@@ -74,8 +74,8 @@ test('System Control Bar settings are discoverable, locally editable, and keep a
   assert.match(center, /id: 'system-control-bar-settings', categoryId: 'system-control-bar'/);
   assert.match(center, /button-open-system-control-bar-settings/);
   assert.match(settings, /toggle-system-bar-action-\$\{id\}/);
-  assert.match(window, /settings\.actions\.flatMap/);
-  assert.match(window, /data-testid="button-system-bar-drag-handle"/);
+  assert.match(window, /const has = \(id: SystemControlBarAction\) => settings\.actions\.includes\(id\)/);
+  assert.doesNotMatch(window, /button-system-bar-drag-handle|button-system-bar-collapse/);
   assert.match(window, /onPointerDown=\{beginDrag\}/);
   assert.match(settings, /if \(!supported\) return/);
   assert.doesNotMatch(settings, /disabled=\{!supported\}/);
@@ -92,9 +92,10 @@ test('desktop overlay uses the annotation engine and releases underlying input i
   assert.match(overlay, /saveDesktopOverlayAnnotations/);
   assert.match(overlay, /exportOverlayPng/);
   assert.match(overlay, /desktop-overlay-tool-settings/);
-  assert.match(controls, /button-system-bar-overlay-mode/);
-  assert.match(controls, /desktop-overlay-tool-settings/);
-  assert.match(controls, /button-overlay-clear/);
-  assert.match(controls, /button-overlay-undo/);
-  assert.match(controls, /button-overlay-redo/);
+  assert.match(controls, /id: 'overlay-mode'/);
+  // Tool settings are now emitted by the overlay window from the app bar; the system bar no longer edits tools.
+  assert.doesNotMatch(controls, /desktop-overlay-tool-settings/);
+  assert.match(controls, /id: 'overlay-clear'/);
+  assert.match(controls, /id: 'overlay-undo'/);
+  assert.match(controls, /id: 'overlay-redo'/);
 });

@@ -268,10 +268,10 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /data-testid="workspace-document-loading"/);
   assert.match(workspace, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
   assert.match(workspace, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
-  assert.match(workspace, /height: `max\(64px, \$\{fileDrawerSettings\.handleLengthPercent\}vh\)`/);
-  assert.match(workspace, /height: `\$\{fileDrawerSettings\.handleLengthPercent\}vh`/);
-  assert.match(settings, /slider-workspace-edge-handle-length/);
-  assert.match(settings, /workspaceFileDrawer\.handleLengthPercent} min=\{2\} max=\{100\}/);
+  assert.match(workspace, /height: resolveEdgeHandleHeight\(edgeZoneSettings\.lengthPct\)/);
+  assert.match(workspace, /height: `\$\{edgeZoneSettings\.lengthPct\}%`/);
+  assert.match(settings, /slider-edge-zone-length/);
+  assert.match(settings, /value=\{edgeZone\.lengthPct\}/);
   assert.match(workspace, /data-testid=\{`sidebar-file-\$\{d\.id\}`\}\s+onPointerDown=\{\(event\) => beginLibraryFilePointerDrag\(d\.id, event\)\}/);
   assert.match(workspace, /filesOpen \? 'z-\[90\]' : 'z-\[35\]'/);
   assert.match(workspace, /data-testid=\{`workspace-open-doc-\$\{docId\}`\}\s+onPointerDown=\{\(event\) => beginOpenDocumentDrag\(docId, event\)\}/);

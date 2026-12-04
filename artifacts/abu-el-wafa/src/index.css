@@ -252,6 +252,11 @@
 @media (hover: hover) and (pointer: fine) {
   :root[data-aew-theme="light"] .theme-chrome button:hover { background-color: hsl(var(--secondary)); }
 }
+/* One shared background strength for both open reader bars (left and right); closed arrow handles keep their own transparent look. */
+:root {
+  --aew-reader-bar-open-opacity: .8;
+  --aew-reader-bar-open-opacity-light: .9;
+}
 .fullscreen-reader-controls-surface {
   position: relative;
   isolation: isolate;
@@ -265,7 +270,7 @@
   z-index: 0;
   inset: 8px 3px;
   border-radius: .75rem;
-  background-color: hsl(221 46% 7% / .32);
+  background-color: hsl(221 46% 7% / var(--aew-reader-bar-open-opacity));
   pointer-events: none;
 }
 .fullscreen-reader-controls-surface[data-collapse-level="0"]::before {
@@ -308,7 +313,7 @@
   z-index: 1;
 }
 :root[data-aew-theme="light"] .fullscreen-reader-controls-surface::before {
-  background-color: hsl(var(--sidebar) / .5);
+  background-color: hsl(var(--sidebar) / var(--aew-reader-bar-open-opacity-light));
 }
 .dock-preview[data-toolbar-theme="dark"] {
   border-color: hsl(218 28% 28%);
@@ -418,12 +423,25 @@
     font-feature-settings: "kern";
     overscroll-behavior: none;
   }
+  /* Android WebView paints a translucent blue highlight over tapped elements;
+     on full-page surfaces it reads as a bluish frame covering the page. The
+     app already styles its own active/pressed states. No effect on Windows. */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
   ::selection { background: hsl(var(--primary) / 0.45); }
   *::-webkit-scrollbar { width: 10px; height: 10px; }
   *::-webkit-scrollbar-thumb { background: hsl(218 28% 22%); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
   *::-webkit-scrollbar-track { background: transparent; }
 }
 :root[data-aew-theme="light"] *::-webkit-scrollbar-thumb { background: hsl(218 18% 67%); }
+
+/* The workspace scroller sets its own overscroll policy: without it Android
+   WebView shows the default blue edge-glow at scroll limits (reads as a
+   translucent frame while scrolling) and chains overscroll to the page. */
+[data-testid="workspace-scroll"] {
+  overscroll-behavior: none;
+}
 
 .shape-picker-scroll {
   scrollbar-width: thin;
@@ -782,7 +800,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   position: absolute;
   inset: 2px;
   border-radius: 9999px;
-  box-shadow: inset 0 0 0 1px hsl(0 0% 0% / .24);
+  box-shadow: inset 0 0 0 1px hsl(0 0% 0% / .24), 0 0 0 1px hsl(0 0% 100% / .6);
   pointer-events: none;
 }
 .radial-classic {
@@ -826,10 +844,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   }
 }
 .radial-tool-button.radial-classic-tool[data-active="true"] {
-  border-color: hsl(41 72% 52% / .86);
-  background: hsl(45 95% 93% / .96);
+  border-color: hsl(var(--gold));
+  background: hsl(45 95% 86% / .98);
   color: hsl(221 38% 15%);
-  box-shadow: 0 2px 7px hsl(222 60% 2% / .2);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .9), 0 2px 7px hsl(222 60% 2% / .2);
   transform: scale(1.04);
 }
 .radial-classic-tool-icon { width: var(--classic-tool-icon-size, 19px); height: var(--classic-tool-icon-size, 19px); }
@@ -1028,10 +1046,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(0 0% 98%);
 }
 .radial-tool-button {
-  border-color: hsl(220 18% 40% / .48);
+  border-color: hsl(220 18% 52% / .30);
   background: hsl(0 0% 98% / .97);
   color: hsl(221 38% 15%);
-  box-shadow: 0 2px 6px hsl(222 60% 2% / .24), inset 0 1px 0 white;
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .18), inset 0 1px 0 white;
 }
 .radial-modern-3d-icon {
   display: block;
@@ -1048,18 +1066,23 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 @media (hover: hover) and (pointer: fine) {
   .radial-tool-button:hover { border-color: hsl(41 68% 50% / .9); background: hsl(0 0% 100% / .99); }
 }
+/*
+ * Active tool: gold ring plus a gold wash. The previous near-black ring was
+ * almost the same as the unselected border on a tablet, so the selected tool
+ * could not be told apart from the others.
+ */
 .radial-tool-button[data-active="true"] {
-  border-color: hsl(0 0% 7% / .96);
-  background: hsl(45 95% 93% / .96);
+  border-color: hsl(var(--gold));
+  background: hsl(45 95% 86% / .98);
   color: hsl(221 38% 15%);
-  box-shadow: 0 0 0 1.5px hsl(0 0% 7% / .9), 0 2px 7px hsl(222 60% 2% / .24);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .95), 0 2px 8px hsl(222 60% 2% / .28);
   transform: scale(1.14);
 }
 .radial-c-tool-button {
-  border-color: hsl(220 18% 40% / .48);
+  border-color: hsl(220 18% 52% / .30);
   background: hsl(0 0% 98% / .97);
   color: hsl(221 38% 15%);
-  box-shadow: 0 2px 6px hsl(222 60% 2% / .32), inset 0 1px 0 white;
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .26), inset 0 1px 0 white;
 }
 @media (hover: hover) and (pointer: fine) {
   .radial-c-tool-button:hover {
@@ -1069,10 +1092,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   }
 }
 .radial-c-tool-button[data-active="true"] {
-  border-color: hsl(0 0% 7% / .96);
-  background: hsl(45 95% 93% / .96);
+  border-color: hsl(var(--gold));
+  background: hsl(45 95% 86% / .98);
   color: hsl(221 38% 15%);
-  box-shadow: 0 0 0 1.5px hsl(0 0% 7% / .9), 0 2px 7px hsl(222 60% 2% / .24);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .95), 0 2px 8px hsl(222 60% 2% / .28);
   transform: scale(1.14);
 }
 .radial-tool-button:disabled {
@@ -2069,10 +2092,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   content: "";
   position: absolute;
   z-index: 0;
-  inset: 8px 3px;
+  inset: 5px 2px;
   border: 1px solid hsl(var(--border) / .92);
   border-radius: .75rem;
-  background: hsl(221 46% 7% / .32);
+  background: hsl(221 46% 7% / var(--aew-reader-bar-open-opacity));
   box-shadow: 0 6px 20px hsl(220 35% 4% / .2), inset 0 1px 0 hsl(0 0% 100% / .16);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -2081,7 +2104,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .fullscreen-page-counter-surface[data-collapse-level="0"]::before {
   display: none;
 }
-.fullscreen-page-counter-surface[data-collapse-level="0"] [data-testid="button-fullscreen-page-controls-toggle"] {
+.fullscreen-page-counter-surface [data-testid="button-fullscreen-page-controls-toggle"] {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
@@ -2094,15 +2117,31 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   color: hsl(var(--card-foreground));
 }
 :root[data-aew-theme="light"] .fullscreen-page-counter-surface::before {
-  background: hsl(var(--sidebar) / .5);
+  background: hsl(var(--sidebar) / var(--aew-reader-bar-open-opacity-light));
 }
 .fullscreen-page-counter-icon {
   color: currentColor;
   filter: none;
 }
+/*
+ * Compact reader bar: the controls keep a 44px touch target (above the 36px
+ * pen-tap floor) while the glyphs and chrome shrink, so the bar takes less of
+ * the page without becoming hard to hit.
+ */
+.fullscreen-page-counter-surface button.h-14 {
+  width: 44px;
+  height: 44px;
+}
+.fullscreen-page-counter-surface .fullscreen-page-counter-icon {
+  width: 17px;
+  height: 17px;
+}
+.fullscreen-page-counter-surface .fullscreen-page-counter-number {
+  font-size: 14px;
+}
 .fullscreen-page-counter-number {
   color: inherit;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   -webkit-text-stroke: 0;
@@ -3232,3 +3271,120 @@ html[data-app-language="en"] [dir="rtl"] {
     animation: none !important;
   }
 }
+
+/* Student mode: every teaching control disappears, the page and the ink stay. */
+html[data-student-mode="true"] [data-testid="main-document-toolbar"],
+html[data-student-mode="true"] [data-testid="floating-toolbar"],
+html[data-student-mode="true"] [data-testid="fullscreen-reader-controls"],
+html[data-student-mode="true"] [data-testid="fullscreen-page-counter"],
+html[data-student-mode="true"] [data-testid="pdf-page-scrubber"],
+html[data-student-mode="true"] [data-testid="fullscreen-top-utility-controls"],
+html[data-student-mode="true"] [data-testid="fullscreen-right-utility-controls"],
+html[data-student-mode="true"] [data-testid="workspace-open-documents-drawer"],
+html[data-student-mode="true"] [data-testid="quick-control-center"],
+html[data-student-mode="true"] [data-testid="button-workspace-fullscreen-toggle"],
+html[data-student-mode="true"] [data-testid="button-add-whiteboard-page-gesture"],
+html[data-student-mode="true"] [data-testid="fullscreen-page-controls-toggle"],
+html[data-student-mode="true"] [data-testid="inspiration-floating-button"],
+html[data-student-mode="true"] [data-testid="button-pptx-actions"] {
+  display: none !important;
+}
+
+/* The hand/pen toggle always stays: on the tablet the screen takes a pen only. */
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"] {
+  opacity: 0.55;
+  transition: opacity 200ms ease;
+}
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"]:hover,
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"]:focus-visible,
+html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][data-input-mode-button-pressed="true"] {
+  opacity: 1;
+}
+
+/* Render-only halo: very dark ink stays readable on a dark whiteboard. Nothing is saved into the strokes. */
+[data-board-background="dark"] [data-ink-dark="true"] { filter: drop-shadow(0 0 1.2px hsl(0 0% 100% / .95)) drop-shadow(0 0 .6px hsl(0 0% 100% / .8)); }
+
+/* Colour / thickness dialog: size to its content instead of the tall fixed sheet. */
+.radial-tool-settings-popover.radial-tool-settings-compact { height: auto; max-height: min(82dvh, 520px); }
+
+/* Radial active tool: unmistakable white + gold ring with a thin dark edge (visible on light and dark surfaces). */
+.radial-tool-button[data-active="true"],
+.radial-c-tool-button[data-active="true"],
+.radial-tool-button.radial-classic-tool[data-active="true"],
+[data-toolbar-theme="light"] .radial-tool-button[data-active="true"],
+[data-toolbar-theme="light"] .radial-c-tool-button[data-active="true"],
+[data-radial-modern-3d="true"].radial-tool-button[data-active="true"] {
+  border-color: hsl(43 96% 56%) !important;
+  box-shadow:
+    0 0 0 2px hsl(0 0% 100%),
+    0 0 0 4.5px hsl(43 96% 56%),
+    0 0 0 5.5px hsl(0 0% 0% / .45),
+    0 3px 9px hsl(222 60% 2% / .35) !important;
+}
+
+.wedge-range { -webkit-appearance: none; appearance: none; background: transparent; margin: 0; touch-action: none; cursor: pointer; }
+.wedge-range::-webkit-slider-runnable-track { background: transparent; height: 100%; }
+.wedge-range::-moz-range-track { background: transparent; height: 100%; }
+.wedge-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.25); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.wedge-range::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.25); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.tool-settings-anchored-popover.is-bare { width: min(240px, calc(100vw - 16px)); }
+
+/* A side-docked Floating Bar must receive its own scroll swipes: keep the edge-swipe zone beneath it. */
+html[data-floating-bar-side="left"] [data-testid="workspace-edge-swipe-left"],
+html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] { z-index: 25; }
+
+/* Fullscreen top-left utility buttons (library, exit fullscreen, more): always clearly visible, never faded. */
+[data-testid="fullscreen-top-utility-controls"] > button,
+[data-testid="fullscreen-top-utility-controls"] button[data-testid="button-workspace-open-mode-menu"],
+[data-testid="fullscreen-top-utility-controls"] button[data-testid="button-workspace-fullscreen-toggle"],
+[data-testid="fullscreen-top-utility-controls"] button[data-testid="button-fullscreen-utility-menu"] {
+  opacity: 1 !important;
+  background-color: hsl(221 46% 9% / .96) !important;
+  border: 1px solid hsl(0 0% 100% / .38) !important;
+  color: #fff !important;
+  box-shadow: 0 2px 10px hsl(0 0% 0% / .5), 0 0 0 1px hsl(0 0% 0% / .45) !important;
+}
+[data-testid="fullscreen-top-utility-controls"] button:hover {
+  background-color: hsl(221 46% 16% / .98) !important;
+}
+[data-testid="fullscreen-top-utility-controls"] button svg { stroke-width: 2.3; filter: drop-shadow(0 1px 1px hsl(0 0% 0% / .6)); }
+
+/* Matepad radial: no dark arc/ring behind the icons. Each icon keeps its own round background. */
+.radial-matepad-c-track,
+.radial-matepad-c-face,
+.radial-matepad-fixed-track,
+.radial-matepad-fixed-face,
+[data-toolbar-theme="light"] .radial-matepad-c-track,
+[data-toolbar-theme="light"] .radial-matepad-c-face,
+[data-toolbar-theme="light"] .radial-matepad-fixed-track,
+[data-toolbar-theme="light"] .radial-matepad-fixed-face {
+  stroke: transparent !important;
+}
+
+/* Dark mode: stroke previews sit on a contrasting chip so dark inks and pale highlighters stay visible. */
+.dark [data-stroke-sample][data-sample-tone="dark"] { background: hsl(0 0% 92% / .94); border-radius: 6px; }
+.dark [data-stroke-sample][data-sample-tone="light"] { background: hsl(220 20% 12% / .9); border-radius: 6px; }
+
+/* Radial closed arc: icons pop in one after another when the arc appears (opening from the edge tuck, or after a drag). Visual only. */
+@keyframes radial-icon-pop-in {
+  0% { opacity: 0; scale: .3; }
+  70% { opacity: 1; scale: 1.14; }
+  100% { opacity: 1; scale: 1; }
+}
+[data-radial-pop-in] > * {
+  animation: radial-icon-pop-in 280ms cubic-bezier(.2, .9, .3, 1.2) backwards;
+}
+[data-radial-pop-in] > *:nth-child(1) { animation-delay: 0ms; }
+[data-radial-pop-in] > *:nth-child(2) { animation-delay: 45ms; }
+[data-radial-pop-in] > *:nth-child(3) { animation-delay: 90ms; }
+[data-radial-pop-in] > *:nth-child(4) { animation-delay: 135ms; }
+[data-radial-pop-in] > *:nth-child(5) { animation-delay: 180ms; }
+[data-radial-pop-in] > *:nth-child(6) { animation-delay: 225ms; }
+[data-radial-pop-in] > *:nth-child(7) { animation-delay: 270ms; }
+[data-radial-pop-in] > *:nth-child(n+8) { animation-delay: 315ms; }
+@media (prefers-reduced-motion: reduce) {
+  [data-radial-pop-in] > * { animation: none; }
+}
+
+/* 3D models route: hide the floating tip card so it cannot cover grid buttons or viewer controls. */
+:root[data-hide-floating-tips="true"] [data-testid="startup-advice-notice"] { display: none; }

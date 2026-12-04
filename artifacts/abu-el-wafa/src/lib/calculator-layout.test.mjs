@@ -164,7 +164,8 @@ test('calculator shrinks below half the screen and scales all contents on both p
 
 test('calculator opens fitted by default and preserves a manually chosen size', async () => {
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
-  assert.match(source, /const SIZE_KEY = 'aew:calculator-size'/);
+  assert.match(source, /SIZE_KEY_DEFAULT = 'aew:calculator-size'/);
+  assert.match(source, /let SIZE_KEY = SIZE_KEY_DEFAULT/);
   assert.match(source, /resolveCalculatorSizePreferences\(\s+readJSON<unknown>\(SIZE_KEY, \{\}\),\s+saved\.size,\s+saved\.sizeCustomized/);
   assert.match(source, /const activeSizePreference = sizePreferences\[sizeMode\]/);
   assert.match(source, /localStorage\.setItem\(SIZE_KEY, JSON\.stringify\(sizePreferences\)\)/);

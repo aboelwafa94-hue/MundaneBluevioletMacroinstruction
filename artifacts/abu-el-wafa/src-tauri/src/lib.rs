@@ -14,6 +14,9 @@ use tauri::{Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_fs::FsExt;
 
 mod local_sync;
+mod scientific_browser;
+#[cfg(target_os = "android")]
+mod auto_backup_android;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -193,7 +196,7 @@ fn take_opened_pdf_uris(state: tauri::State<'_, OpenedPdfUris>) -> Vec<String> {
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-fn system_bar_open(app: tauri::AppHandle) -> Result<(), String> {
+async fn system_bar_open(app: tauri::AppHandle) -> Result<(), String> {
   #[cfg(target_os = "windows")]
   {
     if let Some(window) = app.get_webview_window("system-control-bar") {
@@ -295,7 +298,7 @@ fn system_bar_move() -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-fn desktop_overlay_open(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
+async fn desktop_overlay_open(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
   refresh_overlay_windows(&app, &runtime)
 }
 
@@ -331,7 +334,7 @@ fn desktop_overlay_get_status() -> DesktopOverlayStatus {
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-fn desktop_overlay_refresh(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
+async fn desktop_overlay_refresh(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>) -> Result<(), String> {
   if overlay_status(&app, &runtime).open {
     refresh_overlay_windows(&app, &runtime)?;
   }
@@ -439,7 +442,7 @@ fn desktop_overlay_set_active(_label: String) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-fn system_bar_action(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>, action: String) -> Result<(), String> {
+async fn system_bar_action(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOverlayRuntime>, action: String) -> Result<(), String> {
   match action.as_str() {
     "desktop" => send_windows_hotkey(&[0x5B], 0x44),
     "start-menu" => send_windows_hotkey(&[], 0x5B),
@@ -455,6 +458,7 @@ fn system_bar_action(app: tauri::AppHandle, runtime: tauri::State<'_, DesktopOve
     "overlay-clear" => send_overlay_command(&app, &runtime, "clear", false),
     "overlay-save" => send_overlay_command(&app, &runtime, "save-json", false),
     "overlay-export" => send_overlay_command(&app, &runtime, "export-png", false),
+    "overlay-save-screen" => send_overlay_command(&app, &runtime, "export-screen-png", false),
     "minimize" => app
       .get_webview_window("main")
       .ok_or_else(|| "The workspace window is unavailable.".to_string())?
@@ -480,6 +484,7 @@ fn system_bar_action(_action: String) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WindowsKeyboardInput {
   virtual_key: u16,
   scan_code: u16,
@@ -492,7 +497,9 @@ struct WindowsKeyboardInput {
 #[repr(C)]
 union WindowsInputData {
   keyboard: WindowsKeyboardInput,
-  padding: [u64; 3],
+  // The Win32 INPUT union is 32 bytes on 64-bit Windows (MOUSEINPUT); a smaller
+  // struct makes cbSize wrong and SendInput rejects every call.
+  padding: [u64; 4],
 }
 
 #[cfg(target_os = "windows")]
@@ -510,29 +517,36 @@ unsafe extern "system" {
 #[cfg(target_os = "windows")]
 fn send_windows_hotkey(modifiers: &[u16], key: u16) -> Result<(), String> {
   const KEY_UP: u32 = 0x0002;
-  let keyboard_input = |virtual_key, flags| WindowsInput {
+  const EXTENDED: u32 = 0x0001;
+  let keyboard_input = |virtual_key: u16, flags: u32| WindowsInput {
     input_type: 1,
     data: WindowsInputData {
       keyboard: WindowsKeyboardInput {
         virtual_key,
         scan_code: 0,
-        flags,
+        // The Windows keys are extended keys.
+        flags: flags | if virtual_key == 0x5B || virtual_key == 0x5C { EXTENDED } else { 0 },
         time: 0,
         extra_info: 0,
       },
     },
   };
-  let mut inputs = Vec::with_capacity(modifiers.len() * 2 + 2);
-  inputs.extend(modifiers.iter().map(|key| keyboard_input(*key, 0)));
-  inputs.push(keyboard_input(key, 0));
-  inputs.push(keyboard_input(key, KEY_UP));
-  inputs.extend(modifiers.iter().rev().map(|key| keyboard_input(*key, KEY_UP)));
-  let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<WindowsInput>() as i32) };
-  if sent == inputs.len() as u32 {
-    Ok(())
-  } else {
-    Err("Windows did not accept the requested system shortcut.".into())
-  }
+  let send = |inputs: Vec<WindowsInput>| -> Result<(), String> {
+    let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<WindowsInput>() as i32) };
+    if sent == inputs.len() as u32 {
+      Ok(())
+    } else {
+      Err("Windows did not accept the requested system shortcut.".into())
+    }
+  };
+  let mut down: Vec<WindowsInput> = modifiers.iter().map(|k| keyboard_input(*k, 0)).collect();
+  down.push(keyboard_input(key, 0));
+  send(down)?;
+  // Hold briefly so the shell sees a real key press (Start and Alt+Tab ignore a zero-length tap).
+  std::thread::sleep(std::time::Duration::from_millis(60));
+  let mut up = vec![keyboard_input(key, KEY_UP)];
+  up.extend(modifiers.iter().rev().map(|k| keyboard_input(*k, KEY_UP)));
+  send(up)
 }
 
 #[cfg(target_os = "android")]
@@ -562,6 +576,154 @@ fn local_sync_request_network_permission() -> bool {
   true
 }
 
+#[cfg(target_os = "windows")]
+#[repr(C)]
+struct ScreenBitmapInfo {
+  size: u32,
+  width: i32,
+  height: i32,
+  planes: u16,
+  bit_count: u16,
+  compression: u32,
+  size_image: u32,
+  x_pixels_per_meter: i32,
+  y_pixels_per_meter: i32,
+  colors_used: u32,
+  colors_important: u32,
+  colors: [u32; 3],
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "user32")]
+unsafe extern "system" {
+  fn GetDC(window: isize) -> isize;
+  fn ReleaseDC(window: isize, dc: isize) -> i32;
+  fn SetWindowDisplayAffinity(window: isize, affinity: u32) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "gdi32")]
+unsafe extern "system" {
+  fn CreateCompatibleDC(dc: isize) -> isize;
+  fn CreateCompatibleBitmap(dc: isize, width: i32, height: i32) -> isize;
+  fn SelectObject(dc: isize, object: isize) -> isize;
+  fn BitBlt(dest: isize, x: i32, y: i32, width: i32, height: i32, source: isize, source_x: i32, source_y: i32, rop: u32) -> i32;
+  fn GetDIBits(dc: isize, bitmap: isize, start: u32, lines: u32, bits: *mut std::ffi::c_void, info: *mut ScreenBitmapInfo, usage: u32) -> i32;
+  fn DeleteObject(object: isize) -> i32;
+  fn DeleteDC(dc: isize) -> i32;
+}
+
+/// Grabs the pixels of one display. Reply layout: [flag u8][width u32 LE][height u32 LE][BGRA top-down].
+/// flag = 1 when the overlay and system bar windows were excluded from the capture (so the caller must
+/// draw the annotations on top), 0 when they could not be excluded and the drawing is already in the pixels.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+async fn desktop_overlay_capture_screen(app: tauri::AppHandle, label: String) -> Result<tauri::ipc::Response, String> {
+  const WDA_NONE: u32 = 0x0;
+  const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+  const SRCCOPY: u32 = 0x00CC0020;
+  const CAPTUREBLT: u32 = 0x40000000;
+  let target = app.get_webview_window(&label).ok_or_else(|| "The overlay display is unavailable.".to_string())?;
+  let position = target.outer_position().map_err(|error| error.to_string())?;
+  let size = target.outer_size().map_err(|error| error.to_string())?;
+  let (width, height) = (size.width as i32, size.height as i32);
+  if width <= 0 || height <= 0 || width > 16384 || height > 16384 {
+    return Err("The display size is not valid for a screenshot.".into());
+  }
+  let mut hidden = Vec::new();
+  let mut all_excluded = true;
+  let mut windows = overlay_windows(&app);
+  if let Some(bar) = app.get_webview_window("system-control-bar") {
+    windows.push(bar);
+  }
+  for window in windows {
+    if let Ok(handle) = window.hwnd() {
+      let raw = handle.0 as isize;
+      if unsafe { SetWindowDisplayAffinity(raw, WDA_EXCLUDEFROMCAPTURE) } != 0 {
+        hidden.push(raw);
+      } else {
+        all_excluded = false;
+      }
+    } else {
+      all_excluded = false;
+    }
+  }
+  // Give the compositor a moment to apply the exclusion before reading pixels.
+  std::thread::sleep(std::time::Duration::from_millis(150));
+  let result = (|| -> Result<Vec<u8>, String> {
+    unsafe {
+      let screen = GetDC(0);
+      if screen == 0 {
+        return Err("Windows did not provide the screen for a screenshot.".into());
+      }
+      let memory = CreateCompatibleDC(screen);
+      let bitmap = CreateCompatibleBitmap(screen, width, height);
+      let mut output: Result<Vec<u8>, String> = Err("Windows could not copy the screen.".into());
+      if memory != 0 && bitmap != 0 {
+        let previous = SelectObject(memory, bitmap);
+        if BitBlt(memory, 0, 0, width, height, screen, position.x, position.y, SRCCOPY | CAPTUREBLT) != 0 {
+          let mut info = ScreenBitmapInfo {
+            size: 40, width, height: -height, planes: 1, bit_count: 32, compression: 0, size_image: 0,
+            x_pixels_per_meter: 0, y_pixels_per_meter: 0, colors_used: 0, colors_important: 0, colors: [0; 3],
+          };
+          let mut pixels = vec![0u8; (width as usize) * (height as usize) * 4];
+          let lines = GetDIBits(memory, bitmap, 0, height as u32, pixels.as_mut_ptr() as *mut std::ffi::c_void, &mut info, 0);
+          if lines != 0 {
+            let mut reply = Vec::with_capacity(pixels.len() + 9);
+            reply.push(if all_excluded { 1 } else { 0 });
+            reply.extend_from_slice(&(width as u32).to_le_bytes());
+            reply.extend_from_slice(&(height as u32).to_le_bytes());
+            reply.extend_from_slice(&pixels);
+            output = Ok(reply);
+          }
+        }
+        SelectObject(memory, previous);
+      }
+      if bitmap != 0 { DeleteObject(bitmap); }
+      if memory != 0 { DeleteDC(memory); }
+      ReleaseDC(0, screen);
+      output
+    }
+  })();
+  for raw in hidden {
+    unsafe { SetWindowDisplayAffinity(raw, WDA_NONE); }
+  }
+  result.map(tauri::ipc::Response::new)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+async fn desktop_overlay_capture_screen(_label: String) -> Result<tauri::ipc::Response, String> {
+  Err("Screen capture requires Windows.".into())
+}
+
+#[cfg(target_os = "windows")]
+static CLOSE_FLUSH_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The system bar and drawing overlays are separate windows, so Tauri would keep the process alive
+/// after the main window closes. Closing main ends the whole app.
+#[cfg(target_os = "windows")]
+fn exit_whole_app(app: &tauri::AppHandle) {
+  for (label, other) in app.webview_windows() {
+    if label == "system-control-bar" || label.starts_with("desktop-drawing-overlay-") {
+      let _ = other.destroy();
+    }
+  }
+  // The scientific browser window (and its tab webviews) must never outlive the main window.
+  scientific_browser::close_all(app);
+  app.exit(0);
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn app_close_flushed(app: tauri::AppHandle) {
+  exit_whole_app(&app);
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn app_close_flushed() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let builder = tauri::Builder::default()
@@ -586,7 +748,34 @@ pub fn run() {
     .manage(OpenedPdfUris::default());
 
   #[cfg(target_os = "windows")]
-  let builder = builder.manage(DesktopOverlayRuntime::default());
+  let builder = builder.manage(DesktopOverlayRuntime::default()).manage(scientific_browser::runtime());
+
+  // The system bar and drawing overlays are separate windows, so Tauri would keep the process (and the
+  // always-on-top bar tab) alive after the main window closes. Closing main ends the whole app.
+  #[cfg(target_os = "windows")]
+  let builder = builder.on_window_event(|window, event| {
+    if window.label() != "main" {
+      return;
+    }
+    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+      // First close request: let the page flush its pending saves, then exit. If the page does not
+      // answer within 1.5s, exit anyway so the app can never hang on close.
+      if !CLOSE_FLUSH_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        api.prevent_close();
+        let app = window.app_handle().clone();
+        if window.emit("app-close-flush", ()).is_ok() {
+          std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            exit_whole_app(&app);
+          });
+          return;
+        }
+      }
+    }
+    if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+      exit_whole_app(window.app_handle());
+    }
+  });
 
   let builder = builder.setup(|app| {
     let runtime = local_sync::initialize(app.handle().clone()).map_err(std::io::Error::other)?;
@@ -608,6 +797,21 @@ pub fn run() {
     desktop_overlay_set_mode,
     desktop_overlay_toggle_visibility,
     desktop_overlay_set_active,
+    desktop_overlay_capture_screen,
+    app_close_flushed,
+    scientific_browser::browser_open,
+    scientific_browser::browser_close,
+    scientific_browser::browser_tab_open,
+    scientific_browser::browser_tab_activate,
+    scientific_browser::browser_tab_close,
+    scientific_browser::browser_tab_navigate,
+    scientific_browser::browser_tab_action,
+    scientific_browser::browser_download_approve,
+    scientific_browser::browser_download_decline,
+    scientific_browser::browser_read_download,
+    scientific_browser::browser_discard_download,
+    scientific_browser::browser_snapshot,
+    scientific_browser::browser_list_downloads,
     local_sync::local_sync_get_snapshot,
     local_sync_request_network_permission,
     local_sync::local_sync_start_host,
@@ -663,6 +867,8 @@ pub fn run() {
     local_sync::local_sync_rename_device,
     local_sync::local_sync_pick_share,
     local_sync::local_sync_pick_destination,
+    auto_backup_android::auto_backup_pick_folder,
+    auto_backup_android::auto_backup_write,
     take_opened_pdf_uris
   ]);
 

@@ -13,6 +13,8 @@ export type PageSettings = {
   rotation: number;
   rotationByPage: Record<string, number>;
   preserveViewOnResize: boolean;
+  /** Free paper movement: OFF (default) keeps a fit-width page from drifting sideways; ON lets the page pan left/right freely. */
+  freePaperMovement: boolean;
 };
 
 export const DEFAULT_PAGE_SETTINGS: PageSettings = {
@@ -28,6 +30,7 @@ export const DEFAULT_PAGE_SETTINGS: PageSettings = {
   rotation: 0,
   rotationByPage: {},
   preserveViewOnResize: true,
+  freePaperMovement: false,
 };
 
 export const PAGE_SETTINGS_DEFAULTS_KEY = 'aew:page-settings:defaults';
@@ -119,6 +122,7 @@ export function normalizePageSettings(value: unknown): PageSettings {
     rotation,
     rotationByPage: normalizePageRotationMap(saved.rotationByPage),
     preserveViewOnResize: saved.preserveViewOnResize !== false,
+    freePaperMovement: saved.freePaperMovement === true,
   };
 }
 

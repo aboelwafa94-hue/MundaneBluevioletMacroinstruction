@@ -14,7 +14,8 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
   assert.match(component, /onPointerDown=\{onMateRingPointerDown\} onClickCapture=\{onMateRingClickCapture\}/);
   assert.match(component, /shouldStartRadialSwipe\(\{[\s\S]*?pointerType: event\.pointerType,[\s\S]*?isIgnoredTarget,[\s\S]*?\}\)/);
-  assert.match(component, /const isInteractiveTarget = Boolean\(target\?\.closest\('button, \[role="button"\], input, select, textarea'\)\)/);
+  assert.match(component, /const isArcToolButton = Boolean\(target\?\.closest\('\[data-radial-entry\] button'\)\)/);
+  assert.match(component, /const isInteractiveTarget = !isArcToolButton && Boolean\(target\?\.closest\('button, \[role="button"\], input, select, textarea'\)\)/);
   assert.match(component, /isInteractiveTarget,[\s\S]*?allowNonPrimaryPen: allowWindowsPenFallback,[\s\S]*?\}\)\) return/);
   assert.match(component, /Math\.hypot\(deltaX, deltaY\) >= 14/);
   assert.match(component, /start\.axis === 'horizontal' \? nativeEvent\.clientX : nativeEvent\.clientY/);
@@ -38,8 +39,8 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /data-testid="radial-mate-tool-half"/);
   assert.match(component, /data-radial-fixed-side=\{isMate \? \(mateFixedArcOnRight \? 'right' : 'left'\) : undefined\}/);
   assert.match(component, /const mateFixedArcOnRight = radialCenterX <= viewport\.width \/ 2/);
-  assert.match(component, /const mateToolArcStart = mateFixedArcOnRight \? 100 : 80/);
-  assert.match(component, /const mateToolArcEnd = mateFixedArcOnRight \? 260 : -80/);
+  assert.match(component, /const mateToolArcStart = 130/);
+  assert.match(component, /const mateToolArcEnd = 260/);
   assert.match(component, /Math\.abs\(mateToolArcEnd - mateToolArcStart\)/);
   assert.match(component, /return mateFixedArcOnRight \? onLeft : !onLeft/);
   assert.match(component, /data-radial-tool-side=\{mateFixedArcOnRight \? 'left' : 'right'\}/);
@@ -60,14 +61,15 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /const closedMateArcSweep = mateFixedArcOnRight \? 1 : 0/);
   assert.match(component, /M\$\{closedMateArcX\} 10 A\$\{closedMateOrbitRadius\} \$\{closedMateOrbitRadius\} 0 0 \$\{closedMateArcSweep\}/);
   assert.match(component, /data-testid=\{`radial-closed-color-\$\{colorIndex \+ 1\}`\}/);
-  assert.match(component, /p\.presentation\.closedRadialItems\.map/);
+  assert.match(component, /closedVisibleItems\.map/);
   assert.match(component, /data-testid=\{`radial-closed-tool-\$\{item\}`\}/);
   assert.match(component, /const closedRadialItems = normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
   assert.match(component, /closedRadialItemsRevision: 1/);
   assert.match(component, /data-testid="radial-closed-input-mode"/);
   assert.match(component, /const radialModeDragProps = \(id: string\) =>/);
   assert.match(component, /event\.currentTarget\.setPointerCapture\(event\.pointerId\)/);
-  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < 5/);
+  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < dragThreshold/);
+  assert.match(component, /gesture\.pointerType === .pen. \? 12 : 5/);
   assert.match(component, /control\.id === 'input-mode'[\s\S]*?radialModeDragProps\(`fixed-\$\{control\.id\}`\)/);
   assert.match(component, /radialModeDragProps\(`closed-\$\{item\}`\)/);
   assert.match(css, /\[data-radial-mode-drag="true"\]\s*\{\s*touch-action:\s*none/);
@@ -100,7 +102,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /matepadIconSpacing: number/);
   assert.match(component, /matepadIconSpacing: Number\.isFinite\(value\?\.matepadIconSpacing\)/);
   assert.match(component, /const mateSpacingFactor = p\.presentation\.matepadIconSpacing \/ 100/);
-  assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(p\.presentation\.closedRadialItems\.length, mateSpacingFactor\)/);
+  assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
   assert.match(component, /const closedMateFitScale = Math\.min\(\(viewport\.width - 24\) \/ closedMateBaseWidth, \(viewport\.height - 24\) \/ closedMateBaseHeight\)/);
   assert.match(component, /mateArcLength \/ \(36 \* mateSpacingFactor\)/);
   assert.match(component, /data-radial-spacing=\{isMate \? p\.presentation\.matepadIconSpacing : undefined\}/);
@@ -123,6 +125,20 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)[^}]*touch-action:\s*none/s);
   assert.match(css, /\.radial-mate-tool-half\[data-radial-tool-side="right"\]\s*\{[^}]*clip-path:\s*inset\(0 0 0 50%\)/s);
   assert.doesNotMatch(css, /\.radial-scroll-track\s*\{/);
+});
+
+test('Huawei radial leaves touch space between the ellipsis and the second arc', () => {
+  const utilityMenuAngle = 90;
+  const firstToolAngle = 130;
+  const minimumOrbitRadius = 68;
+  const centerDistance = 2 * minimumOrbitRadius * Math.sin(
+    (Math.abs(firstToolAngle - utilityMenuAngle) * Math.PI / 180) / 2,
+  );
+  const requiredHitAreaDistance = (28 + 36) / 2 + 8;
+
+  assert.equal(firstToolAngle - utilityMenuAngle, 40);
+  assert.ok(centerDistance > requiredHitAreaDistance,
+    `first tool and ellipsis need separate hit areas, got ${centerDistance.toFixed(1)}px`);
 });
 
 test('classic radial does not receive Huawei swipe or wheel handlers', async () => {

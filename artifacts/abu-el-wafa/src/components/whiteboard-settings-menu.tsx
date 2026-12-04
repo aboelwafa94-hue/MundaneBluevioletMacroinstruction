@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Gauge, Paintbrush, Rows3, Settings2, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, Gauge, LayoutTemplate, Paintbrush, Rows3, Settings2, type LucideIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { OrientationOptionCard, PaperOptionCard, TemplateOptionCard, WhiteboardSettingsPreview, type TemplateKind } from '@/components/whiteboard-settings-visuals';
@@ -202,7 +202,7 @@ export function WhiteboardSettingsMenu({
           aria-label={t('إعدادات السبورة', 'Whiteboard settings')}
           title={t('إعدادات السبورة', 'Whiteboard settings')}
           className="pointer-events-auto grid size-6 place-items-center rounded-md border border-border/60 text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
-          <Settings2 className="size-3.5" />
+          <LayoutTemplate className="size-3.5" />
         </button>
       </PopoverTrigger>
       <ToolSettingsPanel asChild variant="popover">

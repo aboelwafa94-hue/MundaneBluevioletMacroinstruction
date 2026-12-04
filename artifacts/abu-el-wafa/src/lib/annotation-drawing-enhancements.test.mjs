@@ -110,7 +110,7 @@ test('the regular pen stays separate while highlighter settings switch between m
   assert.match(annotationLayer, /const highlightMarkerMode = pointerTool === 'highlight' && drawingProfile\.highlightVariant === 'marker'/);
   assert.match(annotationLayer, /brush: 'marker', brushPresetId: brushPresetId \?\? undefined, opacity: Math\.max\(0, Math\.min\(1, drawingProfile\.opacity \/ 100\)\)/);
   assert.match(toolbar, /اختر الشكل ثم اسحب بالماوس أو القلم لرسمه/);
-  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{[\s\S]*?switchInputMode\('write'\)/);
+  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool(?:,\s*temporarySelection = false)?\) => \{[\s\S]*?switchInputMode\('write'\)/);
   assert.match(annotationLayer, /const pointerTool = penEraser \? 'eraser' : movingSelectedObjectInScroll \? 'select' : tool/);
   assert.match(annotationLayer, /g\.kind === 'triangle' && draftRef\.current\?\.type === 'triangle'/);
   assert.match(annotationLayer, /\['line', 'arrow', 'rect', 'ellipse', 'circle', 'angle-first', 'angle-second'\]\.includes\(g\.kind\)/);

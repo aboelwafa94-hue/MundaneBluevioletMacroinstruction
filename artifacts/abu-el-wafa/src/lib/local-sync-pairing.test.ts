@@ -25,3 +25,61 @@ test('rejects expired, public-address, and unrelated QR data', () => {
   assert.throws(() => parseLocalSyncQrText(createLocalSyncQrText({ ...validPayload, addresses: ['8.8.8.8:43872'] }), 1_000), /غير صالحة/);
   assert.throws(() => parseLocalSyncQrText('https://example.com'), /ليس رمز ربط/);
 });
+
+import { readFileSync } from 'node:fs';
+
+const serverRs = readFileSync(new URL('../../src-tauri/src/local_sync/server.rs', import.meta.url), 'utf8');
+const syncPage = readFileSync(new URL('../pages/local-sync.tsx', import.meta.url), 'utf8');
+
+test('the local host readiness probe can never hang the start call', () => {
+  assert.match(serverRs, /const HOST_PROBE_TIMEOUT_MS: u64 = 1500;/);
+  assert.match(serverRs, /timeout\(Duration::from_millis\(HOST_PROBE_TIMEOUT_MS\), TcpStream::connect\(addr\)\)/);
+  assert.match(serverRs, /Err\(_\) => Ok\(\(\)\),/);
+  assert.match(serverRs, /probe_host_port\(addr\)\.await\?;/);
+  assert.match(serverRs, /probe_host_port\(SocketAddr::new\(addr\.ip\(\), CERT_PORT\)\)\.await\?;/);
+  assert.doesNotMatch(serverRs, /TcpStream::connect\([^)]*\)\s*\n\s*\.await\s*\n\s*\.map_err/);
+});
+
+test('slow optional UDP discovery cannot block QR and manual host pairing', () => {
+  assert.match(serverRs, /const DISCOVERY_START_TIMEOUT_MS: u64 = 1500;/);
+  assert.match(serverRs, /timeout\(\s*Duration::from_millis\(DISCOVERY_START_TIMEOUT_MS\),\s*discovery::start_responder\(runtime\.clone\(\)\),\s*\)/);
+  assert.match(serverRs, /تأخر بدء اكتشاف الأجهزة\. يظل الربط عبر QR أو عنوان IP متاحاً/);
+});
+
+test('a listener that failed to bind is reported instead of swallowed', () => {
+  assert.doesNotMatch(serverRs, /let _ = axum_server::bind/);
+  assert.match(serverRs, /Local sync certificate listener failed on/);
+  assert.match(serverRs, /Local sync secure listener failed on/);
+  assert.match(serverRs, /task\.is_finished\(\)/);
+});
+
+test('a real LAN address is preferred over link-local and virtual adapters', () => {
+  assert.match(serverRs, /if addresses\.iter\(\)\.any\(\|ip\| !ip\.is_link_local\(\)\) \{/);
+  assert.match(serverRs, /addresses\.sort_by_key\(\|ip\| \(is_virtual_adapter_address\(\*ip\), \*ip\)\);/);
+  assert.match(serverRs, /fn is_virtual_adapter_address\(ip: Ipv4Addr\) -> bool/);
+  assert.match(serverRs, /\(17\.\.=31\)\.contains\(&octets\[1\]\)/);
+});
+
+test('the screen shows the pairing code while the start call is still pending', () => {
+  assert.match(syncPage, /const START_CODE_POLL_MS = 400;/);
+  assert.match(syncPage, /const START_SETTLE_MS = 8000;/);
+  assert.match(syncPage, /window\.setInterval\(\(\) => \{/);
+  assert.match(syncPage, /setConnectionState\(\(state\) => \(state === 'starting' \|\| state === 'error' \? 'host' : state\)\)/);
+  assert.match(syncPage, /await Promise\.race\(\[/);
+  assert.match(syncPage, /window\.clearInterval\(poll\);/);
+});
+
+test('a late host start repairs the offline state after the UI fallback', () => {
+  assert.match(syncPage, /let startTimedOut = false;/);
+  assert.match(syncPage, /void started\.then\(\(result\) => \{\s*if \(!startTimedOut\) return;[\s\S]{0,160}setSnapshot\(result\)/);
+  assert.match(syncPage, /window\.clearTimeout\(settleTimer\)/);
+  const localSyncScreen = readFileSync(new URL('../components/local-sync-screen.tsx', import.meta.url), 'utf8');
+  assert.match(localSyncScreen, /data-testid="button-show-host-pairing-qr"/);
+  assert.match(localSyncScreen, /disabled=\{!props\.hostPairingCode \|\| isBusy\}/);
+});
+
+test('the QR panel explains when the host goes offline instead of spinning forever', () => {
+  const pairingDialog = readFileSync(new URL('../components/local-sync-pairing-dialog.tsx', import.meta.url), 'utf8');
+  assert.match(pairingDialog, /state-local-qr-host-unavailable/);
+  assert.match(pairingDialog, /!host\s*\?[\s\S]{0,220}أتح هذا الجهاز أولاً/);
+});

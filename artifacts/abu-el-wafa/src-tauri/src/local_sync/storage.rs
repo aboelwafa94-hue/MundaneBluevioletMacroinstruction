@@ -387,16 +387,9 @@ pub async fn finish_android_upload(
       return Err("تعذر تثبيت الملف بعد اكتمال التحقق.".into());
     }
   };
-  let actual_name = match api.get_name_or_last_path_segment(&final_uri).await {
-    Ok(name) => name,
-    Err(_) => {
-      let _ = api.remove_file(&final_uri).await;
-      if let Some(backup) = &upload.backup_uri {
-        let _ = api.rename(backup, &upload.final_name).await;
-      }
-      return Err("تعذر تأكيد اسم الملف بعد تثبيته.".into());
-    }
-  };
+  // tauri-plugin-android-fs 30.x returns the name directly (infallible, with
+  // a URI last-segment fallback); the mismatch check below guards the result.
+  let actual_name = api.get_name_or_last_path_segment(&final_uri).await;
   if actual_name != upload.final_name {
     let _ = api.remove_file(&final_uri).await;
     if let Some(backup) = &upload.backup_uri {

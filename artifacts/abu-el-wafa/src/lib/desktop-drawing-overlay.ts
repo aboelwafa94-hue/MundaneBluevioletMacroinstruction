@@ -1,4 +1,4 @@
-import type { AnnObj, Brush, Tool } from './annotations';
+import { SHAPES, type AnnObj, type Brush, type Tool } from './annotations';
 import { normalizeStoredColor } from './color-safety.js';
 import { DRAWING_TOOL_SETTINGS_KEY, defaultDrawingToolSettings, normalizeDrawingToolSettings } from './drawing-tool-settings';
 import type { DrawingToolProfile } from './drawing-tool-settings';
@@ -87,7 +87,8 @@ const DEFAULT_TOOL_SETTINGS: DesktopOverlayToolSettings = {
   highlightOpacity: 40,
 };
 
-const allowedTools = new Set<Tool>(['pen', 'pencil', 'highlight', 'eraser', 'select']);
+// The in-app toolbar can pick any drawing tool, including shapes and text.
+const allowedTools = new Set<Tool>(['pen', 'pencil', 'highlight', 'eraser', 'select', 'text', ...SHAPES]);
 const allowedBrushes = new Set<Brush>(['pen', 'pencil', 'pencil-2b', 'marker', 'fountain', 'felt-tip', 'brush']);
 
 export function normalizeDesktopOverlayToolSettings(value: unknown): DesktopOverlayToolSettings {

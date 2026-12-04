@@ -21,7 +21,16 @@ test('page navigation provides its own numeric keypad without changing calculato
   assert.match(keypad, /document\.fullscreenElement/);
   assert.match(keypad, /input\.form\?\.requestSubmit\(\)/);
   assert.match(keypad, /event\.currentTarget\.select\(\)/);
-  assert.match(keypad, /onPointerDown=\{\(event\) => event\.preventDefault\(\)\}/);
+  // Pen taps on the keypad must reach onClick: pointerdown is only cancelled for the mouse,
+  // and pen/touch clicks refocus the input after acting.
+  assert.doesNotMatch(keypad, /onPointerDown=\{\(event\) => event\.preventDefault\(\)\}/,
+    'cancelling pointerdown for every pointer type is what swallowed pen taps');
+  assert.match(keypad, /event\.pointerType === 'mouse'/);
+  assert.match(keypad, /action\(\); refocusInput\(\);/);
+  assert.match(keypad, /event\.relatedTarget instanceof Node && panelRef\.current\?\.contains\(event\.relatedTarget\)/,
+    'focus moving into the keypad must not close it');
+  assert.match(keypad, /commitDeferredBlur\(\)/,
+    'closing the keypad after focus moved into it must still commit the blur');
   assert.match(keypad, /keyButton\('⌫'/);
   assert.match(keypad, /button-page-number-keypad-submit/);
   assert.doesNotMatch(calculator, /PageNumberInput|page-number-keypad/);

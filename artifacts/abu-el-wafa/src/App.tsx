@@ -12,12 +12,15 @@ import { WorkspaceSnapshotSessionProvider, useWorkspaceSnapshotSession } from '@
 import NotFound from '@/pages/not-found';
 import Library from '@/pages/library';
 import ScientificLibrary from '@/pages/scientific-library';
+import ScientificModels from '@/pages/scientific-models';
 import CircuitSimulator from '@/pages/circuit-simulator';
 import AstronomySimulator from '@/pages/astronomy-simulator';
 import ScientificFormulaLibrary from '@/pages/scientific-formula-library';
 import Workspace from '@/pages/workspace';
 import SettingsCenterPage from '@/pages/settings-center';
 import LocalSyncPage from '@/pages/local-sync';
+import PenDebugPage from '@/pages/pen-debug';
+import { AutoBackupRunner } from '@/components/auto-backup-runner';
 import { StartupSplash } from '@/components/startup-splash';
 import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
@@ -88,6 +91,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Library} />
         <Route path="/scientific-library" component={ScientificLibrary} />
+        <Route path="/scientific-models" component={ScientificModels} />
         <Route path="/circuit-simulator" component={CircuitSimulator} />
         <Route path="/astronomy-simulator" component={AstronomySimulator} />
         <Route path="/scientific-formulas" component={ScientificFormulaLibrary} />
@@ -95,6 +99,7 @@ function Router() {
         <Route path="/settings" component={SettingsCenterPage} />
         <Route path="/advice-library" component={AdviceLibraryRoute} />
         <Route path="/local-sync" component={LocalSyncPage} />
+        <Route path="/pen-debug" component={PenDebugPage} />
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>
@@ -118,7 +123,10 @@ function RoutedApplication() {
           <CalculatorProvider>
             <WorkspaceSnapshotSessionProvider>
               <SystemControlBarStartup />
+              <SystemControlBarAutoFold />
               <AndroidIncomingPdfBridge />
+              <AutoBackupRunner />
+              <NativeCloseFlush />
               <Router />
             </WorkspaceSnapshotSessionProvider>
           </CalculatorProvider>
@@ -131,10 +139,54 @@ function RoutedApplication() {
   );
 }
 
+/**
+ * Windows closes the whole app from the main window's close request. Rust now holds the close,
+ * asks the page to flush (view position, last page, annotations, session) and exits once we
+ * confirm; Rust exits on its own after 1.5s if this never answers.
+ */
+function NativeCloseFlush() {
+  useEffect(() => {
+    if (!isWindowsDesktopRuntime()) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen('app-close-flush', async () => {
+      const tasks: Promise<unknown>[] = [];
+      window.dispatchEvent(new CustomEvent('aew:flush-before-close', { detail: { tasks } }));
+      await Promise.race([
+        Promise.allSettled(tasks),
+        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+      ]);
+      await invoke('app_close_flushed').catch(() => undefined);
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+  return null;
+}
+
+function SystemControlBarAutoFold() {
+  useEffect(() => {
+    if (!isWindowsDesktopRuntime()) return;
+    const fold = () => { void import('@tauri-apps/api/event').then(({ emit }) => emit('system-bar-collapse')).catch(() => undefined); };
+    window.addEventListener('pointerdown', fold, true);
+    return () => window.removeEventListener('pointerdown', fold, true);
+  }, []);
+  return null;
+}
+
 function SystemControlBarStartup() {
   useEffect(() => {
     if (!isWindowsDesktopRuntime() || !readSystemControlBarSettings().enabled) return;
-    void invoke('system_bar_open').catch((error) => console.error('Could not open System Control Bar', error));
+    // Let the main window finish its first paint before the always-on-top bar window is created.
+    const timer = window.setTimeout(() => {
+      void invoke('system_bar_open').catch((error) => console.error('Could not open System Control Bar', error));
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, []);
   return null;
 }

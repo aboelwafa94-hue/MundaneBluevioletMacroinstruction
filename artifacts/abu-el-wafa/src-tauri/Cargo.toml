@@ -36,5 +36,9 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi
 tokio-util = { version = "0.7", features = ["io", "rt"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 
+# Child webviews (browser tabs inside one native window) are behind tauri's `unstable` feature, desktop only.
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri = { version = "2.12.5", features = ["unstable"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-android-fs = "30.2"

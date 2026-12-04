@@ -5,10 +5,10 @@ import {
   PanelBottom, PanelLeft, Crosshair, Keyboard, Maximize, Maximize2, Minimize2, CircleDot, CircleOff, PanelRight, PanelTop, PenTool, Pencil, Redo2, Square, Trash2, Type, Undo2, EyeOff, Eraser as ClearIcon, X, Calculator as CalcIcon, Presentation, MoveVertical, MoreHorizontal,
   Shapes, SlidersHorizontal, ClipboardCheck, Triangle, Hexagon, StretchHorizontal, ZoomIn, ZoomOut, Spline,
   Pentagon, Octagon, Diamond, Box, Cuboid, Cylinder, Cone, Pyramid, Star,
-  Ruler, Lock, Unlock, Sticker,
+  Ruler, Lock, Unlock, Sticker, History,
 } from 'lucide-react';
 import { AnnShape } from '@/components/annotation-layer';
-import { HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
+import { HIGHLIGHT_COLORS, INK_COLORS, INK_PALETTE, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, type Brush, type EraserMode, type ShapeTool, type Tool } from '@/lib/annotations';
 import { BRUSH_STUDIO_PRESETS, type BrushStudioFamily, type BrushStudioPreset, type BrushStudioState } from '@/lib/brush-studio';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
@@ -16,7 +16,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { InputMode } from '@/hooks/use-input-mode';
 import { POINTER_COLORS, type ActionId, type PointerStyle } from '@/lib/remote';
 import { SmartDockFrame } from '@/components/smart-dock-frame';
-import { ToolSizeControl } from '@/components/tool-size-control';
+import { EraserCircle, StrokeSample, ToolSizeControl, WedgeSizeSlider } from '@/components/tool-size-control';
+import { CaptureRange } from '@/components/capture-range';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import {
   SMART_DOCK_CATALOG, type SmartDockConfig, type SmartDockEntry, type SmartDockToolId,
@@ -29,6 +30,7 @@ import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
 import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
+import { radialEdgeTuck } from '@/lib/edge-tuck';
 import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
@@ -46,6 +48,7 @@ const BrushStudioDialog = lazy(() => import('@/components/brush-studio-dialog').
 export type Dock = ToolbarDock;
 export type ToolbarStyle = 'matepad' | 'classic' | 'compact' | 'smart-dock';
 export type ToolbarTheme = 'dark' | 'light';
+export type ToolbarThemeSetting = ToolbarTheme | 'auto';
 export type RadialIconStyle = 'classic' | 'modern3d';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type ToolbarItem = 'select' | 'pen' | 'pencil' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
@@ -58,7 +61,7 @@ export type RadialMainAction = Exclude<MainToolbarItem, 'page-nav' | 'zoom-contr
 export type RadialUtilityAction =
   | 'previous-page' | 'next-page' | 'undo' | 'redo' | 'zoom-in' | 'zoom-out'
   | 'fit-width' | 'fit-page' | 'zoom-lock' | 'geometry-tools' | 'clear-page'
-  | 'delete-selection' | 'clear-laser-dot' | 'toggle-toolbar';
+  | 'delete-selection' | 'clear-laser-dot' | 'toggle-toolbar' | 'previous-tool';
 export type RadialToolItem = ToolbarItem | 'laser' | RadialMainAction | RadialUtilityAction;
 export type RadialOrderItem = RadialToolItem | RadialSeparator;
 export const RADIAL_SEPARATORS: RadialSeparator[] = ['radialSeparator1', 'radialSeparator2', 'radialSeparator3'];
@@ -70,7 +73,7 @@ export const RADIAL_MAIN_ACTION_IDS: RadialMainAction[] = [
 export const RADIAL_UTILITY_ACTION_IDS: RadialUtilityAction[] = [
   'previous-page', 'next-page', 'undo', 'redo', 'zoom-in', 'zoom-out',
   'fit-width', 'fit-page', 'zoom-lock', 'geometry-tools', 'clear-page',
-  'delete-selection', 'clear-laser-dot', 'toggle-toolbar',
+  'delete-selection', 'clear-laser-dot', 'toggle-toolbar', 'previous-tool',
 ];
 export const RADIAL_TOOL_IDS: RadialToolItem[] = [
   'select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'teacherTools',
@@ -81,13 +84,14 @@ export interface ToolbarState { dock: Dock; x: number; y: number; positioned: bo
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; locked: boolean; autoClose: boolean;
-  theme: ToolbarTheme; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
+  theme: ToolbarThemeSetting; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
   floatingBarAutoCollapse: boolean; floatingBarAutoCollapseDelay: number;
   animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialOrder: RadialOrderItem[]; floatingBarOrder: FloatingBarItem[]; radialTools: RadialToolItem[]; barTools: FloatingBarTool[]; barVisibleCount: number; barToolsRevision?: number;
   iconSizes: ToolbarIconSizes; closedRadialItems: ClosedRadialItem[]; closedRadialItemsRevision?: number; barVisibleCountRevision?: number; radialToolsRevision?: number;
 }
+export const CLOSED_RADIAL_SLOTS = 6;
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
-  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'dark', radialIconStyle: 'classic', animationSpeed: 'normal',
+  opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, locked: false, autoClose: true, theme: 'auto', radialIconStyle: 'classic', animationSpeed: 'normal',
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
@@ -229,7 +233,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
       : DEFAULT_TOOLBAR_PRESENTATION.matepadIconSpacing,
     locked: typeof value?.locked === 'boolean' ? value.locked : DEFAULT_TOOLBAR_PRESENTATION.locked,
     autoClose: typeof value?.autoClose === 'boolean' ? value.autoClose : DEFAULT_TOOLBAR_PRESENTATION.autoClose,
-    theme: value?.theme === 'light' ? 'light' : 'dark',
+    theme: value?.theme === 'light' ? 'light' : value?.theme === 'dark' ? 'dark' : 'auto',
     radialIconStyle: value?.radialIconStyle === 'modern3d' ? 'modern3d' : 'classic',
     floatingBarTheme: value?.floatingBarTheme === 'dark' ? 'dark' : 'light',
     floatingBarIconStyle: value?.floatingBarIconStyle === 'classic' ? 'classic' : 'modern3d',
@@ -507,7 +511,7 @@ export interface FloatingToolbarProps {
   canManageDocumentAnnotations: boolean; hasDocumentAnnotationRecovery: boolean; canExportAnnotatedPdf: boolean;
   onClearCurrentPageAnnotations: () => void; onClearAllDocumentAnnotations: () => void; onRestoreDocumentAnnotations: () => void; onExportAnnotatedPdf: () => void;
   state: ToolbarState; onState: (s: ToolbarState) => void;
-  presentation: ToolbarPresentation; onPresentation: (s: ToolbarPresentation) => void;
+  presentation: ToolbarPresentation & { theme: ToolbarTheme }; onPresentation: (s: ToolbarPresentation) => void;
   smartDock: SmartDockConfig; onSmartDock: (config: SmartDockConfig) => void;
   onOpenCustomizeToolbar: () => void;
   penPresets: PenPreset[]; activePenPreset: number; onPenPreset: (index: number) => void;
@@ -535,6 +539,7 @@ export interface FloatingToolbarProps {
   filesOpen: boolean; onToggleFiles: () => void;
   calculatorOpen: boolean; onToggleCalculator: () => void;
   onToggleBoard: () => void;
+  onTogglePreviousTool: () => void;
   whiteboardOpen: boolean;
   onMainToolbarAction: (item: MainToolbarItem) => void;
   onOpenStickerLibrary: () => void;
@@ -663,8 +668,8 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
           {p.widths.map((value, index) => (
             <button key={value} type="button" data-testid={`eraser-size-${index}`} aria-label={`${t('حجم الممحاة', 'Eraser size')} ${value}`}
               aria-pressed={p.level === index} onClick={() => p.onLevel(index)}
-              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-secondary">
-              <span className="rounded-full bg-current" style={{ width: 3 + value / 2, height: 3 + value / 2 }} />
+              className={cn('grid size-10 shrink-0 place-items-center rounded-md hover:bg-secondary', p.level === index && 'ring-1 ring-[hsl(var(--petrol))]')}>
+              <EraserCircle value={value} min={p.widthMin} max={p.widthMax} />
             </button>
           ))}
         </div>
@@ -674,7 +679,7 @@ function EraserOptionsPanel({ p, onClose }: { p: FloatingToolbarProps; onClose: 
         </div>
       </div>
       <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-        testId="eraser-precise-size" label={t('قطر الممحاة بدقة', 'Precise eraser diameter')} color={p.color} compact />
+        testId="eraser-precise-size" label={t('قطر الممحاة بدقة', 'Precise eraser diameter')} color={p.color} compact kind="eraser" />
       </section>
       <section data-testid="eraser-scope-section" className="space-y-1.5">
         <h4 className="text-[11px] font-semibold text-muted-foreground">{t('نطاق الممحاة', 'Eraser scope')}</h4>
@@ -849,9 +854,17 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
             ))}
           </div>
         ) : (
-          <p data-testid={`status-no-installed-brushes-${profileKind}`} className="py-1 text-[10px] text-muted-foreground">
-            {t('لم تضف أدوات لهذه الفئة بعد.', 'No brushes added in this family yet.')}
-          </p>
+          <div className="space-y-1">
+            <p data-testid={`status-no-installed-brushes-${profileKind}`} className="py-1 text-[10px] text-muted-foreground">
+              {t('لم تضف أدوات لهذه الفئة بعد. اضغط «استوديو الأقلام» بالأعلى لإضافة قلم أو خط.',
+                'No brushes added in this family yet. Use "Brush Studio" above to add a pen or line.')}
+            </p>
+            <button type="button" data-testid={`button-open-brush-studio-empty-${profileKind}`}
+              onClick={() => { onClose?.(); p.onOpenBrushStudio(studioFamily); }}
+              className="min-h-8 w-full rounded-md border border-[hsl(var(--gold)/.55)] bg-[hsl(var(--gold)/.12)] px-2 text-[10px] font-semibold text-foreground hover:bg-[hsl(var(--gold)/.2)]">
+              {t('إضافة أدوات من استوديو الأقلام', 'Add tools from Brush Studio')}
+            </button>
+          </div>
         )}
       </section>
       <div className="drawing-options-stack">
@@ -864,7 +877,7 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
                 aria-label={`${t('السماكة', 'Thickness')} ${value}`} aria-pressed={profile.activeQuickWidth === index}
                 onClick={() => p.onProfileQuickSize(profileId, index)}
                 className={cn('grid h-7 min-w-0 flex-1 place-items-center rounded-md border border-border transition-colors hover:bg-secondary', profile.activeQuickWidth === index && 'border-[hsl(var(--gold))] bg-secondary')}>
-                <span className="rounded-full" style={{ width: Math.max(3, Math.min(18, value * 2.2)), height: Math.max(3, Math.min(18, value * 2.2)), background: profile.color }} />
+                <StrokeSample width={value} color={profile.color} className="h-5 w-10" />
               </button>)}
             </div>
             <ToolSizeControl value={profile.width} min={profileId === 'highlight' ? 1 : profileId === 'marker' ? 1 : 0.3}
@@ -878,16 +891,16 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
             {p.quickColors.map((color, index) => <button key={`${color}-${index}`} type="button" role="radio"
               aria-label={`${t('لون سريع', 'Quick color')} ${index + 1}`} aria-checked={profile.color.toLowerCase() === color.toLowerCase()}
               data-testid={`${profileKind}-favorite-color-${index}`} onClick={() => p.onDrawingProfileChange(profileId, { color })}
-              className={cn('size-5 shrink-0 rounded-full border border-black/10 shadow-sm transition-transform hover:scale-110',
+              className={cn('size-5 shrink-0 rounded-full border border-black/10 shadow-sm transition-transform hover:scale-110 dark:border-white/45',
                 profile.color.toLowerCase() === color.toLowerCase() && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')}
               style={{ background: color }} />)}
             <span className="text-[10px] text-muted-foreground">{t('سريعة', 'Quick')}</span>
           </div>
           <div className="drawing-options-color-grid grid grid-cols-6 gap-1" role="radiogroup" aria-label={t('لوحة الألوان', 'Color palette')}>
-            {(profileId === 'highlight' ? HIGHLIGHT_COLORS : INK_COLORS).map((color) => <button key={color} type="button" role="radio" aria-label={color}
+            {(profileId === 'highlight' ? HIGHLIGHT_COLORS : INK_PALETTE).map((color) => <button key={color} type="button" role="radio" aria-label={color}
               aria-checked={profile.color === color} data-testid={`${profileKind}-color-${color.slice(1)}`}
               onClick={() => change({ color })}
-              className={cn('size-[18px] rounded-full border border-black/10 transition-transform hover:scale-110', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
+              className={cn('size-[18px] rounded-full border border-black/10 transition-transform hover:scale-110 dark:border-white/45', profile.color === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(var(--card))]')} style={{ background: color }} />)}
           </div>
           <CustomColorPicker value={profile.color}
             onChange={(color) => change({ color })}
@@ -900,10 +913,14 @@ function DrawingToolOptionsPanel({ p, profileKind, onClose }: { p: FloatingToolb
         <label className="flex items-center justify-between gap-2 text-[11px]">
           <span>{t('الشفافية', 'Opacity')}</span><output>{Math.round(profile.opacity)}%</output>
         </label>
-        <input data-testid={`${profileKind}-opacity`} aria-label={t('شفافية أداة الكتابة', 'Drawing tool opacity')}
-          type="range" min={0} max={100} step={1} value={profile.opacity}
-          onChange={(event) => change({ opacity: Number(event.currentTarget.value) })}
-          className="w-full accent-[hsl(var(--petrol))]" />
+        <CaptureRange value={profile.opacity} min={0} max={100} step={1}
+          onChange={(opacity) => change({ opacity })}
+          testId={`${profileKind}-opacity`} label={t('شفافية أداة الكتابة', 'Drawing tool opacity')}
+          className="h-4 w-full cursor-pointer"
+          fillClassName="top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]"
+          thumbClassName="size-4">
+          <span aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary/20" />
+        </CaptureRange>
       </div>
       {showRoundness && <div className="space-y-1">
         <div className="text-[11px]">{t('استدارة الرأس', 'Tip roundness')}</div>
@@ -1043,9 +1060,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const suppressPaletteClickRef = useRef(false);
   const [draggedPaletteIndex, setDraggedPaletteIndex] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
+  const dragFrameRef = useRef<number | null>(null);
   const [toolbarPanning, setToolbarPanning] = useState(false);
   const toolbarPanRef = useRef<{
-    pointerId: number; axis: 'x' | 'y'; startX: number; startY: number;
+    pointerId: number; pointerType: string; axis: 'x' | 'y'; startX: number; startY: number;
     startScrollLeft: number; startScrollTop: number; direction: 'ltr' | 'rtl'; dragging: boolean;
   } | null>(null);
   const suppressToolbarClickRef = useRef(false);
@@ -1054,13 +1072,22 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const previousToolSelectionRef = useRef(toolSelectionSignature);
   const dragInfo = useRef<{
     ox: number; oy: number; pw: number; ph: number; w: number; h: number; boundsHeight: number; px: number; py: number;
-    startX: number; startY: number; moved: boolean; collapsedFloatingBar: boolean;
+    startX: number; startY: number; x: number; y: number; moved: boolean; collapsedFloatingBar: boolean;
   } | null>(null);
   const { dock } = p.state;
   const vertical = toolbarDockAxis(dock) === 'vertical';
   const compactScroll = p.state.style === 'compact';
   const horizontalScroll = compactScroll && !vertical;
   const verticalScroll = compactScroll && vertical;
+  // Tell the workspace which side the Floating Bar is docked to, so its edge-swipe zone stays below the bar and
+  // never steals the scroll swipe on a side-docked bar.
+  const dockedSideForEdgeZone = compactScroll && !p.state.hidden && !p.state.collapsed && (dock === 'left' || dock === 'right') ? dock : null;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (dockedSideForEdgeZone) root.dataset.floatingBarSide = dockedSideForEdgeZone;
+    else delete root.dataset.floatingBarSide;
+    return () => { delete root.dataset.floatingBarSide; };
+  }, [dockedSideForEdgeZone]);
   const floatingBarScrollStartKey = `${p.presentation.floatingBarOrder.join(',')}|${p.presentation.barTools.join(',')}`;
   const topDockedExpanded = compactScroll && dock === 'top' && !p.state.collapsed && !drag;
   const topDockedMerged = topDockedExpanded;
@@ -1108,12 +1135,15 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const target = e.target;
       const insideMenu = target instanceof Element && target.closest('[data-testid="radial-tool-options"]');
       const insidePortaledMenu = target instanceof Element && target.closest('[data-testid="smart-dock-frame"], [data-toolbar-flyout="smart-dock"], [data-toolbar-flyout="compact"]');
-      if (!rootRef.current?.contains(target as Node) && !insideMenu && !insidePortaledMenu) setFly(null);
+      // Pickers/selects opened from inside the popup render in their own portals; they count as inside.
+      const insideNestedPortal = target instanceof Element && target.closest('[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"], [data-radix-select-content], [data-radix-portal]');
+      if (!rootRef.current?.contains(target as Node) && !insideMenu && !insidePortaledMenu && !insideNestedPortal) setFly(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
-    document.addEventListener('pointerdown', onDown);
+    // Capture phase: the page/drawing surface can stop pointerdown from bubbling, which left the popup open.
+    document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey); };
   }, [fly]);
   useEffect(() => {
     if (!compactScroll) return;
@@ -1160,7 +1190,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const target = event.target;
     const element = target instanceof Element ? target : null;
     const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
-    if (element?.closest('[data-floating-bar-color-index]')) return;
+    // Swatches are draggable to reorder the palette with a mouse; touch and pen swipes that start on one must still scroll the bar.
+    if (event.pointerType === 'mouse' && element?.closest('[data-floating-bar-color-index]')) return;
     if (element?.closest('.toolbar-horizontal-fixed-grip, .toolbar-horizontal-fixed-mode')) return;
     const isInteractiveTarget = !isScrollHandle && Boolean(element
       ?.closest('button, input, select, textarea, a, [role="button"], [contenteditable="true"]'));
@@ -1180,6 +1211,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     if (!canScroll) return;
     toolbarPanRef.current = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       axis: verticalScroll ? 'y' : 'x',
       startX: event.clientX,
       startY: event.clientY,
@@ -1193,7 +1225,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const pan = toolbarPanRef.current;
     if (!pan || pan.pointerId !== event.pointerId) return;
     const delta = pan.axis === 'y' ? event.clientY - pan.startY : event.clientX - pan.startX;
-    const isDragging = pan.dragging || Math.abs(delta) >= 6;
+    // A pen tap carries a few px of jitter, so the pen needs a wider dead zone than a mouse
+    // or a tap stops selecting tools and pans instead.
+    const dragThreshold = pan.pointerType === 'pen' ? 12 : 6;
+    const isDragging = pan.dragging || Math.abs(delta) >= dragThreshold;
     if (!pan.dragging && isDragging) {
       pan.dragging = true;
       setToolbarPanning(true);
@@ -1208,7 +1243,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         currentX: event.clientX,
         startScrollLeft: pan.startScrollLeft,
         direction: pan.direction,
-        threshold: 6,
+        threshold: dragThreshold,
         alreadyDragging: pan.dragging,
       });
       event.currentTarget.scrollLeft = next.scrollLeft;
@@ -1459,7 +1494,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       w: floatingWidth, h: r.height,
       boundsHeight: r.height + (horizontalScroll && !p.state.collapsed ? 30 : 0),
       px: pb.left, py: pb.top,
-      startX: e.clientX, startY: e.clientY, moved: false,
+      startX: e.clientX, startY: e.clientY, x: startX, y: r.top - pb.top, moved: false,
       collapsedFloatingBar: p.state.style === 'compact' && p.state.collapsed,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1469,12 +1504,23 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const onGripMove = (e: React.PointerEvent) => {
     const d = dragInfo.current; if (!d) return;
     if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 5) d.moved = true;
-    setDrag({
-      x: Math.max(0, Math.min(d.pw - d.w, e.clientX - d.px - d.ox)),
-      y: Math.max(0, Math.min(d.ph - d.boundsHeight, e.clientY - d.py - d.oy)),
+    d.x = Math.max(0, Math.min(d.pw - d.w, e.clientX - d.px - d.ox));
+    d.y = Math.max(0, Math.min(d.ph - d.boundsHeight, e.clientY - d.py - d.oy));
+    if (dragFrameRef.current !== null) return;
+    dragFrameRef.current = window.requestAnimationFrame(() => {
+      dragFrameRef.current = null;
+      const latest = dragInfo.current;
+      const root = rootRef.current;
+      if (!latest || !root) return;
+      root.style.left = `${latest.x}px`;
+      root.style.top = `${latest.y}px`;
     });
   };
   const onGripUp = (e: React.PointerEvent) => {
+    if (dragFrameRef.current !== null) {
+      window.cancelAnimationFrame(dragFrameRef.current);
+      dragFrameRef.current = null;
+    }
     const d = dragInfo.current; dragInfo.current = null;
     if (!d) { setDrag(null); return; }
     if (d.collapsedFloatingBar && !d.moved) { setDrag(null); return; }
@@ -1513,6 +1559,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       window.removeEventListener('pointercancel', up, true);
     };
   }, [drag]);
+  useEffect(() => () => {
+    if (dragFrameRef.current !== null) window.cancelAnimationFrame(dragFrameRef.current);
+  }, []);
   const onGripKey = (e: React.KeyboardEvent) => {
     if (p.presentation.locked) return;
     const step = e.shiftKey ? 40 : 12;
@@ -1531,14 +1580,19 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedHorizontal = compactScroll && (dock === 'top' || dock === 'bottom');
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
+  const verticalSideDocked = verticalScroll && !drag && (dock === 'left' || dock === 'right');
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
     ? { top: 0, bottom: 'auto' }
     : dock === 'bottom' ? { bottom: 0, top: 'auto' }
       : dock === 'left' ? { left: 0, right: 'auto' }
         : dock === 'right' ? { right: 0, left: 'auto' } : {};
+  const compactVerticalSideStyle: CSSProperties = verticalSideDocked
+    ? { top: 56, bottom: 56, transform: 'none' }
+    : {};
   const pos = {
     ...toolbarPositionStyle(p.state, p.fullscreen, drag),
     ...compactFlushStyle,
+    ...compactVerticalSideStyle,
     ...(compactDockedExpanded ? { left: 0, right: 0, transform: 'none' } : {}),
     ...(compactCollapsedEdge ? { left: '50%', right: 'auto', transform: 'translateX(-50%)' } : {}),
   } as CSSProperties;
@@ -1589,7 +1643,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     <Tooltip>
       <TooltipTrigger asChild>
         <button type="button" data-testid="button-toolbar-grip" aria-label={t('اسحب لتحريك الشريط، أو استخدم الأسهم', 'Drag to move, or use arrow keys')}
-          onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+          onPointerDown={onGripDown} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
           className={cn('toolbar-floating-grip grid place-items-center text-[hsl(216_16%_50%)] hover:text-[hsl(var(--gold))] cursor-grab active:cursor-grabbing touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', positionClass)}>
           <span aria-hidden="true" className={cn('toolbar-grip-line', vertical ? 'toolbar-grip-line-vertical' : 'toolbar-grip-line-horizontal')} />
         </button>
@@ -1607,6 +1661,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     else if (f === 'eraser') p.onTool('eraser');
     else if (f === 'shape') p.onTool(p.shape);
     setFly((cur) => (cur === f ? null : f));
+  };
+  const selectDrawingTool = (tool: 'pen' | 'pencil' | 'highlight' | 'eraser') => {
+    if (p.tool === tool) {
+      toggle(tool);
+      return;
+    }
+    setFly(null);
+    p.onTool(tool);
   };
   const onPresenterIconClick = () => {
     if (p.presenterOn) {
@@ -1706,7 +1768,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           aria-label={t(`فتح الشريط، الأداة الحالية: ${selectedToolLabel}`, `Expand floating bar; current tool: ${selectedToolLabel}`)}
           title={t(`اسحب لتحريك الشريط · ${selectedToolLabel}`, `Drag to move · ${selectedToolLabel}`)}
           onPointerDown={onGripDown}
-          onPointerMove={onGripMove}
           onPointerUp={onGripUp}
           onPointerCancel={onGripUp}
           onKeyDown={onGripKey}
@@ -1781,13 +1842,16 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           maxWidth: compactDockedExpanded ? '100%' : horizontalScroll
             ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 46 : 50}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
             : verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
+          height: verticalSideDocked ? '100%' : undefined,
           width: topDockedMerged
             ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 0px) - var(--fullscreen-toolbar-right-reserve, 0px))'
             : compactDockedExpanded ? '100%' : verticalScroll
             ? `min(${verticalRailWidth}px, calc(100vw - 16px))`
             : horizontalScroll ? 'max-content' : undefined,
+          minHeight: verticalSideDocked ? 0 : undefined,
           maxHeight: verticalScroll
-            ? `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))` : undefined,
+            ? verticalSideDocked ? '100%' : `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))`
+            : undefined,
         } as CSSProperties}
       >
         <div className={cn('toolbar-fixed-controls flex shrink-0 items-center gap-0.5', verticalScroll && 'flex-col')} data-testid="toolbar-fixed-controls">
@@ -1865,13 +1929,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center gap-0.5', !barToolVisible('pen') && 'hidden')} style={{ order: barOrder.indexOf('pen') + 1 }}>
-          <TBtn side={tipSide} testId="tool-pen" label={t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
+          <TBtn side={tipSide} testId="tool-pen" label={p.tool === 'pen'
+            ? t(`${BRUSH_META[p.brush].ar} · المس مرة أخرى للإعدادات`, `${BRUSH_META[p.brush].en} · tap again for settings`)
+            : t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
             shortcut={p.keys.toolPen} active={p.tool === 'pen'}
-            onClick={() => {
-              if (p.presenterOn) { setFly(null); p.onTool('pen'); return; }
-              if (p.tool === 'pen') toggle('pen');
-              else { setFly(null); p.onTool('pen'); }
-            }}>
+            onClick={() => selectDrawingTool('pen')}>
             {floatingBarIcon(barPenIconId, <BrushI className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-pen" aria-label={t('خيارات قلم الحبر', 'Ink pen options')} aria-expanded={fly === 'pen'} onClick={() => toggle('pen')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
@@ -1881,13 +1943,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center gap-0.5', !barToolVisible('pencil') && 'hidden')} style={{ order: barOrder.indexOf('pencil') + 1 }}>
-          <TBtn side={tipSide} testId="tool-pencil" label={t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
+          <TBtn side={tipSide} testId="tool-pencil" label={p.tool === 'pencil'
+            ? t(`${BRUSH_META[p.brush].ar} · المس مرة أخرى للإعدادات`, `${BRUSH_META[p.brush].en} · tap again for settings`)
+            : t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)}
             active={p.tool === 'pencil'}
-            onClick={() => {
-              if (p.presenterOn) { setFly(null); p.onTool('pencil'); return; }
-              if (p.tool === 'pencil') toggle('pencil');
-              else { setFly(null); p.onTool('pencil'); }
-            }}>
+            onClick={() => selectDrawingTool('pencil')}>
             {floatingBarIcon('pencil', <Pencil className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-pencil" aria-label={t('خيارات قلم الرصاص', 'Pencil options')} aria-expanded={fly === 'pencil'} onClick={() => toggle('pencil')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
@@ -1897,11 +1957,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         </div>
 
         <div className={cn('relative flex items-center', !barToolVisible('highlight') && 'hidden')} style={{ order: barOrder.indexOf('highlight') + 1 }}>
-          <TBtn side={tipSide} testId="tool-highlight" label={t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'} onClick={() => {
-            if (p.presenterOn) { setFly(null); p.onTool('highlight'); return; }
-            if (p.tool === 'highlight') toggle('highlight');
-            else { setFly(null); p.onTool('highlight'); }
-          }}>
+          <TBtn side={tipSide} testId="tool-highlight" label={p.tool === 'highlight'
+            ? t('قلم تظليل · المس مرة أخرى للإعدادات', 'Highlighter · tap again for settings')
+            : t('قلم تظليل', 'Highlighter')} shortcut={p.keys.toolHighlight} active={p.tool === 'highlight'}
+            onClick={() => selectDrawingTool('highlight')}>
             {floatingBarIcon('highlight', <Highlighter className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
@@ -1931,12 +1990,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           </div>
         )}
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: barOrder.indexOf('eraser') + 1 }}>
-          <TBtn side={tipSide} testId="tool-eraser" label={t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
-            onClick={() => {
-              if (p.presenterOn) { setFly(null); p.onTool('eraser'); return; }
-              if (p.presentation.floatingBarIconStyle === 'modern3d' && p.tool === 'eraser') toggle('eraser');
-              else { setFly(null); p.onTool('eraser'); }
-            }}>
+          <TBtn side={tipSide} testId="tool-eraser" label={p.tool === 'eraser'
+            ? t('ممحاة · المس مرة أخرى للإعدادات', 'Eraser · tap again for settings')
+            : t('ممحاة', 'Eraser')} shortcut={p.keys.toolEraser} active={p.tool === 'eraser'}
+            onClick={() => selectDrawingTool('eraser')}>
             {floatingBarIcon('eraser', <AnnotationEraserIcon className="size-[18px] toolbar-scalable-icon" />)}
           </TBtn>
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-eraser" aria-label={t('خيارات الممحاة', 'Eraser options')} aria-expanded={fly === 'eraser'} onClick={() => toggle('eraser')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
@@ -2185,16 +2242,16 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               <span className="floating-bar-width-label">{widthLabel(p.widths[lv])}</span>
             </button>
           ))}
-          {fly === 'width' && <Flyout theme={toolbarTheme} style={flyPos} label={t('السماكة الدقيقة', 'Precise thickness')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
-            <div className="flex gap-1" role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
-              {quickSizeIndexes.map((lv) => <button key={lv} type="button" role="radio" aria-checked={p.level === lv}
-                data-testid={`compact-size-${lv}`} onClick={() => { p.onLevel(lv); setFly(null); }}
-                className={cn('size-9 grid place-items-center rounded-lg', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] ring-1 ring-[hsl(var(--petrol))]' : 'hover:bg-secondary')}>
-                <span className="rounded-full" style={{ width: Math.min(22, 2 + p.widths[lv] * 1.6), height: Math.min(22, 2 + p.widths[lv] * 1.6), background: p.color }} />
+          {fly === 'width' && compactScroll && <Flyout theme={toolbarTheme} style={flyPos} label={t('السماكة', 'Stroke width')} anchorToTrigger={compactScroll} toolSettings bare onClose={() => setFly(null)}>
+            <div className="flex items-center justify-around gap-1 pb-1" role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
+              {quickSizeIndexes.map((lv) => <button key={lv} type="button" role="radio" aria-checked={p.level === lv} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`}
+                data-testid={`compact-size-${lv}`} onClick={() => p.onLevel(lv)}
+                className={cn('grid h-10 min-w-[3.5rem] flex-1 place-items-center rounded-lg', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] ring-1 ring-[hsl(var(--petrol))]' : 'hover:bg-secondary')}>
+                <svg viewBox="0 0 48 24" className="h-6 w-12" aria-hidden><path d="M4 16 C12 2, 18 22, 26 10 S40 6, 44 12" fill="none" stroke={p.color} strokeWidth={Math.max(1, Math.min(12, p.widths[lv]))} strokeLinecap="round" /></svg>
               </button>)}
             </div>
-            <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
-              testId="compact-precise-tool-width" label={t('سماكة دقيقة', 'Fine thickness')} color={p.color} compact />
+            <WedgeSizeSlider value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
+              testId="compact-precise-tool-width" label={t('السماكة', 'Stroke width')} color={p.color} />
           </Flyout>}
         </div>
 
@@ -2223,15 +2280,15 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               ? <span className="font-semibold text-[15px] leading-none">ع</span>
               : <span className="rounded-full bg-current" style={{ width: 5 + p.level * 3, height: 5 + p.level * 3 }} />}
           </TBtn>
-          {fly === 'width' && (
+          {fly === 'width' && !compactScroll && (
             <Flyout theme={toolbarTheme} style={flyPos} label={t('السماكة', 'Stroke width')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
               <div className={cn('flex gap-1', vertical && 'flex-col')} role="radiogroup" aria-label={t('السماكة', 'Stroke width')}>
                 {[0, 1, 2, 3].map((lv) => (
                   <button key={lv} type="button" role="radio" aria-checked={p.level === lv} data-testid={`size-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} onClick={() => { p.onLevel(lv); setFly(null); }}
-                    className={cn('size-10 grid place-items-center rounded-lg transition-colors', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] text-foreground ring-1 ring-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary')}>
+                    className={cn('h-10 w-12 grid place-items-center rounded-lg transition-colors', p.level === lv ? 'bg-[hsl(var(--petrol)/0.3)] text-foreground ring-1 ring-[hsl(var(--petrol))]' : 'text-muted-foreground hover:bg-secondary')}>
                     {p.tool === 'text'
                       ? <span className="font-semibold" style={{ fontSize: 10 + lv * 3 }}>ع</span>
-                      : <span className="rounded-full" style={{ width: Math.min(24, 2 + p.widths[lv] * 1.6), height: Math.min(24, 2 + p.widths[lv] * 1.6), background: p.color }} />}
+                      : <StrokeSample width={p.widths[lv]} color={p.color} className="h-6 w-10" />}
                   </button>
                 ))}
               </div>
@@ -2300,7 +2357,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 }
 
 function Flyout({
-  children, style, label, theme, portal = false, anchorToTrigger = false, toolSettings = false, onClose,
+  children, style, label, theme, portal = false, anchorToTrigger = false, toolSettings = false, bare = false, onClose,
 }: {
   children: ReactNode;
   style: CSSProperties;
@@ -2309,6 +2366,7 @@ function Flyout({
   portal?: boolean;
   anchorToTrigger?: boolean;
   toolSettings?: boolean;
+  bare?: boolean;
   onClose?: () => void;
 }) {
   const { t } = useSettings();
@@ -2358,7 +2416,7 @@ function Flyout({
       data-toolbar-tool-settings={toolSettings ? 'true' : undefined}
       className={cn(
         toolSettings
-          ? 'tool-settings-anchored-popover w-[min(340px,calc(100vw-16px))]'
+          ? (bare ? 'tool-settings-anchored-popover is-bare' : 'tool-settings-anchored-popover w-[min(340px,calc(100vw-16px))]')
           : anchorToTrigger ? 'fixed z-[1300]' : `absolute ${portal ? 'z-[1300]' : 'z-40'}`,
       )}
       dir={toolSettings ? 'rtl' : undefined}
@@ -2383,6 +2441,81 @@ function Flyout({
     </>;
   }
   return portal ? createPortal(content, document.body) : content;
+}
+
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const valid = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#13213a';
+  const r = parseInt(valid.slice(1, 3), 16) / 255, g = parseInt(valid.slice(3, 5), 16) / 255, b = parseInt(valid.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s: max ? d / max : 0, v: max };
+}
+function hsvToHex(h: number, s: number, v: number): string {
+  const f = (n: number) => {
+    const k = (n + h / 60) % 6;
+    return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255).toString(16).padStart(2, '0');
+  };
+  return `#${f(5)}${f(3)}${f(1)}`;
+}
+
+/** Compact in-dialog colour picker: saturation/brightness square, hue strip, optional opacity. */
+function InlineColorPicker({ value, opacity, supportsOpacity, onChange, testId, t }: {
+  value: string; opacity: number; supportsOpacity: boolean;
+  onChange: (color: string, opacity: number) => void; testId: string; t: (ar: string, en: string) => string;
+}) {
+  const initial = hexToHsv(value);
+  const [hsv, setHsv] = useState(initial);
+  const [alpha, setAlpha] = useState(opacity);
+  const squareRef = useRef<HTMLDivElement | null>(null);
+  const emit = (next: { h: number; s: number; v: number }, nextAlpha: number) => {
+    setHsv(next);
+    setAlpha(nextAlpha);
+    onChange(hsvToHex(next.h, next.s, next.v), nextAlpha);
+  };
+  const pickAt = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = squareRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
+    const s = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const v = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height));
+    emit({ h: hsv.h, s, v }, alpha);
+  };
+  const hex = hsvToHex(hsv.h, hsv.s, hsv.v);
+  return <div className="space-y-2" data-testid={testId} dir="ltr">
+    <div ref={squareRef} data-testid={`${testId}-square`} role="slider" aria-label={t('التشبع والسطوع', 'Saturation and brightness')}
+      aria-valuetext={hex} tabIndex={0}
+      onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); pickAt(event); }}
+      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pickAt(event); }}
+      className="relative h-28 w-full touch-none rounded-lg border border-border/70"
+      style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${Math.round(hsv.h)} 100% 50%))` }}>
+      <span aria-hidden className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow"
+        style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, background: hex, boxShadow: '0 0 0 1px #000a' }} />
+    </div>
+    <CaptureRange value={Math.round(hsv.h)} min={0} max={360} step={1}
+      onChange={(h) => emit({ ...hsv, h }, alpha)}
+      testId={`${testId}-hue`} label={t('الصبغة', 'Hue')}
+      className="h-3 w-full cursor-pointer rounded-full"
+      hideThumb>
+      <span aria-hidden className="absolute inset-0 rounded-full"
+        style={{ background: 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' }} />
+    </CaptureRange>
+    {supportsOpacity && <div className="flex items-center gap-2">
+      <span className="w-16 shrink-0 text-[11px]">{t('الشفافية', 'Opacity')}</span>
+      <CaptureRange value={alpha} min={5} max={100} step={1}
+        onChange={(nextAlpha) => emit(hsv, nextAlpha)}
+        testId={`${testId}-opacity`} label={t('الشفافية', 'Opacity')}
+        className="h-4 w-full cursor-pointer"
+        fillClassName="top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[hsl(var(--gold))]"
+        thumbClassName="size-4">
+        <span aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary/20" />
+      </CaptureRange>
+      <span className="w-9 shrink-0 text-end font-mono-num text-[11px]">{alpha}%</span>
+    </div>}
+    <div className="flex items-center gap-2 text-[11px]">
+      <span aria-hidden className="size-5 rounded-full border border-white/30" style={{ background: hex, opacity: alpha / 100 }} />
+      <span className="font-mono-num" data-testid={`${testId}-hex`}>{hex.toUpperCase()}</span>
+    </div>
+  </div>;
 }
 
 function CustomColorPicker({ value, onChange, testId, label }: {
@@ -2590,16 +2723,20 @@ const RADIAL_UTILITY_META: Record<RadialUtilityAction, { labelAr: string; labelE
   'delete-selection': { labelAr: 'حذف المحدد', labelEn: 'Delete selection', icon: Trash2 },
   'clear-laser-dot': { labelAr: 'إخفاء نقطة مؤشر العرض', labelEn: 'Hide presenter dot', icon: CircleOff },
   'toggle-toolbar': { labelAr: 'إخفاء الشريط', labelEn: 'Hide toolbar', icon: EyeOff },
+  'previous-tool': { labelAr: 'التبديل بين آخر أداتين', labelEn: 'Toggle last two tools', icon: History },
 };
 export const RADIAL_TOOL_CATALOG = RADIAL_TOOL_IDS.map((id) => {
   if (id === 'laser') return { id, labelAr: 'مؤشر الليزر', labelEn: 'Laser pointer', icon: Crosshair };
+  if (id === 'fullscreen') return { id, labelAr: 'ملء الشاشة', labelEn: 'Fullscreen', icon: Maximize2 };
   if (TOOLBAR_ITEMS.includes(id as ToolbarItem)) {
     const item = TOOL_META[id as ToolbarItem];
     return { id, labelAr: item.ar, labelEn: item.en, icon: item.icon };
   }
   const mainAction = MAIN_TOOLBAR_CATALOG.find((item) => item.id === id);
   if (mainAction) return { id, labelAr: mainAction.labelAr, labelEn: mainAction.labelEn, icon: mainAction.icon };
-  return { id, ...RADIAL_UTILITY_META[id as RadialUtilityAction] };
+  const utility = RADIAL_UTILITY_META[id as RadialUtilityAction];
+  // A radial id without catalog metadata must still render (the closed-radial settings grid lists every selectable id).
+  return utility ? { id, ...utility } : { id, labelAr: id, labelEn: id, icon: CircleDot };
 });
 
 function SmartDockToolbar({ p, fly, setFly }: {
@@ -2607,6 +2744,9 @@ function SmartDockToolbar({ p, fly, setFly }: {
 }) {
   const { t } = useSettings();
   const SmartBrushIcon = BRUSH_META[p.brush].icon;
+  // Smart Dock follows the shared icon style; tools without a 3D asset keep their line icon.
+  const dockIcon = (id: string, fallback: ReactNode): ReactNode => p.presentation.floatingBarIconStyle !== 'modern3d' ? fallback
+    : <img src={floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} data-smart-dock-3d-icon={id} className="smart-dock-3d-icon" />;
   const activeShape = SHAPES.includes(p.tool as ShapeTool);
   const tipSide = p.smartDock.edge === 'top' ? 'bottom' : p.smartDock.edge === 'bottom' ? 'top' : p.smartDock.edge === 'left' ? 'right' : 'left';
   const hidden = p.state.hidden;
@@ -2635,15 +2775,15 @@ function SmartDockToolbar({ p, fly, setFly }: {
       settings={p.shapeToolSettings} onStyleChange={p.onShapeToolStyleChange}
       onSetAsDefault={p.onSetShapeDefault} onApplyToAll={p.onApplyShapeStyleToAll}
       onSelect={(shape) => { p.onShape(shape); afterAction(); }} />;
-    if (kind === 'color') return <div className="space-y-2"><div className="grid w-36 grid-cols-5 gap-1">{(p.tool === 'pen' || p.tool === 'pencil' ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" aria-label={color} aria-pressed={(p.tool === 'pen' || p.tool === 'pencil' ? p.penColor : p.color) === color}
+    if (kind === 'color') return <div className="space-y-2"><div className="grid w-36 grid-cols-5 gap-1">{(p.tool === 'pen' || p.tool === 'pencil' ? INK_PALETTE : p.palette).map((color) => <button key={color} type="button" aria-label={color} aria-pressed={(p.tool === 'pen' || p.tool === 'pencil' ? p.penColor : p.color) === color}
       data-testid={`smart-dock-color-${color.slice(1)}`} onClick={() => (p.tool === 'pen' || p.tool === 'pencil' ? p.onPenColor(color) : p.onColor(color))}
       className={cn('size-6 rounded-full', (p.tool === 'pen' || p.tool === 'pencil' ? p.penColor : p.color) === color && 'ring-2 ring-[hsl(var(--gold))]')} style={{ background: color }} />)}</div>
       {(p.tool === 'pen' || p.tool === 'pencil') && <CustomColorPicker value={p.penColor} onChange={p.onPenColor} testId="custom-pen-color-smart-dock-palette" label={t('لون مخصص', 'Custom color')} />}
     </div>;
     if (kind === 'width') return <div className="w-52 space-y-2"><div className="flex gap-1">{p.widths.map((width, index) => <button key={width} type="button"
       aria-label={`${t('السماكة', 'Width')} ${width}`} aria-pressed={p.level === index} data-testid={`smart-dock-width-${index}`}
-      onClick={() => p.onLevel(index)} className="grid size-8 place-items-center rounded-md hover:bg-secondary">
-      <span className="rounded-full" style={{ width: 3 + width, height: 3 + width, background: p.color }} /></button>)}</div>
+      onClick={() => p.onLevel(index)} className="grid h-8 w-12 place-items-center rounded-md hover:bg-secondary">
+      <StrokeSample width={width} color={p.color} className="h-5 w-10" /></button>)}</div>
       <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
         testId="smart-dock-precise-width" label={t('سماكة دقيقة', 'Fine size')} color={p.color} compact /></div>;
     if (kind === 'pointer') return (
@@ -2691,44 +2831,45 @@ function SmartDockToolbar({ p, fly, setFly }: {
       case 'mode':
         return <span key={`${entry}-${index}`} data-dock-item={entry}><TBtn side={tipSide} testId="smart-dock-tool-mode" label={p.inputMode === 'write' ? t('وضع الكتابة', 'Write mode') : t('وضع التمرير', 'Scroll mode')}
           shortcut={p.keys.toggleMode} active={p.inputMode === 'write'} onClick={() => { p.onInputMode(p.inputMode === 'write' ? 'scroll' : 'write'); afterAction(true); }} className="!size-[var(--dock-icon-size)] !rounded-md">
-          {p.inputMode === 'write' ? <AnnotationPenIcon className="size-4" /> : <Hand className="size-4" />}</TBtn></span>;
-      case 'select': return mainButton(entry, metadata.ar, <MousePointer2 className="size-4" />, () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
-      case 'pen': return mainButton(entry, metadata.ar, <SmartBrushIcon className="size-4" />, () => {
+          {p.inputMode === 'write' ? dockIcon('input-mode-write', <AnnotationPenIcon className="size-4" />) : dockIcon('input-mode-scroll', <Hand className="size-4" />)}</TBtn></span>;
+      case 'select': return mainButton(entry, metadata.ar, dockIcon('select', <MousePointer2 className="size-4" />), () => { p.onTool('select'); afterAction(true); }, undefined, p.tool === 'select', shortcut);
+      case 'pen': return mainButton(entry, metadata.ar, dockIcon(p.brush === 'fountain' ? 'fountain' : 'pen', <SmartBrushIcon className="size-4" />), () => {
         if (p.presenterOn) { p.onTool('pen'); afterAction(true); }
         else if (p.tool === 'pen') toggleFly('pen');
         else { p.onTool('pen'); afterAction(true); }
       }, 'pen', p.tool === 'pen', shortcut);
-      case 'pencil': return mainButton(entry, metadata.ar, <Pencil className="size-4" />, () => {
+      case 'pencil': return mainButton(entry, metadata.ar, dockIcon('pencil', <Pencil className="size-4" />), () => {
         if (p.presenterOn) { p.onTool('pencil'); afterAction(true); }
         else if (p.tool === 'pencil') toggleFly('pencil');
         else { p.onTool('pencil'); afterAction(true); }
       }, 'pencil', p.tool === 'pencil');
-      case 'highlight': return mainButton(entry, metadata.ar, <Highlighter className="size-4" />, () => {
+      case 'highlight': return mainButton(entry, metadata.ar, dockIcon('highlight', <Highlighter className="size-4" />), () => {
         if (p.presenterOn) { p.onTool('highlight'); afterAction(true); }
         else if (p.tool === 'highlight') toggleFly('highlight');
         else { p.onTool('highlight'); afterAction(true); }
       }, 'highlight', p.tool === 'highlight', shortcut);
-      case 'eraser': return mainButton(entry, metadata.ar, <AnnotationEraserIcon className="size-4" />, () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
-      case 'shapes': return mainButton(entry, metadata.ar, <Shapes className="size-4" />, () => {
+      case 'eraser': return mainButton(entry, metadata.ar, dockIcon('eraser', <AnnotationEraserIcon className="size-4" />), () => { p.onTool('eraser'); afterAction(true); }, 'eraser', p.tool === 'eraser', shortcut);
+      case 'shapes': return mainButton(entry, metadata.ar, dockIcon('shapes', <Shapes className="size-4" />), () => {
         p.onTool(p.shape);
         afterAction(true);
       }, 'shape', activeShape, shortcut);
-      case 'text': return mainButton(entry, metadata.ar, <Type className="size-4" />, () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
+      case 'text': return mainButton(entry, metadata.ar, dockIcon('text', <Type className="size-4" />), () => { p.onTool('text'); afterAction(true); }, undefined, p.tool === 'text', shortcut);
       case 'color': return mainButton(entry, metadata.ar, <span className="size-4 rounded-full border border-white/30" style={{ background: p.color }} />, () => toggleFly('color'), 'color');
       case 'width': return mainButton(entry, metadata.ar, <span className="rounded-full bg-current" style={{ width: 4 + p.level * 2, height: 4 + p.level * 2 }} />, () => toggleFly('width'), 'width');
-      case 'undo': return mainButton(entry, metadata.ar, <Undo2 className="size-4" />, () => { p.onUndo(); afterAction(true); }, undefined, false, shortcut, !p.canUndo);
+      case 'undo': return mainButton(entry, metadata.ar, dockIcon('undo', <Undo2 className="size-4" />), () => { p.onUndo(); afterAction(true); }, undefined, false, shortcut, !p.canUndo);
       case 'redo': return mainButton(entry, metadata.ar, <Redo2 className="size-4" />, () => { p.onRedo(); afterAction(true); }, undefined, false, shortcut, !p.canRedo);
-      case 'laser': return mainButton(entry, metadata.ar, <Crosshair className="size-4" />, () => { p.onTogglePresenter(); afterAction(true); }, 'pointer', p.presenterOn, shortcut);
+      case 'laser': return mainButton(entry, metadata.ar, dockIcon('pointer', <Crosshair className="size-4" />), () => { p.onTogglePresenter(); afterAction(true); }, 'pointer', p.presenterOn, shortcut);
       case 'clearLaser': return mainButton(entry, metadata.ar, <CircleOff className="size-4" />, () => { p.onToggleDot(); afterAction(true); }, undefined, p.dotVisible, shortcut, !p.dotVisible);
       case 'prevPage': return mainButton(entry, metadata.ar, <ChevronLeft className="size-4" />, () => { p.onPrevPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage <= 1);
       case 'nextPage': return mainButton(entry, metadata.ar, <ChevronRight className="size-4" />, () => { p.onNextPage(); afterAction(true); }, undefined, false, shortcut, p.currentPage >= p.totalPages);
-      case 'calculator': return mainButton(entry, metadata.ar, <CalcIcon className="size-4" />, () => { p.onToggleCalculator(); afterAction(true); }, undefined, p.calculatorOpen, shortcut);
+      case 'calculator': return mainButton(entry, metadata.ar, dockIcon('calculator', <CalcIcon className="size-4" />), () => { p.onToggleCalculator(); afterAction(true); }, undefined, p.calculatorOpen, shortcut);
       case 'scientificLibrary': return mainButton(entry, metadata.ar, <BookOpen className="size-4" />, () => {
         p.onMainToolbarAction('scientific-library');
         afterAction(true);
       }, undefined, false, shortcut);
       case 'files': return mainButton(entry, metadata.ar, <PanelRight className="size-4" />, () => { p.onToggleFiles(); afterAction(true); }, undefined, p.filesOpen, shortcut);
       case 'board': return mainButton(entry, metadata.ar, <Presentation className="size-4" />, () => { p.onToggleBoard(); afterAction(true); }, undefined, false, shortcut);
+      case 'previousTool': return mainButton(entry, metadata.ar, <History className="size-4" />, () => { p.onTogglePreviousTool(); afterAction(true); }, undefined, false, shortcut);
       case 'fullscreen': return mainButton(entry, metadata.ar, p.fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />, () => { p.onFullscreen(); afterAction(true); }, undefined, p.fullscreen, shortcut);
       case 'clear': return mainButton(entry, metadata.ar, <ClearIcon className="size-4" />, () => { p.onClear(); afterAction(true); }, undefined, false, shortcut, !p.canClear);
       case 'delete': return mainButton(entry, metadata.ar, <Trash2 className="size-4" />, () => { p.onDelete(); afterAction(true); }, undefined, false, shortcut, !p.selCount);
@@ -2792,10 +2933,24 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [mateRadialLevel, setMateRadialLevel] = useState<RadialOpenLevel>(0);
   const [page, setPage] = useState(0);
   const [mateScrollOffset, setMateScrollOffset] = useState(0);
+  const [closedScrollOffset, setClosedScrollOffset] = useState(0);
+  const closedSwipeRef = useRef<{ pointerId: number; startX: number; startY: number; lastY: number; dragging: boolean } | null>(null);
+  /*
+   * The closed (first) half keeps its own scroll scheduler. It is deliberately
+   * separate from the tool half's mate scheduler so either half's drag can be
+   * tuned without touching the other.
+   */
+  const closedPendingScroll = useRef(0);
+  const closedScrollFrame = useRef<number | null>(null);
+  const closedMaxScrollRef = useRef(0);
+  const closedSuppressClickRef = useRef(false);
   const matePendingScroll = useRef(0);
   const mateScrollFrame = useRef<number | null>(null);
   const mateMaxScrollStartRef = useRef(0);
   const [mateToolArcVisible, setMateToolArcVisible] = useState(true);
+  // Edge tuck: first tap on a tucked radial brings back the first arc half; a second tap opens the full radial.
+  const [edgeTuckExpanded, setEdgeTuckExpanded] = useState(false);
+  useEffect(() => { setEdgeTuckExpanded(false); }, [p.state.x, p.state.y, p.state.dock]);
   const [penHoveredRadialItem, setPenHoveredRadialItem] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -2811,7 +2966,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
   const radialSuppressClickRef = useRef(false);
   const radialSuppressTimerRef = useRef<number | null>(null);
-  const radialModeDragRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
+  const radialModeDragRef = useRef<{ pointerId: number; pointerType: string; startX: number; startY: number; dragging: boolean } | null>(null);
   const radialModeSuppressClickRef = useRef(false);
   const radialModeSuppressTimerRef = useRef<number | null>(null);
   const closedCenterGestureRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
@@ -2861,7 +3016,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           allowNonPrimaryPen: allowWindowsPenFallback,
         })) return;
         radialModeDragRef.current = {
-          pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false,
+          pointerId: event.pointerId, pointerType: event.pointerType, startX: event.clientX, startY: event.clientY, dragging: false,
         };
         try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Device may not support capture. */ }
       },
@@ -2869,9 +3024,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         hoverProps.onPointerMove(event);
         const gesture = radialModeDragRef.current;
         if (!gesture || gesture.pointerId !== event.pointerId) return;
-        if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 5) return;
+        // Same pen dead zone as the toolbar pan: tap jitter must not become a reorder drag.
+        const dragThreshold = gesture.pointerType === 'pen' ? 12 : 5;
+        let started = false;
+        if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < dragThreshold) return;
         if (!gesture.dragging) {
           gesture.dragging = true;
+          started = true;
           onGripDown({
             button: event.button,
             clientX: gesture.startX,
@@ -2882,7 +3041,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         }
         event.preventDefault();
         event.stopPropagation();
-        onGripMove(event);
+        if (started) onGripMove(event);
       },
       onPointerUp: finish,
       onPointerCancel: finish,
@@ -2925,13 +3084,25 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const openLimit = Math.max(144, Math.min(viewport.width - 24, viewport.height - 60));
   const openSize = Math.min(preferredOpenSize, openLimit);
   const mateSpacingFactor = p.presentation.matepadIconSpacing / 100;
-  const closedMateOrbitRadius = closedRadialOrbitRadius(p.presentation.closedRadialItems.length, mateSpacingFactor);
+  const closedSlotCount = Math.min(p.presentation.closedRadialItems.length, CLOSED_RADIAL_SLOTS);
+  const closedMateOrbitRadius = closedRadialOrbitRadius(closedSlotCount, mateSpacingFactor);
   const closedMateBaseWidth = Math.max(70, 22 + closedMateOrbitRadius + 15);
   const closedMateBaseHeight = closedMateOrbitRadius * 2 + 24;
   const userClosedMateScale = p.presentation.matepadRadialClosedSize / 82;
   const closedMateFitScale = Math.min((viewport.width - 24) / closedMateBaseWidth, (viewport.height - 24) / closedMateBaseHeight);
   const closedMateScale = Math.max(0.5, Math.min(userClosedMateScale, closedMateFitScale));
-  const orbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
+  const baseOrbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
+  /*
+   * The selected tool carries a 2px ring and every tool with options carries a
+   * badge that sits outside its button, so the arc needs more room between
+   * neighbours than the button size alone. Widen the orbit just enough that
+   * adjacent buttons keep a ring-and-badge gap.
+   */
+  const minNeighbourChord = itemSize + 16;
+  const neighbourStepDegrees = 36 * Math.min(1, mateSpacingFactor);
+  const orbitRadius = isMate
+    ? Math.round(Math.max(baseOrbitRadius, minNeighbourChord / (2 * Math.sin((Math.PI / 180) * neighbourStepDegrees / 2))))
+    : baseOrbitRadius;
   const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
   const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
   const radialParent = rootRef.current?.offsetParent as HTMLElement | null;
@@ -2949,6 +3120,23 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             ? (radialParentRect?.left ?? 0) + p.state.x + radialWidth / 2
             : viewport.width / 2;
   const mateFixedArcOnRight = radialCenterX <= viewport.width / 2;
+  const radialParentWidth = radialParent?.clientWidth ?? viewport.width;
+  // Docked left/right radials sit at the screen edge by definition, so they tuck too (before, only a free-floating
+  // radial did, and dropping it at the edge docked it, which made the tuck unreachable).
+  const edgeTuckGeom = isMate && !drag && (p.state.dock === 'float' || p.state.dock === 'left' || p.state.dock === 'right' || (p.state.positioned && (p.state.dock === 'top' || p.state.dock === 'bottom')))
+    ? radialEdgeTuck({
+      left: p.state.dock === 'left' ? 8
+        : p.state.dock === 'right' ? radialParentWidth - radialWidth - 8
+        : Math.max(8, Math.min(p.state.x, radialParentWidth - radialWidth - 8)),
+      width: radialWidth, parentWidth: radialParentWidth,
+      centerOffset: mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22, arcOnRight: mateFixedArcOnRight,
+    })
+    : null;
+  const edgeTuck = open ? null : edgeTuckGeom;
+  const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
+  // Any state (first half, both halves) collapses to the centre icon when it is moved next to a side edge.
+  useEffect(() => { if (open && edgeTuckGeom) close(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag, p.state.x, p.state.y, p.state.dock]);
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
@@ -2962,6 +3150,64 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       left: closedMateCenterX + Math.cos(angle) * closedMateOrbitRadius * mateFixedArcXDirection,
       top: closedMateCenterY + Math.sin(angle) * closedMateOrbitRadius,
     };
+  };
+  const closedMaxScroll = Math.max(0, p.presentation.closedRadialItems.length - CLOSED_RADIAL_SLOTS);
+  closedMaxScrollRef.current = closedMaxScroll;
+  /*
+   * Coalesce the first half's drag into one state update per frame, the same
+   * way the tool half does it. Updating state on every pointermove made this
+   * half step and lag behind the finger.
+   */
+  const scheduleClosedScroll = (delta: number) => {
+    closedPendingScroll.current += delta;
+    if (closedScrollFrame.current !== null) return;
+    closedScrollFrame.current = window.requestAnimationFrame(() => {
+      closedScrollFrame.current = null;
+      const pendingDelta = closedPendingScroll.current;
+      closedPendingScroll.current = 0;
+      if (!pendingDelta) return;
+      setClosedScrollOffset((current) => Math.max(0, Math.min(closedMaxScrollRef.current, current + pendingDelta)));
+    });
+  };
+  const closedFirstIndex = Math.max(0, Math.min(Math.floor(closedScrollOffset), closedMaxScroll));
+  const closedVisibleItems = p.presentation.closedRadialItems.slice(closedFirstIndex, closedFirstIndex + CLOSED_RADIAL_SLOTS);
+  // Swipe along the collapsed half circle (also starting on an icon) to bring the remaining icons in.
+  const onClosedArcPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (closedMaxScroll <= 0 || event.button > 0 || !event.isPrimary) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('[data-testid="button-radial-open"], [data-testid="button-radial-grip-closed"]')) return;
+    closedSwipeRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastY: event.clientY, dragging: false };
+    const onMove = (e: globalThis.PointerEvent) => {
+      const st = closedSwipeRef.current;
+      if (!st || st.pointerId !== e.pointerId) return;
+      if (!st.dragging && Math.hypot(e.clientX - st.startX, e.clientY - st.startY) >= 12) st.dragging = true;
+      if (!st.dragging) return;
+      e.preventDefault();
+      const dy = e.clientY - st.lastY;
+      st.lastY = e.clientY;
+      scheduleClosedScroll(dy / 30);
+    };
+    const finish = (e: globalThis.PointerEvent) => {
+      const st = closedSwipeRef.current;
+      if (!st || st.pointerId !== e.pointerId) return;
+      closedSwipeRef.current = null;
+      if (st.dragging) {
+        closedSuppressClickRef.current = true;
+        window.setTimeout(() => { closedSuppressClickRef.current = false; }, 400);
+      }
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+  };
+  const onClosedArcClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!closedSuppressClickRef.current) return;
+    closedSuppressClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
   };
   const activeRadialColor = p.tool === 'pen' || p.tool === 'pencil' ? p.penColor : p.color;
   const isShape = SHAPES.includes(p.tool as ShapeTool);
@@ -2980,6 +3226,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const close = useCallback(() => {
     mateQuickColorEditSlotRef.current = null;
     setMateRadialLevel(0);
+    setEdgeTuckExpanded(false);
     setOpen(false);
     setFly(null);
     setFlyAnchor(null);
@@ -2999,8 +3246,28 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const onRadialCenterPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     const gesture = closedCenterGestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
+    // Tucked at the edge: pulling the centre icon out of the edge reveals the first half of the circle.
+    if (edgeTucked && edgeTuck && !gesture.dragging) {
+      const dx = event.clientX - gesture.startX;
+      const dy = event.clientY - gesture.startY;
+      const outward = edgeTuck.side === 'left' ? dx : -dx;
+      // Must stay below the 7px drag threshold below, or the grip drag wins and the reveal never fires.
+      if (outward >= 5 && outward > Math.abs(dy)) {
+        closedCenterGestureRef.current = null;
+        setEdgeTuckExpanded(true);
+        radialCenterSuppressClickRef.current = true;
+        if (radialSuppressTimerRef.current !== null) window.clearTimeout(radialSuppressTimerRef.current);
+        radialSuppressTimerRef.current = window.setTimeout(() => {
+          radialCenterSuppressClickRef.current = false;
+          radialSuppressTimerRef.current = null;
+        }, 500);
+        return;
+      }
+    }
+    let started = false;
     if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >= 7) {
       gesture.dragging = true;
+      started = true;
       onGripDown({
         button: 0, pointerId: gesture.pointerId, clientX: gesture.startX, clientY: gesture.startY,
         currentTarget: event.currentTarget,
@@ -3009,7 +3276,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (gesture.dragging) {
       event.preventDefault();
       event.stopPropagation();
-      onGripMove(event);
+      if (started) onGripMove(event);
     }
   };
   const onRadialCenterPointerUp = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -3035,6 +3302,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       event.stopPropagation();
       return;
     }
+    // A radial docked at the screen edge first unfolds; the centered MatePad radial
+    // keeps its three-step open cycle.
+    if (edgeTucked) { event.preventDefault(); setEdgeTuckExpanded(true); return; }
     if (isMate) {
       const nextLevel = nextRadialOpenLevel(mateRadialLevel);
       if (nextLevel === 0) close();
@@ -3176,6 +3446,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         entry.disabled = p.currentPage >= p.totalPages;
         entry.onClick = p.onNextPage;
         break;
+      case 'previous-tool':
+        entry.onClick = p.onTogglePreviousTool;
+        break;
       case 'undo':
         entry.disabled = !p.canUndo;
         entry.onClick = p.onUndo;
@@ -3299,8 +3572,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     ...shapeEntries,
     ...utilityEntries,
   ];
-  const mateToolArcStart = mateFixedArcOnRight ? 100 : 80;
-  const mateToolArcEnd = mateFixedArcOnRight ? 260 : -80;
+  // The utility-menu ellipsis sits at 90°. Leave a 40° gap before the first
+  // tool so its touch target and option badge do not collide with that control.
+  // The X direction mirrors the same angular arc when the radial moves sides.
+  const mateToolArcStart = 130;
+  const mateToolArcEnd = 260;
   const mateArcLength = orbitRadius * (Math.abs(mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
   const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / (36 * mateSpacingFactor)) + 1));
   const mateMaxScrollStart = Math.max(0, mateEntries.length - mateVisibleCount);
@@ -3323,6 +3599,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     mateScrollFrame.current = null;
     matePendingScroll.current = 0;
   }, []);
+  useEffect(() => () => {
+    if (closedScrollFrame.current !== null) window.cancelAnimationFrame(closedScrollFrame.current);
+    closedScrollFrame.current = null;
+    closedPendingScroll.current = 0;
+  }, []);
   const normalizedMateScrollOffset = Math.max(0, Math.min(mateScrollOffset, mateMaxScrollStart));
   const mateFirstIndex = Math.max(0, Math.floor(normalizedMateScrollOffset));
   const mateLastIndex = Math.min(mateEntries.length, Math.ceil(normalizedMateScrollOffset + mateVisibleCount));
@@ -3342,7 +3623,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const onMateRingPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     const isIgnoredTarget = Boolean(target?.closest('[data-radial-ignore-swipe], [data-radial-fixed-control], [data-testid="radial-tool-options"]'));
-    const isInteractiveTarget = Boolean(target?.closest('button, [role="button"], input, select, textarea'));
+    // Tool icons on the arc are buttons too, but a swipe that starts on one must still rotate the arc (a plain tap
+    // still selects the tool; a real drag suppresses the click afterwards).
+    const isArcToolButton = Boolean(target?.closest('[data-radial-entry] button'));
+    const isInteractiveTarget = !isArcToolButton && Boolean(target?.closest('button, [role="button"], input, select, textarea'));
     const ringBounds = radialRingRef.current?.getBoundingClientRect();
     const isToolHalf = isMateToolSide(event.clientX, ringBounds ?? null);
     if (!mateToolArcVisible || !isToolHalf) return;
@@ -3491,16 +3775,35 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         {t(`سيتم استبدال اللون السريع ${quickColorEditSlot + 1}`, `This replaces quick color ${quickColorEditSlot + 1}`)}
       </p>}
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('الألوان', 'Colors')}>
-        {(penPalette ? INK_COLORS : p.palette).map((color) => <button key={color} type="button" role="radio" aria-checked={selectedColor === color} aria-label={color}
+        {(penPalette ? INK_PALETTE : p.palette).map((color) => <button key={color} type="button" role="radio" aria-checked={selectedColor === color} aria-label={color}
           data-testid={`${prefix}-color-${color.slice(1)}`} onClick={() => chooseColor(color)}
           className={cn('size-8 rounded-full border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))]', selectedColor === color && 'ring-2 ring-[hsl(var(--gold))] ring-offset-2 ring-offset-[hsl(220_38%_12%)]')}
           style={{ background: color }} />)}
       </div>
-      <CustomColorPicker value={selectedColor} onChange={chooseColor}
+      {fly === 'color' && prefix === 'radial'
+        ? <InlineColorPicker value={selectedColor} t={t}
+            opacity={quickColorEditSlot !== null ? (p.quickColorOpacities[quickColorEditSlot] ?? 100) : 100}
+            supportsOpacity={p.tool === 'pen' || p.tool === 'pencil' || p.tool === 'highlight' || p.tool === 'text' || SHAPES.includes(p.tool as ShapeTool)}
+            testId="radial-inline-color-picker"
+            onChange={(color, alpha) => {
+              if (quickColorEditSlot !== null) {
+                const next = replaceQuickColorSlot(p.quickColors, quickColorEditSlot, color);
+                if (next) {
+                  p.onQuickColors(next as [string, string, string]);
+                  const opacities = [...p.quickColorOpacities] as QuickColorOpacities;
+                  opacities[quickColorEditSlot] = alpha >= 100 ? null : alpha;
+                  p.onQuickColorOpacities(opacities);
+                  p.onQuickColor(color, alpha >= 100 ? undefined : alpha);
+                }
+              } else {
+                p.onQuickColor(color, alpha >= 100 ? undefined : alpha);
+              }
+            }} />
+        : <CustomColorPicker value={selectedColor} onChange={chooseColor}
         testId={penPalette ? `custom-pen-color-${prefix}` : `custom-color-${prefix}`}
         label={quickColorEditSlot !== null
           ? t('لون جديد للخانة السريعة', 'New quick-slot color')
-          : t('لوحة ألوان كاملة', 'Full color spectrum')} />
+          : t('لوحة ألوان كاملة', 'Full color spectrum')} />}
     </div>;
   };
   const applyMateQuickColor = (color: string, opacity: number | undefined, event: React.MouseEvent<HTMLButtonElement>, slotIndex: number) => {
@@ -3526,8 +3829,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('السماكة', 'Thickness')}>
     {p.widths.map((width, index) => <button key={index} type="button" role="radio" aria-checked={p.level === index}
       data-testid={`radial-width-${index}`} aria-label={`${t('السماكة', 'Thickness')} ${width}`} onClick={() => setLevelClose(index)}
-      className={cn('grid size-9 place-items-center rounded-lg border border-transparent hover:bg-secondary', p.level === index && 'border-[hsl(var(--gold))] bg-secondary')}>
-      <span className="rounded-full" style={{ width: Math.min(22, 3 + width), height: Math.min(22, 3 + width), background: p.color }} />
+      className={cn('grid h-9 w-14 place-items-center rounded-lg border border-transparent hover:bg-secondary', p.level === index && 'border-[hsl(var(--gold))] bg-secondary')}>
+      <StrokeSample width={width} color={p.color} className="h-5 w-10" />
     </button>)}
     </div>
     <ToolSizeControl value={p.preciseWidth} min={p.widthMin} max={p.widthMax} onChange={p.onPreciseWidth}
@@ -3599,7 +3902,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             data-active={entry.active ? 'true' : 'false'}
             disabled={entry.disabled} onClick={(event) => {
               if (isPalette) toggleFly('color', event);
-              else if (entry.option && entry.active) toggleFly(entry.option, event);
+              else if (p.presenterOn && entry.id !== 'laser') {
+                entry.onClick();
+                closeAfterSelection();
+              } else if (entry.option && entry.active) toggleFly(entry.option, event);
               else { entry.onClick(); closeAfterSelection(); }
             }}
             className={cn('radial-tool-button grid shrink-0 place-items-center rounded-full border transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--gold))] disabled:opacity-100 disabled:pointer-events-none',
@@ -3691,7 +3997,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   ];
 
   return <>
-    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none', isMate && mateRadialLevel === 0 ? 'pointer-events-none' : 'pointer-events-auto', fly ? 'z-[70]' : 'z-30', !drag && 'transition-[top,left,right,bottom] duration-200')} style={{ ...radialPos, width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
+    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none',
+      isMate && mateRadialLevel === 0 ? 'pointer-events-none' : 'pointer-events-auto',
+      fly ? 'z-[70]' : edgeTuckExpanded ? 'z-[85]' : 'z-30',
+      !drag && 'transition-[top,left,right,bottom,transform] duration-200')}
+      style={{ ...radialPos, ...(edgeTucked && edgeTuck ? { transform: `translateX(${edgeTuck.shift}px)` } : {}), width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
      data-testid="floating-toolbar" data-toolbar-style={p.state.style}
        data-radial-fixed-side={isMate ? (mateFixedArcOnRight ? 'right' : 'left') : undefined}
        role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
@@ -3793,7 +4103,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               onPointerDown={(event) => {
                 if ((event.target as HTMLElement).closest('[data-testid="button-radial-close"]')) return;
                 onGripDown(event);
-              }} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+              }} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
               className="radial-center-surface radial-c-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
               title={t('اسحب لتحريك الشريط؛ اضغط الدائرة للإغلاق', 'Drag to move; click the center to close')}>
@@ -3820,7 +4130,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 onPointerDown={(event) => {
                   if ((event.target as HTMLElement).closest('[data-testid="button-radial-close"]')) return;
                   onGripDown(event);
-                }} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+                }} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
                 className="radial-center-surface radial-classic-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
                 title={t('اسحب لتحريك الشريط؛ اضغط الوسط للإغلاق', 'Drag to move; click the center to close')}>
                 <button type="button" data-testid="button-radial-close" aria-label={t('إغلاق الأدوات', 'Close tools')} onClick={close}
@@ -3838,7 +4148,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 <X className="size-3.5" />
               </button>
               <button type="button" data-testid="button-radial-grip" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
-                disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+                disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
                 className="grid size-3.5 place-items-center rounded-full text-muted-foreground hover:text-[hsl(var(--gold))] touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-2.5" /></button>
             </div>}
       </>}
@@ -3848,8 +4158,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
            <path d={`M${closedMateArcX} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 ${closedMateArcSweep} ${closedMateArcX} ${closedMateOrbitRadius * 2 + 10}`} />
         </svg>}
-        {p.presentation.closedRadialItems.map((item, index) => {
-          const position = closedRadialPosition(index, p.presentation.closedRadialItems.length);
+        <div key={edgeTucked ? 'tucked' : 'open'} data-radial-pop-in data-testid="radial-closed-arc" onPointerDown={onClosedArcPointerDown} onClickCapture={onClosedArcClickCapture}
+          className={cn('pointer-events-none absolute inset-0 touch-none [&>*]:pointer-events-auto [&>*]:touch-none', edgeTucked && 'invisible')}>
+        {closedVisibleItems.map((item, index) => {
+          const position = closedRadialPosition(index, closedVisibleItems.length);
           const colorIndex: 0 | 1 | 2 | undefined = item === 'quickColor1' ? 0 : item === 'quickColor2' ? 1 : item === 'quickColor3' ? 2 : undefined;
           const widthIndex: 0 | 1 | 2 | undefined = item === 'quickWidth1' ? 0 : item === 'quickWidth2' ? 1 : item === 'quickWidth3' ? 2 : undefined;
           if (colorIndex !== undefined) {
@@ -3947,6 +4259,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             <TooltipContent side={position.top > closedMateCenterY ? 'top' : 'bottom'}>{entry.label}</TooltipContent>
           </Tooltip>;
         })}
+        </div>
         </>}
         <Tooltip>
           <TooltipTrigger asChild>
@@ -3986,7 +4299,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           <span className="radial-mode-label absolute -bottom-1 rounded-full px-1.5 py-0.5 text-[8px] font-semibold tracking-wide">{p.inputMode === 'write' ? 'WRITE' : 'SCROLL'}</span>
         </button>
         <button type="button" data-testid="button-radial-grip-closed" aria-label={t('اسحب لتحريك الشريط', 'Drag to move toolbar')}
-          disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
+          disabled={p.presentation.locked} onPointerDown={onGripDown} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
           className="radial-closed-grip absolute -bottom-7 grid size-6 place-items-center rounded-full text-muted-foreground touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-3.5" /></button>
         <div className="absolute start-[60px] top-1">
           <QuickColorRack colors={p.quickColors} onColorsChange={p.onQuickColors}
@@ -4019,7 +4332,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         className={cn(
            'toolbar-popover-surface fixed z-[120] flex max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-2xl shadow-xl',
           radialToolSettings
-            ? 'radial-tool-settings-popover w-[min(340px,calc(100vw-16px))]'
+            ? cn('radial-tool-settings-popover w-[min(340px,calc(100vw-16px))]', (fly === 'color' || fly === 'width') && 'radial-tool-settings-compact')
              : 'max-h-[min(68dvh,440px)] p-2.5',
            ['eraser', 'pen', 'pencil', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'].includes(fly)
             ? radialToolSettings ? '' : 'w-[min(320px,calc(100vw-16px))]'
@@ -4120,4 +4433,9 @@ function TBtn({ children, label, shortcut, onClick, active, disabled, testId, si
       <TooltipContent side={side}>{label}{shortcut && <span className="opacity-60 font-mono-num ms-1.5">{shortcut}</span>}</TooltipContent>
     </Tooltip>
   );
+}
+
+/** Resolves the 'auto' toolbar theme to the app theme; light/dark choices pass through. */
+export function resolveToolbarPresentationTheme(presentation: ToolbarPresentation, appTheme: ToolbarTheme): ToolbarPresentation & { theme: ToolbarTheme } {
+  return { ...presentation, theme: presentation.theme === 'auto' ? appTheme : presentation.theme };
 }

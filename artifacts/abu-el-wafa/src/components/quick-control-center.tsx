@@ -1,8 +1,9 @@
-import { Calculator, Keyboard, MousePointer2, PenLine, Settings2, SlidersHorizontal } from 'lucide-react';
+import { Calculator, EyeOff, ZoomIn, Keyboard, MousePointer2, PenLine, Settings2, SlidersHorizontal } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { type ScrollPreset } from '@/lib/scroll-settings';
 import { cn } from '@/lib/utils';
+import { useMagnifier } from '@/lib/magnifier';
 
 export interface QuickControlCenterProps {
   triggerTestId?: string;
@@ -21,6 +22,8 @@ export interface QuickControlCenterProps {
   onOpenSettings: (section: string) => void;
   showInputMode?: boolean;
   showCalculator?: boolean;
+  studentMode?: boolean;
+  onToggleStudentMode?: () => void;
 }
 
 const buttonClass = 'min-h-9 rounded-lg border px-2.5 text-xs font-medium transition-colors';
@@ -30,7 +33,9 @@ export function QuickControlCenter({
   inputMode, onInputMode, scrollPreset, onScrollPreset, penSize, onPenSize,
   toolbarOpacity, onToolbarOpacity, calculatorVisible, onToggleCalculator,
   laserVisible, onToggleLaser, onOpenSettings, showInputMode = true, showCalculator = true,
+  studentMode = false, onToggleStudentMode,
 }: QuickControlCenterProps) {
+  const [magnifier, toggleMagnifier] = useMagnifier();
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -95,6 +100,16 @@ export function QuickControlCenter({
               <Calculator className="me-1.5 inline size-3.5" />{calculatorVisible ? 'إخفاء الحاسبة' : 'إظهار الحاسبة'}
             </button>
           )}
+          {onToggleStudentMode && (
+            <button type="button" data-testid="quick-toggle-student-mode" aria-pressed={studentMode} onClick={onToggleStudentMode}
+              className={cn(buttonClass, studentMode ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
+              <EyeOff className="me-1.5 inline size-3.5" />{studentMode ? 'إنهاء وضع الطالب' : 'وضع الطالب'}
+            </button>
+          )}
+          <button type="button" data-testid="quick-toggle-magnifier" aria-pressed={magnifier.enabled} onClick={toggleMagnifier}
+            className={cn(buttonClass, magnifier.enabled ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
+            <ZoomIn className="me-1.5 inline size-3.5" />{magnifier.enabled ? 'إيقاف العدسة' : 'عدسة مكبّرة'}
+          </button>
           <button type="button" data-testid="quick-toggle-laser" aria-pressed={laserVisible} onClick={onToggleLaser}
             className={cn(buttonClass, laserVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
             <MousePointer2 className="me-1.5 inline size-3.5" />{laserVisible ? 'إخفاء الليزر' : 'إظهار الليزر'}

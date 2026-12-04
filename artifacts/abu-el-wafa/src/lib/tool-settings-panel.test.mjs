@@ -10,7 +10,6 @@ const read = (path) => readFileSync(resolve(projectRoot, path), 'utf8');
 const settingsSurfaces = [
   'src/components/pen-settings-dialog.tsx',
   'src/components/handwriting-conversion-dialog.tsx',
-  'src/components/sticker-library-dialog.tsx',
   'src/components/toolbar-settings-dialog.tsx',
   'src/components/scroll-settings-dialog.tsx',
   'src/components/whiteboard-settings-menu.tsx',
@@ -31,14 +30,19 @@ test('all current tool settings surfaces use the shared panel', () => {
   for (const path of settingsSurfaces) {
     const source = read(path);
     assert.match(source, /ToolSettingsPanel/, `${path} should use the shared settings panel`);
-    if (path === 'src/components/sticker-library-dialog.tsx') {
-      const outsideCategoryRail = source.replace(/<div ref=\{categoryScrollRef\}[\s\S]*?data-testid="sticker-category-rail">[\s\S]*?<\/div>/, '');
-      assert.match(source, /overflow-x-auto overscroll-x-contain[\s\S]*?touch-action:pan-x[\s\S]*?data-testid="sticker-category-rail"/);
-      assert.doesNotMatch(outsideCategoryRail, /overflow-x-(?:auto|scroll)/, `${path} may only scroll horizontally inside its category rail`);
-    } else {
-    assert.doesNotMatch(source, /overflow-x-(?:auto|scroll)/, `${path} must not expose horizontal panel scrolling`);
-    }
+    // The drawing options panel has one intentional horizontal strip: the installed-brushes row.
+    const outsideBrushStrip = source.replace(/<div className="flex gap-1\.5 overflow-x-auto pb-1" data-testid=\{`installed-brushes-\$\{profileKind\}`\}>[\s\S]*?<\/div>/, '');
+    assert.doesNotMatch(outsideBrushStrip, /overflow-x-(?:auto|scroll)/, `${path} must not expose horizontal panel scrolling outside the installed-brushes strip`);
   }
+});
+
+test('the sticker library panel keeps its own layout with a horizontal category rail', () => {
+  // The sticker library was refactored from a ToolSettingsPanel dialog into a
+  // standalone panel; sticker-library-dialog.tsx is a re-export shim for it.
+  assert.match(read('src/components/sticker-library-dialog.tsx'), /export \{ default \} from '\.\/sticker-library-panel'/);
+  const panel = read('src/components/sticker-library-panel.tsx');
+  assert.match(panel, /data-testid="sticker-floating-picker"/);
+  assert.match(panel, /overflow-x-auto overscroll-x-contain[\s\S]*?data-testid="sticker-category-rail"/);
 });
 
 test('shared settings panel enforces vertical-only touch scrolling and contains gestures', () => {
@@ -61,7 +65,8 @@ test('shared panel retains the important tool settings controls', () => {
   const requiredControls = [
     ['src/components/pen-settings-dialog.tsx', 'pen-settings-dialog'],
     ['src/components/handwriting-conversion-dialog.tsx', 'dialog-handwriting-review'],
-    ['src/components/sticker-library-dialog.tsx', 'StickerLibraryDialog'],
+    ['src/components/sticker-library-dialog.tsx', "export { default } from './sticker-library-panel'"],
+    ['src/components/sticker-library-panel.tsx', 'sticker-floating-picker'],
     ['src/components/toolbar-settings-dialog.tsx', 'dialog-toolbar-settings'],
     ['src/components/scroll-settings-dialog.tsx', 'scroll-settings-dialog'],
     ['src/components/whiteboard-settings-menu.tsx', 'whiteboard-settings-menu'],

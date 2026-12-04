@@ -57,7 +57,8 @@ test('fraction and decimal modes format safe large ratios independently', () => 
 
 test('power entry without automatic parentheses evaluates positive and negative exponents', () => {
   assert.equal(evaluate('10^5', 'deg', vars), 100000);
-  assert.equal(evaluate('10^-5', 'deg', vars), 0.00001);
+  // Math.pow(10, -5) is not exactly representable; assert mathematical equality within float error.
+  assert.ok(Math.abs(evaluate('10^-5', 'deg', vars) - 0.00001) < 1e-18);
 });
 
 test('S⇔D and ENG switch the result through fraction, decimal, and engineering formats', () => {

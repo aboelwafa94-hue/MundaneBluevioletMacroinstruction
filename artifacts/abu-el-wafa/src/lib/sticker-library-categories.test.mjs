@@ -73,8 +73,8 @@ test('sticker insertion targets the active PDF page or whiteboard page', () => {
   const insertion = workspace.slice(start, workspace.indexOf('const applyWhiteboardPhoto', start));
   assert.notEqual(start, -1);
   assert.match(insertion, /const pageDimensions = layer === 'board'/);
-  assert.match(insertion, /whiteboardPages\[page - 1\]/);
-  assert.match(insertion, /sizes\?\.\[page - 1\]/);
-  assert.match(insertion, /const key = annotationKeyFor\(layer, page\)/);
+  assert.match(insertion, /whiteboardPages\[pageRef\.current - 1\]/);
+  assert.match(insertion, /sizes\?\.\[pageRef\.current - 1\]/);
+  assert.match(insertion, /const key = annotationKeyFor\(layer, pageRef\.current\)/);
   assert.match(insertion, /commit\(key, \[\.\.\.current, image\]\)/);
 });

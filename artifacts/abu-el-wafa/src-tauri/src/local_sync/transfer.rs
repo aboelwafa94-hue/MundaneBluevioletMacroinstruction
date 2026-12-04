@@ -321,10 +321,10 @@ async fn pick_local_file(runtime: &LocalSyncRuntime) -> Result<(File, String), S
       .await
       .map_err(|_| "تعذر فتح اختيار الملفات في Android.".to_string())?
       .ok_or_else(|| "لم يتم اختيار ملف للإرسال.".to_string())?;
+    // Infallible in tauri-plugin-android-fs 30.x (URI last-segment fallback).
     let filename = api
       .get_name_or_last_path_segment(&selected)
-      .await
-      .map_err(|_| "تعذر قراءة اسم الملف المختار.".to_string())?;
+      .await;
     let file = api
       .open_file_readable(&selected)
       .await

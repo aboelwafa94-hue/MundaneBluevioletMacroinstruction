@@ -33,7 +33,8 @@ export const DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS: SystemControlBarSettings = {
   draggable: true,
   autoHide: true,
   alwaysOnTop: true,
-  actions: SYSTEM_CONTROL_BAR_ACTIONS.filter((action) => !('optional' in action && action.optional)).map(({ id }) => id),
+  // Include the optional desktop overlay by default: annotating over other windows is a core promise of the bar.
+  actions: SYSTEM_CONTROL_BAR_ACTIONS.map(({ id }) => id),
   x: null,
   y: null,
 };
@@ -81,6 +82,30 @@ export function saveSystemControlBarSettings(settings: SystemControlBarSettings)
 
 export function isWindowsDesktopRuntime() {
   return '__TAURI_INTERNALS__' in window && /windows/i.test(navigator.userAgent);
+}
+
+/** Width the docked bar occupies on screen; the reader reserves this so the page never sits under it. */
+export const SYSTEM_BAR_DOCKED_WIDTH_PX = 52;
+
+/** Which screen edge the running bar is docked to, or null when the bar is not part of this session. */
+export function systemBarDockedSide(): 'left' | 'right' | null {
+  if (typeof window === 'undefined' || !isWindowsDesktopRuntime()) return null;
+  const settings = readSystemControlBarSettings();
+  if (!settings.enabled) return null;
+  const availWidth = window.screen?.availWidth ?? 0;
+  if (typeof settings.x === 'number' && availWidth > 0) {
+    return settings.x + SYSTEM_BAR_DOCKED_WIDTH_PX / 2 < availWidth / 2 ? 'left' : 'right';
+  }
+  return settings.edge === 'left' ? 'left' : 'right';
+}
+
+/** Reserve the docked bar's width on the reader side it sits on, so the strip never covers the page. */
+export function withSystemBarInset<T extends { top: number; right: number; bottom: number; left: number }>(insets: T): T {
+  const side = systemBarDockedSide();
+  if (!side) return insets;
+  return side === 'right'
+    ? { ...insets, right: Math.max(insets.right, SYSTEM_BAR_DOCKED_WIDTH_PX) }
+    : { ...insets, left: Math.max(insets.left, SYSTEM_BAR_DOCKED_WIDTH_PX) };
 }
 
 export function systemControlBarWindowSize(settings: SystemControlBarSettings, expanded: boolean, overlayControlsExpanded = false) {

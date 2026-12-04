@@ -1,0 +1,33 @@
+/** How many pages to keep rendered behind and ahead of the visible range. */
+export interface RenderWindowPadding { back: number; fwd: number }
+
+export const BASE_RENDER_PADDING = 1;
+export const MAX_RENDER_AHEAD = 5;
+/** Below this scroll speed (px/ms) the window stays at its base size. */
+export const FAST_SCROLL_SPEED = 0.8;
+/** How far ahead (ms of travel) the window should reach while scrolling fast. */
+export const RENDER_LOOKAHEAD_MS = 450;
+
+export function renderWindowPadding(speedPxPerMs: number, pageExtentPx: number): RenderWindowPadding {
+  const base = { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING };
+  if (!Number.isFinite(speedPxPerMs) || !Number.isFinite(pageExtentPx) || pageExtentPx <= 0) return base;
+  const speed = Math.abs(speedPxPerMs);
+  if (speed < FAST_SCROLL_SPEED) return base;
+  const pages = Math.ceil((speed * RENDER_LOOKAHEAD_MS) / pageExtentPx);
+  const ahead = Math.min(MAX_RENDER_AHEAD, BASE_RENDER_PADDING + pages);
+  return speedPxPerMs > 0 ? { back: BASE_RENDER_PADDING, fwd: ahead } : { back: ahead, fwd: BASE_RENDER_PADDING };
+}
+
+/** Smooth the measured scroll speed so one slow frame does not collapse the window. */
+export function smoothScrollSpeed(previous: number, deltaPx: number, elapsedMs: number): number {
+  if (![previous, deltaPx, elapsedMs].every(Number.isFinite) || elapsedMs <= 0 || elapsedMs > 200) return 0;
+  return previous * 0.4 + (deltaPx / elapsedMs) * 0.6;
+}
+
+/** No neighbor pages rendered: only the visible range mounts. */
+export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
+
+/** The "pre-render nearby pages" toggle: off trims the window to the visible range. */
+export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPadding): RenderWindowPadding {
+  return neighbors ? pad : NO_RENDER_PADDING;
+}

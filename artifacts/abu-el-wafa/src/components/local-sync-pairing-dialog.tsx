@@ -344,7 +344,15 @@ export function LocalSyncPairingDialog({
 
         {mode === 'show-qr' && <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,.8fr)]">
           <div className="flex min-h-64 items-center justify-center rounded-xl border border-border bg-white p-4">
-            {qrCodeExpired ? <div className="max-w-52 text-center text-sm text-muted-foreground"><QrCode className="mx-auto mb-2 size-7" />انتهت صلاحية الرمز. حدّثه لإنشاء رمز جديد.</div> : qrImage ? <img data-testid="image-local-pairing-qr" src={qrImage} alt={`رمز ربط ${host?.deviceName ?? 'الجهاز'}`} className="size-64 max-w-full object-contain" /> : <div className="text-center text-sm text-muted-foreground"><LoaderCircle className="mx-auto mb-2 size-5 animate-spin" />جارٍ إنشاء الرمز…</div>}
+            {!host
+              ? <div data-testid="state-local-qr-host-unavailable" className="max-w-56 text-center text-sm leading-6 text-muted-foreground"><Network className="mx-auto mb-2 size-7" />أتح هذا الجهاز أولاً من صفحة المزامنة، ثم افتح عرض رمز الربط.</div>
+              : qrCodeExpired
+                ? <div className="max-w-52 text-center text-sm text-muted-foreground"><QrCode className="mx-auto mb-2 size-7" />انتهت صلاحية الرمز. حدّثه لإنشاء رمز جديد.</div>
+                : qrError
+                  ? <div data-testid="state-local-qr-error" className="max-w-56 text-center text-sm leading-6 text-destructive">{qrError}</div>
+                  : qrImage
+                    ? <img data-testid="image-local-pairing-qr" src={qrImage} alt={`رمز ربط ${host.deviceName}`} className="size-64 max-w-full object-contain" />
+                    : <div className="text-center text-sm text-muted-foreground"><LoaderCircle className="mx-auto mb-2 size-5 animate-spin" />جارٍ إنشاء الرمز…</div>}
           </div>
           <div className="space-y-3">
             <div className="rounded-xl border border-[hsl(var(--petrol)/.24)] bg-[hsl(var(--petrol)/.06)] p-4">

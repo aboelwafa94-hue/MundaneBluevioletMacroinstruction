@@ -172,14 +172,16 @@ test('sensitivity changes how much endpoint gap is accepted without changing the
   assert.equal(recognizeSmartShape(flat(points), { sensitivity: 'sensitive' })?.type, 'rect');
 });
 
-test('does not convert open circular arcs or ambiguous freehand at any sensitivity', () => {
+test('converts open circular arcs (up to 270 degrees) to a clean arc, but not wider ones or ambiguous freehand', () => {
   for (const sensitivity of ['conservative', 'balanced', 'sensitive']) {
     for (const turns of [0.5, 0.68, 0.78]) {
       const arc = Array.from({ length: 48 }, (_, i) => {
         const angle = Math.PI * 2 * turns * i / 47;
         return { x: 50 + Math.cos(angle) * 40, y: 50 + Math.sin(angle) * 40 };
       });
-      assert.equal(recognizeSmartShape(flat(arc), { sensitivity }), null);
+      const shape = recognizeSmartShape(flat(arc), { sensitivity });
+      if (turns < 0.75) assert.equal(shape?.shapeKind, 'arc');
+      else assert.equal(shape, null);
     }
     const scribble = Array.from({ length: 35 }, (_, i) => ({
       x: i * 2.5,
@@ -257,13 +259,15 @@ test('straightens a rounded L gesture instead of preserving its curved corner', 
   assert.equal(recognizeSmartShape(flat([...firstArm, ...secondArm]), { sensitivity: 'conservative' })?.type, 'axes');
 });
 
-test('does not turn a smooth quarter-circle into coordinate axes', () => {
+test('turns a smooth quarter-circle into a clean arc, never into coordinate axes', () => {
   const points = Array.from({ length: 36 }, (_, index) => {
     const angle = Math.PI / 2 - (Math.PI / 2 * index) / 35;
     return { x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) };
   });
   for (const sensitivity of ['conservative', 'balanced', 'sensitive']) {
-    assert.equal(recognizeSmartShape(flat(points), { sensitivity }), null);
+    const shape = recognizeSmartShape(flat(points), { sensitivity });
+    assert.notEqual(shape?.type, 'axes');
+    assert.equal(shape?.shapeKind, 'arc');
   }
 });
 

@@ -43,7 +43,9 @@ test('the division symbol stays inline, including inside a fraction denominator'
 
 test('the fraction key stays separate from the division key and typed slash', async () => {
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
-  assert.match(source, /case 'fraction': insert\('\(\)\/\(\)', 1\); return;/);
+  assert.match(source, /case 'fraction': \{[\s\S]*fractionTemplateForInsertion/);
+  assert.match(source, /if \(s === '\(\)\/\(\)'\) return \{ slashIndex: start \+ 2/);
+  assert.match(source, /if \(s === '\(\(\)\/\(\)\)'\) return \{ slashIndex: start \+ 3/);
   assert.match(source, /'\/': '÷'/);
   assert.match(source, /if \(e\.key === '\/'\) \{ e\.preventDefault\(\); insert\('÷'\); return; \}/);
 });
@@ -53,6 +55,16 @@ test('incomplete and nested division expressions remain renderable', () => {
   assert.match(markup('()/()'), /calc-expression-fraction/);
   assert.match(markup('(1+2)/(3+4)'), /calc-expression-fraction/);
   assert.match(markup('3/4/5'), /calc-expression-fraction/);
+});
+
+test('multiplication keeps its fraction visually separate without changing grouping', () => {
+  const html = markup('1*((2)/(3))');
+  assert.equal((html.match(/calc-expression-fraction/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /calc-expression-group/);
+  assert.match(html, /1<\/span>.*calc-expression-operator.*×.*calc-fraction-numerator/s);
+
+  const groupedArithmetic = markup('2*(((1)/(2)+3))');
+  assert.match(groupedArithmetic, /calc-expression-group/);
 });
 
 test('a fraction remains visually stacked while its outer input group is unfinished', () => {

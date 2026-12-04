@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
+  OVERLAY_FLOATING_TOOLBAR_KEY, readOverlayFloatingToolbarSettings, writeOverlayFloatingToolbarSettings,
+} from '@/lib/desktop-overlay-floating-toolbar';
+import {
   DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, isWindowsDesktopRuntime, readSystemControlBarSettings,
   saveSystemControlBarSettings,
   SYSTEM_CONTROL_BAR_ACTIONS, SYSTEM_CONTROL_BAR_KEY,
@@ -10,6 +13,7 @@ import {
 export function SystemControlBarSettings() {
   const [settings, setSettings] = useState(readSystemControlBarSettings);
   const supported = isWindowsDesktopRuntime();
+  const [overlayToolbar, setOverlayToolbar] = useState(readOverlayFloatingToolbarSettings);
   const isEnglish = (() => {
     try {
       const saved = JSON.parse(localStorage.getItem('aew:settings') ?? '{}');
@@ -76,6 +80,21 @@ export function SystemControlBarSettings() {
         {toggle('autoHide', t('الطي التلقائي', 'Auto hide'), t('يطوي قائمة الأدوات بعد 6.5 ثوانٍ من فتحها.', 'Collapses the tools after 6.5 seconds.'))}
         {toggle('alwaysOnTop', t('البقاء فوق النوافذ', 'Always on top'), t('يضبط نافذة الشريط الأصلية فوق نوافذ Windows.', 'Keeps the native control window above other Windows.'))}
       </div>
+      <label className="flex items-start gap-3 rounded-xl border border-border/70 p-3 text-xs">
+        <input type="checkbox" data-testid="toggle-overlay-floating-toolbar" className="mt-0.5 size-4"
+          checked={overlayToolbar.enabled}
+          onChange={(event) => {
+            const next = writeOverlayFloatingToolbarSettings({ ...overlayToolbar, enabled: event.target.checked });
+            setOverlayToolbar(next);
+            try { window.dispatchEvent(new StorageEvent('storage', { key: OVERLAY_FLOATING_TOOLBAR_KEY })); } catch { /* other windows read it on their next storage event */ }
+          }} />
+        <span>
+          <span className="block text-sm font-semibold">{t('شريط أدوات عائم داخل طبقة الرسم (تجريبي)', 'Floating toolbar inside the drawing overlay (experimental)')}</span>
+          <span className="mt-1 block leading-relaxed text-muted-foreground">
+            {t('إيقاف افتراضيًا. يظهر فقط في وضع الرسم على الشاشة الأولى، ويبتعد عن شريط النظام، ويخفت أثناء الكتابة. لم يُختبر على Windows بعد. في وضع التفاعل استخدم شريط النظام للعودة للرسم.', 'Off by default. Shows only in drawing mode on the first display, keeps clear of the System Bar and fades while you write. Not yet tested on Windows. In interaction mode use the System Bar to return to drawing.')}
+          </span>
+        </span>
+      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5 text-xs font-medium">
           {t('موضع البدء', 'Starting side')}

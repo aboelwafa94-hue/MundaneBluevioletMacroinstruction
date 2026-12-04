@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  applyPointerPan, carryFlingSpeed, clampFlingPosition, flingAxisVelocity, isPointerFlingActive, pointerPanGain,
+  pointerFlingStep, shouldStartPointerFling, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
+  POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
+} from './pointer-pan.ts';
+
+/** The fling loop as the workspace runs it now: float position, one write per frame, no read-back. */
+function simulateGlide(releaseVelocity: number, frameMs: number, pageHeight = 1779) {
+  let velocity = releaseVelocity;
+  let position = 0;
+  const max = pageHeight * 40;
+  const frames: { delta: number; position: number }[] = [];
+  for (let i = 0; i < 2000; i += 1) {
+    const step = pointerFlingStep(0, velocity, frameMs);
+    const next = clampFlingPosition(position + step.deltaY, max);
+    const moved = Math.abs(next - position) > 0.0001;
+    const delta = next - position;
+    position = next;
+    if (moved) frames.push({ delta, position });
+    velocity = flingAxisVelocity(step.velocityY, step.deltaY, moved, next, max);
+    if (!isPointerFlingActive(0, velocity)) break;
+  }
+  return { position, frames };
+}
+
+/** Run the same frame loop the workspace uses, starting with a frame that advanced no time. */
+function simulateFling(releaseVelocity: number, frameMs = 16, pageHeight = 1779) {
+  let velocity = releaseVelocity;
+  let position = 0;
+  const max = pageHeight * 40;
+  let first = true;
+  for (let i = 0; i < 400; i += 1) {
+    const elapsed = first ? 0 : frameMs;
+    first = false;
+    if (elapsed < POINTER_FLING_MIN_FRAME_MS) continue;
+    const step = pointerFlingStep(0, velocity, elapsed);
+    const surface = { scrollTop: position, scrollLeft: 0 };
+    const movement = applyPointerPan(surface, 0, step.deltaY, 1);
+    position = surface.scrollTop;
+    velocity = flingAxisVelocity(step.velocityY, step.deltaY, movement.movedY, position, max);
+    if (!isPointerFlingActive(0, velocity)) break;
+  }
+  return position;
+}
+
+test('a fast swipe keeps its inertia after release instead of dying on the first frame', () => {
+  const distance = simulateFling(4);
+  assert.ok(distance > 1200, `fast swipe should carry more than one page, got ${distance}`);
+  assert.ok(distance < 2600, `fast swipe should fade, got ${distance}`);
+});
+
+test('a slow drag releases almost no inertia, so it stays precise', () => {
+  assert.equal(shouldStartPointerFling(0.2, 0), false);
+  assert.ok(simulateFling(0.2) < simulateFling(4) / 10);
+});
+
+test('Android finger tracking stays 1:1 while other pointer settings remain unchanged', () => {
+  assert.equal(pointerPanGain('touch', true, 1.5525, 65, 2.8), 1);
+  assert.ok(Math.abs(pointerPanGain('touch', false, 1.5, 20, 2) - 2.4) < 1e-9);
+  assert.ok(Math.abs(pointerPanGain('pen', true, 1.5, 20, 2) - 2.4) < 1e-9);
+});
+
+test('the finer stop threshold adds only a short, low-speed deceleration tail', () => {
+  assert.equal(POINTER_FLING_STOP_SPEED, 0.025);
+  assert.equal(isPointerFlingActive(POINTER_FLING_STOP_SPEED, 0), true);
+  assert.equal(isPointerFlingActive(POINTER_FLING_STOP_SPEED - 0.001, 0), false);
+  const addedTailMs = POINTER_FLING_DECAY_MS * Math.log(0.05 / POINTER_FLING_STOP_SPEED);
+  const addedTravelPx = (0.05 - POINTER_FLING_STOP_SPEED) * POINTER_FLING_DECAY_MS;
+  assert.ok(addedTailMs > 220 && addedTailMs < 230, `extra tail ${addedTailMs}ms`);
+  assert.ok(addedTravelPx < 9, `extra drift ${addedTravelPx}px`);
+});
+
+test('a frame that moved nothing only ends the fling at the scroll edge', () => {
+  assert.equal(flingAxisVelocity(3, 48, false, 400, 1000), 3);
+  assert.equal(flingAxisVelocity(3, 48, true, 400, 1000), 3);
+  assert.equal(flingAxisVelocity(3, 48, false, 1000, 1000), 0);
+  assert.equal(flingAxisVelocity(3, -48, false, 0, 1000), 0);
+  assert.equal(flingAxisVelocity(3, -48, false, 400, 1000), 3);
+});
+
+test('repeated fast swipes add speed, capped, and only in the same direction and window', () => {
+  const repeated = carryFlingSpeed(4, 3, 120);
+  assert.ok(repeated > 4);
+  assert.ok(repeated <= MAX_POINTER_FLING_CARRY_SPEED);
+  assert.equal(carryFlingSpeed(4, 3, POINTER_FLING_CARRY_MS + 1), 4);
+  assert.equal(carryFlingSpeed(4, -3, 120), 4);
+  assert.equal(carryFlingSpeed(4, 0, 120), 4);
+  const third = carryFlingSpeed(repeated, repeated, 120);
+  assert.ok(third > repeated);
+  assert.ok(third <= MAX_POINTER_FLING_CARRY_SPEED);
+  assert.ok(MAX_POINTER_FLING_CARRY_SPEED > MAX_POINTER_FLING_SPEED);
+});
+
+test('three repeated fast swipes travel further than one', () => {
+  const first = simulateFling(4);
+  const second = simulateFling(carryFlingSpeed(4, 4, 150));
+  const third = simulateFling(carryFlingSpeed(carryFlingSpeed(4, 4, 150), 6, 150));
+  assert.ok(second > first);
+  assert.ok(third > second);
+});
+
+test('a glide travels the same distance at 60Hz and 120Hz', () => {
+  const at60 = simulateGlide(4, 1000 / 60).position;
+  const at120 = simulateGlide(4, 1000 / 120).position;
+  assert.ok(Math.abs(at60 - at120) / at60 < 0.03, `60Hz ${at60} vs 120Hz ${at120}`);
+  const at90 = simulateGlide(4, 1000 / 90).position;
+  assert.ok(Math.abs(at60 - at90) / at60 < 0.03, `60Hz ${at60} vs 90Hz ${at90}`);
+});
+
+test('fling distance is independent of frame grouping and includes normal frame gaps', () => {
+  const first = pointerFlingStep(4, 0, 16);
+  const split = pointerFlingStep(first.velocityX, 0, 50);
+  const combined = pointerFlingStep(4, 0, 66);
+  assert.ok(Math.abs(first.deltaX + split.deltaX - combined.deltaX) < 1e-9);
+  assert.equal(POINTER_FLING_MAX_FRAME_MS, 80);
+  const delayed = pointerFlingStep(4, 0, 200);
+  const bounded = pointerFlingStep(4, 0, POINTER_FLING_MAX_FRAME_MS);
+  assert.deepEqual(delayed, bounded, 'long pauses should be bounded rather than causing a large jump');
+});
+
+test('no frame in the middle of a glide stands still, and the last one is a fraction of a pixel step', () => {
+  const { frames } = simulateGlide(5, 1000 / 60);
+  assert.ok(frames.length > 30);
+  for (const frame of frames) assert.ok(Math.abs(frame.delta) > 0.05, `dead frame with delta ${frame.delta}`);
+  const last = Math.abs(frames[frames.length - 1].delta);
+  const first = Math.abs(frames[0].delta);
+  assert.ok(POINTER_FLING_STOP_SPEED < 0.05, 'the glide should continue into a finer low-speed tail');
+  assert.ok(last < 0.5, `final step ${last}px should be hard to perceive`);
+  assert.ok(last < first / 10, `final step ${last} is not a gentle tail from ${first}`);
+  // Deceleration is monotonic: no frame moves further than the one before it.
+  for (let i = 1; i < frames.length; i += 1) {
+    assert.ok(Math.abs(frames[i].delta) <= Math.abs(frames[i - 1].delta) + 1e-6);
+  }
+});
+
+test('the glide keeps sub-pixel positions instead of rounding to whole pixels', () => {
+  const { frames } = simulateGlide(1.5, 1000 / 60);
+  const fractional = frames.filter((frame) => Math.abs(frame.position - Math.round(frame.position)) > 0.01);
+  assert.ok(fractional.length > 10, 'slow glide should sit on fractional offsets');
+  const smallest = Math.min(...frames.map((frame) => Math.abs(frame.delta)));
+  assert.ok(smallest < 1, `smallest step ${smallest}px would be rounded away`);
+});
+
+test('the glide stops at the scroll edge instead of pushing past it', () => {
+  const max = 300;
+  let position = 0;
+  let velocity = 6;
+  for (let i = 0; i < 500; i += 1) {
+    const step = pointerFlingStep(0, velocity, 1000 / 60);
+    const next = clampFlingPosition(position + step.deltaY, max);
+    const moved = Math.abs(next - position) > 0.0001;
+    position = next;
+    velocity = flingAxisVelocity(step.velocityY, step.deltaY, moved, next, max);
+    if (!isPointerFlingActive(0, velocity)) break;
+  }
+  assert.equal(position, max);
+  assert.equal(velocity, 0);
+  assert.equal(clampFlingPosition(-40, max), 0);
+  assert.equal(clampFlingPosition(900, max), max);
+  assert.equal(clampFlingPosition(Number.NaN, max), 0);
+});
+
+test('a drag that knows its scroll limits reports movement without reading the surface back', () => {
+  const atLeftEdge = { scrollLeft: 0, scrollTop: 0 };
+  assert.deepEqual(
+    applyPointerPan(atLeftEdge, -24, 36, 1.5, false, { maxX: 500, maxY: 500 }),
+    { movedX: false, movedY: true },
+  );
+  // The write itself is left to the browser to clamp; only the flags use the limits.
+  assert.equal(atLeftEdge.scrollLeft, -36);
+  assert.deepEqual(
+    applyPointerPan({ scrollLeft: 100, scrollTop: 100 }, 20, -20, 1, false, { maxX: 500, maxY: 500 }),
+    { movedX: true, movedY: true },
+  );
+  assert.deepEqual(
+    applyPointerPan({ scrollLeft: 0, scrollTop: 500 }, 0, 40, 1, false, { maxX: 500, maxY: 500 }),
+    { movedX: false, movedY: false },
+  );
+  assert.deepEqual(
+    applyPointerPan({ scrollLeft: 200, scrollTop: 200 }, 40, 40, 1, true, { maxX: 500, maxY: 500 }),
+    { movedX: false, movedY: true },
+  );
+});

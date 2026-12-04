@@ -9,6 +9,8 @@ export interface PenSettings {
   smoothing: number;
   stabilizer: PenStabilizer;
   lowLatency: boolean;
+  /** Draw a few predicted points ahead of the pen tip (visual only) so the line does not trail the pen. */
+  predictStroke: boolean;
   handwritingEnhancement: boolean;
   handwritingConversionMode: HandwritingConversionMode;
   pressureMode: PenPressureMode;
@@ -65,18 +67,23 @@ export function shouldStartNewPenSegment({
   elapsedMs,
   androidAutoInputRouting,
   pointCount,
+  pointerType,
 }: {
   gapPx: number;
   maxGapPx: number;
   elapsedMs: number;
   androidAutoInputRouting: boolean;
   pointCount: number;
+  pointerType?: string;
 }) {
   // A held pointer is still one stroke: ordinary sparse samples during quick
   // movement must connect instead of becoming isolated round-capped dots.
   // Split only after a long pause plus a genuinely large discontinuity.
   const severeGapPx = Math.max(maxGapPx * 4, maxGapPx + 64);
-  const longPause = Number.isFinite(elapsedMs) && elapsedMs >= 200;
+  // A real pen reports samples in bursts while moving fast, so a pen stroke only
+  // splits after a long stall; touch and mouse keep the 200 ms rule.
+  const pauseMs = pointerType === 'pen' ? 1000 : 200;
+  const longPause = Number.isFinite(elapsedMs) && elapsedMs >= pauseMs;
   return !androidAutoInputRouting && pointCount >= 2 && longPause && gapPx > severeGapPx;
 }
 
@@ -87,6 +94,7 @@ export const DEFAULT_PEN_SETTINGS: PenSettings = {
   smoothing: 0,
   stabilizer: 'low',
   lowLatency: true,
+  predictStroke: true,
   handwritingEnhancement: false,
   handwritingConversionMode: 'off',
   pressureMode: 'auto',
@@ -99,6 +107,7 @@ export const TACT_OPTIMIZED_SETTINGS: PenSettings = {
   smoothing: 0,
   stabilizer: 'low',
   lowLatency: true,
+  predictStroke: true,
   handwritingEnhancement: false,
   handwritingConversionMode: 'off',
   pressureMode: 'auto',
@@ -115,6 +124,7 @@ export function normalizePenSettings(value: unknown): PenSettings {
     stabilizer: ['low', 'medium', 'high'].includes(input.stabilizer ?? '')
       ? input.stabilizer as PenStabilizer : DEFAULT_PEN_SETTINGS.stabilizer,
     lowLatency: typeof input.lowLatency === 'boolean' ? input.lowLatency : DEFAULT_PEN_SETTINGS.lowLatency,
+    predictStroke: typeof input.predictStroke === 'boolean' ? input.predictStroke : DEFAULT_PEN_SETTINGS.predictStroke,
     handwritingEnhancement: typeof input.handwritingEnhancement === 'boolean' ? input.handwritingEnhancement : DEFAULT_PEN_SETTINGS.handwritingEnhancement,
     handwritingConversionMode: input.handwritingConversionMode === 'manual' ? 'manual' : 'off',
     pressureMode: input.pressureMode === 'off' ? 'off' : 'auto',

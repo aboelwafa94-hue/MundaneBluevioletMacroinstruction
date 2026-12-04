@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PresenterCfg } from '@/lib/remote';
+import { shouldSnapPresenterPointer } from '@/lib/presenter-pointer-snap.mjs';
 import { appendLaserTrailPoint, laserTrailDurationMs, laserTrailPath } from '@/lib/presenter-laser-trail.mjs';
 
 interface LaserTrail { id: number; d: string; color: string; width: number; durationMs: number }
@@ -47,7 +48,7 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
   useEffect(() => {
     const el = elRef.current;
     if (!show || !el) return;
-    let tx = -999, ty = -999, x = -999, y = -999, inside = false, raf = 0, first = true;
+    let tx = -999, ty = -999, x = -999, y = -999, inside = false, raf = 0, first = true, lastEventAt = 0;
     const tick = () => {
       raf = 0;
       if (first) { x = tx; y = ty; first = false; }
@@ -71,6 +72,10 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
       if (!overSurface && !isActiveStroke) return;
       tx = e.clientX;
       ty = e.clientY;
+      // After a pen lift / out-of-range gap, jump straight to the pen tip instead of
+      // gliding from the last contact point.
+      if (shouldSnapPresenterPointer(lastEventAt, e.timeStamp, e.type)) first = true;
+      lastEventAt = e.timeStamp;
 
       if (isActiveStroke && cfgRef.current.style === 'laser-line') {
         const nextPoints = appendLaserTrailPoint(pointsRef.current, e.clientX, e.clientY);
@@ -141,7 +146,7 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
   const s = cfg.size;
   let dot: React.ReactNode;
   if (cfg.style === 'laser') {
-    dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: 'radial-gradient(circle, #fff6f2 0 18%, #ff2a2a 34%, rgba(255,30,30,.55) 58%, rgba(255,30,30,0) 72%)' }} />;
+    dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: cfg.laserDotColor ? `radial-gradient(circle, #fff6f2 0 18%, ${cfg.laserDotColor} 34%, color-mix(in srgb, ${cfg.laserDotColor} 55%, transparent) 58%, transparent 72%)` : 'radial-gradient(circle, #fff6f2 0 18%, #ff2a2a 34%, rgba(255,30,30,.55) 58%, rgba(255,30,30,0) 72%)' }} />;
   } else if (cfg.style === 'laser-line') {
     dot = <div style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2, borderRadius: '50%', background: `radial-gradient(circle, #fff6f2 0 18%, ${cfg.color} 34%, color-mix(in srgb, ${cfg.color} 55%, transparent) 58%, transparent 72%)` }} />;
   } else if (cfg.style === 'dot') {

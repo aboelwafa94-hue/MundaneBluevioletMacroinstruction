@@ -1,8 +1,33 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { nextHeaderCompact } from '@/lib/settings-header-compact.mjs';
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/lib/settings';
+
+/**
+ * Measured viewport height with a 100dvh fallback. On some Android/HarmonyOS
+ * WebViews 100dvh collapses to zero after the native file picker returns and
+ * never recovers, which blanked this page; the measured visual viewport height
+ * stays correct. Where dvh already works this resolves to the same height, so
+ * behavior on other platforms is unchanged.
+ */
+function useMeasuredViewportHeight(): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const measure = () => setHeight(Math.round(window.visualViewport?.height ?? window.innerHeight));
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    window.visualViewport?.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
+    };
+  }, []);
+  return height;
+}
 
 export interface SettingsNavigationItem {
   id: string;
@@ -108,6 +133,7 @@ export function SettingsCenterShell({
   resultsLabel = 'إعدادات مطابقة',
 }: SettingsCenterShellProps) {
   const { t } = useSettings();
+  const viewportHeight = useMeasuredViewportHeight();
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => readCollapsedSettingsGroups(navigationSections));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSettingsSidebarCollapsed);
   const [lastSelectedByGroup, setLastSelectedByGroup] = useState<Record<string, string>>(readLastSettingsItems);
@@ -168,7 +194,8 @@ export function SettingsCenterShell({
     <div
       dir="rtl"
       data-testid="settings-center-shell"
-      className="grain aew-app-wallpaper-surface flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background text-foreground"
+      className="grain aew-app-wallpaper-surface flex min-h-0 flex-col overflow-hidden bg-background text-foreground"
+      style={{ height: viewportHeight ? `${viewportHeight}px` : '100dvh' }}
     >
       <header className={cn(
         'relative z-30 flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar text-sidebar-foreground shadow-sm transition-[min-height,padding] duration-150',
@@ -406,7 +433,10 @@ export function SettingsCenterShell({
 
         <main
           data-testid="settings-main-content"
-          onScroll={(event) => setHeaderCompact(event.currentTarget.scrollTop > 28)}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            setHeaderCompact((current) => nextHeaderCompact(current, el.scrollTop, el.scrollHeight, el.clientHeight));
+          }}
           className="min-h-0 min-w-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-9"
         >
           <div className="mx-auto max-w-5xl">

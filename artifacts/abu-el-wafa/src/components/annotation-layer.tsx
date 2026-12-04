@@ -1,11 +1,13 @@
+import { flushSync } from 'react-dom';
 import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowUp, BringToFront, ClipboardPaste, Copy, CopyPlus, Crop, Download, Eye, EyeOff,
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
-  arrowHead, bbox, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothStrokePath, straightPolylinePath, strokePath,
-  TEXT_FONT, translate, unionBox, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CurveObj, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
+  arrowChevronPath, arrowHead, bbox, drawingToolForBrush, fountainOutline, hitTest, imageContentRect, isRtlText, lassoSelect, LINE_HEIGHT, measureText, normalizeImageCrop, polylineArrowHead, polylineChevronPath, restoreHandwritingSourcesForDeletedText, simplifyStroke, smoothClosedPath, smoothStrokePath, straightPolylinePath, strokePath,
+  TEXT_FONT, translate, unionBox, isDarkInkColor, normalizeShapeOpacity, orderAnnotationsByInkLayer, type AngleObj, type AnnObj, type Box, type Brush, type CurveObj, type CrystalCellModel, type CrystalLatticeParameters, type EraserMode, type ExamQuestionObj, type ImageObj, type PolygonObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type TextObj, type Tool,
 } from '@/lib/annotations';
 import { getBlob, uid } from '@/lib/db';
 import {
@@ -13,14 +15,18 @@ import {
   type PenSettings, type PressureCapability,
 } from '@/lib/pen-settings';
 import { normalizeStoredColor } from '@/lib/color-safety.js';
+import { inkSvgFrame } from '@/lib/free-side-room';
 import { constrainCircleEndpoint } from '@/lib/geometry-tools.mjs';
 import { angleFromPolyline, angleMetrics, geometryHandlePositions, geometryRotationHandle, isEditableGeometry, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees, type EditableGeometry } from '@/lib/annotation-geometry';
 import { positionImageToolbar } from '@/lib/image-toolbar-position';
+import { selectPredictedPoints } from '@/lib/pen-prediction';
+import { canUseLiveStroke, createLivePenRenderer } from '@/lib/live-stroke';
 import { recognizeSmartShape, type RecognizedShape } from '@/lib/smart-shape-recognition.mjs';
 import { hasVariablePenPressure, isSmartShapeHoldStable, smartShapePressureWidth } from '@/lib/smart-shape-input.mjs';
 import type { SmartShapeSettings } from '@/lib/smart-shape-settings';
 import { resizeBoxFromHandle, scalePointsToBox, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { eraseStrokePartially, isEraserTarget, sampleEraserSweep } from '@/lib/eraser-geometry.mjs';
+import { shapeToStroke } from '@/lib/shape-to-stroke.mjs';
 import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
@@ -378,7 +384,9 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return (
         <g opacity={objectOpacity * strokeOpacity}>
           <line x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke={color} strokeDasharray={dash} strokeWidth={o.width} strokeLinecap="round" />
-          <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />
+          {o.chevronHead
+            ? <path d={arrowChevronPath(o)} fill="none" stroke={color} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+            : <path d={arrowHead(o)} fill={color} stroke={color} strokeWidth={o.width * 0.6} strokeLinejoin="round" />}
         </g>
       );
     case 'curve':
@@ -398,6 +406,7 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
     case 'triangle':
       return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
     case 'polyline': {
+      if (o.closed && o.cloud) return <path opacity={objectOpacity} d={smoothClosedPath(o.points)} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
       if (o.closed) return <polygon opacity={objectOpacity} points={Array.from({ length: Math.floor(o.points.length / 2) }, (_, i) => `${o.points[i * 2]},${o.points[i * 2 + 1]}`).join(' ')} fill={fill} fillOpacity={fillOpacity} stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash} strokeWidth={o.width} strokeLinejoin="round" strokeLinecap={lineCap} />;
       const legacyRightAngle = o.points.length === 6 && !o.smooth ? angleFromPolyline(o) : null;
       const exactRightAngle = o.straightSegments || (
@@ -412,8 +421,10 @@ export const AnnShape = memo(function AnnShape({ o, onExamChoice, showTeacherCon
       return <g opacity={objectOpacity}>
         <path d={path} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeDasharray={dash}
           strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
-        {o.arrowHead && <path d={polylineArrowHead(o)} fill={color} fillOpacity={strokeOpacity}
-          stroke={color} strokeWidth={o.width * 0.45} strokeLinejoin="round" />}
+        {o.arrowHead && (o.chevronHead
+          ? <path d={polylineChevronPath(o)} fill="none" stroke={color} strokeOpacity={strokeOpacity} strokeWidth={o.width} strokeLinecap="round" strokeLinejoin="round" />
+          : <path d={polylineArrowHead(o)} fill={color} fillOpacity={strokeOpacity}
+            stroke={color} strokeWidth={o.width * 0.45} strokeLinejoin="round" />)}
       </g>;
     }
     case 'angle': {
@@ -499,12 +510,24 @@ function CrystalLatticeGuide({ object }: { object: PolygonObj }) {
   </g>;
 }
 
-export function StaticAnnotations({ objects, w, h, highlightBehindInk = false }: { objects: AnnObj[]; w: number; h: number; highlightBehindInk?: boolean }) {
+export function StaticAnnotations({ objects, w, h, highlightBehindInk = false, sideRoom = 0, scaleX = 1 }: { objects: AnnObj[]; w: number; h: number; highlightBehindInk?: boolean; sideRoom?: number; scaleX?: number }) {
+  const frame = inkSvgFrame(w, h, sideRoom, scaleX);
   return (
-    <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+    <svg className={frame.extended ? 'absolute top-0 h-full pointer-events-none' : 'absolute inset-0 w-full h-full pointer-events-none'} style={frame.style} viewBox={frame.viewBox} preserveAspectRatio="none">
       {orderAnnotationsByInkLayer(objects, highlightBehindInk).map((o) => <AnnShape key={o.id} o={o} />)}
     </svg>
   );
+}
+
+export type TemporarySelectionReturnStyle = Pick<
+  StrokeObj,
+  'type' | 'color' | 'width' | 'brush' | 'brushPresetId' | 'opacity' | 'roundness'
+> & { pressureSensitivity: number };
+
+function inkToolForTemporarySelection(style?: TemporarySelectionReturnStyle | null): Tool {
+  if (!style) return 'pen';
+  if (style.type === 'highlight' || style.brush === 'marker') return 'highlight';
+  return drawingToolForBrush(style.brush ?? 'pen');
 }
 
 interface Props {
@@ -515,6 +538,8 @@ interface Props {
   scale: number;
   scaleX?: number;
   scaleY?: number;
+  /** Free paper movement side room in CSS px (0 = identical to the original frame). */
+  sideRoom?: number;
   tool: Tool;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean;
@@ -532,6 +557,10 @@ interface Props {
   brush?: Brush;
   brushPresetId?: string | null;
   selected: string[];
+  /** Manual Select-tool activation remains active on blank-space contact. */
+  persistentSelectionMode?: boolean;
+  temporarySelectionReturnStyle?: TemporarySelectionReturnStyle | null;
+  onTemporarySelectionReturnStyleChange?: (style: TemporarySelectionReturnStyle | null) => void;
   interactive: boolean;
   moveSelectedObjectInScroll: boolean;
   androidAutoInputRouting: boolean;
@@ -566,6 +595,7 @@ interface Props {
 interface Editing { id: string; x: number; y: number; value: string; isNew: boolean; color: string; size: number; opacity?: number }
 interface Gesture {
   kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; lt?: number; fx?: number; fy?: number;
+  additive?: boolean;
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
   tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
@@ -658,7 +688,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, sideRoom = 0, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, persistentSelectionMode = false, temporarySelectionReturnStyle, onTemporarySelectionReturnStyleChange, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
@@ -685,6 +715,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const [editing, setEditing] = useState<Editing | null>(null);
   const [handwritingDialogOpen, setHandwritingDialogOpen] = useState(false);
   const [handwritingDialogStrokes, setHandwritingDialogStrokes] = useState<StrokeObj[]>([]);
+  const temporarySelectionReturnStyleRef = useRef<TemporarySelectionReturnStyle | null>(null);
   const [imageCropPanelOpen, setImageCropPanelOpen] = useState(false);
   const [showImageToolbarLabels, setShowImageToolbarLabels] = useState(() => {
     try {
@@ -750,11 +781,35 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     setAngleConstructionState(next);
   };
   const draftRef = useRef<AnnObj | null>(null);
+  // Live stroke layer: the plain-pen stroke in progress is painted straight into this
+  // <g> (no React render per move). Everything else keeps the draft state path.
+  const [liveStrokeId, setLiveStrokeId] = useState<string | null>(null);
+  const liveGroupRef = useRef<SVGGElement | null>(null);
+  const liveRendererRef = useRef<{ group: SVGGElement; renderer: ReturnType<typeof createLivePenRenderer> } | null>(null);
+  const paintLiveStroke = (stroke: StrokeObj, realCount: number) => {
+    const group = liveGroupRef.current;
+    if (!group) return false;
+    if (liveRendererRef.current?.group !== group) liveRendererRef.current = { group, renderer: createLivePenRenderer(group) };
+    return liveRendererRef.current.renderer.update(
+      scaleInkStrokeForZoom({ ...stroke, color: normalizeStoredColor(stroke.color, '#13213a') }, scale), realCount,
+    );
+  };
   const restoreTimer = useRef<number | null>(null);
   const [restoreStroke, setRestoreStroke] = useState<{ ids: string[]; stroke: StrokeObj } | null>(null);
   const polygonPoints = useRef<number[]>([]);
   const erasingRef = useRef<Set<string>>(new Set());
   const areaErasePathRef = useRef<EraserSample[]>([]);
+  // Live partial erase: the cut is applied to this working copy as the eraser moves
+  // and committed once on lift (one undo step). Never saved while the pen is down.
+  const [erasePreview, setErasePreview] = useState<AnnObj[] | null>(null);
+  const erasePreviewRef = useRef<AnnObj[] | null>(null);
+  const erasePreviewFrame = useRef<number | null>(null);
+  const resetErasePreview = () => {
+    if (erasePreviewFrame.current !== null) cancelAnimationFrame(erasePreviewFrame.current);
+    erasePreviewFrame.current = null;
+    erasePreviewRef.current = null;
+    setErasePreview(null);
+  };
   const textRef = useRef<HTMLTextAreaElement>(null);
   const editingRef = useRef<Editing | null>(null);
   editingRef.current = editing;
@@ -783,7 +838,17 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (activeShapeHoldTimer.current) window.clearTimeout(activeShapeHoldTimer.current.timer);
     activeShapeHoldTimer.current = null;
   };
-  const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1): AnnObj => {
+  /** Additive flags a recognised polyline carries beyond its points (template shapes, curved arrows, X marks). */
+const recognizedPolylineExtras = (shape: RecognizedShape): Partial<PolygonObj> => ({
+  ...(shape.shapeKind ? { shapeKind: shape.shapeKind } : {}),
+  ...(shape.arrowHead ? { arrowHead: true, chevronHead: true } : {}),
+  ...(shape.arrowHead && shape.doubleHead ? { doubleHead: true } : {}),
+  ...(shape.smooth ? { smooth: true } : {}),
+  ...(shape.breaks ? { breaks: shape.breaks } : {}),
+  ...(shape.straightSegments ? { straightSegments: true } : {}),
+});
+
+const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1): AnnObj => {
     const recognizedWidth = stroke.width * pressureWidthFactor;
     const highlightInk = stroke.type === 'highlight' ? { highlightInk: true } : {};
     if (shape.type === 'triangle' || shape.type === 'polyline' || shape.type === 'star' || shape.type === 'axes') {
@@ -797,17 +862,34 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         points: shape.points ?? [],
         ...(shape.type === 'axes' ? { straightSegments: true } : {}),
         ...(shape.type === 'polyline' && shape.closed ? { closed: true, fillColor: null } : {}),
+        ...(shape.type === 'polyline' && shape.closed && shape.cloud ? { cloud: true } : {}),
+        ...(shape.type === 'polyline' && shape.closed && shape.heart ? { heart: true } : {}),
+        ...(shape.type === 'polyline' ? recognizedPolylineExtras(shape) : {}),
       };
     }
     return {
       id: stroke.id, type: shape.type === 'circle' ? 'ellipse' : shape.type, color: stroke.color, width: recognizedWidth, opacity: stroke.opacity ?? 1, ...highlightInk,
       x1: shape.x1 ?? 0, y1: shape.y1 ?? 0, x2: shape.x2 ?? 0, y2: shape.y2 ?? 0,
+      ...(shape.type === 'arrow' && shape.chevronHead ? { chevronHead: true } : {}),
+      ...(shape.type === 'arrow' && shape.doubleHead ? { doubleHead: true } : {}),
     };
   };
   const commitRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1) => {
     const converted = makeRecognizedAnnotation(stroke, shape, pressureWidthFactor);
     commitObjects([...objectsRef.current, converted]);
     onSelect([converted.id]);
+    const returnStyle: TemporarySelectionReturnStyle = {
+      type: stroke.type,
+      color: stroke.color,
+      width: stroke.width,
+      brush: stroke.brush,
+      brushPresetId: stroke.brushPresetId,
+      opacity: stroke.opacity,
+      roundness: stroke.roundness,
+      pressureSensitivity: drawingProfile.pressureSensitivity,
+    };
+    temporarySelectionReturnStyleRef.current = returnStyle;
+    onTemporarySelectionReturnStyleChange?.(returnStyle);
     onToolChange('select');
     clearRestoreTimer();
     setRestoreStroke({ ids: [converted.id], stroke });
@@ -822,12 +904,6 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       recognizedShapePreview.current = null;
       return false;
     }
-    const shape = recognizeSmartShape(stroke.points, { sensitivity: smartShapeSettings.sensitivity });
-    if (!shape || shape.confidence < 0.92) {
-      clearActiveShapeHoldTimer();
-      recognizedShapePreview.current = null;
-      return false;
-    }
     const end = { x: stroke.points[stroke.points.length - 2]!, y: stroke.points[stroke.points.length - 1]! };
     const stableTolerance = 3.5 / Math.max(scale, 0.5);
     const existingPreview = recognizedShapePreview.current;
@@ -836,12 +912,15 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         ? { x: existingPreview.stroke.points.at(-2)!, y: existingPreview.stroke.points.at(-1)! }
         : end;
       if (Math.hypot(end.x - previewEnd.x, end.y - previewEnd.y) <= stableTolerance) return true;
+      recognizedShapePreview.current = null;
     }
     const currentHold = activeShapeHoldTimer.current;
     if (currentHold?.strokeId === stroke.id
-      && Math.hypot(end.x - currentHold.x, end.y - currentHold.y) <= stableTolerance) {
-      return recognizedShapePreview.current?.stroke.id === stroke.id;
-    }
+      && Math.hypot(end.x - currentHold.x, end.y - currentHold.y) <= stableTolerance) return false;
+    // Shape detection is intentionally deferred until the contact has stayed
+    // still for the user's hold interval. Running the full recognizer on every
+    // coalesced pointer event stalls ordinary handwriting, especially on older
+    // Windows and Android CPUs.
     clearActiveShapeHoldTimer();
     recognizedShapePreview.current = null;
     const hold = { timer: 0, strokeId: stroke.id, x: end.x, y: end.y };
@@ -876,6 +955,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         hasVariablePressure(currentGesture),
       );
       recognizedShapePreview.current = { stroke: completed, shape: finalShape, pressureWidthFactor };
+      cancelScheduledDraftRender();
       setDraft(makeRecognizedAnnotation(completed, finalShape, pressureWidthFactor));
     }, smartShapeSettings.holdDelayMs);
     activeShapeHoldTimer.current = hold;
@@ -960,8 +1040,19 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   }, [smartShapeSettings.enabled, smartShapeSettings.holdDelayMs, smartShapeSettings.sensitivity]);
   useEffect(() => { if (editing) requestAnimationFrame(() => textRef.current?.focus()); }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const inkFrame = inkSvgFrame(pageW, pageH, sideRoom, scaleX ?? scale);
   const toPage = (e: { clientX: number; clientY: number }) => {
-    const r = svgRef.current!.getBoundingClientRect();
+    const svg = svgRef.current!;
+    // getScreenCTM includes the viewBox mapping AND any CSS rotation applied
+    // to the page wrapper, so pen input stays aligned with the ink at 90/180/
+    // 270 degrees and custom angles. A bounding-rect projection is only valid
+    // for unrotated pages and was the source of the rotated-page pen offset.
+    const ctm = svg.getScreenCTM();
+    if (ctm) {
+      const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+      return { x: point.x, y: point.y };
+    }
+    const r = svg.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * pageW, y: ((e.clientY - r.top) / r.height) * pageH };
   };
   const stopSelectionAutoScroll = () => {
@@ -1050,9 +1141,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     }
     onSelect([...next]);
   };
-  const clearSelectionAndReturnToPen = (hit: AnnObj | null) => {
+  const clearSelectionAndReturnToInkTool = (hit: AnnObj | null) => {
     onSelect(hit ? [hit.id] : []);
-    if (!hit) onToolChange('pen');
+    if (!hit) {
+      const style = temporarySelectionReturnStyle ?? temporarySelectionReturnStyleRef.current;
+      temporarySelectionReturnStyleRef.current = null;
+      onTemporarySelectionReturnStyleChange?.(null);
+      onToolChange(inkToolForTemporarySelection(style));
+    }
   };
   const selectedObjects = objects.filter((object) => !object.hidden && selSet.has(object.id));
   const selectedEditableGeometries = selectedObjects.filter((object): object is EditableGeometry => isEditableGeometry(object));
@@ -1205,6 +1301,11 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     activePointer.current = { id: e.pointerId, type: e.pointerType };
     if (movingSelectedObjectInScroll) scrollSelectionPointers.current.add(e.pointerId);
     const pointerTool = penEraser ? 'eraser' : movingSelectedObjectInScroll ? 'select' : tool;
+    if (pointerTool !== 'select'
+      && pointerTool !== 'pen' && pointerTool !== 'pencil' && pointerTool !== 'highlight') {
+      temporarySelectionReturnStyleRef.current = null;
+      onTemporarySelectionReturnStyleChange?.(null);
+    }
     const p = toPage(e);
     try { svgRef.current!.setPointerCapture(e.pointerId); } catch { /* Some browser or synthetic pointer events cannot be captured. */ }
     const inputSample = inputAdapter.read(e.nativeEvent);
@@ -1300,6 +1401,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     } else if (pointerTool === 'eraser') {
       erasingRef.current = new Set();
       areaErasePathRef.current = [];
+      resetErasePreview();
       const radius = eraserRadiusFor(e.nativeEvent);
       setEraserCursor({ x: p.x, y: p.y, radius });
       eraseAt(p.x, p.y, radius);
@@ -1349,7 +1451,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         && p.x >= selBox.x && p.x <= selBox.x + selBox.w
         && p.y >= selBox.y && p.y <= selBox.y + selBox.h;
       const hitsSelectedObject = selectedObjects.some((object) => hitTest(object, p.x, p.y, tol));
-      if (insideSelectionBounds && (selectedObjects.length > 1 || hitsSelectedObject)) {
+      if (insideSelectionBounds && hitsSelectedObject) {
         gesture.current.kind = 'move';
         setDrag({ dx: 0, dy: 0 });
       } else {
@@ -1359,30 +1461,37 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           gesture.current.kind = 'move';
           setDrag({ dx: 0, dy: 0 });
         } else {
-          if (e.shiftKey) {
-            onSelect([]);
+          if (e.shiftKey || persistentSelectionMode) {
+            const additive = persistentSelectionMode && e.shiftKey;
+            if (!additive) onSelect([]);
             gesture.current.kind = 'lasso';
+            gesture.current.additive = additive;
             setLasso([p.x, p.y]);
           } else {
             // When selection mode came from creating a shape, the first
-            // contact on empty space should begin writing immediately rather
-            // than spending a separate tap to switch tools.
+            // blank contact resumes the ink tool that created it and starts
+            // the next stroke without requiring another tap.
             onSelect([]);
-            onToolChange('pen');
-            gesture.current.kind = 'pen';
+            const resumeStyle = temporarySelectionReturnStyle ?? temporarySelectionReturnStyleRef.current;
+            const resumeTool = inkToolForTemporarySelection(resumeStyle);
+            temporarySelectionReturnStyleRef.current = null;
+            onTemporarySelectionReturnStyleChange?.(null);
+            onToolChange(resumeTool);
+            gesture.current.kind = resumeTool === 'highlight' ? 'highlight' : resumeTool === 'pencil' ? 'pencil' : 'pen';
             const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
             const stroke: StrokeObj = {
               id: uid(),
-              type: 'pen',
-              color,
-              width,
+              type: resumeStyle?.type ?? 'pen',
+              color: resumeStyle?.color ?? color,
+              width: resumeStyle?.width ?? width,
               points: [p.x, p.y],
-              brush,
-              opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
-              roundness: drawingProfile.roundness,
+              ...(resumeStyle?.brush ? { brush: resumeStyle.brush } : resumeStyle ? {} : { brush }),
+              ...(resumeStyle?.brushPresetId ? { brushPresetId: resumeStyle.brushPresetId } : resumeStyle ? {} : brushPresetId ? { brushPresetId } : {}),
+              opacity: resumeStyle?.opacity ?? Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
+              roundness: resumeStyle?.roundness ?? drawingProfile.roundness,
               ...initialTipSamples,
               ...(trackPressure
-                ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] }
+                ? { widths: [penFactor(e.nativeEvent, 1, resumeStyle?.pressureSensitivity ?? drawingProfile.pressureSensitivity)] }
                 : {}),
             };
             draftRef.current = stroke;
@@ -1408,6 +1517,50 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     return Math.max(1, width * pressureFactor / 2);
   };
 
+  const applyAreaEraseLive = (samples: EraserSample[]) => {
+    if (!samples.length) return;
+    const current = erasePreviewRef.current ?? objectsRef.current;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const sample of samples) {
+      minX = Math.min(minX, sample.x - sample.radius); maxX = Math.max(maxX, sample.x + sample.radius);
+      minY = Math.min(minY, sample.y - sample.radius); maxY = Math.max(maxY, sample.y + sample.radius);
+    }
+    const metricSamples = samples.map((sample) => ({ ...sample, x: sample.x * eraserScaleX, y: sample.y * eraserScaleY }));
+    const next: AnnObj[] = [];
+    let changed = false;
+    for (const obj of current) {
+      if (obj.hidden || !isEraserTarget(obj, 'area', eraserOnlyHighlighter)) { next.push(obj); continue; }
+      const source: StrokeObj | null = obj.type === 'pen' || obj.type === 'highlight' ? obj : (shapeToStroke(obj) as StrokeObj | null);
+      if (!source) { next.push(obj); continue; }
+      let sMinX = Infinity, sMinY = Infinity, sMaxX = -Infinity, sMaxY = -Infinity;
+      for (let i = 0; i < source.points.length; i += 2) {
+        sMinX = Math.min(sMinX, source.points[i]); sMaxX = Math.max(sMaxX, source.points[i]);
+        sMinY = Math.min(sMinY, source.points[i + 1]); sMaxY = Math.max(sMaxY, source.points[i + 1]);
+      }
+      const pad = source.width * 1.5 + 2;
+      if (sMaxX + pad < minX || sMinX - pad > maxX || sMaxY + pad < minY || sMinY - pad > maxY) { next.push(obj); continue; }
+      const metricStroke: StrokeObj = {
+        ...source,
+        points: source.points.map((value: number, index: number) => value * (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
+      };
+      const pieces = eraseStrokePartially(metricStroke, metricSamples, uid) as StrokeObj[];
+      if (pieces.length === 1 && pieces[0] === metricStroke) { next.push(obj); continue; }
+      changed = true;
+      next.push(...pieces.map((piece) => ({
+        ...piece,
+        points: piece.points.map((value: number, index: number) => value / (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
+      })));
+    }
+    if (!changed) return;
+    erasePreviewRef.current = next;
+    if (erasePreviewFrame.current === null) {
+      erasePreviewFrame.current = requestAnimationFrame(() => {
+        erasePreviewFrame.current = null;
+        setErasePreview(erasePreviewRef.current);
+      });
+    }
+  };
+
   const eraseAt = (x: number, y: number, radius: number) => {
     if (eraserMode === 'area') {
       const point = { x, y, radius };
@@ -1417,9 +1570,11 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         ? { ...previous, x: previous.x * eraserScaleX, y: previous.y * eraserScaleY }
         : null;
       const pointMetric = { ...point, x: point.x * eraserScaleX, y: point.y * eraserScaleY };
-      path.push(...sampleEraserSweep(previousMetric, pointMetric, eraserSensitivity).map((sample) => ({
+      const newSamples = sampleEraserSweep(previousMetric, pointMetric, eraserSensitivity).map((sample) => ({
         ...sample, x: sample.x / eraserScaleX, y: sample.y / eraserScaleY,
-      })));
+      }));
+      path.push(...newSamples);
+      applyAreaEraseLive(newSamples);
       return;
     }
     let changed = false;
@@ -1455,11 +1610,13 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     if (g.kind === 'pen' || g.kind === 'pencil' || g.kind === 'highlight' || g.kind === 'curve') {
       const d = draftRef.current;
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
-        const pts = d.points.slice();
-        const ws = d.widths ? d.widths.slice() : undefined;
-        let nibRotations = d.nibRotations?.slice();
-        let tilts = d.tilts?.slice();
-        const breaks = d.breaks ? d.breaks.slice() : [];
+        // Arrays belong to the live draft only (never the committed object), so they
+        // are extended in place instead of copied on every pen move.
+        const pts = d.points;
+        const ws = d.widths;
+        let nibRotations = d.nibRotations;
+        let tilts = d.tilts;
+        const breaks = d.breaks ?? [];
         const minStep = penSampleDistance(penSettings) / Math.max(scale, 0.5);
         for (const ev of list) {
           const eventSample = inputAdapter.read(ev);
@@ -1475,6 +1632,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
             elapsedMs,
             androidAutoInputRouting,
             pointCount: pts.length / 2,
+            pointerType: ev.pointerType,
           });
           if (g.pointerType === ev.pointerType && Number.isFinite(ev.pressure)) {
             g.pressureMin = Math.min(g.pressureMin ?? ev.pressure, ev.pressure);
@@ -1526,7 +1684,53 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         draftRef.current = nd;
         const keepShapePreview = g.kind !== 'curve' && (nd.type === 'pen' || nd.type === 'highlight')
           && updateShapePreviewWhileInContact(nd, e.pointerId);
-        if (!keepShapePreview) scheduleDraftRender(nd);
+        if (!keepShapePreview) {
+          // Visual-only tail: the newest raw sample plus a few predicted ones, so the
+          // drawn line reaches the pen tip. draftRef (what gets saved) stays real-only.
+          let preview: StrokeObj = nd;
+          const lastRealEvent = list[list.length - 1];
+          if (penSettings.predictStroke && g.pointerType === 'pen' && g.kind !== 'curve' && lastRealEvent
+            && (nd.type === 'pen' || nd.type === 'highlight')) {
+            const predictedEvents = (e.nativeEvent.getPredictedEvents?.() ?? []) as PointerEvent[];
+            const tail = selectPredictedPoints(
+              { x: lastRealEvent.clientX, y: lastRealEvent.clientY },
+              predictedEvents.map((ev) => ({ x: ev.clientX, y: ev.clientY })),
+            ).map((point) => toPage({ clientX: point.x, clientY: point.y }));
+            const rawEnd = toPage(lastRealEvent);
+            const extra = [rawEnd, ...tail];
+            const lastX = nd.points[nd.points.length - 2];
+            const lastY = nd.points[nd.points.length - 1];
+            if (Number.isFinite(lastX) && Number.isFinite(lastY)
+              && Math.hypot((extra[extra.length - 1].x - lastX) * scale, (extra[extra.length - 1].y - lastY) * scale) > 0.4) {
+              const points = nd.points.slice();
+              const widths = nd.widths?.slice();
+              const nib = nd.nibRotations?.slice();
+              const tiltList = nd.tilts?.slice();
+              for (const point of extra) {
+                points.push(point.x, point.y);
+                if (widths) widths.push(widths[widths.length - 1] ?? 1);
+                if (nib) nib.push(nib[nib.length - 1] ?? 0);
+                if (tiltList) tiltList.push(tiltList[tiltList.length - 1] ?? 0);
+              }
+              preview = {
+                ...nd, points,
+                ...(widths ? { widths } : {}),
+                ...(nib ? { nibRotations: nib } : {}),
+                ...(tiltList ? { tilts: tiltList } : {}),
+              };
+            }
+          }
+          if (preview.type === 'pen' && canUseLiveStroke(preview)) {
+            // Live stroke layer: paint the plain pen stroke directly, skip React entirely.
+            cancelScheduledDraftRender();
+            if (liveStrokeId !== preview.id) flushSync(() => setLiveStrokeId(preview.id));
+            if (!paintLiveStroke(preview, nd.points.length / 2)) flushSync(() => setDraft(preview));
+          } else if (nd.type === 'pen' || nd.type === 'highlight') {
+            // Keep every input sample in draftRef, but coalesce complex SVG previews
+            // to one update per display frame instead of blocking each pointer event.
+            scheduleDraftRender(preview);
+          } else scheduleDraftRender(preview);
+        }
       }
     } else if (g.kind === 'geometry-handle' && g.resize && isEditableGeometry(g.resize.start)) {
       setResizePreview(resizeGeometryFromHandle(g.resize.start, g.resize.handle, p, e.shiftKey));
@@ -1754,25 +1958,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       erasingRef.current = new Set();
       setErasing(new Set());
       if (eraserMode === 'area') {
-        const path = areaErasePathRef.current;
         areaErasePathRef.current = [];
-        const next: AnnObj[] = [];
-        for (const obj of objectsRef.current) {
-          if (!obj.hidden && (obj.type === 'pen' || obj.type === 'highlight') && isEraserTarget(obj, 'area', eraserOnlyHighlighter)) {
-            const metricStroke = {
-              ...obj,
-              points: obj.points.map((value, index) => value * (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
-            };
-            const metricPath = path.map((sample) => ({
-              ...sample, x: sample.x * eraserScaleX, y: sample.y * eraserScaleY,
-            }));
-            next.push(...eraseStrokePartially(metricStroke, metricPath, uid).map((piece) => ({
-              ...piece,
-              points: piece.points.map((value, index) => value / (index % 2 === 0 ? eraserScaleX : eraserScaleY)),
-            })));
-          } else next.push(obj);
-        }
-        if (next.length !== objectsRef.current.length || next.some((obj, index) => obj !== objectsRef.current[index])) commitObjects(next);
+        const finalObjects = erasePreviewRef.current;
+        resetErasePreview();
+        if (finalObjects && finalObjects !== objectsRef.current) commitObjects(finalObjects);
       } else if (ids.size) commitObjects(objectsRef.current.filter((o) => !ids.has(o.id)));
     } else if (g.kind === 'resize' || g.kind === 'geometry-handle' || g.kind === 'geometry-rotate' || g.kind === 'geometry-3d-rotate') {
       const preview = resizePreview;
@@ -1806,8 +1995,14 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
       if (!g.moved) {
         const hit = topHit(g.sx, g.sy);
         if (hit) selectHit(hit, e.shiftKey);
-        else clearSelectionAndReturnToPen(hit);
-      } else onSelect(lassoSelect(objects.filter((object) => !object.hidden), poly));
+        else if (!(persistentSelectionMode && g.additive)) {
+          if (persistentSelectionMode) onSelect([]);
+          else clearSelectionAndReturnToInkTool(hit);
+        }
+      } else {
+        const lassoIds = lassoSelect(objects.filter((object) => !object.hidden), poly);
+        onSelect(g.additive ? [...new Set([...selected, ...lassoIds])] : lassoIds);
+      }
     }
   };
 
@@ -1824,6 +2019,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     draftRef.current = null;
     erasingRef.current = new Set();
     areaErasePathRef.current = [];
+    resetErasePreview();
     setDraft(null);
     setErasing(new Set());
     setLasso(null);
@@ -1930,16 +2126,44 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     }
   };
 
-  const visible = objects
-    .filter((o) => !erasing.has(o.id) && o.id !== editing?.id)
-    .map((o) => resizePreview?.id === o.id ? resizePreview : o);
-  const renderObjects = orderAnnotationsByInkLayer([...visible, ...(draft ? [draft] : [])], highlightBehindInk);
+  const editingId = editing?.id;
+  const staticOrdered = useMemo(() => {
+    const visibleStatic = (erasePreview ?? objects)
+      .filter((o) => !erasing.has(o.id) && o.id !== editingId)
+      .map((o) => resizePreview?.id === o.id ? resizePreview : o);
+    return { visibleStatic, ordered: orderAnnotationsByInkLayer(visibleStatic, highlightBehindInk) };
+  }, [objects, erasePreview, erasing, editingId, resizePreview, highlightBehindInk]);
+  const visible = staticOrdered.visibleStatic;
+  // A pen stroke in progress always lands after the ordered static list, so the
+  // static ordering is reused while drawing. Other drafts keep the full ordering.
+  const liveStrokeActive = draft?.type === 'pen' && liveStrokeId === draft.id && canUseLiveStroke(draft);
+  // While live-painting, the stale draft stays in the list as the live group's placeholder,
+  // so the stroke keeps the exact z-order it has in the normal render (and after pen-up).
+  const renderObjects = !draft
+    ? staticOrdered.ordered
+    : draft.type === 'pen' && !draft.hidden
+      ? [...staticOrdered.ordered.filter((o) => !(o.type === 'image' && o.placement === 'front')), draft,
+        ...staticOrdered.ordered.filter((o) => o.type === 'image' && o.placement === 'front')]
+      : orderAnnotationsByInkLayer([...visible, draft], highlightBehindInk);
   const activeSelectionBox = resizePreview
     ? unionBox(objects.map((object) => object.id === resizePreview.id ? resizePreview : object).filter((object) => selSet.has(object.id)))
     : selBox;
   const displaySelectedTeacher = resizePreview && resizePreview.id === selectedTeacher?.id ? resizePreview : selectedTeacher;
   const displaySelectedTeacherBox = teacherResizeBox(displaySelectedTeacher);
   const displaySelectedGeometry = isEditableGeometry(displaySelectedTeacher) ? displaySelectedTeacher : null;
+  const [shapePanelOpen, setShapePanelOpen] = useState(false);
+  const displaySelectedGeometryId = displaySelectedGeometry?.id ?? null;
+  useEffect(() => { setShapePanelOpen(false); }, [displaySelectedGeometryId]);
+  useEffect(() => {
+    if (!shapePanelOpen) return undefined;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.('[data-testid="geometry-properties"], [data-testid="button-shape-properties-more"]')) return;
+      setShapePanelOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [shapePanelOpen]);
   const selectedPolylineAngle = displaySelectedGeometry?.type === 'polyline' ? angleFromPolyline(displaySelectedGeometry) : null;
   const rotationHandlePoint = displaySelectedGeometry ? geometryRotationHandle(displaySelectedGeometry, scale) : null;
   const teacherToolbarBox = displaySelectedTeacher ? bbox(displaySelectedTeacher) : null;
@@ -1991,10 +2215,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         data-testid="annotation-surface"
         data-interactive={interactive || androidAutoInputRouting ? 'true' : 'false'}
         data-tool={tool}
-        className="absolute inset-0 w-full h-full touch-none select-none"
+        className={inkFrame.extended ? 'absolute top-0 h-full touch-none select-none' : 'absolute inset-0 w-full h-full touch-none select-none'}
         tabIndex={tool === 'polygon' ? 0 : undefined}
-        style={{ cursor, pointerEvents: 'all' }}
-        viewBox={`0 0 ${pageW} ${pageH}`}
+        style={{ cursor, pointerEvents: 'all', ...(inkFrame.style ?? {}) }}
+        viewBox={inkFrame.viewBox}
         preserveAspectRatio="none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -2012,9 +2236,12 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           <g
             key={o.id}
             data-annotation-object-id={o.id}
+            data-ink-dark={o.type === 'pen' && isDarkInkColor(normalizeStoredColor(o.color)) ? 'true' : undefined}
             transform={drag && selSet.has(o.id) ? `translate(${drag.dx} ${drag.dy})` : undefined}
           >
-            <AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />
+            {liveStrokeActive && draft && o.id === draft.id
+              ? <g ref={liveGroupRef} data-testid="live-stroke-layer" pointerEvents="none" />
+              : <AnnShape o={scaleInkStrokeForZoom(o, scale)} onExamChoice={onExamChoice} showTeacherControls />}
           </g>
         ))}
         {angleConstruction && (
@@ -2176,24 +2403,35 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
           onPointerDown={(event) => event.stopPropagation()}>
           <button type="button" data-testid="button-copy-selected-annotations"
             onClick={() => onCopySelection(pageNumber, selectedObjects.map((object) => object.id))}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
-            <Copy className="size-3.5" />نسخ
+            aria-label="نسخ" title="نسخ"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+            <Copy className="size-4" />
           </button>
           {isCurrentPage && canPasteSelection && (
             <button type="button" data-testid="button-paste-annotations"
               onClick={() => onPasteSelection(pageNumber)}
-              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
-              <ClipboardPaste className="size-3.5" />لصق
+              aria-label="لصق" title="لصق"
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+              <ClipboardPaste className="size-4" />
             </button>
           )}
           <button type="button" data-testid="button-duplicate-selected-annotations" onClick={duplicateSelected}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] hover:bg-secondary">
-            <CopyPlus className="size-3.5" />تكرار
+            aria-label="تكرار" title="تكرار"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+            <CopyPlus className="size-4" />
           </button>
           <button type="button" data-testid="button-delete-selected-annotations" onClick={deleteSelectedDiagramObjects}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] text-destructive hover:bg-destructive/10">
-            <Trash2 className="size-3.5" />حذف
+            aria-label="حذف" title="حذف"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 text-destructive hover:bg-destructive/10">
+            <Trash2 className="size-4" />
           </button>
+          {displaySelectedGeometry && (
+            <button type="button" data-testid="button-shape-properties-more" aria-label="خصائص الشكل" title="خصائص الشكل"
+              aria-expanded={shapePanelOpen} onClick={() => setShapePanelOpen((open) => !open)}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 hover:bg-secondary">
+              <MoreHorizontal className="size-4" />
+            </button>
+          )}
           {selectedTeacher?.type === 'curve' && <span data-testid="curve-edit-help" className="max-w-52 px-2 text-[9px] leading-4 text-muted-foreground">
             دبل كليك على الخط لإضافة نقطة، وعلى نقطة داخلية لحذفها.
           </span>}
@@ -2259,7 +2497,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
         </section>
       )}
 
-      {tool === 'select' && displaySelectedGeometry && (
+      {tool === 'select' && displaySelectedGeometry && shapePanelOpen && (
         <GeometryPropertiesPanel
           key={displaySelectedGeometry.id}
           object={displaySelectedGeometry}
@@ -2475,7 +2713,10 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
             clearRestoreTimer();
             if (tool === 'select') {
               onSelect([]);
-              onToolChange('pen');
+              const style = temporarySelectionReturnStyle ?? temporarySelectionReturnStyleRef.current;
+              temporarySelectionReturnStyleRef.current = null;
+              onTemporarySelectionReturnStyleChange?.(null);
+              onToolChange(inkToolForTemporarySelection(style));
             }
           }}
           className="absolute bottom-2 start-2 z-20 rounded-full border border-[hsl(var(--gold)/.6)] bg-card px-3 py-1.5 text-xs font-medium text-gold-contrast shadow-lg hover:bg-secondary"

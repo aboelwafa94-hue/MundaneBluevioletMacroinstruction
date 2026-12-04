@@ -93,8 +93,8 @@ test('floating chooser keeps the selected file in a visible floating pane', () =
 
 test('the circuit-lab shortcut has its own close button without becoming a document tab', () => {
   assert.match(workspace, /WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY = 'aew:workspace-circuit-lab-shortcut-dismissed'/);
-  assert.match(workspace, /sessionStorage\.getItem\(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY\) !== '1'/);
-  assert.match(workspace, /sessionStorage\.setItem\(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY, '1'\)/);
+  assert.match(workspace, /localStorage\.getItem\(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY\) !== '1'/);
+  assert.match(workspace, /localStorage\.setItem\(WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY, '1'\)/);
   assert.match(workspace, /data-testid="button-close-workspace-circuit-shortcut"[\s\S]*?onClick=\{dismissCircuitLabShortcut\}/);
   assert.match(workspace, /data-testid="button-workspace-open-circuit-simulator"[\s\S]*?navigate\(`\/circuit-simulator/);
 });

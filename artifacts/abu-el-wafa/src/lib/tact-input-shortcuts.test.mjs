@@ -104,7 +104,7 @@ test('WRITE-mode long press buffers a tap, starts the original tool on movement,
   assert.match(inputMode, /e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*try \{ e\.currentTarget\.setPointerCapture\(e\.pointerId\)/);
   assert.match(inputMode, /TACT_GESTURE_MOVE_TOLERANCE_PX\) \{[\s\S]*?startTactGestureReplay\(tactWrite, 'original'\)/);
   assert.match(inputMode, /startTactGestureReplay\(active, replayMode\)/);
-  assert.match(inputMode, /dispatchTactGestureReplay\(tactWrite, 'pointermove', sample\)/);
+  assert.match(inputMode, /for \(const move of pointerMoveSnapshots\(e\.nativeEvent\)\) \{\s*dispatchTactGestureReplay\(tactWrite, 'pointermove', move\);/);
   assert.match(inputMode, /cancelled \? 'pointercancel' : 'pointerup'/);
   assert.match(inputMode, /tactWrite\.restoreTemporaryTool\?\.\(\)/);
   assert.match(inputMode, /isTactGestureExcludedTarget\(e\.target\)/);
@@ -147,7 +147,7 @@ test('invalid gesture values are normalized to supported ranges and actions', ()
   assert.deepEqual(settings, {
     longPress: { enabled: false, action: 'toggleMode' },
     doubleClick: { enabled: true, action: 'eraser' },
-    longPressMs: 500,
+    longPressMs: 300,
     doubleClickMs: 400,
   });
 });

@@ -91,7 +91,9 @@ export function toolbarPanPosition(input: {
   const dragging = input.alreadyDragging || Math.abs(delta) >= input.threshold;
   // Keep the visible icons under the pointer physically. In RTL, scrollLeft
   // moves in the opposite numeric direction (negative values from the right edge).
-  const proposed = input.startScrollLeft - delta * (input.direction === 'rtl' ? -1 : 1);
+  // scrollLeft moves the viewport by the same amount in both directions (RTL just counts from 0 downwards), so the
+  // content follows the finger with the same sign: finger right => scrollLeft decreases.
+  const proposed = input.startScrollLeft - delta;
   return {
     dragging,
     scrollLeft: dragging

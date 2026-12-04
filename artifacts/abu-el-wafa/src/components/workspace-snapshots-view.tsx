@@ -309,7 +309,9 @@ export function WorkspaceSnapshotsView({ active, ready, documents, onImportRepla
       {!active && session.initializationError && <p role="alert" className="fixed bottom-4 start-4 z-50 max-w-md rounded-lg border border-destructive/40 bg-card px-4 py-3 text-sm text-destructive shadow-lg">{session.initializationError}</p>}
 
       <Dialog open={startupDialogOpen} onOpenChange={(open) => {
-        if (!open) return;
+        // Esc, the X and a click outside all mean "Not now" so the library is never trapped behind this dialog.
+        if (open || checking) return;
+        session.deferStartupRestore();
       }}>
         <DialogContent dir="rtl" className="border-border bg-card text-card-foreground [&>button]:left-4 [&>button]:right-auto">
           <DialogHeader className="text-start">

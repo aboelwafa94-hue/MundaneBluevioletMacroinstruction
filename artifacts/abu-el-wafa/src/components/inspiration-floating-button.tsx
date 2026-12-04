@@ -6,6 +6,7 @@ import {
   subscribeAdviceLibrary,
   type AdviceDisplaySettings,
 } from '@/lib/advice-library';
+import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS, type TuckSide } from '@/lib/edge-tuck';
 import { useSettings } from '@/lib/settings';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -50,6 +51,11 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     readAdviceDisplaySettings(),
   ));
   const [labelVisible, setLabelVisible] = useState(false);
+  // Edge tuck: near a side edge the button hides half off-screen; a tap slides it out, then it tucks back when idle.
+  const [tuckSide, setTuckSide] = useState<TuckSide | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const tuckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClickRef = useRef(false);
@@ -59,7 +65,20 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     longPressTimerRef.current = null;
   };
 
-  useEffect(() => () => clearLongPressTimer(), []);
+  useEffect(() => () => {
+    clearLongPressTimer();
+    if (tuckTimerRef.current) clearTimeout(tuckTimerRef.current);
+  }, []);
+  const hitSizeNow = settings.floatingButtonSize + HIT_TARGET_EXTRA;
+  const scheduleRetuck = () => {
+    if (tuckTimerRef.current) clearTimeout(tuckTimerRef.current);
+    tuckTimerRef.current = setTimeout(() => setExpanded(false), EDGE_TUCK_IDLE_MS);
+  };
+  useEffect(() => {
+    if (dragging) return;
+    setTuckSide(edgeTuckSide(point.x, viewport.width, hitSizeNow, EDGE_GAP));
+  }, [point.x, viewport.width, hitSizeNow, dragging]);
+  const tucked = tuckSide !== null && !expanded && !dragging;
 
   const refreshSettings = useCallback(() => {
     const next = readAdviceDisplaySettings();
@@ -81,6 +100,7 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     if (event.button > 0) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (tuckTimerRef.current) clearTimeout(tuckTimerRef.current);
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin: point, moved: false };
     if (settings.floatingButtonLongPressLabel) {
       clearLongPressTimer();
@@ -100,6 +120,7 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     if (!drag.moved && Math.hypot(dx, dy) < 7) return;
     clearLongPressTimer();
     setLabelVisible(false);
+    if (!drag.moved) setDragging(true);
     drag.moved = true;
     setPoint(clampPoint({ x: drag.origin.x + dx, y: drag.origin.y + dy }, viewport, settings.floatingButtonSize));
   };
@@ -109,6 +130,8 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     if (!drag.moved) return;
+    setDragging(false);
+    setExpanded(false);
     suppressClickRef.current = true;
     const finalPoint = clampPoint({
       x: drag.origin.x + event.clientX - drag.startX,
@@ -133,7 +156,7 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    if (drag.moved) setPoint(drag.origin);
+    if (drag.moved) { setPoint(drag.origin); setDragging(false); }
     suppressClickRef.current = true;
     window.setTimeout(() => { suppressClickRef.current = false; }, 350);
   };
@@ -145,6 +168,7 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
       <TooltipTrigger asChild>
         <button
           data-testid="inspiration-floating-button"
+          data-edge-tucked={tucked ? tuckSide : undefined}
           dir="rtl"
           type="button"
           aria-label={t('لحظة إلهام', 'Inspiration moment')}
@@ -161,11 +185,18 @@ export function InspirationFloatingButton({ onOpen, hidden = false }: { onOpen()
               setLabelVisible(false);
               return;
             }
+            if (tucked) {
+              event.preventDefault();
+              setExpanded(true);
+              scheduleRetuck();
+              return;
+            }
+            if (tuckSide) scheduleRetuck();
             onOpen();
           }}
-          className="fixed z-[49] grid place-items-center rounded-full border border-[hsl(var(--petrol)/.55)] bg-transparent text-[hsl(var(--petrol))] shadow-lg outline-none transition-transform duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"
+          className="fixed z-[49] grid place-items-center rounded-full border border-[hsl(var(--petrol)/.55)] bg-transparent text-[hsl(var(--petrol))] shadow-lg outline-none transition-[transform,left] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"
           style={{
-            left: point.x, top: point.y,
+            left: tucked && tuckSide ? tuckedLeft(tuckSide, viewport.width, hitSizeNow) : point.x, top: point.y,
             width: settings.floatingButtonSize + HIT_TARGET_EXTRA,
             height: settings.floatingButtonSize + HIT_TARGET_EXTRA,
             touchAction: 'none',

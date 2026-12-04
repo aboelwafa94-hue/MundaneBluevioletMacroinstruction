@@ -6,11 +6,16 @@ export function normalizeFullscreenPageControlsLevel(value: unknown): Fullscreen
   return value === 1 || value === 2 ? value : 0;
 }
 
+/**
+ * PDF page controls cycle through zoom, rotation, then fully collapsed.
+ * Other surfaces keep a two-stage zoom/collapse cycle because they do not
+ * support per-page rotation.
+ */
 export function nextFullscreenPageControlsLevel(
   level: FullscreenPageControlsLevel,
-  hasPageScrubber = false,
+  twoStage = false,
 ): FullscreenPageControlsLevel {
-  if (hasPageScrubber) return level === 0 ? 2 : 0;
+  if (twoStage) return level === 0 ? 2 : 0;
   return ((level + 1) % 3) as FullscreenPageControlsLevel;
 }
 

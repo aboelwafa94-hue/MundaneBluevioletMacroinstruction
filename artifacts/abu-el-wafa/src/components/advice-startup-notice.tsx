@@ -62,6 +62,20 @@ export function StartupAdviceNotice() {
     setItem(prior);
     setHistory((current) => current.slice(0, -1));
   };
+  // Student mode shows the advice to the class, so the card stays on screen. It
+  // lifts clear of the exit chip at bottom centre instead of covering it.
+  const [studentModeOn, setStudentModeOn] = useState(
+    () => document.documentElement.getAttribute('data-student-mode') === 'true',
+  );
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setStudentModeOn(root.getAttribute('data-student-mode') === 'true');
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['data-student-mode'] });
+    sync();
+    return () => observer.disconnect();
+  }, []);
+
   const selectItem = (next: AdviceItem) => {
     rememberAdviceForDisplay(next.id);
     setHistory((current) => item && item.id !== next.id ? [...current, item].slice(-50) : current);
@@ -82,7 +96,8 @@ export function StartupAdviceNotice() {
       <aside
         data-testid="startup-advice-notice"
         dir="rtl"
-        className="fixed bottom-4 end-4 z-[70] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-[hsl(var(--petrol)/.25)] bg-card/95 p-3 shadow-xl backdrop-blur-md sm:bottom-6 sm:end-6 sm:p-4"
+        data-student-lift={studentModeOn ? 'true' : undefined}
+        className={`fixed ${studentModeOn ? 'bottom-20 sm:bottom-24' : 'bottom-4 sm:bottom-6'} end-4 z-[70] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-[hsl(var(--petrol)/.25)] bg-card/95 p-3 shadow-xl backdrop-blur-md sm:end-6 sm:p-4`}
         aria-label={t('نصيحة تحفيزية', 'Motivational advice')}
       >
         <div className="flex items-start gap-3">

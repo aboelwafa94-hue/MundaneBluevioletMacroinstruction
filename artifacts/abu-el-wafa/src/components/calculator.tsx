@@ -9,6 +9,7 @@ import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-sta
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
+import { fractionTemplateForInsertion } from '@/lib/calculator-fraction';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
 import { CALCULATOR_THEMES, normalizeCalculatorTheme, type CalculatorTheme } from '@/lib/calculator-theme';
 import { resolveThemePaletteRecord, themePaletteCalculatorCssVariables } from '@/lib/theme-palette-catalog';
@@ -110,7 +111,7 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
   const [minimized, setMinimized] = useState(false);
   const [pinned, setPinned] = useState(() => readJSON<boolean>(CALCULATOR_BUBBLE_PIN_KEY, false));
   const [bubbleTheme, setBubbleTheme] = useState<CalculatorTheme>(() =>
-    normalizeCalculatorTheme(readJSON<{ theme?: unknown }>('aew:calculator', {}).theme),
+    normalizeCalculatorTheme(readJSON<{ theme?: unknown }>(KEY, {}).theme),
   );
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const toggle = useCallback(() => {
@@ -187,8 +188,27 @@ interface Persist {
   keypadModeExplicit: boolean;
   theme: CalculatorTheme;
 }
-const KEY = 'aew:calculator';
-const SIZE_KEY = 'aew:calculator-size';
+const MAIN_KEY = 'aew:calculator';
+const SIZE_KEY_DEFAULT = 'aew:calculator-size';
+let KEY = MAIN_KEY;
+let SIZE_KEY = SIZE_KEY_DEFAULT;
+/**
+ * The desktop overlay is a separate window with its own React tree and screen size. It keeps its own
+ * calculator storage so the two windows never overwrite each other's position, size or expression.
+ * On first use it copies the main calculator's settings (without the position).
+ */
+export function initOverlayCalculatorStorage() {
+  KEY = `${MAIN_KEY}:overlay`;
+  SIZE_KEY = `${SIZE_KEY_DEFAULT}:overlay`;
+  try {
+    if (localStorage.getItem(KEY) === null) {
+      const main = readJSON<Record<string, unknown>>(MAIN_KEY, {});
+      const { pos: _pos, expr: _expr, result: _result, ...settings } = main;
+      void _pos; void _expr; void _result;
+      localStorage.setItem(KEY, JSON.stringify(settings));
+    }
+  } catch { /* storage unavailable: calculator falls back to defaults */ }
+}
 const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
 const defaults: Persist = {
   mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null,
@@ -564,6 +584,7 @@ function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange
     setError(null);
     setActiveFraction((current) => {
       if (s === '()/()') return { slashIndex: start + 2, part: 'numerator' };
+      if (s === '(()/())') return { slashIndex: start + 3, part: 'numerator' };
       if (s === '/') return { slashIndex: start, part: 'denominator' };
       if (!current || base !== expr || (start <= current.slashIndex && end > current.slashIndex)) return null;
       return { ...current, slashIndex: current.slashIndex + (start <= current.slashIndex ? s.length - (end - start) : 0) };
@@ -680,7 +701,14 @@ function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange
       case 'solve': insert('solve(,2)', 6); return;
       case 'integral': insert('integral(,0,1)', 9); return;
       case 'derivative': insert('d/dx(, 0)', 5); return;
-      case 'fraction': insert('()/()', 1); return;
+      case 'fraction': {
+        const fractionSource = justEval.current ? '' : expr;
+        const input = inputRef.current;
+        const cursor = justEval.current || !input ? fractionSource.length : input.selectionStart ?? fractionSource.length;
+        const template = fractionTemplateForInsertion(fractionSource, cursor);
+        insert(template.template, template.cursorOffset);
+        return;
+      }
       case 'logBase': insert('log(,)', 4); return;
       case 'preAns': insert('Ans'); return;
       case 'up': moveFractionPart('numerator'); return;

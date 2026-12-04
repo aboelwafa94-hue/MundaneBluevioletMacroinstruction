@@ -14,7 +14,8 @@ export type ActionId =
   | 'firstPage' | 'lastPage' | 'presentationMode' | 'calculator' | 'toolbar'
   | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen' | 'toggleFiles'
   | 'toolText' | 'shapeLine' | 'shapeArrow' | 'shapeRect' | 'shapeEllipse'
-  | 'clearPage' | 'deleteSelection' | 'openToolbarSettings' | 'openPenSettings' | 'openScrollSettings';
+  | 'clearPage' | 'deleteSelection' | 'openToolbarSettings' | 'openPenSettings' | 'openScrollSettings'
+  | 'color1' | 'color2' | 'color3' | 'color4' | 'color5' | 'color6';
 
 export interface Combo { code: string; key: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
 
@@ -53,6 +54,12 @@ export const ACTIONS: Array<{ id: ActionId; ar: string; en: string; repeat?: boo
   { id: 'openToolbarSettings', ar: 'تخصيص الشريط', en: 'Customize toolbar' },
   { id: 'openPenSettings', ar: 'إعدادات القلم', en: 'Pen settings' },
   { id: 'openScrollSettings', ar: 'إعدادات التمرير', en: 'Scroll settings' },
+  { id: 'color1', ar: 'لون القلم رقم 1', en: 'Pen colour 1' },
+  { id: 'color2', ar: 'لون القلم رقم 2', en: 'Pen colour 2' },
+  { id: 'color3', ar: 'لون القلم رقم 3', en: 'Pen colour 3' },
+  { id: 'color4', ar: 'لون القلم رقم 4', en: 'Pen colour 4' },
+  { id: 'color5', ar: 'لون القلم رقم 5', en: 'Pen colour 5' },
+  { id: 'color6', ar: 'لون القلم رقم 6', en: 'Pen colour 6' },
 ];
 
 const c = (code: string, key: string, mods: Partial<Combo> = {}): Combo => ({ code, key, ctrl: false, alt: false, shift: false, meta: false, ...mods });
@@ -82,7 +89,7 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   fullscreen: c('KeyF', 'f'),
   toggleFiles: c('KeyO', 'o', { ctrl: true, shift: true }),
   toolText: null,
-  togglePreviousTool: null,
+  togglePreviousTool: c('KeyX', 'x'),
   shapeLine: null,
   shapeArrow: null,
   shapeRect: null,
@@ -92,6 +99,12 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   openToolbarSettings: null,
   openPenSettings: null,
   openScrollSettings: null,
+  color1: null,
+  color2: null,
+  color3: null,
+  color4: null,
+  color5: null,
+  color6: null,
 };
 
 /** Built-in fixed shortcuts. They yield to user bindings; capture warns about them. */
@@ -163,6 +176,8 @@ export interface PresenterCfg {
   style: PointerStyle;
   size: number;
   color: string;
+  /** Set only when the user picks a colour while the laser is active; the laser dot stays red until then. */
+  laserDotColor?: string;
   visible: boolean;
   presentationMode: boolean;
   trailDurationSeconds: number;
@@ -208,6 +223,7 @@ function load(): { bindings: Record<ActionId, Combo | null>; presenter: Presente
   if (!['laser', 'laser-line', 'dot', 'ring', 'spotlight'].includes(p.style)) p.style = DEFAULT_PRESENTER.style;
   p.size = Math.min(48, Math.max(8, Number(p.size) || DEFAULT_PRESENTER.size));
   if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) p.color = DEFAULT_PRESENTER.color;
+  if (p.laserDotColor !== undefined && !/^#[0-9a-f]{6}$/i.test(String(p.laserDotColor))) delete p.laserDotColor;
   p.visible = p.visible !== false;
   p.presentationMode = p.presentationMode === true;
   p.trailDurationSeconds = normalizeLaserTrailDurationSeconds(p.trailDurationSeconds);

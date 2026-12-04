@@ -1,3 +1,4 @@
+import { canConvertShapeToStroke } from './shape-to-stroke.mjs';
 const pointCount = (stroke) => Math.floor(stroke.points.length / 2);
 
 function pointAt(stroke, index) {
@@ -174,9 +175,12 @@ export function eraseStrokePartially(stroke, samples, createId) {
   return runs;
 }
 
+const SHAPE_TYPES = new Set(['line', 'arrow', 'rect', 'ellipse', 'triangle', 'polyline']);
+
 export function isEraserTarget(object, mode, onlyHighlighter = false) {
-  if (onlyHighlighter) return object.type === 'highlight';
-  if (mode === 'stroke' || mode === 'area') return object.type === 'pen' || object.type === 'highlight';
+  if (onlyHighlighter) return object.type === 'highlight' || (SHAPE_TYPES.has(object.type) && !!object.highlightInk);
+  if (mode === 'area') return object.type === 'pen' || object.type === 'highlight' || canConvertShapeToStroke(object);
+  if (mode === 'stroke') return object.type === 'pen' || object.type === 'highlight' || SHAPE_TYPES.has(object.type);
   return true;
 }
 

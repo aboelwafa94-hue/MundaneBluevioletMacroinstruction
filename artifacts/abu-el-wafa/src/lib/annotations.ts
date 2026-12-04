@@ -77,12 +77,26 @@ export interface StrokeObj {
   tilts?: number[];
   opacity?: number; roundness?: number;
 }
-export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean }
+export interface ShapeObj extends ShapeStyle { id: string; type: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; x1: number; y1: number; x2: number; y2: number; rotation?: number; solutionCover?: boolean; revealed?: boolean;
+  /** Recognised arrow: open chevron head with round caps instead of the filled triangle. */
+  chevronHead?: boolean;
+  /** Recognised arrow with a head at both ends. */
+  doubleHead?: boolean }
 export interface PolygonObj extends ShapeStyle {
   id: string; type: 'triangle' | 'polyline'; color: string; width: number; points: number[];
   closed?: boolean; breaks?: number[]; crystal?: CrystalCellSpace; arrowHead?: boolean; smooth?: boolean;
   /** Render each point as a real corner instead of smoothing through quadratic curves. */
   straightSegments?: boolean;
+  /** Closed smart-shape cloud: drawn as a smooth scalloped outline, without per-vertex handles. */
+  cloud?: boolean;
+  /** Recognised heart (also drawn smooth, without per-vertex handles, via `cloud`). */
+  heart?: boolean;
+  /** Recognised arrow/curved arrow: open chevron head with round caps. */
+  chevronHead?: boolean;
+  /** Recognised curved arrow with a chevron head at both ends. */
+  doubleHead?: boolean;
+  /** Recognised template shape (plus, bubble, ...): drawn as a straight polygon, no per-vertex handles. */
+  shapeKind?: string;
 }
 export interface AngleObj extends ShapeStyle {
   id: string; type: 'angle'; color: string; width: number;
@@ -554,6 +568,19 @@ export function straightPolylinePath(points: number[]): string {
   return path;
 }
 
+/** Closed smooth outline through the midpoints of a polygon's edges (each vertex is a quadratic control point). */
+export function smoothClosedPath(points: number[]): string {
+  const count = Math.floor(points.length / 2);
+  if (count < 3) return strokePath(points);
+  const px = (i: number) => points[((i + count) % count) * 2]!;
+  const py = (i: number) => points[((i + count) % count) * 2 + 1]!;
+  let path = `M${(px(0) + px(1)) / 2} ${(py(0) + py(1)) / 2}`;
+  for (let i = 1; i <= count; i++) {
+    path += `Q${px(i)} ${py(i)} ${(px(i) + px(i + 1)) / 2} ${(py(i) + py(i + 1)) / 2}`;
+  }
+  return `${path}Z`;
+}
+
 export function smoothStrokePath(points: number[]): string {
   const count = Math.floor(points.length / 2);
   if (count < 3) return strokePath(points);
@@ -572,6 +599,34 @@ export function arrowHead(o: ShapeObj): string {
   const len = Math.max(6, o.width * 2.8);
   const a1 = ang + Math.PI - 0.34, a2 = ang + Math.PI + 0.34;
   return `M${o.x2} ${o.y2}L${o.x2 + len * Math.cos(a1)} ${o.y2 + len * Math.sin(a1)}L${o.x2 + len * Math.cos(a2)} ${o.y2 + len * Math.sin(a2)}Z`;
+}
+
+/** Open chevron head (two wings, round caps) with the tip at (x, y) and the shaft arriving from direction `ang` (radians, tail to tip). */
+export function chevronHeadPath(x: number, y: number, ang: number, width: number): string {
+  const len = Math.max(12, width * 4.6);
+  const a1 = ang + Math.PI - 0.52, a2 = ang + Math.PI + 0.52;
+  return `M${x + len * Math.cos(a1)} ${y + len * Math.sin(a1)}L${x} ${y}L${x + len * Math.cos(a2)} ${y + len * Math.sin(a2)}`;
+}
+
+/** Chevron heads for a recognised arrow: at the tip, and at the tail when `doubleHead` is set. */
+export function arrowChevronPath(o: ShapeObj): string {
+  const ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1);
+  const head = chevronHeadPath(o.x2, o.y2, ang, o.width);
+  return o.doubleHead ? head + chevronHeadPath(o.x1, o.y1, ang + Math.PI, o.width) : head;
+}
+
+/** Chevron head(s) at the end of a polyline arrow (and its start when `doubleHead`). */
+export function polylineChevronPath(o: Pick<PolygonObj, 'points' | 'width' | 'doubleHead'>): string {
+  const n = Math.floor(o.points.length / 2);
+  if (n < 2) return '';
+  const dir = (from: number, to: number, step: number) => {
+    let k = from;
+    while (k !== to && Math.hypot(o.points[to * 2]! - o.points[k * 2]!, o.points[to * 2 + 1]! - o.points[k * 2 + 1]!) < 0.01) k += step;
+    return Math.atan2(o.points[to * 2 + 1]! - o.points[k * 2 + 1]!, o.points[to * 2]! - o.points[k * 2]!);
+  };
+  const end = chevronHeadPath(o.points[(n - 1) * 2]!, o.points[(n - 1) * 2 + 1]!, dir(n - 2, n - 1, -1), o.width);
+  if (!o.doubleHead) return end;
+  return end + chevronHeadPath(o.points[0]!, o.points[1]!, dir(1, 0, -1), o.width);
 }
 
 export function polylineArrowHead(o: Pick<PolygonObj, 'points' | 'width'>): string {
@@ -598,6 +653,9 @@ export function simplify(points: number[], minDist = 0.6): number[] {
 }
 
 export const INK_COLORS = ['#13213a', '#0f6e73', '#b5462e', '#8a5b00', '#2a5aa8', '#3f7d3a', '#7a3f8f'];
+/** Brighter inks for dark boards. Offered next to INK_COLORS; nothing is recolored automatically. */
+export const BOARD_INK_COLORS = ['#f87171', '#fb923c', '#facc15', '#4ade80', '#60a5fa', '#c084fc', '#ffffff'];
+export const INK_PALETTE = [...INK_COLORS, ...BOARD_INK_COLORS];
 export const HIGHLIGHT_COLORS = ['#f2d43b', '#7fd6c2', '#f5a3b8', '#9cc4ff', '#f7b267'];
 export const SIZE_LEVELS: Record<'pen' | 'highlight' | 'shape' | 'text', number[]> = {
   pen: [1.2, 2.2, 3.6, 6],
@@ -624,8 +682,16 @@ export const SHAPES = [
 ] as const satisfies readonly ShapeTool[];
 
 /** Variable-width outline (fountain pen) from centre points and per-point width factors. */
-function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number): string {
+/** True for a dot or very short tick: total path length under 1.5x the pen width. */
+export function isDotSegment(p: number[], w: number): boolean {
+  let length = 0;
+  for (let i = 2; i + 1 < p.length; i += 2) length += Math.hypot(p[i]! - p[i - 2]!, p[i + 1]! - p[i - 1]!);
+  return length < w * 1.5;
+}
+
+function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number, dotFloor = false): string {
   const n = p.length / 2;
+  const dot = dotFloor && n >= 2 && isDotSegment(p, w);
   if (n < 2) {
     const r = Math.max(0.4, w / 2), x = p[0], y = p[1];
     return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
@@ -635,8 +701,8 @@ function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number
     const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
     let tx = p[b * 2] - p[a * 2], ty = p[b * 2 + 1] - p[a * 2 + 1];
     const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
-    const taper = Math.min(1, (i + 1) / 3, (n - i) / 3);
-    const r = (w * (ws?.[i] ?? 1) * (0.35 + 0.65 * taper)) / 2;
+    const taper = dot ? 1 : Math.min(1, (i + 1) / 3, (n - i) / 3);
+    const r = (w * (dot ? Math.max(1, ws?.[i] ?? 1) : (ws?.[i] ?? 1)) * (0.35 + 0.65 * taper)) / 2;
     const x = p[i * 2], y = p[i * 2 + 1];
     left.push(`${(x - ty * r).toFixed(2)} ${(y + tx * r).toFixed(2)}`);
     right.push(`${(x + ty * r).toFixed(2)} ${(y - tx * r).toFixed(2)}`);
@@ -644,10 +710,10 @@ function fountainSegmentOutline(p: number[], ws: number[] | undefined, w: number
   return `M${left.join('L')}L${right.reverse().join('L')}Z`;
 }
 
-export function fountainOutline(p: number[], ws: number[] | undefined, w: number, breaks: number[] = []): string {
+export function fountainOutline(p: number[], ws: number[] | undefined, w: number, breaks: number[] = [], dotFloor = false): string {
   if (!p.length) return '';
   return strokeRanges(p.length / 2, breaks)
-    .map(([start, end]) => fountainSegmentOutline(p.slice(start * 2, end * 2), ws?.slice(start, end), w))
+    .map(([start, end]) => fountainSegmentOutline(p.slice(start * 2, end * 2), ws?.slice(start, end), w, dotFloor))
     .join('');
 }
 
@@ -905,4 +971,17 @@ export function simplifyStroke(
     ...(samples.nibRotations ? { nibRotations: outNibRotations } : {}),
     ...(samples.tilts ? { tilts: outTilts } : {}),
   };
+}
+
+/** True for very dark ink (render-only helper: the stroke colour itself is never changed or saved). */
+export function isDarkInkColor(color: unknown): boolean {
+  if (typeof color !== 'string') return false;
+  let hex = color.trim().toLowerCase();
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(hex)) return false;
+  if (hex.length === 4) hex = `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
+  const channel = (offset: number) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) < 0.06;
 }

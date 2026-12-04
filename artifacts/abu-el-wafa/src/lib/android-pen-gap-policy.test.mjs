@@ -11,7 +11,7 @@ test('fast movement stays connected across platforms while Android keeps its no-
   const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
   assert.match(annotationLayer, /const startsNewSegment = shouldStartNewPenSegment\(\{[\s\S]*androidAutoInputRouting,[\s\S]*pointCount: pts\.length \/ 2/);
   assert.match(penSettings, /const severeGapPx = Math\.max\(maxGapPx \* 4, maxGapPx \+ 64\)/);
-  assert.match(penSettings, /const longPause = Number\.isFinite\(elapsedMs\) && elapsedMs >= 200/);
+  assert.match(penSettings, /const pauseMs = pointerType === 'pen' \? 1000 : 200;[\s\S]*const longPause = Number\.isFinite\(elapsedMs\) && elapsedMs >= pauseMs/);
   assert.match(penSettings, /return !androidAutoInputRouting && pointCount >= 2 && longPause && gapPx > severeGapPx/);
   assert.match(workspace, /const androidAutoInputRouting = runtimeInputEnvironment\.platform === 'android' && runtimeInputEnvironment\.runtime === 'tauri';/);
 });

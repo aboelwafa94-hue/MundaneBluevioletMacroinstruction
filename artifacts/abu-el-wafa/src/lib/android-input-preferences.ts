@@ -16,6 +16,11 @@ export interface AndroidInputPreferences {
     action: TactGestureAction;
     windowMs: number;
   };
+  /** Double-tap on the pen BODY (Huawei M-Pencil key 718 / BUTTON_DOUBLE_PRESSED), reported by the native layer. */
+  penBodyDoubleTap: {
+    enabled: boolean;
+    action: TactGestureAction;
+  };
   multiTouchGestures: AndroidMultiTouchGestureSettings;
 }
 
@@ -116,6 +121,7 @@ export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
     action: 'togglePenEraser',
     windowMs: 300,
   },
+  penBodyDoubleTap: { enabled: true, action: 'togglePenEraser' },
   multiTouchGestures: {
     oneFingerDoubleTap: { enabled: false, action: 'undo' },
     oneFingerTripleTap: { enabled: false, action: 'redo' },
@@ -234,6 +240,9 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
     ? source.multiTouchGestures as Record<string, unknown>
     : {};
   const windowMs = Number(rawTap.windowMs);
+  const rawBody = source.penBodyDoubleTap && typeof source.penBodyDoubleTap === 'object'
+    ? source.penBodyDoubleTap as Record<string, unknown>
+    : {};
   return {
     fingerWritingEnabled: source.fingerWritingEnabled === true,
     penDoubleTap: {
@@ -244,6 +253,12 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
       windowMs: Number.isFinite(windowMs)
         ? Math.max(180, Math.min(500, Math.round(windowMs)))
         : DEFAULT_ANDROID_INPUT_PREFERENCES.penDoubleTap.windowMs,
+    },
+    penBodyDoubleTap: {
+      enabled: rawBody.enabled !== false,
+      action: typeof rawBody.action === 'string' && validTactActions.has(rawBody.action as TactGestureAction)
+        ? rawBody.action as TactGestureAction
+        : DEFAULT_ANDROID_INPUT_PREFERENCES.penBodyDoubleTap.action,
     },
     multiTouchGestures: normalizeScreenTouchGestureSettings(
       rawGestures,
@@ -393,6 +408,9 @@ export function writeAndroidInputPreferences(
   }
 }
 
+export const PEN_TAP_MAX_DURATION_MS = 150;
+export const PEN_TAP_MAX_DISTANCE_PX = 6;
+
 export function shouldRecognizeAndroidPenDoubleTap(
   enabled: boolean,
   windowMs: number,
@@ -401,9 +419,11 @@ export function shouldRecognizeAndroidPenDoubleTap(
 ): boolean {
   if (!enabled || !previous) return false;
   const interval = current.startedAt - previous.endedAt;
-  const maxTapDuration = Math.min(250, windowMs);
+  // Strict on purpose: Arabic letters carry two close dots (ت ي ث ن ق ة). A real double-tap lands on
+  // the same spot, so the second tap must be within a few pixels of the first and both must be quick.
+  const maxTapDuration = Math.min(PEN_TAP_MAX_DURATION_MS, windowMs);
   return interval >= 0 && interval <= windowMs
     && previous.endedAt - previous.startedAt <= maxTapDuration
     && current.endedAt - current.startedAt <= maxTapDuration
-    && Math.hypot(current.x - previous.x, current.y - previous.y) <= 24;
+    && Math.hypot(current.x - previous.x, current.y - previous.y) <= PEN_TAP_MAX_DISTANCE_PX;
 }

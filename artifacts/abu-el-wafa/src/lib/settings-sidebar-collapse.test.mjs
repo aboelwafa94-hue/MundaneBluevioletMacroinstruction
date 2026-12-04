@@ -47,14 +47,16 @@ test('mobile settings navigation stays horizontal when the desktop sidebar colla
 
 test('the back action stays in a compact sticky header during settings scroll', () => {
   assert.match(shell, /'relative z-30 flex shrink-0 items-center justify-between/);
-  assert.match(shell, /onScroll=\{\(event\) => setHeaderCompact\(event\.currentTarget\.scrollTop > 28\)\}/);
+  assert.match(shell, /onScroll=\{\(event\) => \{\s*const el = event\.currentTarget;\s*setHeaderCompact\(\(current\) => nextHeaderCompact\(current, el\.scrollTop, el\.scrollHeight, el\.clientHeight\)\);\s*\}\}/);
   assert.match(shell, /data-testid="button-settings-back"[\s\S]*?aria-label=\{backLabel\}[\s\S]*?title=\{backLabel\}/);
   assert.match(shell, /headerCompact \? 'w-10 justify-center px-0' : 'px-3'/);
   assert.match(shell, /headerCompact \? activeItem\?\.label \?\? title : title/);
 });
 
 test('settings categories and the main settings content scroll independently', () => {
-  assert.match(shell, /h-\[100dvh\] min-h-0 flex-col overflow-hidden/);
+  assert.match(shell, /flex min-h-0 flex-col overflow-hidden/);
+  assert.match(shell, /style=\{\{ height: viewportHeight \?/);
+  assert.match(shell, /: '100dvh' \}\}/);
   assert.match(shell, /md:overflow-y-auto md:overscroll-contain md:touch-pan-y/);
   assert.match(shell, /min-h-0 min-w-0 overflow-y-auto overscroll-contain touch-pan-y/);
   assert.match(shell, /grid-rows-\[auto_minmax\(0,1fr\)\]/);

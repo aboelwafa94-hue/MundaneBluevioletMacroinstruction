@@ -147,10 +147,13 @@ test('toolbar drag waits for a deliberate threshold and reverses drag into scrol
 test('RTL toolbar content follows the pointer while using negative scroll positions', () => {
   assert.deepEqual(toolbarPanPosition({
     startX: 100, currentX: 130, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: false,
-  }), { dragging: true, scrollLeft: 0 });
+  }), { dragging: true, scrollLeft: -60 });
+  assert.deepEqual(toolbarPanPosition({
+    startX: 100, currentX: 90, startScrollLeft: -50, direction: 'rtl', threshold: 6, alreadyDragging: true,
+  }), { dragging: true, scrollLeft: -40 });
   assert.deepEqual(toolbarPanPosition({
     startX: 100, currentX: 90, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: true,
-  }), { dragging: true, scrollLeft: -10 });
+  }), { dragging: true, scrollLeft: 0 });
 });
 
 test('toolbar menus flip to the available side and stay inside the viewport', () => {

@@ -6,13 +6,13 @@
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
 - [Smart shape recognition](smart-shape-recognition.md) — enable recognition by default, keep it user-toggleable, pressure-independent, high-confidence, and reversible.
-- [Selection-to-pen transition](selection-to-pen-transition.md) — a first contact on blank space outside a selected annotation should start ink immediately.
+- [Selection tool modes](selection-to-pen-transition.md) — auto-selected shapes resume the ink tool that drew them; deliberate Select mode stays active and supports multi-selection.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
 - [Brush Studio reference limits](brush-studio-reference-limits.md) — derive visible brush traits only; keep marks procedural and never assume unsupported pressure or tilt.
 - [Incremental drawing-engine development](incremental-drawing-engine.md) — improve the existing SVG renderer in focused stages; preserve stroke data and platform-specific behavior.
-- [Calculator fractions](calculator-fractions.md) — only the fraction key creates a stack; ordinary division stays inline, with bounded expression previews.
+- [Calculator fractions](calculator-fractions.md) — keep a coefficient outside a multiplied fraction; ordinary division stays inline and editable.
 - [Calculator size persistence](calculator-size-persistence.md) — preserve the user’s last chosen calculator dimensions across app restarts while fitting within the current screen.
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
 - [Solution-cover reveal](solution-cover-reveal.md) — keep a persistent edge handle for quarter-step vertical reveals; eye toggles full reveal/cover, deletion stays separate, and ink is untouched.
@@ -30,7 +30,7 @@
 - [Radial laser migration](radial-laser-migration.md) — migrate the legacy laser shortcut once; preserve its removal after the new settings revision is saved.
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.
-- [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep slow drags precise while letting fast or repeated swipes cover multiple pages; do not amplify pinch-centering pans.
+- [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep Android finger tracking 1:1; use momentum for long travel and preserve the custom pen/palm/pinch route.
 - [PPTX touch gestures](pptx-touch-gesture-routing.md) — single-touch slide swipes must preserve multi-touch zoom and keep Android stylus writing out of navigation.
 - [Mixed-size PDF page jumps](pdf-page-geometry-jumps.md) — resolve uncached page dimensions through the destination before calculating its scroll position.
 - [Crystal-system shape library](crystal-system-shapes.md) — include all seven crystal systems and use one teal-and-gold geometric tool icon across the toolbar and radial menu.

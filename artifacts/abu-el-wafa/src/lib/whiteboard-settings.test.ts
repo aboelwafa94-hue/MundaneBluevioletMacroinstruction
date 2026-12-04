@@ -200,7 +200,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(workspace, /layer === 'board' && \(/);
   assert.match(workspace, /onOrientationChange=\{changeWhiteboardOrientation\}/);
   assert.match(workspace, /onDisplayModeChange=\{changeWhiteboardDisplayMode\}/);
-  assert.match(workspace, /const \[isFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
+  assert.match(workspace, /const \[domFullscreen, setIsFullscreen\] = useState\(\(\) => !!document\.fullscreenElement\)/);
   assert.match(workspace, /isFullscreen=\{isFullscreen\}/);
   assert.match(workspace, /const isFs = isFullscreen;/);
   assert.doesNotMatch(workspace, /const \[isFs, setIsFs\]/);
@@ -307,7 +307,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /fullscreenPageControlsShowNumber && \(/);
   assert.match(workspace, /showFullscreenPageZoomControls && mainToolbarItems\.includes\('zoom-controls'\)/);
    assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter"/);
-  assert.match(workspace, /const compactPageControls = pdfPageScrubberEnabled \|\| !isFs/);
+  assert.match(workspace, /const compactPageControls = pageScrubberEnabled \|\| !isFs/);
   assert.match(workspace, /: zoomBy\(1\.15\)/);
   assert.match(workspace, /: zoomBy\(1 \/ 1\.15\)/);
   assert.match(workspace, /: applyFitMode\('width'\)/);
@@ -324,10 +324,10 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /bg-background text-center text-xs font-mono-num text-foreground outline-none/);
   assert.doesNotMatch(workspace, /fullscreen-page-counter" dir="ltr"\s+className="[^"]*(?:bg-\[hsl\(221_46%_7%\/0\.78\)\]|backdrop-blur-md|shadow-lg)/);
   const appCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-  assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background:\s*hsl\(221 46% 7% \/ \.32\)/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*5px 2px;[^}]*background(?:-color)?:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
-  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\][^{]*\{[^}]*background:\s*transparent !important/);
-  assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.5\)/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
+  assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/s);
   assert.doesNotMatch(appCss, /\.fullscreen-page-counter-surface\s*\{[^}]*position:\s*relative/s);
   const scrubber = await readFile(new URL('../components/pdf-page-scrubber.tsx', import.meta.url), 'utf8');
   assert.match(scrubber, /expanded \? 'h-10 w-\[4\.75rem\] [^']+' : 'h-11 w-8/);
@@ -337,7 +337,10 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(scrubber, /computePdfPageScrubberInsets/);
   assert.match(scrubber, /button-fullscreen-toggle-pinned/);
   assert.match(appCss, /\.fullscreen-page-counter-icon\s*\{[^}]*color:\s*currentColor;[^}]*filter:\s*none/s);
-  assert.match(appCss, /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*inherit;[^}]*font-size:\s*16px;[^}]*font-weight:\s*800;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*text-shadow:\s*none/s);
+  assert.match(appCss, /\.fullscreen-page-counter-number\s*\{[^}]*color:\s*inherit;[^}]*font-size:\s*14px;[^}]*font-weight:\s*800;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*text-shadow:\s*none/s);
+  // Compact reader bar: 44px targets and 17px glyphs inside a ~54px bar.
+  assert.match(appCss, /\.fullscreen-page-counter-surface button\.h-14\s*\{\s*width:\s*44px;\s*height:\s*44px;\s*\}/);
+  assert.match(appCss, /\.fullscreen-page-counter-surface \.fullscreen-page-counter-icon\s*\{\s*width:\s*17px;\s*height:\s*17px;\s*\}/);
   assert.match(await readFile(new URL('../index.css', import.meta.url), 'utf8'), /\.fullscreen-page-counter-total\s*\{[^}]*font-size:\s*13px;[^}]*font-variant-numeric:\s*tabular-nums/s);
   assert.match(workspace, /input-fullscreen-page-counter/);
   assert.match(workspace, /page-number-indicator-surface[^]*bg-card\/95[^]*text-card-foreground/);
@@ -361,15 +364,16 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
   assert.match(workspace, /testId="button-toggle-whiteboard"/);
   assert.match(workspace, /testId="button-open-calculator"/);
-  assert.match(workspace, /testId="button-reader-controls-zoom-lock"/);
+  assert.match(workspace, /data-testid="button-fullscreen-zoom-lock"/);
+  assert.doesNotMatch(workspace, /testId="button-reader-controls-zoom-lock"/);
   assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
   assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
   const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
   const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
   assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
-  assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"/);
-  assert.match(dock, /testId="button-reader-controls-toggle"[\s\S]*?testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-reader-controls-zoom-lock"[\s\S]*?testId="button-prev-page"/);
+  assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"/);
+  assert.match(dock, /testId="button-reader-controls-toggle"[\s\S]*?testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"[\s\S]*?testId="button-prev-page"/);
   assert.doesNotMatch(dock, /testId="button-header-fullscreen"/);
   assert.match(workspace, /data-testid="button-quick-presentation-mode"/);
   assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
@@ -390,7 +394,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /data-collapse-level=\{readerControls\.collapseLevel\}/);
   assert.match(dock, /const next = nextReaderControlsVisibility\(state\)/);
   assert.match(workspace, /normalizeReaderControlsVisibility\(saved, legacyCollapsed\)/);
-  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?layer === 'board' \? \([\s\S]*?button-add-whiteboard-page-quick[\s\S]*?: \([\s\S]*?button-reader-controls-zoom-lock[\s\S]*?<\/>\}/);
+  assert.match(dock, /\{readerControls\.collapseLevel >= 1 && <>[\s\S]*?button-toggle-whiteboard[\s\S]*?button-open-calculator[\s\S]*?layer === 'board' \? \([\s\S]*?button-add-whiteboard-page-quick[\s\S]*?: \([\s\S]*?button-reader-controls-pan-lock[\s\S]*?<\/>\}/);
   assert.match(dock, /\{readerControls\.collapseLevel === 2 && \(/);
   assert.match(workspace, /data-testid="button-add-whiteboard-page-gesture"[\s\S]*?onPointerDown=\{startBoardAddGesture\}[\s\S]*?onWheel=\{addPageFromBoardWheel\}/);
   assert.match(workspace, /gesture\.startY - event\.clientY >= 48/);
@@ -412,7 +416,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(dock, /fullscreen-reader-controls-surface/);
   assert.doesNotMatch(dock, /className="theme-chrome fullscreen-reader-controls-surface/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
-    assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ \.32\)/s);
+    assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*8px 3px;[^}]*background-color:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
    const fullscreenBarRule = dockCss.match(/\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
    assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none !important;/);
@@ -422,7 +426,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
    assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > button:not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*background:\s*transparent !important/);
   assert.doesNotMatch(dockCss, /\.fullscreen-reader-controls-surface\s*\{[^}]*backdrop-filter:/s);
    const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
-    assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ \.5\)/);
+    assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/);
   assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
   assert.doesNotMatch(dock, /opacity-\d/);
 
@@ -439,7 +443,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   });
 });
 
-test('fullscreen right controls cycle collapsed, page number, all controls, then collapsed', () => {
+test('PDF right controls cycle zoom, rotation, and collapse while other surfaces keep zoom/collapse', () => {
   assert.equal(normalizeFullscreenPageControlsLevel(0), 0);
   assert.equal(normalizeFullscreenPageControlsLevel(1), 1);
   assert.equal(normalizeFullscreenPageControlsLevel(2), 2);
@@ -447,17 +451,17 @@ test('fullscreen right controls cycle collapsed, page number, all controls, then
 
   let level = 0;
   level = nextFullscreenPageControlsLevel(level);
-  assert.equal(level, 1, 'first tap reveals the page counter only');
+  assert.equal(level, 1, 'first tap reveals the zoom tools');
   level = nextFullscreenPageControlsLevel(level);
-  assert.equal(level, 2, 'second tap reveals zoom controls and keeps the page counter');
+  assert.equal(level, 2, 'second tap switches to rotation tools');
   level = nextFullscreenPageControlsLevel(level);
   assert.equal(level, 0, 'third tap collapses the right-side controls completely');
 
-  let pdfLevel: 0 | 1 | 2 = 0;
-  pdfLevel = nextFullscreenPageControlsLevel(pdfLevel, true);
-  assert.equal(pdfLevel, 2, 'a PDF scrubber makes the first tap reveal zoom controls');
-  pdfLevel = nextFullscreenPageControlsLevel(pdfLevel, true);
-  assert.equal(pdfLevel, 0, 'the next tap hides the zoom controls');
+  let nonPdfLevel: 0 | 1 | 2 = 0;
+  nonPdfLevel = nextFullscreenPageControlsLevel(nonPdfLevel, true);
+  assert.equal(nonPdfLevel, 2, 'surfaces without page rotation show zoom tools on the first tap');
+  nonPdfLevel = nextFullscreenPageControlsLevel(nonPdfLevel, true);
+  assert.equal(nonPdfLevel, 0, 'the next tap hides those zoom tools');
   assert.equal(nextFullscreenPageControlsLevel(1, true), 0, 'legacy page-only state also returns to collapsed');
 });
 

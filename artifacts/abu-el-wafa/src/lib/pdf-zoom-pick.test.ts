@@ -148,13 +148,13 @@ describe('fullscreen PDF point-pick zoom', () => {
 
   it('clears point-picking and enables writing when a drawing tool is selected', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-    assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{\s*setZoomPickMode\(null\);\s*if \(tool === 'select'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\) \{\s*switchInputMode\('write'\);/);
+    assert.match(workspace, /const setTool = useCallback\(\(tool: Tool(?:,\s*temporarySelection = false)?\) => \{[\s\S]*?setZoomPickMode\(null\);\s*if \(tool === 'select'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\) \{\s*switchInputMode\('write'\);/);
     assert.match(workspace, /interactive=\{p\.inputMode === 'write' && !p\.presenter/);
   });
 
   it('renders written ink in page coordinates so zoom does not thicken it visually', async () => {
     const annotationLayer = await readFile(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
     assert.match(annotationLayer, /scaleInkStrokeForZoom\(o, scale\)/);
-    assert.match(annotationLayer, /viewBox=\{`0 0 \$\{pageW\} \$\{pageH\}`\}/);
+    assert.match(annotationLayer, /viewBox=\{inkFrame\.viewBox\}/);
   });
 });

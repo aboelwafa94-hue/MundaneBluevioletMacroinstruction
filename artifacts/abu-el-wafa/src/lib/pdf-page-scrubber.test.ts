@@ -128,3 +128,18 @@ test('raises a horizontal scrubber above bottom controls that reach its track', 
     bottomObstructions: [{ left: 900, top: 590, right: 1000, bottom: 640 }],
   }), { top: 36, right: 48, bottom: 118, left: 48 });
 });
+
+test('trackMargin keeps vertical rail clear of both ends, and the slide scrubber shows outside fullscreen', async () => {
+  const base = {
+    axis: 'vertical' as const,
+    host: { left: 0, top: 0, right: 1000, bottom: 700 },
+    reader: { left: 0, top: 0, right: 1000, bottom: 700 },
+    fallback: { top: 0, right: 0, bottom: 0, left: 0 },
+  };
+  assert.deepEqual(computePdfPageScrubberInsets({ ...base, trackMargin: 44 }), { top: 44, right: 0, bottom: 44, left: 0 });
+  assert.deepEqual(computePdfPageScrubberInsets({ ...base, axis: 'horizontal', trackMargin: 44 }), { top: 0, right: 0, bottom: 0, left: 0 });
+  const { readFileSync } = await import('node:fs');
+  const ws = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(ws, /const pptxSlideScrubberEnabled = meta\?\.kind === 'pptx' && layer === 'page' && pageCount > 1;/);
+  assert.match(readFileSync(new URL('../components/pdf-page-scrubber.tsx', import.meta.url), 'utf8'), /trackMargin: 44/);
+});

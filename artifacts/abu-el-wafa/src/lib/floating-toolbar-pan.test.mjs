@@ -17,6 +17,16 @@ test('Floating Bar can pan from tool buttons on touch without turning a drag int
   assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
 });
 
+test('toolbar dragging paints at animation-frame rate without rerendering for every pointer event', () => {
+  const moveHandler = component.slice(component.indexOf('const onGripMove ='), component.indexOf('const onGripUp ='));
+  assert.match(moveHandler, /window\.requestAnimationFrame/);
+  assert.match(moveHandler, /root\.style\.left = `\$\{latest\.x\}px`/);
+  assert.match(moveHandler, /root\.style\.top = `\$\{latest\.y\}px`/);
+  assert.doesNotMatch(moveHandler, /setDrag\(/);
+  assert.match(component, /window\.cancelAnimationFrame\(dragFrameRef\.current\)/);
+  assert.doesNotMatch(component, /onPointerMove=\{onGripMove\}/);
+});
+
 test('Shape library keeps wheel, pen, and touch scrolling with a narrow quiet scrollbar', () => {
   assert.match(component, /shape-picker-scroll max-h-\[min\(56dvh,24rem\)\][^"]*overflow-y-auto overscroll-contain/);
   assert.match(styles, /\.shape-picker-scroll\s*\{[^}]*scrollbar-width:\s*thin/s);
@@ -44,6 +54,13 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.ok(fixedControlsStart >= 0 && viewportStart > fixedControlsStart);
   assert.doesNotMatch(component.slice(fixedControlsStart, viewportStart), /verticalScroll && gripControl/);
   assert.match(component, /\{verticalScroll && gripControl\('toolbar-vertical-fixed-grip'\)\}/);
+});
+
+test('side-docked compact bar fills the usable height below and above page controls', () => {
+  assert.match(component, /const verticalSideDocked = verticalScroll && !drag && \(dock === 'left' \|\| dock === 'right'\)/);
+  assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: 56,\s*bottom: 56,\s*transform: 'none'\s*\}/);
+  assert.match(component, /height: verticalSideDocked \? '100%' : undefined/);
+  assert.match(component, /maxHeight: verticalScroll\s*\?\s*verticalSideDocked \? '100%' : `min/);
 });
 
 test('Floating Bar uses an overlay drag line without adding toolbar height', () => {
@@ -219,7 +236,7 @@ test('Floating Bar laser activates on first tap and opens options on the next ta
   assert.doesNotMatch(component, /presenterTapTimerRef/);
   assert.match(component, /مؤشر العرض نشط — اضغط مرة أخرى للإعدادات/);
   assert.match(workspace, /remote\.setPresenter\(\{ visible: next \}\)/);
-  assert.match(component, /if \(p\.presenterOn\) \{ setFly\(null\); p\.onTool\('pen'\); return; \}/);
+  assert.match(component, /if \(p\.presenterOn\) \{ p\.onTool\('pen'\); afterAction\(true\); \}/);
 });
 
 test('Floating Bar dividers can be added, reordered, removed, and rendered', () => {
@@ -257,7 +274,7 @@ test('Floating Bar palette applies colors, opens the custom picker directly, and
   assert.match(component, /onChange=\{\(event\) => updatePaletteColor\(index, event\.currentTarget\.value\)\}/);
   assert.match(component, /draggable data-floating-bar-color-index=\{index\}/);
   assert.match(component, /reorderPaletteColors\(from, index\)/);
-  assert.match(component, /if \(element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
+  assert.match(component, /if \(event\.pointerType === 'mouse' && element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
   assert.match(component, /data-testid=\{`custom-floating-bar-color-\$\{index\}`\}/);
   assert.match(component, /double-click to edit; drag to reorder/);
   assert.doesNotMatch(component, /data-testid="button-floating-bar-quick-colors"/);
@@ -297,6 +314,21 @@ test('Floating Bar keeps separate pen and pencil tools with their own settings',
   assert.match(styles, /\.toolbar-action\[aria-pressed="true"\] \.floating-bar-3d-icon\s*\{\s*transform:\s*translateY\(-5px\) scale\(1\.04\)/);
   assert.match(styles, /toolbar-tools-viewport \.floating-bar-3d-icon\s*\{\s*width:\s*48px;\s*height:\s*48px;/);
   assert.match(styles, /data-testid="button-toolbar-style"\][\s\S]*?display:\s*none/s);
+});
+
+test('pen taps get a wider drag dead zone than mouse and touch', () => {
+  // A pen tap carries a few px of jitter; with the mouse/touch threshold it became a drag and
+  // the click was suppressed, so the pen intermittently failed to select tools.
+  assert.match(component, /const dragThreshold = pan\.pointerType === 'pen' \? 12 : 6;/,
+    'the toolbar pan must give the pen a 12px dead zone, mouse and touch keep 6px');
+  assert.match(component, /const dragThreshold = gesture\.pointerType === 'pen' \? 12 : 5;/,
+    'the radial reorder drag must give the pen a 12px dead zone, mouse and touch keep 5px');
+  assert.match(component, /pointerType: event\.pointerType,\s*axis: verticalScroll \? 'y' : 'x',/,
+    'the pan remembers its pointer type');
+  assert.match(component, /pointerId: event\.pointerId, pointerType: event\.pointerType, startX: event\.clientX/,
+    'the radial reorder drag remembers its pointer type');
+  assert.match(component, /threshold: dragThreshold,/,
+    'toolbarPanPosition uses the pointer-aware threshold');
 });
 
 test('quick taps select tools; pointer capture starts only after a drag threshold', () => {

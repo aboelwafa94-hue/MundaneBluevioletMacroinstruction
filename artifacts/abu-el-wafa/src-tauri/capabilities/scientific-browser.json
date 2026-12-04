@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "scientific-browser-ui",
+  "description": "Only the local Scientific Browser toolbar webview may listen to browser events. It is matched by webview label, never by window label, so the remote tab webviews in the same window get nothing. No remote URLs are listed anywhere.",
+  "local": true,
+  "webviews": [
+    "sci-browser-ui"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

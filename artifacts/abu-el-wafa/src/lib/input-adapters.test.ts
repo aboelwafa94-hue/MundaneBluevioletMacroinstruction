@@ -6,7 +6,8 @@ import {
   shouldMoveSelectedAnnotationInScrollMode, shouldYieldWorkspacePointerToTeacherSelection,
 } from './input-adapters';
 import {
-  applyPointerPan, canStartPointerPan, dampPointerPanVelocity, MAX_POINTER_FLING_SPEED, pointerFlingStep,
+  applyPointerPan, canStartPointerPan, dampPointerPanVelocity, MAX_POINTER_FLING_SPEED, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, pointerFlingStep,
+  pushPointerPanSample, pointerPanVelocityFromSamples, isPointerFlingActive, POINTER_FLING_MAX_MS,
   shouldStartPointerFling, shouldUsePointerMomentum, updatePointerPanVelocity,
 } from './pointer-pan';
 import { carryGestureBurst, DEFAULT_SCROLL_SETTINGS, gestureBoost, gestureBurst, scrollGain } from './scroll-settings';
@@ -101,16 +102,24 @@ test('scroll-mode pointer dragging moves the page horizontally and vertically to
   assert.deepEqual(surface, { scrollLeft: 64, scrollTop: 304 });
 });
 
+test('horizontal pan lock blocks sideways movement but keeps vertical pan', () => {
+  const surface = { scrollLeft: 100, scrollTop: 250 };
+  assert.deepEqual(applyPointerPan(surface, -24, 36, 1.5, true), { movedX: false, movedY: true });
+  assert.deepEqual(surface, { scrollLeft: 100, scrollTop: 304 });
+});
+
 test('touch fling advances quickly, decelerates, and bounds frame gaps', () => {
   const first = pointerFlingStep(1.2, -0.4, 16);
   const delayed = pointerFlingStep(1.2, -0.4, 200);
+  const firstDecay = Math.exp(-16 / POINTER_FLING_DECAY_MS);
+  const delayedDecay = Math.exp(-POINTER_FLING_MAX_FRAME_MS / POINTER_FLING_DECAY_MS);
   assert.deepEqual(first, {
-    deltaX: 19.2,
-    deltaY: -6.4,
-    velocityX: 1.2 * Math.exp(-16 / 185),
-    velocityY: -0.4 * Math.exp(-16 / 185),
+    deltaX: 1.2 * POINTER_FLING_DECAY_MS * (1 - firstDecay),
+    deltaY: -0.4 * POINTER_FLING_DECAY_MS * (1 - firstDecay),
+    velocityX: 1.2 * firstDecay,
+    velocityY: -0.4 * firstDecay,
   });
-  assert.equal(delayed.deltaX, 1.2 * 32);
+  assert.equal(delayed.deltaX, 1.2 * POINTER_FLING_DECAY_MS * (1 - delayedDecay));
   assert.equal(shouldStartPointerFling(0.4, 0), true);
   assert.equal(shouldStartPointerFling(0.1, 0.1), false);
   assert.equal(shouldStartPointerFling(Number.NaN, 1), false);
@@ -458,8 +467,12 @@ test('three-finger single, double, and triple actions wait until the tap count i
 test('Android pen double tap accepts only short nearby stylus taps within the chosen interval', () => {
   const first = { x: 100, y: 80, startedAt: 1000, endedAt: 1050 };
   assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
-    x: 110, y: 84, startedAt: 1200, endedAt: 1250,
+    x: 103, y: 83, startedAt: 1200, endedAt: 1250,
   }), true);
+  // Two Arabic dots sit about 10px apart: that must never count as a double-tap.
+  assert.equal(shouldRecognizeAndroidPenDoubleTap(true, 300, first, {
+    x: 110, y: 84, startedAt: 1200, endedAt: 1250,
+  }), false);
   assert.equal(shouldRecognizeAndroidPenDoubleTap(false, 300, first, {
     x: 100, y: 80, startedAt: 1200, endedAt: 1250,
   }), false);
@@ -533,4 +546,27 @@ test('only a selected annotation receives scroll-mode drags instead of page pann
     assert.equal(shouldMoveSelectedAnnotationInScrollMode('write', pointerType, true), false);
   }
   assert.equal(shouldMoveSelectedAnnotationInScrollMode('scroll', 'unknown', true), false);
+});
+
+test('fling distance scales with swipe force and runs well past 460ms', () => {
+  const travel = (v: number) => {
+    let vx = 0, vy = v, y = 0, t = 0;
+    while (isPointerFlingActive(vx, vy) && t < POINTER_FLING_MAX_MS) {
+      const step = pointerFlingStep(vx, vy, 16);
+      y += step.deltaY; vy = step.velocityY; t += 16;
+    }
+    return { y, t };
+  };
+  const soft = travel(0.8), medium = travel(2.4), hard = travel(6);
+  assert.ok(soft.y < medium.y && medium.y < hard.y);
+  assert.ok(hard.y > medium.y * 2);
+  assert.ok(hard.t > 1000 && hard.t <= POINTER_FLING_MAX_MS);
+});
+
+test('release velocity uses a 100ms sample window and ignores stale samples', () => {
+  let samples = pushPointerPanSample([], 0, 0, 0);
+  for (let t = 16; t <= 96; t += 16) samples = pushPointerPanSample(samples, t, 0, 40);
+  const v = pointerPanVelocityFromSamples(samples, 100);
+  assert.ok(v && Math.abs(v.velocityY - 2.5) < 0.01);
+  assert.equal(pointerPanVelocityFromSamples(pushPointerPanSample([], 0, 0, 0), 10), null);
 });

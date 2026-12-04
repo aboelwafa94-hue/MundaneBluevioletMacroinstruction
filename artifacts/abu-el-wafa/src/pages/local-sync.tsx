@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useLocation } from 'wouter';
+import { logAuditEvent } from '@/lib/audit-log';
 import { LocalSyncScreen, type LocalSyncChange, type LocalSyncConflict, type LocalSyncHistoryEntry, type LocalSyncRemoteEntry, type LocalSyncShare, type LocalSyncTransfer, type RemoteShare } from '@/components/local-sync-screen';
 
 interface NativeDevice {
@@ -175,6 +176,12 @@ function normalizeRemoteEntry(entry: NativeEntry): LocalSyncRemoteEntry {
     : 'مجلد · Folder';
   return { id: entry.relativePath, name: entry.name, kind: entry.kind, detailLabel };
 }
+
+// The host publishes its pairing code before its own readiness probe finishes, so the screen
+// surfaces the code while the start call is still pending instead of waiting for it.
+const START_CODE_POLL_MS = 400;
+// Never leave the screen at starting: after this the snapshot decides, not the pending call.
+const START_SETTLE_MS = 8000;
 
 export default function LocalSyncPage() {
   const [, navigate] = useLocation();
@@ -750,9 +757,53 @@ export default function LocalSyncPage() {
         return;
       }
       setConnectionState('starting');
-      const result = await invoke<NativeSnapshot>('local_sync_start_host');
-      setSnapshot(result);
-      setConnectionState('host');
+      const started = invoke<NativeSnapshot>('local_sync_start_host');
+      // Keep the original promise usable without leaving an unhandled rejection behind.
+      started.catch(() => undefined);
+      let startTimedOut = false;
+      let settleTimer: number | undefined;
+      // A native start can finish after the UI fallback. Recover the real state instead of
+      // leaving the screen permanently offline after a late but successful host start.
+      void started.then((result) => {
+        if (!startTimedOut) return;
+        setSnapshot(result);
+        setConnectionState(result.hostActive ? 'host' : 'offline');
+        if (result.hostActive) setErrorMessage(undefined);
+      }).catch(() => undefined);
+      const poll = window.setInterval(() => {
+        void invoke<NativeSnapshot>('local_sync_get_snapshot').then((current) => {
+          if (!current.hostActive) return;
+          setSnapshot(current);
+          setConnectionState((state) => (state === 'starting' || state === 'error' ? 'host' : state));
+          setErrorMessage(undefined);
+        }).catch(() => undefined);
+      }, START_CODE_POLL_MS);
+      try {
+        const result = await Promise.race([
+          started,
+          new Promise<NativeSnapshot>((resolve, reject) => {
+            settleTimer = window.setTimeout(() => {
+              void invoke<NativeSnapshot>('local_sync_get_snapshot')
+                .then((current) => {
+                  if (current.hostActive) resolve(current);
+                  else {
+                    startTimedOut = true;
+                    reject(new Error('تعذر بدء الاتصال المحلي في الوقت المتوقع. جرّب مرة أخرى.'));
+                  }
+                })
+                .catch((error) => {
+                  startTimedOut = true;
+                  reject(error);
+                });
+            }, START_SETTLE_MS);
+          }),
+        ]);
+        setSnapshot(result);
+        setConnectionState('host');
+      } finally {
+        if (settleTimer !== undefined) window.clearTimeout(settleTimer);
+        window.clearInterval(poll);
+      }
     }),
     onStopLocalHost: () => runAction(async () => {
       const result = await invoke<NativeSnapshot>('local_sync_stop_host');
@@ -763,7 +814,12 @@ export default function LocalSyncPage() {
     onPreviewPeer: previewPeer,
     onDiscoverPeers: discoverNearbyPeers,
     onRefreshPairingCode: () => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_refresh_pairing_code'))),
-    onApprovePairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_approve_pairing', { requestId }))),
+    onApprovePairing: (requestId: string) => runAction(async () => {
+      const request = snapshot?.pairingRequests.find((item) => item.id === requestId);
+      const result = await invoke<NativeSnapshot>('local_sync_approve_pairing', { requestId });
+      setSnapshot(result);
+      await logAuditEvent('sync.pairing.approved', { device: request?.deviceName ?? requestId });
+    }),
     onRejectPairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_reject_pairing', { requestId }))),
     onCancelPairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_reject_pairing', { requestId }))),
     onRevokeDevice: (deviceId: string) => runAction(async () => {
@@ -771,6 +827,7 @@ export default function LocalSyncPage() {
       if (!device || !window.confirm(`إلغاء ثقة الجهاز «${device.name}»؟ لن يتمكن من الوصول إلى المجلدات المشتركة بعد ذلك.`)) return;
       const result = await invoke<NativeSnapshot>('local_sync_revoke_device', { deviceId });
       setSnapshot(result);
+      await logAuditEvent('sync.peer.removed', { device: device.name });
       if (deviceId === selectedPeerId) {
         setSelectedPeerId('');
         setRemoteShares([]);

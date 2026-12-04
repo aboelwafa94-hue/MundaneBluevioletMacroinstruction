@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 const source = await readFile(resolve(import.meta.dirname, '../components/annotation-layer.tsx'), 'utf8');
+const overlaySource = await readFile(resolve(import.meta.dirname, '../components/desktop-drawing-overlay-window.tsx'), 'utf8');
 const workspaceSource = await readFile(resolve(import.meta.dirname, '../pages/workspace.tsx'), 'utf8');
 const annotationsSource = await readFile(resolve(import.meta.dirname, './annotations.ts'), 'utf8');
 
@@ -25,7 +26,7 @@ test('recognition covers pen, pencil, marker, and highlighter strokes after a st
   assert.match(source, /clearActiveShapeHoldTimer\(\);\s*recognizedShapePreview\.current = null/);
   assert.match(source, /stroke\.type === 'highlight' \? \{ highlightInk: true \} : \{\}/);
   assert.match(source, /setRestoreStroke\(\{ ids: \[converted\.id\], stroke \}\)/);
-  assert.match(source, /onSelect\(\[converted\.id\]\);\s*onToolChange\('select'\)/);
+  assert.match(source, /onSelect\(\[converted\.id\]\);[\s\S]*?onToolChange\('select'\)/);
 });
 
 test('PDF and whiteboard pages share the same configured annotation layer', () => {
@@ -44,20 +45,49 @@ test('pointer drawing orders coalesced samples and preserves fast but bounded mo
   assert.match(pointerMove, /g\.lt = ev\.timeStamp/);
 });
 
-test('finished shape tools select their new shape; empty selection taps return to the pen', () => {
+test('recognized strokes resume their ink family; other temporary selections safely fall back to pen', () => {
   assert.match(source, /commitObjects\(\[\.\.\.objectsRef\.current, d\]\);\s*onSelect\(\[d\.id\]\);\s*onToolChange\('select'\)/);
-  assert.match(source, /onSelect\(hit \? \[hit\.id\] : \[\]\);\s*if \(!hit\) onToolChange\('pen'\)/);
+  assert.match(source, /function inkToolForTemporarySelection\(style\?: TemporarySelectionReturnStyle \| null\): Tool \{\s*if \(!style\) return 'pen'/);
+  assert.match(source, /if \(style\.type === 'highlight' \|\| style\.brush === 'marker'\) return 'highlight'/);
+  assert.match(source, /return drawingToolForBrush\(style\.brush \?\? 'pen'\)/);
+  assert.match(source, /onSelect\(hit \? \[hit\.id\] : \[\]\);[\s\S]*?onToolChange\(inkToolForTemporarySelection\(style\)\)/);
 });
 
-test('the first empty-space contact in selection mode starts a pen stroke immediately', () => {
+test('temporary post-recognition selection resumes the original ink tool on empty contact', () => {
   const selection = source.slice(
     source.indexOf("} else if (pointerTool === 'select')"),
     source.indexOf("} else if (pointerTool === 'text')"),
   );
-  assert.match(selection, /onToolChange\('pen'\);\s*gesture\.current\.kind = 'pen'/);
+  assert.match(source, /const returnStyle: TemporarySelectionReturnStyle = \{[\s\S]*?type: stroke\.type,[\s\S]*?pressureSensitivity: drawingProfile\.pressureSensitivity/);
+  assert.match(source, /onTemporarySelectionReturnStyleChange\?\.\(returnStyle\)/);
+  assert.match(selection, /const resumeStyle = temporarySelectionReturnStyle \?\? temporarySelectionReturnStyleRef\.current/);
+  assert.match(selection, /const resumeTool = inkToolForTemporarySelection\(resumeStyle\)/);
+  assert.match(selection, /onToolChange\(resumeTool\);\s*gesture\.current\.kind = resumeTool === 'highlight'/);
+  assert.match(selection, /color: resumeStyle\?\.color \?\? color/);
+  assert.match(selection, /width: resumeStyle\?\.width \?\? width/);
   assert.match(selection, /draftRef\.current = stroke;\s*setDraft\(stroke\)/);
-  assert.match(selection, /if \(e\.shiftKey\)\s*\{[\s\S]*?gesture\.current\.kind = 'lasso'/);
+  assert.match(selection, /if \(e\.shiftKey \|\| persistentSelectionMode\)\s*\{[\s\S]*?gesture\.current\.kind = 'lasso'/);
   assert.match(selection, /selectedObjects\.some\(\(object\) => hitTest\(object, p\.x, p\.y, tol\)\)/);
+});
+
+test('manual select stays active and supports lasso and additive multi-selection', () => {
+  const selection = source.slice(
+    source.indexOf("} else if (pointerTool === 'select')"),
+    source.indexOf("} else if (pointerTool === 'text')"),
+  );
+  assert.match(source, /persistentSelectionMode\?: boolean/);
+  assert.match(selection, /const additive = persistentSelectionMode && e\.shiftKey/);
+  assert.match(selection, /gesture\.current\.additive = additive/);
+  const pointerUp = source.slice(source.indexOf('const onPointerUp'), source.indexOf('const cancelPointer'));
+  assert.match(pointerUp, /if \(persistentSelectionMode\) onSelect\(\[\]\)/);
+  assert.match(pointerUp, /else clearSelectionAndReturnToInkTool\(hit\)/);
+  assert.match(pointerUp, /onSelect\(g\.additive \? \[\.\.\.new Set\(\[\.\.\.selected, \.\.\.lassoIds\]\)\] : lassoIds\)/);
+  assert.match(workspaceSource, /persistentSelectionMode=\{persistentSelectionMode\}/);
+  assert.match(workspaceSource, /temporarySelectionReturnStyle=\{temporarySelectionReturnStyle\}/);
+  assert.match(workspaceSource, /onTemporarySelectionReturnStyleChange=\{setTemporarySelectionReturnStyle\}/);
+  assert.match(workspaceSource, /const setAnnotationTool = useCallback\([\s\S]*?setTool\(tool, tool === 'select'\)/);
+  assert.match(overlaySource, /temporarySelectionReturnStyle=\{temporarySelectionReturnStyle\}/);
+  assert.match(overlaySource, /onTemporarySelectionReturnStyleChange=\{setTemporarySelectionReturnStyle\}/);
 });
 
 test('selecting another object keeps selection active', () => {

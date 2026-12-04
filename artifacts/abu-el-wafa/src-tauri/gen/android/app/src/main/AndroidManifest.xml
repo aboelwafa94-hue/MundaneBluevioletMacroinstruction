@@ -44,6 +44,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Scientific Browser: separate screen, not exported. -->
+        <activity
+            android:name=".SciBrowserActivity"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:label="المتصفح العلمي"
+            android:theme="@style/Theme.abu_el_wafa_studio" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

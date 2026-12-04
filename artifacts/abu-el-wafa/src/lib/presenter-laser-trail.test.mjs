@@ -70,8 +70,8 @@ test('laser-line style is selectable after pointer activation and saved in point
   assert.match(toolbar, /PresenterPointerOptionsPanel p=\{p\} testPrefix="toolbar"/);
   assert.match(toolbar, /PresenterPointerOptionsPanel p=\{p\} testPrefix="radial"/);
   assert.match(toolbar, /input-\$\{testPrefix\}-pointer-trail-duration/);
-  assert.match(toolbar, /\['eraser', 'pen', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)/);
-  assert.match(toolbar, /radialToolSettings = \['pen', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
+  assert.match(toolbar, /\['eraser', 'pen', 'pencil', 'highlight', 'shape', 'color', 'width', 'quickColors', 'pointer'\]\.includes\(fly\)/);
+  assert.match(toolbar, /radialToolSettings = \['pen', 'pencil', 'highlight', 'eraser', 'shape', 'color', 'width', 'quickColors'\]/);
   assert.doesNotMatch(toolbar, /button-radial-toggle-pointer/);
   assert.match(settings, /\['laser-line', 'خط ليزر', 'Laser line'\]/);
   assert.match(settings, /input-pointer-trail-duration/);
@@ -86,7 +86,7 @@ test('laser-line style is selectable after pointer activation and saved in point
 test('selecting any tool turns off the active presenter pointer', async () => {
   const workspace = await readSource('pages/workspace.tsx');
   assert.match(workspace, /const stopPresenter = useCallback\(\(\) => \{\s*if \(!presenterOn && !remote\.presenter\.visible\) return;\s*setPresenterOn\(false\);\s*remote\.setPresenter\(\{ visible: false \}\);/);
-  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool\) => \{\s*setZoomPickMode\(null\);\s*if \(tool === 'select'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\) \{\s*switchInputMode\('write'\);/);
+  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool(?:,\s*temporarySelection = false)?\) => \{\s*setPersistentSelectionMode\(tool === 'select' && !temporarySelection\);[\s\S]*?if \(tool === 'select'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\) \{\s*switchInputMode\('write'\);/);
   assert.match(workspace, /toolPen: \(\) => \{\s*if \(prefs\.tool === 'pen'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) switchInputMode\('write'\);/);
 });
 

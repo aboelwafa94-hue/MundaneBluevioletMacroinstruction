@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EdgeZoneMiniPreview, EdgeZonePreview } from '@/components/edge-zone-preview';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Clock, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
@@ -30,11 +31,18 @@ import { useCalculator, updateCalculatorPreferences } from '@/components/calcula
 import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
 import type { WhiteboardCustomPreset } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
+import {
+  DEFAULT_PERFORMANCE_SETTINGS, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings,
+} from '@/lib/performance-settings';
+import { clearFrameTiming, readFrameTiming } from '@/lib/frame-timing';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
 } from '@/lib/workspace-file-drawer';
+import {
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_LIMITS, EDGE_ZONE_SETTINGS_KEY, normalizeEdgeZoneSettings, type EdgeZoneSettings,
+} from '@/lib/edge-zone-settings';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
   pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
@@ -74,8 +82,11 @@ import {
   resetInputModeButtonPosition, SCREEN_TOUCH_GESTURE_ACTIONS, TACT_GESTURE_ACTIONS,
 } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
-import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
+import { ModeButtonPositionSettings, TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
+import { settingsPenSectionTitle, settingsPlatform, settingsSectionVisible } from '@/lib/settings-platform';
 import { SystemControlBarSettings } from '@/components/system-control-bar-settings';
+import { StealthClockSettingsCard } from '@/components/stealth-clock-settings';
+import { ExamClockSettingsCard } from '@/components/exam-clock-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
   type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
@@ -86,9 +97,23 @@ import {
   type SmartDockConfig, type SmartDockEntry,
 } from '@/lib/smart-dock-settings';
 import {
-  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, requestPersistence,
+  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, isEncryptedBackupFile, requestPersistence, restoreDeletedDocument,
   storageEstimate,
 } from '@/lib/db';
+import type { DocMeta } from '@/lib/db';
+import {
+  AUTO_BACKUP_INTERVAL_OPTIONS, chooseAutoBackupFolder, deleteAutoBackup, describeAutoBackupFolder, folderBackupSupported, listAutoBackupMetas, loadAutoBackupSettings,
+  restoreAutoBackupSnapshot, runAutoBackup, saveAutoBackupSettings,
+  type AutoBackupMeta, type AutoBackupSettings,
+} from '@/lib/auto-backup';
+import {
+  exportLessonPackage, importLessonPackage, isEncryptedLessonFile, listLessonChoices, readLessonPackageFile,
+  type LessonImportMode,
+} from '@/lib/lesson-package';
+import { saveLessonPackageFile } from '@/lib/lesson-package-file';
+import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
+import { AUDIT_LOG_LIMIT, listAuditEvents, logAuditEvent, verifyAuditChain, type AuditChainResult, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
+import { clearTrash, listTrashEntries, removeTrashEntry, TRASH_ENTRY_LIMIT, type TrashEntry } from '@/lib/trash';
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
@@ -117,7 +142,6 @@ const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const LIBRARY_KEY = LIBRARY_PREFERENCES_KEY;
 const WORKSPACE_KEY = 'aew:multi-workspace';
-const PERFORMANCE_KEY = 'aew:performance';
 const INPUT_MODE_KEY = 'aew:input-mode';
 const CALCULATOR_KEY = 'aew:calculator';
 
@@ -136,7 +160,6 @@ type WorkspaceState = {
   maximizedPane: 'primary' | 'secondary' | null;
   floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
 };
-type PerformanceSettings = { renderQuality: 'economy' | 'balanced'; renderNeighbors: boolean };
 type CalculatorPreferences = { mode: 'deg' | 'rad'; fraction: boolean; showHist: boolean; history: Array<{ expr: string; value: number }> };
 
 const DEFAULT_TOOL_PREFS: ToolPrefs = {
@@ -150,7 +173,6 @@ const DEFAULT_PRESETS: PenPreset[] = [
   { brush: 'pencil', color: INK_COLORS[1], level: 0, width: BRUSH_WIDTHS.pencil[0] },
   { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
 ];
-const DEFAULT_PERFORMANCE: PerformanceSettings = { renderQuality: 'economy', renderNeighbors: false };
 const PDF_TIMING_METRICS = [
   { key: 'open', label: 'فتح المستند' },
   { key: 'firstPage', label: 'ظهور الصفحة الأولى' },
@@ -179,9 +201,9 @@ const navGroups: SettingsNavigationSection[] = [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
       { id: 'scientific-library', label: 'المكتبة العلمية', description: 'الرسوم والصور العلمية وإدراجها في السبورة', icon: Sigma },
-      { id: 'radial', label: 'الشريط العائم والراديال', description: 'التخطيط والحجم والشفافية وترتيب الراديال', icon: SlidersHorizontal },
-      { id: 'toolbar-customize', label: 'تخصيص Smart Dock', description: 'تثبيت الحواف وإدارة الأدوات والترتيب', icon: LayoutGrid },
+      { id: 'radial', label: 'الشريط والأدوات', description: 'التخطيط والراديال وFloating Bar وSmart Dock', icon: SlidersHorizontal },
       { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
+      { id: 'clock', label: 'الساعة', description: 'الساعة الهادئة أثناء ملء الشاشة', icon: Clock },
     ],
   },
     {
@@ -221,7 +243,7 @@ const navEnglish: Record<string, [string, string]> = {
   pdf: ['عارض PDF', 'PDF viewer'],
   annotation: ['أدوات التعليق', 'Annotation tools'],
   'scientific-library': ['المكتبة العلمية', 'Scientific library'],
-  radial: ['الشريط العائم والراديال', 'Floating toolbar & radial'],
+  radial: ['الشريط والأدوات', 'Toolbar & tools'],
   'toolbar-customize': ['تخصيص Smart Dock', 'Customize Smart Dock'],
   tact: ['قلم TACT', 'Pen settings'],
   whiteboard: ['السبورة البيضاء', 'Whiteboard'],
@@ -238,6 +260,7 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   appearance: ['السمة والألوان وكثافة الواجهة', 'Theme, colors, and interface density'],
   library: ['الترتيب والمجلدات والاستيراد', 'Sorting, folders, and import'],
   advice: ['النصائح والصور والعرض أثناء الشرح', 'Advice, images, and classroom display'],
+  clock: ['الساعة الهادئة أثناء ملء الشاشة', 'Stealth clock in fullscreen'],
   pdf: ['التكبير والتمرير وعرض الصفحات', 'Zoom, scrolling, and page display'],
   annotation: ['أقلام وألوان وسماكة وأشكال', 'Pens, colors, thickness, and shapes'],
   'scientific-library': ['الرسوم والصور العلمية وإدراجها في السبورة', 'Browse scientific diagrams and add them to the whiteboard'],
@@ -259,6 +282,8 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   language: ['لغة التطبيق', 'App language', 'التبديل بين العربية والإنجليزية لكل الواجهة.', 'Switch the interface between Arabic and English.'],
   english: ['تسميات إنجليزية مساعدة / English labels', 'Secondary English labels', 'إظهار الإنجليزية أسفل النصوص العربية.', 'Show English beside Arabic labels.'],
   startup: ['استعادة آخر مستند عند بدء التشغيل', 'Restore last document on startup', 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.', 'Open the library or resume the last document.'],
+  'stealth-clock': ['الساعة الهادئة', 'Stealth clock', 'ساعة صغيرة هادئة تظهر عند الحاجة في أحد الأركان أثناء ملء الشاشة، مع اختيار المدينة والمنطقة الزمنية ونظام 12/24 ساعة.', 'A small quiet clock that appears on demand in a screen corner during fullscreen, with city, timezone, and 12/24-hour options.'],
+  'exam-clock': ['ساعة الامتحان', 'Exam clock', 'عدّاد تنازلي كبير في منتصف الشاشة بمدة أو وقت انتهاء، مع تنبيه بصري هادئ عند اقتراب النهاية.', 'A large center-screen countdown by duration or end time, with a calm visual alert near the end.'],
   'confirm-delete': ['تأكيد قبل الحذف', 'Confirm before deleting', 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.', 'Ask before deleting a file or folder.'],
   'board-background': ['خلفية السبورة', 'Whiteboard background', 'اختيار السبورة البيضاء أو السوداء.', 'Choose a light or dark whiteboard.'],
   'whiteboard-display-default': ['طريقة عرض السبورة الافتراضية', 'Default whiteboard display', 'تُطبق على كل الملفات ما لم تضبط عرضًا خاصًا لملف.', 'Applies to all files unless a file has its own view settings.'],
@@ -302,9 +327,12 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'workspace-file-drawer': ['درج الملفات والسحب من الحافة', 'File drawer and edge gestures', 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.', 'Choose a handle or edge gesture and assign each side.'],
   'render-quality': ['جودة العرض والذاكرة', 'Rendering quality and memory', 'تقليل كثافة العرض أو استخدام توازن أعلى.', 'Reduce rendering load or choose higher quality.'],
   'pdf-diagnostics': ['قياسات سرعة PDF', 'PDF performance metrics', 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.', 'Local timings for open, first page, navigation, and switching.'],
+  'frame-timing': ['قياس معدل الإطارات', 'Frame timing', 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.', 'Frame times while scrolling a document, stored on this device only.'],
   'pdf-runtime-check': ['تشخيص استيراد PDF', 'PDF import diagnostics', 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.', 'Local PDF.js and WebView2 test; no filenames or data are sent.'],
   'backup-export': ['تصدير نسخة محلية', 'Export local backup', 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.', 'Export documents, source files, and settings as JSON.'],
   'backup-import': ['استعادة نسخة محلية', 'Restore local backup', 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.', 'Restore local data from a selected backup.'],
+  'lesson-transfer': ['نقل درس', 'Lesson transfer', 'تصدير درس واحد بكتابه وكتابتك وصفحات السبورة واستيراده دون استبدال المكتبة.', 'Export one lesson with its book, annotations and board pages and import it without replacing the library.'],
+  'auto-backup': ['نسخ احتياطي تلقائي', 'Automatic backup', 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.', 'Periodic internal copy of annotations, boards, document records and settings.'],
   'erase-data': ['حذف بيانات المكتبة', 'Delete library data', 'حذف المستندات والتعليقات المحلية بعد التأكيد.', 'Delete local documents and annotations after confirmation.'],
   'radial-layout-note': ['ملاحظات تخطيط الراديال', 'Radial layout notes', 'التخطيطات المتاحة وإعدادات تخصيص الراديال.', 'Available layouts and radial customization options.'],
   'input-device-profile': ['ملف جهاز الإدخال', 'Input device profile', 'اختر ملف الإدخال المناسب دون افتراض خصائص غير مرصودة.', 'Choose an input profile without assuming unreported capabilities.'],
@@ -347,8 +375,10 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
   { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
-  { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
-  { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
+  { id: 'smart-dock-tools', categoryId: 'radial', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
+  { id: 'smart-dock-docking', categoryId: 'radial', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
+  { id: 'stealth-clock', categoryId: 'clock', title: 'الساعة الهادئة', description: 'ساعة شفافة تظهر عند المرور على ركن الشاشة في وضع ملء الشاشة وتختفي تلقائيًا.' },
+  { id: 'exam-clock', categoryId: 'clock', title: 'ساعة الامتحان', description: 'عدّاد تنازلي كبير في منتصف الشاشة يستمر حتى عند إخفائه.' },
   { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
   { id: 'tact-input-shortcuts', categoryId: 'tact', title: 'اختصارات إيماءات قلم TACT', description: 'اختياري: ضغط مطوّل أو نقر مزدوج لتبديل الوضع والممحاة والتراجع والآلة الحاسبة.' },
   { id: 'button-reset-mode-button-position', categoryId: 'tact', title: 'موضع زر WRITE / SCROLL العائم', description: 'اسحب الزر إلى أي موضع، واحفظ موقعه محليًا أو أعده إلى موضعه الأول.' },
@@ -363,15 +393,55 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'workspace-file-drawer', categoryId: 'workspace', title: 'درج الملفات والسحب من الحافة', description: 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.' },
   { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
   { id: 'pdf-diagnostics', categoryId: 'performance', title: 'قياسات سرعة PDF', description: 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.' },
+  { id: 'frame-timing', categoryId: 'performance', title: 'قياس معدل الإطارات', description: 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.' },
   { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
+  { id: 'lesson-transfer', categoryId: 'data', title: 'نقل درس', description: 'تصدير درس واحد بكتابه وكتابتك وصفحات السبورة واستيراده على جهاز آخر دون استبدال المكتبة.' },
+  { id: 'auto-backup', categoryId: 'data', title: 'نسخ احتياطي تلقائي', description: 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.' },
   { id: 'erase-data', categoryId: 'data', title: 'حذف بيانات المكتبة', description: 'حذف المستندات والتعليقات المحلية بعد التأكيد.' },
 ];
 
 function normalizeText(value: string) {
   return value.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 }
+
+const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
+  'backup.export': 'تصدير نسخة احتياطية',
+  'backup.export.encrypted': 'تصدير نسخة مشفرة',
+  'backup.import': 'استعادة نسخة احتياطية',
+  'backup.import.failed': 'فشل استعادة نسخة',
+  'library.erase': 'مسح المكتبة المحلية',
+  'document.delete': 'حذف مستند',
+  'document.restore': 'استعادة مستند من سلة المحذوفات',
+  'trash.purge': 'حذف نهائي من سلة المحذوفات',
+  'trash.empty': 'تفريغ سلة المحذوفات',
+  'sync.pairing.approved': 'قبول ربط جهاز',
+  'sync.peer.removed': 'إزالة جهاز مربوط',
+};
+
+type ToolbarTab = 'layout' | 'radial' | 'dock';
+function TabOnly({ tab, current, children }: { tab: ToolbarTab; current: ToolbarTab; children: ReactNode }) {
+  return tab === current ? <>{children}</> : null;
+}
+
+function autoBackupStatusText(settings: AutoBackupSettings): string {
+  const when = settings.lastRunAt
+    ? new Date(settings.lastRunAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
+  if (settings.lastStatus === 'saved' && when) return `آخر نسخة تلقائية: ${when} · ${formatBytes(settings.lastBytes)}`;
+  if (settings.lastStatus === 'skipped' && when) return `لا تغييرات جديدة منذ ${when}`;
+  if (settings.lastStatus === 'failed') return `فشلت آخر محاولة${settings.lastError ? `: ${settings.lastError}` : ''}`;
+  return 'لم تُنشأ نسخة تلقائية بعد.';
+}
+
+const AUTO_BACKUP_INTERVAL_LABELS: Record<number, string> = {
+  6: 'كل 6 ساعات',
+  12: 'كل 12 ساعة',
+  24: 'كل يوم',
+  72: 'كل 3 أيام',
+  168: 'كل أسبوع',
+};
 
 function SettingCard({
   id, title, description, children, collapsible = false, defaultExpanded = false,
@@ -631,38 +701,43 @@ export default function SettingsCenterPage() {
   );
   const isAndroidTauri = detectedInputRuntime.platform === 'android' && detectedInputRuntime.runtime === 'tauri';
   const isWindowsTauri = detectedInputRuntime.platform === 'windows' && detectedInputRuntime.runtime === 'tauri';
+  const settingsPlatformKind = settingsPlatform(detectedInputRuntime);
   const platformNavGroups = useMemo(() => {
-    if (!isAndroidTauri) return navGroups;
-    return navGroups
-      .map((group) => {
-        if (group.id === 'controls') {
-          return { ...group, items: group.items.filter((item) => item.id !== 'shortcuts') };
-        }
-        if (group.id === 'reading') {
-          return {
-            ...group,
-            items: group.items.map((item) => item.id === 'tact'
-              ? { ...item, label: 'إعدادات القلم', description: 'استجابة القلم واللمس وبيانات الضغط الفعلية' }
-              : item),
-          };
-        }
-        return group;
-      })
+    // One visibility table decides which sections exist on this platform.
+    const visible = navGroups
+      .map((group) => ({ ...group, items: group.items.filter((item) => settingsSectionVisible(item.id, settingsPlatformKind)) }))
       .filter((group) => group.items.length > 0);
-  }, [isAndroidTauri]);
-  const localizedNavGroups = useMemo(() => platformNavGroups.map((group) => ({
-    ...group,
-    title: navEnglish[group.id] ? t(...navEnglish[group.id]) : group.title,
-    items: group.items.map((item) => ({
-      ...item,
-      label: navEnglish[item.id] ? t(...navEnglish[item.id]) : item.label,
-      description: navDescriptionEnglish[item.id] ? t(...navDescriptionEnglish[item.id]) : item.description,
-    })),
-  })), [platformNavGroups, t]);
+    if (settingsPlatformKind !== 'android') return visible;
+    const penTitle = settingsPenSectionTitle(settingsPlatformKind);
+    return visible.map((group) => group.id === 'reading'
+      ? {
+        ...group,
+        items: group.items.map((item) => item.id === 'tact'
+          ? { ...item, label: penTitle.ar, description: 'استجابة القلم واللمس وبيانات الضغط الفعلية' }
+          : item),
+      }
+      : group);
+  }, [settingsPlatformKind]);
+  const localizedNavGroups = useMemo(() => {
+    const penTitle = settingsPenSectionTitle(settingsPlatformKind);
+    return platformNavGroups.map((group) => ({
+      ...group,
+      title: navEnglish[group.id] ? t(...navEnglish[group.id]) : group.title,
+      items: group.items.map((item) => ({
+        ...item,
+        // The translation table would otherwise rename the pen page back to TACT.
+        label: item.id === 'tact' && settingsPlatformKind === 'android'
+          ? t(penTitle.ar, penTitle.en)
+          : navEnglish[item.id] ? t(...navEnglish[item.id]) : item.label,
+        description: item.id === 'tact' && settingsPlatformKind === 'android'
+          ? t('استجابة القلم واللمس وبيانات الضغط الفعلية', 'Pen and touch response with the pressure values the device actually reports')
+          : navDescriptionEnglish[item.id] ? t(...navDescriptionEnglish[item.id]) : item.description,
+      })),
+    }));
+  }, [platformNavGroups, settingsPlatformKind, t]);
   const platformSearchIndex = useMemo(() => {
-    const visibleItems = isAndroidTauri
-      ? searchIndex.filter((item) => item.categoryId !== 'shortcuts' && item.id !== 'tact-input-shortcuts')
-      : searchIndex;
+    const visibleItems = searchIndex.filter((item) => settingsSectionVisible(item.categoryId, settingsPlatformKind)
+      && !(settingsPlatformKind === 'android' && item.id === 'tact-input-shortcuts'));
     return visibleItems.map((item) => {
       if (isAndroidTauri && item.id === 'tact-speed') {
         return { ...item, title: t('سرعة القلم والتنعيم', 'Android pen speed and smoothing'), description: t('ضبط استجابة قلم Android وتنعيم المسار.', 'Adjust Android pen response and stroke smoothing.') };
@@ -675,15 +750,25 @@ export default function SettingsCenterPage() {
         ? { ...item, title: t(translation[0], translation[1]), description: t(translation[2], translation[3]) }
         : item;
     });
-  }, [isAndroidTauri, t]);
+  }, [settingsPlatformKind, t]);
   const validSections = useMemo(
     () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id)).filter((id) => id !== 'scientific-library')),
     [localizedNavGroups],
   );
-  const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
+  const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : initialSection === 'toolbar-customize' ? 'radial' : 'general');
   const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
+  const [toolbarTab, setToolbarTab] = useState<ToolbarTab | null>(null);
+  useEffect(() => { setToolbarTab(null); }, [activeSection]);
+  const [smartPointerDrag, setSmartPointerDrag] = useState(false);
+  const smartPointerDragRef = useRef<{ index: number; pointerId: number } | null>(null);
   const [query, setQuery] = useState('');
   const [focusTarget, setFocusTarget] = useState<string | null>(() => params.get('focus'));
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (focusTarget === 'smart-dock-docking' || focusTarget === 'smart-dock-tools') setToolbarTab('dock');
+    else if (focusTarget === 'floating-bar-settings' || focusTarget === 'closed-radial-items' || focusTarget === 'toolbar-order') setToolbarTab('radial');
+    else if (focusTarget === 'toolbar-layout' || focusTarget === 'toolbar-opacity' || focusTarget === 'toolbar-icon-style') setToolbarTab('layout');
+  }, [focusTarget, activeSection]);
   const [saveAt, setSaveAt] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
@@ -693,6 +778,50 @@ export default function SettingsCenterPage() {
   const [storage, setStorage] = useState<Awaited<ReturnType<typeof storageEstimate>>>(null);
   const [storageBusy, setStorageBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [backupEncrypt, setBackupEncrypt] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
+  const [pendingBackupEncrypted, setPendingBackupEncrypted] = useState(false);
+  const [restorePassphrase, setRestorePassphrase] = useState('');
+  const [autoBackupSettings, setAutoBackupSettings] = useState<AutoBackupSettings>(() => loadAutoBackupSettings());
+  const [autoBackupList, setAutoBackupList] = useState<AutoBackupMeta[]>([]);
+  const [autoBackupBusy, setAutoBackupBusy] = useState(false);
+  const [confirmAutoRestore, setConfirmAutoRestore] = useState<string | null>(null);
+  const [lessonChoices, setLessonChoices] = useState<DocMeta[]>([]);
+  const [lessonDocId, setLessonDocId] = useState('');
+  const [lessonBusy, setLessonBusy] = useState(false);
+  const [lessonEncrypt, setLessonEncrypt] = useState(false);
+  const [lessonPassphrase, setLessonPassphrase] = useState('');
+  const [lessonImportFile, setLessonImportFile] = useState<File | null>(null);
+  const [lessonImportEncrypted, setLessonImportEncrypted] = useState(false);
+  const [lessonImportPassphrase, setLessonImportPassphrase] = useState('');
+  const [lessonImportMode, setLessonImportMode] = useState<LessonImportMode>('copy');
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditRefresh, setAuditRefresh] = useState(0);
+  const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
+  const [auditChain, setAuditChain] = useState<AuditChainResult | null>(null);
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+
+  useEffect(() => {
+    if (activeSection !== 'data') return;
+    let alive = true;
+    listAuditEvents(20)
+      .then((events) => { if (alive) setAuditEvents(events); })
+      .catch(() => { if (alive) setAuditEvents([]); });
+    listTrashEntries()
+      .then((entries) => { if (alive) setTrashEntries(entries); })
+      .catch(() => { if (alive) setTrashEntries([]); });
+    verifyAuditChain()
+      .then((result) => { if (alive) setAuditChain(result); })
+      .catch(() => { if (alive) setAuditChain(null); });
+    listLessonChoices()
+      .then((docs) => { if (alive) { setLessonChoices(docs); setLessonDocId((current) => current || docs[0]?.id || ''); } })
+      .catch(() => { if (alive) setLessonChoices([]); });
+    listAutoBackupMetas()
+      .then((metas) => { if (alive) setAutoBackupList(metas); })
+      .catch(() => { if (alive) setAutoBackupList([]); });
+    return () => { alive = false; };
+  }, [activeSection, auditRefresh]);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
   const [startupSplashSaving, setStartupSplashSaving] = useState(false);
   const [pendingStartupBackground, setPendingStartupBackground] = useState<File | null>(null);
@@ -760,9 +889,8 @@ export default function SettingsCenterPage() {
   const [librarySort, setLibrarySort] = useState(() => readJSON<{ sort?: string }>(LIBRARY_KEY, { sort: 'opened' }).sort ?? 'opened');
   const [libraryDensity, setLibraryDensity] = useState<LibraryDensity>(() =>
     normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_KEY, {}).density));
-  const [performance, setPerformance] = useState<PerformanceSettings>(() => ({
-    ...DEFAULT_PERFORMANCE, ...readJSON<Partial<PerformanceSettings>>(PERFORMANCE_KEY, {}),
-  }));
+  const [performance, setPerformance] = useState<PerformanceSettings>(readPerformanceSettings);
+  const [frameTimingSummary, setFrameTimingSummary] = useState(() => readFrameTiming());
   const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
   const androidPageRenderEvents = isAndroidTauri ? readAndroidPdfPageRenderEvents() : [];
@@ -791,6 +919,8 @@ export default function SettingsCenterPage() {
   }));
   const [workspaceFileDrawer, setWorkspaceFileDrawer] = useState<WorkspaceFileDrawerSettings>(() =>
     normalizeWorkspaceFileDrawerSettings(readJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS)));
+  const [edgeZone, setEdgeZone] = useState<EdgeZoneSettings>(() =>
+    normalizeEdgeZoneSettings(readJSON(EDGE_ZONE_SETTINGS_KEY, DEFAULT_EDGE_ZONE_SETTINGS)));
   const [calculatorPrefs, setCalculatorPrefs] = useState<CalculatorPreferences>(() => {
     const saved = readJSON<Partial<CalculatorPreferences>>(CALCULATOR_KEY, {});
     return {
@@ -849,7 +979,7 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(PEN_PRESETS_KEY, penPresets); }, [penPresets]);
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
   useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort, density: libraryDensity }); }, [librarySort, libraryDensity]);
-  useEffect(() => { writeJSON(PERFORMANCE_KEY, performance); }, [performance]);
+  useEffect(() => { writePerformanceSettings(performance); }, [performance]);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
@@ -857,17 +987,31 @@ export default function SettingsCenterPage() {
   useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
   useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawer); }, [workspaceFileDrawer]);
+  useEffect(() => { writeJSON(EDGE_ZONE_SETTINGS_KEY, edgeZone); }, [edgeZone]);
 
   const markSaved = () => setSaveAt(Date.now());
+  const [circuitShortcutShown, setCircuitShortcutShown] = useState(() => {
+    try { return localStorage.getItem('aew:workspace-circuit-lab-shortcut-enabled') === '1'; } catch { return false; }
+  });
+  const updateCircuitShortcutShown = (on: boolean) => {
+    setCircuitShortcutShown(on);
+    try {
+      localStorage.setItem('aew:workspace-circuit-lab-shortcut-enabled', on ? '1' : '0');
+      if (on) localStorage.removeItem('aew:workspace-circuit-lab-shortcut-dismissed');
+    } catch { /* optional preference */ }
+    markSaved();
+  };
   const updateAndroidInputPreferences = (patch: {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
+    penBodyDoubleTap?: Partial<AndroidInputPreferences['penBodyDoubleTap']>;
     multiTouchGestures?: ScreenTouchGesturePatch;
   }) => {
     const next = normalizeAndroidInputPreferences({
       ...androidInputPreferences,
       ...patch,
       penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
+      penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, ...patch.penBodyDoubleTap },
       multiTouchGestures: mergeScreenTouchGestureSettings(
         androidInputPreferences.multiTouchGestures,
         patch.multiTouchGestures ?? {},
@@ -1303,8 +1447,9 @@ export default function SettingsCenterPage() {
           ...DEFAULT_WORKSPACE, openIds: current.openIds, primaryId: current.primaryId,
         }));
         setWorkspaceFileDrawer({ ...DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS });
+        setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS });
         break;
-      case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE }); break;
+      case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE_SETTINGS }); break;
       default: break;
     }
     markSaved();
@@ -1344,17 +1489,24 @@ export default function SettingsCenterPage() {
     }
   };
 
+  const backupPassphraseReady = backupPassphrase.length >= MIN_BACKUP_PASSPHRASE_LENGTH
+    && backupPassphrase === backupPassphraseConfirm;
+
   const downloadBackup = async () => {
+    if (backupEncrypt && !backupPassphraseReady) {
+      toast({ title: t('كلمة المرور غير مكتملة', 'Passphrase incomplete'), description: t(`استخدم ${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل وطابق الحقلين.`, `Use at least ${MIN_BACKUP_PASSPHRASE_LENGTH} characters and match both fields.`), variant: 'destructive' });
+      return;
+    }
     setBackupBusy(true);
     try {
-      const blob = await exportLocalBackup();
+      const blob = await exportLocalBackup(backupEncrypt ? { passphrase: backupPassphrase } : undefined);
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = `abu-el-wafa-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = `abu-el-wafa-backup-${new Date().toISOString().slice(0, 10)}${backupEncrypt ? '-encrypted' : ''}.json`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-      toast({ title: t('تم إنشاء النسخة الاحتياطية', 'Backup created'), description: formatBytes(blob.size) });
+      toast({ title: backupEncrypt ? t('تم إنشاء النسخة المشفرة', 'Encrypted backup created') : t('تم إنشاء النسخة الاحتياطية', 'Backup created'), description: formatBytes(blob.size) });
     } catch (error) {
       toast({ title: t('تعذر إنشاء النسخة', 'Could not create backup'), description: (error as Error).message, variant: 'destructive' });
     } finally {
@@ -1362,11 +1514,66 @@ export default function SettingsCenterPage() {
     }
   };
 
+  const selectBackupFile = async (file: File | null) => {
+    setPendingBackup(file);
+    setRestorePassphrase('');
+    setPendingBackupEncrypted(file ? await isEncryptedBackupFile(file) : false);
+  };
+
+  const refreshTrash = async () => {
+    try { setTrashEntries(await listTrashEntries()); } catch { setTrashEntries([]); }
+  };
+
+  const restoreTrashEntry = async (entry: TrashEntry) => {
+    try {
+      await restoreDeletedDocument(entry.id);
+      await refreshTrash();
+      setAuditRefresh((value) => value + 1);
+      toast({ title: t('تمت استعادة المستند', 'Document restored'), description: entry.title });
+    } catch (error) {
+      toast({ title: t('تعذر استعادة المستند', 'Could not restore the document'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const purgeTrashEntry = async (entry: TrashEntry) => {
+    await removeTrashEntry(entry.id);
+    await logAuditEvent('trash.purge', { docId: entry.docId, title: entry.title });
+    await refreshTrash();
+    setAuditRefresh((value) => value + 1);
+    toast({ title: t('تم الحذف نهائيًا', 'Permanently deleted'), description: entry.title });
+  };
+
+  const emptyTrash = async () => {
+    const count = trashEntries.length;
+    await clearTrash();
+    await logAuditEvent('trash.empty', { count });
+    setConfirmEmptyTrash(false);
+    await refreshTrash();
+    setAuditRefresh((value) => value + 1);
+    toast({ title: t('تم تفريغ سلة المحذوفات', 'Trash emptied') });
+  };
+
+  const downloadAuditLog = async () => {
+    try {
+      const events = await listAuditEvents(AUDIT_LOG_LIMIT);
+      const blob = new Blob([JSON.stringify({ format: 'abu-el-wafa-audit-log', version: 1, exportedAt: new Date().toISOString(), events }, null, 2)], { type: 'application/json' });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = `abu-el-wafa-audit-log-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      toast({ title: t('تم تنزيل سجل الأحداث', 'Audit log downloaded'), description: `${events.length}` });
+    } catch (error) {
+      toast({ title: t('تعذر تنزيل السجل', 'Could not download the audit log'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
   const restoreBackup = async () => {
     if (!pendingBackup) return;
     setBackupBusy(true);
     try {
-      await importLocalBackup(pendingBackup);
+      await importLocalBackup(pendingBackup, pendingBackupEncrypted ? { passphrase: restorePassphrase } : undefined);
       toast({ title: t('تمت استعادة النسخة المحلية', 'Local backup restored') });
       setConfirmRestore(false);
       window.setTimeout(() => window.location.reload(), 120);
@@ -1375,6 +1582,110 @@ export default function SettingsCenterPage() {
     } finally {
       setBackupBusy(false);
     }
+  };
+
+  const exportLesson = async () => {
+    if (!lessonDocId) return;
+    if (lessonEncrypt && lessonPassphrase.length < MIN_BACKUP_PASSPHRASE_LENGTH) {
+      toast({ title: 'كلمة المرور قصيرة', description: `استخدم ${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل.`, variant: 'destructive' });
+      return;
+    }
+    setLessonBusy(true);
+    try {
+      const { blob, fileName, pages } = await exportLessonPackage(lessonDocId, lessonEncrypt ? { passphrase: lessonPassphrase } : undefined);
+      const outcome = await saveLessonPackageFile(blob, fileName);
+      if (outcome !== 'cancelled') toast({ title: 'تم تصدير الدرس', description: `${pages} صفحة بكتابتها · ${formatBytes(blob.size)}` });
+    } catch (error) {
+      toast({ title: 'تعذر تصدير الدرس', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setLessonBusy(false);
+    }
+  };
+
+  const selectLessonFile = async (file: File | null) => {
+    setLessonImportFile(file);
+    setLessonImportPassphrase('');
+    setLessonImportEncrypted(file ? await isEncryptedLessonFile(file) : false);
+  };
+
+  const importLesson = async () => {
+    if (!lessonImportFile) return;
+    setLessonBusy(true);
+    try {
+      const { lesson } = await readLessonPackageFile(lessonImportFile, lessonImportPassphrase);
+      const result = await importLessonPackage(lesson, lessonImportMode);
+      toast({
+        title: result.mode === 'replace' ? 'تم تحديث الدرس' : result.existed ? 'تم استيراد الدرس كنسخة جديدة' : 'تم استيراد الدرس',
+        description: `${result.title} · ${result.pages} صفحة بكتابتها`,
+      });
+      setLessonImportFile(null);
+      setLessonChoices(await listLessonChoices());
+    } catch (error) {
+      toast({ title: 'تعذر استيراد الدرس', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setLessonBusy(false);
+    }
+  };
+
+  const refreshAutoBackups = () => {
+    listAutoBackupMetas().then(setAutoBackupList).catch(() => setAutoBackupList([]));
+  };
+
+  const createAutoBackupNow = async () => {
+    setAutoBackupBusy(true);
+    try {
+      const result = await runAutoBackup({ force: true });
+      setAutoBackupSettings(loadAutoBackupSettings());
+      refreshAutoBackups();
+      if (result.status === 'saved') {
+        toast({ title: 'تم إنشاء نسخة تلقائية', description: formatBytes(result.bytes) });
+      } else if (result.status === 'skipped') {
+        toast({ title: 'لا تغييرات جديدة', description: 'النسخة الأخيرة مطابقة للبيانات الحالية.' });
+      } else if (result.status === 'failed') {
+        toast({ title: 'تعذر إنشاء النسخة التلقائية', description: result.error, variant: 'destructive' });
+      }
+    } finally {
+      setAutoBackupBusy(false);
+    }
+  };
+
+  const restoreAutoBackup = async () => {
+    const snapshotId = confirmAutoRestore;
+    if (!snapshotId) return;
+    setAutoBackupBusy(true);
+    try {
+      const result = await restoreAutoBackupSnapshot(snapshotId);
+      const missing = result.missingDocs > 0 ? ` · ${result.missingDocs} ملف غير موجود في المكتبة` : '';
+      toast({ title: 'تمت استعادة التعليقات', description: `${result.restoredPages} صفحة في ${result.restoredDocs} ملف${missing}` });
+      setConfirmAutoRestore(null);
+      refreshAutoBackups();
+    } catch (error) {
+      toast({ title: 'تعذرت استعادة النسخة التلقائية', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setAutoBackupBusy(false);
+    }
+  };
+
+  const pickAutoBackupFolder = async () => {
+    try {
+      const folder = await chooseAutoBackupFolder();
+      if (folder) {
+        setAutoBackupSettings(loadAutoBackupSettings());
+        toast({ title: 'تم اختيار مجلد النسخ', description: folder });
+        if (loadAutoBackupSettings().enabled) await createAutoBackupNow();
+      }
+    } catch (error) {
+      toast({ title: 'تعذر اختيار المجلد', description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const clearAutoBackupFolder = () => {
+    setAutoBackupSettings(saveAutoBackupSettings({ folderPath: null, folderLastSignature: null, folderLastError: null }));
+  };
+
+  const removeAutoBackupSnapshot = async (snapshotId: string) => {
+    await deleteAutoBackup(snapshotId).catch(() => undefined);
+    refreshAutoBackups();
   };
 
   const searchProps = {
@@ -1443,6 +1754,9 @@ export default function SettingsCenterPage() {
             <ChoiceButtons value={settings.startupBehavior} testPrefix="startup-behavior" onChange={(value) => updateSetting('startupBehavior', value as Settings['startupBehavior'])}
               options={[{ value: 'library', label: t('المكتبة', 'Library') }, { value: 'last-document', label: t('آخر مستند', 'Last document') }]} />
             <p className="mt-2 text-xs text-muted-foreground">{t('عند اختيار «آخر مستند»، تحفظ المكتبة آخر مستند فُتح وتعيد فتحه في بداية الجلسة التالية.', 'When selected, the app reopens the last document in the next session.')}</p>
+          </SettingCard>
+          <SettingCard id="circuit-lab-shortcut" title={t('اختصار مختبر الدوائر', 'Circuit lab shortcut')}>
+            <ToggleField testId="toggle-circuit-lab-shortcut" label={t('إظهار اختصار مختبر الدوائر بجانب تبويبات المستندات', 'Show the circuit lab shortcut next to the document tabs')} checked={circuitShortcutShown} onChange={updateCircuitShortcutShown} />
           </SettingCard>
           <SettingCard id="confirm-delete" title={t('تأكيد قبل الحذف', 'Confirm before deleting')}>
             <ToggleField testId="toggle-confirm-delete" label={t('اطلب تأكيدًا قبل حذف مستند أو مجلد', 'Ask before deleting a document or folder')} checked={settings.confirmBeforeDelete} onChange={(v) => updateSetting('confirmBeforeDelete', v)} />
@@ -2060,7 +2374,7 @@ export default function SettingsCenterPage() {
                 testId="document-highlight-size" label="سماكة الماركر الدقيقة" color={toolPrefs.toolColors.highlight} />
               <ToolSizeControl value={toolPrefs.toolSizes.eraser} min={2} max={128}
                 onChange={(eraser) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, eraser } })}
-                testId="document-eraser-size" label="حجم الممحاة الدقيق" color={toolPrefs.ink} />
+                testId="document-eraser-size" label="حجم الممحاة الدقيق" color={toolPrefs.ink} kind="eraser" />
               <ToolSizeControl value={toolPrefs.toolSizes.shape} min={0.25} max={24}
                 onChange={(shape) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, shape } })}
                 testId="document-shape-size" label="سماكة الأشكال الدقيقة" color={toolPrefs.toolColors.shape} />
@@ -2075,12 +2389,21 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
-      case 'system-control-bar': return (
+      case 'system-control-bar': return settingsSectionVisible('system-control-bar', settingsPlatformKind) ? (
         <div className="space-y-3">
           <SystemControlBarSettings />
         </div>
+      ) : null;
+      case 'clock': return (
+        <div className="space-y-3">
+          <StealthClockSettingsCard />
+          <ExamClockSettingsCard />
+        </div>
       );
-      case 'radial': {
+      case 'radial':
+      case 'toolbar-customize': {
+        const toolbarTabNow: ToolbarTab = toolbarTab ?? (activeSection === 'toolbar-customize' || toolbar.style === 'smart-dock' ? 'dock' : 'layout');
+        const radialPart = (() => {
         const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
         const availableRadialOrderTools = isRadialToolbar
           ? RADIAL_TOOL_CATALOG.filter((item) => !toolbarPresentation.radialOrder.includes(item.id))
@@ -2127,15 +2450,26 @@ export default function SettingsCenterPage() {
         };
         return (
         <div className="space-y-3">
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="Smart Dock والراديال والشريط الأفقي تخطيطات منفصلة، ولكل منها موضعها وإعداداتها.">
             <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
               options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }, { value: 'smart-dock', label: 'Smart Dock' }]} />
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
+          <SettingCard id="toolbar-icon-style" title="شكل أيقونات الأدوات" description="إعداد واحد مشترك: يغيّر أيقونات Floating Bar وHuawei Radial وSmart Dock معًا.">
+            <SelectField testId="select-toolbar-icon-style" label="رسومات الأدوات"
+              value={toolbarPresentation.floatingBarIconStyle}
+              onChange={(style) => updateToolbarPresentation({ floatingBarIconStyle: style as ToolbarPresentation['floatingBarIconStyle'], radialIconStyle: style as ToolbarPresentation['radialIconStyle'] })}
+              options={[{ value: 'modern3d', label: 'Modern 3D · أدوات واقعية' }, { value: 'classic', label: 'Classic · أيقونات خطية' }]} />
+          </SettingCard>
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style === 'compact' && <SettingCard id="floating-bar-settings" title="إعدادات Floating Bar" description="هذه الإعدادات تخص Floating Bar فقط، ولا تغيّر Huawei Radial أو Smart Dock.">
             <div className="space-y-4">
               <SelectField testId="select-floating-bar-icon-style" label="رسومات الأدوات"
                 value={toolbarPresentation.floatingBarIconStyle}
-                onChange={(floatingBarIconStyle) => updateToolbarPresentation({ floatingBarIconStyle: floatingBarIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
+                onChange={(floatingBarIconStyle) => updateToolbarPresentation({ floatingBarIconStyle: floatingBarIconStyle as ToolbarPresentation['floatingBarIconStyle'], radialIconStyle: floatingBarIconStyle as ToolbarPresentation['radialIconStyle'] })}
                 options={[{ value: 'modern3d', label: 'Modern 3D · أدوات واقعية' }, { value: 'classic', label: 'Classic · أيقونات خطية' }]} />
               <SelectField testId="select-floating-bar-theme" label="مظهر الخلفية"
                 value={toolbarPresentation.floatingBarTheme}
@@ -2152,11 +2486,13 @@ export default function SettingsCenterPage() {
                 onChange={(barVisibleCount) => updateToolbarPresentation({ barVisibleCount })} />
             </div>
           </SettingCard>}
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="toolbar-opacity" title="حجم الأشرطة وشفافيتها وموضعها">
             <div className="space-y-4">
               {toolbar.style !== 'compact' && <SelectField testId="select-radial-icon-style" label={t('مظهر أيقونات Huawei Radial', 'Huawei radial icon style')}
                 value={toolbarPresentation.radialIconStyle}
-                onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'] })}
+                onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'], floatingBarIconStyle: radialIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
                 options={[{ value: 'classic', label: 'Classic' }, { value: 'modern3d', label: 'Modern 3D' }]} />}
               {toolbar.style !== 'compact' && <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />}
               {toolbar.style !== 'compact' && <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
@@ -2209,13 +2545,15 @@ export default function SettingsCenterPage() {
                   onChange={(floatingBarAutoCollapseDelay) => updateToolbarPresentation({ floatingBarAutoCollapseDelay })} />}
               </>}
               {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-theme" label="مظهر الشريط" value={toolbarPresentation.theme} onChange={(theme) => updateToolbarPresentation({ theme: theme as ToolbarPresentation['theme'] })}
-                options={[{ value: 'dark', label: 'داكن' }, { value: 'light', label: 'فاتح' }]} />
+                options={[{ value: 'auto', label: 'تلقائي (مثل مظهر التطبيق)' }, { value: 'light', label: 'فاتح' }, { value: 'dark', label: 'داكن' }]} />
               }
               {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-animation" label="سرعة الحركة" value={toolbarPresentation.animationSpeed} onChange={(animationSpeed) => updateToolbarPresentation({ animationSpeed: animationSpeed as ToolbarPresentation['animationSpeed'] })}
                 options={[{ value: 'fast', label: 'سريعة' }, { value: 'normal', label: 'عادية' }, { value: 'slow', label: 'هادئة' }]} />
               }
             </div>
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="system-control-bar-shortcut" title={t('تبحث عن System Control Bar؟', 'Looking for System Control Bar?')}
             description={t('إعداداته لها قسم مستقل في القائمة الجانبية لتسهيل الوصول إليها.', 'Its settings have a separate section in the sidebar for quick access.')}>
             <button type="button" data-testid="button-open-system-control-bar-settings"
@@ -2224,12 +2562,16 @@ export default function SettingsCenterPage() {
               {t('فتح إعدادات شريط النظام', 'Open System Control Bar settings')}
             </button>
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}
               onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}
             />
           </SettingCard>}
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style !== 'smart-dock' && <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها"
             description={toolbar.style === 'compact'
               ? 'رتّب أدوات Floating Bar وأضف فواصل مستقلة؛ لن يتغير ترتيب الراديال.'
@@ -2319,17 +2661,11 @@ export default function SettingsCenterPage() {
               ))}
             </div>
           </SettingCard>}
-          <SettingCard id="radial-layout-note" title="إدارة Smart Dock">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">تخصيص Dock لا يغيّر تخطيطي Huawei MatePad أو الراديال المقسّم أو Floating Bar.</p>
-              <button type="button" data-testid="button-manage-smart-dock" onClick={() => setActiveSection('toolbar-customize')}
-                className="rounded-lg bg-secondary px-4 py-2 text-sm hover:bg-secondary/80">تخصيص Smart Dock</button>
-            </div>
-          </SettingCard>
+          </TabOnly>
         </div>
       );
-      }
-      case 'toolbar-customize': {
+        })();
+        const dockPart = (() => {
         const smartVertical = smartDock.edge === 'left' || smartDock.edge === 'right';
         const availableSmartItems = SMART_DOCK_CATALOG.filter((item) => !smartDock.items.includes(item.id));
         const smartEntryName = (entry: SmartDockEntry) => entry === 'separator'
@@ -2396,7 +2732,7 @@ export default function SettingsCenterPage() {
                 </div>
                 <div className="rounded-xl border border-border bg-secondary p-4">
                   <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground"><span>معاينة مباشرة</span><span>{smartDock.edge === 'top' || smartDock.edge === 'bottom' ? 'أفقي' : 'رأسي'} · {smartDock.opacity}%</span></div>
-                  <div data-testid="smart-dock-live-preview" data-toolbar-theme={toolbarPresentation.theme} data-edge={smartDock.edge} className={cn('dock-preview mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
+                  <div data-testid="smart-dock-live-preview" data-toolbar-theme={toolbarPresentation.theme === 'auto' ? (typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light') : toolbarPresentation.theme} data-edge={smartDock.edge} className={cn('dock-preview mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
                     style={{ opacity: smartDock.opacity / 100, gap: `${Math.max(1, smartDock.spacing)}px` }}>
                     {smartDock.state === 'collapsed' ? <span className="rounded-full bg-[hsl(var(--gold)/.7)] px-5 py-1 text-[10px] text-background">مقبض إظهار</span> : smartDock.items.map((entry, index) => {
                       if (entry === 'separator' || entry === 'group') return <span key={`${entry}-preview-${index}`} aria-hidden className={cn('shrink-0 bg-[hsl(var(--gold)/.7)]', smartVertical ? 'h-px w-5' : 'h-5 w-px')} />;
@@ -2408,16 +2744,34 @@ export default function SettingsCenterPage() {
                   </div>
                 </div>
                 <div className="grid gap-4 lg:grid-cols-2">
-                  <div data-testid="smart-dock-current-list" onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, smartDock.items.length)}
+                  <div data-testid="smart-dock-current-list"
+                    onPointerMove={(event) => {
+                      const drag = smartPointerDragRef.current;
+                      if (!drag || event.pointerId !== drag.pointerId) return;
+                      const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-smart-row]'));
+                      let target = drag.index;
+                      rows.forEach((row, i) => { const r = row.getBoundingClientRect(); if (event.clientY >= r.top && event.clientY <= r.bottom) target = i; });
+                      if (target !== drag.index) { moveSmartDockEntry(drag.index, target); drag.index = target; setDragSmartIndex(target); }
+                    }}
+                    onPointerUp={() => { smartPointerDragRef.current = null; setSmartPointerDrag(false); setDragSmartIndex(null); }}
+                    onPointerCancel={() => { smartPointerDragRef.current = null; setSmartPointerDrag(false); setDragSmartIndex(null); }}
+                    onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, smartDock.items.length)}
                     className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
                     <h3 className="text-sm font-semibold">على الشريط · {smartDock.items.length}</h3>
                     {smartDock.items.length === 0 && <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">الشريط فارغ. أضف أدوات من القائمة المجاورة.</p>}
                     {smartDock.items.map((entry, index) => (
-                      <div key={`${entry}-${index}`} draggable data-testid={`smart-dock-current-${index}`}
+                      <div key={`${entry}-${index}`} draggable={!smartPointerDrag} data-smart-row data-testid={`smart-dock-current-${index}`}
                         onDragStart={(event) => { setDragSmartIndex(index); event.dataTransfer.setData('text/plain', `current:${index}`); event.dataTransfer.effectAllowed = 'move'; }}
                         onDragEnd={() => setDragSmartIndex(null)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, index)}
                         className={cn('flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-2', dragSmartIndex === index && 'opacity-50')}>
-                        <span aria-hidden className="cursor-grab text-muted-foreground">⠿</span>
+                        <span aria-hidden data-testid={`smart-dock-handle-${index}`} style={{ touchAction: 'none' }} className="grid size-9 shrink-0 cursor-grab place-items-center text-muted-foreground"
+                          onPointerDown={(event) => {
+                            if (event.pointerType === 'mouse') return;
+                            event.preventDefault();
+                            smartPointerDragRef.current = { index, pointerId: event.pointerId };
+                            setSmartPointerDrag(true); setDragSmartIndex(index);
+                            event.currentTarget.closest<HTMLElement>('[data-testid="smart-dock-current-list"]')?.setPointerCapture(event.pointerId);
+                          }}>⠿</span>
                         <span className="min-w-0 flex-1 truncate text-xs">{smartEntryName(entry)}</span>
                         <button type="button" data-testid={`button-smart-dock-up-${index}`} aria-label="تحريك للأعلى" disabled={index === 0}
                           onClick={() => moveSmartDockEntry(index, index - 1)} className="size-7 rounded border border-border text-xs disabled:opacity-30">↑</button>
@@ -2451,11 +2805,23 @@ export default function SettingsCenterPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                   <button type="button" data-testid="button-smart-dock-reset-arrangement" onClick={() => updateSmartDock({ items: [...DEFAULT_SMART_DOCK.items] })}
                     className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">استعادة الترتيب الافتراضي</button>
-                  <button type="button" data-testid="button-open-radial-tools-settings" onClick={() => setActiveSection('radial')}
+                  <button type="button" data-testid="button-open-radial-tools-settings" onClick={() => setToolbarTab('radial')}
                     className="rounded-lg bg-secondary px-3 py-2 text-xs hover:bg-secondary/80">تخصيص Huawei والراديال</button>
                 </div>
               </div>
             </SettingCard>
+          </div>
+        );
+        })();
+        return (
+          <div className="space-y-3">
+            <div role="tablist" data-testid="toolbar-section-tabs" className="flex flex-wrap gap-2">
+              {([['layout', 'التخطيط والمظهر'], ['radial', 'Radial وFloating Bar'], ['dock', 'Smart Dock']] as Array<[ToolbarTab, string]>).map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={toolbarTabNow === id} data-testid={`toolbar-tab-${id}`} onClick={() => setToolbarTab(id)}
+                  className={cn('min-h-10 rounded-lg border px-4 text-sm', toolbarTabNow === id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.15)] font-medium' : 'border-border hover:bg-secondary')}>{label}</button>
+              ))}
+            </div>
+            {toolbarTabNow === 'dock' ? dockPart : radialPart}
           </div>
         );
       }
@@ -2665,10 +3031,43 @@ export default function SettingsCenterPage() {
                       className="w-full accent-[hsl(var(--petrol))] disabled:opacity-50"
                     />
                   </label>
+                  <p data-testid="warning-pen-double-tap-arabic-dots" className="rounded-lg border border-[hsl(var(--gold)/0.5)] bg-[hsl(var(--gold)/0.08)] p-3 text-xs leading-relaxed text-foreground">
+                    {t('تحذير: نقطتان سريعتان متتاليتان (مثل نقطتي ت ي ث ن ق ة) قد تُحسبان نقرة مزدوجة. الاختصار صارم: نقرتان قصيرتان جدًا في نفس الموضع تقريبًا. اتركه متوقفًا إذا كنت تكتب بالعربية.', 'Warning: two quick dots in a row (like the dots of ت ي ث ن ق ة) can count as a double-tap. The shortcut is strict: two very short taps on almost the same spot. Keep it off if you write Arabic.')}
+                  </p>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
                     {t('لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.', 'This shortcut does not detect pen proximity or provide palm rejection. Choose an action before enabling it; writing is unchanged when disabled.')}
                   </p>
                 </div>
+                </SettingCard>
+              )}
+              {isAndroidTauri && (
+                <SettingCard id="android-pen-body-double-tap" title={t('النقر المزدوج على جسم القلم', 'Pen body double-tap')} description={t('نقرتان على جسم قلم MatePad. يعتمد على وصول الحدث من النظام (Huawei) للتطبيق.', 'Double-tap on the MatePad pen body. It depends on the system (Huawei) delivering the event to the app.')}>
+                  <div className="space-y-3">
+                    <ToggleField
+                      testId="toggle-android-pen-body-double-tap"
+                      label={t('تفعيل الاختصار', 'Enable shortcut')}
+                      description={t('يعمل فقط إذا أرسل النظام الحدث للتطبيق.', 'Works only if the system delivers the event to the app.')}
+                      checked={androidInputPreferences.penBodyDoubleTap.enabled}
+                      onChange={(enabled) => updateAndroidInputPreferences({ penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, enabled } })}
+                    />
+                    <label className="grid gap-1.5 text-sm">
+                      <span>{t('الإجراء', 'Action')}</span>
+                      <select
+                        data-testid="select-android-pen-body-double-tap-action"
+                        value={androidInputPreferences.penBodyDoubleTap.action}
+                        onChange={(event) => updateAndroidInputPreferences({
+                          penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, action: event.target.value as AndroidInputPreferences['penBodyDoubleTap']['action'] },
+                        })}
+                        disabled={!androidInputPreferences.penBodyDoubleTap.enabled}
+                        className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
+                      >
+                        {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" data-testid="button-open-pen-debug" onClick={() => navigate('/pen-debug')} className="text-xs text-muted-foreground underline underline-offset-2">
+                      {t('تشخيص القلم (للمطور)', 'Pen debug (advanced)')}
+                    </button>
+                  </div>
                 </SettingCard>
               )}
             </>
@@ -2681,6 +3080,7 @@ export default function SettingsCenterPage() {
               <ChoiceButtons value={penSettings.stabilizer} testPrefix="pen-stabilizer" onChange={(value) => updatePen({ stabilizer: value as PenSettings['stabilizer'] })}
                 options={[{ value: 'low', label: 'تثبيت منخفض' }, { value: 'medium', label: 'متوسط' }, { value: 'high', label: 'مرتفع' }]} />
               <ToggleField testId="toggle-pen-low-latency" label="أقل تأخير" description="يُفضّل استجابة فورية على التنعيم الإضافي." checked={penSettings.lowLatency} onChange={(v) => updatePen({ lowLatency: v })} />
+              <ToggleField testId="toggle-pen-predict-stroke" label="توقّع حركة القلم" description="يرسم الخط قليلًا أمام رأس القلم لتقليل التأخر. مرئي فقط ولا يُحفظ." checked={penSettings.predictStroke} onChange={(v) => updatePen({ predictStroke: v })} />
               <ToggleField testId="toggle-pen-handwriting-enhancement" label="تحسين الكتابة" checked={penSettings.handwritingEnhancement} onChange={(v) => updatePen({ handwritingEnhancement: v })} />
               <div className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
                 <div className="text-sm font-medium">تحويل الخط إلى نص</div>
@@ -2694,7 +3094,8 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          {!isAndroidTauri && <TactInputShortcutsSettings onSettingsChange={markSaved} />}
+          <TactInputShortcutsSettings onSettingsChange={markSaved} />
+          {isAndroidTauri && <ModeButtonPositionSettings onSettingsChange={markSaved} />}
           <SettingCard id="tact-pressure" title={isAndroidTauri ? 'حساسية ضغط القلم وإصلاح الفجوات' : 'الضغط وإصلاح الفجوات'}>
             <div className="space-y-3">
               <ChoiceButtons value={penSettings.pressureMode} testPrefix="pen-pressure" onChange={(value) => updatePen({ pressureMode: value as PenSettings['pressureMode'] })}
@@ -2865,6 +3266,42 @@ export default function SettingsCenterPage() {
               </p>
             </div>
           </SettingCard>
+          {isAndroidTauri && (
+            <SettingCard id="workspace-edge-zone" title="حجم وموضع منطقة الحافة (Android)"
+              description="تتحكم هذه الإعدادات في شريط السحب من الحافة والمقبض الجانبي معًا، وتُطبق على Android فقط؛ سلوك Windows لا يتغير. صغّر العرض والطول لتقليل المساحة التي تحجب الكتابة بالقلم والتحريك.">
+              <div className="space-y-3">
+                <EdgeZonePreview settings={edgeZone}
+                  leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
+                  rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
+                <EdgeZoneMiniPreview settings={edgeZone}
+                  leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
+                  rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
+                <RangeField testId="slider-edge-zone-width" label="العرض (بكسل)" value={edgeZone.widthPx}
+                  min={EDGE_ZONE_LIMITS.widthMin} max={EDGE_ZONE_LIMITS.widthMax} step={1}
+                  onChange={(widthPx) => { setEdgeZone((current) => ({ ...current, widthPx })); markSaved(); }} />
+                <RangeField testId="slider-edge-zone-length" label="الطول (% من ارتفاع الشاشة)" value={edgeZone.lengthPct}
+                  min={EDGE_ZONE_LIMITS.lengthMin} max={EDGE_ZONE_LIMITS.lengthMax} step={5}
+                  onChange={(lengthPct) => { setEdgeZone((current) => ({ ...current, lengthPct })); markSaved(); }} />
+                <div className="space-y-2">
+                  <div>
+                    <p className="text-sm font-medium">الموضع الرأسي</p>
+                    <p className="text-[11px] text-muted-foreground">ثبّت المنطقة أعلى الشاشة أو في وسطها أو أسفلها</p>
+                  </div>
+                  <ChoiceButtons value={edgeZone.position} testPrefix="edge-zone-position"
+                    onChange={(position) => { setEdgeZone((current) => ({ ...current, position: position as EdgeZoneSettings['position'] })); markSaved(); }}
+                    options={[{ value: 'top', label: 'أعلى' }, { value: 'center', label: 'وسط' }, { value: 'bottom', label: 'أسفل' }]} />
+                </div>
+                <RangeField testId="slider-edge-zone-offset" label="ضبط دقيق للموضع (% للأعلى أو الأسفل)" value={edgeZone.offsetPct}
+                  min={EDGE_ZONE_LIMITS.offsetMin} max={EDGE_ZONE_LIMITS.offsetMax} step={1}
+                  onChange={(offsetPct) => { setEdgeZone((current) => ({ ...current, offsetPct })); markSaved(); }} />
+                <button type="button" data-testid="button-edge-zone-reset"
+                  onClick={() => { setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS }); markSaved(); }}
+                  className="rounded-md border border-border px-3 py-2 text-xs hover:bg-secondary">
+                  استعادة الحجم الافتراضي الأصغر
+                </button>
+              </div>
+            </SettingCard>
+          )}
         </div>
       );
       case 'performance': return (
@@ -2876,6 +3313,42 @@ export default function SettingsCenterPage() {
               <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="إيقافه يقلل استهلاك الذاكرة؛ الصفحات الظاهرة لها الأولوية دائمًا." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
               <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
                 <Activity className="size-4 shrink-0 text-[hsl(var(--petrol))]" />الصفحات الظاهرة تُعرض أولًا، واللوحات غير النشطة لا تُرسم في الخلفية.
+              </div>
+            </div>
+          </SettingCard>
+          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لزمن الإطار أثناء التمرير في المستند. لا يُرسل إلى أي مكان، ولا يعمل إلا عند تفعيله.">
+            <ToggleField testId="toggle-frame-timing" label="تسجيل زمن الإطارات أثناء التمرير"
+              description="يُطبَّق عند فتح المستند. مرّر في المستند ثم ارجع إلى هنا لرؤية القياس."
+              checked={performance.frameTiming}
+              onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
+            <div className="mt-3 grid gap-2 sm:grid-cols-4">
+              {([
+                { key: 'p50', label: 'المتوسط (p50)' },
+                { key: 'p95', label: 'الحالات البطيئة (p95)' },
+                { key: 'max', label: 'أطول إطار' },
+                { key: 'jank', label: 'إطارات متأخرة' },
+              ] as Array<{ key: 'p50' | 'p95' | 'max' | 'jank'; label: string }>).map(({ key, label }) => (
+                <div key={key} data-testid={`frame-timing-${key}`} className="rounded-lg border border-border bg-background/50 p-3">
+                  <div className="text-xs text-muted-foreground">{label}</div>
+                  <strong className="mt-1 block font-mono-num text-lg">
+                    {frameTimingSummary
+                      ? (key === 'jank' ? String(frameTimingSummary.jank) : `${frameTimingSummary[key]} ms`)
+                      : '—'}
+                  </strong>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                {frameTimingSummary
+                  ? `${frameTimingSummary.frames} إطار · ${frameTimingSummary.slow} أبطأ من 20ms · محفوظ على هذا الجهاز فقط`
+                  : 'لا يوجد قياس بعد. فعّل التسجيل ثم مرّر في مستند ثم ارجع هنا.'}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="button-refresh-frame-timing" onClick={() => setFrameTimingSummary(readFrameTiming())}
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">تحديث القياس</button>
+                <button type="button" data-testid="button-clear-frame-timing" onClick={() => { clearFrameTiming(); setFrameTimingSummary(null); }}
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:bg-secondary">مسح القياس</button>
               </div>
             </div>
           </SettingCard>
@@ -3034,17 +3507,123 @@ export default function SettingsCenterPage() {
       case 'data': return (
         <div className="space-y-3">
           <SettingCard id="backup-export" title="تصدير نسخة احتياطية محلية" description="تشمل النسخة ملفات PDF الأصلية والسبورات والتعليقات والإعدادات. قد يكون حجمها كبيرًا؛ احفظها على قرص موثوق.">
-            <button type="button" data-testid="button-export-backup" disabled={backupBusy} onClick={downloadBackup} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">
-              <HardDrive className="size-4" />{backupBusy ? 'جارٍ إنشاء النسخة…' : 'تنزيل النسخة الاحتياطية'}
+            <button type="button" data-testid="button-export-backup" disabled={backupBusy || (backupEncrypt && !backupPassphraseReady)} onClick={downloadBackup} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">
+              <HardDrive className="size-4" />{backupBusy ? 'جارٍ إنشاء النسخة…' : backupEncrypt ? 'تنزيل النسخة المشفرة' : 'تنزيل النسخة الاحتياطية'}
             </button>
+            <div className="mt-3 space-y-2 rounded-lg border border-border bg-background/40 p-3">
+              <label className="flex items-center gap-2 text-xs">
+                <input data-testid="checkbox-encrypt-backup" type="checkbox" checked={backupEncrypt} onChange={(event) => setBackupEncrypt(event.target.checked)} />
+                تشفير النسخة بكلمة مرور (اختياري)
+              </label>
+              <p className="text-xs text-muted-foreground">النسخ غير المشفرة تبقى كما هي وتُستعاد كما اعتدت. النسخة المشفرة لا تُفتح ولا تُستعاد بدون كلمة المرور، لذا احفظها في مكان آمن.</p>
+              {backupEncrypt && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input data-testid="input-backup-passphrase" type="password" autoComplete="new-password" value={backupPassphrase} onChange={(event) => setBackupPassphrase(event.target.value)} placeholder={`كلمة المرور (${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل)`} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  <input data-testid="input-backup-passphrase-confirm" type="password" autoComplete="new-password" value={backupPassphraseConfirm} onChange={(event) => setBackupPassphraseConfirm(event.target.value)} placeholder="تأكيد كلمة المرور" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                </div>
+              )}
+              {backupEncrypt && backupPassphraseConfirm.length > 0 && !backupPassphraseReady && (
+                <p className="text-xs text-destructive">كلمتا المرور غير متطابقتين أو أقصر من {MIN_BACKUP_PASSPHRASE_LENGTH} أحرف.</p>
+              )}
+            </div>
           </SettingCard>
           <SettingCard id="backup-import" title="استعادة نسخة احتياطية" description="الاستعادة تستبدل المكتبة والإعدادات الحالية بمحتوى الملف؛ تأكد من وجود نسخة إضافية قبل المتابعة.">
             <div className="flex flex-wrap items-center gap-3">
-              <input data-testid="input-import-backup" type="file" accept=".json,application/json" onChange={(event) => setPendingBackup(event.target.files?.[0] ?? null)} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
-              <button type="button" data-testid="button-restore-backup" disabled={!pendingBackup || backupBusy} onClick={() => setConfirmRestore(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm disabled:opacity-40 hover:bg-secondary">
+              <input data-testid="input-import-backup" type="file" accept=".json,application/json" onChange={(event) => { void selectBackupFile(event.target.files?.[0] ?? null); }} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
+              <button type="button" data-testid="button-restore-backup" disabled={!pendingBackup || backupBusy || (pendingBackupEncrypted && !restorePassphrase)} onClick={() => setConfirmRestore(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm disabled:opacity-40 hover:bg-secondary">
                 <Upload className="size-4" />استعادة الملف المحدد
               </button>
               {pendingBackup && <span className="text-xs text-muted-foreground">{pendingBackup.name} · {formatBytes(pendingBackup.size)}</span>}
+            </div>
+            {pendingBackupEncrypted && (
+              <div className="mt-3 space-y-2 rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.05)] p-3">
+                <p className="text-xs text-muted-foreground">هذه النسخة مشفرة. أدخل كلمة المرور التي استخدمتها عند تصديرها.</p>
+                <input data-testid="input-restore-passphrase" type="password" autoComplete="current-password" value={restorePassphrase} onChange={(event) => setRestorePassphrase(event.target.value)} placeholder="كلمة مرور النسخة" className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+              </div>
+            )}
+          </SettingCard>
+          <SettingCard id="lesson-transfer" title="نقل درس إلى جهاز آخر" description="يصدّر درسًا واحدًا في ملف واحد: الكتاب والكتابة وصفحات السبورة وآخر موضع. الاستيراد يضيف الدرس فقط ولا يستبدل باقي المكتبة.">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select data-testid="select-lesson-export" value={lessonDocId} onChange={(event) => setLessonDocId(event.target.value)} className="max-w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs">
+                  {lessonChoices.length === 0 && <option value="">لا توجد دروس</option>}
+                  {lessonChoices.map((doc) => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
+                </select>
+                <button type="button" data-testid="button-lesson-export" disabled={lessonBusy || !lessonDocId} onClick={() => { void exportLesson(); }} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-primary px-3 text-xs text-primary-foreground disabled:opacity-50"><HardDrive className="size-4" />تصدير الدرس</button>
+              </div>
+              <label className="flex items-center gap-2 text-xs">
+                <input data-testid="checkbox-lesson-encrypt" type="checkbox" checked={lessonEncrypt} onChange={(event) => setLessonEncrypt(event.target.checked)} />
+                تشفير الملف بكلمة مرور (اختياري)
+              </label>
+              {lessonEncrypt && <input type="password" autoComplete="new-password" value={lessonPassphrase} onChange={(event) => setLessonPassphrase(event.target.value)} placeholder={`كلمة المرور (${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل)`} className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />}
+              <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-xs">
+                <p className="font-medium">استيراد درس</p>
+                <input data-testid="input-lesson-import" type="file" accept=".json,application/json" onChange={(event) => { void selectLessonFile(event.target.files?.[0] ?? null); }} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
+                {lessonImportEncrypted && <input type="password" autoComplete="current-password" value={lessonImportPassphrase} onChange={(event) => setLessonImportPassphrase(event.target.value)} placeholder="كلمة مرور الملف" className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground">لو الدرس موجود عندي:</span>
+                  <select data-testid="select-lesson-import-mode" value={lessonImportMode} onChange={(event) => setLessonImportMode(event.target.value as LessonImportMode)} className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs">
+                    <option value="copy">أضفه كنسخة جديدة (آمن)</option>
+                    <option value="replace">حدّث الدرس الموجود (يستبدل كتابته الحالية)</option>
+                  </select>
+                  <button type="button" data-testid="button-lesson-import" disabled={lessonBusy || !lessonImportFile || (lessonImportEncrypted && !lessonImportPassphrase)} onClick={() => { void importLesson(); }} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs disabled:opacity-40 hover:bg-secondary"><Upload className="size-4" />استيراد</button>
+                </div>
+              </div>
+            </div>
+          </SettingCard>
+          <SettingCard id="auto-backup" title="نسخ احتياطي تلقائي" description="نسخة داخلية دورية لتعليقاتك وسبوراتك وبيانات ملفاتك وإعداداتك، محفوظة في قاعدة بيانات منفصلة عن المكتبة. لا تنسخ ملفات PDF نفسها، فحجمها صغير.">
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input data-testid="checkbox-auto-backup" type="checkbox" checked={autoBackupSettings.enabled} onChange={(event) => setAutoBackupSettings(saveAutoBackupSettings({ enabled: event.target.checked }))} />
+                تشغيل النسخ التلقائي
+              </label>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">كل</span>
+                <select
+                  data-testid="select-auto-backup-interval"
+                  value={autoBackupSettings.intervalHours}
+                  onChange={(event) => setAutoBackupSettings(saveAutoBackupSettings({ intervalHours: Number(event.target.value) }))}
+                  className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs"
+                >
+                  {AUTO_BACKUP_INTERVAL_OPTIONS.map((hours) => (
+                    <option key={hours} value={hours}>{AUTO_BACKUP_INTERVAL_LABELS[hours] ?? `${hours}`}</option>
+                  ))}
+                </select>
+                <button type="button" data-testid="button-auto-backup-now" disabled={autoBackupBusy} onClick={createAutoBackupNow} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs disabled:opacity-40 hover:bg-secondary">
+                  <HardDrive className="size-4" />نسخ الآن
+                </button>
+              </div>
+              {folderBackupSupported() && (
+                <div data-testid="auto-backup-folder" className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-xs">
+                  <p className="font-medium">مجلد خارجي (نسخة كاملة مع ملفات PDF)</p>
+                  <p dir="ltr" className="break-all text-muted-foreground">{describeAutoBackupFolder(autoBackupSettings.folderPath) || 'لم يتم اختيار مجلد'}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" data-testid="button-auto-backup-folder" onClick={() => { void pickAutoBackupFolder(); }} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">{autoBackupSettings.folderPath ? 'تغيير المجلد' : 'اختيار مجلد'}</button>
+                    {autoBackupSettings.folderPath && <button type="button" onClick={clearAutoBackupFolder} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">إيقاف النسخ للمجلد</button>}
+                  </div>
+                  {autoBackupSettings.folderPath && !autoBackupSettings.folderLastAt && !autoBackupSettings.folderLastError && <p data-testid="text-auto-backup-folder-never" className="text-muted-foreground">لم تتم أي كتابة في المجلد بعد.</p>}
+                  {autoBackupSettings.folderLastAt && !autoBackupSettings.folderLastError && <p className="text-muted-foreground">آخر كتابة في المجلد: {new Date(autoBackupSettings.folderLastAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}. يحتفظ بآخر 3 ملفات بالتناوب. الملف غير مشفر، فاختر مجلدًا آمنًا.</p>}
+                  {autoBackupSettings.folderLastError && <p data-testid="text-auto-backup-folder-error" className="text-destructive">تعذرت الكتابة في المجلد: {autoBackupSettings.folderLastError}. اختر المجلد مرة أخرى (على ويندوز يبقى الوصول بعد إعادة الفتح داخل المستندات أو سطح المكتب أو التنزيلات).</p>}
+                </div>
+              )}
+              <p data-testid="text-auto-backup-status" className="text-xs text-muted-foreground">نسخة داخلية (بدون ملفات PDF): {autoBackupStatusText(autoBackupSettings)}</p>
+              {autoBackupList.length > 0 && (
+                <ul className="space-y-2">
+                  {autoBackupList.map((snapshot) => (
+                    <li key={snapshot.id} data-testid="row-auto-backup" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
+                      <span className="font-mono-num">
+                        {new Date(snapshot.createdAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+                        {' · '}{snapshot.annotationPages} صفحة{' · '}{formatBytes(snapshot.bytes)}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <button type="button" data-testid="button-restore-auto-backup" disabled={autoBackupBusy} onClick={() => setConfirmAutoRestore(snapshot.id)} className="rounded-lg border border-border px-2 py-1 disabled:opacity-40 hover:bg-secondary">استعادة</button>
+                        <button type="button" data-testid="button-delete-auto-backup" disabled={autoBackupBusy} onClick={() => { void removeAutoBackupSnapshot(snapshot.id); }} className="rounded-lg border border-destructive/50 px-2 py-1 text-destructive disabled:opacity-40 hover:bg-destructive/10">حذف</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">النسخة التلقائية بتحمي تعليقاتك وسبوراتك لو المكتبة اتلفت أو اتحذفت بالغلط، وبترجع التعليقات للملفات اللي لسه موجودة. مش بديل عن التصدير اليدوي اللي بيحفظ ملفات PDF نفسها كمان.</p>
             </div>
           </SettingCard>
           <SettingCard id="erase-data" title="البيانات المحلية والتخزين">
@@ -3058,6 +3637,57 @@ export default function SettingsCenterPage() {
                 className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">طلب تخزين دائم</button>}
               <button type="button" data-testid="button-erase-local-data" onClick={() => setConfirmErase(true)} className="rounded-lg border border-destructive/60 px-4 py-2 text-sm text-destructive hover:bg-destructive/10">حذف المستندات والتعليقات المحلية</button>
               <p className="text-xs text-muted-foreground">هذا الإجراء لا يمسح ملفاتك الأصلية خارج التطبيق ولا يعيد ضبط تفضيلات الواجهة.</p>
+            </div>
+          </SettingCard>
+          <SettingCard id="trash" title="سلة المحذوفات" description={`المستندات المحذوفة تُحفظ هنا كنسخة كاملة (آخر ${TRASH_ENTRY_LIMIT} مستندات) ويمكن استعادتها. لا يغيّر ذلك ملفاتك الأصلية خارج التطبيق.`}>
+            <div className="space-y-3">
+              {trashEntries.length === 0 ? (
+                <p className="text-xs text-muted-foreground">لا توجد مستندات محذوفة.</p>
+              ) : (
+                <ul data-testid="list-trash-entries" className="space-y-2 text-xs">
+                  {trashEntries.map((entry) => (
+                    <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2">
+                      <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                      <span dir="ltr" className="font-mono-num text-muted-foreground">{new Date(entry.deletedAt).toLocaleString('ar-EG')}</span>
+                      <span className="flex gap-2">
+                        <button type="button" data-testid={`button-restore-trash-${entry.id}`} onClick={() => restoreTrashEntry(entry)} className="rounded-lg border border-border px-2.5 py-1.5 hover:bg-secondary">استعادة</button>
+                        <button type="button" data-testid={`button-purge-trash-${entry.id}`} onClick={() => purgeTrashEntry(entry)} className="rounded-lg border border-destructive/60 px-2.5 py-1.5 text-destructive hover:bg-destructive/10">حذف نهائي</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {trashEntries.length > 0 && (
+                <button type="button" data-testid="button-empty-trash" onClick={() => setConfirmEmptyTrash(true)} className="rounded-lg border border-destructive/60 px-3 py-2 text-xs text-destructive hover:bg-destructive/10">تفريغ السلة</button>
+              )}
+            </div>
+          </SettingCard>
+          <SettingCard id="audit-log" title="سجل الأحداث المحلي" description="يسجّل النسخ الاحتياطي والحذف والربط بين الأجهزة محليًا في تخزين منفصل، ولا يُحذف مع مسح المكتبة ولا يدخل داخل ملف النسخة الاحتياطية. لا يمكن مسحه من داخل التطبيق؛ الأحدث فقط يظهر، والأقدم يُستبدل تلقائيًا عند بلوغ 500 حدث.">
+            <div className="space-y-3">
+              {auditEvents.length === 0 ? (
+                <p className="text-xs text-muted-foreground">لا توجد أحداث مسجّلة بعد.</p>
+              ) : (
+                <ul data-testid="list-audit-events" className="space-y-1.5 text-xs text-muted-foreground">
+                  {auditEvents.map((event) => (
+                    <li key={event.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <span>{AUDIT_EVENT_LABELS[event.type] ?? event.type}</span>
+                      <span dir="ltr" className="font-mono-num">{new Date(event.at).toLocaleString('ar-EG')}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {auditChain && auditEvents.length > 0 && (
+                <p data-testid="text-audit-chain-status" className={auditChain.ok ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+                  {!auditChain.ok
+                    ? 'سلسلة السجل غير متصلة؛ قد تكون بعض الأحداث عُدّلت من خارج التطبيق.'
+                    : auditChain.checked > 0
+                      ? `تم التحقق من سلسلة السجل (${auditChain.checked} رابطًا). لا يمكن مسح السجل من داخل التطبيق.`
+                      : 'السجل مختوم بالتتابع من أول حدث. لا يمكن مسحه من داخل التطبيق.'}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="button-download-audit-log" onClick={downloadAuditLog} className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تنزيل السجل</button>
+              </div>
             </div>
           </SettingCard>
           <SettingCard id="reset-all" title="إعادة إعدادات التطبيق">
@@ -3153,15 +3783,31 @@ export default function SettingsCenterPage() {
         open={confirmErase}
         onOpenChange={setConfirmErase}
         title="حذف ملفات المكتبة والتعليقات؟"
-        description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
+        description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات، ويُفرّغ سلة المحذوفات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
         confirmLabel="حذف البيانات المحلية"
         onConfirm={eraseLibrary}
+      />
+      <ConfirmDialog
+        open={confirmEmptyTrash}
+        onOpenChange={setConfirmEmptyTrash}
+        title="تفريغ سلة المحذوفات؟"
+        description="ستُحذف النسخ المحفوظة من المستندات المحذوفة نهائيًا. لا يمكن التراجع بعد ذلك."
+        confirmLabel="تفريغ السلة"
+        onConfirm={emptyTrash}
+      />
+      <ConfirmDialog
+        open={confirmAutoRestore !== null}
+        onOpenChange={(open) => { if (!open) setConfirmAutoRestore(null); }}
+        title="استعادة التعليقات من نسخة تلقائية؟"
+        description="سيتم استبدال التعليقات الحالية للصفحات الموجودة في النسخة. ملفات PDF والإعدادات لن تتغير."
+        confirmLabel={autoBackupBusy ? 'جارٍ الاستعادة…' : 'استعادة التعليقات'}
+        onConfirm={restoreAutoBackup}
       />
       <ConfirmDialog
         open={confirmRestore}
         onOpenChange={setConfirmRestore}
         title="استبدال البيانات الحالية؟"
-        description={pendingBackup ? `سيتم استبدال المكتبة والإعدادات بالنسخة «${pendingBackup.name}». هذه الخطوة لا يمكن التراجع عنها.` : 'اختر ملف نسخة احتياطية أولًا.'}
+        description={pendingBackup ? `سيتم استبدال المكتبة والإعدادات بالنسخة «${pendingBackup.name}».${pendingBackupEncrypted ? ' النسخة مشفرة وستُفتح بكلمة المرور المدخلة.' : ''} هذه الخطوة لا يمكن التراجع عنها.` : 'اختر ملف نسخة احتياطية أولًا.'}
         confirmLabel={backupBusy ? 'جارٍ الاستعادة…' : 'استعادة واستبدال'}
         onConfirm={restoreBackup}
       />

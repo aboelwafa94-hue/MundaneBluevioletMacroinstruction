@@ -126,6 +126,11 @@ function normalizeWallpaperOverlay(value: unknown, fallback: number) {
 }
 const SettingsCtx = createContext<Ctx | null>(null);
 
+// Keys whose stored value existed but could not be read on this load. The first
+// save after such a read is the mount echo of the fallback, so it is skipped:
+// a failed read can never write defaults over the user's stored preferences.
+const unreadableKeys = new Set<string>();
+
 export function readJSON<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -134,14 +139,23 @@ export function readJSON<T>(key: string, fallback: T): T {
     if (saved === null) return fallback;
     return typeof saved === 'object' && !Array.isArray(saved) ? { ...fallback, ...saved } : saved;
   } catch {
+    unreadableKeys.add(key);
     return fallback;
   }
 }
 export function writeJSON(key: string, v: unknown) {
+  if (unreadableKeys.has(key)) {
+    unreadableKeys.delete(key);
+    return;
+  }
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage full or blocked */ }
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  // True when stored settings existed but could not be read. In that case the
+  // first save is skipped, so a failed read can never persist defaults over the
+  // user's own settings.
+  const storedSettingsUnreadable = useRef(false);
   const [s, setS] = useState<Settings>(() => {
     const saved = readJSON<Partial<Settings>>(KEY, DEFAULT_SETTINGS);
     let persisted: Record<string, unknown> = {};
@@ -149,7 +163,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       const raw = localStorage.getItem(KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : {};
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) persisted = parsed as Record<string, unknown>;
-    } catch { /* use the normalized defaults if stored preferences are unavailable */ }
+    } catch {
+      // Use the normalized defaults for this session, but remember that stored
+      // preferences were there and unreadable so they are not overwritten.
+      try {
+        storedSettingsUnreadable.current = localStorage.getItem(KEY) !== null;
+      } catch {
+        // Storage itself is refusing reads; assume saved settings exist.
+        storedSettingsUnreadable.current = true;
+      }
+    }
     const persistedWhiteboard = persisted.whiteboardDisplay && typeof persisted.whiteboardDisplay === 'object'
       ? persisted.whiteboardDisplay as Record<string, unknown>
       : {};
@@ -356,7 +379,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await deleteStartupBackground();
     if (requestId === startupBackgroundRequestRef.current) replaceStartupBackgroundUrl(null);
   }, [replaceStartupBackgroundUrl]);
-  useEffect(() => writeJSON(KEY, s), [s]);
+  useEffect(() => {
+    if (storedSettingsUnreadable.current) {
+      // Saved settings were there but could not be read on this load. Leave the
+      // stored bytes alone and only save once the user changes a setting.
+      storedSettingsUnreadable.current = false;
+      return;
+    }
+    writeJSON(KEY, s);
+  }, [s]);
   useEffect(() => {
     if (s.themePreference !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
