@@ -48,6 +48,18 @@ test('motion previews are clearer while their memory stays bounded', () => {
     'evict old previews when either bound is reached');
 });
 
+test('the active page preview outranks nearby pages without increasing cache limits', () => {
+  assert.match(src, /const previewPriority = priorityRef\.current === 0 \? -1 : priorityRef\.current;/);
+  assert.match(src, /acquire\(previewPriority, controller\.signal\)/);
+  assert.match(src, /THUMB_MAX_COUNT = 64/);
+  assert.match(src, /MAX_THUMB_CACHE_BYTES = 48 \* 1024 \* 1024/);
+});
+
+test('an unfinished page shows a light, non-interactive placeholder instead of black', () => {
+  assert.match(src, /pointer-events-none shimmer bg-\[hsl\(40_20%_93%\)\]/);
+  assert.match(src, /canvas[\s\S]*?bg-\[hsl\(40_20%_93%\)\]/);
+});
+
 test('a successfully painted quick preview is visible before the full raster finishes', () => {
   const start = src.indexOf('const quickPreview = async () => {');
   const end = src.indexOf('if (pageChanged || !lastPage.current)', start);

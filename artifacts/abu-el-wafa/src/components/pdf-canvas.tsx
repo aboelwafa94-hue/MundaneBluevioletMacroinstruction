@@ -471,7 +471,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       const small = document.createElement('canvas');
       try {
-        release = await acquire(-1, controller.signal);
+        // A page the user is stopping on gets the first preview slot. Nearby
+        // pages keep their normal priority, so their previews cannot crowd it.
+        const previewPriority = priorityRef.current === 0 ? -1 : priorityRef.current;
+        release = await acquire(previewPriority, controller.signal);
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         if (controller.signal.aborted) return;
@@ -538,8 +541,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
 
   return (
     <>
-      {busy && <div className="absolute inset-0 shimmer bg-[hsl(40_20%_93%)]" aria-hidden />}
-      <canvas ref={ref} data-testid={`canvas-pdf-page-${pageNumber}`} className="absolute inset-0 w-full h-full" />
+      {busy && <div className="absolute inset-0 pointer-events-none shimmer bg-[hsl(40_20%_93%)]" aria-hidden />}
+      <canvas
+        ref={ref}
+        data-testid={`canvas-pdf-page-${pageNumber}`}
+        className="absolute inset-0 w-full h-full bg-[hsl(40_20%_93%)]"
+      />
     </>
   );
 }
