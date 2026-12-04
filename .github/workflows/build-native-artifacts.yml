@@ -1,0 +1,115 @@
+name: Build Windows and Android artifacts
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build Windows installer
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.26.1
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build installer
+        id: build
+        shell: pwsh
+        run: .\artifacts\abu-el-wafa\scripts\build-windows.ps1
+
+      - name: Stage installer artifact
+        id: stage
+        shell: pwsh
+        env:
+          INSTALLER_PATH: ${{ steps.build.outputs.installer_path }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:INSTALLER_PATH)) {
+            throw "The Windows build did not report an installer path."
+          }
+          $date = Get-Date -Format "yyyyMMdd"
+          $name = "Abu-El-Wafa-Studio-Windows-$date-R$env:GITHUB_RUN_NUMBER-Setup.exe"
+          $destination = Join-Path $env:RUNNER_TEMP $name
+          Copy-Item -LiteralPath $env:INSTALLER_PATH -Destination $destination -Force
+          "installer_path=$destination" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-${{ github.run_number }}
+          path: ${{ steps.stage.outputs.installer_path }}
+          retention-days: 30
+
+  build-android:
+    name: Build Android APK (arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.26.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and NDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
+
+      - name: Set up Rust 1.90.0 for Android
+        uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Choose unique APK filename
+        shell: bash
+        run: |
+          echo "ANDROID_APK_OUTPUT_NAME=Abu-El-Wafa-Studio-Android-$(date -u +%Y%m%d)-R${GITHUB_RUN_NUMBER}.apk" >> "$GITHUB_ENV"
+
+      - name: Build and verify APK
+        run: bash artifacts/abu-el-wafa/scripts/build-android.sh
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ github.run_number }}
+          path: generated-artifacts/android/*.apk
+          retention-days: 30
