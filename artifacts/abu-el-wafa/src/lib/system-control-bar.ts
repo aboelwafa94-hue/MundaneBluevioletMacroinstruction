@@ -92,10 +92,6 @@ export function systemBarDockedSide(): 'left' | 'right' | null {
   if (typeof window === 'undefined' || !isWindowsDesktopRuntime()) return null;
   const settings = readSystemControlBarSettings();
   if (!settings.enabled) return null;
-  const availWidth = window.screen?.availWidth ?? 0;
-  if (typeof settings.x === 'number' && availWidth > 0) {
-    return settings.x + SYSTEM_BAR_DOCKED_WIDTH_PX / 2 < availWidth / 2 ? 'left' : 'right';
-  }
   return settings.edge === 'left' ? 'left' : 'right';
 }
 

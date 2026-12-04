@@ -192,7 +192,7 @@ import {
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { scientificLibraryHref, SCIENTIFIC_LIBRARY_SHORTCUT_KEY } from '@/lib/scientific-library-navigation';
-import { withSystemBarInset } from '@/lib/system-control-bar';
+import { SYSTEM_CONTROL_BAR_KEY, withSystemBarInset } from '@/lib/system-control-bar';
 import {
   nextFullscreenPageControlsLevel, nextReaderControlsVisibility, normalizeFullscreenPageControlsLevel,
   normalizeReaderControlsVisibility, type FullscreenPageControlsLevel, type ReaderControlsVisibility,
@@ -2653,7 +2653,11 @@ function Workspace({
           reader: readerRect,
         })
         : NO_TOOLBAR_READER_INSETS;
-      const insets: ToolbarReaderInsets = withSystemBarInset(floatingBarInsets);
+      // In fullscreen the Windows control bar is a separate native overlay.
+      // Keep the PDF fitted to the whole screen instead of leaving a blank
+      // strip for that overlay; the compact annotation bar still reserves its
+      // own measured overlap above.
+      const insets: ToolbarReaderInsets = isFs ? floatingBarInsets : withSystemBarInset(floatingBarInsets);
       const insetsChanged = Math.abs(currentInsets.top - insets.top) >= 1
         || Math.abs(currentInsets.right - insets.right) >= 1
         || Math.abs(currentInsets.bottom - insets.bottom) >= 1
@@ -2672,10 +2676,14 @@ function Workspace({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(measure);
     }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SYSTEM_CONTROL_BAR_KEY) scheduleMeasure();
+    };
     resizeObserver.observe(reader);
     window.addEventListener('resize', scheduleMeasure);
     document.addEventListener('fullscreenchange', scheduleMeasure);
     window.addEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
+    window.addEventListener('storage', onStorage);
     measure();
     return () => {
       cancelAnimationFrame(frame);
@@ -2685,6 +2693,7 @@ function Workspace({
       window.removeEventListener('resize', scheduleMeasure);
       document.removeEventListener('fullscreenchange', scheduleMeasure);
       window.removeEventListener('aew:floating-toolbar-state-change', scheduleMeasure);
+      window.removeEventListener('storage', onStorage);
     };
   }, [isFs, layer, meta?.kind, shortcutOwner]);
   const layoutRef = useRef<Layout | null>(null);

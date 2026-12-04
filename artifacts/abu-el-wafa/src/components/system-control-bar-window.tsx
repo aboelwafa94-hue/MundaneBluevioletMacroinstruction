@@ -9,7 +9,7 @@ import {
   readSystemControlBarSettings, saveSystemControlBarSettings, SYSTEM_CONTROL_BAR_KEY,
   type SystemControlBarAction, type SystemControlBarSettings,
 } from '@/lib/system-control-bar';
-import { systemBarCompactSize, snapSystemBarToEdge, systemBarHiddenPixels, type SystemBarDockSide } from '@/lib/system-bar-compact';
+import { systemBarCompactSize, snapSystemBarToEdge, systemBarHiddenPixels, systemBarScreenWidth, type SystemBarDockSide } from '@/lib/system-bar-compact';
 import { APP_SETTINGS_KEY, readSystemBarTheme, type SystemBarTheme } from '@/lib/system-bar-theme';
 import { readDesktopOverlayStatus, type DesktopOverlayStatus } from '@/lib/desktop-drawing-overlay';
 
@@ -116,10 +116,11 @@ export function SystemControlBarWindow() {
   const size = systemBarCompactSize(mode, buttons.length, showStop, showMenu);
 
   const layout = useCallback((side: SystemBarDockSide, y: number, dims: { width: number; height: number }, alwaysOnTop: boolean, hidden = 0) => {
-    const bounds = { width: Math.max(1, window.screen.availWidth), height: Math.max(1, window.screen.availHeight) };
+    const bounds = { width: systemBarScreenWidth(window.screen), height: Math.max(1, window.screen.availHeight) };
     const pos = snapSystemBarToEdge(side, y, dims, bounds, hidden);
     latestY.current = pos.y;
     setScreenPosition(pos);
+    saveSystemControlBarSettings({ ...readSystemControlBarSettings(), x: pos.x, y: pos.y, edge: side });
     return invoke('system_bar_set_layout', { x: pos.x, y: pos.y, width: dims.width, height: dims.height, alwaysOnTop });
   }, []);
 
@@ -133,9 +134,7 @@ export function SystemControlBarWindow() {
     document.body.style.overflow = 'hidden';
     const saved = readSystemControlBarSettings();
     setSettings(saved);
-    const side: SystemBarDockSide = saved.x !== null
-      ? (saved.x < window.screen.availWidth / 2 ? 'left' : 'right')
-      : saved.edge === 'left' ? 'left' : 'right';
+    const side: SystemBarDockSide = saved.edge === 'left' ? 'left' : 'right';
     setDockSide(side);
     latestY.current = saved.y ?? 220;
     const onStorage = (event: StorageEvent) => {
@@ -211,7 +210,7 @@ export function SystemControlBarWindow() {
     start.moved = true;
     if (!settings.draggable) return;
     // The open bar moves vertically only; the round button / tab may cross to the other edge.
-    const x = mode === 'bar' ? start.windowX : Math.max(0, Math.min(window.screen.availWidth - size.width, start.windowX + dx));
+    const x = mode === 'bar' ? start.windowX : Math.max(0, Math.min(systemBarScreenWidth(window.screen) - size.width, start.windowX + dx));
     const y = Math.max(0, Math.min(window.screen.availHeight - size.height, start.windowY + dy));
     latestY.current = y;
     setScreenPosition({ x, y });
@@ -225,9 +224,9 @@ export function SystemControlBarWindow() {
     if (!start.moved) { onTap?.(); return; }
     if (!settings.draggable) return;
     // Snap to the nearest left/right edge.
-    const side: SystemBarDockSide = screenPosition.x + size.width / 2 < window.screen.availWidth / 2 ? 'left' : 'right';
+    const side: SystemBarDockSide = screenPosition.x + size.width / 2 < systemBarScreenWidth(window.screen) / 2 ? 'left' : 'right';
     setDockSide(side);
-    const pos = snapSystemBarToEdge(side, latestY.current, size, { width: window.screen.availWidth, height: window.screen.availHeight }, systemBarHiddenPixels(mode));
+    const pos = snapSystemBarToEdge(side, latestY.current, size, { width: systemBarScreenWidth(window.screen), height: window.screen.availHeight }, systemBarHiddenPixels(mode));
     setScreenPosition(pos);
     void invoke('system_bar_move', pos).catch(() => undefined);
     setSettings(saveSystemControlBarSettings({ ...readSystemControlBarSettings(), x: pos.x, y: pos.y, edge: side }));
@@ -260,7 +259,7 @@ export function SystemControlBarWindow() {
         <button type="button" data-testid="button-system-bar-logo" title={text('اختصارات ويندوز', 'Windows shortcuts')}
           aria-label={text('اختصارات ويندوز', 'Windows shortcuts')}
           onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={(event) => endDrag(event, open)} onPointerCancel={(event) => endDrag(event)}
-          className={`grid size-12 touch-none place-items-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 text-white shadow-[0_6px_20px_rgba(37,99,235,0.55)] ring-1 ${light ? 'ring-slate-300' : 'ring-white/30'} transition-transform duration-200 animate-in fade-in zoom-in-90 hover:scale-105 active:scale-95`}>
+          className={`grid size-12 touch-none place-items-center rounded-xl transition-colors duration-150 animate-in fade-in zoom-in-90 ${iconTone}`}>
           <WindowsLogo size={24} />
         </button>
       )}

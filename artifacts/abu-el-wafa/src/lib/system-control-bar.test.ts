@@ -23,6 +23,26 @@ test('System Control Bar settings clamp visual preferences and preserve optional
   });
 });
 
+test('the saved edge, not an old absolute x-coordinate, controls which side the Windows bar docks to', async () => {
+  const bar = await readFile(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /const side: SystemBarDockSide = saved\.edge === 'left' \? 'left' : 'right'/);
+  assert.match(bar, /systemBarScreenWidth\(window\.screen\)/);
+});
+
+test('the Windows logo is an inline SVG without the decorative glow', async () => {
+  const bar = await readFile(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /function WindowsLogo[\s\S]*?<svg/);
+  const logoButton = bar.match(/data-testid="button-system-bar-logo"([\s\S]*?)<\/button>/)?.[1];
+  assert.ok(logoButton, 'Windows logo button should remain available');
+  assert.doesNotMatch(logoButton, /bg-gradient|shadow-|ring-/);
+});
+
+test('fullscreen PDF uses the full reader width under the separate Windows system bar', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const insets: ToolbarReaderInsets = isFs \? floatingBarInsets : withSystemBarInset\(floatingBarInsets\)/);
+  assert.match(workspace, /if \(event\.key === SYSTEM_CONTROL_BAR_KEY\) scheduleMeasure\(\)/);
+});
+
 test('collapsed System Control Bar remains a compact arrow, while its expanded window fits the tools', () => {
   const collapsed = systemControlBarWindowSize(DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, false);
   const expanded = systemControlBarWindowSize(DEFAULT_SYSTEM_CONTROL_BAR_SETTINGS, true);

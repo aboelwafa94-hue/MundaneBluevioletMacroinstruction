@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { snapSystemBarToEdge, systemBarCompactSize, SYSTEM_BAR_BAR_WIDTH_PX } from './system-bar-compact';
+import { snapSystemBarToEdge, systemBarCompactSize, SYSTEM_BAR_BAR_WIDTH_PX, systemBarScreenWidth } from './system-bar-compact';
 import { SYSTEM_BAR_DOCKED_WIDTH_PX, withSystemBarInset } from './system-control-bar';
 
 test('collapsed forms are small and the expanded bar grows with its buttons', () => {
@@ -19,6 +19,12 @@ test('snap pins to the nearest edge and clamps vertically', () => {
   assert.deepEqual(snapSystemBarToEdge('right', 300, size, bounds), { x: 1864, y: 300 });
   assert.equal(snapSystemBarToEdge('right', 5000, size, bounds).y, 984);
   assert.equal(snapSystemBarToEdge('left', -50, size, bounds).y, 0);
+});
+
+test('right-edge docking uses the full monitor width rather than the taskbar work area', () => {
+  const width = systemBarScreenWidth({ width: 1024, availWidth: 980 });
+  assert.equal(width, 1024);
+  assert.deepEqual(snapSystemBarToEdge('right', 220, { width: 52, height: 300 }, { width, height: 576 }), { x: 972, y: 220 });
 });
 
 import { readFileSync } from 'node:fs';
@@ -73,13 +79,13 @@ test('the bar window never shows a scrollbar', () => {
   assert.match(src, /document\.body\.style\.overflow = ''/);
 });
 
-test('the reader reserves the docked bar width so the page is never under the strip', () => {
+test('normal reader reserves the docked Windows bar while fullscreen uses the whole viewport', () => {
   assert.equal(SYSTEM_BAR_DOCKED_WIDTH_PX, SYSTEM_BAR_BAR_WIDTH_PX);
   const insets = { top: 0, right: 0, bottom: 0, left: 8 };
   // Outside the Windows desktop runtime the bar does not exist, so the reader is untouched.
   assert.deepEqual(withSystemBarInset(insets), insets);
   const ws = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(ws, /const insets: ToolbarReaderInsets = withSystemBarInset\(floatingBarInsets\);/);
+  assert.match(ws, /const insets: ToolbarReaderInsets = isFs \? floatingBarInsets : withSystemBarInset\(floatingBarInsets\)/);
   const bar = readFileSync(new URL('./system-control-bar.ts', import.meta.url), 'utf8');
   assert.match(bar, /right: Math\.max\(insets\.right, SYSTEM_BAR_DOCKED_WIDTH_PX\)/);
   assert.match(bar, /left: Math\.max\(insets\.left, SYSTEM_BAR_DOCKED_WIDTH_PX\)/);

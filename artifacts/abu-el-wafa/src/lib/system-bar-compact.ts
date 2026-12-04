@@ -38,3 +38,8 @@ export const SYSTEM_BAR_LOGO_HIDDEN_PX = 24;
 export function systemBarHiddenPixels(mode: SystemBarMode): number {
   return mode === 'logo' ? SYSTEM_BAR_LOGO_HIDDEN_PX : 0;
 }
+
+/** Use the full display width for edge docking; availWidth may stop before a taskbar or reserved work area. */
+export function systemBarScreenWidth(screen: { width: number; availWidth: number }): number {
+  return Number.isFinite(screen.width) && screen.width > 0 ? screen.width : Math.max(1, screen.availWidth);
+}
