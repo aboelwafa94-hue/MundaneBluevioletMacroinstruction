@@ -110,6 +110,7 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
   let certificate_router = certificate_router(runtime.clone());
   let mut handles = Vec::new();
   let mut tasks = Vec::new();
+  let mut listener_tasks = Vec::new();
   let mut published_addresses = Vec::new();
 
   for ip in addresses.iter().copied() {
@@ -142,10 +143,13 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
         eprintln!("Local sync secure listener failed on {secure_address}: {error}");
       }
     });
+    let certificate_task_index = tasks.len();
     handles.push(certificate_handle);
     handles.push(secure_handle);
     tasks.push(certificate_task);
+    let secure_task_index = tasks.len();
     tasks.push(secure_task);
+    listener_tasks.push((ip, certificate_task_index, secure_task_index));
     published_addresses.push(format!("{ip}:{TLS_PORT}"));
   }
 
@@ -182,6 +186,7 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     discovery_error,
     handles,
     tasks,
+    listener_tasks,
   };
   {
     let mut active = runtime.inner.host.lock().map_err(|_| "تعذر حفظ حالة الاتصال.".to_string())?;
@@ -977,48 +982,62 @@ async fn probe_host_port(addr: SocketAddr) -> Result<(), String> {
 }
 
 async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> {
-  let address = {
-    let host = runtime.inner.host.lock().map_err(|_| "تعذر فحص حالة الاتصال.".to_string())?;
-    let Some(host) = host.as_ref() else {
-      return Err("لم يبدأ المضيف المحلي.".into());
-    };
-    // A listener that already exited means its port could not be bound: report that instead of
-    // leaving the caller waiting on a host that will never answer.
-    if host.tasks.iter().any(|task| task.is_finished()) {
-      return Err("تعذر فتح منافذ الاتصال المحلي. قد يكون المنفذ مستخدماً من برنامج آخر.".into());
-    }
-    host.address_label
-      .split("  ·  ")
-      .next()
-      .ok_or_else(|| "لم يعثر التطبيق على عنوان محلي قابل للاستخدام.".to_string())?
-      .to_owned()
-  };
-  let addr = address
-    .to_socket_addrs()
-    .map_err(|_| "تعذر تحويل عنوان الشبكة المحلية.".to_string())?
-    .next()
-    .ok_or_else(|| "تعذر تحويل عنوان الشبكة المحلية.".to_string())?;
-  let certificate_addr = SocketAddr::new(addr.ip(), CERT_PORT);
   let deadline = tokio::time::Instant::now() + Duration::from_millis(HOST_READY_TIMEOUT_MS);
   loop {
-    let (secure_result, certificate_result) = tokio::join!(
-      probe_host_port(addr),
-      probe_host_port(certificate_addr),
-    );
-    let probe_error = match (secure_result, certificate_result) {
-      (Ok(()), Ok(())) => return Ok(()),
-      (Err(secure_error), Err(certificate_error)) => {
-        Some(format!("{secure_error} {certificate_error}"))
-      }
-      (Err(error), _) | (_, Err(error)) => Some(error),
+    let candidates = {
+      let host = runtime.inner.host.lock().map_err(|_| "تعذر فحص حالة الاتصال.".to_string())?;
+      let Some(host) = host.as_ref() else {
+        return Err("لم يبدأ المضيف المحلي.".into());
+      };
+      host.listener_tasks.iter()
+        .filter_map(|(ip, certificate_index, secure_index)| {
+          let certificate_task = host.tasks.get(*certificate_index)?;
+          let secure_task = host.tasks.get(*secure_index)?;
+          (!certificate_task.is_finished() && !secure_task.is_finished()).then_some(*ip)
+        })
+        .collect::<Vec<_>>()
     };
+
+    if candidates.is_empty() {
+      return Err("تعذر فتح منافذ الاتصال المحلي على واجهات الشبكة المتاحة. قد يكون المنفذ مستخدماً من برنامج آخر.".into());
+    }
+
+    let probes = futures_util::future::join_all(candidates.iter().copied().map(|ip| async move {
+      let secure_addr = SocketAddr::new(IpAddr::V4(ip), TLS_PORT);
+      let certificate_addr = SocketAddr::new(IpAddr::V4(ip), CERT_PORT);
+      let (secure_result, certificate_result) = tokio::join!(
+        probe_host_port(secure_addr),
+        probe_host_port(certificate_addr),
+      );
+      (ip, secure_result, certificate_result)
+    })).await;
+    let ready_addresses = probes.into_iter()
+      .filter_map(|(ip, secure, certificate)| listener_probe_succeeded(&secure, &certificate).then_some(ip))
+      .collect::<Vec<_>>();
+
+    if !ready_addresses.is_empty() {
+      let address_label = ready_addresses.iter()
+        .map(|ip| format!("{ip}:{TLS_PORT}"))
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+      let mut host = runtime.inner.host.lock().map_err(|_| "تعذر تحديث حالة المضيف.".to_string())?;
+      let Some(host) = host.as_mut() else {
+        return Err("توقف المضيف المحلي أثناء التحقق من الاتصال.".into());
+      };
+      host.addresses = ready_addresses;
+      host.address_label = address_label;
+      return Ok(());
+    }
+
     if tokio::time::Instant::now() >= deadline {
-      return Err(probe_error.unwrap_or_else(|| {
-        "لم يبدأ خادم الاتصال المحلي في الوقت المتوقع. تحقق من اتصال Wi‑Fi أو نقطة الاتصال ثم أعد المحاولة.".into()
-      }));
+      return Err("تعذر بدء خادم الاتصال المحلي على أي عنوان للشبكة. تأكد من اتصال Wi‑Fi، وأوقف VPN أو أي برنامج يستخدم منافذ الاتصال المحلية، ثم أعد المحاولة.".into());
     }
     sleep(Duration::from_millis(HOST_READY_RETRY_MS)).await;
   }
+}
+
+fn listener_probe_succeeded(secure: &Result<(), String>, certificate: &Result<(), String>) -> bool {
+  secure.is_ok() && certificate.is_ok()
 }
 
 async fn trusted_client(
@@ -1224,7 +1243,7 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
-  use super::{constant_time_str_eq, normalize_fingerprint, parse_address, TLS_PORT};
+  use super::{constant_time_str_eq, listener_probe_succeeded, normalize_fingerprint, parse_address, TLS_PORT};
   use std::net::Ipv4Addr;
 
   #[test]
@@ -1249,5 +1268,12 @@ mod tests {
     assert!(constant_time_str_eq("aabb", "aabb"));
     assert!(!constant_time_str_eq("aabb", "aabc"));
     assert!(!constant_time_str_eq("aabb", "aa"));
+  }
+
+  #[test]
+  fn listener_readiness_requires_both_ports_on_an_interface() {
+    assert!(listener_probe_succeeded(&Ok(()), &Ok(())));
+    assert!(!listener_probe_succeeded(&Err("secure port unavailable".into()), &Ok(())));
+    assert!(!listener_probe_succeeded(&Ok(()), &Err("certificate port unavailable".into())));
   }
 }

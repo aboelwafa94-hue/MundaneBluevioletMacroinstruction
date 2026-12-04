@@ -35,6 +35,8 @@ The first version is a browser development prototype, not a native EXE. It is in
 ## User preferences
 
 - Target Intel Core i5 third generation, 8 GB RAM, Windows 11; prioritize efficient rendering and core workflows.
+- Android target tablets have 6–12 GB RAM; the user's primary device is a 12 GB MatePad 12X. PDF navigation smoothness is the first priority. Keep rendered-page caches LRU and memory-bounded, shrink them from actual available Android memory, and never preload the whole PDF.
+- PDF image reuse must be keyed by document generation, page, zoom, and rotation. Cache eviction must never touch saved annotations, pen strokes, or source files.
 - Arabic-first RTL with optional English labels; dark navy, petrol green, restrained gold.
 - No account, cloud sync, analytics, remote API, or server-side document storage. Documents and annotations must stay local.
 - The user uses a touch/thermal stylus with a device called TACT on Windows. Do not assume it exposes a true pen, pressure, eraser, or palm rejection; mouse/touch fallback must remain usable.

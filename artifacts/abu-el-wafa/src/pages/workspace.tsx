@@ -8863,7 +8863,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       ? <img src={p.imageNoteUrl} alt="" draggable={false} className="absolute inset-0 size-full object-fill" />
       : <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${noteRuleSpacing}px` }} />
     : p.live && p.pdf
-      ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
+      ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
       : p.live && p.pptxRenderer
         ? <PptxSlideCanvas
           renderer={p.pptxRenderer}
@@ -8926,7 +8926,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                 {p.sourcePage && p.pdf && p.live && (
                   <div data-testid="board-source-page-overlay" className="absolute inset-0">
                     <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.sourcePage}
-                      scale={p.pdfRenderScale ?? p.zoom} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} />
+                      scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} />
                   </div>
                 )}
                 {showPptxAnnotations && p.overlayObjs && <StaticAnnotations objects={p.overlayObjs} w={p.sourcePageWidth ?? p.pageW} h={p.sourcePageHeight ?? p.pageH} highlightBehindInk={p.highlightBehindInk} />}

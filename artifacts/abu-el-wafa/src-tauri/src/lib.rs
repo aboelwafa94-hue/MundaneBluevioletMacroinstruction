@@ -15,6 +15,8 @@ use tauri_plugin_fs::FsExt;
 
 mod local_sync;
 mod scientific_browser;
+#[cfg(any(target_os = "android", test))]
+mod android_memory;
 #[cfg(target_os = "android")]
 mod auto_backup_android;
 
@@ -847,6 +849,7 @@ pub fn run() {
     system_bar_action,
     local_sync::local_sync_get_snapshot,
     local_sync_request_network_permission,
+    android_memory::android_get_memory_info,
     local_sync::local_sync_start_host,
     local_sync::local_sync_stop_host,
     local_sync::local_sync_refresh_pairing_code,

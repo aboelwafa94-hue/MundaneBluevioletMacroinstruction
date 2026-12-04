@@ -3,8 +3,8 @@ export interface RenderWindowPadding { back: number; fwd: number }
 
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
-/** Keep Android's fast-motion preview work useful but tightly bounded. */
-export const MAX_FLING_PREVIEW_AHEAD = 3;
+/** Keep Android fast-motion previews useful across repeated multi-page swipes. */
+export const MAX_FLING_PREVIEW_AHEAD = 5;
 /** Below this scroll speed (px/ms) the window stays at its base size. */
 export const FAST_SCROLL_SPEED = 0.8;
 /** How far ahead (ms of travel) the window should reach while scrolling fast. */

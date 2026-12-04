@@ -37,7 +37,8 @@ test('the local host readiness probe can never hang the start call', () => {
   assert.match(serverRs, /const HOST_READY_RETRY_MS: u64 = 100;/);
   assert.match(serverRs, /timeout\(Duration::from_millis\(HOST_PROBE_TIMEOUT_MS\), TcpStream::connect\(addr\)\)/);
   assert.match(serverRs, /Err\(_\) => Ok\(\(\)\),/);
-  assert.match(serverRs, /tokio::join!\(\s*probe_host_port\(addr\),\s*probe_host_port\(certificate_addr\),\s*\)/);
+  assert.match(serverRs, /futures_util::future::join_all\(candidates\.iter\(\)\.copied\(\)\.map/);
+  assert.match(serverRs, /tokio::join!\(\s*probe_host_port\(secure_addr\),\s*probe_host_port\(certificate_addr\),\s*\)/);
   assert.match(serverRs, /if tokio::time::Instant::now\(\) >= deadline/);
   assert.match(serverRs, /sleep\(Duration::from_millis\(HOST_READY_RETRY_MS\)\)\.await;/);
   assert.doesNotMatch(serverRs, /TcpStream::connect\([^)]*\)\s*\n\s*\.await\s*\n\s*\.map_err/);
@@ -49,11 +50,14 @@ test('slow optional UDP discovery cannot block QR and manual host pairing', () =
   assert.match(serverRs, /تأخر بدء اكتشاف الأجهزة\. يظل الربط عبر QR أو عنوان IP متاحاً/);
 });
 
-test('a listener that failed to bind is reported instead of swallowed', () => {
+test('a failed network adapter does not block a working local-sync interface', () => {
   assert.doesNotMatch(serverRs, /let _ = axum_server::bind/);
   assert.match(serverRs, /Local sync certificate listener failed on/);
   assert.match(serverRs, /Local sync secure listener failed on/);
-  assert.match(serverRs, /task\.is_finished\(\)/);
+  assert.match(serverRs, /listener_tasks\.iter\(\)/);
+  assert.match(serverRs, /!certificate_task\.is_finished\(\) && !secure_task\.is_finished\(\)/);
+  assert.match(serverRs, /listener_probe_succeeded\(&secure, &certificate\)/);
+  assert.match(serverRs, /host\.addresses = ready_addresses;/);
 });
 
 test('a real LAN address is preferred over link-local and virtual adapters', () => {

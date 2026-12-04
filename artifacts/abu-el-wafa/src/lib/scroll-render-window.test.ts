@@ -23,11 +23,12 @@ test('fast scrolling renders further ahead in the scroll direction, capped', () 
   assert.ok(renderWindowPadding(6, 800).fwd >= renderWindowPadding(2, 800).fwd);
 });
 
-test('fast-motion preview lookahead grows with speed but stops at three nearby pages', () => {
+test('fast-motion preview lookahead grows with speed but stays within five nearby pages', () => {
   assert.deepEqual(renderWindowPadding(0.2, 800, MAX_FLING_PREVIEW_AHEAD), { back: 1, fwd: 1 });
   assert.deepEqual(renderWindowPadding(3, 800, MAX_FLING_PREVIEW_AHEAD), { back: 1, fwd: 3 });
   assert.deepEqual(renderWindowPadding(-3, 800, MAX_FLING_PREVIEW_AHEAD), { back: 3, fwd: 1 });
   assert.equal(renderWindowPadding(40, 400, MAX_FLING_PREVIEW_AHEAD).fwd, MAX_FLING_PREVIEW_AHEAD);
+  assert.equal(MAX_FLING_PREVIEW_AHEAD, 5);
 });
 
 test('measured speed is smoothed and ignores long gaps', () => {
@@ -49,14 +50,19 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
   assert.match(workspace, /renderPriority=\{n === page \? 0 : i >= range\.vf && i <= range\.vl \? 1 : 2\}/);
 });
 
-test('pdf canvas: more Android concurrency, bigger cache, quick blurred preview that sharpens', () => {
+test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () => {
   assert.match(canvas, /MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 3 : 2/);
-  assert.match(canvas, /MAX_BITMAP_CACHE_BYTES = 64 \* 1024 \* 1024/);
+  assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 128 \* 1024 \* 1024/);
+  assert.match(canvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),?\s*\)\s*&&\s*drawCached\(\)/);
+  assert.match(canvas, /cachePdfRaster\(key, \{/);
+  assert.match(canvas, /cachePdfPreview\(key, \{/);
+  assert.match(canvas, /setPdfImageCacheMaximumBytes\(/);
+  assert.match(canvas, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(canvas, /const quickPreview = async/);
   assert.match(canvas, /previewRenderPriority\(priorityRef\.current\)/);
   assert.match(canvas, /acquire\(previewPriority, controller\.signal\)/);
-  assert.match(canvas, /storeThumbnail\(thumbKey\(docId, generation, pageNumber\), renderCanvas\)/);
-  assert.match(canvas, /thumbnails\.get\(thumbKey\(docId, generation, pageNumber\)\)/);
+  assert.match(canvas, /storePreview\(previewKey, renderCanvas/);
+  assert.match(canvas, /getCachedPdfPreview\(previewKey\)/);
 });
 
 test('the neighbor pre-render toggle trims the window to the visible range when off', () => {

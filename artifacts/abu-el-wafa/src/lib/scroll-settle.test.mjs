@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
-  shouldDeferVisiblePageRaster,
+  shouldDeferVisiblePageRaster, shouldUseRenderedPageCache,
 } from './scroll-settle.ts';
 
 const workspaceSource = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
@@ -27,6 +27,13 @@ test('new visible-page rasters wait for scroll idle while direct page views stay
   assert.equal(shouldDeferVisiblePageRaster(0, true, SCROLL_SETTLE_IDLE_MS), false);
   assert.equal(shouldDeferVisiblePageRaster(0, false, 50), false);
   assert.equal(shouldDeferVisiblePageRaster(1, true, 50), false);
+});
+
+test('Android only copies a cached full-page raster after motion settles', () => {
+  assert.equal(shouldUseRenderedPageCache(true, 0), false);
+  assert.equal(shouldUseRenderedPageCache(true, SCROLL_SETTLE_IDLE_MS - 1), false);
+  assert.equal(shouldUseRenderedPageCache(true, SCROLL_SETTLE_IDLE_MS), true);
+  assert.equal(shouldUseRenderedPageCache(false, 0), true);
 });
 
 test('scroll events update the visible page window before frame-coalesced bookkeeping', () => {

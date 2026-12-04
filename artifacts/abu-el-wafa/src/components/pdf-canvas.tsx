@@ -4,7 +4,13 @@ import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/li
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
 import { previewRenderPriority } from '@/lib/scroll-render-window';
-import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor, shouldDeferVisiblePageRaster } from '@/lib/scroll-settle';
+import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor, shouldDeferVisiblePageRaster, shouldUseRenderedPageCache } from '@/lib/scroll-settle';
+import {
+  cachePdfPreview, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfPreview,
+  getCachedPdfRaster, getPdfImageCacheBudgetBytes, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheMaximumBytes,
+  subscribePdfCacheInvalidation,
+} from '@/lib/pdf-render-cache';
+import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
 } from '@/lib/pdf-runtime-diagnostics';
@@ -12,6 +18,8 @@ import {
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const ANDROID_MAX_PIXELS = 2_500_000;
+const MAX_BITMAP_CACHE_BYTES = 64 * 1024 * 1024;
+const ANDROID_MAX_BITMAP_CACHE_BYTES = 128 * 1024 * 1024;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
 const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
@@ -22,47 +30,8 @@ const PAGE_STEP_TIMEOUT_MS = 45_000;
 const PREVIEW_STEP_TIMEOUT_MS = 15_000;
 const PAGE_TIMEOUT_MESSAGE = 'انتهت مهلة عرض الصفحة. أعد المحاولة أو حرّك الصفحة.';
 const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() ? 3 : 2;
-const MAX_BITMAP_CACHE_BYTES = 64 * 1024 * 1024;
-// Tiny per-page previews: shown at once (blurred by upscaling) while a page is
-// still rendering, then replaced by the sharp render. Plain small canvases, so
-// they are safe on Android where the full ImageBitmap cache stays off.
+// Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
-const THUMB_MAX_COUNT = 64;
-const MAX_THUMB_CACHE_BYTES = 48 * 1024 * 1024;
-const thumbnails = new Map<string, HTMLCanvasElement>();
-let thumbnailCacheBytes = 0;
-function thumbKey(docId: string, generation: number, pageNumber: number) { return `${docId}:${generation}:${pageNumber}`; }
-function storeThumbnail(key: string, source: HTMLCanvasElement) {
-  if (!source.width || !source.height) return;
-  const ratio = Math.min(1, THUMB_MAX_WIDTH / source.width);
-  const thumb = document.createElement('canvas');
-  thumb.width = Math.max(1, Math.round(source.width * ratio));
-  thumb.height = Math.max(1, Math.round(source.height * ratio));
-  const context = thumb.getContext('2d');
-  if (!context) return;
-  context.drawImage(source, 0, 0, thumb.width, thumb.height);
-  const old = thumbnails.get(key);
-  if (old) {
-    thumbnailCacheBytes -= old.width * old.height * 4;
-    old.width = 0; old.height = 0;
-    thumbnails.delete(key);
-  }
-  const bytes = thumb.width * thumb.height * 4;
-  if (bytes > MAX_THUMB_CACHE_BYTES) {
-    thumb.width = 0; thumb.height = 0;
-    return;
-  }
-  thumbnails.set(key, thumb);
-  thumbnailCacheBytes += bytes;
-  while (thumbnails.size > THUMB_MAX_COUNT || thumbnailCacheBytes > MAX_THUMB_CACHE_BYTES) {
-    const oldestKey = thumbnails.keys().next().value as string | undefined;
-    if (!oldestKey) break;
-    const oldest = thumbnails.get(oldestKey)!;
-    thumbnails.delete(oldestKey);
-    thumbnailCacheBytes -= oldest.width * oldest.height * 4;
-    oldest.width = 0; oldest.height = 0;
-  }
-}
 const PIXEL_DIAGNOSTIC_SIZE = 48;
 
 /** Store only an aggregate shade ratio; never retain sampled PDF pixels. */
@@ -156,84 +125,57 @@ function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
   });
 }
 
-type CachedPage = { bitmap: ImageBitmap; width: number; height: number; bytes: number };
-const renderedPages = new Map<string, CachedPage>();
-const cacheGenerations = new Map<string, number>();
-let cachedBytes = 0;
-
-function generationFor(docId: string) { return cacheGenerations.get(docId) ?? 0; }
-
-function bitmapKey(docId: string, generation: number, pageNumber: number, scale: number, maxDpr: number) {
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
-  return `${docId}:${generation}:${pageNumber}:${Math.round(scale * 100)}:${Math.round(dpr * 100)}`;
-}
-
-/** Largest cached bitmap for a page at any scale, used as a zoom placeholder. */
-function nearestRenderedPage(docId: string, generation: number, pageNumber: number) {
-  const prefix = `${docId}:${generation}:${pageNumber}:`;
-  let best: CachedPage | null = null;
-  for (const [key, entry] of renderedPages) {
-    if (!key.startsWith(prefix)) continue;
-    if (!best || entry.bitmap.width * entry.bitmap.height > best.bitmap.width * best.bitmap.height) best = entry;
+function storePreview(
+  key: string,
+  source: HTMLCanvasElement,
+  metadata: { docId: string; generation: string; pageNumber: number; rotation: number; baseWidth: number; baseHeight: number },
+) {
+  if (!source.width || !source.height) return;
+  const ratio = Math.min(1, THUMB_MAX_WIDTH / source.width);
+  const preview = document.createElement('canvas');
+  preview.width = Math.max(1, Math.round(source.width * ratio));
+  preview.height = Math.max(1, Math.round(source.height * ratio));
+  const context = preview.getContext('2d');
+  if (!context) {
+    preview.width = 0;
+    preview.height = 0;
+    return;
   }
-  return best;
+  context.drawImage(source, 0, 0, preview.width, preview.height);
+  cachePdfPreview(key, {
+    kind: 'preview',
+    ...metadata,
+    scale: null,
+    dpr: null,
+    image: preview,
+    width: preview.width,
+    height: preview.height,
+    bytes: preview.width * preview.height * 4,
+  });
 }
 
-function getRenderedPage(key: string) {
-  const entry = renderedPages.get(key);
-  if (!entry) return null;
-  renderedPages.delete(key);
-  renderedPages.set(key, entry);
-  return entry;
+if (typeof window !== 'undefined') {
+  setPdfImageCacheMaximumBytes(isAndroidTauriRuntime() ? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES);
 }
-
-function storeRenderedPage(key: string, entry: CachedPage) {
-  if (entry.bytes > MAX_BITMAP_CACHE_BYTES) { entry.bitmap.close(); return; }
-  const old = renderedPages.get(key);
-  if (old) { cachedBytes -= old.bytes; old.bitmap.close(); renderedPages.delete(key); }
-  renderedPages.set(key, entry);
-  cachedBytes += entry.bytes;
-  while (cachedBytes > MAX_BITMAP_CACHE_BYTES && renderedPages.size) {
-    const oldestKey = renderedPages.keys().next().value as string | undefined;
-    if (!oldestKey) break;
-    const oldest = renderedPages.get(oldestKey)!;
-    renderedPages.delete(oldestKey);
-    cachedBytes -= oldest.bytes;
-    oldest.bitmap.close();
-  }
-}
-
-function invalidateRenderedPages(docId?: string) {
-  for (const [key, thumb] of thumbnails) {
-    if (docId && !key.startsWith(`${docId}:`)) continue;
-    thumbnails.delete(key);
-    thumbnailCacheBytes -= thumb.width * thumb.height * 4;
-    thumb.width = 0; thumb.height = 0;
-  }
-  if (docId) cacheGenerations.set(docId, generationFor(docId) + 1);
-  for (const [key, entry] of renderedPages) {
-    if (docId && !key.startsWith(`${docId}:`)) continue;
-    renderedPages.delete(key);
-    cachedBytes -= entry.bytes;
-    entry.bitmap.close();
-  }
-}
-
-registerPdfCacheInvalidator(invalidateRenderedPages);
+registerPdfCacheInvalidator(invalidatePdfImageCache);
 
 /**
  * Renders one page at a bounded resolution. Re-renders are debounced, renders
  * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr = MAX_DPR, onError, onSize, onRendered }: {
-  pdf: PDFDocumentProxy; docId: string; pageNumber: number; scale: number; priority?: number; maxDpr?: number;
+export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, maxDpr = MAX_DPR, onError, onSize, onRendered }: {
+  pdf: PDFDocumentProxy; docId: string; pageNumber: number; scale: number; rotation?: number; priority?: number; maxDpr?: number;
   onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const priorityRef = useRef(priority);
   priorityRef.current = priority;
   const lastPage = useRef<number | null>(null);
+  const lastDocId = useRef<string | null>(null);
   const lastScale = useRef<number | null>(null);
+  const lastRotation = useRef<number | null>(null);
+  const lastCacheRevision = useRef(0);
+  const [cacheRevision, setCacheRevision] = useState(0);
   const [busy, setBusy] = useState(true);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
@@ -244,24 +186,37 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
 
   const rasterScale = quantizePdfRasterScale(scale);
 
+  useEffect(() => retainAndroidPdfMemoryMonitor(), []);
+
+  useEffect(() => subscribePdfCacheInvalidation((invalidatedDocId) => {
+    if (!invalidatedDocId || invalidatedDocId === docId) {
+      setCacheRevision((revision) => revision + 1);
+    }
+  }), [docId]);
+
   useEffect(() => {
     let task: { cancel: () => void; promise: Promise<void> } | null = null;
     const controller = new AbortController();
     const androidDiagnosticsEnabled = isAndroidTauriRuntime();
-    const generation = generationFor(docId);
-    const key = bitmapKey(docId, generation, pageNumber, rasterScale, maxDpr);
-    const pageChanged = lastPage.current !== pageNumber;
+    const generation = currentPdfCacheGeneration(docId);
+    const effectiveDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
+    const key = fullPdfImageKey({ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation });
+    const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
+    const documentChanged = lastDocId.current !== docId;
+    const pageChanged = documentChanged || lastPage.current !== pageNumber;
+    const scaleChanged = lastScale.current !== null && lastScale.current !== rasterScale;
+    const rotationChanged = lastRotation.current !== null && lastRotation.current !== rotation;
+    const cacheInvalidated = lastCacheRevision.current !== cacheRevision;
     const deferVisibleRaster = shouldDeferVisiblePageRaster(
       priorityRef.current,
       pageChanged,
       scrollIdleFor(performance.now()),
     );
     const androidScaleOnlyChange = androidDiagnosticsEnabled
-      && !pageChanged && lastScale.current !== null && lastScale.current !== rasterScale;
-    if (pageChanged) {
+      && !pageChanged && scaleChanged;
+    if (pageChanged || scaleChanged || rotationChanged || cacheInvalidated) {
       const c = ref.current;
       if (c) { c.width = 0; c.height = 0; }
-      lastPage.current = pageNumber;
       setBusy(true);
     }
     const paintPlaceholder = () => {
@@ -270,43 +225,50 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       // While the reader is moving, copying a full-resolution cached page onto
       // a freshly mounted canvas is a measured stall cost. Show the tiny
       // thumbnail instead; the deferred render sharpens the page when
-      // scrolling settles. With no thumbnail, fall back to today's copy so a
-      // page never goes blanker than it does today.
+      // scrolling settles. During Android motion, do not copy a full raster
+      // just because this page has no lightweight thumbnail yet.
       const motionActive = scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS;
-      const thumb = thumbnails.get(thumbKey(docId, generation, pageNumber));
+      const thumb = getCachedPdfPreview(previewKey);
       if (motionActive && thumb && thumb.width) {
         canvas.width = thumb.width;
         canvas.height = thumb.height;
         const context = canvas.getContext('2d');
         if (context) {
-          context.drawImage(thumb, 0, 0);
+          context.drawImage(thumb.image, 0, 0);
           setBusy(false);
         }
         return;
       }
-      const cached = nearestRenderedPage(docId, generation, pageNumber);
+      const cacheAllowed = shouldUseRenderedPageCache(
+        androidDiagnosticsEnabled,
+        scrollIdleFor(performance.now()),
+      );
+      const cached = cacheAllowed ? getCachedPdfRaster(key) : undefined;
       if (!cached) {
         if (!thumb || !thumb.width) return;
         canvas.width = thumb.width;
         canvas.height = thumb.height;
         const context = canvas.getContext('2d');
         if (context) {
-          context.drawImage(thumb, 0, 0);
+          context.drawImage(thumb.image, 0, 0);
           setBusy(false);
         }
         return;
       }
-      canvas.width = cached.bitmap.width;
-      canvas.height = cached.bitmap.height;
+      canvas.width = cached.width;
+      canvas.height = cached.height;
       const context = canvas.getContext('2d');
       if (context) {
-        context.drawImage(cached.bitmap, 0, 0);
+        context.drawImage(cached.image, 0, 0);
         setBusy(false);
       }
     };
     paintPlaceholder();
     lastPage.current = pageNumber;
+    lastDocId.current = docId;
     lastScale.current = rasterScale;
+    lastRotation.current = rotation;
+    lastCacheRevision.current = cacheRevision;
 
     const render = async () => {
       const renderStartedAt = performance.now();
@@ -345,35 +307,37 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       let baseHeight = 0;
       try {
         const drawCached = () => {
-          const cached = getRenderedPage(key);
+          const cached = getCachedPdfRaster(key);
           const canvas = ref.current;
           if (!cached || !canvas) return false;
-          canvas.width = cached.bitmap.width;
-          canvas.height = cached.bitmap.height;
+          canvas.width = cached.width;
+          canvas.height = cached.height;
           const context = canvas.getContext('2d');
-          if (context) context.drawImage(cached.bitmap, 0, 0);
+          if (context) context.drawImage(cached.image, 0, 0);
           recordAndroidPageEvent({
             phase: 'rendered',
-            canvasWidth: cached.bitmap.width,
-            canvasHeight: cached.bitmap.height,
+            canvasWidth: cached.width,
+            canvasHeight: cached.height,
             visibleCanvasWidth: canvas.width,
             visibleCanvasHeight: canvas.height,
             drawTargetReady: !!context,
             cacheHit: true,
             ...(androidDiagnosticsEnabled && canvas ? { nonWhitePixelRatio: sampleNonWhitePixelRatio(canvas) } : {}),
           });
-          onSizeRef.current?.(pageNumber, cached.width, cached.height);
+          onSizeRef.current?.(pageNumber, cached.baseWidth, cached.baseHeight);
           setBusy(false);
           onRenderedRef.current?.(pageNumber);
           return true;
         };
-        if (!androidDiagnosticsEnabled && drawCached()) return;
+        if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
+          && drawCached()) return;
         release = await acquire(priorityRef.current, controller.signal);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
         }
-        if (!androidDiagnosticsEnabled && drawCached()) return;
+        if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
+          && drawCached()) return;
         page = await withTimeout(pdf.getPage(pageNumber), PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
@@ -429,9 +393,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         });
         setBusy(false);
         onRenderedRef.current?.(pageNumber);
-        try { storeThumbnail(thumbKey(docId, generation, pageNumber), renderCanvas); } catch { /* Preview only. */ }
-        if (!androidDiagnosticsEnabled && off
-          && off.width * off.height * 4 <= MAX_BITMAP_CACHE_BYTES && typeof createImageBitmap === 'function') {
+        try {
+          storePreview(previewKey, renderCanvas, { docId, generation, pageNumber, rotation, baseWidth, baseHeight });
+        } catch { /* Preview only. */ }
+        const bitmapCacheBudget = getPdfImageCacheBudgetBytes();
+        if (off
+          && off.width * off.height * 4 <= bitmapCacheBudget && typeof createImageBitmap === 'function') {
           bitmapSnapshot = createImageBitmap(off);
         }
       } catch (error) {
@@ -452,8 +419,22 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         if (off) {
           if (bitmapSnapshot) {
             void bitmapSnapshot.then((bitmap) => {
-              if (generationFor(docId) === generation && !controller.signal.aborted) {
-                storeRenderedPage(key, { bitmap, width: baseWidth, height: baseHeight, bytes: bitmap.width * bitmap.height * 4 });
+              if (currentPdfCacheGeneration(docId) === generation && !controller.signal.aborted) {
+                cachePdfRaster(key, {
+                  kind: 'raster',
+                  docId,
+                  generation,
+                  pageNumber,
+                  rotation,
+                  scale: rasterScale,
+                  dpr: effectiveDpr,
+                  image: bitmap,
+                  width: bitmap.width,
+                  height: bitmap.height,
+                  baseWidth,
+                  baseHeight,
+                  bytes: bitmap.width * bitmap.height * 4,
+                });
               } else bitmap.close();
             }).catch(() => undefined).finally(() => { off!.width = 0; off!.height = 0; });
           } else {
@@ -495,7 +476,14 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
           context.drawImage(small, 0, 0);
           setBusy(false);
         }
-        storeThumbnail(thumbKey(docId, generation, pageNumber), small);
+        storePreview(previewKey, small, {
+          docId,
+          generation,
+          pageNumber,
+          rotation,
+          baseWidth: base.width,
+          baseHeight: base.height,
+        });
       } catch { /* Cancelled or failed previews fall back to the normal render. */ } finally {
         page?.cleanup();
         release?.();
@@ -503,7 +491,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
         small.height = 0;
       }
     };
-    if (pageChanged || !lastPage.current) void quickPreview();
+    if (pageChanged || scaleChanged || rotationChanged || cacheInvalidated) void quickPreview();
     const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
     const renderDelay = androidScaleOnlyChange
       ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
@@ -532,7 +520,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, docId, pageNumber, rasterScale, maxDpr]);
+  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

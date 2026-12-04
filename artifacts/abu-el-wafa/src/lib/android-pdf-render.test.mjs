@@ -5,35 +5,58 @@ import test from 'node:test';
 const pdfCanvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
 const pdfRuntime = readFileSync(new URL('./pdf.ts', import.meta.url), 'utf8');
 const library = readFileSync(new URL('../pages/library.tsx', import.meta.url), 'utf8');
+const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+const renderCache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
+const memoryMonitor = readFileSync(new URL('./pdf-memory-monitor.ts', import.meta.url), 'utf8');
+const nativeMemory = readFileSync(new URL('../../src-tauri/src/android_memory.rs', import.meta.url), 'utf8');
 
-test('Android PDF rendering avoids the bitmap-copy cache and bounds large image memory', () => {
+test('Android reuses bounded PDF rasters only after motion settles', () => {
   // Rasterising into the visible canvas wipes it for the whole render, which is the
   // blank flash Android showed while zooming: every platform blits from an offscreen buffer.
   assert.match(pdfCanvas, /const renderCanvas = \(off = document\.createElement\('canvas'\)\);/);
   assert.doesNotMatch(pdfCanvas, /androidDiagnosticsEnabled\s*\?\s*ref\.current/);
   assert.match(pdfCanvas, /const maxPixels = androidDiagnosticsEnabled \? ANDROID_MAX_PIXELS : MAX_PIXELS/);
-  assert.match(pdfCanvas, /if \(!androidDiagnosticsEnabled && drawCached\(\)\) return/);
-  assert.match(pdfCanvas, /if \(!androidDiagnosticsEnabled && off\s+&&[\s\S]*?createImageBitmap\(off\)/);
+  assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 128 \* 1024 \* 1024/);
+  assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
+  assert.match(pdfCanvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\)\s*\)\s*&&\s*drawCached\(\)/);
+  assert.match(pdfCanvas, /createImageBitmap\(off\)/);
+  assert.match(pdfCanvas, /getPdfImageCacheBudgetBytes\(\)/);
+  assert.match(renderCache, /class ByteLruCache/);
+  assert.match(renderCache, /setBudgetBytes\(budgetBytes: number\)/);
+  assert.match(memoryMonitor, /MEMORY_POLL_INTERVAL_MS = 10_000/);
+  assert.match(memoryMonitor, /invoke<DeviceMemoryStatus>\('android_get_memory_info'\)/);
+  assert.match(memoryMonitor, /visibilitychange/);
+  assert.match(memoryMonitor, /memorypressure/);
+  assert.match(nativeMemory, /MemAvailable/);
+  assert.match(nativeMemory, /tokio::fs::read_to_string\("\/proc\/meminfo"\)/);
   assert.match(pdfRuntime, /isAndroidTauriRuntime\(\) \? \{ canvasMaxAreaInBytes: 16_000_000 \}/);
 });
 
 test('zoom rasters only on quantised scale rungs, so a pinch stops restarting renders', () => {
   assert.match(pdfCanvas, /const rasterScale = quantizePdfRasterScale\(scale\);/);
-  assert.match(pdfCanvas, /bitmapKey\(docId, generation, pageNumber, rasterScale, maxDpr\)/);
-  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr\]\);/);
+  assert.match(pdfCanvas, /fullPdfImageKey\(\{ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation \}\)/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision\]\);/);
+  assert.doesNotMatch(pdfCanvas, /nearestRenderedPage/);
+  assert.match(workspace, /<PdfCanvas[^>]*rotation=\{p\.rotation\}/);
 });
 
 test('Android zoom rerenders wait for pinch settling while page changes remain immediate', () => {
   assert.match(pdfCanvas, /const ANDROID_SCALE_RENDER_SETTLE_MS = 220/);
   assert.match(pdfCanvas, /const androidScaleOnlyChange = androidDiagnosticsEnabled\s*&&\s*!pageChanged/);
   assert.match(pdfCanvas, /const renderDelay = androidScaleOnlyChange[\s\S]*?Math\.max\(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay\)/);
-  assert.match(pdfCanvas, /lastPage\.current = pageNumber;\s*lastScale\.current = rasterScale/);
+  assert.match(pdfCanvas, /lastPage\.current = pageNumber;\s*lastDocId\.current = docId;\s*lastScale\.current = rasterScale;\s*lastRotation\.current = rotation/);
 });
 
 test('changing page visibility priority does not cancel and restart an in-flight render', () => {
   assert.match(pdfCanvas, /const priorityRef = useRef\(priority\);\s*priorityRef\.current = priority;/);
   assert.match(pdfCanvas, /acquire\(priorityRef\.current, controller\.signal\)/);
-  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr\]\);/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision\]\);/);
+});
+
+test('document replacement clears old images and prevents stale async raster writes', () => {
+  assert.match(renderCache, /documentGenerations\.set\(docId,[\s\S]*?\+ 1\)/);
+  assert.match(renderCache, /globalGeneration\+\+/);
+  assert.match(pdfCanvas, /currentPdfCacheGeneration\(docId\) === generation && !controller\.signal\.aborted/);
 });
 
 test('library status identifies Android and desktop builds instead of always saying web prototype', () => {
