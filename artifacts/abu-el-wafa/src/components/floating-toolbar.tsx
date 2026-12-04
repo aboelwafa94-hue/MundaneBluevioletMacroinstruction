@@ -3135,16 +3135,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : null;
   const edgeTuck = open ? null : edgeTuckGeom;
   const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
+  const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null;
   // Any state (first half, both halves) collapses to the centre icon when it is moved next to a side edge.
   useEffect(() => { if (open && edgeTuckGeom) close(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag, p.state.x, p.state.y, p.state.dock]);
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
-  const closedMateArcX = mateFixedArcOnRight
-    ? closedMateOrbitRadius + 3
-    : closedMateBaseWidth - closedMateOrbitRadius - 3;
-  const closedMateArcSweep = mateFixedArcOnRight ? 1 : 0;
   const closedRadialPosition = (index: number, count: number) => {
     const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
     return {
@@ -3305,7 +3302,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     }
     // A radial docked at the screen edge first unfolds; the centered MatePad radial
     // keeps its three-step open cycle.
-    if (edgeTucked) { event.preventDefault(); setEdgeTuckExpanded(true); return; }
+    if (edgeTucked) {
+      event.preventDefault();
+      setEdgeTuckExpanded(true);
+      setMateRadialLevel(1);
+      return;
+    }
     if (isMate) {
       const nextLevel = nextRadialOpenLevel(mateRadialLevel);
       if (nextLevel === 0) close();
@@ -3319,13 +3321,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     else setOpen(true);
   };
   useLayoutEffect(() => {
-    if (!isMate || mateRadialLevel === 0 || drag) return;
+    if (!isMate || mateRadialLevel === 0 || drag || edgeFirstArcExpanded) return;
     const center = rootRef.current?.querySelector<HTMLElement>(
       '[data-testid="button-radial-open"], [data-testid="button-radial-close"]',
     );
     const rect = center?.getBoundingClientRect();
     if (rect && radialNearScreenEdge(rect, viewport)) close();
-  }, [close, drag, isMate, mateRadialLevel, open, p.state.dock, p.state.positioned, p.state.x, p.state.y, rootRef, viewport]);
+  }, [close, drag, edgeFirstArcExpanded, isMate, mateRadialLevel, open, p.state.dock, p.state.positioned, p.state.x, p.state.y, rootRef, viewport]);
   const closeAfterSelection = () => { if (p.presentation.autoClose) close(); };
   const choose = (tool: ToolbarItem) => {
     if (tool === 'teacherTools') p.onTeacherTools();
@@ -4157,10 +4159,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       </>}
       {!open && isMate && <>
         {mateRadialLevel === 1 && <>
-        {p.presentation.closedRadialItems.length > 0 && <svg aria-hidden="true" data-testid="radial-closed-half-arc" className="radial-closed-half-arc absolute inset-0"
-          viewBox={`0 0 ${closedMateBaseWidth} ${closedMateBaseHeight}`}>
-           <path d={`M${closedMateArcX} 10 A${closedMateOrbitRadius} ${closedMateOrbitRadius} 0 0 ${closedMateArcSweep} ${closedMateArcX} ${closedMateOrbitRadius * 2 + 10}`} />
-        </svg>}
         <div key={edgeTucked ? 'tucked' : 'open'} data-radial-pop-in data-testid="radial-closed-arc" onPointerDown={onClosedArcPointerDown} onClickCapture={onClosedArcClickCapture}
           className={cn('pointer-events-none absolute inset-0 touch-none [&>*]:pointer-events-auto [&>*]:touch-none', edgeTucked && 'invisible')}>
         {closedVisibleItems.map((item, index) => {
@@ -4264,32 +4262,24 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         })}
         </div>
         </>}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button type="button" data-testid="button-radial-open" aria-label={t(
-              mateRadialLevel === 1 ? 'فتح القوس الثاني' : `فتح القوس الأول؛ الأداة الحالية ${centerToolLabel}`,
-              mateRadialLevel === 1 ? 'Open second arc' : `Open first arc; current tool ${centerToolLabel}`,
-            )}
-              data-radial-modern-3d={isModern3D ? 'true' : undefined}
-              aria-expanded={mateRadialLevel > 0} onClick={onRadialCenterClick}
-              onPointerDown={onRadialCenterPointerDown} onPointerMove={onRadialCenterPointerMove}
-              onPointerUp={onRadialCenterPointerUp} onPointerCancel={onRadialCenterPointerUp}
-              onKeyDown={onGripKey}
-              className={cn('radial-closed-center pointer-events-auto absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
-                p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
-              style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
-              {radialIconVisual(centerToolIconId,
-                <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
-                isModern3D ? 20 : 16)}
-              {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
-                className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="top">{t(
-            mateRadialLevel === 1 ? 'الأداة الحالية: انقر لفتح القوس الثاني أو اسحب للتحريك' : `الأداة الحالية: ${centerToolLabel} — انقر لفتح القوس الأول أو اسحب للتحريك`,
-            mateRadialLevel === 1 ? 'Current tool: click to open the second arc or drag to move' : `Current tool: ${centerToolLabel} — click to open the first arc or drag to move`,
-          )}</TooltipContent>
-        </Tooltip>
+        <button type="button" data-testid="button-radial-open" aria-label={t(
+          mateRadialLevel === 1 ? 'فتح القوس الثاني' : `فتح القوس الأول؛ الأداة الحالية ${centerToolLabel}`,
+          mateRadialLevel === 1 ? 'Open second arc' : `Open first arc; current tool ${centerToolLabel}`,
+        )}
+          data-radial-modern-3d={isModern3D ? 'true' : undefined}
+          aria-expanded={mateRadialLevel > 0} onClick={onRadialCenterClick}
+          onPointerDown={onRadialCenterPointerDown} onPointerMove={onRadialCenterPointerMove}
+          onPointerUp={onRadialCenterPointerUp} onPointerCancel={onRadialCenterPointerUp}
+          onKeyDown={onGripKey}
+          className={cn('radial-closed-center pointer-events-auto absolute z-[3] grid size-9 place-items-center rounded-full border touch-none',
+            p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
+          style={{ left: closedMateCenterX - 18, top: closedMateCenterY - 18 }}>
+          {radialIconVisual(centerToolIconId,
+            <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
+            isModern3D ? 20 : 16)}
+          {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
+            className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
+        </button>
       </>}
       {!open && !isMate && <>
         <button type="button" data-testid="button-radial-open" aria-label={t('فتح أدوات التعليق', 'Open annotation tools')} onClick={() => setOpen(true)}

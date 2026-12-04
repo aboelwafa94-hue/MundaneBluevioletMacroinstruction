@@ -1220,13 +1220,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border: 1px solid hsl(0 0% 0% / .2);
   border-radius: inherit;
 }
-.radial-closed-half-arc { pointer-events: none; overflow: visible; }
-.radial-closed-half-arc path {
-  fill: none;
-  stroke: hsl(0 0% 12% / var(--toolbar-surface-opacity, .96));
-  stroke-width: 14;
-  stroke-linecap: round;
-}
 .radial-closed-center {
   border-color: hsl(41 58% 60% / var(--toolbar-surface-opacity, .8));
   background: hsl(220 28% 11% / var(--toolbar-surface-opacity, .98));
@@ -1371,7 +1364,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 [data-toolbar-theme="light"] .radial-matepad-c-face { stroke: hsl(0 0% 96% / var(--toolbar-surface-opacity, .99)); }
 [data-toolbar-theme="light"] .radial-matepad-fixed-track { stroke: hsl(0 0% 83% / var(--toolbar-surface-opacity, .98)); }
 [data-toolbar-theme="light"] .radial-matepad-fixed-face { stroke: hsl(0 0% 96% / var(--toolbar-surface-opacity, .99)); }
-[data-toolbar-theme="light"] .radial-closed-half-arc path { stroke: hsl(218 18% 85% / var(--toolbar-surface-opacity, .98)); }
 [data-toolbar-theme="light"] .radial-closed-center {
   border-color: hsl(41 54% 48% / var(--toolbar-surface-opacity, .9));
   background: hsl(0 0% 100% / var(--toolbar-surface-opacity, .98));

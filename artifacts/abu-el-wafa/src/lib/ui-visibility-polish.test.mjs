@@ -18,6 +18,7 @@ test('matepad radial arc strokes are transparent in both themes', () => {
     assert.ok(block.includes(`.${name}`), name);
   }
   assert.match(block, /stroke: transparent !important/);
+  assert.doesNotMatch(css, /\.radial-closed-half-arc/);
 });
 
 test('dark-mode pen panel: swatch borders and stroke previews have contrast', () => {

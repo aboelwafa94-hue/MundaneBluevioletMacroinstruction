@@ -23,7 +23,7 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(css, /\.toolbar-surface\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-classic\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-matepad-c-track[^}]*var\(--toolbar-surface-opacity,/s);
-  assert.match(css, /\.radial-closed-half-arc path\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.doesNotMatch(css, /radial-closed-half-arc/);
   assert.match(css, /\.radial-closed-center\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-closed-tool\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
   assert.match(css, /\.radial-fixed-control\s*\{[^}]*background-color:\s*hsl\(0 0% 98% \/ \.97\)/s);

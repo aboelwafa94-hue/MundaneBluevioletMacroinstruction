@@ -55,12 +55,9 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /const CenterToolIcon = isShape/);
   assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) >= 7/);
   assert.match(component, /radialCenterSuppressClickRef\.current = true/);
-  assert.match(component, /data-testid="radial-closed-half-arc"/);
+  assert.doesNotMatch(component, /radial-closed-half-arc/);
   assert.match(component, /const closedMateCenterX = mateFixedArcOnRight \? 22 : closedMateBaseWidth - 22/);
   assert.match(component, /left: closedMateCenterX \+ Math\.cos\(angle\) \* closedMateOrbitRadius \* mateFixedArcXDirection/);
-  assert.match(component, /const closedMateArcX = mateFixedArcOnRight\s*\? closedMateOrbitRadius \+ 3\s*:\s*closedMateBaseWidth - closedMateOrbitRadius - 3/);
-  assert.match(component, /const closedMateArcSweep = mateFixedArcOnRight \? 1 : 0/);
-  assert.match(component, /M\$\{closedMateArcX\} 10 A\$\{closedMateOrbitRadius\} \$\{closedMateOrbitRadius\} 0 0 \$\{closedMateArcSweep\}/);
   assert.match(component, /data-testid=\{`radial-closed-color-\$\{colorIndex \+ 1\}`\}/);
   assert.match(component, /closedVisibleItems\.map/);
   assert.match(component, /data-testid=\{`radial-closed-tool-\$\{item\}`\}/);
@@ -165,4 +162,25 @@ test('Huawei radial mirrors the tool arc on the right without reversing swipe di
 
   assert.match(component, /window\.addEventListener\('pointermove', onMove, true\)/);
   assert.match(component, /scheduleMateScroll\(scrollDelta\)/);
+});
+
+test('edge tap opens the first Huawei arc without changing drag and hides the center tool-name tooltip', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  const clickStart = component.indexOf('const onRadialCenterClick =');
+  const effectStart = component.indexOf('useLayoutEffect(() => {', clickStart);
+  const clickHandler = component.slice(clickStart, effectStart);
+
+  assert.match(clickHandler, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
+  assert.match(component, /const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(component, /mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded/);
+  assert.match(component, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+  assert.doesNotMatch(component, /radial-closed-half-arc/);
+
+  const closedMateStart = component.indexOf('{!open && isMate && <>');
+  const centerButtonStart = component.indexOf('<button type="button" data-testid="button-radial-open"', closedMateStart);
+  const centerButtonEnd = component.indexOf('</button>', centerButtonStart) + '</button>'.length;
+  const centerButtonMarkup = component.slice(centerButtonStart, centerButtonEnd);
+  const afterCenterButton = component.slice(centerButtonEnd, centerButtonEnd + 160);
+  assert.match(centerButtonMarkup, /aria-label/);
+  assert.doesNotMatch(afterCenterButton, /TooltipContent|Current tool:|الأداة الحالية:/);
 });

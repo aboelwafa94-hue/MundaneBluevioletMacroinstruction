@@ -31,7 +31,7 @@ test('radial tucks only at the very edge and keeps its centre icon half visible'
 });
 test('radial tuck is wired without touching the drag handlers', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
-  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); return; \}/);
+  assert.match(src, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
   assert.match(src, /edgeTucked && 'invisible'/);
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   assert.match(src, /const edgeTuckGeom = isMate && !drag/);
@@ -47,12 +47,14 @@ test('radial closed arc icons pop in one after another, visual only and reduced-
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
 });
 
-test('tucked radial: docked left/right tucks, drag out reveals first half, tap opens whole circle', () => {
+test('tucked radial: edge tap reveals the first half while drag remains a separate gesture', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
   assert.match(src, /p\.state\.dock === 'left' \|\| p\.state\.dock === 'right'/);
   assert.match(src, /left: p\.state\.dock === 'left' \? 8/);
   assert.match(src, /const outward = edgeTuck\.side === 'left' \? dx : -dx;/);
   assert.match(src, /outward >= 5 && outward > Math\.abs\(dy\)/);
+  assert.match(src, /setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\)/);
+  assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   // A dock-left radial at the edge is tucked; one far from the edge is not.
   assert.deepEqual(radialEdgeTuck({ left: 8, width: 110, parentWidth: 1200, centerOffset: 22, arcOnRight: true }), { side: 'left', shift: -30 });
 });
@@ -65,15 +67,24 @@ test('pen/hand toggle tucks half into a side edge, a tap slides it out first, an
   assert.match(src, /tuckedLeft\(modeButtonTuckSide, window\.innerWidth, 48\)/);
 });
 
-test('tucked radial: first tap reveals the first half only, the second tap opens the rest', () => {
+test('tucked radial: the first tap reveals the first half rather than opening the full circle', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
-  assert.match(src, /if \(edgeTucked\) \{ event\.preventDefault\(\); setEdgeTuckExpanded\(true\); return; \}/);
-  assert.doesNotMatch(src, /setEdgeTuckExpanded\(true\); setOpen\(true\)/);
+  const clickStart = src.indexOf('const onRadialCenterClick =');
+  const effectStart = src.indexOf('useLayoutEffect(() => {', clickStart);
+  const clickHandler = src.slice(clickStart, effectStart);
+  const edgeBranchStart = clickHandler.indexOf('if (edgeTucked)');
+  const edgeBranchEnd = clickHandler.indexOf('if (isMate)', edgeBranchStart);
+  const edgeBranch = clickHandler.slice(edgeBranchStart, edgeBranchEnd);
+  assert.match(edgeBranch, /setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
+  assert.doesNotMatch(edgeBranch, /setOpen\(true\)/);
+  assert.match(src, /mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded/);
 });
 
-test('radial at the side edge collapses from any state and the revealed centre sits above the edge-swipe strip', () => {
+test('radial at the side edge keeps the first arc open and the revealed centre above the edge-swipe strip', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
   assert.match(src, /const edgeTuck = open \? null : edgeTuckGeom;/);
   assert.match(src, /if \(open && edgeTuckGeom\) close\(\);/);
+  assert.match(src, /const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(src, /if \(!isMate \|\| mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded\) return/);
   assert.match(src, /edgeTuckExpanded \? 'z-\[85\]'/);
 });
