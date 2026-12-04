@@ -42,3 +42,4 @@
 - [Local sticker library storage](sticker-library-storage.md) — keep stickers offline and separate from document cleanup; transfer originals, edits, metadata, and crop state across devices.
 - [UI source-test maintenance](ui-source-test-maintenance.md) — when JSX refactors break source-pattern tests, verify the current behavior before changing app code; update stale assertions to the actual contract.
 - [Settings sidebar state](settings-sidebar-state.md) — navigation between settings groups must preserve the user's manually chosen expanded or collapsed sidebar width.
+- [Android signing key safety](android-signing-key-safety.md) — never copy signing key files into candidate branches; debug APKs may not upgrade installs signed with another key.
