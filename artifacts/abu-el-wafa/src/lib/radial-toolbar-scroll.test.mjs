@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { matepadToolArcOffset } from './matepad-radial-geometry.ts';
 
 const appRoot = resolve(import.meta.dirname, '../..');
 
@@ -145,4 +146,23 @@ test('classic radial does not receive Huawei swipe or wheel handlers', async () 
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
   assert.match(component, /if \(!isMate \|\| !open \|\| !toolHalf\) return/);
+});
+
+test('Huawei radial mirrors the tool arc on the right without reversing swipe direction', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  assert.match(component, /matepadToolArcOffset\(angle, orbitRadius, !mateFixedArcOnRight\)/);
+
+  for (const degrees of [130, 195, 260]) {
+    const angle = degrees * Math.PI / 180;
+    const leftArc = matepadToolArcOffset(angle, 96, false);
+    const rightArc = matepadToolArcOffset(angle, 96, true);
+    assert.ok(leftArc.x < 0, `left-side radial tool at ${degrees}° should stay left`);
+    assert.ok(rightArc.x > 0, `right-side radial tool at ${degrees}° should mirror right`);
+    assert.ok(Math.abs(leftArc.x + rightArc.x) < 1e-9);
+    assert.ok(Math.abs(leftArc.y - rightArc.y) < 1e-9,
+      `vertical order should remain unchanged at ${degrees}°`);
+  }
+
+  assert.match(component, /window\.addEventListener\('pointermove', onMove, true\)/);
+  assert.match(component, /scheduleMateScroll\(scrollDelta\)/);
 });

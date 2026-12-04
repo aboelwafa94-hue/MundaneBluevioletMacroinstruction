@@ -39,6 +39,7 @@ import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { RADIAL_MODERN_3D_ASSET_NAMES, radialModern3DIconIsMirrored } from '@/lib/radial-modern-3d-assets';
 import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 import { nextRadialOpenLevel, radialNearScreenEdge, type RadialOpenLevel } from '@/lib/radial-open-level';
+import { matepadToolArcOffset } from '@/lib/matepad-radial-geometry';
 import {
   shapeSupportsFill, shapeToolStyle, type ShapeLineStyle, type ShapeToolSettings, type ShapeToolStyle,
 } from '@/lib/shape-tool-settings';
@@ -3867,7 +3868,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       : isClassic
         ? -Math.PI / 2 + (index / visiblePageEntries.length) * Math.PI * 2
         : (index / visiblePageEntries.length) * Math.PI * 2 + Math.PI / visiblePageEntries.length;
-    const x = Math.cos(angle) * orbitRadius, y = Math.sin(angle) * orbitRadius;
+    const { x, y } = isMate
+      ? matepadToolArcOffset(angle, orbitRadius, !mateFixedArcOnRight)
+      : { x: Math.cos(angle) * orbitRadius, y: Math.sin(angle) * orbitRadius };
     const Icon = entry.icon;
     const isPalette = entry.id === 'palette';
     const classicLabel = entry.id === 'pen'
