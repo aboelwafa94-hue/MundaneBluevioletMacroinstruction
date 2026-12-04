@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed,
+  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, previewRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed,
 } from './scroll-render-window';
 
 const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
@@ -27,6 +27,13 @@ test('measured speed is smoothed and ignores long gaps', () => {
   assert.equal(smoothScrollSpeed(2, 100, 500), 0);
 });
 
+test('lightweight previews stay ahead of offscreen full rasters during a fling', () => {
+  assert.equal(previewRenderPriority(0), -1, 'the active page preview is first');
+  assert.equal(previewRenderPriority(1), 1, 'visible neighbor previews keep their normal order');
+  assert.equal(previewRenderPriority(2), 1.5, 'one bounded offscreen preview can run while full raster work waits');
+  assert.equal(previewRenderPriority(Number.NaN), 1.5, 'invalid priorities stay below the full-raster hold threshold');
+});
+
 test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {
   assert.match(workspace, /const rf = Math\.max\(0, range\.vf - scrollPad\.back\)/);
   assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
@@ -38,7 +45,8 @@ test('pdf canvas: more Android concurrency, bigger cache, quick blurred preview 
   assert.match(canvas, /MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 3 : 2/);
   assert.match(canvas, /MAX_BITMAP_CACHE_BYTES = 64 \* 1024 \* 1024/);
   assert.match(canvas, /const quickPreview = async/);
-  assert.match(canvas, /acquire\(-1, controller\.signal\)/);
+  assert.match(canvas, /previewRenderPriority\(priorityRef\.current\)/);
+  assert.match(canvas, /acquire\(previewPriority, controller\.signal\)/);
   assert.match(canvas, /storeThumbnail\(thumbKey\(docId, generation, pageNumber\), renderCanvas\)/);
   assert.match(canvas, /thumbnails\.get\(thumbKey\(docId, generation, pageNumber\)\)/);
 });

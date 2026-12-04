@@ -3,6 +3,7 @@ import { withTimeout } from '@/lib/with-timeout';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
+import { previewRenderPriority } from '@/lib/scroll-render-window';
 import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor, shouldDeferVisiblePageRaster } from '@/lib/scroll-settle';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
@@ -93,10 +94,10 @@ type RenderJob = { priority: number; sequence: number; cancelled: boolean; start
 let active = 0;
 const queue: RenderJob[] = [];
 let queueSequence = 0;
-/** Pages at this priority are prefetch only: they never cover what is on screen. */
+/** Full rasters at this priority are offscreen prefetch; quick previews use a higher priority. */
 const OFFSCREEN_PRIORITY = 2;
-// Android only: while a fling owns the frames, prefetch rasters wait their turn
-// instead of competing with the glide. Pages on screen keep their priority.
+// Android only: while a fling owns the frames, full offscreen rasters wait.
+// Small previews inside the bounded render window can still prepare nearby pages.
 let holdOffscreenRenders = false;
 
 export function setPdfRenderHold(hold: boolean) {
@@ -471,9 +472,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, priority = 1, maxDpr 
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       const small = document.createElement('canvas');
       try {
-        // A page the user is stopping on gets the first preview slot. Nearby
-        // pages keep their normal priority, so their previews cannot crowd it.
-        const previewPriority = priorityRef.current === 0 ? -1 : priorityRef.current;
+        // The active page gets the first preview slot. Nearby pages get a
+        // lightweight preview before any full offscreen raster can use a slot.
+        const previewPriority = previewRenderPriority(priorityRef.current);
         release = await acquire(previewPriority, controller.signal);
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);

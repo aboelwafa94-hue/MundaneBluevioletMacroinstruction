@@ -49,7 +49,7 @@ test('motion previews are clearer while their memory stays bounded', () => {
 });
 
 test('the active page preview outranks nearby pages without increasing cache limits', () => {
-  assert.match(src, /const previewPriority = priorityRef\.current === 0 \? -1 : priorityRef\.current;/);
+  assert.match(src, /const previewPriority = previewRenderPriority\(priorityRef\.current\);/);
   assert.match(src, /acquire\(previewPriority, controller\.signal\)/);
   assert.match(src, /THUMB_MAX_COUNT = 64/);
   assert.match(src, /MAX_THUMB_CACHE_BYTES = 48 \* 1024 \* 1024/);

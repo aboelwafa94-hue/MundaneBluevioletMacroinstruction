@@ -31,3 +31,11 @@ export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
 export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPadding): RenderWindowPadding {
   return neighbors ? pad : NO_RENDER_PADDING;
 }
+
+/** Keep lightweight previews ahead of offscreen rasters during fast motion. */
+export function previewRenderPriority(pagePriority: number): number {
+  if (!Number.isFinite(pagePriority)) return 1.5;
+  if (pagePriority <= 0) return -1;
+  if (pagePriority >= 2) return 1.5;
+  return pagePriority;
+}
