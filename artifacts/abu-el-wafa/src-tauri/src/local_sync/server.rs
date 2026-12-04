@@ -41,6 +41,8 @@ pub(super) const MAX_TRANSFER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_PAIR_ATTEMPTS: u8 = 5;
 const PAIRING_LIFETIME_MS: u64 = 10 * 60 * 1000;
 const DISCOVERY_START_TIMEOUT_MS: u64 = 1500;
+const HOST_READY_TIMEOUT_MS: u64 = 4000;
+const HOST_READY_RETRY_MS: u64 = 100;
 
 #[derive(Clone)]
 struct ServerContext {
@@ -186,9 +188,8 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     *active = Some(host);
   }
 
-  // The servers bind only to private interfaces. A short readiness check avoids reporting
-  // a host that could not open either of its required local ports.
-  sleep(Duration::from_millis(180)).await;
+  // Android can take longer than a single event-loop turn to bind every Wi-Fi interface.
+  // Wait for the listeners instead of failing after one fixed, very short delay.
   if let Err(error) = check_host_listeners(runtime).await {
     stop_host(runtime).await;
     return Err(error);
@@ -994,9 +995,28 @@ async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> 
     .map_err(|_| "تعذر تحويل عنوان الشبكة المحلية.".to_string())?
     .next()
     .ok_or_else(|| "تعذر تحويل عنوان الشبكة المحلية.".to_string())?;
-  probe_host_port(addr).await?;
-  probe_host_port(SocketAddr::new(addr.ip(), CERT_PORT)).await?;
-  Ok(())
+  let certificate_addr = SocketAddr::new(addr.ip(), CERT_PORT);
+  let deadline = tokio::time::Instant::now() + Duration::from_millis(HOST_READY_TIMEOUT_MS);
+  let mut last_error = None;
+  loop {
+    let (secure_result, certificate_result) = tokio::join!(
+      probe_host_port(addr),
+      probe_host_port(certificate_addr),
+    );
+    match (secure_result, certificate_result) {
+      (Ok(()), Ok(())) => return Ok(()),
+      (Err(secure_error), Err(certificate_error)) => {
+        last_error = Some(format!("{secure_error} {certificate_error}"));
+      }
+      (Err(error), _) | (_, Err(error)) => last_error = Some(error),
+    }
+    if tokio::time::Instant::now() >= deadline {
+      return Err(last_error.unwrap_or_else(|| {
+        "لم يبدأ خادم الاتصال المحلي في الوقت المتوقع. تحقق من اتصال Wi‑Fi أو نقطة الاتصال ثم أعد المحاولة.".into()
+      }));
+    }
+    sleep(Duration::from_millis(HOST_READY_RETRY_MS)).await;
+  }
 }
 
 async fn trusted_client(

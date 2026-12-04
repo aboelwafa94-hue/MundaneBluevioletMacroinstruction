@@ -33,10 +33,13 @@ const syncPage = readFileSync(new URL('../pages/local-sync.tsx', import.meta.url
 
 test('the local host readiness probe can never hang the start call', () => {
   assert.match(serverRs, /const HOST_PROBE_TIMEOUT_MS: u64 = 1500;/);
+  assert.match(serverRs, /const HOST_READY_TIMEOUT_MS: u64 = 4000;/);
+  assert.match(serverRs, /const HOST_READY_RETRY_MS: u64 = 100;/);
   assert.match(serverRs, /timeout\(Duration::from_millis\(HOST_PROBE_TIMEOUT_MS\), TcpStream::connect\(addr\)\)/);
   assert.match(serverRs, /Err\(_\) => Ok\(\(\)\),/);
-  assert.match(serverRs, /probe_host_port\(addr\)\.await\?;/);
-  assert.match(serverRs, /probe_host_port\(SocketAddr::new\(addr\.ip\(\), CERT_PORT\)\)\.await\?;/);
+  assert.match(serverRs, /tokio::join!\(\s*probe_host_port\(addr\),\s*probe_host_port\(certificate_addr\),\s*\)/);
+  assert.match(serverRs, /if tokio::time::Instant::now\(\) >= deadline/);
+  assert.match(serverRs, /sleep\(Duration::from_millis\(HOST_READY_RETRY_MS\)\)\.await;/);
   assert.doesNotMatch(serverRs, /TcpStream::connect\([^)]*\)\s*\n\s*\.await\s*\n\s*\.map_err/);
 });
 
@@ -75,11 +78,13 @@ test('a late host start repairs the offline state after the UI fallback', () => 
   assert.match(syncPage, /window\.clearTimeout\(settleTimer\)/);
   const localSyncScreen = readFileSync(new URL('../components/local-sync-screen.tsx', import.meta.url), 'utf8');
   assert.match(localSyncScreen, /data-testid="button-show-host-pairing-qr"/);
-  assert.match(localSyncScreen, /disabled=\{!props\.hostPairingCode \|\| isBusy\}/);
+  assert.match(localSyncScreen, /disabled=\{isBusy\}/);
+  assert.match(localSyncScreen, /mode === 'show-qr' && !hostActive && props\.onEnsureHostForQr/);
 });
 
 test('the QR panel explains when the host goes offline instead of spinning forever', () => {
   const pairingDialog = readFileSync(new URL('../components/local-sync-pairing-dialog.tsx', import.meta.url), 'utf8');
   assert.match(pairingDialog, /state-local-qr-host-unavailable/);
-  assert.match(pairingDialog, /!host\s*\?[\s\S]{0,220}أتح هذا الجهاز أولاً/);
+  assert.match(pairingDialog, /!host\s*\?[\s\S]{0,220}جارٍ إتاحة هذا الجهاز على الشبكة/);
+  assert.match(pairingDialog, /button-pair-show-qr[\s\S]*?void showPairingQr\(\)/);
 });

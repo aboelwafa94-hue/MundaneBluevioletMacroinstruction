@@ -118,6 +118,7 @@ export interface LocalSyncScreenProps {
   onStartLocalHost?: () => void;
   onStopLocalHost?: () => void;
   onBeginPairing?: () => Promise<boolean>;
+  onEnsureHostForQr?: () => Promise<boolean>;
   onConnectPeer?: (address: string, code: string, fingerprint: string) => Promise<boolean>;
   onPreviewPeer?: (address: string) => Promise<PairingPeerPreview | undefined>;
   onDiscoverPeers?: () => void;
@@ -223,6 +224,9 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
   };
   const openPairing = async (mode: 'choose' | 'show-qr' = 'choose') => {
     if (props.onBeginPairing && !await props.onBeginPairing()) return;
+    if (mode === 'show-qr' && !hostActive && props.onEnsureHostForQr) {
+      if (!await props.onEnsureHostForQr()) return;
+    }
     setPairDialogInitialMode(mode);
     setPairDialogOpen(true);
   };
@@ -271,7 +275,7 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
                 {hostAddressLabel && <p data-testid="text-local-host-address" dir="ltr" className="inline-flex rounded-md bg-secondary/80 px-2.5 py-1 font-mono-num text-xs text-muted-foreground">{hostAddressLabel}</p>}
                 {props.hostPairingCode && <p data-testid="text-host-pairing-code" className="inline-flex items-center gap-2 rounded-md bg-[hsl(var(--gold)/.10)] px-2.5 py-1 text-xs text-foreground"><span>رمز الربط</span><span dir="ltr" className="font-mono-num tracking-[.15em]">{props.hostPairingCode}</span>{props.hostPairingCodeExpiryLabel && <span data-testid="text-host-pairing-code-expiry" className="text-muted-foreground">{props.hostPairingCodeExpiryLabel}</span>}</p>}
                 {props.hostFingerprintLabel && <p data-testid="text-host-fingerprint" className="inline-flex min-w-0 items-center gap-2 rounded-md bg-secondary/80 px-2.5 py-1 text-xs"><span className="shrink-0 text-muted-foreground">بصمة شهادة المضيف</span><span dir="ltr" className="break-all font-mono-num text-foreground">{props.hostFingerprintLabel}</span></p>}
-                <Button variant="outline" size="sm" data-testid="button-show-host-pairing-qr" onClick={() => void openPairing('show-qr')} disabled={!props.hostPairingCode || isBusy} className="min-h-8 rounded-lg text-xs"><QrCode className="size-3.5" aria-hidden="true" /> عرض QR</Button>
+                <Button variant="outline" size="sm" data-testid="button-show-host-pairing-qr" onClick={() => void openPairing('show-qr')} disabled={isBusy} className="min-h-8 rounded-lg text-xs"><QrCode className="size-3.5" aria-hidden="true" /> عرض QR</Button>
                 {props.onRefreshPairingCode && <Button variant="outline" size="sm" data-testid="button-refresh-pairing-code" onClick={props.onRefreshPairingCode} disabled={isBusy} className="min-h-8 rounded-lg text-xs"><RefreshCw className="size-3.5" aria-hidden="true" /> تحديث الرمز</Button>}
                 {!props.hostPairingCode && props.hostPairingCodeExpiryLabel && <span data-testid="text-host-pairing-code-expiry" className="text-xs text-muted-foreground">{props.hostPairingCodeExpiryLabel}</span>}
               </div>}
@@ -410,6 +414,7 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
         errorMessage={props.errorMessage}
         onClose={() => setPairDialogOpen(false)}
         onRefreshPairingCode={props.onRefreshPairingCode}
+        onEnsureHostForQr={props.onEnsureHostForQr}
         onDiscoverPeers={props.onDiscoverPeers ?? (() => undefined)}
         onPreviewPeer={props.onPreviewPeer ?? (async () => undefined)}
         onConnectPeer={props.onConnectPeer ?? (async () => false)}

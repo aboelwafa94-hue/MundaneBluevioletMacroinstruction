@@ -48,6 +48,7 @@ interface Props {
   errorMessage?: string;
   onClose: () => void;
   onRefreshPairingCode?: () => void;
+  onEnsureHostForQr?: () => Promise<boolean>;
   onDiscoverPeers: () => void;
   onPreviewPeer: (address: string) => Promise<PairingPeerPreview | undefined>;
   onConnectPeer: (address: string, code: string, fingerprint: string) => Promise<boolean>;
@@ -71,6 +72,7 @@ export function LocalSyncPairingDialog({
   errorMessage,
   onClose,
   onRefreshPairingCode,
+  onEnsureHostForQr,
   onDiscoverPeers,
   onPreviewPeer,
   onConnectPeer,
@@ -282,6 +284,21 @@ export function LocalSyncPairingDialog({
     if (connected) onClose();
   };
 
+  const showPairingQr = async () => {
+    setLocalError(undefined);
+    if (!host) {
+      if (!onEnsureHostForQr) {
+        setLocalError('إتاحة الجهاز وعرض رمز الربط متاحان في تطبيق سطح المكتب أو أندرويد فقط.');
+        return;
+      }
+      if (!await onEnsureHostForQr()) {
+        setLocalError('تعذر إتاحة هذا الجهاز على الشبكة. راجع رسالة الخطأ ثم أعد المحاولة.');
+        return;
+      }
+    }
+    setMode('show-qr');
+  };
+
   const copyConnectionInfo = async () => {
     if (!host) return;
     try {
@@ -326,8 +343,8 @@ export function LocalSyncPairingDialog({
         {mode === 'choose' && <>
           <p className="mb-5 text-sm leading-6 text-muted-foreground">اختر طريقة الربط المناسبة. الكاميرا مطلوبة للمسح فقط، ولا يبدأ الاتصال قبل موافقة الجهاز المضيف.</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            <button type="button" data-testid="button-pair-show-qr" onClick={() => setMode('show-qr')} disabled={!host} className={cn('rounded-xl border p-4 text-start transition-colors', host ? 'border-border bg-secondary/40 hover:border-[hsl(var(--petrol)/.45)]' : 'cursor-not-allowed border-border/60 bg-secondary/20 opacity-60')}>
-              <QrCode className="mb-3 size-5 text-[hsl(var(--petrol))]" aria-hidden="true" /><span className="block font-medium">اعرض رمز الربط</span><span className="mt-1 block text-xs text-muted-foreground">{host ? 'هذا الجهاز يستقبل اتصالاً الآن' : 'أتح هذا الجهاز أولاً ليظهر الرمز'}</span>
+            <button type="button" data-testid="button-pair-show-qr" onClick={() => void showPairingQr()} disabled={busy} className="rounded-xl border border-border bg-secondary/40 p-4 text-start transition-colors hover:border-[hsl(var(--petrol)/.45)] disabled:cursor-wait disabled:opacity-60">
+              <QrCode className="mb-3 size-5 text-[hsl(var(--petrol))]" aria-hidden="true" /><span className="block font-medium">اعرض رمز الربط</span><span className="mt-1 block text-xs text-muted-foreground">{host ? 'هذا الجهاز يستقبل اتصالاً الآن' : 'سيتم إتاحة الجهاز أولاً لعرض الرمز'}</span>
             </button>
             {cameraAvailable && <button type="button" data-testid="button-pair-scan-qr" onClick={() => setMode('scan-qr')} className="rounded-xl border border-border bg-secondary/40 p-4 text-start transition-colors hover:border-[hsl(var(--petrol)/.45)]">
               <Camera className="mb-3 size-5 text-[hsl(var(--petrol))]" aria-hidden="true" /><span className="block font-medium">امسح رمز جهاز آخر</span><span className="mt-1 block text-xs text-muted-foreground">سيُطلب إذن الكاميرا عند بدء المسح فقط</span>
@@ -344,8 +361,8 @@ export function LocalSyncPairingDialog({
 
         {mode === 'show-qr' && <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,.8fr)]">
           <div className="flex min-h-64 items-center justify-center rounded-xl border border-border bg-white p-4">
-            {!host
-              ? <div data-testid="state-local-qr-host-unavailable" className="max-w-56 text-center text-sm leading-6 text-muted-foreground"><Network className="mx-auto mb-2 size-7" />أتح هذا الجهاز أولاً من صفحة المزامنة، ثم افتح عرض رمز الربط.</div>
+              {!host
+              ? <div data-testid="state-local-qr-host-unavailable" className="max-w-56 text-center text-sm leading-6 text-muted-foreground"><Network className="mx-auto mb-2 size-7" />{localError || 'جارٍ إتاحة هذا الجهاز على الشبكة لعرض الرمز…'}</div>
               : qrCodeExpired
                 ? <div className="max-w-52 text-center text-sm text-muted-foreground"><QrCode className="mx-auto mb-2 size-7" />انتهت صلاحية الرمز. حدّثه لإنشاء رمز جديد.</div>
                 : qrError

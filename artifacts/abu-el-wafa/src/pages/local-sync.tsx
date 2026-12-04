@@ -747,6 +747,22 @@ export default function LocalSyncPage() {
         setBusy(false);
       }
     },
+    onEnsureHostForQr: async () => {
+      if (snapshot?.hostActive) return true;
+      let hostReady = false;
+      await runAction(async () => {
+        if (!await ensureLocalNetworkPermission()) {
+          setConnectionState('permission-required');
+          return;
+        }
+        setConnectionState('starting');
+        const result = await invoke<NativeSnapshot>('local_sync_start_host');
+        setSnapshot(result);
+        hostReady = result.hostActive;
+        setConnectionState(hostReady ? 'host' : 'error');
+      });
+      return hostReady;
+    },
     onRefresh: () => runAction(async () => {
       await refreshSnapshot();
       if (selectedPeerId) await loadRemoteShares(selectedPeerId);
