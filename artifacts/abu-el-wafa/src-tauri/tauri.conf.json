@@ -31,6 +31,7 @@
     "targets": [
       "nsis"
     ],
+    "useLocalToolsDir": true,
     "icon": [
       "icons/icon.ico"
     ],
