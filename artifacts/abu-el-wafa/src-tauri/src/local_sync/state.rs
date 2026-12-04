@@ -82,9 +82,16 @@ pub struct LocalSyncInner {
   pub data_dir: PathBuf,
   pub state: Mutex<PersistedState>,
   pub pairing: Mutex<PairingRuntime>,
+  pub browser_bridge_sessions: Mutex<HashMap<String, BrowserBridgeSession>>,
+  pub browser_bridge_failures: Mutex<HashMap<String, (u8, u64)>>,
   pub host: Mutex<Option<HostRuntime>>,
   pub active_peer_id: Mutex<Option<String>>,
   pub transfers: Mutex<HashMap<String, CancellationToken>>,
+}
+
+pub struct BrowserBridgeSession {
+  pub origin: String,
+  pub expires_at_ms: u64,
 }
 
 #[derive(Clone)]
@@ -122,6 +129,8 @@ impl LocalSyncRuntime {
         data_dir,
         state: Mutex::new(persisted),
         pairing: Mutex::new(PairingRuntime::default()),
+        browser_bridge_sessions: Mutex::new(HashMap::new()),
+        browser_bridge_failures: Mutex::new(HashMap::new()),
         host: Mutex::new(None),
         active_peer_id: Mutex::new(None),
         transfers: Mutex::new(HashMap::new()),

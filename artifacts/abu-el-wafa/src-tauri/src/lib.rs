@@ -779,7 +779,8 @@ pub fn run() {
 
   let builder = builder.setup(|app| {
     let runtime = local_sync::initialize(app.handle().clone()).map_err(std::io::Error::other)?;
-    app.manage(runtime);
+    app.manage(runtime.clone());
+    local_sync::start_browser_bridge(runtime);
     Ok(())
   });
 
