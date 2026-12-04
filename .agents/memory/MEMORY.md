@@ -5,7 +5,7 @@
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
-- [PDF page preview budget](pdf-page-preview-budget.md) — prioritize nearby low-resolution previews during motion while holding full rasters and keeping the cache bounded.
+- [PDF page preview budget](pdf-page-preview-budget.md) — use velocity-based nearby previews, capped at three pages ahead on Android, while holding full rasters and bounding the cache.
 - [Smart shape recognition](smart-shape-recognition.md) — enable recognition by default, keep it user-toggleable, pressure-independent, high-confidence, and reversible.
 - [Selection tool modes](selection-to-pen-transition.md) — auto-selected shapes resume the ink tool that drew them; deliberate Select mode stays active and supports multi-selection.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.

@@ -33,7 +33,7 @@ test('a hold stops full offscreen rasters but allows lightweight previews below 
 test('Android holds offscreen renders from finger drag through fling', () => {
   assert.match(workspace, /const handleScrollMotionStateChange = useCallback\(\(state: 'drag' \| 'fling' \| null\) => \{\s*if \(!androidAutoInputRouting\) return;\s*const active = state !== null;/);
   assert.match(workspace, /scrollMotionRenderHoldRef\.current = active;\s*setPdfRenderHold\(active\);/);
-  assert.match(workspace, /const nextPad = renderWindowForNeighbors\(renderNeighborsRef\.current,\s*scrollMotionRenderHoldRef\.current\s*\? \{ back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING \}\s*: renderWindowPadding\(speed, extent \|\| 1\)\);/);
+  assert.match(workspace, /const nextPad = renderWindowForNeighbors\(\s*renderNeighborsRef\.current,\s*renderWindowPadding\(\s*speed,\s*extent \|\| 1,\s*scrollMotionRenderHoldRef\.current \? MAX_FLING_PREVIEW_AHEAD : MAX_RENDER_AHEAD,/);
   assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*\);/);
   assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
 });

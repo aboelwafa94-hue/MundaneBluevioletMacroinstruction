@@ -134,7 +134,7 @@ import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { BASE_RENDER_PADDING, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { BASE_RENDER_PADDING, MAX_FLING_PREVIEW_AHEAD, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import { FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
@@ -4274,9 +4274,14 @@ function Workspace({
       const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
-      const nextPad = renderWindowForNeighbors(renderNeighborsRef.current, scrollMotionRenderHoldRef.current
-        ? { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }
-        : renderWindowPadding(speed, extent || 1));
+      const nextPad = renderWindowForNeighbors(
+        renderNeighborsRef.current,
+        renderWindowPadding(
+          speed,
+          extent || 1,
+          scrollMotionRenderHoldRef.current ? MAX_FLING_PREVIEW_AHEAD : MAX_RENDER_AHEAD,
+        ),
+      );
       setScrollPad((cur) => (cur.back === nextPad.back && cur.fwd === nextPad.fwd ? cur : nextPad));
       if (scrollPadResetRef.current !== null) window.clearTimeout(scrollPadResetRef.current);
       scrollPadResetRef.current = window.setTimeout(() => {
