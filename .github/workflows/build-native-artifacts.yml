@@ -91,7 +91,7 @@ jobs:
       - name: Install Android platform and NDK
         run: |
           yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platforms;android-37" "build-tools;35.0.0" "ndk;27.0.12077973"
+          sdkmanager "platforms;android-37.0" "build-tools;35.0.0" "ndk;27.0.12077973"
 
       - name: Set up Rust 1.90.0 for Android
         uses: dtolnay/rust-toolchain@1.90.0
