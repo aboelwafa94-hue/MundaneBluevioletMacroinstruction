@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { resolveEdgeZoneFrame, resolveEdgeZonePreviewBox, type EdgeZoneFrameRect, type EdgeZoneSettings } from '@/lib/edge-zone-settings';
+import {
+  EDGE_ZONE_SIDE_INSET_PX, resolveEdgeZoneFrame, resolveEdgeZonePreviewBox,
+  type EdgeZoneFrameRect, type EdgeZoneSettings,
+} from '@/lib/edge-zone-settings';
 
 export const EDGE_ZONE_PREVIEW_HIDE_MS = 1600;
-// The workspace draws the strip 1.75rem (28px) in from each side edge.
-const EDGE_INSET_PX = 28;
 
 /**
- * Live preview of the Android edge-swipe zone. Shows only after the zone settings change,
+ * Live preview of the configured edge-swipe zone. Shows only after settings change,
  * and disappears shortly after the last change. Fixed, pointer-events: none: it never
  * touches the real gesture or the settings controls under it.
  */
-export function EdgeZonePreview({ settings, leftActive = true, rightActive = true }: {
-  settings: EdgeZoneSettings; leftActive?: boolean; rightActive?: boolean;
+export function EdgeZonePreview({ settings, leftActive = true, rightActive = true, sideInsetPx = EDGE_ZONE_SIDE_INSET_PX }: {
+  settings: EdgeZoneSettings; leftActive?: boolean; rightActive?: boolean; sideInsetPx?: number;
 }) {
   const [visible, setVisible] = useState(false);
   const first = useRef(true);
@@ -31,7 +32,7 @@ export function EdgeZonePreview({ settings, leftActive = true, rightActive = tru
   const strip = (side: 'left' | 'right') => (
     <div key={side} data-testid={`edge-zone-preview-${side}`}
       className={`absolute rounded-sm border-2 border-white bg-[hsl(43_96%_56%/.55)] shadow-[0_0_0_1px_rgba(0,0,0,.55)] ${(side === 'left' ? leftActive : rightActive) ? '' : 'border-dashed opacity-30'}`}
-      style={{ [side]: EDGE_INSET_PX, width: box.widthPx, height: `${box.heightPct}%`, top: `${box.topPct}%`, transform: 'translateY(-50%)' }} />
+      style={{ [side]: sideInsetPx, width: box.widthPx, height: `${box.heightPct}%`, top: `${box.topPct}%`, transform: 'translateY(-50%)' }} />
   );
   return (
     <div aria-hidden="true" data-testid="edge-zone-preview" className="pointer-events-none fixed inset-0 z-[200]">
@@ -52,8 +53,8 @@ const FRAME_MAX_H = 150;
  * both swipe strips at their true relative size and position, normal/fullscreen switch.
  * Strips whose drawer action is "none" (or when the drawer is not in edge mode) are dimmed.
  */
-export function EdgeZoneMiniPreview({ settings, leftActive, rightActive }: {
-  settings: EdgeZoneSettings; leftActive: boolean; rightActive: boolean;
+export function EdgeZoneMiniPreview({ settings, leftActive, rightActive, sideInsetPx = EDGE_ZONE_SIDE_INSET_PX }: {
+  settings: EdgeZoneSettings; leftActive: boolean; rightActive: boolean; sideInsetPx?: number;
 }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [screen, setScreen] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
@@ -66,7 +67,7 @@ export function EdgeZoneMiniPreview({ settings, leftActive, rightActive }: {
   let frameW = FRAME_MAX_W;
   let frameH = frameW / ratio;
   if (frameH > FRAME_MAX_H) { frameH = FRAME_MAX_H; frameW = frameH * ratio; }
-  const geo = resolveEdgeZoneFrame(screen.w, screen.h, fullscreen, settings);
+  const geo = resolveEdgeZoneFrame(screen.w, screen.h, fullscreen, settings, sideInsetPx);
   const pct = (value: number) => `${value * 100}%`;
   const strip = (side: 'left' | 'right', rect: EdgeZoneFrameRect, active: boolean) => (
     <div key={side} data-testid={`edge-zone-mini-${side}`} data-active={active ? 'true' : 'false'}

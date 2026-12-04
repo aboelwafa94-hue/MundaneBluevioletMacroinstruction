@@ -3,13 +3,15 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
   DEFAULT_EDGE_ZONE_SETTINGS,
+  EDGE_ZONE_DESKTOP_SIDE_INSET_PX,
   EDGE_ZONE_LIMITS,
+  EDGE_ZONE_SIDE_INSET_PX,
   normalizeEdgeZoneSettings,
   resolveEdgeHandleHeight,
   resolveEdgeZoneCenterPct,
 } from './edge-zone-settings';
 
-test('edge zone settings fall back to the small Android defaults for missing or invalid values', () => {
+test('edge zone settings fall back to the small shared defaults for missing or invalid values', () => {
   assert.deepEqual(normalizeEdgeZoneSettings(null), DEFAULT_EDGE_ZONE_SETTINGS);
   assert.deepEqual(normalizeEdgeZoneSettings('garbage'), DEFAULT_EDGE_ZONE_SETTINGS);
   assert.deepEqual(
@@ -45,29 +47,37 @@ test('fixed-height handles resolve around their anchor without a length of their
   assert.equal(resolveEdgeZoneCenterPct(100, 'bottom', 5, 0), 100);
 });
 
-test('handle keeps the classic 64px pill at the default length and shrinks below it', () => {
-  assert.equal(resolveEdgeHandleHeight(100), '4rem');
-  assert.equal(resolveEdgeHandleHeight(40), '40%');
+test('visible handle length scales continuously with the workspace viewport', () => {
+  assert.equal(resolveEdgeHandleHeight(100), '100vh');
+  assert.equal(resolveEdgeHandleHeight(40), '40vh');
 });
 
-test('workspace applies the geometry to the Android strips and handles only', async () => {
-  const source = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  // Android strips and handles take their size and position from the settings.
-  assert.match(source, /width: edgeZoneSettings\.widthPx/);
-  assert.match(source, /height: `\$\{edgeZoneSettings\.lengthPct\}%`/);
-  assert.match(source, /resolveEdgeHandleHeight\(edgeZoneSettings\.lengthPct\)/);
-  assert.match(source, /resolveEdgeZoneCenterPct\(edgeZoneSettings\.lengthPct, edgeZoneSettings\.position, edgeZoneSettings\.offsetPct\)/);
-  // Windows keeps its fixed full-height gradient strips and centered handle.
-  assert.match(source, /!androidEdgeGestures && 'inset-y-0 w-4'/);
-  assert.match(source, /!androidEdgeGestures && 'top-1\/2 h-16 w-4 -translate-y-1\/2'/);
-  assert.match(source, /bg-gradient-to-r from-\[hsl\(var\(--petrol\)\/\.12\)\] to-transparent/);
+test('edge-zone dimensions apply to all platforms in a memoized layer', async () => {
+  const [workspace, edgeLayer] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/workspace-edge-zones.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(workspace, /<WorkspaceEdgeZones/);
+  assert.match(workspace, /const beginEdgeGesture = useCallback/);
+  assert.match(workspace, /const moveEdgeGesture = useCallback/);
+  assert.match(edgeLayer, /WorkspaceEdgeZones = memo/);
+  assert.match(edgeLayer, /width: settings\.widthPx/);
+  assert.match(edgeLayer, /height: `\$\{settings\.lengthPct\}%`/);
+  assert.match(edgeLayer, /height: resolveEdgeHandleHeight\(handleLengthPercent\)/);
+  assert.match(edgeLayer, /left-7/);
+  assert.match(edgeLayer, /left-5/);
+  assert.doesNotMatch(edgeLayer, /backdrop-blur|bg-gradient/);
+  assert.equal(EDGE_ZONE_SIDE_INSET_PX, 28);
+  assert.equal(EDGE_ZONE_DESKTOP_SIDE_INSET_PX, 20);
 });
 
-test('settings center exposes the Android edge-zone controls and persists under a new key', async () => {
+test('settings center exposes edge-zone controls across platforms and persists them', async () => {
   const source = await readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
   assert.match(source, /EDGE_ZONE_SETTINGS_KEY/);
   for (const testId of ['slider-edge-zone-width', 'slider-edge-zone-length', 'edge-zone-position', 'slider-edge-zone-offset', 'button-edge-zone-reset']) {
     assert.ok(source.includes(testId), `settings center renders ${testId}`);
   }
-  assert.match(source, /\{isAndroidTauri && \(/, 'edge-zone card is Android-only');
+  assert.match(source, /SettingCard id="workspace-edge-zone" title="حجم وموضع السحب والمقبض الجانبي"/);
+  assert.doesNotMatch(source, /\{isAndroidTauri && \(\s*<SettingCard id="workspace-edge-zone"/);
+  assert.match(source, /isAndroidTauri && workspaceFileDrawer\.mode === 'edge'/, 'Android keeps its touch-specific thresholds');
 });

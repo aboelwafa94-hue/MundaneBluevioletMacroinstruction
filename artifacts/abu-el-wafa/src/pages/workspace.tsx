@@ -33,6 +33,7 @@ import { InspirationFloatingButton } from '@/components/inspiration-floating-but
 import { chooseAdviceForDisplay, rememberAdviceForDisplay, type AdviceItem } from '@/lib/advice-library';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
+import { WorkspaceEdgeZones } from '@/components/workspace-edge-zones';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
@@ -120,7 +121,7 @@ import {
   type WorkspaceFileDropTarget, type WorkspaceFileRect, type WorkspacePaneViewScope,
 } from '@/lib/workspace-file-drawer';
 import {
-  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_SETTINGS_KEY, EDGE_ZONE_UP_BIAS_PCT, normalizeEdgeZoneSettings, resolveEdgeHandleHeight, resolveEdgeZoneCenterPct,
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_SETTINGS_KEY, normalizeEdgeZoneSettings,
   type EdgeZoneSettings,
 } from '@/lib/edge-zone-settings';
 import {
@@ -1184,7 +1185,7 @@ export default function WorkspaceRoute() {
     openDocumentPointerDrag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const activateDrawerAction = (edge: WorkspaceFileDrawerEdge) => {
+  const activateDrawerAction = useCallback((edge: WorkspaceFileDrawerEdge) => {
     const action: WorkspaceFileDrawerAction = workspaceFileDrawerActionForEdge(fileDrawerSettings, edge);
     if (action === 'none') return;
     if (action === 'library') {
@@ -1203,8 +1204,8 @@ export default function WorkspaceRoute() {
       return;
     }
     remote.invokeAction(action);
-  };
-  const beginEdgeGesture = (
+  }, [fileDrawerSettings, openDocumentsDrawer, openDocumentsDrawerEdge, remote]);
+  const beginEdgeGesture = useCallback((
     edge: WorkspaceFileDrawerEdge,
     event: ReactPointerEvent<HTMLElement>,
     handle: boolean,
@@ -1218,8 +1219,8 @@ export default function WorkspaceRoute() {
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     edgeGesture.current = { edge, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, handle, pointerType: event.pointerType };
-  };
-  const moveEdgeGesture = (event: ReactPointerEvent<HTMLElement>) => {
+  }, [androidEdgeGestures, fileDrawerSettings]);
+  const moveEdgeGesture = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const active = edgeGesture.current;
     if (!active || active.pointerId !== event.pointerId || active.moved) return;
     const dx = event.clientX - active.x;
@@ -1232,14 +1233,24 @@ export default function WorkspaceRoute() {
     active.moved = true;
     suppressHandleClick.current = active.handle;
     activateDrawerAction(active.edge);
-  };
-  const endEdgeGesture = (event: ReactPointerEvent<HTMLElement>) => {
+  }, [activateDrawerAction, androidEdgeGestures, fileDrawerSettings]);
+  const endEdgeGesture = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const active = edgeGesture.current;
     if (active?.pointerId !== event.pointerId) return;
     edgeGesture.current = null;
     if (!active.handle || active.moved) event.preventDefault();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     if (suppressHandleClick.current) window.setTimeout(() => { suppressHandleClick.current = false; }, 0);
+  }, []);
+  const onEdgeHandleClick = useCallback((edge: WorkspaceFileDrawerEdge) => {
+    if (suppressHandleClick.current) { suppressHandleClick.current = false; return; }
+    activateDrawerAction(edge);
+  }, [activateDrawerAction]);
+  const getEdgeActionLabel = (action: WorkspaceFileDrawerAction) => {
+    if (action === 'library') return t('فتح ملفات المكتبة', 'Open library files');
+    if (action === 'open-documents') return t('فتح الملفات المفتوحة', 'Open open documents');
+    const shortcut = ACTIONS.find((entry) => entry.id === action);
+    return shortcut ? t(shortcut.ar, shortcut.en) : t('تنفيذ اختصار الحافة', 'Run edge shortcut');
   };
 
   const splitRef = useRef<HTMLDivElement>(null);
@@ -1342,37 +1353,6 @@ export default function WorkspaceRoute() {
     setFloatingFitRevision((revision) => revision + 1);
   };
 
-  const renderEdgeHandles = () => {
-    if (sharedWhiteboardPane || fileDrawerSettings.mode !== 'handle') return null;
-    return (['left', 'right'] as const).map((edge) => {
-        const action = workspaceFileDrawerActionForEdge(fileDrawerSettings, edge);
-        if (action === 'none') return null;
-        const shortcut = ACTIONS.find((entry) => entry.id === action);
-        const label = action === 'library'
-          ? t('فتح ملفات المكتبة', 'Open library files')
-          : action === 'open-documents'
-            ? t('فتح الملفات المفتوحة', 'Open open documents')
-            : shortcut ? t(shortcut.ar, shortcut.en) : t('تنفيذ اختصار الحافة', 'Run edge shortcut');
-        return <button key={edge} type="button" data-testid={`workspace-edge-handle-${edge}`} aria-label={label} title={label}
-          onPointerDown={(event) => beginEdgeGesture(edge, event, true)}
-          onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
-          onClick={() => {
-            if (suppressHandleClick.current) { suppressHandleClick.current = false; return; }
-            activateDrawerAction(edge);
-          }}
-          style={androidEdgeGestures ? {
-            width: edgeZoneSettings.widthPx,
-            height: resolveEdgeHandleHeight(edgeZoneSettings.lengthPct),
-            top: `${Math.max(0, resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct, 0) - EDGE_ZONE_UP_BIAS_PCT)}%`,
-            transform: 'translateY(-50%)',
-          } : { marginTop: `-${EDGE_ZONE_UP_BIAS_PCT}vh` }}
-          className={cn('theme-chrome absolute z-[80] grid place-items-center border border-border/70 bg-card/90 text-[hsl(var(--petrol))] shadow-md backdrop-blur-sm',
-            !androidEdgeGestures && 'top-1/2 h-16 w-4 -translate-y-1/2',
-            edge === 'left' ? 'left-0 rounded-e-lg' : 'right-0 rounded-s-lg')}>
-          {edge === 'left' ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
-        </button>;
-      });
-  };
   const renderPane = (docId: string | null, pane: WorkspacePane) => {
   if (!docId) return <div key={pane} data-testid={`workspace-empty-${pane}`} className="flex h-full min-h-0 flex-col items-center justify-center gap-3 bg-background p-5 text-center text-sm text-muted-foreground">
       <FileText className="size-8 opacity-50" />
@@ -1741,25 +1721,21 @@ export default function WorkspaceRoute() {
       onPointerCancel={finishFloatingGesture}
       className="relative min-h-0 flex-1 overflow-hidden"
     >
-      {!sharedWhiteboardPane && fileDrawerSettings.mode === 'edge' && (['left', 'right'] as const).map((edge) => (
-        workspaceFileDrawerActionForEdge(fileDrawerSettings, edge) === 'none' ? null : (
-          <div key={edge} data-testid={`workspace-edge-swipe-${edge}`} aria-hidden="true"
-            onPointerDown={(event) => beginEdgeGesture(edge, event, false)}
-            onPointerMove={moveEdgeGesture} onPointerUp={endEdgeGesture} onPointerCancel={endEdgeGesture}
-            style={androidEdgeGestures ? {
-              width: edgeZoneSettings.widthPx,
-              height: `${edgeZoneSettings.lengthPct}%`,
-              top: `${Math.max(edgeZoneSettings.lengthPct / 2, resolveEdgeZoneCenterPct(edgeZoneSettings.lengthPct, edgeZoneSettings.position, edgeZoneSettings.offsetPct) - EDGE_ZONE_UP_BIAS_PCT)}%`,
-              transform: 'translateY(-50%)',
-            } : undefined}
-            className={cn('absolute z-[80] touch-pan-y',
-              !androidEdgeGestures && 'inset-y-0 w-4',
-              edge === 'left'
-                ? cn(androidEdgeGestures ? 'left-7' : 'left-5', !androidEdgeGestures && 'bg-gradient-to-r from-[hsl(var(--petrol)/.12)] to-transparent')
-                : cn(androidEdgeGestures ? 'right-7' : 'right-5', !androidEdgeGestures && 'bg-gradient-to-l from-[hsl(var(--petrol)/.12)] to-transparent'))} />
-        )
-      ))}
-      {renderEdgeHandles()}
+      <WorkspaceEdgeZones
+        enabled={!sharedWhiteboardPane}
+        mode={fileDrawerSettings.mode}
+        leftAction={fileDrawerSettings.leftAction}
+        rightAction={fileDrawerSettings.rightAction}
+        leftLabel={getEdgeActionLabel(fileDrawerSettings.leftAction)}
+        rightLabel={getEdgeActionLabel(fileDrawerSettings.rightAction)}
+        handleLengthPercent={fileDrawerSettings.handleLengthPercent}
+        settings={edgeZoneSettings}
+        android={androidEdgeGestures}
+        onBegin={beginEdgeGesture}
+        onMove={moveEdgeGesture}
+        onEnd={endEdgeGesture}
+        onHandleClick={onEdgeHandleClick}
+      />
       {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
         <div data-testid="fullscreen-floating-actions" className="pointer-events-auto absolute right-3 top-3 z-[90] flex items-center gap-2">
           <button type="button" data-testid="button-fullscreen-floating-toggle"

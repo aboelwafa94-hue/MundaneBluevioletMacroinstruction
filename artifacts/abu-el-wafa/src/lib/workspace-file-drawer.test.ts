@@ -237,9 +237,10 @@ test('split orientation toggles between side-by-side and top-and-bottom without 
 });
 
 test('settings keep the library icon and expose both edge choices and drag/drop targets', async () => {
-  const [workspace, settings] = await Promise.all([
+  const [workspace, settings, edgeZones] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/workspace-edge-zones.tsx', import.meta.url), 'utf8'),
   ]);
   assert.match(workspace, /data-testid="button-fullscreen-files"/);
   assert.match(workspace, /data-testid="button-sync-zoom"/);
@@ -266,10 +267,13 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /documentSettingKey\(DRAWING_TOOL_SETTINGS_KEY, docId\)/);
   assert.match(workspace, /documentSettingKey\(QUICK_COLORS_KEY, docId\)/);
   assert.match(workspace, /data-testid="workspace-document-loading"/);
-  assert.match(workspace, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
-  assert.match(workspace, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
-  assert.match(workspace, /height: resolveEdgeHandleHeight\(edgeZoneSettings\.lengthPct\)/);
-  assert.match(workspace, /height: `\$\{edgeZoneSettings\.lengthPct\}%`/);
+  assert.match(edgeZones, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
+  assert.match(edgeZones, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
+  assert.match(edgeZones, /height: resolveEdgeHandleHeight\(handleLengthPercent\)/);
+  assert.match(edgeZones, /height: `\$\{settings\.lengthPct\}%`/);
+  assert.match(workspace, /<WorkspaceEdgeZones[\s\S]*?onBegin=\{beginEdgeGesture\}/);
+  assert.match(settings, /SettingCard id="workspace-edge-zone" title="حجم وموضع السحب والمقبض الجانبي"/);
+  assert.match(settings, /slider-workspace-edge-handle-length/);
   assert.match(settings, /slider-edge-zone-length/);
   assert.match(settings, /value=\{edgeZone\.lengthPct\}/);
   assert.match(workspace, /data-testid=\{`sidebar-file-\$\{d\.id\}`\}\s+onPointerDown=\{\(event\) => beginLibraryFilePointerDrag\(d\.id, event\)\}/);

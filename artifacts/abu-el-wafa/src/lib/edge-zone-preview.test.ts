@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_EDGE_ZONE_SETTINGS, resolveEdgeZonePreviewBox } from './edge-zone-settings.ts';
+import {
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_DESKTOP_SIDE_INSET_PX, EDGE_ZONE_SIDE_INSET_PX,
+  resolveEdgeZonePreviewBox,
+} from './edge-zone-settings.ts';
 
 test('preview box matches the strip the workspace draws', () => {
   const full = resolveEdgeZonePreviewBox(DEFAULT_EDGE_ZONE_SETTINGS);
@@ -34,6 +37,10 @@ test('mini preview geometry: fullscreen has no header and a taller swipe area th
   assert.equal(normal.left.x, 28 / 1000);
   assert.equal(normal.right.x, 1 - 48 / 1000);
   assert.equal(normal.left.w, 20 / 1000);
+  const desktop = resolveEdgeZoneFrame(1000, 800, false, s, EDGE_ZONE_DESKTOP_SIDE_INSET_PX);
+  assert.equal(desktop.left.x, 20 / 1000);
+  assert.equal(desktop.right.x, 1 - 40 / 1000);
+  assert.equal(EDGE_ZONE_SIDE_INSET_PX, 28);
 });
 
 test('mini preview is always shown in the card and dims disabled edges', () => {

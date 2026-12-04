@@ -1,7 +1,6 @@
-// Geometry settings for the Android file-drawer edge zones (edge-swipe strips
-// and side handles). Stored under their own key so the existing
-// aew:workspace-file-drawer format stays untouched. Applied on Android only;
-// Windows keeps its fixed strips and handles.
+// Shared geometry settings for the file-drawer edge zones (edge-swipe strips
+// and side handles). Stored separately so the existing drawer settings format
+// stays untouched.
 
 export type EdgeZonePosition = 'top' | 'center' | 'bottom';
 
@@ -27,8 +26,7 @@ export const EDGE_ZONE_LIMITS = {
   offsetMax: 40,
 } as const;
 
-// Android defaults keep the blocked area as small as possible while the
-// gesture still works: a narrow full-height strip at the screen edge.
+// Keep the blocked area small while leaving a full-height edge gesture zone.
 export const DEFAULT_EDGE_ZONE_SETTINGS: EdgeZoneSettings = {
   widthPx: 18,
   lengthPct: 100,
@@ -36,8 +34,7 @@ export const DEFAULT_EDGE_ZONE_SETTINGS: EdgeZoneSettings = {
   offsetPct: 0,
 };
 
-// Fixed upward bias so the handle sits slightly above the zone center on both
-// platforms, keeping it clear of the bottom navigation arrows.
+// Fixed upward bias so the handle sits slightly above the zone center.
 export const EDGE_ZONE_UP_BIAS_PCT = 8;
 
 const edgeZonePositions = new Set<EdgeZonePosition>(['top', 'center', 'bottom']);
@@ -75,14 +72,14 @@ export function resolveEdgeZoneCenterPct(
   return Math.min(100 - half, Math.max(half, base + offsetPct));
 }
 
-/** Handle length: the classic 64px pill at the default, a percentage otherwise. */
+/** Visible handle length as a percentage of the workspace viewport height. */
 export function resolveEdgeHandleHeight(lengthPct: number): string {
-  return lengthPct >= EDGE_ZONE_LIMITS.lengthMax ? '4rem' : `${lengthPct}%`;
+  return `${lengthPct}vh`;
 }
 
 /**
- * Box of the edge-swipe strip as the workspace draws it on Android: percentages of the
- * container height, with the same upward bias. Used by the settings live preview.
+ * Box of the edge-swipe strip: percentages of the container height, with the same
+ * upward bias used by the workspace and settings previews.
  */
 export function resolveEdgeZonePreviewBox(settings: EdgeZoneSettings): { widthPx: number; heightPct: number; topPct: number } {
   const { lengthPct, position, offsetPct, widthPx } = settings;
@@ -97,6 +94,8 @@ export function resolveEdgeZonePreviewBox(settings: EdgeZoneSettings): { widthPx
 export const WORKSPACE_HEADER_HEIGHT_PX = 40;
 /** Distance of the swipe strip from the screen side edge (1.75rem). */
 export const EDGE_ZONE_SIDE_INSET_PX = 28;
+/** Desktop and browser workspace inset retained from the original edge zone. */
+export const EDGE_ZONE_DESKTOP_SIDE_INSET_PX = 20;
 
 export type EdgeZoneFrameRect = { x: number; y: number; w: number; h: number };
 
@@ -110,6 +109,7 @@ export function resolveEdgeZoneFrame(
   screenH: number,
   fullscreen: boolean,
   settings: EdgeZoneSettings,
+  sideInsetPx: number = EDGE_ZONE_SIDE_INSET_PX,
 ): { header: number; left: EdgeZoneFrameRect; right: EdgeZoneFrameRect } {
   const w = Math.max(1, screenW);
   const h = Math.max(1, screenH);
@@ -120,9 +120,10 @@ export function resolveEdgeZoneFrame(
   const centerY = headerPx + (box.topPct / 100) * bodyPx;
   const y = (centerY - zoneH / 2) / h;
   const zw = box.widthPx / w;
+  const sideInset = Math.max(0, Math.min(w, sideInsetPx));
   return {
     header: headerPx / h,
-    left: { x: EDGE_ZONE_SIDE_INSET_PX / w, y, w: zw, h: zoneH / h },
-    right: { x: 1 - (EDGE_ZONE_SIDE_INSET_PX + box.widthPx) / w, y, w: zw, h: zoneH / h },
+    left: { x: sideInset / w, y, w: zw, h: zoneH / h },
+    right: { x: 1 - (sideInset + box.widthPx) / w, y, w: zw, h: zoneH / h },
   };
 }

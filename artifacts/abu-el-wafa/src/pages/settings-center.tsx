@@ -41,7 +41,8 @@ import {
   WORKSPACE_EDGE_SHORTCUT_ACTIONS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
 } from '@/lib/workspace-file-drawer';
 import {
-  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_LIMITS, EDGE_ZONE_SETTINGS_KEY, normalizeEdgeZoneSettings, type EdgeZoneSettings,
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_DESKTOP_SIDE_INSET_PX, EDGE_ZONE_LIMITS, EDGE_ZONE_SETTINGS_KEY,
+  EDGE_ZONE_SIDE_INSET_PX, normalizeEdgeZoneSettings, type EdgeZoneSettings,
 } from '@/lib/edge-zone-settings';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
@@ -3202,7 +3203,7 @@ export default function SettingsCenterPage() {
                 onChange={(mode) => setWorkspaceFileDrawer((current) => ({ ...current, mode }))}
                 options={[{ value: 'handle', label: 'مقبض جانبي' }, { value: 'edge', label: 'سحب من الحافة' }]} />
               {workspaceFileDrawer.mode === 'handle' && <div className="space-y-2 rounded-lg border border-border/70 bg-background/40 p-3">
-                <RangeField testId="slider-workspace-edge-handle-length" label="طول المقبض المرئي"
+                <RangeField testId="slider-workspace-edge-handle-length" label="طول المقبض المرئي (% من ارتفاع الشاشة)"
                   value={workspaceFileDrawer.handleLengthPercent} min={2} max={100} step={1}
                   onChange={(handleLengthPercent) => {
                     setWorkspaceFileDrawer((current) => ({ ...current, handleLengthPercent }));
@@ -3266,14 +3267,13 @@ export default function SettingsCenterPage() {
               </p>
             </div>
           </SettingCard>
-          {isAndroidTauri && (
-            <SettingCard id="workspace-edge-zone" title="حجم وموضع منطقة الحافة (Android)"
-              description="تتحكم هذه الإعدادات في شريط السحب من الحافة والمقبض الجانبي معًا، وتُطبق على Android فقط؛ سلوك Windows لا يتغير. صغّر العرض والطول لتقليل المساحة التي تحجب الكتابة بالقلم والتحريك.">
+            <SettingCard id="workspace-edge-zone" title="حجم وموضع السحب والمقبض الجانبي"
+              description="تعمل أبعاد منطقة السحب والمقبض في Chrome وWindows وAndroid. اضبط العرض والطول والموضع لتقليل المساحة التي تحجب الكتابة أو التحريك؛ ويظل طول المقبض المرئي قابلًا للضبط منفصلًا في وضع المقبض.">
               <div className="space-y-3">
-                <EdgeZonePreview settings={edgeZone}
+                <EdgeZonePreview settings={edgeZone} sideInsetPx={isAndroidTauri ? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX}
                   leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
                   rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
-                <EdgeZoneMiniPreview settings={edgeZone}
+                <EdgeZoneMiniPreview settings={edgeZone} sideInsetPx={isAndroidTauri ? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX}
                   leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
                   rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
                 <RangeField testId="slider-edge-zone-width" label="العرض (بكسل)" value={edgeZone.widthPx}
@@ -3301,7 +3301,6 @@ export default function SettingsCenterPage() {
                 </button>
               </div>
             </SettingCard>
-          )}
         </div>
       );
       case 'performance': return (
