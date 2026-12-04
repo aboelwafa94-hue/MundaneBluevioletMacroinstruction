@@ -83,7 +83,7 @@ jobs:
             --repo $env:GITHUB_REPOSITORY `
             --target $env:GITHUB_SHA `
             --title $env:RELEASE_NAME `
-            --notes "Windows NSIS installer built from the current Abu El Wafa Studio project source."
+            --notes "Release APK and Windows NSIS installer built from $env:GITHUB_REF_NAME."
 
   build-android:
     name: Build Android APK (arm64)
@@ -163,6 +163,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Choose APK filename
+        shell: bash
+        run: echo "ANDROID_APK_OUTPUT_NAME=Abu-El-Wafa-Studio-Android-$(date -u +%Y%m%d)-R1.apk" >> "$GITHUB_ENV"
 
       - name: Build APK
         env:
