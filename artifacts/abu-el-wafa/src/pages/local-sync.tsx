@@ -3,6 +3,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useLocation } from 'wouter';
 import { logAuditEvent } from '@/lib/audit-log';
+import { disconnectLocalSyncBridge, hasLocalSyncBridgeSession, invokeLocalSyncBridge } from '@/lib/local-sync-browser-bridge';
+import { LocalSyncBrowserConnect } from '@/components/local-sync-browser-connect';
 import { LocalSyncScreen, type LocalSyncChange, type LocalSyncConflict, type LocalSyncHistoryEntry, type LocalSyncRemoteEntry, type LocalSyncShare, type LocalSyncTransfer, type RemoteShare } from '@/components/local-sync-screen';
 
 interface NativeDevice {
@@ -183,11 +185,17 @@ const START_CODE_POLL_MS = 400;
 // Never leave the screen at starting: after this the snapshot decides, not the pending call.
 const START_SETTLE_MS = 8000;
 
+function invokeLocalRuntime<T>(nativeApp: boolean, command: string, args?: Record<string, unknown>): Promise<T> {
+  return nativeApp ? invoke<T>(command, args) : invokeLocalSyncBridge<T>(command, args);
+}
+
 export default function LocalSyncPage() {
   const [, navigate] = useLocation();
-  const native = useMemo(() => isTauri(), []);
+  const nativeApp = useMemo(() => isTauri(), []);
+  const [bridgeConnected, setBridgeConnected] = useState(() => !nativeApp && hasLocalSyncBridgeSession());
+  const native = nativeApp || bridgeConnected;
   const [snapshot, setSnapshot] = useState<NativeSnapshot>();
-  const [connectionState, setConnectionState] = useState<'offline' | 'permission-required' | 'starting' | 'host' | 'connecting' | 'connected' | 'disconnected' | 'error'>(native ? 'offline' : 'permission-required');
+  const [connectionState, setConnectionState] = useState<'offline' | 'permission-required' | 'starting' | 'host' | 'connecting' | 'connected' | 'disconnected' | 'error'>(native ? 'offline' : 'offline');
   const [selectedPeerId, setSelectedPeerId] = useState(() => {
     try { return sessionStorage.getItem('aew:local-sync-peer') ?? ''; } catch { return ''; }
   });
@@ -215,36 +223,38 @@ export default function LocalSyncPage() {
 
   const ensureLocalNetworkPermission = useCallback(async () => {
     if (!native) return false;
-    const granted = await invoke<boolean>('local_sync_request_network_permission');
+    const granted = nativeApp
+      ? await invoke<boolean>('local_sync_request_network_permission')
+      : await invokeLocalSyncBridge<boolean>('local_sync_request_network_permission');
     if (!granted) {
       setConnectionState('permission-required');
       setErrorMessage(undefined);
       return false;
     }
     return true;
-  }, [native]);
+  }, [native, nativeApp]);
 
   const refreshSnapshot = useCallback(async () => {
     if (!native) return;
-    const result = await invoke<NativeSnapshot>('local_sync_get_snapshot');
+    const result = await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_get_snapshot');
     setSnapshot(result);
     if (!selectedPeerId) setConnectionState(result.hostActive ? 'host' : 'offline');
-  }, [native, selectedPeerId]);
+  }, [native, nativeApp, selectedPeerId]);
 
   const loadRemoteShares = useCallback(async (peerId: string) => {
     if (!await ensureLocalNetworkPermission()) return;
     const requestId = ++remoteSharesRequest.current;
-    const result = await invoke<Array<{ id: string; name: string }>>('local_sync_remote_shares', { peerId });
+    const result = await invokeLocalRuntime<Array<{ id: string; name: string }>>(nativeApp, 'local_sync_remote_shares', { peerId });
     if (requestId !== remoteSharesRequest.current) return;
     setRemoteShares(result.map((share) => ({ ...share })));
     setConnectionState('connected');
     setErrorMessage(undefined);
-  }, [ensureLocalNetworkPermission]);
+  }, [ensureLocalNetworkPermission, nativeApp]);
 
   useEffect(() => {
     if (!native) return;
     let disposed = false;
-    void invoke<NativeSnapshot>('local_sync_get_snapshot')
+    void invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_get_snapshot')
       .then((result) => {
         if (disposed) return;
         setSnapshot(result);
@@ -257,10 +267,10 @@ export default function LocalSyncPage() {
         }
       });
     return () => { disposed = true; };
-  }, [native, selectedPeerId]);
+  }, [native, nativeApp, selectedPeerId]);
 
   useEffect(() => {
-    if (!native) return;
+    if (!nativeApp) return;
     let unlisten: (() => void) | undefined;
     let disposed = false;
     void listen<TransferProgress>('local-sync-transfer-progress', (event) => {
@@ -278,7 +288,7 @@ export default function LocalSyncPage() {
       else unlisten = stop;
     }).catch((error) => console.error('Could not listen for local sync transfer progress', error));
     return () => { disposed = true; unlisten?.(); };
-  }, [native]);
+  }, [nativeApp]);
 
   useEffect(() => {
     try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 100))); } catch { /* history is best-effort local metadata */ }
@@ -298,7 +308,7 @@ export default function LocalSyncPage() {
     let disposed = false;
     const refresh = async () => {
       try {
-        const result = await invoke<NativeSnapshot>('local_sync_get_snapshot');
+        const result = await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_get_snapshot');
         if (!disposed) setSnapshot(result);
       } catch (error) {
         if (!disposed) setErrorMessage(friendlyError(error));
@@ -309,7 +319,7 @@ export default function LocalSyncPage() {
       disposed = true;
       window.clearInterval(timer);
     };
-  }, [native, snapshot?.hostActive]);
+  }, [native, nativeApp, snapshot?.hostActive]);
 
   const runAction = useCallback(async (action: () => Promise<void>) => {
     if (!native || busyRef.current) return;
@@ -336,7 +346,7 @@ export default function LocalSyncPage() {
     setErrorMessage(undefined);
     try {
       if (!await ensureLocalNetworkPermission()) return undefined;
-      return await invoke<NativePeerPreview>('local_sync_preview_peer', { address });
+      return await invokeLocalRuntime<NativePeerPreview>(nativeApp, 'local_sync_preview_peer', { address });
     } catch (error) {
       setErrorMessage(friendlyError(error));
       return undefined;
@@ -344,7 +354,7 @@ export default function LocalSyncPage() {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [ensureLocalNetworkPermission, native]);
+  }, [ensureLocalNetworkPermission, native, nativeApp]);
 
   const connectPeerForPairing = useCallback(async (address: string, code: string, fingerprint: string): Promise<boolean> => {
     if (!native || busyRef.current) return false;
@@ -357,7 +367,7 @@ export default function LocalSyncPage() {
         setConnectionState('permission-required');
         return false;
       }
-      const device = await invoke<NativeDevice>('local_sync_connect_peer', { address, code, fingerprint });
+      const device = await invokeLocalRuntime<NativeDevice>(nativeApp, 'local_sync_connect_peer', { address, code, fingerprint });
       setSnapshot((current) => current
         ? { ...current, devices: [...current.devices.filter((item) => item.id !== device.id), device] }
         : current);
@@ -385,7 +395,7 @@ export default function LocalSyncPage() {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [ensureLocalNetworkPermission, loadRemoteShares, native]);
+  }, [ensureLocalNetworkPermission, loadRemoteShares, native, nativeApp]);
 
   const discoverNearbyPeers = useCallback(() => {
     if (!native || busyRef.current) return;
@@ -395,7 +405,7 @@ export default function LocalSyncPage() {
     void runAction(async () => {
       try {
         if (!await ensureLocalNetworkPermission()) return;
-        const result = await invoke<NativeDiscoveredPeer[]>('local_sync_discover_peers');
+        const result = await invokeLocalRuntime<NativeDiscoveredPeer[]>(nativeApp, 'local_sync_discover_peers');
         setDiscoveredPeers(result);
         if (!result.length) {
           setDiscoveryError('لم يرد أي جهاز خلال مهلة البحث. تأكد أن الجهاز الآخر أتاح الاتصال، أو جرّب شبكة لا تعزل الأجهزة.');
@@ -407,7 +417,7 @@ export default function LocalSyncPage() {
         setDiscoveringPeers(false);
       }
     });
-  }, [ensureLocalNetworkPermission, native, runAction]);
+  }, [ensureLocalNetworkPermission, native, nativeApp, runAction]);
 
   const addHistory = useCallback((job: TransferJob, state: LocalSyncHistoryEntry['state'], detailLabel: string) => {
     setHistory((current) => [{
@@ -430,7 +440,7 @@ export default function LocalSyncPage() {
           throw new Error('اسمح للتطبيق بالوصول إلى الشبكة المحلية لإكمال نقل الملفات.');
         }
         if (currentJob.kind === 'download') {
-          await invoke('local_sync_download_remote_file', {
+          await invokeLocalRuntime(nativeApp, 'local_sync_download_remote_file', {
             transferId: currentJob.id,
             peerId: currentJob.peerId,
             shareId: currentJob.remoteShareId,
@@ -439,7 +449,7 @@ export default function LocalSyncPage() {
             destinationShareId: currentJob.destinationShareId ?? null,
           });
         } else if (currentJob.kind === 'shared-upload') {
-          await invoke('local_sync_upload_shared_file', {
+          await invokeLocalRuntime(nativeApp, 'local_sync_upload_shared_file', {
             transferId: currentJob.id,
             peerId: currentJob.peerId,
             localShareId: currentJob.localShareId,
@@ -448,7 +458,7 @@ export default function LocalSyncPage() {
             overwrite: currentJob.overwrite,
           });
         } else {
-          await invoke('local_sync_pick_file_upload', {
+          await invokeLocalRuntime(nativeApp, 'local_sync_pick_file_upload', {
             transferId: currentJob.id,
             peerId: currentJob.peerId,
             shareId: currentJob.remoteShareId,
@@ -474,7 +484,7 @@ export default function LocalSyncPage() {
     };
     persistTransferJob(transferJobs.current, job);
     await runAttempt(job);
-  }, [addHistory, ensureLocalNetworkPermission]);
+  }, [addHistory, ensureLocalNetworkPermission, nativeApp]);
 
   const makeJob = useCallback((
     kind: TransferJob['kind'],
@@ -519,7 +529,7 @@ export default function LocalSyncPage() {
 
   const browseRemote = useCallback((path: string) => runAction(async () => {
     if (!selectedPeerId || !selectedBrowserShareId) throw new Error('اختر جهازاً ومجلداً مشتركاً أولاً.');
-    const result = await invoke<NativeBrowseResult>('local_sync_remote_browse', {
+    const result = await invokeLocalRuntime<NativeBrowseResult>(nativeApp, 'local_sync_remote_browse', {
       peerId: selectedPeerId,
       shareId: selectedBrowserShareId,
       path,
@@ -527,7 +537,7 @@ export default function LocalSyncPage() {
     setRemotePath(result.path);
     setRemoteEntries(result.entries);
     setConnectionState('connected');
-  }), [runAction, selectedBrowserShareId, selectedPeerId]);
+  }), [nativeApp, runAction, selectedBrowserShareId, selectedPeerId]);
 
   const selectRemoteShare = useCallback((shareId: string) => {
     setSelectedBrowserShareId(shareId);
@@ -535,7 +545,7 @@ export default function LocalSyncPage() {
     setRemoteEntries([]);
     if (!shareId || !selectedPeerId) return;
     void runAction(async () => {
-      const result = await invoke<NativeBrowseResult>('local_sync_remote_browse', {
+      const result = await invokeLocalRuntime<NativeBrowseResult>(nativeApp, 'local_sync_remote_browse', {
         peerId: selectedPeerId,
         shareId,
         path: '',
@@ -544,7 +554,7 @@ export default function LocalSyncPage() {
       setRemoteEntries(result.entries);
       setConnectionState('connected');
     });
-  }, [runAction, selectedPeerId]);
+  }, [nativeApp, runAction, selectedPeerId]);
 
   const startTransfer = useCallback((entryId: string, direction: 'send' | 'receive') => {
     if (!native || busyRef.current) return;
@@ -576,8 +586,8 @@ export default function LocalSyncPage() {
   const createSyncPreview = useCallback(() => runAction(async () => {
     if (!selectedPeerId || !selectedLocalSyncShareId || !selectedRemoteSyncShareId) throw new Error('اختر مجلداً محلياً ومجلداً على الجهاز الآخر.');
     const [localManifest, remoteManifest] = await Promise.all([
-      invoke<NativeEntry[]>('local_sync_local_manifest', { shareId: selectedLocalSyncShareId }),
-      invoke<NativeEntry[]>('local_sync_remote_manifest', { peerId: selectedPeerId, shareId: selectedRemoteSyncShareId }),
+      invokeLocalRuntime<NativeEntry[]>(nativeApp, 'local_sync_local_manifest', { shareId: selectedLocalSyncShareId }),
+      invokeLocalRuntime<NativeEntry[]>(nativeApp, 'local_sync_remote_manifest', { peerId: selectedPeerId, shareId: selectedRemoteSyncShareId }),
     ]);
     const localFiles = new Map(localManifest.filter((item) => item.kind === 'file').map((item) => [item.relativePath, item]));
     const remoteFiles = new Map(remoteManifest.filter((item) => item.kind === 'file').map((item) => [item.relativePath, item]));
@@ -642,7 +652,7 @@ export default function LocalSyncPage() {
       conflicts,
       summaryLabel: `فُحص ${localFiles.size} ملفاً محلياً و${remoteFiles.size} ملفاً بعيداً. لم تُطبّق تغييرات بعد؛ لا تُحذف الملفات تلقائياً.`,
     });
-  }), [runAction, selectedLocalSyncShareId, selectedPeerId, selectedRemoteSyncShareId]);
+  }), [nativeApp, runAction, selectedLocalSyncShareId, selectedPeerId, selectedRemoteSyncShareId]);
 
   const applySyncChanges = useCallback(async (previewId: string, changeIds: string[]) => {
     if (!native || busyRef.current || syncApplyRef.current) return;
@@ -692,9 +702,9 @@ export default function LocalSyncPage() {
   }, []);
 
   const cancelTransfer = useCallback((transferId: string) => runAction(async () => {
-    await invoke('local_sync_cancel_transfer', { transferId });
+    await invokeLocalRuntime(nativeApp, 'local_sync_cancel_transfer', { transferId });
     setTransfers((current) => current.map((transfer) => transfer.id === transferId ? { ...transfer, state: 'cancelled' } : transfer));
-  }), [runAction]);
+  }), [nativeApp, runAction]);
 
   const retryTransfer = useCallback((transferId: string) => {
     const job = transferJobs.current.get(transferId);
@@ -756,7 +766,7 @@ export default function LocalSyncPage() {
           return;
         }
         setConnectionState('starting');
-        const result = await invoke<NativeSnapshot>('local_sync_start_host');
+        const result = await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_start_host');
         setSnapshot(result);
         hostReady = result.hostActive;
         setConnectionState(hostReady ? 'host' : 'error');
@@ -767,13 +777,13 @@ export default function LocalSyncPage() {
       await refreshSnapshot();
       if (selectedPeerId) await loadRemoteShares(selectedPeerId);
     }),
-    onStartLocalHost: () => runAction(async () => {
+    onStartLocalHost: nativeApp ? () => runAction(async () => {
       if (!await ensureLocalNetworkPermission()) {
         setConnectionState('permission-required');
         return;
       }
       setConnectionState('starting');
-      const started = invoke<NativeSnapshot>('local_sync_start_host');
+      const started = invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_start_host');
       // Keep the original promise usable without leaving an unhandled rejection behind.
       started.catch(() => undefined);
       let startTimedOut = false;
@@ -787,7 +797,7 @@ export default function LocalSyncPage() {
         if (result.hostActive) setErrorMessage(undefined);
       }).catch(() => undefined);
       const poll = window.setInterval(() => {
-        void invoke<NativeSnapshot>('local_sync_get_snapshot').then((current) => {
+        void invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_get_snapshot').then((current) => {
           if (!current.hostActive) return;
           setSnapshot(current);
           setConnectionState((state) => (state === 'starting' || state === 'error' ? 'host' : state));
@@ -799,7 +809,7 @@ export default function LocalSyncPage() {
           started,
           new Promise<NativeSnapshot>((resolve, reject) => {
             settleTimer = window.setTimeout(() => {
-              void invoke<NativeSnapshot>('local_sync_get_snapshot')
+              void invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_get_snapshot')
                 .then((current) => {
                   if (current.hostActive) resolve(current);
                   else {
@@ -820,28 +830,28 @@ export default function LocalSyncPage() {
         if (settleTimer !== undefined) window.clearTimeout(settleTimer);
         window.clearInterval(poll);
       }
-    }),
+    }) : undefined,
     onStopLocalHost: () => runAction(async () => {
-      const result = await invoke<NativeSnapshot>('local_sync_stop_host');
+      const result = await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_stop_host');
       setSnapshot(result);
       setConnectionState(selectedPeerId ? 'connected' : 'offline');
     }),
     onConnectPeer: connectPeerForPairing,
     onPreviewPeer: previewPeer,
     onDiscoverPeers: discoverNearbyPeers,
-    onRefreshPairingCode: () => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_refresh_pairing_code'))),
+    onRefreshPairingCode: () => runAction(async () => setSnapshot(await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_refresh_pairing_code'))),
     onApprovePairing: (requestId: string) => runAction(async () => {
       const request = snapshot?.pairingRequests.find((item) => item.id === requestId);
-      const result = await invoke<NativeSnapshot>('local_sync_approve_pairing', { requestId });
+      const result = await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_approve_pairing', { requestId });
       setSnapshot(result);
       await logAuditEvent('sync.pairing.approved', { device: request?.deviceName ?? requestId });
     }),
-    onRejectPairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_reject_pairing', { requestId }))),
-    onCancelPairing: (requestId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_reject_pairing', { requestId }))),
-    onRevokeDevice: (deviceId: string) => runAction(async () => {
+    onRejectPairing: (requestId: string) => runAction(async () => setSnapshot(await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_reject_pairing', { requestId }))),
+    onCancelPairing: (requestId: string) => runAction(async () => setSnapshot(await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_reject_pairing', { requestId }))),
+    onRevokeDevice: nativeApp ? (deviceId: string) => runAction(async () => {
       const device = snapshot?.devices.find((item) => item.id === deviceId);
       if (!device || !window.confirm(`إلغاء ثقة الجهاز «${device.name}»؟ لن يتمكن من الوصول إلى المجلدات المشتركة بعد ذلك.`)) return;
-      const result = await invoke<NativeSnapshot>('local_sync_revoke_device', { deviceId });
+      const result = await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_revoke_device', { deviceId });
       setSnapshot(result);
       await logAuditEvent('sync.peer.removed', { device: device.name });
       if (deviceId === selectedPeerId) {
@@ -851,10 +861,10 @@ export default function LocalSyncPage() {
         setConnectionState(result.hostActive ? 'host' : 'offline');
         try { sessionStorage.removeItem('aew:local-sync-peer'); } catch { /* optional session preference */ }
       }
-    }),
-    onRenameDevice: (deviceId: string, name: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_rename_device', { deviceId, name }))),
-    onAddShare: () => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_pick_share'))),
-    onRemoveShare: (shareId: string) => runAction(async () => setSnapshot(await invoke<NativeSnapshot>('local_sync_remove_share', { shareId }))),
+    }) : undefined,
+    onRenameDevice: nativeApp ? (deviceId: string, name: string) => runAction(async () => setSnapshot(await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_rename_device', { deviceId, name }))) : undefined,
+    onAddShare: nativeApp ? () => runAction(async () => setSnapshot(await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_pick_share'))) : undefined,
+    onRemoveShare: nativeApp ? (shareId: string) => runAction(async () => setSnapshot(await invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_remove_share', { shareId }))) : undefined,
     onSelectRemoteShare: selectRemoteShare,
     onSelectSyncShares: (localShareId: string, remoteShareId: string) => {
       setSelectedLocalSyncShareId(localShareId);
@@ -864,11 +874,11 @@ export default function LocalSyncPage() {
       setConflictChoices({});
     },
     onBrowseRemotePath: browseRemote,
-    onSelectLocalDestination: () => runAction(async () => {
-      await invoke('local_sync_pick_destination');
+    onSelectLocalDestination: nativeApp ? () => runAction(async () => {
+      await invokeLocalRuntime(nativeApp, 'local_sync_pick_destination');
       await refreshSnapshot();
-    }),
-    onSelectLocalFileForUpload: selectLocalUpload,
+    }) : undefined,
+    onSelectLocalFileForUpload: nativeApp ? selectLocalUpload : undefined,
     onStartTransfer: startTransfer,
     onCancelTransfer: cancelTransfer,
     onRetryTransfer: retryTransfer,
@@ -883,6 +893,10 @@ export default function LocalSyncPage() {
     },
     onRetryHistory: retryHistory,
   } : {};
+
+  if (!native) {
+    return <LocalSyncBrowserConnect onConnected={() => setBridgeConnected(true)} />;
+  }
 
   return (
     <LocalSyncScreen
@@ -904,6 +918,12 @@ export default function LocalSyncPage() {
       syncPreview={syncPreview}
       history={history}
       busy={busy}
+      onDisconnectBrowser={nativeApp ? undefined : () => {
+        disconnectLocalSyncBridge();
+        setBridgeConnected(false);
+        setSnapshot(undefined);
+        setConnectionState('offline');
+      }}
       hostActive={snapshot?.hostActive}
       hostAddressLabel={snapshot?.hostAddressLabel}
       hostAddresses={snapshot?.hostAddresses ?? []}

@@ -1,6 +1,5 @@
 use std::{
   net::{IpAddr, Ipv4Addr, SocketAddr},
-  time::Duration,
 };
 
 use axum::{
@@ -69,8 +68,10 @@ async fn status(
   };
   let host_active = runtime.inner.host.lock().ok().is_some_and(|host| host.is_some());
   json_response(StatusCode::OK, Some(&origin), json!({
-    "available": true,
-    "hostActive": host_active,
+    "result": {
+      "available": true,
+      "hostActive": host_active,
+    },
   }))
 }
 
@@ -224,8 +225,8 @@ fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
-  use super::request_origin;
-  use axum::http::{HeaderMap, HeaderValue, header};
+  use super::{options, request_origin};
+  use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 
   #[test]
   fn browser_bridge_accepts_only_secure_web_origins() {
@@ -236,5 +237,21 @@ mod tests {
     assert!(request_origin(&headers).is_none());
     headers.insert(header::ORIGIN, HeaderValue::from_static("https://preview.example/path"));
     assert!(request_origin(&headers).is_none());
+  }
+
+  #[tokio::test]
+  async fn bridge_preflight_allows_local_network_requests_for_secure_origins() {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::ORIGIN, HeaderValue::from_static("https://preview.example"));
+    let response = options(headers).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+      response.headers().get("access-control-allow-origin").and_then(|value| value.to_str().ok()),
+      Some("https://preview.example"),
+    );
+    assert_eq!(
+      response.headers().get("access-control-allow-private-network").and_then(|value| value.to_str().ok()),
+      Some("true"),
+    );
   }
 }

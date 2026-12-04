@@ -115,6 +115,7 @@ export interface LocalSyncScreenProps {
   discoveryError?: string;
   discoveringPeers?: boolean;
   onRefresh?: () => void;
+  onDisconnectBrowser?: () => void;
   onStartLocalHost?: () => void;
   onStopLocalHost?: () => void;
   onBeginPairing?: () => Promise<boolean>;
@@ -252,6 +253,7 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
               {isBusy ? <LoaderCircle className="size-4 animate-spin text-[hsl(var(--gold))]" aria-hidden="true" /> : connected || hostActive ? <span className="size-2 rounded-full bg-[hsl(var(--petrol))]" /> : <WifiOff className="size-4 text-muted-foreground" aria-hidden="true" />}
               <span>{stateLabel[connectionState][0]}<span dir="ltr" className="ms-1 text-muted-foreground">· {stateLabel[connectionState][1]}</span></span>
             </div>
+            {props.onDisconnectBrowser && <Button type="button" variant="outline" size="sm" data-testid="button-disconnect-local-browser" onClick={props.onDisconnectBrowser} className="min-h-9 rounded-lg text-xs">فصل Chrome</Button>}
             <Button variant="outline" size="icon" data-testid="button-refresh-local-sync" aria-label="تحديث الحالة · Refresh status" title="تحديث الحالة · Refresh status" onClick={props.onRefresh} disabled={!props.onRefresh || isBusy} className={actionClass}><RefreshCw aria-hidden="true" className="size-4" /></Button>
           </div>
         </div>

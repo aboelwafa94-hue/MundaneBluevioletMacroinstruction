@@ -213,6 +213,9 @@ pub async fn stop_host(runtime: &LocalSyncRuntime) {
     pairing.failed_attempts = 0;
     pairing.requests.clear();
   }
+  if let Ok(mut sessions) = runtime.inner.browser_bridge_sessions.lock() {
+    sessions.clear();
+  }
 }
 
 pub fn rotate_pairing_code(runtime: &LocalSyncRuntime) -> Result<(), String> {
@@ -997,21 +1000,20 @@ async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> 
     .ok_or_else(|| "تعذر تحويل عنوان الشبكة المحلية.".to_string())?;
   let certificate_addr = SocketAddr::new(addr.ip(), CERT_PORT);
   let deadline = tokio::time::Instant::now() + Duration::from_millis(HOST_READY_TIMEOUT_MS);
-  let mut last_error = None;
   loop {
     let (secure_result, certificate_result) = tokio::join!(
       probe_host_port(addr),
       probe_host_port(certificate_addr),
     );
-    match (secure_result, certificate_result) {
+    let probe_error = match (secure_result, certificate_result) {
       (Ok(()), Ok(())) => return Ok(()),
       (Err(secure_error), Err(certificate_error)) => {
-        last_error = Some(format!("{secure_error} {certificate_error}"));
+        Some(format!("{secure_error} {certificate_error}"))
       }
-      (Err(error), _) | (_, Err(error)) => last_error = Some(error),
-    }
+      (Err(error), _) | (_, Err(error)) => Some(error),
+    };
     if tokio::time::Instant::now() >= deadline {
-      return Err(last_error.unwrap_or_else(|| {
+      return Err(probe_error.unwrap_or_else(|| {
         "لم يبدأ خادم الاتصال المحلي في الوقت المتوقع. تحقق من اتصال Wi‑Fi أو نقطة الاتصال ثم أعد المحاولة.".into()
       }));
     }
