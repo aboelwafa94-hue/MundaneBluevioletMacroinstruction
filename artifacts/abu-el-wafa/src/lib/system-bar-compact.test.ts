@@ -29,13 +29,13 @@ test('right-edge docking uses the full monitor width rather than the taskbar wor
 import { readFileSync } from 'node:fs';
 import { systemBarHiddenPixels } from './system-bar-compact';
 
-test('the round Windows button tucks half into either edge, the open bar stays fully visible', () => {
+test('the collapsed Windows button stays fully visible and flush against either edge', () => {
   const bounds = { width: 1920, height: 1040 };
   const size = { width: 56, height: 56 };
   const hidden = systemBarHiddenPixels('logo');
-  assert.equal(hidden, 24);
-  assert.deepEqual(snapSystemBarToEdge('left', 300, size, bounds, hidden), { x: -24, y: 300 });
-  assert.deepEqual(snapSystemBarToEdge('right', 300, size, bounds, hidden), { x: 1888, y: 300 });
+  assert.equal(hidden, 0);
+  assert.deepEqual(snapSystemBarToEdge('left', 300, size, bounds, hidden), { x: 0, y: 300 });
+  assert.deepEqual(snapSystemBarToEdge('right', 300, size, bounds, hidden), { x: 1864, y: 300 });
   assert.equal(systemBarHiddenPixels('bar'), 0);
   assert.equal(systemBarHiddenPixels('tab'), 0);
   assert.deepEqual(snapSystemBarToEdge('right', 300, { width: 56, height: 400 }, bounds, 0), { x: 1864, y: 300 });

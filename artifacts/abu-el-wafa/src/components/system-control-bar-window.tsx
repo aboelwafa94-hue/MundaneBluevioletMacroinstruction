@@ -180,7 +180,7 @@ export function SystemControlBarWindow() {
     void layout(dockSide, latestY.current, size, settings.alwaysOnTop, systemBarHiddenPixels(mode)).catch((error) => console.error('Could not lay out System Control Bar', error));
   }, [dockSide, size.width, size.height, settings.alwaysOnTop, layout, mode]);
 
-  // The round Windows button tucks into the edge as a small tab when idle.
+  // The round Windows button folds into a compact edge tab after idle time.
   useEffect(() => {
     if (tuckTimer.current !== null) window.clearTimeout(tuckTimer.current);
     if (!expanded && !tucked) tuckTimer.current = window.setTimeout(() => setTucked(true), TUCK_DELAY_MS);

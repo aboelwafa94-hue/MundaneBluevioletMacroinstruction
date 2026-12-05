@@ -33,8 +33,8 @@ export function snapSystemBarToEdge(
   return { x, y: Math.max(0, Math.min(Math.max(0, bounds.height - size.height), Math.round(y))) };
 }
 
-/** The round Windows button (48px icon) sits half inside the edge; the open bar stays fully visible. */
-export const SYSTEM_BAR_LOGO_HIDDEN_PX = 24;
+/** Keep the collapsed Windows button fully visible; the open bar also stays flush with the edge. */
+export const SYSTEM_BAR_LOGO_HIDDEN_PX = 0;
 export function systemBarHiddenPixels(mode: SystemBarMode): number {
   return mode === 'logo' ? SYSTEM_BAR_LOGO_HIDDEN_PX : 0;
 }
