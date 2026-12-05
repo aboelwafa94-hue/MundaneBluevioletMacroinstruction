@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { snapSystemBarToEdge, systemBarCompactSize, SYSTEM_BAR_BAR_WIDTH_PX, systemBarScreenWidth } from './system-bar-compact';
+import {
+  clampSystemBarPosition, constrainSystemBarSize, resolveSystemBarScreenBounds, snapSystemBarToEdge,
+  systemBarCompactSize, systemBarMonitorBounds, systemBarMonitorAtPoint, SYSTEM_BAR_BAR_WIDTH_PX,
+} from './system-bar-compact';
 
 test('collapsed forms are small and the expanded bar grows with its buttons', () => {
   assert.deepEqual(systemBarCompactSize('logo', 9, true), { width: 56, height: 56 });
@@ -12,7 +15,7 @@ test('collapsed forms are small and the expanded bar grows with its buttons', ()
 });
 
 test('snap pins to the nearest edge and clamps vertically', () => {
-  const bounds = { width: 1920, height: 1040 };
+  const bounds = { x: 0, y: 0, width: 1920, height: 1040, scaleFactor: 1 };
   const size = { width: 56, height: 56 };
   assert.deepEqual(snapSystemBarToEdge('left', 300, size, bounds), { x: 0, y: 300 });
   assert.deepEqual(snapSystemBarToEdge('right', 300, size, bounds), { x: 1864, y: 300 });
@@ -20,33 +23,59 @@ test('snap pins to the nearest edge and clamps vertically', () => {
   assert.equal(snapSystemBarToEdge('left', -50, size, bounds).y, 0);
 });
 
-test('right-edge docking uses the full monitor width rather than the taskbar work area', () => {
-  const width = systemBarScreenWidth({ width: 1024, availWidth: 980 });
-  assert.equal(width, 1024);
-  assert.deepEqual(snapSystemBarToEdge('right', 220, { width: 52, height: 300 }, { width, height: 576 }), { x: 972, y: 220 });
+test('monitor physical bounds convert to the logical coordinates used by Tauri windows', () => {
+  const bounds = systemBarMonitorBounds({
+    position: { x: 1280, y: -180 }, size: { width: 2560, height: 2160 }, scaleFactor: 2,
+  });
+  assert.deepEqual(bounds, { x: 640, y: -90, width: 1280, height: 1080, scaleFactor: 2 });
+  assert.deepEqual(snapSystemBarToEdge('right', 220, { width: 52, height: 300 }, bounds), { x: 1868, y: 220 });
 });
 
 import { readFileSync } from 'node:fs';
-import { systemBarHiddenPixels } from './system-bar-compact';
 
 test('the collapsed Windows button stays fully visible and flush against either edge', () => {
-  const bounds = { width: 1920, height: 1040 };
+  const bounds = { x: 0, y: 0, width: 1920, height: 1040, scaleFactor: 1 };
   const size = { width: 56, height: 56 };
-  const hidden = systemBarHiddenPixels('logo');
-  assert.equal(hidden, 0);
-  assert.deepEqual(snapSystemBarToEdge('left', 300, size, bounds, hidden), { x: 0, y: 300 });
-  assert.deepEqual(snapSystemBarToEdge('right', 300, size, bounds, hidden), { x: 1864, y: 300 });
-  assert.equal(systemBarHiddenPixels('bar'), 0);
-  assert.equal(systemBarHiddenPixels('tab'), 0);
-  assert.deepEqual(snapSystemBarToEdge('right', 300, { width: 56, height: 400 }, bounds, 0), { x: 1864, y: 300 });
+  assert.deepEqual(snapSystemBarToEdge('left', 300, size, bounds), { x: 0, y: 300 });
+  assert.deepEqual(snapSystemBarToEdge('right', 300, size, bounds), { x: 1864, y: 300 });
+  assert.deepEqual(snapSystemBarToEdge('right', 300, { width: 56, height: 400 }, bounds), { x: 1864, y: 300 });
 });
 
-test('the open system bar folds back after idle time and its tuck is wired into layout and drop', () => {
+test('saved coordinates that are no longer on a display fall back to the native current monitor', () => {
+  const current = { position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 };
+  const other = { position: { x: 1920, y: 0 }, size: { width: 2560, height: 1440 }, scaleFactor: 1.25 };
+  const displays = [current, other];
+  assert.deepEqual(
+    resolveSystemBarScreenBounds(displays, current, { x: 1700, y: 300 }),
+    systemBarMonitorBounds(current),
+  );
+  assert.deepEqual(
+    resolveSystemBarScreenBounds(displays, current, { x: 2200, y: 300 }),
+    systemBarMonitorBounds(other),
+  );
+  assert.deepEqual(snapSystemBarToEdge('left', 300, { width: 56, height: 56 }, systemBarMonitorBounds(current)), { x: 0, y: 300 });
+});
+
+test('small displays constrain both the whole window and stale drag coordinates', () => {
+  const bounds = { x: -480, y: -120, width: 360, height: 240, scaleFactor: 1.25 };
+  assert.deepEqual(constrainSystemBarSize({ width: 600, height: 700 }, bounds), { width: 360, height: 240 });
+  assert.deepEqual(snapSystemBarToEdge('right', 900, { width: 600, height: 700 }, bounds), { x: -480, y: -120 });
+  assert.deepEqual(clampSystemBarPosition({ x: 5000, y: -500 }, { width: 56, height: 80 }, bounds), { x: -176, y: -120 });
+  assert.deepEqual(systemBarMonitorAtPoint([bounds], { x: -300, y: -40 }), bounds);
+  assert.equal(systemBarMonitorAtPoint([bounds], { x: -500, y: -40 }), null);
+});
+
+test('the open system bar folds back after idle time and its monitor-aware layout stays wired', () => {
   const src = readFileSync(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
   assert.match(src, /BAR_IDLE_COLLAPSE_MS/);
   assert.match(src, /if \(!expanded \|\| menuOpen\) return;/);
-  assert.match(src, /systemBarHiddenPixels\(mode\)\)\.catch/);
-  assert.match(src, /height: window\.screen\.availHeight \}, systemBarHiddenPixels\(mode\)\)/);
+  assert.match(src, /availableMonitors\(\)/);
+  assert.match(src, /currentMonitor\(\)/);
+  assert.match(src, /onScaleChanged\(relayoutForDisplay\)/);
+  assert.doesNotMatch(src, /window\.screen\.(?:width|availHeight)/);
+  const native = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  assert.match(native, /clamp_system_bar_window_to_monitor/);
+  assert.match(native, /Position::Physical\(PhysicalPosition/);
 });
 
 test('touching the main window or leaving the bar folds the open bar back', () => {
@@ -60,7 +89,7 @@ test('touching the main window or leaving the bar folds the open bar back', () =
 
 test('the open bar drags vertically only', () => {
   const bar = readFileSync(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
-  assert.match(bar, /const x = mode === 'bar' \? start\.windowX :/);
+  assert.match(bar, /x: mode === 'bar' \? start\.windowX : start\.windowX \+ dx/);
 });
 
 test('the open bar is only as wide as its icon column, so it sits flush on the screen edge', () => {

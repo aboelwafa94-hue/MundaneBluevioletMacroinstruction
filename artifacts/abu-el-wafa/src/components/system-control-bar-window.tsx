@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { availableMonitors, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
 import {
   ChevronLeft, ChevronRight, Clock3, Eraser, Eye, EyeOff, FileDown, ImageDown, MoreHorizontal, Save, Monitor, Minimize2, MousePointer2, PanelsTopLeft, PencilLine,
   Power, Redo2, Repeat2, Undo2,
@@ -9,7 +10,11 @@ import {
   readSystemControlBarSettings, saveSystemControlBarSettings, SYSTEM_CONTROL_BAR_KEY,
   type SystemControlBarAction, type SystemControlBarSettings,
 } from '@/lib/system-control-bar';
-import { systemBarCompactSize, snapSystemBarToEdge, systemBarHiddenPixels, systemBarScreenWidth, type SystemBarDockSide } from '@/lib/system-bar-compact';
+import {
+  clampSystemBarPosition, constrainSystemBarSize, resolveSystemBarScreenBounds, snapSystemBarToEdge,
+  systemBarCompactSize, systemBarMonitorAtPoint, systemBarMonitorBounds,
+  type SystemBarDockSide, type SystemBarScreenBounds,
+} from '@/lib/system-bar-compact';
 import { APP_SETTINGS_KEY, readSystemBarTheme, type SystemBarTheme } from '@/lib/system-bar-theme';
 import { readDesktopOverlayStatus, type DesktopOverlayStatus } from '@/lib/desktop-drawing-overlay';
 
@@ -40,8 +45,12 @@ export function SystemControlBarWindow() {
   const [theme, setTheme] = useState<SystemBarTheme>(() => readSystemBarTheme());
   const [menuOpen, setMenuOpen] = useState(false);
   const light = theme === 'light';
-  const [screenPosition, setScreenPosition] = useState({ x: 8, y: 220 });
-  const latestY = useRef(220);
+  const [screenPosition, setScreenPosition] = useState(() => ({ x: settings.x ?? 8, y: settings.y ?? 220 }));
+  const screenPositionRef = useRef(screenPosition);
+  screenPositionRef.current = screenPosition;
+  const [screenBounds, setScreenBounds] = useState<SystemBarScreenBounds | null>(null);
+  const [monitorBoundsList, setMonitorBoundsList] = useState<SystemBarScreenBounds[]>([]);
+  const latestY = useRef(screenPosition.y);
   const drag = useRef<{ pointerX: number; pointerY: number; windowX: number; windowY: number; moved: boolean } | null>(null);
   const tuckTimer = useRef<number | null>(null);
   const isEnglish = (() => {
@@ -114,14 +123,36 @@ export function SystemControlBarWindow() {
   const showStop = overlayStatus.open;
   const showMenu = menuOpen && mode === 'bar' && overlayActive;
   const size = systemBarCompactSize(mode, buttons.length, showStop, showMenu);
+  const windowSize = screenBounds ? constrainSystemBarSize(size, screenBounds) : size;
 
-  const layout = useCallback((side: SystemBarDockSide, y: number, dims: { width: number; height: number }, alwaysOnTop: boolean, hidden = 0) => {
-    const bounds = { width: systemBarScreenWidth(window.screen), height: Math.max(1, window.screen.availHeight) };
-    const pos = snapSystemBarToEdge(side, y, dims, bounds, hidden);
+  const layout = useCallback(async (
+    side: SystemBarDockSide,
+    y: number,
+    dims: { width: number; height: number },
+    alwaysOnTop: boolean,
+    preferredPosition?: { x: number; y: number },
+  ) => {
+    const [monitors, activeMonitor] = await Promise.all([availableMonitors(), currentMonitor()]);
+    const bounds = resolveSystemBarScreenBounds(monitors, activeMonitor, preferredPosition);
+    if (!bounds) throw new Error('تعذر تحديد حدود شاشة شريط النظام.');
+    const allBounds = monitors.map(systemBarMonitorBounds);
+    if (activeMonitor) {
+      const activeBounds = systemBarMonitorBounds(activeMonitor);
+      if (!allBounds.some((item) => item.x === activeBounds.x && item.y === activeBounds.y
+        && item.width === activeBounds.width && item.height === activeBounds.height)) allBounds.push(activeBounds);
+    }
+    const safeSize = constrainSystemBarSize(dims, bounds);
+    const pos = snapSystemBarToEdge(side, y, safeSize, bounds);
+    setMonitorBoundsList(allBounds);
+    setScreenBounds(bounds);
     latestY.current = pos.y;
+    screenPositionRef.current = pos;
     setScreenPosition(pos);
     saveSystemControlBarSettings({ ...readSystemControlBarSettings(), x: pos.x, y: pos.y, edge: side });
-    return invoke('system_bar_set_layout', { x: pos.x, y: pos.y, width: dims.width, height: dims.height, alwaysOnTop });
+    return invoke('system_bar_set_layout', {
+      x: pos.x, y: pos.y, width: safeSize.width, height: safeSize.height, alwaysOnTop,
+      scaleFactor: bounds.scaleFactor,
+    });
   }, []);
 
   useEffect(() => {
@@ -137,6 +168,9 @@ export function SystemControlBarWindow() {
     const side: SystemBarDockSide = saved.edge === 'left' ? 'left' : 'right';
     setDockSide(side);
     latestY.current = saved.y ?? 220;
+    const savedPosition = { x: saved.x ?? 8, y: saved.y ?? 220 };
+    screenPositionRef.current = savedPosition;
+    setScreenPosition(savedPosition);
     const onStorage = (event: StorageEvent) => {
       if (event.key === SYSTEM_CONTROL_BAR_KEY) setSettings(readSystemControlBarSettings());
       if (event.key === APP_SETTINGS_KEY) setTheme(readSystemBarTheme());
@@ -177,8 +211,32 @@ export function SystemControlBarWindow() {
 
   // Re-lay the native window whenever its size or docked side changes.
   useEffect(() => {
-    void layout(dockSide, latestY.current, size, settings.alwaysOnTop, systemBarHiddenPixels(mode)).catch((error) => console.error('Could not lay out System Control Bar', error));
-  }, [dockSide, size.width, size.height, settings.alwaysOnTop, layout, mode]);
+    void layout(dockSide, latestY.current, size, settings.alwaysOnTop, screenPositionRef.current)
+      .catch((error) => console.error('Could not lay out System Control Bar', error));
+  }, [dockSide, size.width, size.height, settings.alwaysOnTop, layout]);
+
+  // Tauri reports display DPI/resolution changes; focus and visibility cover monitor topology changes.
+  useEffect(() => {
+    let cancelled = false;
+    let unlistenScale: (() => void) | null = null;
+    const relayoutForDisplay = () => {
+      void layout(dockSide, latestY.current, size, settings.alwaysOnTop)
+        .catch((error) => console.error('Could not update System Control Bar display bounds', error));
+    };
+    const onVisibility = () => { if (document.visibilityState === 'visible') relayoutForDisplay(); };
+    window.addEventListener('focus', relayoutForDisplay);
+    document.addEventListener('visibilitychange', onVisibility);
+    void getCurrentWindow().onScaleChanged(relayoutForDisplay).then((unlisten) => {
+      if (cancelled) unlisten();
+      else unlistenScale = unlisten;
+    }).catch((error) => console.error('Could not watch System Control Bar display changes', error));
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', relayoutForDisplay);
+      document.removeEventListener('visibilitychange', onVisibility);
+      unlistenScale?.();
+    };
+  }, [layout, dockSide, size.width, size.height, settings.alwaysOnTop]);
 
   // The round Windows button folds into a compact edge tab after idle time.
   useEffect(() => {
@@ -209,12 +267,21 @@ export function SystemControlBarWindow() {
     if (!start.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     start.moved = true;
     if (!settings.draggable) return;
-    // The open bar moves vertically only; the round button / tab may cross to the other edge.
-    const x = mode === 'bar' ? start.windowX : Math.max(0, Math.min(systemBarScreenWidth(window.screen) - size.width, start.windowX + dx));
-    const y = Math.max(0, Math.min(window.screen.availHeight - size.height, start.windowY + dy));
-    latestY.current = y;
-    setScreenPosition({ x, y });
-    void invoke('system_bar_move', { x, y }).catch((error) => console.error('Could not move System Control Bar', error));
+    const pointerMonitor = mode === 'bar' ? null : systemBarMonitorAtPoint(monitorBoundsList, { x: event.screenX, y: event.screenY });
+    const bounds = pointerMonitor ?? screenBounds;
+    if (!bounds) return;
+    if (pointerMonitor) setScreenBounds(pointerMonitor);
+    const dragSize = constrainSystemBarSize(size, bounds);
+    // The open bar moves vertically only; the round button / tab may cross displays and either edge.
+    const position = clampSystemBarPosition({
+      x: mode === 'bar' ? start.windowX : start.windowX + dx,
+      y: start.windowY + dy,
+    }, dragSize, bounds);
+    latestY.current = position.y;
+    screenPositionRef.current = position;
+    setScreenPosition(position);
+    void invoke('system_bar_move', { ...position, scaleFactor: bounds.scaleFactor })
+      .catch((error) => console.error('Could not move System Control Bar', error));
   };
   const endDrag = (event: ReactPointerEvent<HTMLElement>, onTap?: () => void) => {
     const start = drag.current;
@@ -223,13 +290,12 @@ export function SystemControlBarWindow() {
     try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* already released */ }
     if (!start.moved) { onTap?.(); return; }
     if (!settings.draggable) return;
+    if (!screenBounds) return;
     // Snap to the nearest left/right edge.
-    const side: SystemBarDockSide = screenPosition.x + size.width / 2 < systemBarScreenWidth(window.screen) / 2 ? 'left' : 'right';
+    const side: SystemBarDockSide = screenPositionRef.current.x + windowSize.width / 2 < screenBounds.x + screenBounds.width / 2 ? 'left' : 'right';
     setDockSide(side);
-    const pos = snapSystemBarToEdge(side, latestY.current, size, { width: systemBarScreenWidth(window.screen), height: window.screen.availHeight }, systemBarHiddenPixels(mode));
-    setScreenPosition(pos);
-    void invoke('system_bar_move', pos).catch(() => undefined);
-    setSettings(saveSystemControlBarSettings({ ...readSystemControlBarSettings(), x: pos.x, y: pos.y, edge: side }));
+    void layout(side, latestY.current, size, settings.alwaysOnTop, screenPositionRef.current)
+      .catch((error) => console.error('Could not dock System Control Bar', error));
   };
   const open = () => { setTucked(false); setExpanded(true); };
   const close = () => { setExpanded(false); setTucked(false); setMenuOpen(false); };
@@ -254,7 +320,7 @@ export function SystemControlBarWindow() {
     <main data-testid="system-control-bar-window" data-mode={mode} onPointerMove={() => { if (expanded) setBarActivity((n) => (n + 1) % 1000000); }} onPointerDown={() => { if (expanded) setBarActivity((n) => (n + 1) % 1000000); }} data-dock={dockSide} data-bar-theme={theme}
       data-screen-x={screenPosition.x} data-screen-y={screenPosition.y} dir="ltr"
       className={`flex h-full w-full items-start gap-1 bg-transparent ${dockSide === 'left' ? 'flex-row justify-start' : 'flex-row-reverse justify-start'}`}
-      style={{ width: size.width, height: size.height }}>
+      style={{ width: windowSize.width, height: windowSize.height }}>
       {mode === 'logo' && (
         <button type="button" data-testid="button-system-bar-logo" title={text('اختصارات ويندوز', 'Windows shortcuts')}
           aria-label={text('اختصارات ويندوز', 'Windows shortcuts')}

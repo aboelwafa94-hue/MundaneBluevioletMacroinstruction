@@ -1,6 +1,20 @@
 export type SystemBarDockSide = 'left' | 'right';
 export type SystemBarMode = 'bar' | 'logo' | 'tab';
 
+export type SystemBarScreenBounds = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scaleFactor: number;
+};
+
+export type SystemBarMonitor = {
+  position: { x: number; y: number };
+  size: { width: number; height: number };
+  scaleFactor: number;
+};
+
 const BUTTON = 40;
 const GAP = 4;
 const PADDING = 12;
@@ -22,24 +36,87 @@ export function systemBarCompactSize(mode: SystemBarMode, buttonCount: number, s
   return { width: showMenu ? barWidth + GAP + MENU_WIDTH : barWidth, height };
 }
 
-/** Pin the window flush to the left or right screen edge, keeping its vertical position on screen. */
-export function snapSystemBarToEdge(
-  side: SystemBarDockSide, y: number, size: { width: number; height: number }, bounds: { width: number; height: number },
-  hidden = 0,
+/** Convert Tauri's physical monitor coordinates to the logical units used by WebView and native window placement. */
+export function systemBarMonitorBounds(monitor: SystemBarMonitor): SystemBarScreenBounds {
+  const scaleFactor = Number.isFinite(monitor.scaleFactor) && monitor.scaleFactor > 0 ? monitor.scaleFactor : 1;
+  return {
+    x: monitor.position.x / scaleFactor,
+    y: monitor.position.y / scaleFactor,
+    width: Math.max(1, monitor.size.width / scaleFactor),
+    height: Math.max(1, monitor.size.height / scaleFactor),
+    scaleFactor,
+  };
+}
+
+function validBounds(bounds: SystemBarScreenBounds): SystemBarScreenBounds {
+  return {
+    x: Number.isFinite(bounds.x) ? bounds.x : 0,
+    y: Number.isFinite(bounds.y) ? bounds.y : 0,
+    width: Number.isFinite(bounds.width) && bounds.width > 0 ? bounds.width : 1,
+    height: Number.isFinite(bounds.height) && bounds.height > 0 ? bounds.height : 1,
+    scaleFactor: Number.isFinite(bounds.scaleFactor) && bounds.scaleFactor > 0 ? bounds.scaleFactor : 1,
+  };
+}
+
+export function systemBarMonitorAtPoint(
+  monitors: SystemBarScreenBounds[],
+  point: { x: number; y: number },
+): SystemBarScreenBounds | null {
+  return monitors.find((bounds) => {
+    const screen = validBounds(bounds);
+    return point.x >= screen.x && point.x < screen.x + screen.width
+      && point.y >= screen.y && point.y < screen.y + screen.height;
+  }) ?? null;
+}
+
+/** Choose the monitor containing a valid saved position; otherwise use the native current monitor. */
+export function resolveSystemBarScreenBounds(
+  monitors: SystemBarMonitor[],
+  current: SystemBarMonitor | null,
+  preferredPosition?: { x: number; y: number } | null,
+): SystemBarScreenBounds | null {
+  const bounds = monitors.map(systemBarMonitorBounds);
+  if (preferredPosition && Number.isFinite(preferredPosition.x) && Number.isFinite(preferredPosition.y)) {
+    const preferred = systemBarMonitorAtPoint(bounds, preferredPosition);
+    if (preferred) return preferred;
+  }
+  if (current) return systemBarMonitorBounds(current);
+  return bounds[0] ?? null;
+}
+
+export function constrainSystemBarSize(
+  size: { width: number; height: number },
+  bounds: SystemBarScreenBounds,
 ) {
-  // `hidden` pixels of the window stay past the screen edge (tucked in); the rest remains visible and clickable.
-  const hide = Math.max(0, Math.min(hidden, Math.floor(size.width / 2)));
-  const x = side === 'left' ? (hide ? -hide : 0) : Math.max(0, bounds.width - size.width) + hide;
-  return { x, y: Math.max(0, Math.min(Math.max(0, bounds.height - size.height), Math.round(y))) };
+  const screen = validBounds(bounds);
+  return {
+    width: Math.max(1, Math.min(screen.width, Number.isFinite(size.width) ? Math.max(1, size.width) : 1)),
+    height: Math.max(1, Math.min(screen.height, Number.isFinite(size.height) ? Math.max(1, size.height) : 1)),
+  };
 }
 
-/** Keep the collapsed Windows button fully visible; the open bar also stays flush with the edge. */
-export const SYSTEM_BAR_LOGO_HIDDEN_PX = 0;
-export function systemBarHiddenPixels(mode: SystemBarMode): number {
-  return mode === 'logo' ? SYSTEM_BAR_LOGO_HIDDEN_PX : 0;
+export function clampSystemBarPosition(
+  position: { x: number; y: number },
+  size: { width: number; height: number },
+  bounds: SystemBarScreenBounds,
+) {
+  const screen = validBounds(bounds);
+  const safeSize = constrainSystemBarSize(size, screen);
+  return {
+    x: Math.max(screen.x, Math.min(screen.x + screen.width - safeSize.width, Number.isFinite(position.x) ? position.x : screen.x)),
+    y: Math.max(screen.y, Math.min(screen.y + screen.height - safeSize.height, Number.isFinite(position.y) ? Math.round(position.y) : screen.y)),
+  };
 }
 
-/** Use the full display width for edge docking; availWidth may stop before a taskbar or reserved work area. */
-export function systemBarScreenWidth(screen: { width: number; availWidth: number }): number {
-  return Number.isFinite(screen.width) && screen.width > 0 ? screen.width : Math.max(1, screen.availWidth);
+/** Pin the whole window flush to either screen edge while preserving a valid vertical position. */
+export function snapSystemBarToEdge(
+  side: SystemBarDockSide,
+  y: number,
+  size: { width: number; height: number },
+  bounds: SystemBarScreenBounds,
+) {
+  const screen = validBounds(bounds);
+  const safeSize = constrainSystemBarSize(size, screen);
+  const x = side === 'left' ? screen.x : screen.x + screen.width - safeSize.width;
+  return clampSystemBarPosition({ x, y }, safeSize, screen);
 }

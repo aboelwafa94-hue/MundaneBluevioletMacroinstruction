@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use tauri::Emitter;
 use tauri::Manager;
 #[cfg(not(target_os = "android"))]
-use tauri::{LogicalPosition, LogicalSize, Position, Size};
+use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
 #[cfg(target_os = "windows")]
 use tauri::{Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 #[cfg(target_os = "android")]
@@ -254,6 +254,72 @@ fn system_bar_close() -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "android"))]
+fn clamp_system_bar_rect_to_monitor(
+  position: PhysicalPosition<i32>,
+  size: PhysicalSize<u32>,
+  monitor_position: PhysicalPosition<i32>,
+  monitor_size: PhysicalSize<u32>,
+) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+  let safe_size = PhysicalSize::new(size.width.min(monitor_size.width), size.height.min(monitor_size.height));
+  let max_x = monitor_position.x.saturating_add(monitor_size.width.saturating_sub(safe_size.width).min(i32::MAX as u32) as i32);
+  let max_y = monitor_position.y.saturating_add(monitor_size.height.saturating_sub(safe_size.height).min(i32::MAX as u32) as i32);
+  let safe_position = PhysicalPosition::new(
+    position.x.clamp(monitor_position.x, max_x),
+    position.y.clamp(monitor_position.y, max_y),
+  );
+  (safe_position, safe_size)
+}
+
+#[cfg(not(target_os = "android"))]
+fn clamp_system_bar_window_to_monitor(window: &tauri::WebviewWindow) -> Result<(), String> {
+  let monitor = window
+    .current_monitor()
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "The System Control Bar is not on a detected display.".to_string())?;
+  let monitor_position = *monitor.position();
+  let monitor_size = *monitor.size();
+  let current_size = window.outer_size().map_err(|error| error.to_string())?;
+  let position = window.outer_position().map_err(|error| error.to_string())?;
+  let (clamped, safe_size) = clamp_system_bar_rect_to_monitor(position, current_size, monitor_position, monitor_size);
+  if safe_size != current_size {
+    window.set_size(Size::Physical(safe_size)).map_err(|error| error.to_string())?;
+  }
+  if clamped != position {
+    window.set_position(Position::Physical(clamped)).map_err(|error| error.to_string())?;
+  }
+  Ok(())
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod system_bar_geometry_tests {
+  use super::{clamp_system_bar_rect_to_monitor, PhysicalPosition, PhysicalSize};
+
+  #[test]
+  fn clamps_off_screen_position_and_keeps_negative_monitor_origin() {
+    let (position, size) = clamp_system_bar_rect_to_monitor(
+      PhysicalPosition::new(1000, -1000),
+      PhysicalSize::new(200, 300),
+      PhysicalPosition::new(-1280, -200),
+      PhysicalSize::new(1600, 900),
+    );
+    assert_eq!(position, PhysicalPosition::new(120, -200));
+    assert_eq!(size, PhysicalSize::new(200, 300));
+  }
+
+  #[test]
+  fn shrinks_window_that_cannot_fit_a_small_display() {
+    let (position, size) = clamp_system_bar_rect_to_monitor(
+      PhysicalPosition::new(-500, -400),
+      PhysicalSize::new(1200, 900),
+      PhysicalPosition::new(-480, -120),
+      PhysicalSize::new(360, 240),
+    );
+    assert_eq!(position, PhysicalPosition::new(-480, -120));
+    assert_eq!(size, PhysicalSize::new(360, 240));
+  }
+}
+
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn system_bar_set_layout(
   app: tauri::AppHandle,
@@ -262,17 +328,31 @@ fn system_bar_set_layout(
   width: f64,
   height: f64,
   always_on_top: bool,
+  scale_factor: f64,
 ) -> Result<(), String> {
   let window = app
     .get_webview_window("system-control-bar")
     .ok_or_else(|| "System Control Bar window is not open.".to_string())?;
   window.set_always_on_top(always_on_top).map_err(|error| error.to_string())?;
+  let scale = if scale_factor.is_finite() && scale_factor > 0.0 { scale_factor } else { 1.0 };
+  let to_physical = |value: f64| {
+    if value.is_finite() {
+      (value * scale).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
+    } else {
+      0
+    }
+  };
+  let physical_size = PhysicalSize::new(
+    if width.is_finite() { (width * scale).round().clamp(1.0, u32::MAX as f64) as u32 } else { 1 },
+    if height.is_finite() { (height * scale).round().clamp(1.0, u32::MAX as f64) as u32 } else { 1 },
+  );
   window
-    .set_size(Size::Logical(LogicalSize { width, height }))
+    .set_position(Position::Physical(PhysicalPosition::new(to_physical(x), to_physical(y))))
     .map_err(|error| error.to_string())?;
   window
-    .set_position(Position::Logical(LogicalPosition { x, y }))
-    .map_err(|error| error.to_string())
+    .set_size(Size::Physical(physical_size))
+    .map_err(|error| error.to_string())?;
+  clamp_system_bar_window_to_monitor(&window)
 }
 
 #[cfg(target_os = "android")]
@@ -283,13 +363,22 @@ fn system_bar_set_layout() -> Result<(), String> {
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-fn system_bar_move(app: tauri::AppHandle, x: f64, y: f64) -> Result<(), String> {
+fn system_bar_move(app: tauri::AppHandle, x: f64, y: f64, scale_factor: f64) -> Result<(), String> {
   let window = app
     .get_webview_window("system-control-bar")
     .ok_or_else(|| "System Control Bar window is not open.".to_string())?;
+  let scale = if scale_factor.is_finite() && scale_factor > 0.0 { scale_factor } else { 1.0 };
+  let to_physical = |value: f64| {
+    if value.is_finite() {
+      (value * scale).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
+    } else {
+      0
+    }
+  };
   window
-    .set_position(Position::Logical(LogicalPosition { x, y }))
-    .map_err(|error| error.to_string())
+    .set_position(Position::Physical(PhysicalPosition::new(to_physical(x), to_physical(y))))
+    .map_err(|error| error.to_string())?;
+  clamp_system_bar_window_to_monitor(&window)
 }
 
 #[cfg(target_os = "android")]

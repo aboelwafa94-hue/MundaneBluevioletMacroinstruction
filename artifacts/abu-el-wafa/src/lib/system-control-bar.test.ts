@@ -26,7 +26,8 @@ test('System Control Bar settings clamp visual preferences and preserve optional
 test('the saved edge, not an old absolute x-coordinate, controls which side the Windows bar docks to', async () => {
   const bar = await readFile(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
   assert.match(bar, /const side: SystemBarDockSide = saved\.edge === 'left' \? 'left' : 'right'/);
-  assert.match(bar, /systemBarScreenWidth\(window\.screen\)/);
+  assert.match(bar, /resolveSystemBarScreenBounds\(monitors, activeMonitor, preferredPosition\)/);
+  assert.match(bar, /scaleFactor: bounds\.scaleFactor/);
 });
 
 test('the Windows logo stays visible over white PDFs without a decorative glow', async () => {
