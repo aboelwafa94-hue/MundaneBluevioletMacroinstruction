@@ -62,6 +62,7 @@ import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/p
 import {
   canStartPptxSwipe,
   resolvePptxPageTurnStride,
+  resolvePptxViewportFit,
   resolvePptxScrollAxis,
   resolvePptxSwipeDirection,
   resolvePptxWheelDirection,
@@ -893,6 +894,8 @@ export default function WorkspaceRoute() {
     if (nextPrimary !== layout.primaryId) navigate(`/document/${encodeURIComponent(nextPrimary)}`);
   };
   const closeDocument = (docId: string) => {
+    if (layout.primaryId === docId) persistPaneView(docId, 'primary');
+    if (layout.secondaryId === docId) persistPaneView(docId, 'secondary');
     const remaining = layout.openIds.filter((value) => value !== docId);
     if (!remaining.length) { setLayout(DEFAULT_WORKSPACE_LAYOUT('')); navigate('/'); return; }
     let next = { ...layout, openIds: remaining, primaryViewSource: null };
@@ -2866,6 +2869,8 @@ function Workspace({
   const isPdfFullscreen = isFs && layer === 'page' && meta?.kind === 'pdf';
   const isPptxDocument = layer === 'page' && meta?.kind === 'pptx';
   const isFullscreenPptx = isFs && layer === 'page' && meta?.kind === 'pptx';
+  const fullViewportPptxSlide = isPptxDocument
+    && (pageSettings.turnMode === 'single' || pageSettings.turnMode === 'page');
   const isPdfFullscreenRef = useRef(isPdfFullscreen);
   isPdfFullscreenRef.current = isPdfFullscreen;
   const initialZoom = initialLayer === 'board' && whiteboardDisplay.displayMode === 'stretch'
@@ -3067,8 +3072,8 @@ function Workspace({
     setDrawingToolSettings(readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset, toolSurface));
   }, [docId, initialView.prefs, shortcutOwner, toolPrefsStorageKey, toolSurface, viewStateScope]);
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
-  const pagePad = isFullscreenPptx ? 0 : 12;
-  const bottomPad = isFullscreenPptx ? 0 : 24;
+  const pagePad = isFullscreenPptx || fullViewportPptxSlide ? 0 : 12;
+  const bottomPad = isFullscreenPptx || fullViewportPptxSlide ? 0 : 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const [persistentSelectionMode, setPersistentSelectionMode] = useState(false);
   const [temporarySelectionReturnStyle, setTemporarySelectionReturnStyle] = useState<TemporarySelectionReturnStyle | null>(null);
@@ -3133,6 +3138,7 @@ function Workspace({
   }, [fit, layer, page, zoom]);
   useEffect(() => { rememberLayerView(); }, [rememberLayerView]);
   const viewSaveTimer = useRef<number | null>(null);
+  const viewCheckpointTimer = useRef<number | null>(null);
   const viewReadyRef = useRef(false);
   const onScrollContainerRef = useRef(onScrollContainer);
   const sizeCacheTimer = useRef<number | null>(null);
@@ -3147,14 +3153,16 @@ function Workspace({
     if (!viewReadyRef.current || (isPdfFullscreenRef.current && !force)) return;
     const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
     const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
+    const anchor = layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : null;
     const temporaryTool = temporaryTactToolRef.current;
     const current = normalizeLayerView({
       ...viewDataRef.current,
+      page: anchor?.anchorPage ?? viewDataRef.current.page,
       prefs: temporaryTool
         ? { ...viewDataRef.current.prefs, tool: temporaryTool.tool, shape: temporaryTool.shape }
         : viewDataRef.current.prefs,
       scrollTop, scrollLeft,
-      ...(layoutRef.current ? viewAnchor(layoutRef.current, scrollTop, scrollLeft) : {}),
+      ...(anchor ?? {}),
     }, DEFAULT_LAYER_VIEW);
     const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
     const saved = { ...viewDataRef.current, ...current, layerViews: nextViews };
@@ -3189,6 +3197,10 @@ function Workspace({
         window.clearTimeout(viewSaveTimer.current);
         viewSaveTimer.current = null;
       }
+      if (viewCheckpointTimer.current != null) {
+        window.clearTimeout(viewCheckpointTimer.current);
+        viewCheckpointTimer.current = null;
+      }
       persistViewNow(true);
     };
     const onVisibilityChange = () => {
@@ -3210,12 +3222,22 @@ function Workspace({
     };
   }, [persistViewNow]);
   const scheduleViewSave = useCallback(() => {
-    if (!viewReadyRef.current || isPdfFullscreen) return;
+    if (!viewReadyRef.current) return;
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
     viewSaveTimer.current = window.setTimeout(() => {
       viewSaveTimer.current = null;
-      persistViewNow();
+      if (viewCheckpointTimer.current != null) {
+        window.clearTimeout(viewCheckpointTimer.current);
+        viewCheckpointTimer.current = null;
+      }
+      persistViewNow(isPdfFullscreen);
     }, 280);
+    if (viewCheckpointTimer.current == null) {
+      viewCheckpointTimer.current = window.setTimeout(() => {
+        viewCheckpointTimer.current = null;
+        persistViewNow(isPdfFullscreen);
+      }, 900);
+    }
   }, [isPdfFullscreen, persistViewNow]);
 
   useEffect(() => {
@@ -3439,7 +3461,8 @@ function Workspace({
   }, [docId, pane]);
   useEffect(() => () => {
     if (viewSaveTimer.current != null) window.clearTimeout(viewSaveTimer.current);
-    persistViewNow();
+    if (viewCheckpointTimer.current != null) window.clearTimeout(viewCheckpointTimer.current);
+    persistViewNow(true);
   }, [persistViewNow]);
 
   const startPage = useRef(initialPage);
@@ -3881,12 +3904,19 @@ function Workspace({
     const stretch = layer === 'board' && whiteboardDisplay.displayMode === 'stretch';
     const stretchedWidth = Math.max(1, box.w - 24) * zoom;
     const stretchedHeight = Math.max(1, box.h - pagePad - bottomPad) * zoom;
-    const ws = pages.map((size) => Math.round(stretch ? stretchedWidth : size.w * zoom));
-    const hs = pages.map((size) => Math.round(stretch ? stretchedHeight : size.h * zoom));
+    const pptxViewportFits = fullViewportPptxSlide
+      ? pages.map((size) => resolvePptxViewportFit(size.w, size.h, box.w, box.h, zoom))
+      : null;
+    const ws = pages.map((size, index) => Math.round(
+      pptxViewportFits?.[index].width ?? (stretch ? stretchedWidth : size.w * zoom),
+    ));
+    const hs = pages.map((size, index) => Math.round(
+      pptxViewportFits?.[index].height ?? (stretch ? stretchedHeight : size.h * zoom),
+    ));
     const averagePageHeight = hs.length ? hs.reduce((sum, height) => sum + height, 0) / hs.length : 0;
-    const scaleXs = pages.map(() => zoom);
-    const scaleYs = pages.map(() => zoom);
-    const renderScales = pages.map(() => zoom);
+    const scaleXs = pages.map((_, index) => pptxViewportFits?.[index].scaleX ?? zoom);
+    const scaleYs = pages.map((_, index) => pptxViewportFits?.[index].scaleY ?? zoom);
+    const renderScales = pages.map((_, index) => pptxViewportFits?.[index].renderScale ?? zoom);
     const tops = Array.from({ length: layoutSizes.length }, () => 0);
     const lefts = Array.from({ length: layoutSizes.length }, () => 0);
     const spread = layer === 'page' && pageSettings.turnMode === 'spread';
@@ -3985,7 +4015,11 @@ function Workspace({
         totalWidth = maxW + 24;
       }
     }
-    return { tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total, totalWidth: horizontal || activeTurnMode === 'spread' ? totalWidth : totalWidth + 2 * freeSideRoom, maxW, maxPtW, averagePageHeight, horizontal };
+    return {
+      tops, lefts, hs, ws, scaleXs, scaleYs, renderScales, total,
+      totalWidth: fullViewportPptxSlide ? box.w : horizontal || activeTurnMode === 'spread' ? totalWidth : totalWidth + 2 * freeSideRoom,
+      maxW, maxPtW, averagePageHeight, horizontal,
+    };
   }, [freeSideRoom, layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
 
   // Sideways panning only helps once the page is wider than the reader. With
@@ -4123,12 +4157,20 @@ function Workspace({
   }, [meta]);
   const maxPtW = layout?.maxPtW ?? 0;
   useEffect(() => {
-    if (!fit || !sizes || !box.w) return;
+    if (!sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     const updateFittedZoom = (target: number) => setZoom((current) =>
       layer !== 'board' || shouldUpdateWhiteboardFitZoom(current, target, fitApplied.current, explicitlyRequested)
         ? target
         : current);
+    if (fullViewportPptxSlide && fit) {
+      updateFittedZoom(1);
+      fitApplied.current = true;
+      lastFitRequest.current = fitRequest;
+      toolbarInsetReflowPending.current = false;
+      return;
+    }
+    if (!fit) return;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
     if (layer === 'page' && !isFs && preserveZoomOnResize && pageSettings.preserveViewOnResize
       && fitApplied.current && !explicitlyRequested && !toolbarInsetReflowPending.current
@@ -4166,7 +4208,7 @@ function Workspace({
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
     toolbarInsetReflowPending.current = false;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pageSettings.turnMode, layout?.horizontal, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, fullViewportPptxSlide, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pageSettings.turnMode, layout?.horizontal, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
@@ -8070,11 +8112,12 @@ function Workspace({
                     snap={activeTurnMode !== 'continuous'}
                     pageW={sz.w}
                     pageH={sz.h}
-                    zoom={layer === 'page' ? Math.sqrt(layout.scaleXs[i] * layout.scaleYs[i]) : zoom}
-                    sideRoom={layout.horizontal || activeTurnMode === 'spread' || pageRotation !== 0 ? 0 : freeSideRoom}
+                    zoom={meta!.kind === 'pptx' ? layout.renderScales[i] : layer === 'page' ? Math.sqrt(layout.scaleXs[i] * layout.scaleYs[i]) : zoom}
+                    sideRoom={fullViewportPptxSlide || layout.horizontal || activeTurnMode === 'spread' || pageRotation !== 0 ? 0 : freeSideRoom}
                     annotationScaleX={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleYs[i] : layout.scaleXs[i]}
                     annotationScaleY={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleXs[i] : layout.scaleYs[i]}
                     pdfRenderScale={meta!.kind === 'pdf' ? layout.renderScales[i] : undefined}
+                    fullBleed={fullViewportPptxSlide}
                     layer={layer}
                     kind={meta!.kind}
                     imageNote={!!meta!.imageNote}
@@ -8606,7 +8649,7 @@ function Workspace({
             setPageSettings(effective);
             if (effective.fitMode !== pageSettings.fitMode) applyFitMode(effective.fitMode);
             if (effective.turnMode !== pageSettings.turnMode) {
-              if (effective.turnMode === 'single') applyFitMode('page');
+              if (effective.turnMode === 'single' || (isPptxDocument && effective.turnMode === 'page')) applyFitMode('page');
               else if (effective.turnMode === 'spread') applyFitMode('width');
             }
           }}
@@ -8839,7 +8882,7 @@ interface SlotProps {
   smartShapeSettings: SmartShapeSettings;
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
-  annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number; sideRoom?: number;
+  annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number; sideRoom?: number; fullBleed?: boolean;
   rotation: PageSettings['rotation']; snap: boolean;
   layer: Layer; kind: DocMeta['kind']; imageNote: boolean; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
@@ -8909,16 +8952,19 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       data-image-note={p.imageNote ? 'true' : undefined}
       data-page-rotation={p.rotation}
       aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
-      className={cn('absolute rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
+      className={cn('absolute',
+        p.fullBleed
+          ? 'overflow-hidden'
+          : 'rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
-        p.current && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
+        p.current && !p.fullBleed && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
       style={{ top: Math.round(p.top), left: Math.round(p.left), width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined }}
     >
       <div
         className={cn('absolute', (p.sideRoom ?? 0) > 0 ? 'overflow-visible' : 'overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
         style={p.rotation === 0 ? undefined : {
-          width: p.pageW * p.zoom,
-          height: p.pageH * p.zoom,
+          width: p.fullBleed && (p.rotation === 90 || p.rotation === 270) ? p.cssH : p.fullBleed ? p.cssW : p.pageW * p.zoom,
+          height: p.fullBleed && (p.rotation === 90 || p.rotation === 270) ? p.cssW : p.fullBleed ? p.cssH : p.pageH * p.zoom,
           left: '50%', top: '50%', transform: `translate(-50%, -50%) rotate(${p.rotation}deg)`,
         }}
         data-testid={p.current ? 'page-surface' : undefined}>

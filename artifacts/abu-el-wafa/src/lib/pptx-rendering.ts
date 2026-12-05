@@ -51,6 +51,25 @@ export function resolvePptxPageTurnStride(slideHeight: number, viewportHeight: n
   return Math.max(safeViewportHeight, safeSlideHeight + safeGap);
 }
 
+export function resolvePptxViewportFit(
+  pageWidth: number,
+  pageHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom = 1,
+) {
+  const safePageWidth = Number.isFinite(pageWidth) && pageWidth > 0 ? pageWidth : 1;
+  const safePageHeight = Number.isFinite(pageHeight) && pageHeight > 0 ? pageHeight : 1;
+  const safeViewportWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1;
+  const safeViewportHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 1;
+  const safeZoom = Number.isFinite(zoom) ? Math.max(0.05, zoom) : 1;
+  const width = safeViewportWidth * safeZoom;
+  const height = safeViewportHeight * safeZoom;
+  const scaleX = width / safePageWidth;
+  const scaleY = height / safePageHeight;
+  return { width, height, scaleX, scaleY, renderScale: Math.max(scaleX, scaleY) };
+}
+
 export function resolvePptxWheelDirection(
   deltaX: number,
   deltaY: number,

@@ -9,6 +9,7 @@ import {
   resolvePptxScrollAxis,
   resolvePptxNavigationTransition,
   resolvePptxPageTurnStride,
+  resolvePptxViewportFit,
   resolvePptxSwipeDirection,
   resolvePptxWheelDirection,
   resolvePptxWheelPageSteps,
@@ -102,11 +103,24 @@ test('PPTX automatic scrolling stays vertical unless horizontal is explicitly se
   assert.equal(resolvePptxScrollAxis('horizontal'), 'horizontal');
 });
 
-test('single-slide PPTX slots fill the reader viewport without stretching the slide', () => {
+test('single-slide PPTX slots reserve one full reader viewport per slide', () => {
   assert.equal(resolvePptxPageTurnStride(576, 680, 20), 680);
   assert.equal(resolvePptxPageTurnStride(760, 680, 20), 780);
   assert.equal(resolvePptxPageTurnStride(576, 500, 20), 596);
   assert.equal(resolvePptxPageTurnStride(Number.NaN, 680, 20), 680);
+});
+
+test('single-slide PPTX fit fills the viewport without cropping slide content', () => {
+  const fit = resolvePptxViewportFit(1280, 720, 1024, 768);
+  assert.deepEqual(fit, {
+    width: 1024,
+    height: 768,
+    scaleX: 0.8,
+    scaleY: 768 / 720,
+    renderScale: 768 / 720,
+  });
+  assert.equal(resolvePptxViewportFit(1280, 720, 1024, 768, 1.25).width, 1280);
+  assert.equal(resolvePptxViewportFit(1280, 720, 1024, 768, 1.25).height, 960);
 });
 
 test('non-continuous PPTX layout separates the next slide by at least one reader viewport', async () => {
@@ -114,6 +128,8 @@ test('non-continuous PPTX layout separates the next slide by at least one reader
   assert.match(workspace, /const pageTurnSlots = meta\?\.kind === 'pptx' && activeTurnMode !== 'continuous'/);
   assert.match(workspace, /y \+= pageTurnSlots\s*\? resolvePptxPageTurnStride\(hs\[i\], box\.h, PDF_CONTINUOUS_PAGE_GAP\)/);
   assert.match(workspace, /total = Math\.max\(\s*box\.h,\s*lastTop \+ box\.h - pagePad,\s*lastTop \+ hs\[lastIndex\] \+ bottomPad,/);
+  assert.match(workspace, /const fullViewportPptxSlide = isPptxDocument\s*&& \(pageSettings\.turnMode === 'single' \|\| pageSettings\.turnMode === 'page'\)/);
+  assert.match(workspace, /resolvePptxViewportFit\(size\.w, size\.h, box\.w, box\.h, zoom\)/);
 });
 
 test('PPTX swipe direction supports either axis and ignores short or diagonal gestures', () => {
@@ -180,8 +196,8 @@ test('PPTX fullscreen fits each complete slide and keeps scroll layout consisten
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /else if \(meta\?\.kind === 'pptx'\) \{\s*applyFitMode\('page'\);/);
   assert.match(workspace, /const isFullscreenPptx = isFs && layer === 'page' && meta\?\.kind === 'pptx'/);
-  assert.match(workspace, /const pagePad = isFullscreenPptx \? 0 : 12/);
-  assert.match(workspace, /const bottomPad = isFullscreenPptx \? 0 : 24/);
+  assert.match(workspace, /const pagePad = isFullscreenPptx \|\| fullViewportPptxSlide \? 0 : 12/);
+  assert.match(workspace, /const bottomPad = isFullscreenPptx \|\| fullViewportPptxSlide \? 0 : 24/);
   assert.match(workspace, /const horizontalFitInset = isFullscreenPptx \? 0 : 24/);
   assert.match(workspace, /setScrollAxis\(resolvePptxScrollAxis\(pageSettings\.scrollDirection\)\)/);
   assert.match(workspace, /pageSettings\.scrollDirection === 'auto' && meta\?\.kind !== 'pptx' && pages\[0\]\.w > pages\[0\]\.h/);

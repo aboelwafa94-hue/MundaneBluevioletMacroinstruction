@@ -21,6 +21,7 @@ import SettingsCenterPage from '@/pages/settings-center';
 import LocalSyncPage from '@/pages/local-sync';
 import PenDebugPage from '@/pages/pen-debug';
 import { AutoBackupRunner } from '@/components/auto-backup-runner';
+import { NumericEntryKeypad } from '@/components/numeric-entry-keypad';
 import { StartupSplash } from '@/components/startup-splash';
 import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
@@ -125,6 +126,7 @@ function RoutedApplication() {
               <SystemControlBarStartup />
               <SystemControlBarAutoFold />
               <AndroidIncomingPdfBridge />
+              <NumericEntryKeypad />
               <AutoBackupRunner />
               <NativeCloseFlush />
               <Router />

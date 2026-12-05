@@ -65,7 +65,7 @@ export function PdfAnnotationExportDialog({
           {scope === 'selected' && (
             <label className="block space-y-1.5 text-xs">
               <span>{t(`أرقام الصفحات من 1 إلى ${pageCount}، وافصل بينها بفاصلة أو نطاق`, `Page numbers from 1 to ${pageCount}; use commas or ranges`)}</span>
-              <input data-testid="pdf-annotation-export-selected-pages" inputMode="numeric" dir="ltr"
+              <input data-testid="pdf-annotation-export-selected-pages" inputMode="numeric" data-numeric-keypad-mode="page-list" dir="ltr"
                 value={selectedInput} onChange={(event) => setSelectedInput(event.currentTarget.value)}
                 className="h-10 w-full rounded-lg border border-input bg-background px-3 font-mono-num text-sm outline-none focus:border-ring" />
             </label>

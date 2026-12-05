@@ -17,6 +17,21 @@ test('the document view is force-saved on pagehide, beforeunload and when hidden
   assert.match(source, /isPdfFullscreenRef\.current && !force/);
 });
 
+test('scroll checkpoints persist the current page anchor during long or fullscreen movement', () => {
+  assert.match(source, /const viewCheckpointTimer = useRef<number \| null>\(null\)/);
+  assert.match(source, /page: anchor\?\.anchorPage \?\? viewDataRef\.current\.page/);
+  assert.match(source, /viewCheckpointTimer\.current = window\.setTimeout\([\s\S]*?persistViewNow\(isPdfFullscreen\)[\s\S]*?, 900\)/);
+  assert.match(source, /persistViewNow\(true\);\s*\}, \[persistViewNow\]\);/);
+});
+
+test('closing a file flushes the view for each open pane before removing it', () => {
+  const start = source.indexOf('const closeDocument = (docId: string) => {');
+  assert.ok(start > 0, 'close handler exists');
+  const block = source.slice(start, start + 500);
+  assert.match(block, /if \(layout\.primaryId === docId\) persistPaneView\(docId, 'primary'\)/);
+  assert.match(block, /if \(layout\.secondaryId === docId\) persistPaneView\(docId, 'secondary'\)/);
+});
+
 test('native Windows close holds the exit until the page flushes, with a timeout fallback', () => {
   const rust = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8');
   assert.match(rust, /api\.prevent_close\(\)/);
