@@ -112,6 +112,7 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
   let mut handles = Vec::new();
   let mut tasks = Vec::new();
   let mut listener_tasks = Vec::new();
+  let listener_errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
   let mut published_addresses = Vec::new();
 
   for ip in addresses.iter().copied() {
@@ -121,13 +122,18 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     let certificate_handle = Handle::new();
     let certificate_task_handle = certificate_handle.clone();
     let certificate_router = certificate_router.clone();
+    let certificate_errors = listener_errors.clone();
     let certificate_task = tokio::spawn(async move {
       if let Err(error) = axum_server::bind(certificate_address)
         .handle(certificate_task_handle)
         .serve(certificate_router.into_make_service())
         .await
       {
-        eprintln!("Local sync certificate listener failed on {certificate_address}: {error}");
+        let message = host_listener_error_message("شهادة المزامنة", certificate_address, &error);
+        eprintln!("{message}");
+        if let Ok(mut errors) = certificate_errors.lock() {
+          errors.push(message);
+        }
       }
     });
 
@@ -135,13 +141,18 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     let secure_task_handle = secure_handle.clone();
     let secure_router = secure_router.clone();
     let tls_config = tls_config.clone();
+    let secure_errors = listener_errors.clone();
     let secure_task = tokio::spawn(async move {
       if let Err(error) = axum_server::bind_rustls(secure_address, tls_config)
         .handle(secure_task_handle)
         .serve(secure_router.into_make_service())
         .await
       {
-        eprintln!("Local sync secure listener failed on {secure_address}: {error}");
+        let message = host_listener_error_message("الاتصال المشفر", secure_address, &error);
+        eprintln!("{message}");
+        if let Ok(mut errors) = secure_errors.lock() {
+          errors.push(message);
+        }
       }
     });
     let certificate_task_index = tasks.len();
@@ -190,6 +201,7 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     discovery_error,
     handles,
     tasks,
+    listener_errors,
     listener_tasks,
   };
   {
@@ -979,7 +991,7 @@ async fn probe_host_port(addr: SocketAddr) -> Result<(), String> {
   match timeout(Duration::from_millis(HOST_PROBE_TIMEOUT_MS), TcpStream::connect(addr)).await {
     Ok(Ok(_stream)) => Ok(()),
     // The connection was refused: nothing is listening on that port.
-    Ok(Err(_)) => Err(format!("تعذر فتح المنفذ {addr}.")),
+    Ok(Err(error)) => Err(host_probe_error_message(addr, &error)),
     // A dropped packet (Windows Firewall) looks like a hang. The listener is bound, so keep going.
     Err(_) => Ok(()),
   }
@@ -988,22 +1000,24 @@ async fn probe_host_port(addr: SocketAddr) -> Result<(), String> {
 async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> {
   let deadline = tokio::time::Instant::now() + Duration::from_millis(HOST_READY_TIMEOUT_MS);
   loop {
-    let candidates = {
+    let (candidates, bind_errors) = {
       let host = runtime.inner.host.lock().map_err(|_| "تعذر فحص حالة الاتصال.".to_string())?;
       let Some(host) = host.as_ref() else {
         return Err("لم يبدأ المضيف المحلي.".into());
       };
-      host.listener_tasks.iter()
-        .filter_map(|(ip, certificate_index, secure_index)| {
-          let certificate_task = host.tasks.get(*certificate_index)?;
-          let secure_task = host.tasks.get(*secure_index)?;
-          (!certificate_task.is_finished() && !secure_task.is_finished()).then_some(*ip)
-        })
-        .collect::<Vec<_>>()
+      let candidates = host.listener_tasks.iter()
+          .filter_map(|(ip, certificate_index, secure_index)| {
+            let certificate_task = host.tasks.get(*certificate_index)?;
+            let secure_task = host.tasks.get(*secure_index)?;
+            (!certificate_task.is_finished() && !secure_task.is_finished()).then_some(*ip)
+          })
+          .collect::<Vec<_>>();
+      let errors = host.listener_errors.lock().map(|errors| errors.clone()).unwrap_or_default();
+      (candidates, errors)
     };
 
     if candidates.is_empty() {
-      return Err("تعذر فتح منافذ الاتصال المحلي على واجهات الشبكة المتاحة. قد يكون المنفذ مستخدماً من برنامج آخر.".into());
+      return Err(host_listener_failure_message(&bind_errors, &[]));
     }
 
     let probes = futures_util::future::join_all(candidates.iter().copied().map(|ip| async move {
@@ -1015,9 +1029,16 @@ async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> 
       );
       (ip, secure_result, certificate_result)
     })).await;
-    let mut ready_addresses = probes.into_iter()
-      .filter_map(|(ip, secure, certificate)| listener_probe_succeeded(&secure, &certificate).then_some(ip))
-      .collect::<Vec<_>>();
+    let mut ready_addresses = Vec::new();
+    let mut probe_errors = Vec::new();
+    for (ip, secure, certificate) in probes {
+      if listener_probe_succeeded(&secure, &certificate) {
+        ready_addresses.push(ip);
+      } else {
+        probe_errors.extend(secure.err());
+        probe_errors.extend(certificate.err());
+      }
+    }
 
     if !ready_addresses.is_empty() {
       // Keep all interface listeners active, but bound the address list shown
@@ -1037,10 +1058,56 @@ async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> 
     }
 
     if tokio::time::Instant::now() >= deadline {
-      return Err("تعذر بدء خادم الاتصال المحلي على أي عنوان للشبكة. تأكد من اتصال Wi‑Fi، وأوقف VPN أو أي برنامج يستخدم منافذ الاتصال المحلية، ثم أعد المحاولة.".into());
+      return Err(host_listener_failure_message(&bind_errors, &probe_errors));
     }
     sleep(Duration::from_millis(HOST_READY_RETRY_MS)).await;
   }
+}
+
+fn host_listener_error_message(role: &str, addr: SocketAddr, error: &std::io::Error) -> String {
+  match error.kind() {
+    std::io::ErrorKind::AddrInUse => format!(
+      "منفذ {role} المحلي ({}) مستخدم بالفعل. أغلق البرنامج الذي يشغله ثم أعد المحاولة.",
+      addr.port(),
+    ),
+    std::io::ErrorKind::PermissionDenied => format!(
+      "رفض Windows فتح منفذ {role} المحلي ({}) على {}. تحقق من سياسة أمان الشبكة أو برنامج الحماية؛ لا توقف Windows Defender Firewall.",
+      addr.port(),
+      addr.ip(),
+    ),
+    std::io::ErrorKind::AddrNotAvailable => format!(
+      "عنوان الشبكة {} لم يعد متاحًا لبدء {role}. تحقق من اتصال Wi‑Fi وأعد المحاولة.",
+      addr.ip(),
+    ),
+    _ => format!("تعذر فتح منفذ {role} المحلي على {addr}: {error}"),
+  }
+}
+
+fn host_probe_error_message(addr: SocketAddr, error: &std::io::Error) -> String {
+  match error.kind() {
+    std::io::ErrorKind::ConnectionRefused => {
+      format!("لا يوجد مستمع يقبل الاتصال على العنوان {addr}.")
+    }
+    std::io::ErrorKind::PermissionDenied => {
+      format!("رفض النظام اختبار الاتصال على {addr}. تحقق من سياسة أمان الشبكة.")
+    }
+    std::io::ErrorKind::AddrNotAvailable => {
+      format!("عنوان الشبكة {addr} لم يعد متاحًا أثناء فحص المضيف.")
+    }
+    _ => format!("تعذر اختبار الاتصال المحلي على {addr}: {error}"),
+  }
+}
+
+fn host_listener_failure_message(bind_errors: &[String], probe_errors: &[String]) -> String {
+  if !bind_errors.is_empty() {
+    let details = bind_errors.iter().take(3).cloned().collect::<Vec<_>>().join(" ");
+    return format!("تعذر تشغيل مستمعي المزامنة المحلية. {details}");
+  }
+  if !probe_errors.is_empty() {
+    let details = probe_errors.iter().take(3).cloned().collect::<Vec<_>>().join(" ");
+    return format!("بدأ مستمع الشبكة لكن تعذر الاتصال به محليًا. {details} تحقق من اتصال Wi‑Fi أو VPN.");
+  }
+  "تعذر بدء خادم الاتصال المحلي على عناوين الشبكة المتاحة. تحقق من اتصال Wi‑Fi أو VPN وأعد المحاولة.".into()
 }
 
 fn listener_probe_succeeded(secure: &Result<(), String>, certificate: &Result<(), String>) -> bool {
@@ -1302,10 +1369,11 @@ impl IntoResponse for ApiError {
 #[cfg(test)]
 mod tests {
   use super::{
-    constant_time_str_eq, listener_probe_succeeded, network_failure_message,
+    constant_time_str_eq, host_listener_error_message, host_listener_failure_message,
+    host_probe_error_message, listener_probe_succeeded, network_failure_message,
     normalize_fingerprint, parse_address, TLS_PORT,
   };
-  use std::net::Ipv4Addr;
+  use std::net::{Ipv4Addr, SocketAddr};
 
   #[test]
   fn local_addresses_require_private_ipv4() {
@@ -1345,5 +1413,33 @@ mod tests {
     assert!(network_failure_message(false, "network is unreachable").unwrap().contains("لا يوجد مسار"));
     assert!(network_failure_message(false, "permission denied").unwrap().contains("إذن الشبكة المحلية"));
     assert!(network_failure_message(false, "invalid peer certificate").unwrap().contains("لا توافق على بصمة مختلفة"));
+  }
+
+  #[test]
+  fn host_startup_reports_specific_windows_listener_failures() {
+    let address = SocketAddr::from(([192, 168, 1, 24], TLS_PORT));
+    let occupied = host_listener_error_message(
+      "الاتصال المشفر",
+      address,
+      &std::io::Error::from(std::io::ErrorKind::AddrInUse),
+    );
+    assert!(occupied.contains("مستخدم بالفعل"));
+    assert!(host_listener_failure_message(&[occupied], &[]).contains("أغلق البرنامج"));
+
+    let denied = host_listener_error_message(
+      "الاتصال المشفر",
+      address,
+      &std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+    );
+    assert!(denied.contains("رفض Windows"));
+    assert!(denied.contains("لا توقف Windows Defender Firewall"));
+    assert!(host_listener_failure_message(&[denied], &[]).contains("برنامج الحماية"));
+
+    let refused = host_probe_error_message(
+      address,
+      &std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
+    );
+    assert!(refused.contains("لا يوجد مستمع"));
+    assert!(host_listener_failure_message(&[], &[refused]).contains("تعذر الاتصال به محليًا"));
   }
 }

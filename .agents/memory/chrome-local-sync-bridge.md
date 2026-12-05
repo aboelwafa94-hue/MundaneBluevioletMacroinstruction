@@ -7,4 +7,4 @@ Use a loopback-only browser bridge in the installed app rather than connecting f
 
 **Why:** The user wants the Replit preview opened in Chrome to control the installed app, while documents and sync remain local and peer certificate pinning stays intact.
 
-**How to apply:** Any future Chrome/browser sync feature must preserve the loopback, origin, session, and native TLS boundaries; make the installed app active first, then let Chrome request Local Network Access on its HTTPS site origin.
+**How to apply:** Any future Chrome/browser sync feature must preserve the loopback, origin, session, and native TLS boundaries; make the installed app active first, then let Chrome request Local Network Access on its HTTPS site origin. For Windows diagnostics, distinguish a local listener bind failure from an inbound peer connection blocked by policy; recommend allowing the app on Private networks only for the latter, never disabling the firewall.

@@ -784,18 +784,20 @@ export default function LocalSyncPage() {
       }
       setConnectionState('starting');
       const started = invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_start_host');
-      // Keep the original promise usable without leaving an unhandled rejection behind.
-      started.catch(() => undefined);
       let startTimedOut = false;
       let settleTimer: number | undefined;
-      // A native start can finish after the UI fallback. Recover the real state instead of
-      // leaving the screen permanently offline after a late but successful host start.
+      // A native start can finish after the UI fallback. Preserve its actual result or
+      // error so Windows bind failures do not remain hidden behind the generic timeout.
       void started.then((result) => {
         if (!startTimedOut) return;
         setSnapshot(result);
         setConnectionState(result.hostActive ? 'host' : 'offline');
         if (result.hostActive) setErrorMessage(undefined);
-      }).catch(() => undefined);
+      }, (error) => {
+        if (!startTimedOut) return;
+        setConnectionState('error');
+        setErrorMessage(friendlyError(error));
+      });
       const poll = window.setInterval(() => {
         void invokeLocalRuntime<NativeSnapshot>(nativeApp, 'local_sync_get_snapshot').then((current) => {
           if (!current.hostActive) return;
@@ -814,7 +816,7 @@ export default function LocalSyncPage() {
                   if (current.hostActive) resolve(current);
                   else {
                     startTimedOut = true;
-                    reject(new Error('تعذر بدء الاتصال المحلي في الوقت المتوقع. جرّب مرة أخرى.'));
+                    reject(new Error('تأخر رد Windows على بدء المضيف المحلي. سيعرض التطبيق سبب الفشل فور وصول نتيجة النظام.'));
                   }
                 })
                 .catch((error) => {

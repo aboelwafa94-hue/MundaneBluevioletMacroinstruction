@@ -55,8 +55,9 @@ test('slow optional UDP discovery cannot block QR and manual host pairing', () =
 
 test('a failed network adapter does not block a working local-sync interface', () => {
   assert.doesNotMatch(serverRs, /let _ = axum_server::bind/);
-  assert.match(serverRs, /Local sync certificate listener failed on/);
-  assert.match(serverRs, /Local sync secure listener failed on/);
+  assert.match(serverRs, /host_listener_error_message\("شهادة المزامنة", certificate_address, &error\)/);
+  assert.match(serverRs, /host_listener_error_message\("الاتصال المشفر", secure_address, &error\)/);
+  assert.match(serverRs, /errors\.push\(message\)/);
   assert.match(serverRs, /listener_tasks\.iter\(\)/);
   assert.match(serverRs, /!certificate_task\.is_finished\(\) && !secure_task\.is_finished\(\)/);
   assert.match(serverRs, /listener_probe_succeeded\(&secure, &certificate\)/);
@@ -82,6 +83,9 @@ test('the screen shows the pairing code while the start call is still pending', 
 test('a late host start repairs the offline state after the UI fallback', () => {
   assert.match(syncPage, /let startTimedOut = false;/);
   assert.match(syncPage, /void started\.then\(\(result\) => \{\s*if \(!startTimedOut\) return;[\s\S]{0,160}setSnapshot\(result\)/);
+  assert.match(syncPage, /\}, \(error\) => \{\s*if \(!startTimedOut\) return;\s*setConnectionState\('error'\);\s*setErrorMessage\(friendlyError\(error\)\);/);
+  assert.doesNotMatch(syncPage, /started\.catch\(\(\) => undefined\)/);
+  assert.match(syncPage, /تأخر رد Windows على بدء المضيف المحلي\. سيعرض التطبيق سبب الفشل فور وصول نتيجة النظام/);
   assert.match(syncPage, /window\.clearTimeout\(settleTimer\)/);
   const localSyncScreen = readFileSync(new URL('../components/local-sync-screen.tsx', import.meta.url), 'utf8');
   assert.match(localSyncScreen, /data-testid="button-show-host-pairing-qr"/);

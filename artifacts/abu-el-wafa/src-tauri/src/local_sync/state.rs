@@ -75,6 +75,7 @@ pub struct HostRuntime {
   pub discovery_error: Option<String>,
   pub handles: Vec<axum_server::Handle>,
   pub tasks: Vec<JoinHandle<()>>,
+  pub listener_errors: std::sync::Arc<Mutex<Vec<String>>>,
   /// Maps each advertised interface to its certificate and secure listener tasks.
   pub listener_tasks: Vec<(Ipv4Addr, usize, usize)>,
 }
