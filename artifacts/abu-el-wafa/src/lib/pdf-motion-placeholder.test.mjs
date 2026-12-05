@@ -6,6 +6,8 @@ import test from 'node:test';
 // bitmap copy as its placeholder: the measured scroll-stall contributor.
 // It shows the tiny thumbnail instead and sharpens via the deferred render.
 const src = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+const cache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
+const budget = readFileSync(new URL('./pdf-memory-budget.ts', import.meta.url), 'utf8');
 
 const start = src.indexOf('const paintPlaceholder = () => {');
 assert.notEqual(start, -1, 'paintPlaceholder must exist');
@@ -17,11 +19,11 @@ test('motion-active mounts prefer the cheap thumbnail over the full-resolution c
   assert.match(body, /const motionActive = scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS;/,
     'placeholder must read the existing scroll-activity signal');
   const motionThumb = body.indexOf('if (motionActive && thumb && thumb.width) {');
-  const fullCopy = body.indexOf('context.drawImage(cached.bitmap, 0, 0);');
+  const fullCopy = body.indexOf('context.drawImage(cached.image, 0, 0);');
   assert.ok(motionThumb !== -1, 'motion branch must paint the thumbnail');
   assert.ok(fullCopy !== -1, 'full-resolution copy path must still exist');
   assert.ok(motionThumb < fullCopy, 'thumbnail branch must come before the full copy');
-  assert.match(body, /context\.drawImage\(thumb, 0, 0\);\s*setBusy\(false\);/,
+  assert.match(body, /context\.drawImage\(thumb\.image, 0, 0\);\s*setBusy\(false\);/,
     'a painted motion placeholder must appear instead of remaining behind the busy shimmer');
 });
 
@@ -33,26 +35,28 @@ test('the no-blank fallback never exceeds today\'s behavior', () => {
 });
 
 test('the thumbnail is stored for every rendered or previewed page', () => {
-  const stores = src.match(/storeThumbnail\(thumbKey\(docId, generation, pageNumber\)/g) || [];
+  const stores = src.match(/storePreview\(previewKey,/g) || [];
   assert.ok(stores.length >= 2, 'full render and quick preview must both store thumbnails');
 });
 
 test('motion previews are clearer while their memory stays bounded', () => {
   assert.match(src, /const THUMB_MAX_WIDTH = 320;/,
     'motion previews should reduce the visible pixelation of page edges');
-  assert.match(src, /const THUMB_MAX_COUNT = 64;/,
-    'keep the number of retained previews bounded');
-  assert.match(src, /const MAX_THUMB_CACHE_BYTES = 48 \* 1024 \* 1024;/,
-    'bound previews by actual pixel memory for unusual page sizes');
-  assert.match(src, /while \(thumbnails\.size > THUMB_MAX_COUNT \|\| thumbnailCacheBytes > MAX_THUMB_CACHE_BYTES\)/,
-    'evict old previews when either bound is reached');
+  assert.match(src, /cachePdfPreview\(key,/,
+    'previews must use the shared raster cache');
+  assert.match(cache, /export class ByteLruCache/,
+    'raster and preview images must share a byte-bounded LRU');
+  assert.match(cache, /while \(this\.bytes > this\.budgetBytes && this\.entries\.size > 0\)/,
+    'oldest images must be evicted when the active memory budget is reached');
+  assert.match(budget, /ANDROID_PDF_CACHE_MAX_BYTES = 256 \* MIB/,
+    'high-memory Android devices may use the expanded cache ceiling');
 });
 
-test('the active page preview outranks nearby pages without increasing cache limits', () => {
+test('the active page preview outranks nearby pages under the shared cache budget', () => {
   assert.match(src, /const previewPriority = previewRenderPriority\(priorityRef\.current\);/);
   assert.match(src, /acquire\(previewPriority, controller\.signal\)/);
-  assert.match(src, /THUMB_MAX_COUNT = 64/);
-  assert.match(src, /MAX_THUMB_CACHE_BYTES = 48 \* 1024 \* 1024/);
+  assert.match(src, /getPdfImageCacheBudgetBytes\(\)/);
+  assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });
 
 test('an unfinished page shows a light, non-interactive placeholder instead of black', () => {

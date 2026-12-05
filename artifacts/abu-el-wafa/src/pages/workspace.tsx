@@ -134,7 +134,7 @@ import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { BASE_RENDER_PADDING, MAX_FLING_PREVIEW_AHEAD, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { ANDROID_FLING_PREVIEW_LOOKAHEAD_MS, BASE_RENDER_PADDING, MAX_FLING_PREVIEW_AHEAD, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import { FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
@@ -4283,12 +4283,14 @@ function Workspace({
       const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
+      const androidFingerMotion = scrollMotionRenderHoldRef.current;
       const nextPad = renderWindowForNeighbors(
         renderNeighborsRef.current,
         renderWindowPadding(
           speed,
           extent || 1,
-          scrollMotionRenderHoldRef.current ? MAX_FLING_PREVIEW_AHEAD : MAX_RENDER_AHEAD,
+          androidFingerMotion ? MAX_FLING_PREVIEW_AHEAD : MAX_RENDER_AHEAD,
+          androidFingerMotion ? ANDROID_FLING_PREVIEW_LOOKAHEAD_MS : undefined,
         ),
       );
       setScrollPad((cur) => (cur.back === nextPad.back && cur.fwd === nextPad.fwd ? cur : nextPad));

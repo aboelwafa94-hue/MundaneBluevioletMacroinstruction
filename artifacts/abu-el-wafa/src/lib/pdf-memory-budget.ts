@@ -1,6 +1,6 @@
 export const MIB = 1024 * 1024;
 export const GIB = 1024 * MIB;
-export const ANDROID_PDF_CACHE_MAX_BYTES = 128 * MIB;
+export const ANDROID_PDF_CACHE_MAX_BYTES = 256 * MIB;
 export const DESKTOP_PDF_CACHE_MAX_BYTES = 64 * MIB;
 
 export interface DeviceMemoryStatus {

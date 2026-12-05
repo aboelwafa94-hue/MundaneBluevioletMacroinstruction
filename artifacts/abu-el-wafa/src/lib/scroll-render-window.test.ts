@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  BASE_RENDER_PADDING, MAX_FLING_PREVIEW_AHEAD, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
+  ANDROID_FLING_PREVIEW_LOOKAHEAD_MS, BASE_RENDER_PADDING, MAX_FLING_PREVIEW_AHEAD, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
   previewRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed,
 } from './scroll-render-window';
 
@@ -23,12 +23,18 @@ test('fast scrolling renders further ahead in the scroll direction, capped', () 
   assert.ok(renderWindowPadding(6, 800).fwd >= renderWindowPadding(2, 800).fwd);
 });
 
-test('fast-motion preview lookahead grows with speed but stays within five nearby pages', () => {
+test('fast-motion preview lookahead grows with speed but stays within seven nearby pages', () => {
   assert.deepEqual(renderWindowPadding(0.2, 800, MAX_FLING_PREVIEW_AHEAD), { back: 1, fwd: 1 });
   assert.deepEqual(renderWindowPadding(3, 800, MAX_FLING_PREVIEW_AHEAD), { back: 1, fwd: 3 });
   assert.deepEqual(renderWindowPadding(-3, 800, MAX_FLING_PREVIEW_AHEAD), { back: 3, fwd: 1 });
   assert.equal(renderWindowPadding(40, 400, MAX_FLING_PREVIEW_AHEAD).fwd, MAX_FLING_PREVIEW_AHEAD);
-  assert.equal(MAX_FLING_PREVIEW_AHEAD, 5);
+  assert.equal(MAX_FLING_PREVIEW_AHEAD, 7);
+});
+
+test('Android finger flings prepare previews earlier within the expanded page cap', () => {
+  assert.equal(ANDROID_FLING_PREVIEW_LOOKAHEAD_MS, 900);
+  assert.deepEqual(renderWindowPadding(3, 800, MAX_FLING_PREVIEW_AHEAD, ANDROID_FLING_PREVIEW_LOOKAHEAD_MS), { back: 1, fwd: 5 });
+  assert.equal(renderWindowPadding(40, 400, MAX_FLING_PREVIEW_AHEAD, ANDROID_FLING_PREVIEW_LOOKAHEAD_MS).fwd, MAX_FLING_PREVIEW_AHEAD);
 });
 
 test('measured speed is smoothed and ignores long gaps', () => {
@@ -46,7 +52,8 @@ test('lightweight previews stay ahead of offscreen full rasters during a fling',
 test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {
   assert.match(workspace, /const rf = Math\.max\(0, range\.vf - scrollPad\.back\)/);
   assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
-  assert.match(workspace, /renderWindowPadding\(\s*speed,\s*extent \|\| 1,\s*scrollMotionRenderHoldRef\.current \? MAX_FLING_PREVIEW_AHEAD : MAX_RENDER_AHEAD/);
+  assert.match(workspace, /const androidFingerMotion = scrollMotionRenderHoldRef\.current;/);
+  assert.match(workspace, /renderWindowPadding\(\s*speed,\s*extent \|\| 1,\s*androidFingerMotion \? MAX_FLING_PREVIEW_AHEAD : MAX_RENDER_AHEAD,\s*androidFingerMotion \? ANDROID_FLING_PREVIEW_LOOKAHEAD_MS : undefined/);
   assert.match(workspace, /renderPriority=\{n === page \? 0 : i >= range\.vf && i <= range\.vl \? 1 : 2\}/);
 });
 
