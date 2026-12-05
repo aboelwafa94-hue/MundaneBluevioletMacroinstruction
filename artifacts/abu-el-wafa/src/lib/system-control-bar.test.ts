@@ -29,18 +29,20 @@ test('the saved edge, not an old absolute x-coordinate, controls which side the 
   assert.match(bar, /systemBarScreenWidth\(window\.screen\)/);
 });
 
-test('the Windows logo is an inline SVG without the decorative glow', async () => {
+test('the Windows logo stays visible over white PDFs without a decorative glow', async () => {
   const bar = await readFile(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
   assert.match(bar, /function WindowsLogo[\s\S]*?<svg/);
   const logoButton = bar.match(/data-testid="button-system-bar-logo"([\s\S]*?)<\/button>/)?.[1];
   assert.ok(logoButton, 'Windows logo button should remain available');
+  assert.match(logoButton, /bg-slate-950\/90/);
+  assert.match(logoButton, /text-white/);
   assert.doesNotMatch(logoButton, /bg-gradient|shadow-|ring-/);
 });
 
-test('fullscreen PDF uses the full reader width under the separate Windows system bar', async () => {
+test('normal and fullscreen PDF use the full reader width under the separate Windows system bar', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /const insets: ToolbarReaderInsets = isFs \? floatingBarInsets : withSystemBarInset\(floatingBarInsets\)/);
-  assert.match(workspace, /if \(event\.key === SYSTEM_CONTROL_BAR_KEY\) scheduleMeasure\(\)/);
+  assert.match(workspace, /const insets: ToolbarReaderInsets = floatingBarInsets/);
+  assert.doesNotMatch(workspace, /withSystemBarInset|SYSTEM_CONTROL_BAR_KEY/);
 });
 
 test('collapsed System Control Bar remains a compact arrow, while its expanded window fits the tools', () => {

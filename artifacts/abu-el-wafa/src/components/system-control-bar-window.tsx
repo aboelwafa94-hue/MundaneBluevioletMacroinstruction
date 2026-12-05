@@ -259,7 +259,7 @@ export function SystemControlBarWindow() {
         <button type="button" data-testid="button-system-bar-logo" title={text('اختصارات ويندوز', 'Windows shortcuts')}
           aria-label={text('اختصارات ويندوز', 'Windows shortcuts')}
           onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={(event) => endDrag(event, open)} onPointerCancel={(event) => endDrag(event)}
-          className={`grid size-12 touch-none place-items-center rounded-xl transition-colors duration-150 animate-in fade-in zoom-in-90 ${iconTone}`}>
+          className="grid size-12 touch-none place-items-center rounded-xl bg-slate-950/90 text-white transition-colors duration-150 animate-in fade-in zoom-in-90 hover:bg-slate-900">
           <WindowsLogo size={24} />
         </button>
       )}

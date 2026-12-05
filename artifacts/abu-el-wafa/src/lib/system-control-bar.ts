@@ -84,26 +84,6 @@ export function isWindowsDesktopRuntime() {
   return '__TAURI_INTERNALS__' in window && /windows/i.test(navigator.userAgent);
 }
 
-/** Width the docked bar occupies on screen; the reader reserves this so the page never sits under it. */
-export const SYSTEM_BAR_DOCKED_WIDTH_PX = 52;
-
-/** Which screen edge the running bar is docked to, or null when the bar is not part of this session. */
-export function systemBarDockedSide(): 'left' | 'right' | null {
-  if (typeof window === 'undefined' || !isWindowsDesktopRuntime()) return null;
-  const settings = readSystemControlBarSettings();
-  if (!settings.enabled) return null;
-  return settings.edge === 'left' ? 'left' : 'right';
-}
-
-/** Reserve the docked bar's width on the reader side it sits on, so the strip never covers the page. */
-export function withSystemBarInset<T extends { top: number; right: number; bottom: number; left: number }>(insets: T): T {
-  const side = systemBarDockedSide();
-  if (!side) return insets;
-  return side === 'right'
-    ? { ...insets, right: Math.max(insets.right, SYSTEM_BAR_DOCKED_WIDTH_PX) }
-    : { ...insets, left: Math.max(insets.left, SYSTEM_BAR_DOCKED_WIDTH_PX) };
-}
-
 export function systemControlBarWindowSize(settings: SystemControlBarSettings, expanded: boolean, overlayControlsExpanded = false) {
   const horizontal = settings.edge === 'top' || settings.edge === 'bottom';
   const collapsed = settings.size + 20;

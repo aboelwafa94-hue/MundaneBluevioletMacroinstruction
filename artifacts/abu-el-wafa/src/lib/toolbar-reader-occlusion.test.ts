@@ -93,7 +93,7 @@ describe('fullscreen reader controls overlay', () => {
   it('keeps the collapsing bar over the page without reserving reader space', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
     assert.doesNotMatch(workspace, /computeBottomDockReaderInset|findBottomDock/);
-    assert.match(workspace, /const insets: ToolbarReaderInsets = withSystemBarInset\(floatingBarInsets\)/);
+    assert.match(workspace, /const insets: ToolbarReaderInsets = floatingBarInsets/);
     assert.match(workspace, /data-testid="fullscreen-reader-controls"/);
     assert.doesNotMatch(workspace, /readerControls\.collapseLevel, shortcutOwner/);
     assert.match(workspace, /onInputMode=\{switchInputMode\}/);

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { snapSystemBarToEdge, systemBarCompactSize, SYSTEM_BAR_BAR_WIDTH_PX, systemBarScreenWidth } from './system-bar-compact';
-import { SYSTEM_BAR_DOCKED_WIDTH_PX, withSystemBarInset } from './system-control-bar';
 
 test('collapsed forms are small and the expanded bar grows with its buttons', () => {
   assert.deepEqual(systemBarCompactSize('logo', 9, true), { width: 56, height: 56 });
@@ -79,14 +78,8 @@ test('the bar window never shows a scrollbar', () => {
   assert.match(src, /document\.body\.style\.overflow = ''/);
 });
 
-test('normal reader reserves the docked Windows bar while fullscreen uses the whole viewport', () => {
-  assert.equal(SYSTEM_BAR_DOCKED_WIDTH_PX, SYSTEM_BAR_BAR_WIDTH_PX);
-  const insets = { top: 0, right: 0, bottom: 0, left: 8 };
-  // Outside the Windows desktop runtime the bar does not exist, so the reader is untouched.
-  assert.deepEqual(withSystemBarInset(insets), insets);
+test('the Windows system bar overlays the reader without reserving blank space', () => {
   const ws = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(ws, /const insets: ToolbarReaderInsets = isFs \? floatingBarInsets : withSystemBarInset\(floatingBarInsets\)/);
-  const bar = readFileSync(new URL('./system-control-bar.ts', import.meta.url), 'utf8');
-  assert.match(bar, /right: Math\.max\(insets\.right, SYSTEM_BAR_DOCKED_WIDTH_PX\)/);
-  assert.match(bar, /left: Math\.max\(insets\.left, SYSTEM_BAR_DOCKED_WIDTH_PX\)/);
+  assert.match(ws, /const insets: ToolbarReaderInsets = floatingBarInsets/);
+  assert.doesNotMatch(ws, /withSystemBarInset/);
 });
