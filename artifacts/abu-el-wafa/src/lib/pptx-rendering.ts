@@ -44,6 +44,13 @@ export function resolvePptxScrollAxis(direction: 'vertical' | 'horizontal' | 'au
   return direction === 'horizontal' ? 'horizontal' : 'vertical';
 }
 
+export function resolvePptxPageTurnStride(slideHeight: number, viewportHeight: number, gap: number) {
+  const safeSlideHeight = Number.isFinite(slideHeight) && slideHeight > 0 ? slideHeight : 1;
+  const safeViewportHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 1;
+  const safeGap = Number.isFinite(gap) && gap >= 0 ? gap : 0;
+  return Math.max(safeViewportHeight, safeSlideHeight + safeGap);
+}
+
 export function resolvePptxWheelDirection(
   deltaX: number,
   deltaY: number,

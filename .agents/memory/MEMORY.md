@@ -1,5 +1,6 @@
 - [Toolbar docking layout](toolbar-docking-layout.md) — edge-docked Floating Bar reserves overlapping reader space; floating remains overlay, with its existing collapse and scroll behavior.
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
+- [Temporary tool isolation](temporary-tool-pair-isolation.md) — long-press tool overrides must restore on release/cancel and never alter the user's last-two-tools toggle pair.
 - [Windows Wacom pen dragging](windows-wacom-pen-drag.md) — tolerate pen-tip button-state quirks for Windows drags without relaxing touch safeguards.
 - [Android palm rejection](android-palm-rejection.md) — use native cancellation signals and real MatePad validation; never change Windows WRITE/SCROLL.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
@@ -11,6 +12,7 @@
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
+- [Single-slide PowerPoint layout](pptx-single-slide-layout.md) — in one-slide turn modes, each slide occupies a reader-height slot so the next slide never peeks into view.
 - [Brush Studio reference limits](brush-studio-reference-limits.md) — derive visible brush traits only; keep marks procedural and never assume unsupported pressure or tilt.
 - [Incremental drawing-engine development](incremental-drawing-engine.md) — improve the existing SVG renderer in focused stages; preserve stroke data and platform-specific behavior.
 - [Calculator fractions](calculator-fractions.md) — keep a coefficient outside a multiplied fraction; ordinary division stays inline and editable.

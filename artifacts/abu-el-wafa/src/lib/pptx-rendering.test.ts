@@ -8,6 +8,7 @@ import {
   normalizePptxSlideTransition,
   resolvePptxScrollAxis,
   resolvePptxNavigationTransition,
+  resolvePptxPageTurnStride,
   resolvePptxSwipeDirection,
   resolvePptxWheelDirection,
   resolvePptxWheelPageSteps,
@@ -99,6 +100,20 @@ test('PPTX automatic scrolling stays vertical unless horizontal is explicitly se
   assert.equal(resolvePptxScrollAxis('auto'), 'vertical');
   assert.equal(resolvePptxScrollAxis('vertical'), 'vertical');
   assert.equal(resolvePptxScrollAxis('horizontal'), 'horizontal');
+});
+
+test('single-slide PPTX slots fill the reader viewport without stretching the slide', () => {
+  assert.equal(resolvePptxPageTurnStride(576, 680, 20), 680);
+  assert.equal(resolvePptxPageTurnStride(760, 680, 20), 780);
+  assert.equal(resolvePptxPageTurnStride(576, 500, 20), 596);
+  assert.equal(resolvePptxPageTurnStride(Number.NaN, 680, 20), 680);
+});
+
+test('non-continuous PPTX layout separates the next slide by at least one reader viewport', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const pageTurnSlots = meta\?\.kind === 'pptx' && activeTurnMode !== 'continuous'/);
+  assert.match(workspace, /y \+= pageTurnSlots\s*\? resolvePptxPageTurnStride\(hs\[i\], box\.h, PDF_CONTINUOUS_PAGE_GAP\)/);
+  assert.match(workspace, /total = Math\.max\(\s*box\.h,\s*lastTop \+ box\.h - pagePad,\s*lastTop \+ hs\[lastIndex\] \+ bottomPad,/);
 });
 
 test('PPTX swipe direction supports either axis and ignores short or diagonal gestures', () => {

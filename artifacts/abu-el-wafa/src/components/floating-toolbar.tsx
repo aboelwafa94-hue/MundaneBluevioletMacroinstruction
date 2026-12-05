@@ -2965,6 +2965,20 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     axis: 'horizontal' | 'vertical' | null; dragging: boolean;
   } | null>(null);
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
+  const [radialSwipeActive, setRadialSwipeActive] = useState(false);
+  const radialSwipeResetTimerRef = useRef<number | null>(null);
+  const beginRadialSwipe = () => {
+    if (radialSwipeResetTimerRef.current !== null) window.clearTimeout(radialSwipeResetTimerRef.current);
+    radialSwipeResetTimerRef.current = null;
+    setRadialSwipeActive(true);
+  };
+  const endRadialSwipe = () => {
+    if (radialSwipeResetTimerRef.current !== null) window.clearTimeout(radialSwipeResetTimerRef.current);
+    radialSwipeResetTimerRef.current = window.setTimeout(() => {
+      setRadialSwipeActive(false);
+      radialSwipeResetTimerRef.current = null;
+    }, 350);
+  };
   const radialSuppressClickRef = useRef(false);
   const radialSuppressTimerRef = useRef<number | null>(null);
   const radialModeDragRef = useRef<{ pointerId: number; pointerType: string; startX: number; startY: number; dragging: boolean } | null>(null);
@@ -3061,6 +3075,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   }, []);
   const itemSize = p.presentation.size === 'small' ? 26 : p.presentation.size === 'large' ? 32 : 29;
   const isMate = p.state.style === 'matepad';
+  const radialFlyoutVisible = open || (isMate && mateRadialLevel === 1);
+  const radialMotionSuppressed = radialSwipeActive || Boolean(drag);
   const isModern3D = isMate && p.presentation.radialIconStyle === 'modern3d';
   const isClassic = p.state.style === 'classic';
   const radialIconVisual = (id: string, fallback: ReactNode, size: number, enabled = isMate): ReactNode => {
@@ -3178,7 +3194,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const onMove = (e: globalThis.PointerEvent) => {
       const st = closedSwipeRef.current;
       if (!st || st.pointerId !== e.pointerId) return;
-      if (!st.dragging && Math.hypot(e.clientX - st.startX, e.clientY - st.startY) >= 12) st.dragging = true;
+      if (!st.dragging && Math.hypot(e.clientX - st.startX, e.clientY - st.startY) >= 12) {
+        st.dragging = true;
+        beginRadialSwipe();
+      }
       if (!st.dragging) return;
       e.preventDefault();
       const dy = e.clientY - st.lastY;
@@ -3192,6 +3211,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       if (st.dragging) {
         closedSuppressClickRef.current = true;
         window.setTimeout(() => { closedSuppressClickRef.current = false; }, 400);
+        endRadialSwipe();
       }
       window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', finish, true);
@@ -3252,6 +3272,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       // Must stay below the 7px drag threshold below, or the grip drag wins and the reveal never fires.
       if (outward >= 5 && outward > Math.abs(dy)) {
         closedCenterGestureRef.current = null;
+        beginRadialSwipe();
+        endRadialSwipe();
         setEdgeTuckExpanded(true);
         radialCenterSuppressClickRef.current = true;
         if (radialSuppressTimerRef.current !== null) window.clearTimeout(radialSuppressTimerRef.current);
@@ -3358,9 +3380,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   useEffect(() => () => {
     radialSwipeCleanupRef.current?.();
     if (radialSuppressTimerRef.current !== null) window.clearTimeout(radialSuppressTimerRef.current);
+    if (radialSwipeResetTimerRef.current !== null) window.clearTimeout(radialSwipeResetTimerRef.current);
   }, []);
   useLayoutEffect(() => {
-    if (!open || !fly || !flyRef.current) return;
+    if (!radialFlyoutVisible || !fly || !flyRef.current) return;
     const menu = flyRef.current.getBoundingClientRect();
     const toolbar = rootRef.current?.getBoundingClientRect();
     if (!toolbar || (!radialToolSettings && !flyAnchor)) return;
@@ -3410,7 +3433,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       ? current
       : nextPosition);
   }, [
-    open, fly, flyAnchor, radialToolSettings, viewport,
+    radialFlyoutVisible, fly, flyAnchor, radialToolSettings, viewport,
     rootRef.current?.getBoundingClientRect().left,
     rootRef.current?.getBoundingClientRect().top,
     rootRef.current?.getBoundingClientRect().right,
@@ -3672,6 +3695,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         start.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? 'horizontal' : 'vertical';
       }
       if (start.axis) {
+        if (!start.dragging) beginRadialSwipe();
         start.dragging = true;
         nativeEvent.preventDefault();
         nativeEvent.stopPropagation();
@@ -3698,6 +3722,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       const didDrag = start.dragging;
       if (didDrag) {
         radialSuppressClickRef.current = true;
+        endRadialSwipe();
         radialSuppressTimerRef.current = window.setTimeout(() => {
           radialSuppressClickRef.current = false;
           radialSuppressTimerRef.current = null;
@@ -3708,7 +3733,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       cleanup();
     };
     const onCancel = (nativeEvent: globalThis.PointerEvent) => {
-      if (radialSwipeRef.current?.pointerId !== nativeEvent.pointerId) return;
+      const start = radialSwipeRef.current;
+      if (start?.pointerId !== nativeEvent.pointerId) return;
+      if (start.dragging) endRadialSwipe();
       radialSwipeRef.current = null;
       cleanup();
     };
@@ -3943,7 +3970,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                     p.presentation.iconSizes.matepad)}</span>}
           </button>
         </TooltipTrigger>
-        <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{entry.label}</TooltipContent>
+        {!radialMotionSuppressed && <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{entry.label}</TooltipContent>}
       </Tooltip>
       {entry.option && <Tooltip>
         <TooltipTrigger asChild>
@@ -3959,7 +3986,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             <ChevronDown className="size-2.5" />
           </button>
         </TooltipTrigger>
-        <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{`${entry.label} ${t('خيارات', 'options')}`}</TooltipContent>
+        {!radialMotionSuppressed && <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{`${entry.label} ${t('خيارات', 'options')}`}</TooltipContent>}
       </Tooltip>}
     </div>;
   };
@@ -4009,6 +4036,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       style={{ ...radialPos, ...(edgeTucked && edgeTuck ? { transform: `translateX(${edgeTuck.shift}px)` } : {}), width: radialWidth, height: radialHeight, '--toolbar-surface-opacity': p.presentation.opacity / 100 } as CSSProperties}
      data-testid="floating-toolbar" data-toolbar-style={p.state.style}
        data-radial-fixed-side={isMate ? (mateFixedArcOnRight ? 'right' : 'left') : undefined}
+        data-radial-gesture-active={radialMotionSuppressed ? 'true' : undefined}
        role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
       data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-level={isMate ? mateRadialLevel : undefined} data-radial-tool-arc-visible={mateToolArcVisible} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div className="relative grid place-items-center" style={{
@@ -4159,7 +4187,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       </>}
       {!open && isMate && <>
         {mateRadialLevel === 1 && <>
-        <div key={edgeTucked ? 'tucked' : 'open'} data-radial-pop-in data-testid="radial-closed-arc" onPointerDown={onClosedArcPointerDown} onClickCapture={onClosedArcClickCapture}
+        <div key={edgeTucked ? 'tucked' : 'open'} data-testid="radial-closed-arc"
+          onPointerDown={onClosedArcPointerDown} onClickCapture={onClosedArcClickCapture}
           className={cn('pointer-events-none absolute inset-0 touch-none [&>*]:pointer-events-auto [&>*]:touch-none', edgeTucked && 'invisible')}>
         {closedVisibleItems.map((item, index) => {
           const position = closedRadialPosition(index, closedVisibleItems.length);
@@ -4172,7 +4201,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               data-testid={`radial-closed-color-${colorIndex + 1}`} aria-label={t(`اللون السريع ${colorIndex + 1}`, `Quick color ${colorIndex + 1}`)}
               aria-pressed={activeRadialColor.toLowerCase() === color.toLowerCase()}
               aria-expanded={activeRadialColor.toLowerCase() === color.toLowerCase() && fly === 'color'}
-              title={t('اضغط لاستخدام اللون؛ اضغط اللون نفسه مرة أخرى لتحرير خانته', 'Tap to use; tap the same color again to edit its slot')}
+               title={radialMotionSuppressed ? undefined : t('اضغط لاستخدام اللون؛ اضغط اللون نفسه مرة أخرى لتحرير خانته', 'Tap to use; tap the same color again to edit its slot')}
               onClick={(event) => applyMateQuickColor(color, p.quickColorOpacities[colorIndex] ?? undefined, event, colorIndex)}
               className={cn('radial-closed-color absolute z-[2] size-[22px] rounded-full border shadow-sm',
                 activeRadialColor.toLowerCase() === color.toLowerCase() && 'radial-fixed-control-active')}
@@ -4187,7 +4216,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               {...radialPenHoverProps(`closed-${item}`)}
               data-testid={`radial-closed-width-${widthIndex + 1}`}
               aria-label={`${t('سُمك الخط السريع', 'Quick line thickness')} ${widthIndex + 1}: ${width}`}
-              title={`${t('سُمك الخط', 'Line thickness')}: ${width}`}
+               title={radialMotionSuppressed ? undefined : `${t('سُمك الخط', 'Line thickness')}: ${width}`}
               aria-pressed={p.level === widthIndex} onClick={() => setLevelClose(widthIndex)}
               className="radial-closed-width absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
               style={{ left: position.left - 14, top: position.top - 14, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
@@ -4199,8 +4228,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
               {...radialPenHoverProps(`closed-${item}`)}
               data-testid="radial-closed-width-settings" aria-label={t('ضبط سُمك الخط', 'Adjust line thickness')}
-              title={t('ضبط سُمك الخط', 'Adjust line thickness')} aria-expanded={open && fly === 'width'}
-              onClick={(event) => { if (!open) openMateFull(); toggleFly('width', event); }}
+               title={radialMotionSuppressed ? undefined : t('ضبط سُمك الخط', 'Adjust line thickness')}
+               aria-expanded={radialFlyoutVisible && fly === 'width'}
+               onClick={(event) => toggleFly('width', event)}
               className="radial-closed-tool absolute z-[2] grid size-7 place-items-center rounded-full border shadow-sm"
               style={{ left: position.left - 14, top: position.top - 14, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
               <span className="radial-tool-motion-icon">{radialIconVisual('width-settings',
@@ -4243,7 +4273,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 data-color-indicator={showColorIndicator ? 'true' : undefined}
                 onClick={(event) => {
                   if (entry.option && active) {
-                    if (!open) openMateFull();
                     toggleFly(entry.option, event);
                   } else {
                     entry.onClick();
@@ -4257,7 +4286,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                   <Icon className="size-4" style={{ color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.9, opacity: 1 }} strokeWidth={2.9} />, 16)}</span>
               </button>
             </TooltipTrigger>
-            <TooltipContent side={position.top > closedMateCenterY ? 'top' : 'bottom'}>{entry.label}</TooltipContent>
+             {!radialMotionSuppressed && <TooltipContent side={position.top > closedMateCenterY ? 'top' : 'bottom'}>{entry.label}</TooltipContent>}
           </Tooltip>;
         })}
         </div>
@@ -4320,7 +4349,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       </>}
     </div>}
    </div>
-   {open && fly && createPortal(
+   {radialFlyoutVisible && fly && createPortal(
      <div ref={flyRef} role="dialog" aria-label={t('خيارات الأداة', 'Tool options')} data-testid="radial-tool-options"
         className={cn(
            'toolbar-popover-surface fixed z-[120] flex max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-2xl shadow-xl',

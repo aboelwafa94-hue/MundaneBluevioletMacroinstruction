@@ -29,9 +29,20 @@ test('tapping an active tool in the collapsed radial opens its options panel', (
 
   assert.ok(closedToolButton, 'expected the collapsed radial tool button');
   assert.match(closedToolButton, /if \(entry\.option && active\)/);
-  assert.match(closedToolButton, /if \(!open\) openMateFull\(\)/);
+  assert.doesNotMatch(closedToolButton, /openMateFull\(\)/);
   assert.match(closedToolButton, /toggleFly\(entry\.option, event\)/);
+  assert.match(component, /const radialFlyoutVisible = open \|\| \(isMate && mateRadialLevel === 1\)/);
+  assert.match(component, /\{radialFlyoutVisible && fly && createPortal/);
   assert.match(component, /id: 'laser',[^}]*active: p\.presenterOn, option: 'pointer'/s);
+});
+
+test('settings opened from the first Huawei arc do not reveal the second arc', () => {
+  const start = component.indexOf('data-testid="radial-closed-width-settings"');
+  const end = component.indexOf('</button>', start);
+  const widthSettingsButton = start >= 0 && end >= 0 ? component.slice(start, end) : '';
+  assert.ok(widthSettingsButton, 'expected the first-arc width settings button');
+  assert.doesNotMatch(widthSettingsButton, /openMateFull\(\)/);
+  assert.match(widthSettingsButton, /toggleFly\('width', event\)/);
 });
 
 test('active radial tools use a soft highlight instead of concentric rings', () => {

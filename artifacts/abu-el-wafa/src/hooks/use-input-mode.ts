@@ -906,7 +906,13 @@ export function useInputMode(
             }
           });
         } else {
-          gestureActionRef.current?.(gestureSettingsRef.current.longPress.action);
+          const action = gestureSettingsRef.current.longPress.action;
+          if (isTemporaryTactToolAction(action)) {
+            const restore = gestureActionRef.current?.(action, true);
+            active.restoreTemporaryTool = typeof restore === 'function' ? restore : null;
+          } else {
+            gestureActionRef.current?.(action);
+          }
         }
       }, settings.longPressMs);
     }
@@ -1490,6 +1496,8 @@ export function useInputMode(
     const candidate = gestureCandidate.current;
     if (candidate?.id === e.pointerId) {
       if (candidate.timer != null) window.clearTimeout(candidate.timer);
+      candidate.restoreTemporaryTool?.();
+      candidate.restoreTemporaryTool = null;
       gestureCandidate.current = null;
       if (candidate.fired || e.type === 'pointercancel' || e.type === 'lostpointercapture') {
         previousTap.current = null;

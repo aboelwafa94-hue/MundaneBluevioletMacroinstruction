@@ -3357,25 +3357,10 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
 .dark [data-stroke-sample][data-sample-tone="dark"] { background: hsl(0 0% 92% / .94); border-radius: 6px; }
 .dark [data-stroke-sample][data-sample-tone="light"] { background: hsl(220 20% 12% / .9); border-radius: 6px; }
 
-/* Radial closed arc: icons pop in one after another when the arc appears (opening from the edge tuck, or after a drag). Visual only. */
-@keyframes radial-icon-pop-in {
-  0% { opacity: 0; scale: .3; }
-  70% { opacity: 1; scale: 1.14; }
-  100% { opacity: 1; scale: 1; }
-}
-[data-radial-pop-in] > * {
-  animation: radial-icon-pop-in 280ms cubic-bezier(.2, .9, .3, 1.2) backwards;
-}
-[data-radial-pop-in] > *:nth-child(1) { animation-delay: 0ms; }
-[data-radial-pop-in] > *:nth-child(2) { animation-delay: 45ms; }
-[data-radial-pop-in] > *:nth-child(3) { animation-delay: 90ms; }
-[data-radial-pop-in] > *:nth-child(4) { animation-delay: 135ms; }
-[data-radial-pop-in] > *:nth-child(5) { animation-delay: 180ms; }
-[data-radial-pop-in] > *:nth-child(6) { animation-delay: 225ms; }
-[data-radial-pop-in] > *:nth-child(7) { animation-delay: 270ms; }
-[data-radial-pop-in] > *:nth-child(n+8) { animation-delay: 315ms; }
-@media (prefers-reduced-motion: reduce) {
-  [data-radial-pop-in] > * { animation: none; }
+[data-radial-gesture-active="true"] .radial-tool-motion-icon {
+  transform: none !important;
+  filter: none !important;
+  transition: none !important;
 }
 
 /* 3D models route: hide the floating tip card so it cannot cover grid buttons or viewer controls. */

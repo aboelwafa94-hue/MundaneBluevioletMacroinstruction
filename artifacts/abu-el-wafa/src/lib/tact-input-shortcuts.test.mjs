@@ -111,9 +111,27 @@ test('WRITE-mode long press buffers a tap, starts the original tool on movement,
   assert.match(inputMode, /const keepPenContact = pendingWritePen\.writeBuffer[\s\S]*?e\.pointerType !== 'pen'/);
   assert.match(workspace, /if \(temporary\) \{[\s\S]*?const originalTool = prefs\.tool;[\s\S]*?return \(\) => \{[\s\S]*?tool: originalTool/);
   assert.match(workspace, /temporaryTactToolRef\.current = \{ tool: originalTool, shape: originalShape \}/);
+  assert.match(workspace, /previousToolRef\.current = previousTool/);
   assert.match(workspace, /temporaryTool\s*\?\s*\{ \.\.\.prefs, tool: temporaryTool\.tool, shape: temporaryTool\.shape \}/);
   assert.match(workspace, /prefs:\s*temporaryTool\s*\? \{ \.\.\.viewDataRef\.current\.prefs, tool: temporaryTool\.tool, shape: temporaryTool\.shape \}/);
   assert.match(settings, /إذا تحرك القلم أكثر من 8 بكسل يبدأ الرسم فورًا بالأداة الحالية/);
+});
+
+test('temporary tool long press in SCROLL mode restores the selected tool after release or cancellation', async () => {
+  const inputMode = await readFile(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
+  const longPressAction = inputMode.slice(
+    inputMode.indexOf("const action = gestureSettingsRef.current.longPress.action;"),
+    inputMode.indexOf('}, settings.longPressMs);'),
+  );
+  assert.match(longPressAction, /isTemporaryTactToolAction\(action\)[\s\S]*?gestureActionRef\.current\?\.\(action, true\)/);
+  const finishPointer = inputMode.indexOf('const finishPointer =');
+  const finishCandidateStart = inputMode.indexOf(
+    'const candidate = gestureCandidate.current;\n    if (candidate?.id === e.pointerId)',
+    finishPointer,
+  );
+  const finishCandidate = inputMode.slice(finishCandidateStart, inputMode.indexOf('} else if (e.type ===', finishCandidateStart));
+  assert.match(finishCandidate, /candidate\.restoreTemporaryTool\?\.\(\)/);
+  assert.match(finishCandidate, /candidate\.restoreTemporaryTool = null;\s*gestureCandidate\.current = null/);
 });
 
 test('double click checks interval, proximity, pointer type, and WRITE safety', () => {

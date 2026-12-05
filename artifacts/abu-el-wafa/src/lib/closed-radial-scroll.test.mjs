@@ -8,7 +8,7 @@ test('collapsed Radial Huawei shows a fixed number of slots and scrolls the rest
   assert.match(component, /export const CLOSED_RADIAL_SLOTS = 6/);
   assert.match(component, /closedRadialItems\.slice\(closedFirstIndex, closedFirstIndex \+ CLOSED_RADIAL_SLOTS\)/);
   assert.match(component, /closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
-  assert.match(component, /data-testid="radial-closed-arc" onPointerDown=\{onClosedArcPointerDown\}/);
+  assert.match(component, /data-testid="radial-closed-arc"\s+onPointerDown=\{onClosedArcPointerDown\}/);
   // The centre button keeps tap = open and drag = move, so the arc swipe ignores it.
   assert.match(component, /button-radial-open"\], \[data-testid="button-radial-grip-closed"\]'\)\) return/);
   // A real swipe must not select the icon it started on.

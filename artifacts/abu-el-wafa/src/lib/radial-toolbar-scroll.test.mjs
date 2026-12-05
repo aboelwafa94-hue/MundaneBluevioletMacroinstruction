@@ -164,6 +164,21 @@ test('Huawei radial mirrors the tool arc on the right without reversing swipe di
   assert.match(component, /scheduleMateScroll\(scrollDelta\)/);
 });
 
+test('Huawei radial keeps arc changes together and suppresses tooltips during gestures', async () => {
+  const [component, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  assert.match(component, /beginRadialSwipe\(\)/);
+  assert.match(component, /endRadialSwipe\(\)/);
+  assert.match(component, /const radialMotionSuppressed = radialSwipeActive \|\| Boolean\(drag\)/);
+  assert.match(component, /data-radial-gesture-active=\{radialMotionSuppressed \? 'true' : undefined\}/);
+  assert.match(component, /\{!radialMotionSuppressed && <TooltipContent/);
+  assert.doesNotMatch(component, /data-radial-pop-in/);
+  assert.doesNotMatch(css, /radial-icon-pop-in|data-radial-pop-in/);
+  assert.match(css, /\[data-radial-gesture-active="true"\] \.radial-tool-motion-icon/);
+});
+
 test('edge tap opens the first Huawei arc without changing drag and hides the center tool-name tooltip', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   const clickStart = component.indexOf('const onRadialCenterClick =');

@@ -61,6 +61,7 @@ import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-ca
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import {
   canStartPptxSwipe,
+  resolvePptxPageTurnStride,
   resolvePptxScrollAxis,
   resolvePptxSwipeDirection,
   resolvePptxWheelDirection,
@@ -3960,14 +3961,27 @@ function Workspace({
         total = flow.height + pagePad + bottomPad;
         totalWidth = flow.width + 24;
       } else {
+        const pageTurnSlots = meta?.kind === 'pptx' && activeTurnMode !== 'continuous';
         let y = pagePad;
         for (let i = 0; i < layoutSizes.length; i++) {
           tops[i] = y;
-          y += hs[i] + PDF_CONTINUOUS_PAGE_GAP;
+          y += pageTurnSlots
+            ? resolvePptxPageTurnStride(hs[i], box.h, PDF_CONTINUOUS_PAGE_GAP)
+            : hs[i] + PDF_CONTINUOUS_PAGE_GAP;
           maxW = Math.max(maxW, ws[i]);
           maxPtW = Math.max(maxPtW, pages[i].w);
         }
-        total = y - PDF_CONTINUOUS_PAGE_GAP + bottomPad;
+        if (pageTurnSlots && layoutSizes.length) {
+          const lastIndex = layoutSizes.length - 1;
+          const lastTop = tops[lastIndex];
+          total = Math.max(
+            box.h,
+            lastTop + box.h - pagePad,
+            lastTop + hs[lastIndex] + bottomPad,
+          );
+        } else {
+          total = y - PDF_CONTINUOUS_PAGE_GAP + bottomPad;
+        }
         totalWidth = maxW + 24;
       }
     }
