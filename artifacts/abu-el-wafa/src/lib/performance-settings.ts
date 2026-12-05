@@ -37,7 +37,7 @@ export function normalizePerformanceSettings(value: unknown): PerformanceSetting
     renderNeighbors: candidate.renderNeighbors !== false,
     // Upgrade older installs to local scroll sampling once. A current-version
     // explicit opt-out remains respected on subsequent launches.
-    frameTiming: hasCurrentFrameTimingPreference ? candidate.frameTiming === true : true,
+    frameTiming: hasCurrentFrameTimingPreference ? candidate.frameTiming !== false : true,
   };
 }
 

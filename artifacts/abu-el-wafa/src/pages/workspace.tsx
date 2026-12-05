@@ -136,7 +136,7 @@ import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { ANDROID_FLING_PREVIEW_LOOKAHEAD_MS, BASE_RENDER_PADDING, MAX_FLING_PREVIEW_AHEAD, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
-import { FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
+import { FRAME_TIMING_ACTIVE_WINDOW_MS, FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
@@ -4421,22 +4421,29 @@ function Workspace({
   }, [isPdfFullscreen, measure, page, scheduleViewSave, syncVisibleRangeOnScroll]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
-  // Optional frame timing: a rAF sampler that only runs while the surface is
-  // scrolling, so it costs nothing while reading or writing. Off by default.
+  // Local rAF cadence sampling only runs around actual scroll events. It stops
+  // recording stationary frames after a short pause, so idle time cannot inflate
+  // measured FPS; the loop is disabled when the setting is off.
   useEffect(() => {
     if (!performanceSettings.frameTiming) return;
     const surface = containerRef.current;
     if (!surface) return;
     let frame = 0;
     let idle = 0;
+    let lastScrollAt = 0;
     let timestamps: number[] = [];
     const sample = (now: number) => {
       timestamps.push(now);
+      if (now - lastScrollAt > FRAME_TIMING_ACTIVE_WINDOW_MS) {
+        frame = 0;
+        return;
+      }
       frame = requestAnimationFrame(sample);
     };
     const onScrollSample = () => {
+      lastScrollAt = performance.now();
       if (!frame) {
-        timestamps = [performance.now()];
+        if (!timestamps.length) timestamps = [lastScrollAt];
         frame = requestAnimationFrame(sample);
       }
       if (idle) window.clearTimeout(idle);

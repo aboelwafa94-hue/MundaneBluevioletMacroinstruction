@@ -3346,7 +3346,7 @@ export default function SettingsCenterPage() {
               <span className="text-xs text-muted-foreground">
                 {frameTimingSummary
                   ? `${frameTimingSummary.frames} إطار مقاس · ${frameTimingSummary.slow} أبطأ من وتيرة الشاشة · محفوظ على هذا الجهاز فقط`
-                  : 'لا يوجد قياس بعد. فعّل التسجيل ثم مرّر في مستند ثم ارجع هنا.'}
+                  : 'لا يوجد قياس بعد. افتح مستندًا ومرّر فيه، ثم ارجع هنا أو حدّث القياس.'}
               </span>
               <div className="flex flex-wrap gap-2">
                 <button type="button" data-testid="button-refresh-frame-timing" onClick={() => setFrameTimingSummary(readFrameTiming())}

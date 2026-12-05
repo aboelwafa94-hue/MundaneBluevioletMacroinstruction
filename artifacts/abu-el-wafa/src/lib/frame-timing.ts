@@ -14,6 +14,8 @@ export const FRAME_SLOW_MS = 20;
 export const FRAME_JANK_MS = 33.4;
 /** Sampling stops this long after the last scroll event. */
 export const FRAME_TIMING_IDLE_MS = 260;
+/** Do not count stationary frames after scrolling has paused. */
+export const FRAME_TIMING_ACTIVE_WINDOW_MS = 50;
 
 export interface FrameTimingSummary {
   /** When the sample was taken. */

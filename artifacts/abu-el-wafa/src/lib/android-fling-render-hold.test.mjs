@@ -46,10 +46,19 @@ test('touch motion reports drag, fling, and release states', () => {
   assert.match(inputMode, /onScrollMotionStateChangeRef\.current\?\.\('drag'\);/);
   assert.match(inputMode, /momentumPan\.current = active;\s*onScrollMotionStateChangeRef\.current\?\.\('fling'\);/);
   assert.match(inputMode, /onScrollMotionStateChangeRef\.current\?\.\(null\);/);
-  assert.match(inputMode, /e\.type === 'pointerup' && activePan\.exactTouchScroll/);
-  assert.match(inputMode, /activePan\.samples = pushPointerPanSample\(activePan\.samples, releaseNow/);
+  assert.match(inputMode, /if \(activePan\.exactTouchScroll\) \{[\s\S]*?flushPendingTouchPan\(\s*activePan, e\.currentTarget/);
+  assert.match(inputMode, /active\.samples = pushPointerPanSample\(active\.samples, at/);
 });
 
-test('the touch path uses exact finger gain without changing other pointer gain', () => {
+test('Android finger movement is batched to one animation-frame write without scaling distance', () => {
+  assert.match(inputMode, /if \(drag\.exactTouchScroll\) \{\s*if \(dx === 0 && dy === 0\) return;\s*accumulatePointerPanDelta\(drag\.pending, dx, dy\);/);
+  assert.match(inputMode, /drag\.frame = requestAnimationFrame\(\(frameAt\) => \{\s*drag\.frame = 0;[\s\S]*?flushPendingTouchPan\(drag, surface/);
+  assert.match(inputMode, /applyPointerPan\(surface, x, y, 1, lockHorizontal, bounds\)/);
   assert.match(inputMode, /pointerPanGain\(e\.pointerType, drag\.exactTouchScroll, gain, dragResistanceRef\.current, boost\)/);
+});
+
+test('frame timing reports observed cadence and excludes stationary tail frames', () => {
+  assert.match(workspace, /FRAME_TIMING_ACTIVE_WINDOW_MS/);
+  assert.match(workspace, /if \(now - lastScrollAt > FRAME_TIMING_ACTIVE_WINDOW_MS\) \{\s*frame = 0;\s*return;/);
+  assert.match(workspace, /if \(!timestamps\.length\) timestamps = \[lastScrollAt\]/);
 });

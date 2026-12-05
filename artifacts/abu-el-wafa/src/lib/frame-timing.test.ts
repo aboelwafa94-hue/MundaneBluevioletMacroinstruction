@@ -33,6 +33,14 @@ test('90Hz and 120Hz cadence is measured instead of using a fixed 60Hz threshold
   assert.equal(oneTwenty?.slow, 0);
 });
 
+test('a missed 120Hz refresh is visible even when it stays below the old 20ms threshold', () => {
+  const summary = summarizeFrameTimestamps(at(0, [8.3, 8.3, 16.6, 8.3, 8.3]), 1);
+  assert.ok(summary);
+  assert.equal(summary.fps, 100);
+  assert.equal(summary.jank, 1);
+  assert.equal(summary.missed, 1);
+});
+
 test('a dropped frame is counted as jank and as a missed refresh opportunity', () => {
   const summary = summarizeFrameTimestamps(at(0, [16.7, 16.7, 50.1, 16.7, 25, 16.7]), 1);
   assert.ok(summary);

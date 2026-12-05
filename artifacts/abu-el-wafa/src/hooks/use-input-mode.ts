@@ -129,7 +129,7 @@ function flushPendingTouchPan(
     active.frame = 0;
   }
   const { x, y } = drainPointerPanDelta(active.pending);
-  if (Math.abs(x) <= 0.01 && Math.abs(y) <= 0.01) return;
+  if (x === 0 && y === 0) return;
   applyPointerPan(surface, x, y, 1, lockHorizontal, bounds);
   const elapsed = at - active.lastAt;
   const velocity = updatePointerPanVelocity(
@@ -418,7 +418,7 @@ export function useInputMode(
     panSurface.current = null;
     panBounds.current = null;
     if (active?.motionHeld) onScrollMotionStateChangeRef.current?.(null);
-  }, []);
+  }, [horizontalPanLockedRef]);
   const startMomentumPan = useCallback((
     surface: HTMLDivElement,
     velocityX: number,
@@ -1320,6 +1320,7 @@ export function useInputMode(
       onScrollMotionStateChangeRef.current?.('drag');
     }
     if (drag.exactTouchScroll) {
+      if (dx === 0 && dy === 0) return;
       accumulatePointerPanDelta(drag.pending, dx, dy);
       drag.lastX = e.clientX;
       drag.lastY = e.clientY;
