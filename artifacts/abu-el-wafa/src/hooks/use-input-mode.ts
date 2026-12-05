@@ -93,7 +93,7 @@ type TactGestureCandidate = {
   writeBuffer: boolean;
   replayStarted: boolean;
   replayMode: TactGestureReplayMode | null;
-  bufferedMoves: PointerEventInit[];
+  bufferedMoves: PointerEventInit[][];
   restoreTemporaryTool: (() => void) | null;
 };
 type TactGestureActionHandler = (
@@ -220,13 +220,51 @@ function dispatchTactGestureReplay(
   }
 }
 
+function dispatchTactGestureMoveReplay(candidate: TactGestureCandidate, samples: PointerEventInit[]): boolean {
+  if (samples.length === 0) return true;
+  if (candidate.target instanceof Element && !candidate.target.isConnected) return false;
+  if (typeof PointerEvent !== 'function') return false;
+  const pointerId = candidate.replayPointerId;
+  const coalesced = samples.map((sample) => new PointerEvent('pointermove', {
+    ...sample,
+    pointerId,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  }));
+  const lastSample = samples[samples.length - 1]!;
+  try {
+    const event = new PointerEvent('pointermove', {
+      ...lastSample,
+      pointerId,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    Object.defineProperty(event, 'getCoalescedEvents', {
+      configurable: true,
+      value: () => coalesced,
+    });
+    replayedTactGestureEvents.add(event);
+    candidate.target.dispatchEvent(event);
+    return true;
+  } catch {
+    // Older WebViews may not allow overriding getCoalescedEvents; preserve the
+    // stroke rather than dropping it, even if that fallback is less efficient.
+    for (const sample of samples) {
+      if (!dispatchTactGestureReplay(candidate, 'pointermove', sample)) return false;
+    }
+    return true;
+  }
+}
+
 function startTactGestureReplay(candidate: TactGestureCandidate, mode: TactGestureReplayMode): boolean {
   if (candidate.target instanceof Element && !candidate.target.isConnected) return false;
   if (!dispatchTactGestureReplay(candidate, 'pointerdown', candidate.down)) return false;
   candidate.replayStarted = true;
   candidate.replayMode = mode;
-  for (const move of candidate.bufferedMoves) {
-    if (!dispatchTactGestureReplay(candidate, 'pointermove', move)) {
+  for (const moves of candidate.bufferedMoves) {
+    if (!dispatchTactGestureMoveReplay(candidate, moves)) {
       dispatchTactGestureReplay(candidate, 'pointercancel', candidate.lastEvent);
       candidate.replayStarted = false;
       candidate.replayMode = null;
@@ -1171,8 +1209,9 @@ export function useInputMode(
       if (penHold.fired) {
         e.preventDefault();
         e.stopPropagation();
-        if (penHold.replayStarted) dispatchTactGestureReplay(penHold, 'pointermove', sample);
-        else penHold.bufferedMoves.push(sample);
+        const moves = pointerMoveSnapshots(e.nativeEvent);
+        if (penHold.replayStarted) dispatchTactGestureMoveReplay(penHold, moves);
+        else penHold.bufferedMoves.push(moves);
         return;
       }
       if (Math.hypot(e.clientX - penHold.x, e.clientY - penHold.y) > TACT_GESTURE_MOVE_TOLERANCE_PX) {
@@ -1224,12 +1263,10 @@ export function useInputMode(
       if (tactWrite.replayStarted) {
         e.preventDefault();
         e.stopPropagation();
-        for (const move of pointerMoveSnapshots(e.nativeEvent)) {
-          dispatchTactGestureReplay(tactWrite, 'pointermove', move);
-        }
+        dispatchTactGestureMoveReplay(tactWrite, pointerMoveSnapshots(e.nativeEvent));
         return;
       }
-      tactWrite.bufferedMoves.push(...pointerMoveSnapshots(e.nativeEvent));
+      tactWrite.bufferedMoves.push(pointerMoveSnapshots(e.nativeEvent));
       if (!tactWrite.fired
         && Math.hypot(e.clientX - tactWrite.x, e.clientY - tactWrite.y) > TACT_GESTURE_MOVE_TOLERANCE_PX) {
         if (tactWrite.timer != null) window.clearTimeout(tactWrite.timer);
