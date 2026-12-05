@@ -15,19 +15,31 @@ test('a steady 60Hz scroll reports one frame per tick and no jank', () => {
   const summary = summarizeFrameTimestamps(at(1000, [16.7, 16.7, 16.7, 16.7, 16.7]), 5000);
   assert.ok(summary);
   assert.equal(summary.frames, 5);
+  assert.equal(summary.fps, 60);
   assert.equal(summary.p50, 16.7);
   assert.equal(summary.max, 16.7);
   assert.equal(summary.slow, 0);
   assert.equal(summary.jank, 0);
+  assert.equal(summary.missed, 0);
   assert.equal(summary.at, 5000);
 });
 
-test('a dropped frame is counted as jank and shows up in the worst case', () => {
-  const summary = summarizeFrameTimestamps(at(0, [16.7, 16.7, 60, 16.7, 25, 16.7]), 1);
+test('90Hz and 120Hz cadence is measured instead of using a fixed 60Hz threshold', () => {
+  const ninety = summarizeFrameTimestamps(at(0, [11.1, 11.1, 11.1, 11.1]), 1);
+  const oneTwenty = summarizeFrameTimestamps(at(0, [8.3, 8.3, 8.3, 8.3]), 1);
+  assert.equal(ninety?.fps, 90);
+  assert.equal(ninety?.slow, 0);
+  assert.equal(oneTwenty?.fps, 120);
+  assert.equal(oneTwenty?.slow, 0);
+});
+
+test('a dropped frame is counted as jank and as a missed refresh opportunity', () => {
+  const summary = summarizeFrameTimestamps(at(0, [16.7, 16.7, 50.1, 16.7, 25, 16.7]), 1);
   assert.ok(summary);
   assert.equal(summary.frames, 6);
-  assert.equal(summary.max, 60);
+  assert.equal(summary.max, 50.1);
   assert.equal(summary.jank, 1);
+  assert.equal(summary.missed, 2);
   assert.equal(summary.slow, 2);
   assert.ok(summary.p95 >= FRAME_SLOW_MS);
   assert.ok(summary.max > FRAME_JANK_MS);
@@ -57,5 +69,8 @@ test('a stored summary that does not look like a sample is rejected', () => {
   assert.equal(normalizeFrameTimingSummary({ frames: 2 }), null);
   assert.equal(normalizeFrameTimingSummary({
     at: 1, frames: 10, p50: 16.7, p95: 33, max: 60, slow: 3, jank: 1,
-  })?.jank, 1);
+  })?.fps, 60);
+  assert.equal(normalizeFrameTimingSummary({
+    at: 1, frames: 10, fps: 90, p50: 11.1, p95: 12, max: 20, slow: 1, jank: 1, missed: 2,
+  })?.missed, 2);
 });

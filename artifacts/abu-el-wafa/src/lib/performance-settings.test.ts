@@ -5,9 +5,9 @@ import {
   normalizePerformanceSettings, renderMaxDprForQuality,
 } from './performance-settings';
 
-test('performance settings default to economy rendering, neighbor pre-render on, frame timing off', () => {
+test('performance settings default to economy rendering, neighbor pre-render on, and local frame timing', () => {
   assert.deepEqual(DEFAULT_PERFORMANCE_SETTINGS, {
-    renderQuality: 'economy', renderNeighbors: true, frameTiming: false,
+    renderQuality: 'economy', renderNeighbors: true, frameTiming: true,
   });
   assert.deepEqual(normalizePerformanceSettings(undefined), DEFAULT_PERFORMANCE_SETTINGS);
   assert.deepEqual(normalizePerformanceSettings({}), DEFAULT_PERFORMANCE_SETTINGS);
@@ -20,14 +20,21 @@ test('a stored neighbor-pre-render off choice survives normalization', () => {
 
 test('a stored balanced quality and frame timing survive normalization', () => {
   assert.deepEqual(
-    normalizePerformanceSettings({ renderQuality: 'balanced', renderNeighbors: true, frameTiming: true }),
+    normalizePerformanceSettings({ renderQuality: 'balanced', renderNeighbors: true, frameTiming: true, frameTimingSettingsVersion: 2 }),
     { renderQuality: 'balanced', renderNeighbors: true, frameTiming: true },
   );
 });
 
+test('a saved current-version frame-timing opt-out is preserved', () => {
+  assert.equal(normalizePerformanceSettings({
+    renderNeighbors: true, frameTiming: false, frameTimingSettingsVersion: 2,
+  }).frameTiming, false);
+  assert.equal(normalizePerformanceSettings({ renderNeighbors: true, frameTiming: false }).frameTiming, true);
+});
+
 test('unknown values fall back instead of leaking into the reader', () => {
   assert.deepEqual(
-    normalizePerformanceSettings({ renderQuality: 'ultra', renderNeighbors: 'yes', frameTiming: 1 }),
+    normalizePerformanceSettings({ renderQuality: 'ultra', renderNeighbors: 'yes', frameTiming: 1, frameTimingSettingsVersion: 2 }),
     DEFAULT_PERFORMANCE_SETTINGS,
   );
 });

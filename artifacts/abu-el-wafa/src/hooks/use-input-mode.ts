@@ -4,10 +4,10 @@ import {
   DEFAULT_SCROLL_SETTINGS, carryGestureBurst, gestureBoost, gestureBurst, scrollGain, type ScrollSettings,
 } from '@/lib/scroll-settings';
 import {
-  applyPointerPan, canStartPointerPan, carryFlingSpeed, clampFlingPosition, dampPointerPanVelocity, flingAxisVelocity, pointerFlingStep,
+  accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, carryFlingSpeed, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
   pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
-  isPointerFlingActive, POINTER_FLING_MAX_MS, type PointerPanSample,
+  isPointerFlingActive, POINTER_FLING_MAX_MS, type PointerPanSample, type PointerPanDeltaAccumulator,
 } from '@/lib/pointer-pan';
 import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
@@ -100,6 +100,46 @@ type TactGestureActionHandler = (
   action: TactGestureAction,
   temporary?: boolean,
 ) => void | (() => void);
+type ActivePointerPan = {
+  id: number;
+  pointerType: string;
+  exactTouchScroll: boolean;
+  lastX: number;
+  lastY: number;
+  lastAt: number;
+  burst: number;
+  velocityX: number;
+  velocityY: number;
+  snapType: string | null;
+  samples: PointerPanSample[];
+  motionHeld: boolean;
+  pending: PointerPanDeltaAccumulator;
+  frame: number;
+};
+
+function flushPendingTouchPan(
+  active: ActivePointerPan,
+  surface: HTMLDivElement,
+  bounds: { maxX: number; maxY: number } | null,
+  lockHorizontal: boolean,
+  at = performance.now(),
+): void {
+  if (active.frame) {
+    cancelAnimationFrame(active.frame);
+    active.frame = 0;
+  }
+  const { x, y } = drainPointerPanDelta(active.pending);
+  if (Math.abs(x) <= 0.01 && Math.abs(y) <= 0.01) return;
+  applyPointerPan(surface, x, y, 1, lockHorizontal, bounds);
+  const elapsed = at - active.lastAt;
+  const velocity = updatePointerPanVelocity(
+    active.velocityX, active.velocityY, lockHorizontal ? 0 : x, y, elapsed, 1,
+  );
+  active.velocityX = velocity.velocityX;
+  active.velocityY = velocity.velocityY;
+  active.samples = pushPointerPanSample(active.samples, at, lockHorizontal ? 0 : x, y);
+  active.lastAt = at;
+}
 
 let axisSnapshot: ScrollAxis | null = null;
 const axisSubscribers = new Set<() => void>();
@@ -269,10 +309,7 @@ export function useInputMode(
   touchNavigationOnlyRef.current = touchNavigationOnly;
   const storedScrollAxis = useSyncExternalStore(subscribeScrollAxis, getScrollAxisSnapshot, () => 'vertical');
   const scrollAxis = scrollAxisOverride ?? storedScrollAxis;
-  const pan = useRef<{
-    id: number; pointerType: string; exactTouchScroll: boolean; lastX: number; lastY: number; lastAt: number; burst: number;
-    velocityX: number; velocityY: number; snapType: string | null; samples: PointerPanSample[]; motionHeld: boolean;
-  } | null>(null);
+  const pan = useRef<ActivePointerPan | null>(null);
   const panCaptureTarget = useRef<HTMLDivElement | null>(null);
   const panSurface = useRef<HTMLDivElement | null>(null);
   // Scroll limits read once when the drag starts, so a move never has to read the
@@ -370,9 +407,16 @@ export function useInputMode(
   const clearActivePan = useCallback(() => {
     const active = pan.current;
     const surface = panSurface.current;
+    if (active?.exactTouchScroll && surface) {
+      flushPendingTouchPan(active, surface, panBounds.current, horizontalPanLockedRef?.current === true);
+    } else if (active?.frame) {
+      cancelAnimationFrame(active.frame);
+      active.frame = 0;
+    }
     if (active && active.snapType !== null && surface) surface.style.scrollSnapType = active.snapType;
     pan.current = null;
     panSurface.current = null;
+    panBounds.current = null;
     if (active?.motionHeld) onScrollMotionStateChangeRef.current?.(null);
   }, []);
   const startMomentumPan = useCallback((
@@ -1105,6 +1149,7 @@ export function useInputMode(
       exactTouchScroll,
       lastX: e.clientX, lastY: e.clientY, lastAt: startedAt, burst,
       velocityX: 0, velocityY: 0, snapType, samples: [], motionHeld: false,
+      pending: { x: 0, y: 0 }, frame: 0,
     };
     if (windowsDesktopInput) panCaptureTarget.current = e.currentTarget;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
@@ -1273,6 +1318,20 @@ export function useInputMode(
     if (drag.exactTouchScroll && !drag.motionHeld && (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01)) {
       drag.motionHeld = true;
       onScrollMotionStateChangeRef.current?.('drag');
+    }
+    if (drag.exactTouchScroll) {
+      accumulatePointerPanDelta(drag.pending, dx, dy);
+      drag.lastX = e.clientX;
+      drag.lastY = e.clientY;
+      if (!drag.frame) {
+        const surface = e.currentTarget;
+        drag.frame = requestAnimationFrame((frameAt) => {
+          drag.frame = 0;
+          if (pan.current !== drag) return;
+          flushPendingTouchPan(drag, surface, panBounds.current, horizontalPanLockedRef?.current === true, frameAt);
+        });
+      }
+      return;
     }
     const elapsed = now - drag.lastAt;
     const settings = scrollSettingsRef.current;
@@ -1485,34 +1544,25 @@ export function useInputMode(
     const activePan = pan.current;
     if (activePan?.id !== e.pointerId) return;
     const releaseNow = performance.now();
-    if (e.type === 'pointerup' && activePan.exactTouchScroll) {
-      // Pointerup can carry a newer position than the last pointermove. Apply
-      // that final delta before handing the measured velocity to the fling.
-      const dx = activePan.lastX - e.clientX;
-      const dy = activePan.lastY - e.clientY;
-      if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
-        if (!activePan.motionHeld) {
+    if (activePan.exactTouchScroll) {
+      if (e.type === 'pointerup') {
+        // Pointerup can carry a newer position than the last pointermove.
+        const dx = activePan.lastX - e.clientX;
+        const dy = activePan.lastY - e.clientY;
+        if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
+          accumulatePointerPanDelta(activePan.pending, dx, dy);
+          activePan.lastX = e.clientX;
+          activePan.lastY = e.clientY;
+        }
+        if ((Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) && !activePan.motionHeld) {
           activePan.motionHeld = true;
           onScrollMotionStateChangeRef.current?.('drag');
         }
-        const elapsed = releaseNow - activePan.lastAt;
-        const settings = scrollSettingsRef.current;
-        const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, activePan.burst);
-        const gain = pointerPanGain(
-          activePan.pointerType, activePan.exactTouchScroll, scrollGain(settings), dragResistanceRef.current, boost,
-        );
-        const panLocked = horizontalPanLockedRef?.current === true;
-        applyPointerPan(e.currentTarget, dx, dy, gain, panLocked, panBounds.current);
-        const velocity = updatePointerPanVelocity(
-          activePan.velocityX, activePan.velocityY, panLocked ? 0 : dx, dy, elapsed, gain,
-        );
-        activePan.velocityX = velocity.velocityX;
-        activePan.velocityY = velocity.velocityY;
-        activePan.samples = pushPointerPanSample(activePan.samples, releaseNow, panLocked ? 0 : dx * gain, dy * gain);
-        activePan.lastX = e.clientX;
-        activePan.lastY = e.clientY;
-        activePan.lastAt = releaseNow;
       }
+      // Flush the queued 1:1 movement before estimating release velocity.
+      flushPendingTouchPan(
+        activePan, e.currentTarget, panBounds.current, horizontalPanLockedRef?.current === true, releaseNow,
+      );
     }
     pan.current = null;
     panSurface.current = null;

@@ -3315,23 +3315,28 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لزمن الإطار أثناء التمرير في المستند. لا يُرسل إلى أي مكان، ولا يعمل إلا عند تفعيله.">
+          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لإطارات التطبيق أثناء التمرير؛ لا يساوي رقم الشاشة النظري ولا يُرسل إلى أي مكان.">
             <ToggleField testId="toggle-frame-timing" label="تسجيل زمن الإطارات أثناء التمرير"
-              description="يُطبَّق عند فتح المستند. مرّر في المستند ثم ارجع إلى هنا لرؤية القياس."
+              description="يُطبَّق عند فتح المستند. مرّر في المستند ثم ارجع إلى هنا لرؤية FPS المقاس والتقطّع."
               checked={performance.frameTiming}
               onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
-            <div className="mt-3 grid gap-2 sm:grid-cols-4">
+            <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
               {([
-                { key: 'p50', label: 'المتوسط (p50)' },
-                { key: 'p95', label: 'الحالات البطيئة (p95)' },
+                { key: 'fps', label: 'FPS المقاس' },
+                { key: 'p50', label: 'زمن الإطار الوسيط' },
+                { key: 'p95', label: 'زمن الإطار البطيء' },
                 { key: 'max', label: 'أطول إطار' },
-                { key: 'jank', label: 'إطارات متأخرة' },
-              ] as Array<{ key: 'p50' | 'p95' | 'max' | 'jank'; label: string }>).map(({ key, label }) => (
+                { key: 'missed', label: 'فرص عرض فائتة' },
+                { key: 'jank', label: 'فترات التقطّع' },
+              ] as Array<{ key: 'fps' | 'p50' | 'p95' | 'max' | 'missed' | 'jank'; label: string }>).map(({ key, label }) => (
                 <div key={key} data-testid={`frame-timing-${key}`} className="rounded-lg border border-border bg-background/50 p-3">
                   <div className="text-xs text-muted-foreground">{label}</div>
                   <strong className="mt-1 block font-mono-num text-lg">
                     {frameTimingSummary
-                      ? (key === 'jank' ? String(frameTimingSummary.jank) : `${frameTimingSummary[key]} ms`)
+                      ? (key === 'fps' ? `${frameTimingSummary.fps} FPS`
+                        : key === 'missed' ? String(frameTimingSummary.missed)
+                          : key === 'jank' ? String(frameTimingSummary.jank)
+                            : `${frameTimingSummary[key]} ms`)
                       : '—'}
                   </strong>
                 </div>
@@ -3340,7 +3345,7 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {frameTimingSummary
-                  ? `${frameTimingSummary.frames} إطار · ${frameTimingSummary.slow} أبطأ من 20ms · محفوظ على هذا الجهاز فقط`
+                  ? `${frameTimingSummary.frames} إطار مقاس · ${frameTimingSummary.slow} أبطأ من وتيرة الشاشة · محفوظ على هذا الجهاز فقط`
                   : 'لا يوجد قياس بعد. فعّل التسجيل ثم مرّر في مستند ثم ارجع هنا.'}
               </span>
               <div className="flex flex-wrap gap-2">

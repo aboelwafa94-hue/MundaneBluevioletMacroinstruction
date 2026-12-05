@@ -10,11 +10,12 @@ export type RenderQuality = 'economy' | 'balanced';
 export interface PerformanceSettings {
   renderQuality: RenderQuality;
   renderNeighbors: boolean;
-  /** Off by default: frame timing only runs while the reader is scrolling. */
+  /** A lightweight local sampler runs only while the reader is scrolling. */
   frameTiming: boolean;
 }
 
 export const PERFORMANCE_SETTINGS_KEY = 'aew:performance';
+const FRAME_TIMING_SETTINGS_VERSION = 2;
 
 /** Fired after a write so an open document picks the change up without a reload. */
 export const PERFORMANCE_SETTINGS_EVENT = 'aew:performance-settings';
@@ -23,17 +24,20 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   renderQuality: 'economy',
   /** On by default: adjacent pages pre-render so page turns never flash blank. */
   renderNeighbors: true,
-  frameTiming: false,
+  frameTiming: true,
 };
 
 export function normalizePerformanceSettings(value: unknown): PerformanceSettings {
   const candidate = value && typeof value === 'object'
-    ? value as Partial<PerformanceSettings>
+    ? value as Partial<PerformanceSettings> & { frameTimingSettingsVersion?: number }
     : {};
+  const hasCurrentFrameTimingPreference = candidate.frameTimingSettingsVersion === FRAME_TIMING_SETTINGS_VERSION;
   return {
     renderQuality: candidate.renderQuality === 'balanced' ? 'balanced' : 'economy',
     renderNeighbors: candidate.renderNeighbors !== false,
-    frameTiming: candidate.frameTiming === true,
+    // Upgrade older installs to local scroll sampling once. A current-version
+    // explicit opt-out remains respected on subsequent launches.
+    frameTiming: hasCurrentFrameTimingPreference ? candidate.frameTiming === true : true,
   };
 }
 
@@ -48,11 +52,14 @@ export function renderMaxDprForQuality(quality: RenderQuality, devicePixelRatio:
 }
 
 export function readPerformanceSettings(): PerformanceSettings {
-  return normalizePerformanceSettings(readJSON<Partial<PerformanceSettings>>(PERFORMANCE_SETTINGS_KEY, {}));
+  return normalizePerformanceSettings(readJSON<unknown>(PERFORMANCE_SETTINGS_KEY, {}));
 }
 
 export function writePerformanceSettings(value: PerformanceSettings): void {
-  writeJSON(PERFORMANCE_SETTINGS_KEY, normalizePerformanceSettings(value));
+  writeJSON(PERFORMANCE_SETTINGS_KEY, {
+    ...normalizePerformanceSettings({ ...value, frameTimingSettingsVersion: FRAME_TIMING_SETTINGS_VERSION }),
+    frameTimingSettingsVersion: FRAME_TIMING_SETTINGS_VERSION,
+  });
   if (typeof window === 'undefined') return;
   try {
     window.dispatchEvent(new Event(PERFORMANCE_SETTINGS_EVENT));

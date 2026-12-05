@@ -20,6 +20,30 @@ export interface PointerPanMovement {
   movedY: boolean;
 }
 
+export interface PointerPanDeltaAccumulator {
+  x: number;
+  y: number;
+}
+
+/** Sum high-frequency touch movement until the next animation frame. */
+export function accumulatePointerPanDelta(
+  pending: PointerPanDeltaAccumulator,
+  deltaX: number,
+  deltaY: number,
+): void {
+  if (![deltaX, deltaY].every(Number.isFinite)) return;
+  pending.x += deltaX;
+  pending.y += deltaY;
+}
+
+/** Take the queued movement once per frame while retaining fractional pixels. */
+export function drainPointerPanDelta(pending: PointerPanDeltaAccumulator): PointerPanDeltaAccumulator {
+  const delta = { x: pending.x, y: pending.y };
+  pending.x = 0;
+  pending.y = 0;
+  return delta;
+}
+
 /** Android finger scrolling follows the contact; desktop and other inputs keep their configured gain. */
 export function pointerPanGain(
   pointerType: string,

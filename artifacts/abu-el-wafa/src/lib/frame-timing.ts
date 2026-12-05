@@ -1,5 +1,5 @@
 /**
- * Frame timing for the reader, kept local and off by default.
+ * Frame timing for the reader, kept local.
  *
  * It only samples while the surface is scrolling: a rAF loop starts with the
  * first scroll event and stops shortly after the last one, so nothing runs while
@@ -8,9 +8,9 @@
  */
 export const FRAME_TIMING_KEY = 'aew:frame-timing';
 
-/** A frame slower than this misses the 60Hz budget. */
+/** Reference thresholds for 60Hz; session metrics also adapt to observed cadence. */
 export const FRAME_SLOW_MS = 20;
-/** A frame slower than this is a dropped frame, i.e. a visible hitch. */
+/** Reference threshold for a visible hitch at 60Hz. */
 export const FRAME_JANK_MS = 33.4;
 /** Sampling stops this long after the last scroll event. */
 export const FRAME_TIMING_IDLE_MS = 260;
@@ -19,13 +19,17 @@ export interface FrameTimingSummary {
   /** When the sample was taken. */
   at: number;
   frames: number;
+  /** Average requestAnimationFrame callbacks delivered per second while scrolling. */
+  fps: number;
   p50: number;
   p95: number;
   max: number;
-  /** Frames slower than FRAME_SLOW_MS. */
+  /** Frame intervals substantially slower than the observed cadence. */
   slow: number;
-  /** Frames slower than FRAME_JANK_MS. */
+  /** Hitching intervals substantially slower than the observed cadence. */
   jank: number;
+  /** Estimated display refresh opportunities missed between callbacks. */
+  missed: number;
 }
 
 function round(value: number): number {
@@ -55,14 +59,20 @@ export function framePercentile(deltas: number[], percentile: number): number {
 export function summarizeFrameTimestamps(timestamps: number[], at = Date.now()): FrameTimingSummary | null {
   const deltas = frameDeltas(timestamps);
   if (deltas.length < 3) return null;
+  const p50 = framePercentile(deltas, 0.5);
+  const averageFrameMs = deltas.reduce((sum, delta) => sum + delta, 0) / deltas.length;
+  const slowThreshold = p50 * 1.25;
+  const jankThreshold = p50 * 1.5;
   return {
     at,
     frames: deltas.length,
-    p50: framePercentile(deltas, 0.5),
+    fps: Math.round(1000 / averageFrameMs),
+    p50,
     p95: framePercentile(deltas, 0.95),
     max: round(Math.max(...deltas)),
-    slow: deltas.filter((delta) => delta > FRAME_SLOW_MS).length,
-    jank: deltas.filter((delta) => delta > FRAME_JANK_MS).length,
+    slow: deltas.filter((delta) => delta > slowThreshold).length,
+    jank: deltas.filter((delta) => delta > jankThreshold).length,
+    missed: deltas.reduce((count, delta) => count + Math.max(0, Math.round(delta / p50) - 1), 0),
   };
 }
 
@@ -82,14 +92,18 @@ export function normalizeFrameTimingSummary(value: unknown): FrameTimingSummary 
     numbers[field] = number;
   }
   if (numbers.frames < 3) return null;
+  const fps = finiteNumber(candidate.fps) ?? (numbers.p50 > 0 ? Math.round(1000 / numbers.p50) : 0);
+  const missed = finiteNumber(candidate.missed) ?? numbers.jank;
   return {
     at: numbers.at,
     frames: Math.round(numbers.frames),
+    fps: round(fps),
     p50: round(numbers.p50),
     p95: round(numbers.p95),
     max: round(numbers.max),
     slow: Math.round(numbers.slow),
     jank: Math.round(numbers.jank),
+    missed: Math.round(missed),
   };
 }
 
