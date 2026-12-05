@@ -18,6 +18,7 @@ const TLS_PORT: u16 = 43_872;
 const PROTOCOL: &str = "aew-local-sync-v1";
 const SCAN_WINDOW: Duration = Duration::from_secs(3);
 const MAX_PACKET_BYTES: usize = 2_048;
+const MAX_PEER_ADDRESSES: usize = 8;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -150,14 +151,22 @@ pub async fn discover_peers(runtime: &LocalSyncRuntime) -> Result<Vec<Discovered
       break;
     }
     let received = timeout(remaining, socket.recv_from(&mut buffer)).await;
-    let Ok(Ok((length, _sender))) = received else {
+    let Ok(Ok((length, sender))) = received else {
       break;
     };
     let Ok(reply) = serde_json::from_slice::<DiscoveryReplyIn>(&buffer[..length]) else {
       continue;
     };
-    if let Some(peer) = validate_reply(reply, &nonce, &own_id) {
-      peers.entry(peer.device_id.clone()).or_insert(peer);
+    if let Some(mut peer) = validate_reply(reply, &nonce, &own_id) {
+      prioritize_reply_address(&mut peer, sender);
+      match peers.entry(peer.device_id.clone()) {
+        std::collections::hash_map::Entry::Vacant(entry) => {
+          entry.insert(peer);
+        }
+        std::collections::hash_map::Entry::Occupied(mut entry) => {
+          merge_peer_addresses(entry.get_mut(), peer);
+        }
+      }
     }
   }
 
@@ -187,6 +196,31 @@ fn broadcast_targets() -> Vec<SocketAddr> {
 
 fn is_private_ipv4(ip: IpAddr) -> bool {
   matches!(ip, IpAddr::V4(address) if address.is_private() || address.is_link_local())
+}
+
+fn prioritize_reply_address(peer: &mut DiscoveredPeer, sender: SocketAddr) {
+  let IpAddr::V4(sender_ip) = sender.ip() else { return };
+  if !is_private_ipv4(IpAddr::V4(sender_ip)) {
+    return;
+  }
+
+  // The packet source is the interface that actually reached this device.
+  // Prefer it over the host's other VPN/virtual-adapter addresses.
+  let observed_address = format!("{sender_ip}:{TLS_PORT}");
+  peer.addresses.retain(|address| address != &observed_address);
+  peer.addresses.insert(0, observed_address);
+  peer.addresses.truncate(MAX_PEER_ADDRESSES);
+}
+
+fn merge_peer_addresses(existing: &mut DiscoveredPeer, incoming: DiscoveredPeer) {
+  for address in incoming.addresses {
+    if existing.addresses.len() >= MAX_PEER_ADDRESSES {
+      break;
+    }
+    if !existing.addresses.contains(&address) {
+      existing.addresses.push(address);
+    }
+  }
 }
 
 fn validate_reply(reply: DiscoveryReplyIn, nonce: &str, own_id: &str) -> Option<DiscoveredPeer> {
@@ -232,7 +266,11 @@ fn validate_reply(reply: DiscoveryReplyIn, nonce: &str, own_id: &str) -> Option<
 
 #[cfg(test)]
 mod tests {
-  use super::{DiscoveryReplyIn, validate_reply};
+  use super::{
+    DiscoveryReplyIn, merge_peer_addresses, prioritize_reply_address, validate_reply,
+  };
+  use super::super::models::DiscoveredPeer;
+  use std::net::SocketAddr;
 
   fn valid_reply() -> DiscoveryReplyIn {
     DiscoveryReplyIn {
@@ -267,5 +305,45 @@ mod tests {
   #[test]
   fn never_lists_this_device_as_a_nearby_peer() {
     assert!(validate_reply(valid_reply(), "request-123", "remote-device").is_none());
+  }
+
+  #[test]
+  fn prefers_the_address_that_replied_on_the_active_lan() {
+    let mut peer = validate_reply(valid_reply(), "request-123", "self").unwrap();
+    prioritize_reply_address(&mut peer, "192.168.1.24:43873".parse::<SocketAddr>().unwrap());
+
+    assert_eq!(peer.addresses[0], "192.168.1.24:43872");
+    assert_eq!(peer.addresses[1], "192.168.43.1:43872");
+  }
+
+  #[test]
+  fn ignores_non_private_discovery_sources() {
+    let mut peer = validate_reply(valid_reply(), "request-123", "self").unwrap();
+    prioritize_reply_address(&mut peer, "8.8.8.8:43873".parse::<SocketAddr>().unwrap());
+
+    assert_eq!(peer.addresses[0], "192.168.43.1:43872");
+  }
+
+  #[test]
+  fn merges_other_interfaces_without_duplicate_addresses() {
+    let mut existing = DiscoveredPeer {
+      device_id: "remote-device".to_owned(),
+      device_name: "Windows".to_owned(),
+      device_type: "windows".to_owned(),
+      addresses: vec!["192.168.1.24:43872".to_owned()],
+    };
+    let incoming = DiscoveredPeer {
+      device_id: existing.device_id.clone(),
+      device_name: existing.device_name.clone(),
+      device_type: existing.device_type.clone(),
+      addresses: vec![
+        "192.168.1.24:43872".to_owned(),
+        "10.0.0.5:43872".to_owned(),
+      ],
+    };
+
+    merge_peer_addresses(&mut existing, incoming);
+
+    assert_eq!(existing.addresses, ["192.168.1.24:43872", "10.0.0.5:43872"]);
   }
 }

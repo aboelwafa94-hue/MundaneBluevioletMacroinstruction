@@ -186,7 +186,7 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
   const selectedRemoteSyncShare = remoteShares.find((share) => share.id === props.selectedRemoteSyncShareId);
   const syncRootsSelected = !!selectedLocalSyncShare && !!selectedRemoteSyncShare;
   const stateLabel: Record<LocalSyncConnectionState, [string, string]> = {
-    offline: ['غير متصل', 'Offline'], 'permission-required': ['الإذن مطلوب', 'Permission required'], starting: ['جارٍ بدء الاتصال المحلي', 'Starting local host'],
+    offline: ['غير متصل', 'Offline'], 'permission-required': ['الإذن مطلوب', 'Permission required'], starting: ['جارٍ تجهيز استقبال الاتصال', 'Starting local receiver'],
     host: ['هذا الجهاز يشارك على الشبكة المحلية', 'Hosting on local network'], connecting: ['جارٍ طلب الاتصال', 'Connecting'], connected: ['متصل بالجهاز المحدد', 'Connected to selected device'],
     disconnected: ['انقطع الاتصال', 'Disconnected'], error: ['تعذر الاتصال', 'Connection issue'],
   };
@@ -267,7 +267,7 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
             <div className="relative max-w-3xl">
               <p className="mb-2 text-xs font-semibold tracking-wide text-[hsl(var(--gold))]">بين أجهزتك فقط <span dir="ltr" className="ms-1 font-normal opacity-80">· Your devices only</span></p>
               <h2 className="font-display text-2xl leading-snug sm:text-3xl">ملفاتك تنتقل مباشرة،<br className="hidden sm:block" /> من جهاز إلى جهاز.</h2>
-              <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">يتم الاتصال عبر شبكة Wi‑Fi أو نقطة اتصال مشتركة. لا حساب سحابي ولا خادم وسيط؛ ولا يبدأ نقل ملف أو تطبيق مزامنة قبل اختيارك.</p>
+              <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">يتصل الجهازان مباشرة عبر Wi‑Fi المشترك أو الراوتر؛ التطبيق لا ينشئ Hotspot. إذا لم توجد شبكة مشتركة، يمكن تشغيل Hotspot يدوياً كخيار بديل. لا حساب سحابياً ولا خادماً وسيطاً، ولا يبدأ نقل ملف أو تطبيق مزامنة قبل اختيارك.</p>
               <div className="mt-5 flex flex-wrap gap-2.5">
                 {hostActive ? <Button data-testid="button-stop-local-host" variant="outline" onClick={props.onStopLocalHost} disabled={!props.onStopLocalHost || isBusy} className={actionClass}><WifiOff className="size-4" aria-hidden="true" /> إيقاف المشاركة <span dir="ltr" className="text-[10px] opacity-70">Stop host</span></Button> :
                   <Button data-testid="button-start-local-host" onClick={props.onStartLocalHost} disabled={!props.onStartLocalHost || isBusy} className={actionClass}><Wifi className="size-4" aria-hidden="true" /> إتاحة هذا الجهاز <span dir="ltr" className="text-[10px] opacity-80">Make available</span></Button>}
@@ -286,7 +286,7 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
 
           <div data-testid="panel-local-safety" className="rounded-2xl border border-[hsl(var(--gold)/.25)] bg-[hsl(var(--gold)/.06)] p-5">
             <div className="mb-3 flex items-center gap-2 text-[hsl(var(--gold))]"><ShieldCheck aria-hidden="true" className="size-5" /><h2 className="font-semibold">اتصال واضح الحدود</h2></div>
-            <p className="text-sm leading-6 text-muted-foreground">للربط يدوياً، أدخل عنوان IP للمضيف وقارن بصمة الشهادة الظاهرة على شاشته. لا تُرسل رمز الربط إلا بعد تطابق البصمة. يجب أن يكون الجهازان على الشبكة نفسها؛ عزل العملاء في الراوتر أو نقطة الاتصال يمنع الاتصال.</p>
+            <p className="text-sm leading-6 text-muted-foreground">للربط يدوياً، أدخل عنوان IP للمضيف وقارن بصمة الشهادة الظاهرة على شاشته. لا تُرسل رمز الربط إلا بعد تطابق البصمة. عند استخدام الراوتر نفسه لا تشغّل Hotspot. عزل الأجهزة في الراوتر قد يمنع الاتصال؛ وإذا كان Windows هو المضيف، اسمح للتطبيق عبر Windows Defender Firewall على شبكة خاصة فقط، ولا توقف الجدار الناري أو تفتح منفذاً عاماً.</p>
             <div className="mt-4 flex items-start gap-2 border-t border-[hsl(var(--gold)/.18)] pt-3 text-xs leading-5 text-muted-foreground"><LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[hsl(var(--gold))]" /><span>تظهر هنا الأجهزة والملفات فقط عندما يوفّر التطبيق حالتها الفعلية.</span></div>
           </div>
         </section>
@@ -397,7 +397,7 @@ export function LocalSyncScreen(props: LocalSyncScreenProps) {
             <div className="divide-y divide-border">
               <div className="flex items-center gap-3 py-4 first:pt-0"><span className="grid size-10 place-items-center rounded-xl bg-secondary text-[hsl(var(--petrol))]"><Router className="size-5" aria-hidden="true" /></span><div className="min-w-0 flex-1"><p className="text-sm font-medium">المضيف المحلي</p><p className="mt-1 text-xs text-muted-foreground">اتصال مباشر عبر الشبكة المحلية، دون وسيط بعيد.</p></div>{hostActive ? <Button variant="outline" data-testid="button-settings-stop-host" onClick={props.onStopLocalHost} disabled={!props.onStopLocalHost || isBusy} className={actionClass}>إيقاف</Button> : <Button data-testid="button-settings-start-host" onClick={props.onStartLocalHost} disabled={!props.onStartLocalHost || isBusy} className={actionClass}>إتاحة الجهاز</Button>}</div>
               <div className="flex items-center gap-3 py-4"><span className="grid size-10 place-items-center rounded-xl bg-secondary text-[hsl(var(--gold))]"><CloudOff className="size-5" aria-hidden="true" /></span><div><p className="text-sm font-medium">حساب سحابي</p><p className="mt-1 text-xs text-muted-foreground">غير مستخدم لهذا الاتصال.</p></div><span data-testid="status-no-cloud" className="ms-auto rounded-full bg-secondary px-2.5 py-1 text-[10px] text-muted-foreground">محلي فقط · Local only</span></div>
-              <div className="flex items-center gap-3 py-4"><span className="grid size-10 place-items-center rounded-xl bg-secondary text-muted-foreground"><Wifi className="size-5" aria-hidden="true" /></span><div><p className="text-sm font-medium">الشبكة الحالية</p><p className="mt-1 text-xs leading-5 text-muted-foreground">يجب أن تكون الأجهزة على Wi‑Fi أو نقطة اتصال مشتركة. قد يمنع عزل العملاء الاتصال المباشر.</p></div></div>
+              <div className="flex items-center gap-3 py-4"><span className="grid size-10 place-items-center rounded-xl bg-secondary text-muted-foreground"><Wifi className="size-5" aria-hidden="true" /></span><div><p className="text-sm font-medium">الشبكة الحالية</p><p className="mt-1 text-xs leading-5 text-muted-foreground">الأفضل اتصال الجهازين بالراوتر نفسه؛ لا يلزم Hotspot حينها. يُستخدم Hotspot يدوياً فقط عند غياب شبكة مشتركة. قد يمنع عزل الأجهزة الاتصال المباشر.</p></div></div>
             </div>
             <div data-testid="notice-manual-pairing" className="mt-4 flex items-start gap-3 rounded-xl border border-[hsl(var(--gold)/.25)] bg-[hsl(var(--gold)/.06)] p-3.5 text-xs leading-5 text-muted-foreground"><CircleHelp aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[hsl(var(--gold))]" /><p>استخدم عنوان IP للمضيف، وقارن بصمة الشهادة مع شاشة المضيف، ثم أدخل رمز الربط يدوياً بعد التطابق. يجب أن تسمح الشبكة بالاتصال المباشر؛ لا يتجاوز ذلك عزل العملاء.</p></div>
           </Card>

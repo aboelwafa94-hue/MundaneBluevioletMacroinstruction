@@ -39,6 +39,7 @@ The first version is a browser development prototype, not a native EXE. It is in
 - PDF image reuse must be keyed by document generation, page, zoom, and rotation. Cache eviction must never touch saved annotations, pen strokes, or source files.
 - Arabic-first RTL with optional English labels; dark navy, petrol green, restrained gold.
 - No account, cloud sync, analytics, remote API, or server-side document storage. Documents and annotations must stay local.
+- Local Sync is direct LAN-first between Android and Windows: never create a hotspot automatically, and use a manually enabled hotspot only when no shared Wi-Fi exists. Preserve TLS certificate pinning, pairing, and transfer verification. For Windows firewall failures, guide users to allow the app on Private networks only; never disable the firewall or open broad/public ports.
 - The user uses a touch/thermal stylus with a device called TACT on Windows. Do not assume it exposes a true pen, pressure, eraser, or palm rejection; mouse/touch fallback must remain usable.
 - The user teaches with a wireless air-mouse/keyboard remote. Its exact button capabilities are unknown; capture only keys Windows and the browser actually expose.
 

@@ -260,15 +260,25 @@ export function LocalSyncPairingDialog({
   };
 
   const useDiscoveredPeer = (peer: DiscoveredLocalPeer) => {
-    const address = peer.addresses[0];
-    if (!address) return;
-    setManualAddress(address);
+    const [firstAddress] = peer.addresses;
+    if (!firstAddress) return;
+    setManualAddress(firstAddress);
     setManualCode('');
     setManualPreview(undefined);
     setFingerprintConfirmed(false);
     setLocalError(undefined);
     setMode('manual');
-    void verifyManualAddress(address, peer.deviceId);
+    void (async () => {
+      for (const address of peer.addresses) {
+        const preview = await onPreviewPeer(address);
+        if (preview?.deviceId !== peer.deviceId) continue;
+        setManualAddress(preview.address);
+        setManualPreview(preview);
+        setLocalError(undefined);
+        return;
+      }
+      setLocalError('لم نتمكن من الوصول إلى أي عنوان لهذا الجهاز. تأكد من الشبكة نفسها وعزل الأجهزة، واسمح للتطبيق في Windows Firewall على شبكة خاصة إذا كان Windows هو المضيف. لا يلزم Hotspot عند استخدام الراوتر نفسه.');
+    })();
   };
 
   const connectScannedPeer = async () => {
@@ -419,7 +429,7 @@ export function LocalSyncPairingDialog({
           </div> : <div data-testid="state-nearby-peers-empty" className="rounded-xl border border-dashed border-border bg-secondary/25 p-5 text-center">
             <Network className="mx-auto mb-2 size-7 text-muted-foreground" aria-hidden="true" />
             <p className="font-medium">{discovering ? 'جارٍ البحث عن أجهزة قريبة…' : 'لم يظهر جهاز قريب'}</p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">{discoveryError || 'قد تمنع الشبكة الاتصال بين الأجهزة. تأكد أن الجهاز الآخر أتاح الاتصال، أو جرّب نقطة اتصال مختلفة، أو استخدم QR أو الربط اليدوي.'}</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{discoveryError || 'تأكد أن الجهاز الآخر أتاح الاتصال وأن الجهازين على الشبكة نفسها. إذا كان Windows هو المضيف، اسمح للتطبيق عبر جدار الحماية على شبكة خاصة. لا تحتاج إلى Hotspot عند استخدام الراوتر نفسه؛ ويمكنك الربط عبر QR أو عنوان IP.'}</p>
           </div>}
         </div>}
 

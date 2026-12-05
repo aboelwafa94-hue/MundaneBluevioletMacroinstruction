@@ -29,7 +29,10 @@ test('rejects expired, public-address, and unrelated QR data', () => {
 import { readFileSync } from 'node:fs';
 
 const serverRs = readFileSync(new URL('../../src-tauri/src/local_sync/server.rs', import.meta.url), 'utf8');
+const discoveryRs = readFileSync(new URL('../../src-tauri/src/local_sync/discovery.rs', import.meta.url), 'utf8');
 const syncPage = readFileSync(new URL('../pages/local-sync.tsx', import.meta.url), 'utf8');
+const pairingDialog = readFileSync(new URL('../components/local-sync-pairing-dialog.tsx', import.meta.url), 'utf8');
+const localSyncScreen = readFileSync(new URL('../components/local-sync-screen.tsx', import.meta.url), 'utf8');
 
 test('the local host readiness probe can never hang the start call', () => {
   assert.match(serverRs, /const HOST_PROBE_TIMEOUT_MS: u64 = 1500;/);
@@ -87,8 +90,23 @@ test('a late host start repairs the offline state after the UI fallback', () => 
 });
 
 test('the QR panel explains when the host goes offline instead of spinning forever', () => {
-  const pairingDialog = readFileSync(new URL('../components/local-sync-pairing-dialog.tsx', import.meta.url), 'utf8');
   assert.match(pairingDialog, /state-local-qr-host-unavailable/);
   assert.match(pairingDialog, /!host\s*\?[\s\S]{0,220}جارٍ إتاحة هذا الجهاز على الشبكة/);
   assert.match(pairingDialog, /button-pair-show-qr[\s\S]*?void showPairingQr\(\)/);
+});
+
+test('discovery prioritizes the responding LAN interface and keeps alternate routes', () => {
+  assert.match(discoveryRs, /prioritize_reply_address\(&mut peer, sender\)/);
+  assert.match(discoveryRs, /format!\("\{sender_ip\}:\{TLS_PORT\}"\)/);
+  assert.match(discoveryRs, /merge_peer_addresses\(entry\.get_mut\(\), peer\)/);
+  assert.match(pairingDialog, /for \(const address of peer\.addresses\)/);
+  assert.match(pairingDialog, /preview\?\.deviceId !== peer\.deviceId/);
+  assert.match(serverRs, /ready_addresses\.truncate\(MAX_HOST_ADDRESSES\)/);
+});
+
+test('the sync guidance prefers the shared router and gives safe Windows firewall steps', () => {
+  assert.match(localSyncScreen, /التطبيق لا ينشئ Hotspot/);
+  assert.match(localSyncScreen, /لا توقف الجدار الناري أو تفتح منفذاً عاماً/);
+  assert.match(syncPage, /Windows Defender Firewall على شبكة خاصة فقط/);
+  assert.match(serverRs, /network_failure_message/);
 });

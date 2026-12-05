@@ -408,7 +408,7 @@ export default function LocalSyncPage() {
         const result = await invokeLocalRuntime<NativeDiscoveredPeer[]>(nativeApp, 'local_sync_discover_peers');
         setDiscoveredPeers(result);
         if (!result.length) {
-          setDiscoveryError('لم يرد أي جهاز خلال مهلة البحث. تأكد أن الجهاز الآخر أتاح الاتصال، أو جرّب شبكة لا تعزل الأجهزة.');
+          setDiscoveryError('لم يصل رد من جهاز آخر على الشبكة المحلية. تأكد أن الجهاز الآخر أتاح الاتصال وأنهما على شبكة Wi‑Fi نفسها. إذا كان Windows هو المضيف، اسمح للتطبيق عبر Windows Defender Firewall على شبكة خاصة فقط. قد يمنع عزل الأجهزة في الراوتر الاتصال. لا تحتاج إلى Hotspot إذا كان الجهازان على الراوتر نفسه.');
         }
       } catch (error) {
         setDiscoveryError(friendlyError(error));

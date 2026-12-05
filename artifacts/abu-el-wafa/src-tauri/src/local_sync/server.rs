@@ -43,6 +43,7 @@ const PAIRING_LIFETIME_MS: u64 = 10 * 60 * 1000;
 const DISCOVERY_START_TIMEOUT_MS: u64 = 1500;
 const HOST_READY_TIMEOUT_MS: u64 = 4000;
 const HOST_READY_RETRY_MS: u64 = 100;
+const MAX_HOST_ADDRESSES: usize = 8;
 
 #[derive(Clone)]
 struct ServerContext {
@@ -163,7 +164,10 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
     pairing.requests.clear();
   }
 
+  published_addresses.truncate(MAX_HOST_ADDRESSES);
   let address_label = published_addresses.join("  ·  ");
+  let mut advertised_addresses = addresses.clone();
+  advertised_addresses.truncate(MAX_HOST_ADDRESSES);
   // Device discovery is optional: a slow or unavailable UDP bind must not prevent
   // the host, QR pairing, or manual IP pairing from becoming available.
   let discovery_error = match timeout(
@@ -181,7 +185,7 @@ pub async fn start_host(runtime: &LocalSyncRuntime) -> Result<(), String> {
   };
   let host = HostRuntime {
     address_label,
-    addresses: addresses.clone(),
+    addresses: advertised_addresses,
     fingerprint,
     discovery_error,
     handles,
@@ -369,7 +373,7 @@ pub async fn connect_peer(
     .json(&request)
     .send()
     .await
-    .map_err(|_| "تعذر إرسال طلب الربط على الشبكة المحلية.".to_string())?
+    .map_err(safe_http_error)?
     .error_for_status()
     .map_err(|error| format!("رفض الجهاز طلب الربط: {}", safe_http_error(error)))?
     .json()
@@ -389,7 +393,7 @@ pub async fn connect_peer(
       ))
       .send()
       .await
-      .map_err(|_| "انقطع الاتصال أثناء انتظار موافقة الجهاز.".to_string())?
+      .map_err(safe_http_error)?
       .error_for_status()
       .map_err(|_| "انتهى طلب الربط على الجهاز الآخر.".to_string())?
       .json()
@@ -460,7 +464,7 @@ pub async fn remote_shares(runtime: &LocalSyncRuntime, peer_id: &str) -> Result<
     .bearer_auth(peer.access_token.as_deref().ok_or_else(|| "لا يوجد مفتاح للجهاز المحدد.".to_string())?)
     .send()
     .await
-    .map_err(|_| "تعذر الاتصال بالجهاز الموثوق.".to_string())?
+    .map_err(safe_http_error)?
     .error_for_status()
     .map_err(|error| format!("تعذر عرض المجلدات المشتركة: {}", safe_http_error(error)))?;
   response.json().await.map_err(|_| "وصلت قائمة غير صالحة من الجهاز الآخر.".into())
@@ -480,7 +484,7 @@ pub async fn remote_browse(
     .bearer_auth(token)
     .send()
     .await
-    .map_err(|_| "تعذر فتح المجلد المشترك على الجهاز الآخر.".to_string())?
+    .map_err(safe_http_error)?
     .error_for_status()
     .map_err(|error| format!("تعذر فتح المجلد المشترك: {}", safe_http_error(error)))?
     .json()
@@ -501,7 +505,7 @@ pub async fn remote_manifest(
     .bearer_auth(token)
     .send()
     .await
-    .map_err(|_| "تعذر قراءة قائمة الملفات للمزامنة.".to_string())?
+    .map_err(safe_http_error)?
     .error_for_status()
     .map_err(|error| format!("تعذر تجهيز معاينة الملفات: {}", safe_http_error(error)))?
     .json()
@@ -523,7 +527,7 @@ pub async fn remote_download(
     .bearer_auth(token)
     .send()
     .await
-    .map_err(|_| "تعذر تنزيل الملف من الجهاز الآخر.".to_string())?
+    .map_err(safe_http_error)?
     .error_for_status()
     .map_err(|error| format!("تعذر تنزيل الملف: {}", safe_http_error(error)))?;
   let size = response
@@ -597,11 +601,11 @@ pub async fn remote_upload(
     .body(body)
     .send()
     .await
-    .map_err(|_| {
+    .map_err(|error| {
       if cancellation.is_cancelled() {
         "أُلغيت عملية النقل.".to_string()
       } else {
-        "تعذر إرسال الملف إلى الجهاز الآخر.".to_string()
+        safe_http_error(error)
       }
     })?;
   if cancellation.is_cancelled() {
@@ -1011,11 +1015,14 @@ async fn check_host_listeners(runtime: &LocalSyncRuntime) -> Result<(), String> 
       );
       (ip, secure_result, certificate_result)
     })).await;
-    let ready_addresses = probes.into_iter()
+    let mut ready_addresses = probes.into_iter()
       .filter_map(|(ip, secure, certificate)| listener_probe_succeeded(&secure, &certificate).then_some(ip))
       .collect::<Vec<_>>();
 
     if !ready_addresses.is_empty() {
+      // Keep all interface listeners active, but bound the address list shown
+      // in the pairing QR and discovery packets.
+      ready_addresses.truncate(MAX_HOST_ADDRESSES);
       let address_label = ready_addresses.iter()
         .map(|ip| format!("{ip}:{TLS_PORT}"))
         .collect::<Vec<_>>()
@@ -1075,9 +1082,7 @@ async fn fetch_remote_certificate(ip: Ipv4Addr, port: u16) -> Result<Vec<u8>, St
     .get(url)
     .send()
     .await
-    .map_err(|_| {
-      "تعذر الوصول إلى الجهاز. تأكد من اتصال الجهازين بالشبكة نفسها، وأن عزل الأجهزة أو جدار الحماية لا يمنع الاتصال. جرّب نقطة اتصال أو شبكة أخرى تسمح بالتواصل المحلي.".to_string()
-    })?
+    .map_err(safe_http_error)?
     .error_for_status()
     .map_err(|_| "الجهاز لم يرسل شهادة اتصال صالحة.".to_string())?;
   let bytes = response
@@ -1107,7 +1112,7 @@ async fn fetch_remote_identity(client: &Client, port: u16) -> Result<RemoteIdent
     .get(format!("https://local-sync:{port}/v1/identity"))
     .send()
     .await
-    .map_err(|_| "تعذر تأكيد هوية الجهاز على الاتصال المشفر.".to_string())?
+    .map_err(safe_http_error)?
     .error_for_status()
     .map_err(|_| "تعذر تأكيد هوية الجهاز.".to_string())?
     .json()
@@ -1201,10 +1206,63 @@ fn safe_http_error(error: reqwest::Error) -> String {
   if error.status().is_some_and(|status| status == StatusCode::UNAUTHORIZED) {
     return "تعذر التحقق من الجهاز. أعد الربط أو تحقق من الثقة.".into();
   }
+  if error.is_timeout() || error.is_connect() {
+    let details = format!("{error:#}").to_ascii_lowercase();
+    if let Some(message) = network_failure_message(error.is_timeout(), &details) {
+      return message.to_owned();
+    }
+  }
   error
     .status()
     .map(|status| format!("رمز الاستجابة {}", status.as_u16()))
     .unwrap_or_else(|| "تحقق من الشبكة المحلية ثم أعد المحاولة.".into())
+}
+
+fn network_failure_message(is_timeout: bool, details: &str) -> Option<&'static str> {
+  if is_timeout {
+    return Some(
+      "انتهت مهلة الاتصال أو نقل البيانات. تحقق من بقاء الجهازين على الشبكة المحلية نفسها. إذا حدث ذلك عند بدء الاتصال وكان المضيف Windows، اسمح للتطبيق عبر Windows Defender Firewall على شبكة خاصة فقط؛ لا توقف الجدار الناري ولا تفتح منفذاً عاماً. عزل الأجهزة في الراوتر قد يمنع الاتصال. لا تحتاج إلى Hotspot إذا كان الجهازان على الراوتر نفسه.",
+    );
+  }
+  if details.contains("certificate")
+    || details.contains("invalid peer certificate")
+    || details.contains("tls")
+  {
+    return Some(
+      "تعذر التحقق من شهادة الجهاز المشفرة. لا توافق على بصمة مختلفة؛ أعد الربط فقط بعد مقارنة البصمة على الجهازين.",
+    );
+  }
+  if details.contains("connection refused")
+    || details.contains("actively refused")
+    || details.contains("10061")
+  {
+    return Some(
+      "وصل الطلب إلى عنوان الجهاز لكن منفذ المزامنة رفضه. أعد إتاحة الجهاز وتأكد من أن عنوانه لم يتغير.",
+    );
+  }
+  if details.contains("network is unreachable")
+    || details.contains("no route to host")
+    || details.contains("host is unreachable")
+    || details.contains("unreachable network")
+    || details.contains("10051")
+    || details.contains("10065")
+  {
+    return Some(
+      "لا يوجد مسار إلى عنوان الجهاز. تأكد من اتصال الجهازين بالشبكة المحلية نفسها، وأوقف VPN مؤقتاً إن كان يغيّر المسار. لا يلزم Hotspot عند وجود راوتر مشترك.",
+    );
+  }
+  if details.contains("permission denied")
+    || details.contains("operation not permitted")
+    || details.contains("access denied")
+    || details.contains("10013")
+  {
+    return Some(
+      "رفض النظام اتصال الشبكة المحلية. امنح إذن الشبكة المحلية إذا طلبه النظام، ثم أعد المحاولة.",
+    );
+  }
+  Some(
+    "تعذر الوصول إلى الجهاز على الشبكة المحلية. تحقق من عنوان IP، ومن عزل الأجهزة في الراوتر، ومن سماح Windows Defender Firewall للتطبيق على شبكة خاصة إذا كان Windows هو المضيف.",
+  )
 }
 
 #[derive(Debug)]
@@ -1243,7 +1301,10 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
-  use super::{constant_time_str_eq, listener_probe_succeeded, normalize_fingerprint, parse_address, TLS_PORT};
+  use super::{
+    constant_time_str_eq, listener_probe_succeeded, network_failure_message,
+    normalize_fingerprint, parse_address, TLS_PORT,
+  };
   use std::net::Ipv4Addr;
 
   #[test]
@@ -1275,5 +1336,14 @@ mod tests {
     assert!(listener_probe_succeeded(&Ok(()), &Ok(())));
     assert!(!listener_probe_succeeded(&Err("secure port unavailable".into()), &Ok(())));
     assert!(!listener_probe_succeeded(&Ok(()), &Err("certificate port unavailable".into())));
+  }
+
+  #[test]
+  fn network_failures_explain_firewall_routing_and_listener_states() {
+    assert!(network_failure_message(true, "").unwrap().contains("Windows Defender Firewall"));
+    assert!(network_failure_message(false, "connection refused").unwrap().contains("منفذ المزامنة"));
+    assert!(network_failure_message(false, "network is unreachable").unwrap().contains("لا يوجد مسار"));
+    assert!(network_failure_message(false, "permission denied").unwrap().contains("إذن الشبكة المحلية"));
+    assert!(network_failure_message(false, "invalid peer certificate").unwrap().contains("لا توافق على بصمة مختلفة"));
   }
 }
