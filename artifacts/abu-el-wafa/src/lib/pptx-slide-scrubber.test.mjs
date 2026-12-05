@@ -19,6 +19,10 @@ test('pptx fullscreen reuses the PDF page scrubber as a slide scrubber', async (
   );
   assert.match(workspace, /const pageScrubberEnabled = pdfPageScrubberEnabled \|\| pptxSlideScrubberEnabled;/);
   assert.match(workspace, /\{pageScrubberEnabled && \(\s*<PdfPageScrubber/);
+  assert.match(workspace, /revealOnPageChange=\{!pptxSlideScrubberEnabled\}/);
+  assert.match(scrubber, /revealOnPageChange\?: boolean;/);
+  assert.match(scrubber, /revealOnPageChange = true,/);
+  assert.match(scrubber, /if \(revealOnPageChange\) revealTemporarily\(\);/);
 
   // Same placement as the PDF rail; the right-edge slide arrow moves in instead.
   assert.match(workspace, /rightOffset=\{0\}/);

@@ -8171,6 +8171,7 @@ function Workspace({
             readerRef={containerRef}
             isFullscreen={isFs}
             rightOffset={0}
+            revealOnPageChange={!pptxSlideScrubberEnabled}
             label={(currentPage, totalPages) => pptxSlideScrubberEnabled ? t(
               `مقبض الشرائح: الشريحة ${currentPage} من ${totalPages}. اسحبه للتنقل أو اضغط عليه لإدخال رقم.`,
               `Slide scrubber: slide ${currentPage} of ${totalPages}. Drag to navigate or activate to enter a slide.`,

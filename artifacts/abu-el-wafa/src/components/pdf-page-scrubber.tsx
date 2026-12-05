@@ -24,6 +24,7 @@ type PdfPageScrubberProps = {
   // Vertical rail only: extra distance from the reader's right edge, used when another
   // right-edge control (the PPTX slide arrows) occupies the edge itself.
   rightOffset?: number;
+  revealOnPageChange?: boolean;
   label: (page: number, pageCount: number) => string;
   onNavigate: (page: number) => void;
 };
@@ -39,6 +40,7 @@ export function PdfPageScrubber({
   readerRef,
   isFullscreen,
   rightOffset = 0,
+  revealOnPageChange = true,
   label,
   onNavigate,
 }: PdfPageScrubberProps) {
@@ -103,8 +105,8 @@ export function PdfPageScrubber({
   useEffect(() => {
     setPreviewPage(page);
     if (!pageInputOpenRef.current) setPageInputValue(String(page));
-    revealTemporarily();
-  }, [page, revealTemporarily]);
+    if (revealOnPageChange) revealTemporarily();
+  }, [page, revealOnPageChange, revealTemporarily]);
 
   useEffect(() => () => clearHideTimer(), [clearHideTimer]);
 
