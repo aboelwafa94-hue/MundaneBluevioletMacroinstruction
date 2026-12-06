@@ -417,7 +417,7 @@ export function useInputMode(
   const previousTap = useRef<GestureTap | null>(null);
   const gestureSettingsRef = useRef(tactGestureSettings);
   gestureSettingsRef.current = tactGestureSettings;
-  const androidPenHold = useRef<TactGestureCandidate | null>(null);
+  const passiveWriteHold = useRef<TactGestureCandidate | null>(null);
   const gestureActionRef = useRef(onTactGestureAction);
   gestureActionRef.current = onTactGestureAction;
   const gestureAvailableRef = useRef(tactGesturesAvailable);
@@ -956,35 +956,41 @@ export function useInputMode(
     }
     return candidate;
   };
-  const clearAndroidPenHold = () => {
-    const hold = androidPenHold.current;
+  const clearPassiveWriteHold = () => {
+    const hold = passiveWriteHold.current;
     if (!hold) return;
     if (hold.timer != null) window.clearTimeout(hold.timer);
     if (hold.frame != null) cancelAnimationFrame(hold.frame);
     if (hold.replayStarted) dispatchTactGestureReplay(hold, 'pointercancel', hold.lastEvent);
     hold.restoreTemporaryTool?.();
-    androidPenHold.current = null;
+    passiveWriteHold.current = null;
   };
-  // Android pen long press: passive until it fires. Ink starts on pen-down with
-  // native samples; if the pen stays still, the tiny native dot is cancelled and
-  // the same contact continues with the temporary tool until pen-up.
-  const beginAndroidPenHold = (e: ReactPointerEvent<HTMLDivElement>) => {
-    clearAndroidPenHold();
+  // Keep normal pen/mouse writing native and immediate. Only after a still hold
+  // fires do we cancel the original stroke and replay the same contact with the
+  // temporary tool. Buffering Windows pen input here delays every ordinary stroke.
+  const beginPassiveWriteHold = (e: ReactPointerEvent<HTMLDivElement>) => {
+    clearPassiveWriteHold();
     const settings = gestureSettingsRef.current;
     const sample = pointerSnapshot(e.nativeEvent);
     const hold: TactGestureCandidate = {
-      id: e.pointerId, replayPointerId: nextTactReplayPointerId--, pointerType: 'pen',
+      id: e.pointerId, replayPointerId: nextTactReplayPointerId--, pointerType: e.pointerType as 'mouse' | 'pen',
       target: e.target, down: sample, lastEvent: sample,
       x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
       startedAt: performance.now(), timer: null, frame: null, fired: false,
       writeBuffer: true, replayStarted: false, replayMode: null, bufferedMoves: [], restoreTemporaryTool: null,
     };
-    androidPenHold.current = hold;
+    passiveWriteHold.current = hold;
     hold.timer = window.setTimeout(() => {
-      if (androidPenHold.current !== hold || hold.fired) return;
+      if (passiveWriteHold.current !== hold || hold.fired) return;
       hold.timer = null;
       const distance = Math.hypot(hold.lastX - hold.x, hold.lastY - hold.y);
-      if (!shouldRecognizeLongPress(gestureSettingsRef.current, modeRef.current, 'pen', performance.now() - hold.startedAt, distance)) return;
+      if (!shouldRecognizeLongPress(
+        gestureSettingsRef.current,
+        modeRef.current,
+        hold.pointerType,
+        performance.now() - hold.startedAt,
+        distance,
+      )) return;
       hold.fired = true;
       androidPenTapPassive.current = null;
       androidLastPenTap.current = null;
@@ -997,7 +1003,7 @@ export function useInputMode(
       hold.restoreTemporaryTool = typeof restore === 'function' ? restore : null;
       hold.frame = requestAnimationFrame(() => {
         hold.frame = null;
-        if (androidPenHold.current !== hold) return;
+        if (passiveWriteHold.current !== hold) return;
         if (!startTactGestureReplay(hold, hold.restoreTemporaryTool ? 'temporary' : 'original')) {
           hold.restoreTemporaryTool?.();
           hold.restoreTemporaryTool = null;
@@ -1102,11 +1108,16 @@ export function useInputMode(
       && !pan.current
       && canStartTactGesture(pointerMode, e.pointerType, primaryContact, gestureSettingsRef.current)
       && (pointerMode !== 'write' || windowsDesktopInput);
-    if (pointerMode === 'write' && androidAutoRouting && e.pointerType === 'pen' && e.button === 0
-      && gestureAvailableRef.current && gestureSettingsRef.current.longPress.enabled
+    const passiveWriteShortcut = pointerMode === 'write'
+      && (androidAutoRouting || windowsDesktopInput)
+      && (e.pointerType === 'pen' || (windowsDesktopInput && e.pointerType === 'mouse'))
+      && primaryContact
+      && gestureAvailableRef.current
+      && gestureSettingsRef.current.longPress.enabled
       && isTemporaryTactToolAction(gestureSettingsRef.current.longPress.action)
-      && typeof PointerEvent === 'function') {
-      beginAndroidPenHold(e);
+      && typeof PointerEvent === 'function';
+    if (passiveWriteShortcut) {
+      beginPassiveWriteHold(e);
     }
     if (pointerMode === 'write') {
       // Suppress concurrent fallback contacts only while a real pen is down.
@@ -1117,7 +1128,8 @@ export function useInputMode(
       if (supportsGesture
         && gestureSettingsRef.current.longPress.enabled
         && isTemporaryTactToolAction(gestureSettingsRef.current.longPress.action)
-        && typeof PointerEvent === 'function') {
+        && typeof PointerEvent === 'function'
+        && passiveWriteHold.current?.id !== e.pointerId) {
         const candidate = beginTactGestureCandidate(e, true);
         if (e.pointerType === 'pen') setActiveStylusPointer(e.pointerId);
         e.preventDefault();
@@ -1200,7 +1212,7 @@ export function useInputMode(
   };
   const onPointerMoveCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (replayedAndroidPenEvents.has(e.nativeEvent) || replayedTactGestureEvents.has(e.nativeEvent)) return;
-    const penHold = androidPenHold.current;
+    const penHold = passiveWriteHold.current;
     if (penHold?.id === e.pointerId) {
       penHold.lastX = e.clientX;
       penHold.lastY = e.clientY;
@@ -1216,7 +1228,7 @@ export function useInputMode(
       }
       if (Math.hypot(e.clientX - penHold.x, e.clientY - penHold.y) > TACT_GESTURE_MOVE_TOLERANCE_PX) {
         if (penHold.timer != null) window.clearTimeout(penHold.timer);
-        androidPenHold.current = null;
+        passiveWriteHold.current = null;
       }
     }
     const passiveTap = androidPenTapPassive.current;
@@ -1403,18 +1415,18 @@ export function useInputMode(
   };
   const finishPointer = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (replayedAndroidPenEvents.has(e.nativeEvent) || replayedTactGestureEvents.has(e.nativeEvent)) return;
-    const penHold = androidPenHold.current;
+    const penHold = passiveWriteHold.current;
     if (penHold?.id === e.pointerId) {
       if (!penHold.fired) {
         if (penHold.timer != null) window.clearTimeout(penHold.timer);
-        androidPenHold.current = null;
+        passiveWriteHold.current = null;
       } else {
         if (penHold.frame != null) cancelAnimationFrame(penHold.frame);
         if (penHold.replayStarted) {
           dispatchTactGestureReplay(penHold, e.type === 'pointerup' ? 'pointerup' : 'pointercancel', pointerSnapshot(e.nativeEvent));
         }
         penHold.restoreTemporaryTool?.();
-        androidPenHold.current = null;
+        passiveWriteHold.current = null;
         androidPenTapPassive.current = null;
         finishStylusPointer(e.pointerId, e.pointerType, e.type);
         e.preventDefault();
