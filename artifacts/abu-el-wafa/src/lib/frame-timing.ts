@@ -8,10 +8,9 @@
  */
 export const FRAME_TIMING_KEY = 'aew:frame-timing';
 
-/** Reference thresholds for 60Hz; session metrics also adapt to observed cadence. */
-export const FRAME_SLOW_MS = 20;
-/** Reference threshold for a visible hitch at 60Hz. */
-export const FRAME_JANK_MS = 33.4;
+/** Relative to the best stable requestAnimationFrame cadence in this scroll sample. */
+export const FRAME_SLOW_MULTIPLIER = 1.25;
+export const FRAME_JANK_MULTIPLIER = 1.5;
 /** Sampling stops this long after the last scroll event. */
 export const FRAME_TIMING_IDLE_MS = 260;
 /** Do not count stationary frames after scrolling has paused. */
@@ -23,15 +22,44 @@ export interface FrameTimingSummary {
   frames: number;
   /** Average requestAnimationFrame callbacks delivered per second while scrolling. */
   fps: number;
+  /** Mean interval between delivered requestAnimationFrame callbacks. */
+  averageFrameMs: number | null;
   p50: number;
   p95: number;
+  p99: number | null;
   max: number;
+  /** Best stable callback cadence observed during the sample, not a panel specification. */
+  observedRafHz: number | null;
   /** Frame intervals substantially slower than the observed cadence. */
   slow: number;
   /** Hitching intervals substantially slower than the observed cadence. */
   jank: number;
   /** Estimated display refresh opportunities missed between callbacks. */
   missed: number;
+  /** Input event to the next rAF callback. This is a proxy, not photon/display latency. */
+  touchToRafP50Ms: number | null;
+  touchToRafP95Ms: number | null;
+  touchToRafP99Ms: number | null;
+  touchSamples: number;
+  /** Byte estimates captured when the scroll sample ends. */
+  pdfCacheBytes: number | null;
+  pdfCacheBudgetBytes: number | null;
+  liveCanvasBytes: number | null;
+  jsHeapUsedBytes: number | null;
+  androidAvailableBytes: number | null;
+  androidTotalBytes: number | null;
+  androidMemorySampleAgeMs: number | null;
+}
+
+export interface FrameTimingExtras {
+  touchToRafMs?: number[];
+  pdfCacheBytes?: number;
+  pdfCacheBudgetBytes?: number;
+  liveCanvasBytes?: number;
+  jsHeapUsedBytes?: number;
+  androidAvailableBytes?: number;
+  androidTotalBytes?: number;
+  androidMemorySampleAgeMs?: number;
 }
 
 function round(value: number): number {
@@ -58,23 +86,45 @@ export function framePercentile(deltas: number[], percentile: number): number {
 }
 
 /** Summarise one scroll session. Returns null when there is not enough to report. */
-export function summarizeFrameTimestamps(timestamps: number[], at = Date.now()): FrameTimingSummary | null {
+export function summarizeFrameTimestamps(
+  timestamps: number[],
+  at = Date.now(),
+  extras: FrameTimingExtras = {},
+): FrameTimingSummary | null {
   const deltas = frameDeltas(timestamps);
   if (deltas.length < 3) return null;
   const p50 = framePercentile(deltas, 0.5);
   const averageFrameMs = deltas.reduce((sum, delta) => sum + delta, 0) / deltas.length;
-  const slowThreshold = p50 * 1.25;
-  const jankThreshold = p50 * 1.5;
+  const cadenceFrameMs = framePercentile(deltas, 0.2);
+  const slowThreshold = cadenceFrameMs * FRAME_SLOW_MULTIPLIER;
+  const jankThreshold = cadenceFrameMs * FRAME_JANK_MULTIPLIER;
+  const touchSamples = (extras.touchToRafMs ?? []).filter((sample) => Number.isFinite(sample) && sample >= 0);
+  const optionalBytes = (value: number | undefined) => Number.isFinite(value) && Number(value) >= 0
+    ? Math.round(Number(value)) : null;
   return {
     at,
     frames: deltas.length,
     fps: Math.round(1000 / averageFrameMs),
+    averageFrameMs: round(averageFrameMs),
     p50,
     p95: framePercentile(deltas, 0.95),
+    p99: framePercentile(deltas, 0.99),
     max: round(Math.max(...deltas)),
+    observedRafHz: cadenceFrameMs > 0 ? round(1000 / cadenceFrameMs) : null,
     slow: deltas.filter((delta) => delta > slowThreshold).length,
     jank: deltas.filter((delta) => delta > jankThreshold).length,
-    missed: deltas.reduce((count, delta) => count + Math.max(0, Math.round(delta / p50) - 1), 0),
+    missed: deltas.reduce((count, delta) => count + Math.max(0, Math.round(delta / cadenceFrameMs) - 1), 0),
+    touchToRafP50Ms: touchSamples.length ? framePercentile(touchSamples, 0.5) : null,
+    touchToRafP95Ms: touchSamples.length ? framePercentile(touchSamples, 0.95) : null,
+    touchToRafP99Ms: touchSamples.length ? framePercentile(touchSamples, 0.99) : null,
+    touchSamples: touchSamples.length,
+    pdfCacheBytes: optionalBytes(extras.pdfCacheBytes),
+    pdfCacheBudgetBytes: optionalBytes(extras.pdfCacheBudgetBytes),
+    liveCanvasBytes: optionalBytes(extras.liveCanvasBytes),
+    jsHeapUsedBytes: optionalBytes(extras.jsHeapUsedBytes),
+    androidAvailableBytes: optionalBytes(extras.androidAvailableBytes),
+    androidTotalBytes: optionalBytes(extras.androidTotalBytes),
+    androidMemorySampleAgeMs: optionalBytes(extras.androidMemorySampleAgeMs),
   };
 }
 
@@ -96,16 +146,31 @@ export function normalizeFrameTimingSummary(value: unknown): FrameTimingSummary 
   if (numbers.frames < 3) return null;
   const fps = finiteNumber(candidate.fps) ?? (numbers.p50 > 0 ? Math.round(1000 / numbers.p50) : 0);
   const missed = finiteNumber(candidate.missed) ?? numbers.jank;
+  const optional = (value: unknown) => finiteNumber(value);
   return {
     at: numbers.at,
     frames: Math.round(numbers.frames),
     fps: round(fps),
+    averageFrameMs: optional(candidate.averageFrameMs),
     p50: round(numbers.p50),
     p95: round(numbers.p95),
+    p99: optional(candidate.p99),
     max: round(numbers.max),
+    observedRafHz: optional(candidate.observedRafHz),
     slow: Math.round(numbers.slow),
     jank: Math.round(numbers.jank),
     missed: Math.round(missed),
+    touchToRafP50Ms: optional(candidate.touchToRafP50Ms),
+    touchToRafP95Ms: optional(candidate.touchToRafP95Ms),
+    touchToRafP99Ms: optional(candidate.touchToRafP99Ms),
+    touchSamples: Math.round(finiteNumber(candidate.touchSamples) ?? 0),
+    pdfCacheBytes: optional(candidate.pdfCacheBytes),
+    pdfCacheBudgetBytes: optional(candidate.pdfCacheBudgetBytes),
+    liveCanvasBytes: optional(candidate.liveCanvasBytes),
+    jsHeapUsedBytes: optional(candidate.jsHeapUsedBytes),
+    androidAvailableBytes: optional(candidate.androidAvailableBytes),
+    androidTotalBytes: optional(candidate.androidTotalBytes),
+    androidMemorySampleAgeMs: optional(candidate.androidMemorySampleAgeMs),
   };
 }
 

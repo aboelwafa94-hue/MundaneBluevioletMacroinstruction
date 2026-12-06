@@ -45,10 +45,10 @@ export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPa
   return neighbors ? pad : NO_RENDER_PADDING;
 }
 
-/** Keep lightweight previews ahead of offscreen rasters during fast motion. */
+/** Negative priorities reserve queue slots for low-resolution previews during motion. */
 export function previewRenderPriority(pagePriority: number): number {
-  if (!Number.isFinite(pagePriority)) return 1.5;
-  if (pagePriority <= 0) return -1;
-  if (pagePriority >= 2) return 1.5;
-  return pagePriority;
+  if (!Number.isFinite(pagePriority)) return -1;
+  if (pagePriority <= 0) return -3;
+  if (pagePriority >= 2) return -1;
+  return -2;
 }

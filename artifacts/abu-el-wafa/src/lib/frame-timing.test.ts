@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  FRAME_JANK_MS, FRAME_SLOW_MS, frameDeltas, framePercentile, normalizeFrameTimingSummary,
+  FRAME_JANK_MULTIPLIER, FRAME_SLOW_MULTIPLIER, frameDeltas, framePercentile, normalizeFrameTimingSummary,
   summarizeFrameTimestamps,
 } from './frame-timing';
 
@@ -16,7 +16,9 @@ test('a steady 60Hz scroll reports one frame per tick and no jank', () => {
   assert.ok(summary);
   assert.equal(summary.frames, 5);
   assert.equal(summary.fps, 60);
+  assert.equal(summary.averageFrameMs, 16.7);
   assert.equal(summary.p50, 16.7);
+  assert.equal(summary.p99, 16.7);
   assert.equal(summary.max, 16.7);
   assert.equal(summary.slow, 0);
   assert.equal(summary.jank, 0);
@@ -49,8 +51,36 @@ test('a dropped frame is counted as jank and as a missed refresh opportunity', (
   assert.equal(summary.jank, 1);
   assert.equal(summary.missed, 2);
   assert.equal(summary.slow, 2);
-  assert.ok(summary.p95 >= FRAME_SLOW_MS);
-  assert.ok(summary.max > FRAME_JANK_MS);
+  assert.ok(summary.p95 > summary.p50 * FRAME_SLOW_MULTIPLIER);
+  assert.ok(summary.max > summary.p50 * FRAME_JANK_MULTIPLIER);
+});
+
+test('P99, touch-to-rAF latency, and memory estimates are summarized without conflating display latency', () => {
+  const summary = summarizeFrameTimestamps(
+    at(0, [8.3, 8.3, 16.6, 8.3, 25, 8.3, 50]),
+    1,
+    {
+      touchToRafMs: [3, 5, 8, 10],
+      pdfCacheBytes: 20 * 1024 * 1024,
+      pdfCacheBudgetBytes: 256 * 1024 * 1024,
+      liveCanvasBytes: 40 * 1024 * 1024,
+      jsHeapUsedBytes: 80 * 1024 * 1024,
+      androidAvailableBytes: 4 * 1024 * 1024 * 1024,
+      androidTotalBytes: 12 * 1024 * 1024 * 1024,
+      androidMemorySampleAgeMs: 500,
+    },
+  );
+  assert.ok(summary);
+  assert.equal(summary.averageFrameMs, 17.8);
+  assert.equal(summary.p99, 50);
+  assert.equal(summary.observedRafHz, 120.5);
+  assert.equal(summary.touchToRafP95Ms, 10);
+  assert.equal(summary.touchSamples, 4);
+  assert.equal(summary.pdfCacheBytes, 20 * 1024 * 1024);
+  assert.equal(summary.pdfCacheBudgetBytes, 256 * 1024 * 1024);
+  assert.equal(summary.liveCanvasBytes, 40 * 1024 * 1024);
+  assert.equal(summary.androidTotalBytes, 12 * 1024 * 1024 * 1024);
+  assert.equal(summary.androidMemorySampleAgeMs, 500);
 });
 
 test('a single stray timestamp is not a sample', () => {
@@ -78,6 +108,12 @@ test('a stored summary that does not look like a sample is rejected', () => {
   assert.equal(normalizeFrameTimingSummary({
     at: 1, frames: 10, p50: 16.7, p95: 33, max: 60, slow: 3, jank: 1,
   })?.fps, 60);
+  assert.equal(normalizeFrameTimingSummary({
+    at: 1, frames: 10, p50: 16.7, p95: 33, max: 60, slow: 3, jank: 1,
+  })?.p99, null, 'legacy summaries must not fabricate a P99');
+  assert.equal(normalizeFrameTimingSummary({
+    at: 1, frames: 10, p50: 16.7, p95: 33, max: 60, slow: 3, jank: 1,
+  })?.averageFrameMs, null, 'legacy summaries must not relabel derived FPS as a measured average');
   assert.equal(normalizeFrameTimingSummary({
     at: 1, frames: 10, fps: 90, p50: 11.1, p95: 12, max: 20, slow: 1, jank: 1, missed: 2,
   })?.missed, 2);

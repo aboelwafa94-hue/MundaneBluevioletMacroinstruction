@@ -42,11 +42,13 @@ test('measured speed is smoothed and ignores long gaps', () => {
   assert.equal(smoothScrollSpeed(2, 100, 500), 0);
 });
 
-test('lightweight previews stay ahead of offscreen full rasters during a fling', () => {
-  assert.equal(previewRenderPriority(0), -1, 'the active page preview is first');
-  assert.equal(previewRenderPriority(1), 1, 'visible neighbor previews keep their normal order');
-  assert.equal(previewRenderPriority(2), 1.5, 'one bounded offscreen preview can run while full raster work waits');
-  assert.equal(previewRenderPriority(Number.NaN), 1.5, 'invalid priorities stay below the full-raster hold threshold');
+test('lightweight previews stay ahead of full rasters and neighbors retain their order', () => {
+  assert.equal(previewRenderPriority(0), -3, 'the active page preview is first');
+  assert.equal(previewRenderPriority(1), -2, 'visible neighbor previews stay next');
+  assert.equal(previewRenderPriority(2), -1, 'offscreen previews remain lower priority');
+  assert.equal(previewRenderPriority(Number.NaN), -1, 'invalid priorities stay inside the preview queue');
+  assert.ok(previewRenderPriority(0) < previewRenderPriority(1));
+  assert.ok(previewRenderPriority(1) < previewRenderPriority(2));
 });
 
 test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {
@@ -59,7 +61,7 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
 
 test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () => {
   assert.match(canvas, /MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 3 : 2/);
-  assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 512 \* 1024 \* 1024/);
+  assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
   assert.match(canvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),?\s*\)\s*&&\s*drawCached\(\)/);
   assert.match(canvas, /cachePdfRaster\(key, \{/);
   assert.match(canvas, /cachePdfPreview\(key, \{/);

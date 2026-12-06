@@ -20,7 +20,7 @@ const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const ANDROID_MAX_PIXELS = 6_000_000;
 const MAX_BITMAP_CACHE_BYTES = 384 * 1024 * 1024;
-const ANDROID_MAX_BITMAP_CACHE_BYTES = 512 * 1024 * 1024;
+const ANDROID_MAX_BITMAP_CACHE_BYTES = 256 * 1024 * 1024;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
 const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
@@ -34,6 +34,14 @@ const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() 
 // Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
+const livePdfCanvases = new Set<HTMLCanvasElement>();
+
+/** Estimate only the visible PDF canvas backing stores; it excludes PDF.js and GPU allocations. */
+export function getPdfLiveCanvasBytes(): number {
+  let bytes = 0;
+  for (const canvas of livePdfCanvases) bytes += canvas.width * canvas.height * 4;
+  return bytes;
+}
 
 /** Store only an aggregate shade ratio; never retain sampled PDF pixels. */
 function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined {
@@ -188,6 +196,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const [renderRetry, setRenderRetry] = useState(0);
 
   const rasterScale = quantizePdfRasterScale(scale);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    livePdfCanvases.add(canvas);
+    return () => { livePdfCanvases.delete(canvas); };
+  }, []);
 
   useEffect(() => retainAndroidPdfMemoryMonitor(), []);
 

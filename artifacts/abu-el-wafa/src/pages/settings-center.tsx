@@ -3315,28 +3315,48 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لإطارات التطبيق أثناء التمرير؛ لا يساوي رقم الشاشة النظري ولا يُرسل إلى أي مكان.">
+          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لوقت rAF أثناء التمرير؛ لا يُرسل إلى أي مكان.">
             <ToggleField testId="toggle-frame-timing" label="تسجيل زمن الإطارات أثناء التمرير"
               description="يُطبَّق عند فتح المستند. مرّر في المستند ثم ارجع إلى هنا لرؤية FPS المقاس والتقطّع."
               checked={performance.frameTiming}
               onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
-            <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {([
-                { key: 'fps', label: 'FPS المقاس' },
-                { key: 'p50', label: 'زمن الإطار الوسيط' },
-                { key: 'p95', label: 'زمن الإطار البطيء' },
+                { key: 'fps', label: 'FPS من rAF' },
+                { key: 'averageFrameMs', label: 'متوسط زمن الإطار' },
+                { key: 'p50', label: 'P50 زمن الإطار' },
+                { key: 'p95', label: 'P95 زمن الإطار' },
+                { key: 'p99', label: 'P99 زمن الإطار' },
+                { key: 'observedRafHz', label: 'وتيرة rAF المرصودة' },
                 { key: 'max', label: 'أطول إطار' },
-                { key: 'missed', label: 'فرص عرض فائتة' },
+                { key: 'missed', label: 'إطارات فائتة تقديريًا' },
                 { key: 'jank', label: 'فترات التقطّع' },
-              ] as Array<{ key: 'fps' | 'p50' | 'p95' | 'max' | 'missed' | 'jank'; label: string }>).map(({ key, label }) => (
+                { key: 'touchToRafP95Ms', label: 'لمس إلى rAF · P95' },
+                { key: 'touchToRafP99Ms', label: 'لمس إلى rAF · P99' },
+                { key: 'pdfCacheBytes', label: 'كاش صور PDF' },
+                { key: 'pdfCacheBudgetBytes', label: 'حد كاش PDF' },
+                { key: 'liveCanvasBytes', label: 'Canvas الصفحات الحية' },
+                { key: 'jsHeapUsedBytes', label: 'ذاكرة JavaScript' },
+                { key: 'androidAvailableBytes', label: 'RAM المتاحة للنظام' },
+              ] as Array<{
+                key: 'fps' | 'averageFrameMs' | 'p50' | 'p95' | 'p99' | 'observedRafHz' | 'max'
+                  | 'missed' | 'jank' | 'touchToRafP95Ms' | 'touchToRafP99Ms' | 'pdfCacheBytes' | 'pdfCacheBudgetBytes'
+                  | 'liveCanvasBytes' | 'jsHeapUsedBytes' | 'androidAvailableBytes';
+                label: string;
+              }>).map(({ key, label }) => (
                 <div key={key} data-testid={`frame-timing-${key}`} className="rounded-lg border border-border bg-background/50 p-3">
                   <div className="text-xs text-muted-foreground">{label}</div>
                   <strong className="mt-1 block font-mono-num text-lg">
                     {frameTimingSummary
                       ? (key === 'fps' ? `${frameTimingSummary.fps} FPS`
-                        : key === 'missed' ? String(frameTimingSummary.missed)
-                          : key === 'jank' ? String(frameTimingSummary.jank)
-                            : `${frameTimingSummary[key]} ms`)
+                        : key === 'observedRafHz' ? (frameTimingSummary.observedRafHz == null ? '—' : `${frameTimingSummary.observedRafHz} Hz`)
+                          : key === 'missed' || key === 'jank' ? String(frameTimingSummary[key])
+                            : key === 'androidAvailableBytes'
+                              ? (frameTimingSummary.androidAvailableBytes == null ? '—' : `${(frameTimingSummary.androidAvailableBytes / (1024 * 1024)).toFixed(0)} / ${frameTimingSummary.androidTotalBytes == null ? '—' : (frameTimingSummary.androidTotalBytes / (1024 * 1024)).toFixed(0)} MiB`)
+                            : key === 'pdfCacheBytes' || key === 'pdfCacheBudgetBytes' || key === 'liveCanvasBytes'
+                              || key === 'jsHeapUsedBytes'
+                              ? (frameTimingSummary[key] == null ? '—' : `${(frameTimingSummary[key]! / (1024 * 1024)).toFixed(1)} MiB`)
+                              : frameTimingSummary[key] == null ? '—' : `${frameTimingSummary[key]} ms`)
                       : '—'}
                   </strong>
                 </div>
@@ -3345,7 +3365,7 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {frameTimingSummary
-                  ? `${frameTimingSummary.frames} إطار مقاس · ${frameTimingSummary.slow} أبطأ من وتيرة الشاشة · محفوظ على هذا الجهاز فقط`
+                  ? `${frameTimingSummary.frames} إطار مقاس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود · محفوظ على هذا الجهاز فقط`
                   : 'لا يوجد قياس بعد. افتح مستندًا ومرّر فيه، ثم ارجع هنا أو حدّث القياس.'}
               </span>
               <div className="flex flex-wrap gap-2">
@@ -3355,6 +3375,9 @@ export default function SettingsCenterPage() {
                   className="min-h-9 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:bg-secondary">مسح القياس</button>
               </div>
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              قياس لمس→rAF لا يساوي زمن ظهور الصورة الفعلي على الشاشة. تقدير الذاكرة يعرض كاش PDF وCanvas الحية وHeap فقط، ولا يشمل كل ذاكرة PDF.js أو GPU.
+            </p>
           </SettingCard>
           <SettingCard id="pdf-diagnostics" title="قياسات استجابة PDF" description="تُسجّل الأوقات على هذا الجهاز فقط، ولا تُرسل إلى أي خدمة.">
             <div className="grid gap-2 sm:grid-cols-2">

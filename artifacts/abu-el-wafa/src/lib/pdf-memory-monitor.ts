@@ -17,6 +17,11 @@ let pollTimer: number | null = null;
 let requestPending = false;
 let warningShown = false;
 let pressureRecoveryBlockedUntil = 0;
+let latestMemoryStatus: (DeviceMemoryStatus & { sampledAt: number }) | null = null;
+
+export function getLatestAndroidPdfMemoryStatus(): (DeviceMemoryStatus & { sampledAt: number }) | null {
+  return latestMemoryStatus ? { ...latestMemoryStatus } : null;
+}
 
 function reduceCacheImmediately() {
   setPdfImageCacheBudgetBytes(Math.max(8 * MIB, Math.floor(getPdfImageCacheBudgetBytes() / 2)));
@@ -34,6 +39,7 @@ async function refreshMemoryBudget() {
     if (!Number.isFinite(status.availableBytes) || !Number.isFinite(status.totalBytes)) {
       throw new Error('Android returned an invalid memory status.');
     }
+    latestMemoryStatus = { ...status, sampledAt: Date.now() };
     const maximum = pdfCacheMaximumForDevice(status.totalBytes);
     setPdfImageCacheMaximumBytes(maximum);
     const currentBudget = getPdfImageCacheBudgetBytes();

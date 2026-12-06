@@ -12,7 +12,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
-import { PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
+import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
 import { MagnifierLens } from '@/components/magnifier-lens';
 import { useMagnifier } from '@/lib/magnifier';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -139,6 +139,8 @@ import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { ANDROID_FLING_PREVIEW_LOOKAHEAD_MS, BASE_RENDER_PADDING, MAX_FLING_PREVIEW_AHEAD, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import { FRAME_TIMING_ACTIVE_WINDOW_MS, FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
+import { getPdfImageCacheStats } from '@/lib/pdf-render-cache';
+import { getLatestAndroidPdfMemoryStatus } from '@/lib/pdf-memory-monitor';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
@@ -4484,8 +4486,22 @@ function Workspace({
     let idle = 0;
     let lastScrollAt = 0;
     let timestamps: number[] = [];
+    let pendingTouchAt: number | null = null;
+    const touchToRafSamples: number[] = [];
+    const onTouchPointerMove = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' || !Number.isFinite(event.timeStamp)) return;
+      const now = performance.now();
+      const rawTimestamp = event.timeStamp;
+      const eventAt = rawTimestamp > now + 1000 ? rawTimestamp - performance.timeOrigin : rawTimestamp;
+      if (eventAt >= 0 && eventAt <= now && now - eventAt < 250) pendingTouchAt = eventAt;
+    };
     const sample = (now: number) => {
       timestamps.push(now);
+      if (pendingTouchAt !== null) {
+        const latency = now - pendingTouchAt;
+        if (latency >= 0 && latency <= 250) touchToRafSamples.push(latency);
+        pendingTouchAt = null;
+      }
       if (now - lastScrollAt > FRAME_TIMING_ACTIVE_WINDOW_MS) {
         frame = 0;
         return;
@@ -4503,14 +4519,33 @@ function Workspace({
         idle = 0;
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
-        const summary = summarizeFrameTimestamps(timestamps);
+        const cache = getPdfImageCacheStats();
+        const androidMemory = getLatestAndroidPdfMemoryStatus();
+        const performanceWithMemory = performance as Performance & { memory?: { usedJSHeapSize?: number } };
+        let jsHeapUsedBytes: number | undefined;
+        try { jsHeapUsedBytes = performanceWithMemory.memory?.usedJSHeapSize; } catch { /* Optional Chromium metric. */ }
+        const summary = summarizeFrameTimestamps(timestamps, Date.now(), {
+          touchToRafMs: touchToRafSamples,
+          pdfCacheBytes: cache.bytes,
+          pdfCacheBudgetBytes: cache.budgetBytes,
+          liveCanvasBytes: getPdfLiveCanvasBytes(),
+          ...(Number.isFinite(jsHeapUsedBytes) ? { jsHeapUsedBytes } : {}),
+          ...(androidMemory ? {
+            androidAvailableBytes: androidMemory.availableBytes,
+            androidTotalBytes: androidMemory.totalBytes,
+            androidMemorySampleAgeMs: Math.max(0, Date.now() - androidMemory.sampledAt),
+          } : {}),
+        });
         timestamps = [];
+        touchToRafSamples.length = 0;
         if (summary) writeFrameTiming(summary);
       }, FRAME_TIMING_IDLE_MS);
     };
     surface.addEventListener('scroll', onScrollSample, { passive: true });
+    surface.addEventListener('pointermove', onTouchPointerMove, { passive: true });
     return () => {
       surface.removeEventListener('scroll', onScrollSample);
+      surface.removeEventListener('pointermove', onTouchPointerMove);
       if (frame) cancelAnimationFrame(frame);
       if (idle) window.clearTimeout(idle);
     };
