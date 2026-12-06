@@ -21,17 +21,17 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
   assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
 });
 
-test('scroll holds allow only the active page and defer every neighbor raster and preview', () => {
+test('scroll holds keep low-resolution previews while deferring full rasters', () => {
   assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
-  assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return 1\.5;/);
+  assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
   assert.match(canvas, /shouldPausePdfRender\(render\.priority\(\), androidRuntime\)/);
   assert.match(canvas, /!shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\)\)/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /retryAfterHoldRef\.current = true/);
   assert.match(canvas, /mainTask\.onContinue = \(continueRendering: \(\) => void\) => schedulePdfRenderContinuation/);
-  assert.match(renderHold, /scrollMotionActive && priority > 0/);
-  assert.match(renderHold, /activeInteractions\.size > 0 && priority > 0/);
+  assert.match(renderHold, /scrollMotionActive && priority >= 0/);
+  assert.match(renderHold, /activeInteractions\.size > 0 && priority !== 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
 });
 

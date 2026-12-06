@@ -35,6 +35,14 @@ const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() 
 // Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
+const livePdfCanvases = new Set<HTMLCanvasElement>();
+
+/** Estimate only the visible PDF canvas backing stores; it excludes PDF.js and GPU allocations. */
+export function getPdfLiveCanvasBytes(): number {
+  let bytes = 0;
+  for (const canvas of livePdfCanvases) bytes += canvas.width * canvas.height * 4;
+  return bytes;
+}
 
 /** Store only an aggregate shade ratio; never retain sampled PDF pixels. */
 function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined {
@@ -213,6 +221,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const [renderRetry, setRenderRetry] = useState(0);
 
   const rasterScale = quantizePdfRasterScale(scale);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    livePdfCanvases.add(canvas);
+    return () => { livePdfCanvases.delete(canvas); };
+  }, []);
 
   useEffect(() => retainAndroidPdfMemoryMonitor(), []);
 

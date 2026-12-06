@@ -15,7 +15,7 @@ export function setAppInteractionRenderHold(interactionKey: string, active: bool
   notify();
 }
 
-/** During scrolling, keep the active page responsive and defer all neighbor work. */
+/** During scrolling, allow lightweight previews but hold every full-page raster. */
 export function setAppScrollRenderHold(active: boolean): void {
   if (scrollMotionActive === active) return;
   scrollMotionActive = active;
@@ -28,7 +28,8 @@ export function isAppScrollRenderHeld(): boolean {
 
 export function shouldPauseBackgroundRender(priority: number): boolean {
   if (!Number.isFinite(priority)) return scrollMotionActive || activeInteractions.size > 0;
-  return (scrollMotionActive && priority > 0) || (activeInteractions.size > 0 && priority > 0);
+  // Negative priorities are bounded low-resolution previews; zero and above are full rasters.
+  return (scrollMotionActive && priority >= 0) || (activeInteractions.size > 0 && priority !== 0);
 }
 
 export function subscribeAppRenderHolds(listener: () => void): () => void {

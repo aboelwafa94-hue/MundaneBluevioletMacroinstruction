@@ -21,6 +21,11 @@ test('cache growth uses hysteresis so a tablet near a threshold does not oscilla
   assert.equal(nextPdfCacheBudget(16 * MIB, { availableBytes: 700 * MIB, totalBytes: 12 * GIB }), 16 * MIB);
   assert.equal(nextPdfCacheBudget(16 * MIB, { availableBytes: 1500 * MIB, totalBytes: 12 * GIB }), 192 * MIB);
   assert.equal(nextPdfCacheBudget(128 * MIB, { availableBytes: 4 * GIB, totalBytes: 12 * GIB }), 256 * MIB);
+  assert.equal(nextPdfCacheBudget(
+    32 * MIB,
+    { availableBytes: 4 * GIB, totalBytes: 6 * GIB },
+    128 * MIB,
+  ), 128 * MIB);
 });
 
 test('invalid or unavailable memory readings choose the smallest cache tier', () => {
