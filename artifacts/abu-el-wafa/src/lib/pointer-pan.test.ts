@@ -82,8 +82,8 @@ test('the finer stop threshold adds only a short, low-speed deceleration tail', 
   assert.equal(isPointerFlingActive(POINTER_FLING_STOP_SPEED - 0.001, 0), false);
   const addedTailMs = POINTER_FLING_DECAY_MS * Math.log(0.05 / POINTER_FLING_STOP_SPEED);
   const addedTravelPx = (0.05 - POINTER_FLING_STOP_SPEED) * POINTER_FLING_DECAY_MS;
-  assert.ok(addedTailMs > 220 && addedTailMs < 230, `extra tail ${addedTailMs}ms`);
-  assert.ok(addedTravelPx < 9, `extra drift ${addedTravelPx}px`);
+  assert.ok(addedTailMs > 255 && addedTailMs < 265, `extra tail ${addedTailMs}ms`);
+  assert.ok(addedTravelPx < 10, `extra drift ${addedTravelPx}px`);
 });
 
 test('a frame that moved nothing only ends the fling at the scroll edge', () => {

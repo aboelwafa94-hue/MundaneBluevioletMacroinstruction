@@ -59,8 +59,8 @@ export function pointerPanGain(
 
 /** Hard swipes should pass many pages, like native Android flings. */
 export const MAX_POINTER_FLING_SPEED = 7;
-/** Friction time constant (ms): a long tail, close to the Android scroller. */
-export const POINTER_FLING_DECAY_MS = 325;
+/** Friction time constant (ms): a longer tail keeps quick tablet swipes moving. */
+export const POINTER_FLING_DECAY_MS = 375;
 /** Safety ceiling only; the fling normally ends when its speed fades. */
 export const POINTER_FLING_MAX_MS = 2600;
 /** Keep a finer low-speed tail so release does not end on a visible step. */

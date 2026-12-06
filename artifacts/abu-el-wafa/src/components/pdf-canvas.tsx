@@ -61,8 +61,10 @@ function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined
 }
 
 type RenderJob = { priority: number; sequence: number; cancelled: boolean; start: () => void; cancel: () => void };
+type ActivePageRender = { priority: number; cancelForHold: () => void };
 let active = 0;
 const queue: RenderJob[] = [];
+const activePageRenders = new Set<ActivePageRender>();
 let queueSequence = 0;
 /** Full rasters at this priority are offscreen prefetch; quick previews use a higher priority. */
 export function setPdfRenderHold(hold: boolean) {
@@ -70,6 +72,9 @@ export function setPdfRenderHold(hold: boolean) {
 }
 
 function drainQueue() {
+  for (const render of activePageRenders) {
+    if (shouldPauseBackgroundRender(render.priority)) render.cancelForHold();
+  }
   while (active < MAX_CONCURRENT && queue.length) {
     if (shouldPauseBackgroundRender(queue[0].priority)) return;
     const job = queue.shift()!;
@@ -179,10 +184,19 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   onSizeRef.current = onSize;
   const onRenderedRef = useRef(onRendered);
   onRenderedRef.current = onRendered;
+  const retryAfterHoldRef = useRef(false);
+  const [renderRetry, setRenderRetry] = useState(0);
 
   const rasterScale = quantizePdfRasterScale(scale);
 
   useEffect(() => retainAndroidPdfMemoryMonitor(), []);
+
+  useEffect(() => subscribeAppRenderHolds(() => {
+    if (!shouldPauseBackgroundRender(1) && retryAfterHoldRef.current) {
+      retryAfterHoldRef.current = false;
+      setRenderRetry((revision) => revision + 1);
+    }
+  }), []);
 
   useEffect(() => subscribePdfCacheInvalidation((invalidatedDocId) => {
     if (!invalidatedDocId || invalidatedDocId === docId) {
@@ -299,6 +313,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       let off: HTMLCanvasElement | null = null;
       let bitmapSnapshot: Promise<ImageBitmap> | null = null;
+      let unregisterActiveTask: (() => void) | null = null;
       let baseWidth = 0;
       let baseHeight = 0;
       try {
@@ -359,6 +374,18 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         renderCanvas.height = Math.floor(viewport.height);
         const mainTask = page.render({ canvas: renderCanvas, viewport });
         task = mainTask;
+        let cancelledForHold = false;
+        const activeTask: ActivePageRender = {
+          priority: priorityRef.current,
+          cancelForHold: () => {
+            if (cancelledForHold) return;
+            cancelledForHold = true;
+            retryAfterHoldRef.current = true;
+            try { mainTask.cancel(); } catch { /* The render may have completed already. */ }
+          },
+        };
+        activePageRenders.add(activeTask);
+        unregisterActiveTask = () => activePageRenders.delete(activeTask);
         await withTimeout(mainTask.promise, PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => mainTask.cancel());
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
@@ -410,6 +437,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           onErrorRef.current(friendlyPdfError(error) || 'تعذر عرض الصفحة');
         }
       } finally {
+        unregisterActiveTask?.();
         page?.cleanup();
         release?.();
         if (off) {
@@ -447,6 +475,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       if (!canvas || canvas.width > 0 || canvas.height > 0) return;
       let release: (() => void) | null = null;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+      let unregisterActiveTask: (() => void) | null = null;
       const small = document.createElement('canvas');
       try {
         // The active page gets the first preview slot. Nearby pages get a
@@ -462,6 +491,18 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         small.height = Math.max(1, Math.floor(viewport.height));
         const previewTask = page.render({ canvas: small, viewport });
         task = previewTask;
+        let cancelledForHold = false;
+        const activeTask: ActivePageRender = {
+          priority: previewPriority,
+          cancelForHold: () => {
+            if (cancelledForHold) return;
+            cancelledForHold = true;
+            retryAfterHoldRef.current = true;
+            try { previewTask.cancel(); } catch { /* The preview may have completed already. */ }
+          },
+        };
+        activePageRenders.add(activeTask);
+        unregisterActiveTask = () => activePageRenders.delete(activeTask);
         await withTimeout(previewTask.promise, PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => previewTask.cancel());
         const target = ref.current;
         if (controller.signal.aborted || !target || target.width > 0) return;
@@ -481,6 +522,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           baseHeight: base.height,
         });
       } catch { /* Cancelled or failed previews fall back to the normal render. */ } finally {
+        unregisterActiveTask?.();
         page?.cleanup();
         release?.();
         small.width = 0;
@@ -516,7 +558,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision]);
+  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

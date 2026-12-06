@@ -14,7 +14,7 @@ const renderHold = readFileSync(new URL('./app-render-holds.ts', import.meta.url
 
 test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
   assert.equal(MAX_POINTER_FLING_SPEED, 7);
-  assert.equal(POINTER_FLING_DECAY_MS, 325);
+  assert.equal(POINTER_FLING_DECAY_MS, 375);
   assert.equal(POINTER_FLING_MAX_MS, 2600);
   assert.equal(POINTER_FLING_STOP_SPEED, 0.025);
   assert.equal(POINTER_FLING_CARRY_FACTOR, 0.55);
@@ -27,6 +27,8 @@ test('scroll holds allow only the active page and defer every neighbor raster an
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
   assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\)/);
   assert.match(canvas, /!shouldPauseBackgroundRender\(priority\)/);
+  assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
+  assert.match(canvas, /retryAfterHoldRef\.current = true/);
   assert.match(renderHold, /scrollMotionActive && priority > 0/);
   assert.match(renderHold, /activeInteractions\.size > 0 && priority > 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
