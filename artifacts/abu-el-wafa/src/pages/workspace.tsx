@@ -132,7 +132,7 @@ import {
   shouldPreserveNativeSmoothPageNavigation,
   shouldUseSmoothPageJump,
 } from '@/lib/pdf-page-navigation';
-import { toggleLastSelectedTool } from '@/lib/previous-tool-toggle';
+import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelectionPair } from '@/lib/previous-tool-toggle';
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
@@ -2991,16 +2991,20 @@ function Workspace({
   const applyShapeStyleToAll = (style: ShapeToolStyle) => {
     setShapeToolSettings((current) => normalizeShapeToolSettings({ defaultStyle: style, tools: {} }, current));
   };
-  const previousToolRef = useRef<Tool | null>(null);
+  const toolSelectionPairRef = useRef<ToolSelectionPair<Tool>>({ current: prefs.tool, previous: null });
   const observedToolRef = useRef(prefs.tool);
-  const temporaryTactToolRef = useRef<{ tool: Tool; shape: ShapeTool } | null>(null);
+  const temporaryTactToolRef = useRef<{
+    tool: Tool;
+    shape: ShapeTool;
+    pair: ToolSelectionPair<Tool>;
+  } | null>(null);
   useEffect(() => {
     if (observedToolRef.current === prefs.tool) return;
     if (temporaryTactToolRef.current) {
       observedToolRef.current = prefs.tool;
       return;
     }
-    previousToolRef.current = observedToolRef.current;
+    toolSelectionPairRef.current = selectToolPair(toolSelectionPairRef.current, prefs.tool);
     observedToolRef.current = prefs.tool;
   }, [prefs.tool]);
   const [tb, setTb] = useState<ToolbarState>(() => {
@@ -6428,7 +6432,10 @@ function Workspace({
     } else if (inputMode !== 'write' || presenterOn || remote.presenter.visible) {
       switchInputMode('write');
     }
-    if (prefs.tool !== tool) previousToolRef.current = prefs.tool;
+    if (prefs.tool !== tool) {
+      toolSelectionPairRef.current = selectToolPair(toolSelectionPairRef.current, tool);
+      observedToolRef.current = tool;
+    }
     setPrefs((p) => {
       const brush = tool === 'pen' && PENCIL_BRUSHES.includes(p.brush as (typeof PENCIL_BRUSHES)[number])
         ? 'pen'
@@ -6459,14 +6466,18 @@ function Workspace({
     if (temporary) {
       const originalTool = prefs.tool;
       const originalShape = prefs.shape;
-      const previousTool = previousToolRef.current;
-      temporaryTactToolRef.current = { tool: originalTool, shape: originalShape };
+      const pairBeforeTemporaryOverride = { ...toolSelectionPairRef.current };
+      temporaryTactToolRef.current = {
+        tool: originalTool,
+        shape: originalShape,
+        pair: pairBeforeTemporaryOverride,
+      };
       const alternateTool: Tool = action === 'eraser'
         ? 'eraser'
         : action === 'togglePenEraser'
           ? (prefs.tool === 'eraser' ? 'pen' : 'eraser')
           : action === 'togglePreviousTool'
-            ? toggleLastSelectedTool(prefs.tool, previousToolRef.current).tool
+            ? toggleLastSelectedTool(prefs.tool, toolSelectionPairRef.current.previous).tool
             : prefs.tool;
       setPrefs((current) => ({
         ...current,
@@ -6474,10 +6485,11 @@ function Workspace({
         ...(SHAPE_TOOLS.includes(alternateTool) ? { shape: alternateTool as ShapeTool } : {}),
       }));
       return () => {
+        const temporaryOverride = temporaryTactToolRef.current;
         temporaryTactToolRef.current = null;
         observedToolRef.current = originalTool;
         setPrefs((current) => ({ ...current, tool: originalTool, shape: originalShape }));
-        previousToolRef.current = previousTool;
+        toolSelectionPairRef.current = temporaryOverride?.pair ?? pairBeforeTemporaryOverride;
       };
     }
     switch (action) {
@@ -6485,8 +6497,8 @@ function Workspace({
       case 'eraser': setTool('eraser'); break;
       case 'togglePenEraser': setTool(prefs.tool === 'eraser' ? 'pen' : 'eraser'); break;
       case 'togglePreviousTool': {
-        const next = toggleLastSelectedTool(prefs.tool, previousToolRef.current);
-        if (next.tool !== prefs.tool) setTool(next.tool);
+        const next = toggleToolPair(toolSelectionPairRef.current);
+        if (next.current !== prefs.tool) setTool(next.current);
         break;
       }
       case 'undo': undo(); break;
@@ -6804,8 +6816,8 @@ function Workspace({
     toolEraser: () => setTool('eraser'),
     toolSelect: () => setTool('select'),
     togglePreviousTool: () => {
-      const next = toggleLastSelectedTool(prefs.tool, previousToolRef.current);
-      if (next.tool !== prefs.tool) setTool(next.tool);
+      const next = toggleToolPair(toolSelectionPairRef.current);
+      if (next.current !== prefs.tool) setTool(next.current);
     },
     undo: () => undo(),
     redo: () => redo(),
@@ -8584,8 +8596,8 @@ function Workspace({
             onToggleCalculator={calc.toggle}
             onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
             onTogglePreviousTool={() => {
-              const next = toggleLastSelectedTool(prefs.tool, previousToolRef.current);
-              if (next.tool !== prefs.tool) setTool(next.tool);
+              const next = toggleToolPair(toolSelectionPairRef.current);
+              if (next.current !== prefs.tool) setTool(next.current);
             }}
             whiteboardOpen={layer === 'board'}
             onMainToolbarAction={invokeMainToolbarAction}

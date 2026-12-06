@@ -27,5 +27,5 @@ test('radial toolbar offers previous-tool like every other utility action', () =
 });
 
 test('workspace wires the button to the same toggle logic as the keyboard shortcut', () => {
-  assert.match(workspace, /onTogglePreviousTool=\{\(\) => \{\s*\n\s*const next = toggleLastSelectedTool\(prefs\.tool, previousToolRef\.current\);\s*\n\s*if \(next\.tool !== prefs\.tool\) setTool\(next\.tool\);\s*\n\s*\}\}/);
+  assert.match(workspace, /onTogglePreviousTool=\{\(\) => \{\s*\n\s*const next = toggleToolPair\(toolSelectionPairRef\.current\);\s*\n\s*if \(next\.current !== prefs\.tool\) setTool\(next\.current\);\s*\n\s*\}\}/);
 });

@@ -110,8 +110,9 @@ test('WRITE-mode long press buffers a tap, starts the original tool on movement,
   assert.match(inputMode, /isTactGestureExcludedTarget\(e\.target\)/);
   assert.match(inputMode, /const keepPenContact = pendingWritePen\.writeBuffer[\s\S]*?e\.pointerType !== 'pen'/);
   assert.match(workspace, /if \(temporary\) \{[\s\S]*?const originalTool = prefs\.tool;[\s\S]*?return \(\) => \{[\s\S]*?tool: originalTool/);
-  assert.match(workspace, /temporaryTactToolRef\.current = \{ tool: originalTool, shape: originalShape \}/);
-  assert.match(workspace, /previousToolRef\.current = previousTool/);
+  assert.match(workspace, /temporaryTactToolRef\.current = \{\s*tool: originalTool,\s*shape: originalShape,\s*pair: pairBeforeTemporaryOverride/);
+  assert.match(workspace, /pairBeforeTemporaryOverride = \{ \.\.\.toolSelectionPairRef\.current \}/);
+  assert.match(workspace, /toolSelectionPairRef\.current = temporaryOverride\?\.pair \?\? pairBeforeTemporaryOverride/);
   assert.match(workspace, /temporaryTool\s*\?\s*\{ \.\.\.prefs, tool: temporaryTool\.tool, shape: temporaryTool\.shape \}/);
   assert.match(workspace, /prefs:\s*temporaryTool\s*\? \{ \.\.\.viewDataRef\.current\.prefs, tool: temporaryTool\.tool, shape: temporaryTool\.shape \}/);
   assert.match(settings, /إذا تحرك القلم أكثر من 8 بكسل يبدأ الرسم فورًا بالأداة الحالية/);
