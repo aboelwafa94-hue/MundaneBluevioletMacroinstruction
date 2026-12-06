@@ -35,7 +35,7 @@ The first version is a browser development prototype, not a native EXE. It is in
 ## User preferences
 
 - Target Intel Core i5 third generation, 8 GB RAM, Windows 11; prioritize efficient rendering and core workflows.
-- Android target tablets have 6–12 GB RAM; the user's primary device is a 12 GB MatePad 12X. PDF navigation smoothness is the first priority. Keep rendered-page caches LRU and memory-bounded, shrink them from actual available Android memory, and never preload the whole PDF.
+- Android target tablets have 6–12 GB RAM; the user's primary device is a 12 GB MatePad 12X. Smoothness across the whole app is the first priority. Allow rendered-page caches up to 512 MiB on Android devices with 8 GB or more, 384 MiB on 6–8 GB devices and desktop, shrink Android caches from actual available memory, and never preload the whole PDF. Pause nonessential neighbor/offscreen rendering during active writing.
 - PDF image reuse must be keyed by document generation, page, zoom, and rotation. Cache eviction must never touch saved annotations, pen strokes, or source files.
 - Arabic-first RTL with optional English labels; dark navy, petrol green, restrained gold.
 - No account, cloud sync, analytics, remote API, or server-side document storage. Documents and annotations must stay local.

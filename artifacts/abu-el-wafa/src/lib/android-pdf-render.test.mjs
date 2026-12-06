@@ -16,7 +16,9 @@ test('Android reuses bounded PDF rasters only after motion settles', () => {
   assert.match(pdfCanvas, /const renderCanvas = \(off = document\.createElement\('canvas'\)\);/);
   assert.doesNotMatch(pdfCanvas, /androidDiagnosticsEnabled\s*\?\s*ref\.current/);
   assert.match(pdfCanvas, /const maxPixels = androidDiagnosticsEnabled \? ANDROID_MAX_PIXELS : MAX_PIXELS/);
-  assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 128 \* 1024 \* 1024/);
+  assert.match(pdfCanvas, /ANDROID_MAX_PIXELS = 6_000_000/);
+  assert.match(pdfCanvas, /MAX_BITMAP_CACHE_BYTES = 384 \* 1024 \* 1024/);
+  assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 512 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
   assert.match(pdfCanvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\)\s*\)\s*&&\s*drawCached\(\)/);
   assert.match(pdfCanvas, /createImageBitmap\(off\)/);

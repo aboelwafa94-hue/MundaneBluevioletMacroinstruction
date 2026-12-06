@@ -10,6 +10,7 @@ import {
   getCachedPdfRaster, getPdfImageCacheBudgetBytes, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheMaximumBytes,
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
+import { setAppScrollRenderHold, shouldPauseBackgroundRender, subscribeAppRenderHolds } from '@/lib/app-render-holds';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
@@ -17,9 +18,9 @@ import {
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
-const ANDROID_MAX_PIXELS = 2_500_000;
-const MAX_BITMAP_CACHE_BYTES = 64 * 1024 * 1024;
-const ANDROID_MAX_BITMAP_CACHE_BYTES = 128 * 1024 * 1024;
+const ANDROID_MAX_PIXELS = 6_000_000;
+const MAX_BITMAP_CACHE_BYTES = 384 * 1024 * 1024;
+const ANDROID_MAX_BITMAP_CACHE_BYTES = 512 * 1024 * 1024;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
 const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
@@ -64,24 +65,19 @@ let active = 0;
 const queue: RenderJob[] = [];
 let queueSequence = 0;
 /** Full rasters at this priority are offscreen prefetch; quick previews use a higher priority. */
-const OFFSCREEN_PRIORITY = 2;
-// Android only: while a fling owns the frames, full offscreen rasters wait.
-// Small previews inside the bounded render window can still prepare nearby pages.
-let holdOffscreenRenders = false;
-
 export function setPdfRenderHold(hold: boolean) {
-  if (holdOffscreenRenders === hold) return;
-  holdOffscreenRenders = hold;
-  if (!hold) drainQueue();
+  setAppScrollRenderHold(hold);
 }
 
 function drainQueue() {
   while (active < MAX_CONCURRENT && queue.length) {
-    if (holdOffscreenRenders && queue[0].priority >= OFFSCREEN_PRIORITY) return;
+    if (shouldPauseBackgroundRender(queue[0].priority)) return;
     const job = queue.shift()!;
     if (!job.cancelled) job.start();
   }
 }
+
+subscribeAppRenderHolds(drainQueue);
 
 function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
   return new Promise((resolve, reject) => {
@@ -117,7 +113,7 @@ function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
       },
     };
     signal.addEventListener('abort', job.cancel, { once: true });
-    if (active < MAX_CONCURRENT && !(holdOffscreenRenders && priority >= OFFSCREEN_PRIORITY)) job.start();
+    if (active < MAX_CONCURRENT && !shouldPauseBackgroundRender(priority)) job.start();
     else {
       queue.push(job);
       queue.sort((a, b) => a.priority - b.priority || a.sequence - b.sequence);

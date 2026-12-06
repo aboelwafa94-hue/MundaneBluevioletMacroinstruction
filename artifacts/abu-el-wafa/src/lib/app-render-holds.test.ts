@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import {
+  setAppInteractionRenderHold, setAppScrollRenderHold, shouldPauseBackgroundRender, subscribeAppRenderHolds,
+} from './app-render-holds';
+
+test('writing pauses neighbor work but never pauses the active page', () => {
+  setAppInteractionRenderHold('page-a:1', true);
+  assert.equal(shouldPauseBackgroundRender(0), false);
+  assert.equal(shouldPauseBackgroundRender(1), true);
+  assert.equal(shouldPauseBackgroundRender(2), true);
+  setAppInteractionRenderHold('page-a:1', false);
+  assert.equal(shouldPauseBackgroundRender(1), false);
+});
+
+test('multiple active interactions keep background work paused until the last one ends', () => {
+  setAppInteractionRenderHold('page-a:1', true);
+  setAppInteractionRenderHold('page-b:2', true);
+  setAppInteractionRenderHold('page-a:1', false);
+  assert.equal(shouldPauseBackgroundRender(1), true);
+  setAppInteractionRenderHold('page-b:2', false);
+  assert.equal(shouldPauseBackgroundRender(1), false);
+});
+
+test('scroll and writing holds release independently', () => {
+  setAppScrollRenderHold(true);
+  setAppInteractionRenderHold('page-a:3', true);
+  assert.equal(shouldPauseBackgroundRender(2), true);
+  setAppScrollRenderHold(false);
+  assert.equal(shouldPauseBackgroundRender(1), true);
+  setAppInteractionRenderHold('page-a:3', false);
+  assert.equal(shouldPauseBackgroundRender(1), false);
+});
+
+test('hold changes wake schedulers and subscriptions can be removed', () => {
+  let calls = 0;
+  const unsubscribe = subscribeAppRenderHolds(() => { calls++; });
+  setAppScrollRenderHold(true);
+  unsubscribe();
+  setAppScrollRenderHold(false);
+  assert.equal(calls, 1);
+});
+
+test('the shared hold protects writing across PDF, PowerPoint, and annotation surfaces', () => {
+  const annotation = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
+  const pdf = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+  const pptx = readFileSync(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
+  assert.match(annotation, /setAppInteractionRenderHold\(holdKey, true\)/);
+  assert.match(annotation, /setAppInteractionRenderHold\(key, false\)/);
+  assert.match(pdf, /shouldPauseBackgroundRender\(queue\[0\]\.priority\)/);
+  assert.match(pptx, /!shouldPauseBackgroundRender\(1\)/);
+});

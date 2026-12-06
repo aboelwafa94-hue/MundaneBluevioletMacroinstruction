@@ -59,7 +59,7 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
 
 test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () => {
   assert.match(canvas, /MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 3 : 2/);
-  assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 128 \* 1024 \* 1024/);
+  assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 512 \* 1024 \* 1024/);
   assert.match(canvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),?\s*\)\s*&&\s*drawCached\(\)/);
   assert.match(canvas, /cachePdfRaster\(key, \{/);
   assert.match(canvas, /cachePdfPreview\(key, \{/);

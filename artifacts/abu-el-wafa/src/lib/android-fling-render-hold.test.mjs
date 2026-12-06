@@ -10,6 +10,7 @@ const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.
 const renderWindow = readFileSync(new URL('./scroll-render-window.ts', import.meta.url), 'utf8');
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
+const renderHold = readFileSync(new URL('./app-render-holds.ts', import.meta.url), 'utf8');
 
 test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
   assert.equal(MAX_POINTER_FLING_SPEED, 7);
@@ -21,13 +22,14 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
 });
 
 test('a hold stops full offscreen rasters but allows bounded lightweight previews below its threshold', () => {
-  assert.match(canvas, /const OFFSCREEN_PRIORITY = 2;/);
   assert.match(canvas, /const previewPriority = previewRenderPriority\(priorityRef\.current\);/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return 1\.5;/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
-  assert.match(canvas, /if \(holdOffscreenRenders && queue\[0\]\.priority >= OFFSCREEN_PRIORITY\) return;/);
-  assert.match(canvas, /if \(active < MAX_CONCURRENT && !\(holdOffscreenRenders && priority >= OFFSCREEN_PRIORITY\)\) job\.start\(\);/);
-  assert.match(canvas, /if \(!hold\) drainQueue\(\);/);
+  assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\)/);
+  assert.match(canvas, /!shouldPauseBackgroundRender\(priority\)/);
+  assert.match(renderHold, /scrollMotionActive && priority >= 2/);
+  assert.match(renderHold, /activeInteractions\.size > 0 && priority > 0/);
+  assert.match(renderHold, /setAppInteractionRenderHold/);
 });
 
 test('Android holds offscreen renders from finger drag through fling', () => {

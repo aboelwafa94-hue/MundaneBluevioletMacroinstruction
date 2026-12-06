@@ -1,7 +1,9 @@
 export const MIB = 1024 * 1024;
 export const GIB = 1024 * MIB;
-export const ANDROID_PDF_CACHE_MAX_BYTES = 256 * MIB;
-export const DESKTOP_PDF_CACHE_MAX_BYTES = 64 * MIB;
+export const ANDROID_PDF_CACHE_MAX_BYTES = 512 * MIB;
+export const ANDROID_MID_MEMORY_CACHE_MAX_BYTES = 384 * MIB;
+export const ANDROID_SMALL_DEVICE_CACHE_MAX_BYTES = 64 * MIB;
+export const DESKTOP_PDF_CACHE_MAX_BYTES = 384 * MIB;
 
 export interface DeviceMemoryStatus {
   availableBytes: number;
@@ -9,7 +11,9 @@ export interface DeviceMemoryStatus {
 }
 
 export function pdfCacheMaximumForDevice(totalBytes: number): number {
-  return totalBytes >= 8 * GIB ? ANDROID_PDF_CACHE_MAX_BYTES : DESKTOP_PDF_CACHE_MAX_BYTES;
+  if (totalBytes >= 8 * GIB) return ANDROID_PDF_CACHE_MAX_BYTES;
+  if (totalBytes >= 6 * GIB) return ANDROID_MID_MEMORY_CACHE_MAX_BYTES;
+  return ANDROID_SMALL_DEVICE_CACHE_MAX_BYTES;
 }
 
 /** Shrink quickly as system memory gets scarce; restore with hysteresis. */

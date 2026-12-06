@@ -31,6 +31,7 @@ import { pressureWidthFactor, type DrawingToolProfile } from '@/lib/drawing-tool
 import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pressure-diagnostics';
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
+import { setAppInteractionRenderHold } from '@/lib/app-render-holds';
 import {
   createParametricGeometry, crystalLatticeGuideLabels, crystalParameterControls, crystalParametersForCell, isParametricShape,
   rotateCrystalCell, updateCrystalCellParameters,
@@ -748,6 +749,13 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   }, []);
   const gesture = useRef<Gesture | null>(null);
   const activePointer = useRef<{ id: number; type: string } | null>(null);
+  const activeInkRenderHoldKey = useRef<string | null>(null);
+  const releaseInkRenderHold = () => {
+    const key = activeInkRenderHoldKey.current;
+    if (!key) return;
+    activeInkRenderHoldKey.current = null;
+    setAppInteractionRenderHold(key, false);
+  };
   const draftRenderFrame = useRef<number | null>(null);
   const pendingDraftRender = useRef<AnnObj | null | undefined>(undefined);
   const scrollSelectionPointers = useRef(new Set<number>());
@@ -1293,6 +1301,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
       // must never extend or finish someone else's stroke.
       if (e.pointerType !== 'pen' || previous.type === 'pen') return;
       if (svgRef.current?.hasPointerCapture(previous.id)) svgRef.current.releasePointerCapture(previous.id);
+      releaseInkRenderHold();
       gesture.current = null; draftRef.current = null; erasingRef.current = new Set();
       setDraft(null); setErasing(new Set()); setLasso(null); setDrag(null);
     }
@@ -1301,6 +1310,12 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     activePointer.current = { id: e.pointerId, type: e.pointerType };
     if (movingSelectedObjectInScroll) scrollSelectionPointers.current.add(e.pointerId);
     const pointerTool = penEraser ? 'eraser' : movingSelectedObjectInScroll ? 'select' : tool;
+    if (pointerTool === 'pen' || pointerTool === 'pencil' || pointerTool === 'highlight'
+      || pointerTool === 'curve' || pointerTool === 'eraser') {
+      const holdKey = `${annotationKey}:${e.pointerId}`;
+      activeInkRenderHoldKey.current = holdKey;
+      setAppInteractionRenderHold(holdKey, true);
+    }
     if (pointerTool !== 'select'
       && pointerTool !== 'pen' && pointerTool !== 'pencil' && pointerTool !== 'highlight') {
       temporarySelectionReturnStyleRef.current = null;
@@ -1826,6 +1841,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     const heldShapePreview = recognizedShapePreview.current;
     recognizedShapePreview.current = null;
     activePointer.current = null;
+    releaseInkRenderHold();
     const g = gesture.current;
     gesture.current = null;
     if (!g) return;
@@ -2014,6 +2030,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     cancelScheduledDraftRender();
     recognizedShapePreview.current = null;
     activePointer.current = null;
+    releaseInkRenderHold();
     if (gesture.current?.kind === 'angle-second') setAngleConstruction(null);
     gesture.current = null;
     draftRef.current = null;
@@ -2059,6 +2076,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         if (svgRef.current?.hasPointerCapture(active.id)) svgRef.current.releasePointerCapture(active.id);
       } catch { /* The browser may already have released the capture. */ }
       activePointer.current = null;
+      releaseInkRenderHold();
       gesture.current = null;
       draftRef.current = null;
       erasingRef.current = new Set();
@@ -2085,6 +2103,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     draftRenderFrame.current = null;
     pendingDraftRender.current = undefined;
     recognizedShapePreview.current = null;
+    releaseInkRenderHold();
     const { objects: objs, onCommit: commitFn, scale: sc, commitText: ct, penSettings: settings, drawingProfile: profile, onPressureCapability: reportPressure, onPressureReport: reportInput } = latest.current;
     const d = draftRef.current;
     if (d && gesture.current) {
