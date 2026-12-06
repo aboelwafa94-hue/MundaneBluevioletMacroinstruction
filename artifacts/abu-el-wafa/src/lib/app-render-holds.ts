@@ -15,7 +15,7 @@ export function setAppInteractionRenderHold(interactionKey: string, active: bool
   notify();
 }
 
-/** During a fling, defer only far-offscreen work; visible previews stay eligible. */
+/** During scrolling, keep the active page responsive and defer all neighbor work. */
 export function setAppScrollRenderHold(active: boolean): void {
   if (scrollMotionActive === active) return;
   scrollMotionActive = active;
@@ -24,7 +24,7 @@ export function setAppScrollRenderHold(active: boolean): void {
 
 export function shouldPauseBackgroundRender(priority: number): boolean {
   if (!Number.isFinite(priority)) return scrollMotionActive || activeInteractions.size > 0;
-  return (scrollMotionActive && priority >= 2) || (activeInteractions.size > 0 && priority > 0);
+  return (scrollMotionActive && priority > 0) || (activeInteractions.size > 0 && priority > 0);
 }
 
 export function subscribeAppRenderHolds(listener: () => void): () => void {

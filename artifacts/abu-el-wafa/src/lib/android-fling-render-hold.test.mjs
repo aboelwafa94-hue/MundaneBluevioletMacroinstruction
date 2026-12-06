@@ -21,13 +21,13 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
   assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
 });
 
-test('a hold stops full offscreen rasters but allows bounded lightweight previews below its threshold', () => {
+test('scroll holds allow only the active page and defer every neighbor raster and preview', () => {
   assert.match(canvas, /const previewPriority = previewRenderPriority\(priorityRef\.current\);/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return 1\.5;/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
   assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\)/);
   assert.match(canvas, /!shouldPauseBackgroundRender\(priority\)/);
-  assert.match(renderHold, /scrollMotionActive && priority >= 2/);
+  assert.match(renderHold, /scrollMotionActive && priority > 0/);
   assert.match(renderHold, /activeInteractions\.size > 0 && priority > 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
 });
