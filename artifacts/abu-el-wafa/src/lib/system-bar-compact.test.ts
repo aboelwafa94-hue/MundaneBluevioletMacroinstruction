@@ -81,8 +81,8 @@ test('the open system bar folds back after idle time and its monitor-aware layou
 test('touching the main window or leaving the bar folds the open bar back', () => {
   const bar = readFileSync(new URL('../components/system-control-bar-window.tsx', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
-  assert.match(bar, /listen\('system-bar-collapse'/);
-  assert.match(bar, /addEventListener\('blur', onBlur\)/);
+  assert.match(bar, /listen\('system-bar-collapse', \(\) => \{ setExpanded\(false\); setMenuOpen\(false\); \}\)/);
+  assert.match(bar, /const onBlur = \(\) => \{ setExpanded\(false\); setMenuOpen\(false\); \};/);
   assert.match(app, /emit\('system-bar-collapse'\)/);
   assert.match(app, /<SystemControlBarAutoFold \/>/);
 });

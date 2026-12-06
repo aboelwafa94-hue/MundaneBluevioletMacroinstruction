@@ -189,9 +189,9 @@ export function SystemControlBarWindow() {
       window.setTimeout(() => setOverlayFeedback(''), 4500);
     }).then((unlisten) => { if (cancelled) unlisten(); else unlisteners.push(unlisten); }).catch(() => undefined);
     // Touching the main app window (away from the bar) folds an open bar back into the edge.
-    void listen('system-bar-collapse', () => { setExpanded(false); setTucked(false); setMenuOpen(false); })
+    void listen('system-bar-collapse', () => { setExpanded(false); setMenuOpen(false); })
       .then((unlisten) => { if (cancelled) unlisten(); else unlisteners.push(unlisten); }).catch(() => undefined);
-    const onBlur = () => { setExpanded(false); setTucked(false); setMenuOpen(false); };
+    const onBlur = () => { setExpanded(false); setMenuOpen(false); };
     window.addEventListener('blur', onBlur);
     return () => {
       cancelled = true;
