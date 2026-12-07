@@ -3,7 +3,7 @@ import { withTimeout } from '@/lib/with-timeout';
 import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/lib/pdf';
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
-import { previewRenderPriority } from '@/lib/scroll-render-window';
+import { previewRenderPriority, shouldGeneratePdfQuickPreview } from '@/lib/scroll-render-window';
 import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor, shouldDeferVisiblePageRaster, shouldUseRenderedPageCache } from '@/lib/scroll-settle';
 import {
   cachePdfPreview, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfPreview,
@@ -665,7 +665,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         small.height = 0;
       }
     };
-    if (pageChanged || scaleChanged || rotationChanged || cacheInvalidated) void quickPreview();
+    // The active page goes straight to its full raster. A fresh thumbnail can
+    // take over Android's single PDF.js slot for over a second on image-heavy
+    // pages, even when the final visible raster itself takes only a few frames.
+    // Cached thumbnails remain available as instant placeholders; only newly
+    // generated previews are restricted to non-active pages.
+    if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
+      && shouldGeneratePdfQuickPreview(priorityRef.current)) void quickPreview();
     const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
     const renderDelay = androidScaleOnlyChange
       ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
