@@ -1,0 +1,76 @@
+name: Build MatePad Android test APK
+
+on:
+  push:
+    branches:
+      - performance/matepad-pdf-engine
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matepad-android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android:
+    name: Build Android APK (arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.26.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android platform and NDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" --channel=3 "platforms;android-37.0" "build-tools;35.0.0" "ndk;27.0.12077973"
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            MINOR_DIR=$(ls -d "$ANDROID_HOME"/platforms/android-37.* 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$MINOR_DIR" ]; then ln -s "$MINOR_DIR" "$ANDROID_HOME/platforms/android-37"; fi
+          fi
+
+      - name: Set up Rust 1.90.0 for Android
+        uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install pinned debug signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          cp artifacts/abu-el-wafa/scripts/android/debug.keystore "$HOME/.android/debug.keystore"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Choose unique APK filename
+        run: |
+          echo "ANDROID_APK_OUTPUT_NAME=Abu-El-Wafa-Studio-MatePad-$(date -u +%Y%m%d)-R${GITHUB_RUN_NUMBER}.apk" >> "$GITHUB_ENV"
+
+      - name: Build and verify APK
+        run: bash artifacts/abu-el-wafa/scripts/build-android.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: matepad-android-apk-${{ github.run_number }}
+          path: generated-artifacts/android/*.apk
+          retention-days: 30
