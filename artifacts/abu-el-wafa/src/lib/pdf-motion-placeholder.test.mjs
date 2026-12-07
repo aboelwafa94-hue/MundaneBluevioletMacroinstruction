@@ -61,7 +61,8 @@ test('thumbnail work uses the shared cache budget and queued priority ordering',
 
 test('the active page does not spend its only Android render slot on a new thumbnail', () => {
   assert.match(src, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
-  assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGeneratePdfQuickPreview\(priorityRef\.current\)\) void quickPreview\(\);/);
+  assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\);/);
+  assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {

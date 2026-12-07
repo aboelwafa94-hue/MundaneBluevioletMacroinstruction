@@ -695,8 +695,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     // Cached thumbnails remain available as instant placeholders; new previews
     // are generated only for farther pages (priority 2+), never the active or
     // visible-neighbor pages.
+    const shouldGenerateNewPreview = !androidDiagnosticsEnabled
+      || shouldGeneratePdfQuickPreview(priorityRef.current);
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
-      && shouldGeneratePdfQuickPreview(priorityRef.current)) void quickPreview();
+      && shouldGenerateNewPreview) void quickPreview();
     // The visible page rasterises at once. A page that only entered the render
     // window because the reader is moving waits until the surface is still, so
     // its raster does not compete with the page the user is turning to.
