@@ -27,7 +27,7 @@
 - [Cross-tab scroll test harness](cross-tab-scroll-test-harness.md) — dispatch wheel events in the reader tab, foreground it for smooth animation, and close it before shared-layout checks.
 - [Windows installer downloads](windows-installer-downloads.md) — stage Tauri's checksum-verified NSIS tools in the local cache; Windows runners repeatedly timed out on GitHub release assets.
 - [Android 17 local-network permission](android-17-local-network.md) — targetSdk 37 needs a manifest declaration and just-in-time runtime grant before local LAN access.
-- [Tauri Android builds on Replit](tauri-android-replit.md) — supply Vite env, confirm Rust toolchain, verify APKs, and use unique date-plus-R build names.
+- [Tauri Android builds on Replit](tauri-android-replit.md) — supply Vite env, align Cargo with Rustup, verify APKs, and use unique date-plus-R build names.
 - [Quick radial color opacity](quick-radial-color-opacity.md) — keep opacity per slot; shape alpha is separate from pen settings, and older annotations remain opaque.
 - [Radial tool settings access](radial-tool-settings-access.md) — tapping an already-selected radial tool opens its settings; keep the visible arrow as a direct option.
 - [Radial laser migration](radial-laser-migration.md) — migrate the legacy laser shortcut once; preserve its removal after the new settings revision is saved.

@@ -280,3 +280,17 @@ mtime_ms = 1795624369126
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/34782ca2-bf48-4a6e-a593-64c2af43b2f1/390fd7d8-8ceb-4839-85ff-5786fce08c44"
 storage_version_token = "1795624400763514"
 content_type = "image/png"
+
+[[outputs]]
+id = "_YThYUo0oQzQ9TOjz1C4i"
+uri = "file://generated-artifacts/android/Abu-El-Wafa-Studio-Android-20261207-R1.apk.zip"
+type = "unspecified"
+title = "APK تجريبي — Abu El Wafa Studio"
+description = "افك ضغط الملف ثم ثبّت الـAPK على جهاز الاختبار. الحجم الكبير للـAPK محفوظ دون تغيير داخل ملف ZIP، ويمكن التحقق من سلامته عبر SHA-256 المرفق في الرد."
+logical_id = "258900e8-7bdc-467b-9596-b8eae6a5f7e4"
+content_hash = "sha256:bc4059898ff828cce1a8b74add763de93cd3de72de43355e375e2f6d697b273d"
+size = 96449632
+mtime_ms = 1796624358960
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/258900e8-7bdc-467b-9596-b8eae6a5f7e4/d1e52525-8906-476d-92cc-1c5b5a26866f"
+storage_version_token = "1796624377272147"
+content_type = "application/octet-stream"
