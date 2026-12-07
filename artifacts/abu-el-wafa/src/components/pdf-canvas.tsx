@@ -269,8 +269,14 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const androidScaleOnlyChange = androidDiagnosticsEnabled
       && !pageChanged && scaleChanged;
     if (pageChanged || scaleChanged || rotationChanged || cacheInvalidated) {
-      const c = ref.current;
-      if (c) { c.width = 0; c.height = 0; }
+      // Keep the last complete raster on the canvas while zoom/rotation
+      // replacement renders offscreen. Clearing it here caused a blank flash
+      // during pinch and page adjustments. A different page/document or an
+      // invalidated source must still clear stale pixels.
+      if (pageChanged || cacheInvalidated) {
+        const c = ref.current;
+        if (c) { c.width = 0; c.height = 0; }
+      }
       setBusy(true);
     }
     const paintPlaceholder = () => {
@@ -668,8 +674,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     // The active page goes straight to its full raster. A fresh thumbnail can
     // take over Android's single PDF.js slot for over a second on image-heavy
     // pages, even when the final visible raster itself takes only a few frames.
-    // Cached thumbnails remain available as instant placeholders; only newly
-    // generated previews are restricted to non-active pages.
+    // Cached thumbnails remain available as instant placeholders; new previews
+    // are generated only for farther pages (priority 2+), never the active or
+    // visible-neighbor pages.
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
       && shouldGeneratePdfQuickPreview(priorityRef.current)) void quickPreview();
     const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;

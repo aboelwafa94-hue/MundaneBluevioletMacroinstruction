@@ -64,6 +64,10 @@ test('the active page does not spend its only Android render slot on a new thumb
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGeneratePdfQuickPreview\(priorityRef\.current\)\) void quickPreview\(\);/);
 });
 
+test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
+  assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(pageChanged \|\| cacheInvalidated\) \{\s*const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
+});
+
 test('an unfinished page shows a light, non-interactive placeholder instead of black', () => {
   assert.match(src, /pointer-events-none shimmer bg-\[hsl\(40_20%_93%\)\]/);
   assert.match(src, /canvas[\s\S]*?bg-\[hsl\(40_20%_93%\)\]/);
