@@ -12,10 +12,15 @@ test('Mini Whiteboard is in the first bottom-left quick-action opening beside th
   assert.match(workspace.slice(mini, settings), /onClick=\{\(\) => \{\s*setTeacherSelectionMode\(null\);\s*setMiniWhiteboardPlacementActive/);
   assert.match(workspace, /miniPlacementActive=\{miniWhiteboardPlacementActive && layer === 'page' && meta!\.kind === 'pdf'\}/);
   assert.match(workspace, /onMiniWhiteboardCreate=\{createMiniWhiteboard\}/);
-  assert.match(workspace, /if \(!isMiniWhiteboardPlacementTarget\(event\.target\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
-    'placement gestures must bypass the reader scroll handler that swallows page pointer events');
+  assert.match(workspace, /\[data-testid\^="mini-whiteboard-placement-"\], \[data-testid\^="mini-whiteboard-resize-"\]/,
+    'placement and resize gestures must be recognized as direct page manipulation');
+  assert.match(workspace, /if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
+    'placement and resize gestures must bypass the reader scroll handler');
   assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
-  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*finishPptxTouchSwipe\(event\);\s*if \(isMiniWhiteboardPlacementTarget\(event\.target\)\) return;/);
+  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*finishPptxTouchSwipe\(event\);\s*if \(isMiniWhiteboardDirectManipulationTarget\(event\.target\)\) return;/);
+  assert.match(workspace, /setMiniWhiteboardPlacementActive\(false\);/);
+  assert.match(workspace, /data-testid=\{`mini-whiteboard-resize-\$\{extension\.id\}`\}[\s\S]{0,700}onPointerMove=\{moveMiniResize\}/);
+  assert.match(workspace, /Drag on the page to choose the space position and height; a tap alone adds nothing/);
 });
 
 test('PDF pages retain the last completed raster until the extended page is composed', async () => {

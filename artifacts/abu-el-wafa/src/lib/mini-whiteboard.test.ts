@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   MINI_WHITEBOARD_MAX_HEIGHT,
   MINI_WHITEBOARD_MIN_HEIGHT,
-  MINI_WHITEBOARD_TAP_HEIGHT,
+  MINI_WHITEBOARD_DRAG_THRESHOLD_PX,
   createMiniWhiteboardExtension,
   miniWhiteboardPageFlow,
   miniWhiteboardSourceYAtDisplayY,
@@ -86,16 +86,22 @@ test('pointer positions inside an extension map back to its insertion anchor', (
   assert.equal(miniWhiteboardSourceYAtDisplayY(450, flow), 330);
 });
 
-test('a tap creates a default Mini Whiteboard at the tapped page position', () => {
-  assert.deepEqual(resolveMiniWhiteboardPlacement({
+test('a tap does not create a Mini Whiteboard', () => {
+  assert.equal(resolveMiniWhiteboardPlacement({
     anchorY: 360, startY: 360, endY: 362, pageHeight: 800, zoom: 1,
-  }), { anchorRatio: 0.45, height: MINI_WHITEBOARD_TAP_HEIGHT });
+  }), null);
+  assert.equal(resolveMiniWhiteboardPlacement({
+    anchorY: 360, startY: 360, endY: 360 + MINI_WHITEBOARD_DRAG_THRESHOLD_PX / 2, pageHeight: 800, zoom: 2,
+  }), null);
 });
 
 test('dragging creates a custom-height Mini Whiteboard and clamps its anchor', () => {
   assert.deepEqual(resolveMiniWhiteboardPlacement({
     anchorY: 900, startY: 300, endY: 520, pageHeight: 800, zoom: 2,
   }), { anchorRatio: 1, height: 220 });
+  assert.deepEqual(resolveMiniWhiteboardPlacement({
+    anchorY: 200, startY: 300, endY: 80, pageHeight: 800, zoom: 1,
+  }), { anchorRatio: 0.25, height: 220 });
 });
 
 test('raster slices preserve every source pixel and add only the requested vertical gaps', () => {

@@ -3,7 +3,7 @@ import { uid } from '@/lib/db';
 export const MINI_WHITEBOARD_STATE_VERSION = 1;
 export const MINI_WHITEBOARD_MIN_HEIGHT = 72;
 export const MINI_WHITEBOARD_MAX_HEIGHT = 4096;
-export const MINI_WHITEBOARD_TAP_HEIGHT = 240;
+export const MINI_WHITEBOARD_DRAG_THRESHOLD_PX = 8;
 export type MiniWhiteboardTemplate = 'blank' | 'ruled' | 'grid' | 'dot-grid';
 
 export interface MiniWhiteboardExtension {
@@ -202,24 +202,22 @@ export function miniWhiteboardSourceYAtDisplayY(displayY: number, flow: MiniWhit
   return nearest?.anchorY ?? Math.min(y, flow.segments.at(-1)?.sourceBottom ?? y);
 }
 
-/** A tap inserts a usable default space; a drag chooses its height. */
+/** Only a deliberate drag creates a space; a tap is ignored. */
 export function resolveMiniWhiteboardPlacement(input: {
   anchorY: number;
   startY: number;
   endY: number;
   pageHeight: number;
   zoom: number;
-}): { anchorRatio: number; height: number } {
+}): { anchorRatio: number; height: number } | null {
   const pageHeight = Math.max(1, finite(input.pageHeight, 1));
   const zoom = Math.max(0.1, finite(input.zoom, 1));
   const startY = finite(input.startY, 0);
   const dragDistance = Math.abs(finite(input.endY, startY) - startY);
-  const isTap = dragDistance < 8 / zoom;
+  if (dragDistance < MINI_WHITEBOARD_DRAG_THRESHOLD_PX / zoom) return null;
   return {
     anchorRatio: Math.max(0, Math.min(1, finite(input.anchorY, 0) / pageHeight)),
-    height: isTap
-      ? MINI_WHITEBOARD_TAP_HEIGHT
-      : Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, dragDistance)),
+    height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, dragDistance)),
   };
 }
 

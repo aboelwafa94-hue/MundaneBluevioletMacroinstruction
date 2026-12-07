@@ -151,7 +151,8 @@ import { getLatestAndroidPdfMemoryStatus } from '@/lib/pdf-memory-monitor';
 import { recentPdfRenderP95Ms, recentPdfRenderStats } from '@/lib/pdf-render-pressure';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import {
-  createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow,
+  createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_DRAG_THRESHOLD_PX,
+  MINI_WHITEBOARD_MAX_HEIGHT, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow,
   miniWhiteboardSourceYAtDisplayY, resolveMiniWhiteboardPlacement, type MiniWhiteboardExtension,
 } from '@/lib/mini-whiteboard';
 import {
@@ -5506,6 +5507,7 @@ function Workspace({
       preset: miniWhiteboardPreset,
     });
     updateMiniWhiteboardState((items) => [...items, extension]);
+    setMiniWhiteboardPlacementActive(false);
   }, [docId, meta, miniWhiteboardExtensions, miniWhiteboardPreset, miniWhiteboardState, sizes, updateMiniWhiteboardState]);
   const resizeMiniWhiteboard = useCallback((id: string, height: number) => {
     updateMiniWhiteboardState((items) => items.map((item) => item.id === id
@@ -7384,11 +7386,13 @@ function Workspace({
 
   const back = async () => { await flush(); navigate('/'); };
 
-  const isMiniWhiteboardPlacementTarget = (target: EventTarget | null) =>
-    target instanceof Element && !!target.closest('[data-testid^="mini-whiteboard-placement-"]');
+  const isMiniWhiteboardDirectManipulationTarget = (target: EventTarget | null) =>
+    target instanceof Element && !!target.closest(
+      '[data-testid^="mini-whiteboard-placement-"], [data-testid^="mini-whiteboard-resize-"]',
+    );
   // Pointer mode: swallow every press/click on the surface so nothing selects, erases, inks or types.
   const stopPress = (e: React.SyntheticEvent) => {
-    if (isMiniWhiteboardPlacementTarget(e.target)) return;
+    if (isMiniWhiteboardDirectManipulationTarget(e.target)) return;
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select')) return;
     e.preventDefault(); e.stopPropagation();
   };
@@ -8469,28 +8473,28 @@ function Workspace({
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
-          if (!isMiniWhiteboardPlacementTarget(event.target)
+          if (!isMiniWhiteboardDirectManipulationTarget(event.target)
             && (pptxTouchSwipeStart.current?.pointerId !== event.pointerId || event.pointerType === 'touch')) {
             handleSurfacePointerDownCapture?.(event);
           }
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           onPointerMoveCapture={(event) => {
-            if (!isMiniWhiteboardPlacementTarget(event.target) && !presenterOn && !yieldToTeacherSelection) {
+            if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) {
               pointerHandlers.onPointerMoveCapture(event);
             }
           }}
           onPointerUpCapture={(event) => {
             finishPptxTouchSwipe(event);
-            if (isMiniWhiteboardPlacementTarget(event.target)) return;
+            if (isMiniWhiteboardDirectManipulationTarget(event.target)) return;
             if (presenterOn) stopPress(event);
             else if (!yieldToTeacherSelection) pointerHandlers.onPointerUpCapture(event);
           }}
           onPointerCancelCapture={(event) => {
-            if (!isMiniWhiteboardPlacementTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
+            if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           onLostPointerCapture={(event) => {
-            if (!isMiniWhiteboardPlacementTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
+            if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           style={{
@@ -8656,8 +8660,8 @@ function Workspace({
                     miniExtensionInk={miniExtensionInkByPage.get(n) ?? EMPTY_MINI_WHITEBOARD_INK}
                     miniPlacementActive={miniWhiteboardPlacementActive && layer === 'page' && meta!.kind === 'pdf'}
                     miniPlacementHint={t(
-                      'اضغط داخل الصفحة لإضافة مساحة بطول 240 نقطة، أو اسحب لتحديد ارتفاعها',
-                      'Tap the page to add a 240 pt space, or drag to choose its height',
+                      'اسحب داخل الصفحة لتحديد موضع المساحة وارتفاعها؛ اللمسة وحدها لا تضيف شيئًا',
+                      'Drag on the page to choose the space position and height; a tap alone adds nothing',
                     )}
                     miniPreset={miniWhiteboardPreset}
                     onMiniWhiteboardCreate={createMiniWhiteboard}
@@ -9393,8 +9397,16 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const extendedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [sourceCanvasRevision, setSourceCanvasRevision] = useState(0);
   const [extendedCanvasReady, setExtendedCanvasReady] = useState(false);
-  const [placementDrag, setPlacementDrag] = useState<{ startY: number; currentY: number; sourceY: number } | null>(null);
+  const [placementDrag, setPlacementDrag] = useState<{ startY: number; currentY: number } | null>(null);
   const resizeDragRef = useRef<{ id: string; startY: number; startHeight: number; pointerId: number } | null>(null);
+  const placementDistance = placementDrag ? Math.abs(placementDrag.currentY - placementDrag.startY) : 0;
+  const showPlacementPreview = !!placementDrag
+    && placementDistance >= MINI_WHITEBOARD_DRAG_THRESHOLD_PX / Math.max(0.1, p.zoom);
+  const placementPreviewTop = placementDrag ? Math.min(placementDrag.startY, placementDrag.currentY) : 0;
+  const placementPreviewHeight = Math.min(
+    MINI_WHITEBOARD_MAX_HEIGHT,
+    Math.max(MINI_WHITEBOARD_MIN_HEIGHT, placementDistance),
+  );
   const onPdfCanvasRendered = useCallback((_pageNumber: number, canvas: HTMLCanvasElement) => {
     sourceCanvasRef.current = canvas;
     setSourceCanvasRevision((revision) => revision + 1);
@@ -9438,7 +9450,6 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     setPlacementDrag({
       startY: point.y,
       currentY: point.y,
-      sourceY: miniWhiteboardSourceYAtDisplayY(point.y, miniFlow),
     });
   };
   const moveMiniPlacement = (event: React.PointerEvent<SVGSVGElement>) => {
@@ -9452,20 +9463,21 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     event.preventDefault();
     event.stopPropagation();
     const point = placementPoint(event);
+    const anchorY = miniWhiteboardSourceYAtDisplayY(Math.min(placementDrag.startY, point.y), miniFlow);
     const placement = resolveMiniWhiteboardPlacement({
-      anchorY: placementDrag.sourceY,
+      anchorY,
       startY: placementDrag.startY,
       endY: point.y,
       pageHeight: p.pageH,
       zoom: p.zoom,
     });
-    p.onMiniWhiteboardCreate(p.n, placement.anchorRatio, placement.height);
+    if (placement) p.onMiniWhiteboardCreate(p.n, placement.anchorRatio, placement.height);
     setPlacementDrag(null);
   };
   const startMiniResize = (event: React.PointerEvent<HTMLButtonElement>, extension: MiniWhiteboardExtension) => {
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Keep the resize usable without pointer capture. */ }
     resizeDragRef.current = { id: extension.id, startY: event.clientY, startHeight: extension.height, pointerId: event.pointerId };
   };
   const moveMiniResize = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -9691,14 +9703,16 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                     style={{ width: p.pageW * p.zoom, height: extension.height * p.zoom }}>
                     {renderAnnotationLayer(annotationKey, p.miniExtensionInk[extension.id] ?? [], extension.height, `mini-${extension.id}`, true)}
                   </div>
-                  {!extension.collapsed && <button type="button" data-testid={`mini-whiteboard-resize-${extension.id}`}
-                    aria-label="تغيير ارتفاع المساحة" title="اسحب لتغيير ارتفاع المساحة"
+            {!extension.collapsed && <button type="button" data-testid={`mini-whiteboard-resize-${extension.id}`}
+                     aria-label="اسحب لتكبير مساحة السبورة أو تصغيرها" title="اسحب الحافة لتكبير المساحة أو تصغيرها"
                     onPointerDown={(event) => startMiniResize(event, extension)}
                     onPointerMove={moveMiniResize}
                     onPointerUp={finishMiniResize}
                     onPointerCancel={finishMiniResize}
                     onLostPointerCapture={finishMiniResize}
-                    className="absolute inset-x-0 bottom-0 z-[6] h-2 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.5)] bg-[hsl(var(--petrol)/0.16)] hover:bg-[hsl(var(--petrol)/0.3)]" />}
+                     className="absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.6)] bg-[hsl(var(--petrol)/0.2)] hover:bg-[hsl(var(--petrol)/0.35)]">
+                     <span className="pointer-events-none absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]" />
+                   </button>}
                 </div>
               );
             })}
@@ -9753,10 +9767,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onLostPointerCapture={() => setPlacementDrag(null)}
           >
             <rect x="0" y="0" width={p.pageW} height={miniFlow.height} fill="transparent" />
-            {placementDrag && <rect x="0" y={Math.min(placementDrag.startY, placementDrag.currentY)}
-              width={p.pageW} height={Math.max(2, Math.abs(placementDrag.currentY - placementDrag.startY))}
+            {showPlacementPreview && <rect x="0" y={placementPreviewTop}
+              width={p.pageW} height={placementPreviewHeight}
               fill="hsl(174 62% 38% / 0.16)" stroke="hsl(174 62% 38% / 0.9)" strokeDasharray="6 4" />}
-            {placementDrag && <line x1="0" x2={p.pageW} y1={placementDrag.startY} y2={placementDrag.startY}
+            {showPlacementPreview && <line x1="0" x2={p.pageW} y1={placementPreviewTop} y2={placementPreviewTop}
               stroke="hsl(43 76% 58%)" strokeWidth={2 / Math.max(0.1, p.zoom)} />}
           </svg>
         )}
