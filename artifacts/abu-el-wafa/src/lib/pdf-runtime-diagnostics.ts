@@ -46,7 +46,13 @@ export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent:
     ?? (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
   const userAgent = environment?.userAgent
     ?? (typeof navigator === 'undefined' ? '' : navigator.userAgent);
-  return tauri && /Android/i.test(userAgent);
+  return tauri && isAndroidDeviceRuntime({ userAgent });
+}
+
+export function isAndroidDeviceRuntime(environment?: { userAgent: string }) {
+  const userAgent = environment?.userAgent
+    ?? (typeof navigator === 'undefined' ? '' : navigator.userAgent);
+  return /Android/i.test(userAgent);
 }
 
 export interface PdfRuntimeEvent {

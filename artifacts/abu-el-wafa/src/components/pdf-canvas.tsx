@@ -10,12 +10,13 @@ import {
   getCachedPdfRaster, getPdfImageCacheBudgetBytes, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheMaximumBytes,
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
-import { setAppScrollRenderHold, subscribeAppRenderHolds } from '@/lib/app-render-holds';
+import { isAppScrollRenderHeld, setAppScrollRenderHold, subscribeAppRenderHolds } from '@/lib/app-render-holds';
 import { schedulePdfRenderContinuation, shouldPausePdfRender } from '@/lib/pdf-render-scheduling';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import {
-  isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
+  isAndroidDeviceRuntime, isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
 } from '@/lib/pdf-runtime-diagnostics';
+import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
@@ -25,13 +26,13 @@ const ANDROID_MAX_BITMAP_CACHE_BYTES = 256 * 1024 * 1024;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
 const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
-// Two renders at a time suits an old desktop CPU; the Android tablet can take three.
+// Keep Android to one PDF.js task at a time; desktop retains two render slots.
 // A page that never finishes would hold one of the few global render slots forever and
 // block every other page and file, so each step gives up and frees its slot.
 const PAGE_STEP_TIMEOUT_MS = 45_000;
 const PREVIEW_STEP_TIMEOUT_MS = 15_000;
 const PAGE_TIMEOUT_MESSAGE = 'انتهت مهلة عرض الصفحة. أعد المحاولة أو حرّك الصفحة.';
-const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() ? 3 : 2;
+const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidDeviceRuntime() ? 1 : 2;
 // Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
@@ -95,8 +96,10 @@ function drainQueue() {
       for (const render of activePageRenders) {
         if (shouldPausePdfRender(render.priority(), androidRuntime)) render.cancelForHold();
       }
-      for (const job of [...queue]) {
-        if (shouldPausePdfRender(job.priority(), androidRuntime)) job.cancel();
+      if (isAppScrollRenderHeld()) {
+        for (const job of [...queue]) {
+          if (shouldPausePdfRender(job.priority(), androidRuntime)) job.cancel();
+        }
       }
       queue.sort((left, right) => left.priority() - right.priority() || left.sequence - right.sequence);
       while (active < MAX_CONCURRENT && queue.length) {
@@ -186,7 +189,7 @@ function storePreview(
 }
 
 if (typeof window !== 'undefined') {
-  setPdfImageCacheMaximumBytes(isAndroidTauriRuntime() ? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES);
+  setPdfImageCacheMaximumBytes(isAndroidDeviceRuntime() ? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES);
 }
 registerPdfCacheInvalidator(invalidatePdfImageCache);
 
@@ -352,6 +355,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       let off: HTMLCanvasElement | null = null;
       let bitmapSnapshot: Promise<ImageBitmap> | null = null;
       let unregisterActiveTask: (() => void) | null = null;
+      let rasterStartedAt: number | null = null;
       let baseWidth = 0;
       let baseHeight = 0;
       try {
@@ -415,6 +419,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         if (!renderCanvas) throw new Error('PDF_CANVAS_TARGET_NOT_READY');
         renderCanvas.width = Math.floor(viewport.width);
         renderCanvas.height = Math.floor(viewport.height);
+        rasterStartedAt = performance.now();
         const mainTask = page.render({ canvas: renderCanvas, viewport });
         mainTask.onContinue = (continueRendering: () => void) => schedulePdfRenderContinuation(
           continueRendering,
@@ -440,6 +445,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         activePageRenders.add(activeTask);
         unregisterActiveTask = () => activePageRenders.delete(activeTask);
         await withTimeout(mainTask.promise, PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => mainTask.cancel());
+        if (rasterStartedAt !== null) recordPdfRenderDuration(performance.now() - rasterStartedAt);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
@@ -543,6 +549,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const viewport = page.getViewport({ scale: Math.min(1, THUMB_MAX_WIDTH / Math.max(1, base.width)) });
         small.width = Math.max(1, Math.floor(viewport.width));
         small.height = Math.max(1, Math.floor(viewport.height));
+        const previewStartedAt = performance.now();
         const previewTask = page.render({ canvas: small, viewport });
         task = previewTask;
         let cancelledForHold = false;
@@ -558,6 +565,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         activePageRenders.add(activeTask);
         unregisterActiveTask = () => activePageRenders.delete(activeTask);
         await withTimeout(previewTask.promise, PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => previewTask.cancel());
+        recordPdfRenderDuration(performance.now() - previewStartedAt);
         const target = ref.current;
         if (controller.signal.aborted || !target || target.width > 0) return;
         target.width = small.width;
