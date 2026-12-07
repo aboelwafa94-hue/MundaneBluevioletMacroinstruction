@@ -229,6 +229,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     return () => { livePdfCanvases.delete(canvas); };
   }, []);
 
+  useEffect(() => { drainQueue(); }, [priority]);
+
   useEffect(() => retainAndroidPdfMemoryMonitor(), []);
 
   useEffect(() => subscribeAppRenderHolds(() => {

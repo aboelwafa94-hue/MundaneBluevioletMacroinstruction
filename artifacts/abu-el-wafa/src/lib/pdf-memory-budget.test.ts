@@ -29,5 +29,5 @@ test('cache growth uses hysteresis so a tablet near a threshold does not oscilla
 });
 
 test('invalid or unavailable memory readings choose the smallest cache tier', () => {
-  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: Number.NaN, totalBytes: 0 }), 64 * MIB);
+  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: Number.NaN, totalBytes: 0 }), 32 * MIB);
 });

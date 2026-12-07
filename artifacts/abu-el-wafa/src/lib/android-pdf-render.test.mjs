@@ -54,6 +54,7 @@ test('changing page visibility priority does not cancel and restart an in-flight
   assert.match(pdfCanvas, /acquire\(\s*\(\) => priorityRef\.current,\s*controller\.signal,/);
   assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
   assert.doesNotMatch(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry\]\);/);
+  assert.match(pdfCanvas, /useEffect\(\(\) => \{ drainQueue\(\); \}, \[priority\]\);/);
 });
 
 test('document replacement clears old images and prevents stale async raster writes', () => {

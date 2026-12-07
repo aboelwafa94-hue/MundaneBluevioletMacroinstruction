@@ -3331,6 +3331,7 @@ export default function SettingsCenterPage() {
                 { key: 'max', label: 'أطول إطار' },
                 { key: 'missed', label: 'إطارات فائتة تقديريًا' },
                 { key: 'jank', label: 'فترات التقطّع' },
+                { key: 'touchSamples', label: 'عينات لمس' },
                 { key: 'touchToRafP95Ms', label: 'لمس إلى rAF · P95' },
                 { key: 'touchToRafP99Ms', label: 'لمس إلى rAF · P99' },
                 { key: 'pdfCacheBytes', label: 'كاش صور PDF' },
@@ -3340,7 +3341,7 @@ export default function SettingsCenterPage() {
                 { key: 'androidAvailableBytes', label: 'RAM المتاحة للنظام' },
               ] as Array<{
                 key: 'fps' | 'averageFrameMs' | 'p50' | 'p95' | 'p99' | 'observedRafHz' | 'max'
-                  | 'missed' | 'jank' | 'touchToRafP95Ms' | 'touchToRafP99Ms' | 'pdfCacheBytes' | 'pdfCacheBudgetBytes'
+                  | 'missed' | 'jank' | 'touchSamples' | 'touchToRafP95Ms' | 'touchToRafP99Ms' | 'pdfCacheBytes' | 'pdfCacheBudgetBytes'
                   | 'liveCanvasBytes' | 'jsHeapUsedBytes' | 'androidAvailableBytes';
                 label: string;
               }>).map(({ key, label }) => (
@@ -3350,7 +3351,7 @@ export default function SettingsCenterPage() {
                     {frameTimingSummary
                       ? (key === 'fps' ? `${frameTimingSummary.fps} FPS`
                         : key === 'observedRafHz' ? (frameTimingSummary.observedRafHz == null ? '—' : `${frameTimingSummary.observedRafHz} Hz`)
-                          : key === 'missed' || key === 'jank' ? String(frameTimingSummary[key])
+                          : key === 'missed' || key === 'jank' || key === 'touchSamples' ? String(frameTimingSummary[key])
                             : key === 'androidAvailableBytes'
                               ? (frameTimingSummary.androidAvailableBytes == null ? '—' : `${(frameTimingSummary.androidAvailableBytes / (1024 * 1024)).toFixed(0)} / ${frameTimingSummary.androidTotalBytes == null ? '—' : (frameTimingSummary.androidTotalBytes / (1024 * 1024)).toFixed(0)} MiB`)
                             : key === 'pdfCacheBytes' || key === 'pdfCacheBudgetBytes' || key === 'liveCanvasBytes'
@@ -3365,7 +3366,7 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {frameTimingSummary
-                  ? `${frameTimingSummary.frames} إطار مقاس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود · محفوظ على هذا الجهاز فقط`
+                  ? `${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود · محفوظ على هذا الجهاز فقط`
                   : 'لا يوجد قياس بعد. افتح مستندًا ومرّر فيه، ثم ارجع هنا أو حدّث القياس.'}
               </span>
               <div className="flex flex-wrap gap-2">
@@ -3376,7 +3377,7 @@ export default function SettingsCenterPage() {
               </div>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              قياس لمس→rAF لا يساوي زمن ظهور الصورة الفعلي على الشاشة. تقدير الذاكرة يعرض كاش PDF وCanvas الحية وHeap فقط، ولا يشمل كل ذاكرة PDF.js أو GPU.
+              لمس→rAF ليس زمن ظهور الصورة الفعلي على الشاشة؛ وP95/P99 يتأثران بعدد العينات. الذاكرة تقديرية ولا تشمل كل تخصيصات PDF.js أو GPU.
             </p>
           </SettingCard>
           <SettingCard id="pdf-diagnostics" title="قياسات استجابة PDF" description="تُسجّل الأوقات على هذا الجهاز فقط، ولا تُرسل إلى أي خدمة.">
