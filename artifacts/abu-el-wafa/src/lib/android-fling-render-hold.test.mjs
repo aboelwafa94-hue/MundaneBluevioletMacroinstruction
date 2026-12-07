@@ -11,6 +11,7 @@ const renderWindow = readFileSync(new URL('./scroll-render-window.ts', import.me
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
 const renderHold = readFileSync(new URL('./app-render-holds.ts', import.meta.url), 'utf8');
+const frameTiming = readFileSync(new URL('./frame-timing.ts', import.meta.url), 'utf8');
 
 test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
   assert.equal(MAX_POINTER_FLING_SPEED, 7);
@@ -21,26 +22,28 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
   assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
 });
 
-test('scroll holds run bounded low-resolution previews and defer all full rasters', () => {
+test('scroll holds display cached previews only and cancel all queued rendering work', () => {
   assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
+  assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidDeviceRuntime\(\) \? 1 : 2/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
   assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\(\)\)/);
   assert.match(canvas, /!shouldPauseBackgroundRender\(priority\(\)\)/);
+  assert.match(canvas, /for \(const job of \[\.\.\.queue\]\) \{\s*if \(shouldPauseBackgroundRender\(job\.priority\(\)\)\) job\.cancel\(\);/);
   assert.match(canvas, /queue\.sort\(\(a, b\) => a\.priority\(\) - b\.priority\(\)/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /retryAfterHoldRef\.current = true/);
-  assert.match(renderHold, /scrollMotionActive && priority >= 0/);
+  assert.match(renderHold, /return scrollMotionActive \|\| \(activeInteractions\.size > 0 && priority !== 0\)/);
   assert.match(renderHold, /activeInteractions\.size > 0 && priority !== 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
 });
 
 test('Android holds offscreen renders from finger drag through fling', () => {
-  assert.match(workspace, /const handleScrollMotionStateChange = useCallback\(\(state: 'drag' \| 'fling' \| null\) => \{\s*if \(!androidAutoInputRouting\) return;\s*const active = state !== null;/);
-  assert.match(workspace, /scrollMotionRenderHoldRef\.current = active;\s*setPdfRenderHold\(active\);/);
-  assert.match(workspace, /const androidFingerMotion = scrollMotionRenderHoldRef\.current;/);
-  assert.match(workspace, /androidFingerMotion \? MAX_FLING_PREVIEW_AHEAD : MAX_RENDER_AHEAD,/);
-  assert.match(workspace, /androidFingerMotion \? ANDROID_FLING_PREVIEW_LOOKAHEAD_MS : undefined/);
+  assert.match(workspace, /renderMotionUpdateRef\.current\(state\);/);
+  assert.match(workspace, /const updateAndroidRenderMotion = useCallback/);
+  assert.match(workspace, /adaptivePagePadding\(/);
+  assert.match(workspace, /updateAndroidRenderMotion\('scroll'\)/);
+  assert.doesNotMatch(workspace, /MAX_FLING_PREVIEW_AHEAD|ANDROID_FLING_PREVIEW_LOOKAHEAD_MS/);
   assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*\);/);
   assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
 });
@@ -64,6 +67,8 @@ test('Android finger movement is batched to one animation-frame write without sc
 
 test('frame timing reports observed cadence and excludes stationary tail frames', () => {
   assert.match(workspace, /FRAME_TIMING_ACTIVE_WINDOW_MS/);
-  assert.match(workspace, /if \(now - lastScrollAt > FRAME_TIMING_ACTIVE_WINDOW_MS\) \{\s*frame = 0;\s*return;/);
-  assert.match(workspace, /if \(!timestamps\.length\) timestamps = \[lastScrollAt\]/);
+  assert.match(workspace, /ANDROID_FRAME_SAMPLE_WINDOW_MS/);
+  assert.match(frameTiming, /MIN_COMPARABLE_FRAME_COUNT = 600/);
+  assert.match(workspace, /if \(now - Math\.max\(lastScrollAt, lastTouchEventAt\) > FRAME_TIMING_ACTIVE_WINDOW_MS\)/);
+  assert.match(workspace, /summarizeFrameIntervals\(intervals/);
 });

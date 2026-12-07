@@ -3,14 +3,10 @@ export interface RenderWindowPadding { back: number; fwd: number }
 
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
-/** A small Android-only buffer helps repeated fast swipes without preloading a document. */
-export const MAX_FLING_PREVIEW_AHEAD = 7;
 /** Below this scroll speed (px/ms) the window stays at its base size. */
 export const FAST_SCROLL_SPEED = 0.8;
 /** How far ahead (ms of travel) the window should reach while scrolling fast. */
 export const RENDER_LOOKAHEAD_MS = 450;
-/** Android fling previews start earlier to reduce the chance of outrunning page preparation. */
-export const ANDROID_FLING_PREVIEW_LOOKAHEAD_MS = 900;
 
 export function renderWindowPadding(
   speedPxPerMs: number,
@@ -25,7 +21,7 @@ export function renderWindowPadding(
   if (speed < FAST_SCROLL_SPEED) return base;
   const pages = Math.ceil((speed * lookaheadMs) / pageExtentPx);
   const aheadLimit = Number.isFinite(maxAhead)
-    ? Math.max(BASE_RENDER_PADDING, Math.min(MAX_FLING_PREVIEW_AHEAD, Math.floor(maxAhead)))
+    ? Math.max(BASE_RENDER_PADDING, Math.min(MAX_RENDER_AHEAD, Math.floor(maxAhead)))
     : MAX_RENDER_AHEAD;
   const ahead = Math.min(aheadLimit, BASE_RENDER_PADDING + pages);
   return speedPxPerMs > 0 ? { back: BASE_RENDER_PADDING, fwd: ahead } : { back: ahead, fwd: BASE_RENDER_PADDING };

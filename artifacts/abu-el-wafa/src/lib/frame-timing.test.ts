@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  FRAME_JANK_MULTIPLIER, FRAME_SLOW_MULTIPLIER, frameDeltas, framePercentile, normalizeFrameTimingSummary,
-  summarizeFrameTimestamps,
+  ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_JANK_MULTIPLIER, FRAME_SLOW_MULTIPLIER, MIN_COMPARABLE_FRAME_COUNT,
+  frameDeltas, framePercentile, normalizeFrameTimingSummary, summarizeFrameIntervals, summarizeFrameTimestamps,
 } from './frame-timing';
 
 const at = (start: number, deltas: number[]) => {
@@ -65,6 +65,10 @@ test('P99, touch-to-rAF latency, and memory estimates are summarized without con
       pdfCacheBudgetBytes: 256 * 1024 * 1024,
       liveCanvasBytes: 40 * 1024 * 1024,
       jsHeapUsedBytes: 80 * 1024 * 1024,
+      appRuntime: 'tauri-android',
+      os: 'Android 12',
+      engine: 'Chromium',
+      engineVersion: '114.0.0',
       androidAvailableBytes: 4 * 1024 * 1024 * 1024,
       androidTotalBytes: 12 * 1024 * 1024 * 1024,
       androidMemorySampleAgeMs: 500,
@@ -81,6 +85,10 @@ test('P99, touch-to-rAF latency, and memory estimates are summarized without con
   assert.equal(summary.liveCanvasBytes, 40 * 1024 * 1024);
   assert.equal(summary.androidTotalBytes, 12 * 1024 * 1024 * 1024);
   assert.equal(summary.androidMemorySampleAgeMs, 500);
+  const stored = normalizeFrameTimingSummary(JSON.parse(JSON.stringify(summary)));
+  assert.equal(stored?.appRuntime, 'tauri-android');
+  assert.equal(stored?.engine, 'Chromium');
+  assert.equal(stored?.engineVersion, '114.0.0');
 });
 
 test('a single stray timestamp is not a sample', () => {
@@ -92,6 +100,29 @@ test('a single stray timestamp is not a sample', () => {
 test('pauses longer than a frame are ignored, so an idle gap cannot fake a hitch', () => {
   assert.deepEqual(frameDeltas([0, 16, 2016, 2032]), [16, 16]);
   assert.deepEqual(frameDeltas([0, Number.NaN, 16, 0, 32]), [32]);
+});
+
+test('Android comparison samples require a fixed long window and hundreds of active frames', () => {
+  const short = summarizeFrameIntervals(Array(8).fill(16.7), 1, { sampleDurationMs: ANDROID_FRAME_SAMPLE_WINDOW_MS });
+  assert.ok(short);
+  assert.equal(short.comparisonEligible, false);
+  assert.equal(short.frames, 8);
+
+  const long = summarizeFrameIntervals(
+    Array(MIN_COMPARABLE_FRAME_COUNT).fill(11.1),
+    2,
+    { sampleDurationMs: ANDROID_FRAME_SAMPLE_WINDOW_MS },
+  );
+  assert.ok(long);
+  assert.equal(long.comparisonEligible, true);
+  assert.equal(long.frames, MIN_COMPARABLE_FRAME_COUNT);
+});
+
+test('interval sampling keeps long active stalls but can omit idle segments before summarizing', () => {
+  const summary = summarizeFrameIntervals([16.7, 16.7, 150, 16.7], 1);
+  assert.ok(summary);
+  assert.equal(summary.max, 150);
+  assert.equal(summary.jank, 1);
 });
 
 test('percentiles pick the nearest slower sample', () => {

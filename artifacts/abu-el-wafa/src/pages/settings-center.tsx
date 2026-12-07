@@ -34,7 +34,7 @@ import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from 
 import {
   DEFAULT_PERFORMANCE_SETTINGS, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings,
 } from '@/lib/performance-settings';
-import { clearFrameTiming, readFrameTiming } from '@/lib/frame-timing';
+import { clearFrameTiming, MIN_COMPARABLE_FRAME_COUNT, readFrameTiming } from '@/lib/frame-timing';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -892,6 +892,16 @@ export default function SettingsCenterPage() {
     normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_KEY, {}).density));
   const [performance, setPerformance] = useState<PerformanceSettings>(readPerformanceSettings);
   const [frameTimingSummary, setFrameTimingSummary] = useState(() => readFrameTiming());
+  const frameTimingSourceLabel = frameTimingSummary
+    ? [
+      frameTimingSummary.appRuntime === 'tauri-android' ? 'تطبيق Android'
+        : frameTimingSummary.appRuntime === 'tauri-desktop' ? 'تطبيق Windows'
+          : frameTimingSummary.appRuntime === 'web-preview' ? 'المتصفح'
+            : frameTimingSummary.appRuntime,
+      frameTimingSummary.os,
+      [frameTimingSummary.engine, frameTimingSummary.engineVersion].filter(Boolean).join(' '),
+    ].filter(Boolean).join(' · ')
+    : '';
   const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
   const androidPageRenderEvents = isAndroidTauri ? readAndroidPdfPageRenderEvents() : [];
@@ -3317,7 +3327,7 @@ export default function SettingsCenterPage() {
           </SettingCard>
           <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لوقت rAF أثناء التمرير؛ لا يُرسل إلى أي مكان.">
             <ToggleField testId="toggle-frame-timing" label="تسجيل زمن الإطارات أثناء التمرير"
-              description="يُطبَّق عند فتح المستند. مرّر في المستند ثم ارجع إلى هنا لرؤية FPS المقاس والتقطّع."
+              description="يُطبَّق عند فتح المستند. Android يجمع حركة 30 ثانية؛ أقل من 600 إطار لا يصلح للمقارنة."
               checked={performance.frameTiming}
               onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
             <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -3366,7 +3376,11 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {frameTimingSummary
-                  ? `${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود · محفوظ على هذا الجهاز فقط`
+                  ? `${frameTimingSourceLabel || 'بيئة غير معروفة'} · ${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود${frameTimingSummary.sampleDurationMs != null
+                    ? ` · عينة ${(frameTimingSummary.sampleDurationMs / 1000).toFixed(0)} ث · ${frameTimingSummary.comparisonEligible
+                      ? 'صالحة للمقارنة'
+                      : `قصيرة للمقارنة؛ المطلوب ${MIN_COMPARABLE_FRAME_COUNT} إطارًا على الأقل`}`
+                    : ' · قياس قديم أو قصير'} · محفوظ على هذا الجهاز فقط`
                   : 'لا يوجد قياس بعد. افتح مستندًا ومرّر فيه، ثم ارجع هنا أو حدّث القياس.'}
               </span>
               <div className="flex flex-wrap gap-2">

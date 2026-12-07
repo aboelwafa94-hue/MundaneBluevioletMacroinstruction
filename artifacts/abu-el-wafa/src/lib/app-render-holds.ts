@@ -22,10 +22,15 @@ export function setAppScrollRenderHold(active: boolean): void {
   notify();
 }
 
+export function isAppScrollRenderHeld(): boolean {
+  return scrollMotionActive;
+}
+
 export function shouldPauseBackgroundRender(priority: number): boolean {
   if (!Number.isFinite(priority)) return scrollMotionActive || activeInteractions.size > 0;
-  // Negative priorities are bounded low-resolution previews; zero and above are full rasters.
-  return (scrollMotionActive && priority >= 0) || (activeInteractions.size > 0 && priority !== 0);
+  // Cached previews may still be painted by PdfCanvas, but no PDF.js render task
+  // should compete with gesture tracking while the reader is moving.
+  return scrollMotionActive || (activeInteractions.size > 0 && priority !== 0);
 }
 
 export function subscribeAppRenderHolds(listener: () => void): () => void {

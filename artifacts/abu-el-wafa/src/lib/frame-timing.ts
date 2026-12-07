@@ -1,12 +1,12 @@
 /**
  * Frame timing for the reader, kept local.
  *
- * It only samples while the surface is scrolling: a rAF loop starts with the
- * first scroll event and stops shortly after the last one, so nothing runs while
- * the user is reading or writing. The summary is stored on this device and shown
- * in Settings > performance; nothing leaves the device.
+ * It only samples around scroll/input activity: desktop captures one short burst,
+ * while Android aggregates active intervals for a fixed 30-second window. The rAF
+ * loop stops between gestures. Results remain on-device and are shown in Settings.
  */
 export const FRAME_TIMING_KEY = 'aew:frame-timing';
+export const FRAME_TIMING_UPDATED_EVENT = 'aew:frame-timing-updated';
 
 /** Relative to the best stable requestAnimationFrame cadence in this scroll sample. */
 export const FRAME_SLOW_MULTIPLIER = 1.25;
@@ -15,10 +15,24 @@ export const FRAME_JANK_MULTIPLIER = 1.5;
 export const FRAME_TIMING_IDLE_MS = 260;
 /** Do not count stationary frames after scrolling has paused. */
 export const FRAME_TIMING_ACTIVE_WINDOW_MS = 50;
+/** Android and mobile-browser samples span a fixed window instead of one short swipe. */
+export const ANDROID_FRAME_SAMPLE_WINDOW_MS = 30_000;
+/** A short burst is useful as a hint, but not as a device comparison. */
+export const MIN_COMPARABLE_FRAME_COUNT = 600;
+/** Long active stalls are retained; idle pauses are split out by the recorder. */
+export const MAX_CAPTURED_FRAME_INTERVAL_MS = 10_000;
 
 export interface FrameTimingSummary {
   /** When the sample was taken. */
   at: number;
+  appRuntime: string | null;
+  os: string | null;
+  engine: string | null;
+  engineVersion: string | null;
+  /** Wall-clock length of the capture window; null for legacy/short desktop samples. */
+  sampleDurationMs: number | null;
+  /** True only for a long enough capture with enough active frames. */
+  comparisonEligible: boolean;
   frames: number;
   /** Average requestAnimationFrame callbacks delivered per second while scrolling. */
   fps: number;
@@ -52,6 +66,11 @@ export interface FrameTimingSummary {
 }
 
 export interface FrameTimingExtras {
+  sampleDurationMs?: number;
+  appRuntime?: string;
+  os?: string;
+  engine?: string;
+  engineVersion?: string | null;
   touchToRafMs?: number[];
   pdfCacheBytes?: number;
   pdfCacheBudgetBytes?: number;
@@ -91,7 +110,17 @@ export function summarizeFrameTimestamps(
   at = Date.now(),
   extras: FrameTimingExtras = {},
 ): FrameTimingSummary | null {
-  const deltas = frameDeltas(timestamps);
+  return summarizeFrameIntervals(frameDeltas(timestamps), at, extras);
+}
+
+/** Summarize measured frame intervals, retaining long active stalls up to a safety cap. */
+export function summarizeFrameIntervals(
+  intervals: number[],
+  at = Date.now(),
+  extras: FrameTimingExtras = {},
+): FrameTimingSummary | null {
+  const deltas = intervals.filter((delta) => Number.isFinite(delta)
+    && delta > 0 && delta <= MAX_CAPTURED_FRAME_INTERVAL_MS);
   if (deltas.length < 3) return null;
   const p50 = framePercentile(deltas, 0.5);
   const averageFrameMs = deltas.reduce((sum, delta) => sum + delta, 0) / deltas.length;
@@ -99,10 +128,21 @@ export function summarizeFrameTimestamps(
   const slowThreshold = cadenceFrameMs * FRAME_SLOW_MULTIPLIER;
   const jankThreshold = cadenceFrameMs * FRAME_JANK_MULTIPLIER;
   const touchSamples = (extras.touchToRafMs ?? []).filter((sample) => Number.isFinite(sample) && sample >= 0);
+  const sampleDurationMs = Number.isFinite(extras.sampleDurationMs)
+    ? Math.max(0, Math.round(Number(extras.sampleDurationMs))) : null;
+  const comparisonEligible = sampleDurationMs != null
+    && sampleDurationMs >= ANDROID_FRAME_SAMPLE_WINDOW_MS - 1000
+    && deltas.length >= MIN_COMPARABLE_FRAME_COUNT;
   const optionalBytes = (value: number | undefined) => Number.isFinite(value) && Number(value) >= 0
     ? Math.round(Number(value)) : null;
   return {
     at,
+    appRuntime: extras.appRuntime ?? null,
+    os: extras.os ?? null,
+    engine: extras.engine ?? null,
+    engineVersion: extras.engineVersion ?? null,
+    sampleDurationMs,
+    comparisonEligible,
     frames: deltas.length,
     fps: Math.round(1000 / averageFrameMs),
     averageFrameMs: round(averageFrameMs),
@@ -129,6 +169,7 @@ export function summarizeFrameTimestamps(
 }
 
 function finiteNumber(value: unknown): number | null {
+  if (value == null) return null;
   const number = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
@@ -147,8 +188,15 @@ export function normalizeFrameTimingSummary(value: unknown): FrameTimingSummary 
   const fps = finiteNumber(candidate.fps) ?? (numbers.p50 > 0 ? Math.round(1000 / numbers.p50) : 0);
   const missed = finiteNumber(candidate.missed) ?? numbers.jank;
   const optional = (value: unknown) => finiteNumber(value);
+  const optionalString = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
   return {
     at: numbers.at,
+    appRuntime: optionalString(candidate.appRuntime),
+    os: optionalString(candidate.os),
+    engine: optionalString(candidate.engine),
+    engineVersion: optionalString(candidate.engineVersion),
+    sampleDurationMs: optional(candidate.sampleDurationMs),
+    comparisonEligible: candidate.comparisonEligible === true,
     frames: Math.round(numbers.frames),
     fps: round(fps),
     averageFrameMs: optional(candidate.averageFrameMs),
@@ -189,6 +237,7 @@ export function writeFrameTiming(summary: FrameTimingSummary): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(FRAME_TIMING_KEY, JSON.stringify(summary));
+    window.dispatchEvent(new Event(FRAME_TIMING_UPDATED_EVENT));
   } catch {
     // A full or blocked storage must never break scrolling.
   }
