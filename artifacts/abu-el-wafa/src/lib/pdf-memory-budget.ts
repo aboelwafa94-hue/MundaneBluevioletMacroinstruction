@@ -1,7 +1,7 @@
 export const MIB = 1024 * 1024;
 export const GIB = 1024 * MIB;
-export const ANDROID_PDF_CACHE_MAX_BYTES = 512 * MIB;
-export const ANDROID_MID_MEMORY_CACHE_MAX_BYTES = 384 * MIB;
+export const ANDROID_PDF_CACHE_MAX_BYTES = 256 * MIB;
+export const ANDROID_MID_MEMORY_CACHE_MAX_BYTES = 128 * MIB;
 export const ANDROID_SMALL_DEVICE_CACHE_MAX_BYTES = 64 * MIB;
 export const DESKTOP_PDF_CACHE_MAX_BYTES = 384 * MIB;
 
@@ -29,19 +29,19 @@ export function nextPdfCacheBudget(
 
   const ratio = total > 0 ? available / total : 0;
   const target = available < 512 * MIB || ratio < 0.06
-    ? Math.floor(maximum * 0.125)
+    ? Math.min(maximum, 64 * MIB)
     : available < GIB || ratio < 0.12
-      ? Math.floor(maximum * 0.25)
+      ? Math.min(maximum, 128 * MIB)
       : available < 2 * GIB || ratio < 0.20
-        ? Math.floor(maximum * 0.5)
+        ? Math.min(maximum, Math.floor(maximum * 0.75))
         : maximum;
   const current = Math.min(maximum, Math.max(0, Math.floor(currentBudgetBytes)));
 
   if (target <= current) return target;
 
-  const minimumToRestore = current <= maximum * 0.125
+  const minimumToRestore = current <= 64 * MIB
     ? Math.max(640 * MIB, total * 0.10)
-    : current <= maximum * 0.25
+    : current <= 128 * MIB
       ? Math.max(1280 * MIB, total * 0.18)
       : current < maximum
         ? Math.max(2560 * MIB, total * 0.24)

@@ -22,6 +22,10 @@ export function setAppScrollRenderHold(active: boolean): void {
   notify();
 }
 
+export function isAppScrollRenderHeld(): boolean {
+  return scrollMotionActive;
+}
+
 export function shouldPauseBackgroundRender(priority: number): boolean {
   if (!Number.isFinite(priority)) return scrollMotionActive || activeInteractions.size > 0;
   return (scrollMotionActive && priority > 0) || (activeInteractions.size > 0 && priority > 0);

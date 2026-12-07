@@ -7,7 +7,7 @@ test('Android scroll holds stop neighbor work but retain the active page', () =>
   setAppScrollRenderHold(true);
   try {
     assert.equal(shouldPausePdfRender(0, true), false);
-    assert.equal(shouldPausePdfRender(-1, true), true);
+    assert.equal(shouldPausePdfRender(-1, true), false);
     assert.equal(shouldPausePdfRender(1, true), true);
     assert.equal(shouldPausePdfRender(2, true), true);
     assert.equal(shouldPausePdfRender(1, false), true);
@@ -30,19 +30,22 @@ test('Android render continuation yields through a frame and task only during mo
 });
 
 test('render continuation does not schedule more work after cancellation', () => {
+  let aborted = false;
   let continued = false;
   let frame: (() => void) | undefined;
+  let task: (() => void) | undefined;
   schedulePdfRenderContinuation(() => { continued = true; }, {
     androidRuntime: true,
     motionActive: true,
-    isAborted: () => false,
+    isAborted: () => aborted,
     requestFrame: (callback) => { frame = callback; },
-    scheduleTask: (callback) => callback(),
+    scheduleTask: (callback) => { task = callback; },
   });
   assert.ok(frame);
   frame!();
-  // Cancellation between the frame callback and the next task must stop the render.
-  // scheduleTask is synchronous here, so also cover an already-aborted request.
+  assert.ok(task);
+  aborted = true;
+  task!();
   let abortedContinuation = false;
   schedulePdfRenderContinuation(() => { abortedContinuation = true; }, {
     androidRuntime: true,

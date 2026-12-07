@@ -18,7 +18,7 @@ test('Android reuses bounded PDF rasters only after motion settles', () => {
   assert.match(pdfCanvas, /const maxPixels = androidDiagnosticsEnabled \? ANDROID_MAX_PIXELS : MAX_PIXELS/);
   assert.match(pdfCanvas, /ANDROID_MAX_PIXELS = 6_000_000/);
   assert.match(pdfCanvas, /MAX_BITMAP_CACHE_BYTES = 384 \* 1024 \* 1024/);
-  assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 512 \* 1024 \* 1024/);
+  assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
   assert.match(pdfCanvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\)\s*\)\s*&&\s*drawCached\(\)/);
   assert.match(pdfCanvas, /createImageBitmap\(off\)/);
@@ -37,7 +37,7 @@ test('Android reuses bounded PDF rasters only after motion settles', () => {
 test('zoom rasters only on quantised scale rungs, so a pinch stops restarting renders', () => {
   assert.match(pdfCanvas, /const rasterScale = quantizePdfRasterScale\(scale\);/);
   assert.match(pdfCanvas, /fullPdfImageKey\(\{ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation \}\)/);
-  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision\]\);/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
   assert.doesNotMatch(pdfCanvas, /nearestRenderedPage/);
   assert.match(workspace, /<PdfCanvas[^>]*rotation=\{p\.rotation\}/);
 });
@@ -51,8 +51,9 @@ test('Android zoom rerenders wait for pinch settling while page changes remain i
 
 test('changing page visibility priority does not cancel and restart an in-flight render', () => {
   assert.match(pdfCanvas, /const priorityRef = useRef\(priority\);\s*priorityRef\.current = priority;/);
-  assert.match(pdfCanvas, /acquire\(priorityRef\.current, controller\.signal\)/);
-  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision\]\);/);
+  assert.match(pdfCanvas, /acquire\(\s*\(\) => priorityRef\.current,\s*controller\.signal,/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
+  assert.doesNotMatch(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry\]\);/);
 });
 
 test('document replacement clears old images and prevents stale async raster writes', () => {

@@ -10,7 +10,8 @@ import {
   getCachedPdfRaster, getPdfImageCacheBudgetBytes, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheMaximumBytes,
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
-import { setAppScrollRenderHold, shouldPauseBackgroundRender, subscribeAppRenderHolds } from '@/lib/app-render-holds';
+import { setAppScrollRenderHold, subscribeAppRenderHolds } from '@/lib/app-render-holds';
+import { schedulePdfRenderContinuation, shouldPausePdfRender } from '@/lib/pdf-render-scheduling';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
@@ -20,7 +21,7 @@ const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const ANDROID_MAX_PIXELS = 6_000_000;
 const MAX_BITMAP_CACHE_BYTES = 384 * 1024 * 1024;
-const ANDROID_MAX_BITMAP_CACHE_BYTES = 512 * 1024 * 1024;
+const ANDROID_MAX_BITMAP_CACHE_BYTES = 256 * 1024 * 1024;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
 const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
@@ -60,31 +61,51 @@ function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined
   }
 }
 
-type RenderJob = { priority: number; sequence: number; cancelled: boolean; start: () => void; cancel: () => void };
-type ActivePageRender = { priority: number; cancelForHold: () => void };
+type RenderJob = { priority: () => number; sequence: number; cancelled: boolean; start: () => void; cancel: () => void };
+type ActivePageRender = { priority: () => number; cancelForHold: () => void };
 let active = 0;
 const queue: RenderJob[] = [];
 const activePageRenders = new Set<ActivePageRender>();
 let queueSequence = 0;
+let queueDraining = false;
+let queueDrainRequested = false;
 /** Full rasters at this priority are offscreen prefetch; quick previews use a higher priority. */
 export function setPdfRenderHold(hold: boolean) {
   setAppScrollRenderHold(hold);
 }
 
 function drainQueue() {
-  for (const render of activePageRenders) {
-    if (shouldPauseBackgroundRender(render.priority)) render.cancelForHold();
+  if (queueDraining) {
+    queueDrainRequested = true;
+    return;
   }
-  while (active < MAX_CONCURRENT && queue.length) {
-    if (shouldPauseBackgroundRender(queue[0].priority)) return;
-    const job = queue.shift()!;
-    if (!job.cancelled) job.start();
+  queueDraining = true;
+  try {
+    do {
+      queueDrainRequested = false;
+      const androidRuntime = isAndroidTauriRuntime();
+      for (const render of activePageRenders) {
+        if (shouldPausePdfRender(render.priority(), androidRuntime)) render.cancelForHold();
+      }
+      for (const job of [...queue]) {
+        if (shouldPausePdfRender(job.priority(), androidRuntime)) job.cancel();
+      }
+      queue.sort((left, right) => left.priority() - right.priority() || left.sequence - right.sequence);
+      while (active < MAX_CONCURRENT && queue.length) {
+        const nextIndex = queue.findIndex((job) => !job.cancelled && !shouldPausePdfRender(job.priority(), androidRuntime));
+        if (nextIndex < 0) break;
+        const job = queue.splice(nextIndex, 1)[0]!;
+        job.start();
+      }
+    } while (queueDrainRequested);
+  } finally {
+    queueDraining = false;
   }
 }
 
 subscribeAppRenderHolds(drainQueue);
 
-function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
+function acquire(priority: () => number, signal: AbortSignal, onPause?: () => void): Promise<() => void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new DOMException('PDF rendering was cancelled', 'AbortError'));
@@ -110,6 +131,7 @@ function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
       cancel: () => {
         if (job.cancelled) return;
         job.cancelled = true;
+        if (!signal.aborted && shouldPausePdfRender(priority(), isAndroidTauriRuntime())) onPause?.();
         const index = queue.indexOf(job);
         if (index >= 0) queue.splice(index, 1);
         signal.removeEventListener('abort', job.cancel);
@@ -118,10 +140,10 @@ function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
       },
     };
     signal.addEventListener('abort', job.cancel, { once: true });
-    if (active < MAX_CONCURRENT && !shouldPauseBackgroundRender(priority)) job.start();
+    if (active < MAX_CONCURRENT && !shouldPausePdfRender(priority(), isAndroidTauriRuntime())) job.start();
     else {
       queue.push(job);
-      queue.sort((a, b) => a.priority - b.priority || a.sequence - b.sequence);
+      queue.sort((a, b) => a.priority() - b.priority() || a.sequence - b.sequence);
     }
   });
 }
@@ -195,11 +217,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   useEffect(() => retainAndroidPdfMemoryMonitor(), []);
 
   useEffect(() => subscribeAppRenderHolds(() => {
-    if (!shouldPauseBackgroundRender(1) && retryAfterHoldRef.current) {
+    if (!shouldPausePdfRender(1, isAndroidTauriRuntime()) && retryAfterHoldRef.current) {
       retryAfterHoldRef.current = false;
       setRenderRetry((revision) => revision + 1);
     }
   }), []);
+  useEffect(() => { drainQueue(); }, [priority]);
 
   useEffect(() => subscribePdfCacheInvalidation((invalidatedDocId) => {
     if (!invalidatedDocId || invalidatedDocId === docId) {
@@ -220,11 +243,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const scaleChanged = lastScale.current !== null && lastScale.current !== rasterScale;
     const rotationChanged = lastRotation.current !== null && lastRotation.current !== rotation;
     const cacheInvalidated = lastCacheRevision.current !== cacheRevision;
-    const deferVisibleRaster = shouldDeferVisiblePageRaster(
-      priorityRef.current,
-      pageChanged,
-      scrollIdleFor(performance.now()),
-    );
     const androidScaleOnlyChange = androidDiagnosticsEnabled
       && !pageChanged && scaleChanged;
     if (pageChanged || scaleChanged || rotationChanged || cacheInvalidated) {
@@ -346,7 +364,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         };
         if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
           && drawCached()) return;
-        release = await acquire(priorityRef.current, controller.signal);
+        release = await acquire(
+          () => priorityRef.current,
+          controller.signal,
+          () => { retryAfterHoldRef.current = true; },
+        );
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
@@ -377,10 +399,20 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         renderCanvas.width = Math.floor(viewport.width);
         renderCanvas.height = Math.floor(viewport.height);
         const mainTask = page.render({ canvas: renderCanvas, viewport });
+        mainTask.onContinue = (continueRendering: () => void) => schedulePdfRenderContinuation(
+          continueRendering,
+          {
+            androidRuntime: androidDiagnosticsEnabled,
+            motionActive: scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS,
+            isAborted: () => controller.signal.aborted,
+            requestFrame: (callback) => { window.requestAnimationFrame(callback); },
+            scheduleTask: (callback) => { window.setTimeout(callback, 0); },
+          },
+        );
         task = mainTask;
         let cancelledForHold = false;
         const activeTask: ActivePageRender = {
-          priority: priorityRef.current,
+          priority: () => priorityRef.current,
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
@@ -485,8 +517,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       try {
         // The active page gets the first preview slot. Nearby pages get a
         // lightweight preview before any full offscreen raster can use a slot.
-        const previewPriority = previewRenderPriority(priorityRef.current);
-        release = await acquire(previewPriority, controller.signal);
+        const previewPriority = () => previewRenderPriority(priorityRef.current);
+        release = await acquire(previewPriority, controller.signal, () => { retryAfterHoldRef.current = true; });
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         if (controller.signal.aborted) return;
@@ -535,22 +567,32 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       }
     };
     if (pageChanged || scaleChanged || rotationChanged || cacheInvalidated) void quickPreview();
-    const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
-    const renderDelay = androidScaleOnlyChange
-      ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
-      : normalDelay;
     // The visible page rasterises at once. A page that only entered the render
     // window because the reader is moving waits until the surface is still, so
     // its raster does not compete with the page the user is turning to.
     installScrollActivityListener();
     let timer = 0;
     const scheduleRender = () => {
-      const deferForMotion = priorityRef.current !== 0 || deferVisibleRaster;
+      const now = performance.now();
+      const currentPriority = priorityRef.current;
+      const normalDelay = currentPriority === 0 ? 0 : currentPriority === 1 ? 30 : 120;
+      const renderDelay = androidScaleOnlyChange
+        ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
+        : normalDelay;
+      const deferVisibleRaster = shouldDeferVisiblePageRaster(
+        currentPriority,
+        pageChanged,
+        scrollIdleFor(now),
+      );
+      const deferForMotion = currentPriority !== 0 || deferVisibleRaster;
       const delay = deferForMotion
-        ? deferredRenderDelay(performance.now(), priorityRef.current === 0 ? renderDelay : normalDelay)
+        ? deferredRenderDelay(now, currentPriority === 0 ? renderDelay : normalDelay)
         : renderDelay;
       timer = window.setTimeout(() => {
-        if (deferForMotion && scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS) {
+        const priorityNow = priorityRef.current;
+        const idleNow = scrollIdleFor(performance.now());
+        const deferNow = priorityNow !== 0 || shouldDeferVisiblePageRaster(priorityNow, pageChanged, idleNow);
+        if (deferNow && idleNow < SCROLL_SETTLE_IDLE_MS) {
           scheduleRender();
           return;
         }
@@ -563,7 +605,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry]);
+  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

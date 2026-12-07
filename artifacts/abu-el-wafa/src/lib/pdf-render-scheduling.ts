@@ -2,7 +2,7 @@ import { isAppScrollRenderHeld, shouldPauseBackgroundRender } from './app-render
 
 /** Android WebView keeps PDF.js work off the active frame while the user scrolls. */
 export function shouldPausePdfRender(priority: number, androidRuntime: boolean): boolean {
-  if (androidRuntime && isAppScrollRenderHeld()) return priority !== 0;
+  if (androidRuntime && isAppScrollRenderHeld()) return priority > 0;
   return shouldPauseBackgroundRender(priority);
 }
 
