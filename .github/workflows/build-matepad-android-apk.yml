@@ -53,10 +53,21 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Install pinned debug signing key
+      - name: Give the test APK a separate app identity
         run: |
-          mkdir -p "$HOME/.android"
-          cp artifacts/abu-el-wafa/scripts/android/debug.keystore "$HOME/.android/debug.keystore"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          gradle_file = Path("artifacts/abu-el-wafa/src-tauri/gen/android/app/build.gradle.kts")
+          source = gradle_file.read_text(encoding="utf-8")
+          marker = '        getByName("debug") {\n'
+          suffix = '            applicationIdSuffix = ".matepadtest"\n'
+          if suffix not in source:
+              if marker not in source:
+                  raise SystemExit("Could not locate the Android debug build type.")
+              source = source.replace(marker, marker + suffix, 1)
+              gradle_file.write_text(source, encoding="utf-8")
+          PY
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
