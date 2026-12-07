@@ -11,8 +11,12 @@ test('active radial tools open settings while other radial taps select', () => {
   assert.match(tapHandler, /else if \(p\.presenterOn && entry\.id !== 'laser'\) \{\s*entry\.onClick\(\);\s*closeAfterSelection\(\);/);
   assert.match(tapHandler, /else if \(entry\.option && entry\.active\) toggleFly\(entry\.option, event\)/);
   assert.match(tapHandler, /else \{ entry\.onClick\(\); closeAfterSelection\(\); \}/);
-  // A closed radial still has a direct visible option badge for the active tool.
-  assert.match(source, /if \(entry\.option && active\) \{\s*if \(!open\) openMateFull\(\);\s*toggleFly\(entry\.option, event\);/);
+  // A closed radial opens settings directly from the active tool's visible button.
+  const closedTool = source.slice(
+    source.indexOf('data-testid={`radial-closed-tool-${item}`}'),
+    source.indexOf("className={cn('radial-closed-tool absolute"),
+  );
+  assert.match(closedTool, /if \(entry\.option && active\) \{\s*toggleFly\(entry\.option, event\);\s*\}/);
 });
 
 test('floating bar selects new tools and opens settings when the selected drawing tool is tapped again', () => {
