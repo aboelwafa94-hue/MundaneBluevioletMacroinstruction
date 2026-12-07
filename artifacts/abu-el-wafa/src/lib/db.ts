@@ -512,6 +512,35 @@ export async function saveAnnotationBatch(docId: string, entries: Array<[string,
   });
 }
 
+const miniWhiteboardRecordKey = (docId: string) => `${docId}::mini-whiteboard::state`;
+
+/** Mini whiteboard metadata shares the existing local annotation store; no store/version migration is needed. */
+export async function readMiniWhiteboardLocalState(docId: string): Promise<unknown> {
+  const record = await run(['annotations'], 'readonly', (tx) =>
+    req(tx.objectStore('annotations').get(miniWhiteboardRecordKey(docId)) as IDBRequest<{
+      kind?: string;
+      state?: unknown;
+    } | undefined>));
+  return record?.kind === 'mini-whiteboard-state' ? record.state : undefined;
+}
+
+/** Stores per-document extension metadata under its document prefix so backup and trash restore include it. */
+export async function saveMiniWhiteboardLocalState(docId: string, state: unknown): Promise<void> {
+  const now = Date.now();
+  await run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const docs = tx.objectStore('docs');
+    const doc = (await req(docs.get(docId))) as DocMeta | undefined;
+    if (!doc) throw new Error('الملف غير موجود');
+    await req(tx.objectStore('annotations').put({
+      kind: 'mini-whiteboard-state',
+      state,
+      objects: [],
+      updatedAt: now,
+    }, miniWhiteboardRecordKey(docId)));
+    await req(docs.put({ ...doc, updatedAt: now }));
+  });
+}
+
 const pptxRecoveryKey = (docId: string) => `${docId}::recycle::pptx-annotations`;
 type StoredAnnotation = { objects: AnnObj[]; updatedAt: number };
 type RecoverySnapshot = {

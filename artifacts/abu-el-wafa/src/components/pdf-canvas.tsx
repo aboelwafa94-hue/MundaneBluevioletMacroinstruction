@@ -164,9 +164,10 @@ registerPdfCacheInvalidator(invalidatePdfImageCache);
  * Renders one page at a bounded resolution. Re-renders are debounced, renders
  * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, maxDpr = MAX_DPR, onError, onSize, onRendered }: {
+export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, maxDpr = MAX_DPR, onError, onSize, onRendered, onCanvasRendered }: {
   pdf: PDFDocumentProxy; docId: string; pageNumber: number; scale: number; rotation?: number; priority?: number; maxDpr?: number;
   onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
+  onCanvasRendered?: (page: number, canvas: HTMLCanvasElement) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const priorityRef = useRef(priority);
@@ -184,6 +185,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   onSizeRef.current = onSize;
   const onRenderedRef = useRef(onRendered);
   onRenderedRef.current = onRendered;
+  const onCanvasRenderedRef = useRef(onCanvasRendered);
+  onCanvasRenderedRef.current = onCanvasRendered;
   const retryAfterHoldRef = useRef(false);
   const [renderRetry, setRenderRetry] = useState(0);
 
@@ -325,6 +328,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           canvas.height = cached.height;
           const context = canvas.getContext('2d');
           if (context) context.drawImage(cached.image, 0, 0);
+          if (context) onCanvasRenderedRef.current?.(pageNumber, canvas);
           recordAndroidPageEvent({
             phase: 'rendered',
             canvasWidth: cached.width,
@@ -402,6 +406,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             drawTargetReady = true;
           }
         }
+        if (c && drawTargetReady) onCanvasRenderedRef.current?.(pageNumber, c);
         const nonWhitePixelRatio = androidDiagnosticsEnabled && c ? sampleNonWhitePixelRatio(c) : undefined;
         recordAndroidPageEvent({
           phase: 'rendered',
