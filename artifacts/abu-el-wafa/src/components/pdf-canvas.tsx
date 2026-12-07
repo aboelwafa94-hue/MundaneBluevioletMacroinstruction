@@ -119,7 +119,11 @@ function drainQueue() {
 
 subscribeAppRenderHolds(drainQueue);
 
-function acquire(priority: () => number, signal: AbortSignal): Promise<() => void> {
+function acquire(
+  priority: () => number,
+  signal: AbortSignal,
+  onScrollHoldCancel?: () => void,
+): Promise<() => void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new DOMException('PDF rendering was cancelled', 'AbortError'));
@@ -145,6 +149,12 @@ function acquire(priority: () => number, signal: AbortSignal): Promise<() => voi
       cancel: () => {
         if (job.cancelled) return;
         job.cancelled = true;
+        // A scroll hold may remove a waiting render from the queue before it
+        // ever becomes an ActivePageRender. Mark that work for retry when the
+        // hold ends; component cleanup must not schedule a replacement.
+        if (!signal.aborted && isAppScrollRenderHeld() && shouldPauseBackgroundRender(priority())) {
+          onScrollHoldCancel?.();
+        }
         const index = queue.indexOf(job);
         if (index >= 0) queue.splice(index, 1);
         signal.removeEventListener('abort', job.cancel);
@@ -415,7 +425,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         }
         recordAndroidPageEvent({ phase: 'started', renderScale: actualRenderScale });
         const queuedAt = performance.now();
-        release = await acquire(() => priorityRef.current, controller.signal);
+        release = await acquire(() => priorityRef.current, controller.signal, () => {
+          cancellationReason = 'scroll-hold';
+          retryAfterHoldRef.current = true;
+        });
         queueWaitMs = performance.now() - queuedAt;
         if (controller.signal.aborted) {
           cancellationReason ??= 'component-replaced';
@@ -621,10 +634,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         // The active page gets the first preview slot. Nearby pages get a
         // lightweight preview before any full offscreen raster can use a slot.
         const previewPriority = () => previewRenderPriority(priorityRef.current);
-        release = await acquire(previewPriority, controller.signal);
+        release = await acquire(previewPriority, controller.signal, () => {
+          retryAfterHoldRef.current = true;
+        });
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted
+          || (androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview(priorityRef.current))) return;
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: Math.min(1, THUMB_MAX_WIDTH / Math.max(1, base.width)) });
         small.width = Math.max(1, Math.floor(viewport.width));

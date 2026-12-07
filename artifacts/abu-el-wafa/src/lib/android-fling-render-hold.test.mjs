@@ -32,6 +32,9 @@ test('scroll holds display cached previews only and cancel all queued rendering 
   assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\(\)\)/);
   assert.match(canvas, /!shouldPauseBackgroundRender\(priority\(\)\)/);
   assert.match(canvas, /if \(isAppScrollRenderHeld\(\)\) \{\s*for \(const job of \[\.\.\.queue\]\) \{\s*if \(shouldPauseBackgroundRender\(job\.priority\(\)\)\) job\.cancel\(\);/);
+  assert.match(canvas, /onScrollHoldCancel\?: \(\) => void/);
+  assert.match(canvas, /if \(!signal\.aborted && isAppScrollRenderHeld\(\) && shouldPauseBackgroundRender\(priority\(\)\)\) \{\s*onScrollHoldCancel\?\.\(\);/);
+  assert.match(canvas, /await acquire\(\(\) => priorityRef\.current, controller\.signal, \(\) => \{\s*cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true;/);
   assert.match(canvas, /queue\.sort\(\(a, b\) => a\.priority\(\) - b\.priority\(\)/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /retryAfterHoldRef\.current = true/);

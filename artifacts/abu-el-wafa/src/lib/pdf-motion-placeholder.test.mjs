@@ -63,6 +63,7 @@ test('the active page does not spend its only Android render slot on a new thumb
   assert.match(src, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
   assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
+  assert.match(src, /if \(controller\.signal\.aborted\s*\|\|\s*\(androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview\(priorityRef\.current\)\)\) return;/);
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
