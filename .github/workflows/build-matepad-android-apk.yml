@@ -1,4 +1,4 @@
-name: Build MatePad Android test APK
+name: Build MatePad Android update APK
 
 on:
   push:
@@ -53,35 +53,38 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Give the test APK a separate app identity
+      - name: Install production keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          gradle_file = Path("artifacts/abu-el-wafa/src-tauri/gen/android/app/build.gradle.kts")
-          source = gradle_file.read_text(encoding="utf-8")
-          marker = '        getByName("debug") {\n'
-          suffix = '            applicationIdSuffix = ".matepadtest"\n'
-          if suffix not in source:
-              if marker not in source:
-                  raise SystemExit("Could not locate the Android debug build type.")
-              source = source.replace(marker, marker + suffix, 1)
-              gradle_file.write_text(source, encoding="utf-8")
-          PY
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 repository secret is missing." >&2
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Choose unique APK filename
         run: |
-          echo "ANDROID_APK_OUTPUT_NAME=Abu-El-Wafa-Studio-MatePad-$(date -u +%Y%m%d)-R${GITHUB_RUN_NUMBER}.apk" >> "$GITHUB_ENV"
+          echo "ANDROID_APK_OUTPUT_NAME=Abu-El-Wafa-Studio-MatePad-Update-$(date -u +%Y%m%d)-R${GITHUB_RUN_NUMBER}.apk" >> "$GITHUB_ENV"
 
       - name: Build and verify APK
+        env:
+          ANDROID_BUILD_TYPE: release
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: bash artifacts/abu-el-wafa/scripts/build-android.sh
 
-      - name: Upload APK artifact
+      - name: Upload update APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: matepad-android-apk-${{ github.run_number }}
+          name: matepad-android-update-apk-${{ github.run_number }}
           path: generated-artifacts/android/*.apk
           retention-days: 30
