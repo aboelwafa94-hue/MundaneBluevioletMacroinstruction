@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_PERFORMANCE_SETTINGS, PERFORMANCE_SETTINGS_EVENT, PERFORMANCE_SETTINGS_KEY,
+  defaultPerformanceSettingsForRuntime,
   normalizePerformanceSettings, renderMaxDprForQuality,
 } from './performance-settings';
 
@@ -11,6 +12,15 @@ test('performance settings default to economy rendering, neighbor pre-render on,
   });
   assert.deepEqual(normalizePerformanceSettings(undefined), DEFAULT_PERFORMANCE_SETTINGS);
   assert.deepEqual(normalizePerformanceSettings({}), DEFAULT_PERFORMANCE_SETTINGS);
+});
+
+test('Android defaults to balanced quality without changing web or Windows defaults', () => {
+  const androidDefaults = defaultPerformanceSettingsForRuntime(true);
+  const desktopDefaults = defaultPerformanceSettingsForRuntime(false);
+  assert.equal(androidDefaults.renderQuality, 'balanced');
+  assert.equal(desktopDefaults.renderQuality, 'economy');
+  assert.equal(normalizePerformanceSettings({}, androidDefaults).renderQuality, 'balanced');
+  assert.equal(normalizePerformanceSettings({ renderQuality: 'economy' }, androidDefaults).renderQuality, 'economy');
 });
 
 test('a stored neighbor-pre-render off choice survives normalization', () => {

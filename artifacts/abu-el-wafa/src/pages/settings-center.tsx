@@ -32,7 +32,7 @@ import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS
 import type { WhiteboardCustomPreset } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
-  DEFAULT_PERFORMANCE_SETTINGS, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings,
+  defaultPerformanceSettingsForRuntime, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings,
 } from '@/lib/performance-settings';
 import { clearFrameTiming, MIN_COMPARABLE_FRAME_COUNT, readFrameTiming } from '@/lib/frame-timing';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
@@ -1460,7 +1460,7 @@ export default function SettingsCenterPage() {
         setWorkspaceFileDrawer({ ...DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS });
         setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS });
         break;
-      case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE_SETTINGS }); break;
+      case 'performance': setPerformance(defaultPerformanceSettingsForRuntime(isAndroidTauri)); break;
       default: break;
     }
     markSaved();
@@ -3315,11 +3315,11 @@ export default function SettingsCenterPage() {
       );
       case 'performance': return (
         <div className="space-y-3">
-          <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="إعداد افتراضي مناسب للجهاز المستهدف؛ يمكنك اختيار توازن أعلى إذا كان الجهاز سريعًا.">
+          <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="يبدأ Android بتوازن أعلى؛ Windows والمتصفح يحتفظان بإعداداتهما الافتراضية.">
             <ChoiceButtons value={performance.renderQuality} testPrefix="render-quality" onChange={(renderQuality) => { setPerformance((current) => ({ ...current, renderQuality: renderQuality as PerformanceSettings['renderQuality'] })); markSaved(); }}
               options={[{ value: 'economy', label: 'ذاكرة أقل' }, { value: 'balanced', label: 'توازن أعلى' }]} />
             <div className="mt-3 space-y-3">
-              <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="إيقافه يقلل استهلاك الذاكرة؛ الصفحات الظاهرة لها الأولوية دائمًا." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
+              <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="على Android يبدأ تجهيز صفحة واحدة بعد الاستقرار، ثم يتوسع تدريجيًا حسب الأداء والذاكرة." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
               <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
                 <Activity className="size-4 shrink-0 text-[hsl(var(--petrol))]" />الصفحات الظاهرة تُعرض أولًا، واللوحات غير النشطة لا تُرسم في الخلفية.
               </div>

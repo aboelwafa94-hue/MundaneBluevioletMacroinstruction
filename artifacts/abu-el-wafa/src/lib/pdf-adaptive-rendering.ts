@@ -1,5 +1,7 @@
 import { MIN_COMPARABLE_FRAME_COUNT } from './frame-timing';
 
+export const MAX_ADAPTIVE_PREFETCH_AHEAD = 2;
+
 export interface PdfRenderPressure {
   frames: number;
   comparable: boolean;
@@ -26,7 +28,7 @@ export function adaptivePagePadding(
   ahead: number,
 ): PageRenderPadding {
   if (!enabled || motionActive) return { back: 0, fwd: 0 };
-  const safeAhead = Math.max(1, Math.min(4, Math.floor(Number.isFinite(ahead) ? ahead : 1)));
+  const safeAhead = Math.max(1, Math.min(MAX_ADAPTIVE_PREFETCH_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 1)));
   return direction < 0 ? { back: safeAhead, fwd: 0 } : { back: 0, fwd: safeAhead };
 }
 
@@ -56,29 +58,12 @@ export function adaptivePrefetchTarget(pressure: PdfRenderPressure): number {
     || missedRate > 0.02
     || renderP95Ms! > 250) return 1;
 
-  let target = 2;
-  if (pressure.frames >= 1800
-    && available >= 3 * 1024 * 1024 * 1024
-    && memoryRatio >= 0.25
-    && p95FrameMs! <= frameBudget * 1.05
-    && p99FrameMs! <= frameBudget * 1.75
-    && longestFrameMs! <= frameBudget * 4
-    && missedRate <= 0.005
-    && renderP95Ms! <= 120) target = 3;
-  if (pressure.frames >= 3600
-    && available >= 5 * 1024 * 1024 * 1024
-    && memoryRatio >= 0.35
-    && p95FrameMs! <= frameBudget
-    && p99FrameMs! <= frameBudget * 1.35
-    && longestFrameMs! <= frameBudget * 3
-    && missedRate <= 0.001
-    && renderP95Ms! <= 80) target = 4;
-  return target;
+  return 2;
 }
 
 /** Move the idle render window one page at a time; never grow it during motion. */
 export function nextAdaptivePrefetchAhead(current: number, pressure: PdfRenderPressure): number {
-  const safeCurrent = Math.max(0, Math.min(4, Math.floor(Number.isFinite(current) ? current : 0)));
+  const safeCurrent = Math.max(0, Math.min(MAX_ADAPTIVE_PREFETCH_AHEAD, Math.floor(Number.isFinite(current) ? current : 0)));
   const target = adaptivePrefetchTarget(pressure);
   if (safeCurrent < 1) return 1;
   if (safeCurrent > target) return target;

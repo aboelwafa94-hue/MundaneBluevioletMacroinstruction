@@ -98,8 +98,8 @@ function drainQueue() {
       for (const render of activePageRenders) {
         if (shouldPauseBackgroundRender(render.priority())) render.cancelForHold();
       }
-      // A scroll invalidates queued page work; writing holds retain their prior
-      // queue semantics so desktop pen behavior does not change.
+      // A scroll drops queued offscreen and preview work while visible-page work
+      // keeps its priority; writing holds retain their existing semantics.
       if (isAppScrollRenderHeld()) {
         for (const job of [...queue]) {
           if (shouldPauseBackgroundRender(job.priority())) job.cancel();
@@ -271,7 +271,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const scaleChanged = lastScale.current !== null && lastScale.current !== rasterScale;
     const rotationChanged = lastRotation.current !== null && lastRotation.current !== rotation;
     const cacheInvalidated = lastCacheRevision.current !== cacheRevision;
-    const deferVisibleRaster = shouldDeferVisiblePageRaster(
+    const deferVisibleRaster = !androidDiagnosticsEnabled && shouldDeferVisiblePageRaster(
       priorityRef.current,
       pageChanged,
       scrollIdleFor(performance.now()),
@@ -697,7 +697,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       || shouldGeneratePdfQuickPreview(priorityRef.current);
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
       && shouldGenerateNewPreview) void quickPreview();
-    const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
+    const normalDelay = androidDiagnosticsEnabled && priorityRef.current <= 1
+      ? 0
+      : priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
     const renderDelay = androidScaleOnlyChange
       ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
       : normalDelay;
@@ -707,7 +709,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     installScrollActivityListener();
     let timer = 0;
     const scheduleRender = () => {
-      const deferForMotion = priorityRef.current !== 0 || deferVisibleRaster;
+      const deferForMotion = androidDiagnosticsEnabled
+        ? priorityRef.current > 1
+        : priorityRef.current !== 0 || deferVisibleRaster;
       const delay = deferForMotion
         ? deferredRenderDelay(performance.now(), priorityRef.current === 0 ? renderDelay : normalDelay)
         : renderDelay;

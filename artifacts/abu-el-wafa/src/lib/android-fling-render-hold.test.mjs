@@ -38,7 +38,7 @@ test('scroll holds display cached previews only and cancel all queued rendering 
   assert.match(canvas, /queue\.sort\(\(a, b\) => a\.priority\(\) - b\.priority\(\)/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /retryAfterHoldRef\.current = true/);
-  assert.match(renderHold, /return scrollMotionActive \|\| \(activeInteractions\.size > 0 && priority !== 0\)/);
+  assert.match(renderHold, /scrollMotionActive && priority !== 0 && priority !== 1/);
   assert.match(renderHold, /activeInteractions\.size > 0 && priority !== 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
 });
