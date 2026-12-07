@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, ClipboardCheck, ImagePlus, Minus, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Check, ClipboardCheck, ImagePlus, Minus, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
-  MINI_WHITEBOARD_DEFAULTS,
   normalizeMiniWhiteboardTemplateLibrary,
   type MiniWhiteboardExtension,
   type MiniWhiteboardTemplate,
@@ -21,8 +20,6 @@ export interface MiniWhiteboardPresetDraft {
   backgroundImageDataUrl?: string;
   watermarkText?: string;
 }
-
-const DEFAULT_PRESET: MiniWhiteboardPresetDraft = { ...MINI_WHITEBOARD_DEFAULTS };
 
 export function MiniWhiteboardControls({
   page,

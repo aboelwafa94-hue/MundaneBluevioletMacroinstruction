@@ -1,4 +1,4 @@
-import type { AnnObj } from '@/components/annotation-layer';
+import type { AnnObj } from '@/lib/annotations';
 import { getAnnotations, readMiniWhiteboardLocalState, saveAnnotationBatch, saveMiniWhiteboardLocalState } from '@/lib/db';
 import {
   normalizeMiniWhiteboardDocumentState,
