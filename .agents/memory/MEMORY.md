@@ -39,6 +39,7 @@
 - [Crystal-system shape library](crystal-system-shapes.md) — include all seven crystal systems and use one teal-and-gold geometric tool icon across the toolbar and radial menu.
 - [Scientific library access](scientific-library-access.md) — keep a labeled shortcut near Teacher Tools and show counts for each science category.
 - [Whiteboard paper defaults](whiteboard-paper-defaults.md) — defaults belong to new boards; changing an existing board’s size is explicit, confirmed, and must preserve annotations and PDF pages.
+- [Mini Whiteboard resizing](mini-whiteboard-resizing.md) — keep its top anchor fixed, push only following PDF content down, and use light motion without delaying pen input.
 - [Workspace drawer input priority](workspace-drawer-input-priority.md) — keep an open file drawer above edge-swipe targets so its visible drag handle can receive pointer input.
 - [Handwriting conversion safety](handwriting-conversion-safety.md) — keep recognition offline and review-only until language-specific samples show reliable results; preserve original ink.
 - [Local advice library storage](advice-library-storage.md) — persist editable advice locally, seed only once, and keep its images across document cleanup and backups.

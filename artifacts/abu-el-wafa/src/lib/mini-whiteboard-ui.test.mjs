@@ -38,6 +38,21 @@ test('PDF pages retain the last completed raster until the extended page is comp
   assert.match(workspace, /onCanvasRendered=\{onPdfCanvasRendered\}/);
 });
 
+test('Mini Whiteboard resizing preserves the reader anchor and animates lightly', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const stylesheet = await readFile(new URL('../index.css', import.meta.url), 'utf8');
+  assert.match(workspace, /overflowAnchor: miniWhiteboardResizeActive \? 'none' : undefined/,
+    'the reader must not scroll-anchor the page while its Mini Whiteboard grows');
+  assert.match(workspace, /else if \(miniWhiteboardResizeActive\)[\s\S]{0,180}el\.scrollTop = fixedScrollTop/,
+    'layout changes must keep the reader at the captured scroll offset during resize');
+  assert.match(workspace, /onMiniWhiteboardResizeStart=\{beginMiniWhiteboardResize\}/);
+  assert.match(workspace, /onMiniWhiteboardResizeEnd=\{endMiniWhiteboardResize\}/);
+  assert.match(workspace, /resize\.frame = requestAnimationFrame/);
+  assert.match(workspace, /mini-whiteboard-extension-enter/);
+  assert.match(stylesheet, /mini-whiteboard-extension-enter 140ms/);
+  assert.match(stylesheet, /prefers-reduced-motion: reduce[\s\S]*?mini-whiteboard-extension-enter \{ animation: none; \}/);
+});
+
 test('Mini Whiteboard controls expose local templates, placement, undo, and a separate PDF copy', async () => {
   const controls = await readFile(new URL('../components/mini-whiteboard-controls.tsx', import.meta.url), 'utf8');
   assert.match(controls, /readMiniWhiteboardTemplateLibrary/);

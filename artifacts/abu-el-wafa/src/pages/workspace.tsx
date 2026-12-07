@@ -2166,6 +2166,7 @@ function Workspace({
     };
   });
   const [miniWhiteboardPlacementActive, setMiniWhiteboardPlacementActive] = useState(false);
+  const [miniWhiteboardResizeActive, setMiniWhiteboardResizeActive] = useState(false);
   const [deletedMiniWhiteboard, setDeletedMiniWhiteboard] = useState<{ docId: string; extension: MiniWhiteboardExtension; ink: AnnObj[] } | null>(null);
   useEffect(() => {
     let active = true;
@@ -2176,6 +2177,7 @@ function Workspace({
     });
     setMiniExtensionInkById({});
     setMiniWhiteboardPlacementActive(false);
+    setMiniWhiteboardResizeActive(false);
     setDeletedMiniWhiteboard(null);
     void loadMiniWhiteboardDocument(docId).then(({ state, inkByExtension }) => {
       if (!active) return;
@@ -4535,6 +4537,7 @@ function Workspace({
 
   /* ---------- scroll tracking: visible range + active page ---------- */
   const anchor = useRef({ i: 0, off: 0 });
+  const miniWhiteboardResizeScrollTopRef = useRef<number | null>(null);
   const pendingWhiteboardAxisPersist = useRef(false);
   const pendingLayoutPage = useRef<number | null>(null);
   const navLock = useRef(0);
@@ -4955,6 +4958,9 @@ function Workspace({
           }
         }
       }
+    } else if (miniWhiteboardResizeActive) {
+      const fixedScrollTop = miniWhiteboardResizeScrollTopRef.current;
+      if (fixedScrollTop != null) el.scrollTop = fixedScrollTop;
     } else if (pendingZoomAnchor.current?.page === page) {
       const pending = pendingZoomAnchor.current;
       const index = page - 1;
@@ -5011,7 +5017,7 @@ function Workspace({
       pendingWhiteboardAxisPersist.current = false;
       persistViewNow(true);
     }
-  }, [layout, box.h, box.w, measure, isPdfFullscreen, page, activeTurnMode, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft, fit, normalRestoreReady, persistViewNow]);
+  }, [layout, box.h, box.w, measure, isPdfFullscreen, page, activeTurnMode, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft, fit, normalRestoreReady, persistViewNow, miniWhiteboardResizeActive]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
@@ -5511,9 +5517,27 @@ function Workspace({
   }, [docId, meta, miniWhiteboardExtensions, miniWhiteboardPreset, miniWhiteboardState, sizes, updateMiniWhiteboardState]);
   const resizeMiniWhiteboard = useCallback((id: string, height: number) => {
     updateMiniWhiteboardState((items) => items.map((item) => item.id === id
-      ? { ...item, height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(4096, Math.round(height))) }
+      ? { ...item, height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, Math.round(height))) }
       : item));
   }, [updateMiniWhiteboardState]);
+  const beginMiniWhiteboardResize = useCallback(() => {
+    miniWhiteboardResizeScrollTopRef.current = containerRef.current?.scrollTop ?? null;
+    setMiniWhiteboardResizeActive(true);
+  }, []);
+  const endMiniWhiteboardResize = useCallback(() => {
+    const el = containerRef.current;
+    const fixedScrollTop = miniWhiteboardResizeScrollTopRef.current;
+    if (el && fixedScrollTop != null) {
+      el.scrollTop = fixedScrollTop;
+      if (layoutRef.current) {
+        const pageAnchor = viewAnchor(layoutRef.current, el.scrollTop, el.scrollLeft);
+        anchor.current = { i: pageAnchor.anchorPage - 1, off: pageAnchor.anchorOffset };
+      }
+      viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
+    }
+    miniWhiteboardResizeScrollTopRef.current = null;
+    setMiniWhiteboardResizeActive(false);
+  }, []);
   const toggleMiniWhiteboardCollapse = useCallback((id: string) => {
     updateMiniWhiteboardState((items) => items.map((item) => item.id === id
       ? { ...item, collapsed: !item.collapsed }
@@ -8504,6 +8528,7 @@ function Workspace({
             left: toolbarReaderInsets.left,
             touchAction: 'none',
             scrollbarGutter: layer === 'board' ? 'stable' : 'auto',
+            overflowAnchor: miniWhiteboardResizeActive ? 'none' : undefined,
             cursor: surfaceCursor,
             scrollSnapType: isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
           }}
@@ -8666,6 +8691,8 @@ function Workspace({
                     miniPreset={miniWhiteboardPreset}
                     onMiniWhiteboardCreate={createMiniWhiteboard}
                     onMiniWhiteboardResize={resizeMiniWhiteboard}
+                    onMiniWhiteboardResizeStart={beginMiniWhiteboardResize}
+                    onMiniWhiteboardResizeEnd={endMiniWhiteboardResize}
                   />
                 );
               })}
@@ -9379,6 +9406,8 @@ interface SlotProps {
   miniPreset: MiniWhiteboardPresetDraft;
   onMiniWhiteboardCreate: (page: number, anchorRatio: number, height: number) => void;
   onMiniWhiteboardResize: (id: string, height: number) => void;
+  onMiniWhiteboardResizeStart: () => void;
+  onMiniWhiteboardResizeEnd: () => void;
 }
 
 /**
@@ -9398,7 +9427,21 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const [sourceCanvasRevision, setSourceCanvasRevision] = useState(0);
   const [extendedCanvasReady, setExtendedCanvasReady] = useState(false);
   const [placementDrag, setPlacementDrag] = useState<{ startY: number; currentY: number } | null>(null);
-  const resizeDragRef = useRef<{ id: string; startY: number; startHeight: number; pointerId: number } | null>(null);
+  const resizeDragRef = useRef<{
+    id: string; startY: number; startHeight: number; pointerId: number;
+    latestY: number; frame: number;
+  } | null>(null);
+  const resizeZoomRef = useRef(p.zoom);
+  resizeZoomRef.current = p.zoom;
+  const resizeCallbacksRef = useRef({
+    onResize: p.onMiniWhiteboardResize,
+    onEnd: p.onMiniWhiteboardResizeEnd,
+  });
+  resizeCallbacksRef.current = {
+    onResize: p.onMiniWhiteboardResize,
+    onEnd: p.onMiniWhiteboardResizeEnd,
+  };
+  const [resizingExtensionId, setResizingExtensionId] = useState<string | null>(null);
   const placementDistance = placementDrag ? Math.abs(placementDrag.currentY - placementDrag.startY) : 0;
   const showPlacementPreview = !!placementDrag
     && placementDistance >= MINI_WHITEBOARD_DRAG_THRESHOLD_PX / Math.max(0.1, p.zoom);
@@ -9478,17 +9521,56 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     event.preventDefault();
     event.stopPropagation();
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Keep the resize usable without pointer capture. */ }
-    resizeDragRef.current = { id: extension.id, startY: event.clientY, startHeight: extension.height, pointerId: event.pointerId };
+    resizeDragRef.current = {
+      id: extension.id,
+      startY: event.clientY,
+      startHeight: extension.height,
+      pointerId: event.pointerId,
+      latestY: event.clientY,
+      frame: 0,
+    };
+    setResizingExtensionId(extension.id);
+    p.onMiniWhiteboardResizeStart();
   };
   const moveMiniResize = (event: React.PointerEvent<HTMLButtonElement>) => {
     const resize = resizeDragRef.current;
     if (!resize || resize.pointerId !== event.pointerId) return;
     event.preventDefault();
-    p.onMiniWhiteboardResize(resize.id, resize.startHeight + (event.clientY - resize.startY) / Math.max(0.1, p.zoom));
+    resize.latestY = event.clientY;
+    if (resize.frame) return;
+    resize.frame = requestAnimationFrame(() => {
+      resize.frame = 0;
+      if (resizeDragRef.current !== resize) return;
+      p.onMiniWhiteboardResize(
+        resize.id,
+        resize.startHeight + (resize.latestY - resize.startY) / Math.max(0.1, p.zoom),
+      );
+    });
   };
   const finishMiniResize = (event: React.PointerEvent<HTMLButtonElement>) => {
-    if (resizeDragRef.current?.pointerId === event.pointerId) resizeDragRef.current = null;
+    const resize = resizeDragRef.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    if (resize.frame) cancelAnimationFrame(resize.frame);
+    const finalY = Number.isFinite(event.clientY) ? event.clientY : resize.latestY;
+    p.onMiniWhiteboardResize(
+      resize.id,
+      resize.startHeight + (finalY - resize.startY) / Math.max(0.1, p.zoom),
+    );
+    resizeDragRef.current = null;
+    setResizingExtensionId(null);
+    p.onMiniWhiteboardResizeEnd();
   };
+  useEffect(() => () => {
+    const resize = resizeDragRef.current;
+    if (!resize) return;
+    if (resize.frame) cancelAnimationFrame(resize.frame);
+    resizeDragRef.current = null;
+    resizeCallbacksRef.current.onResize(
+      resize.id,
+      resize.startHeight + (resize.latestY - resize.startY) / Math.max(0.1, resizeZoomRef.current),
+    );
+    resizeCallbacksRef.current.onEnd();
+  }, []);
 
   const background = p.kind === 'note'
     ? p.imageNoteUrl
@@ -9512,7 +9594,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             className="absolute inset-0 size-full bg-white" style={{ opacity: extendedCanvasReady ? 1 : 0 }} aria-hidden />
           {extendedCanvasReady && miniFlow.extensions.map((extension) => (
             <div key={extension.id} data-testid={`mini-whiteboard-extension-${extension.id}`}
-              className="absolute left-0 z-[2] overflow-hidden border-y border-[hsl(var(--petrol)/0.25)] shadow-sm"
+              className="mini-whiteboard-extension-enter absolute left-0 z-[2] overflow-hidden border-y border-[hsl(var(--petrol)/0.25)] shadow-sm"
               style={{
                 top: extension.displayTop * p.zoom,
                 width: p.pageW * p.zoom,
@@ -9711,7 +9793,12 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                       onPointerUp={finishMiniResize}
                       onPointerCancel={finishMiniResize}
                       onLostPointerCapture={finishMiniResize}
-                      className="absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.6)] bg-[hsl(var(--petrol)/0.2)] hover:bg-[hsl(var(--petrol)/0.35)]">
+                      className={cn(
+                        'absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.6)] motion-safe:transition-colors motion-safe:duration-100 motion-safe:ease-out',
+                        resizingExtensionId === extension.id
+                          ? 'bg-[hsl(var(--gold)/0.28)]'
+                          : 'bg-[hsl(var(--petrol)/0.2)] hover:bg-[hsl(var(--petrol)/0.35)]',
+                      )}>
                       <span className="pointer-events-none absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]" />
                     </button>
                   )}

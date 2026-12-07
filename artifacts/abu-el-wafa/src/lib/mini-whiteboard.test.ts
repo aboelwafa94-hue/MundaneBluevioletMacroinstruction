@@ -78,6 +78,17 @@ test('height changes never reduce a space below its usable minimum', () => {
   assert.equal(extension?.height, MINI_WHITEBOARD_MIN_HEIGHT);
 });
 
+test('resizing keeps the space top fixed and moves only content below it', () => {
+  const extension = createMiniWhiteboardExtension({ id: 'fixed-top', page: 1, anchorY: 200, height: 120, order: 0 });
+  const before = miniWhiteboardPageFlow(800, [extension]);
+  const after = miniWhiteboardPageFlow(800, [{ ...extension, height: 320 }]);
+
+  assert.equal(before.extensions[0]?.displayTop, after.extensions[0]?.displayTop);
+  assert.equal(before.segments[0]?.displayTop, after.segments[0]?.displayTop);
+  assert.equal(after.segments[1]?.displayTop, (before.segments[1]?.displayTop ?? 0) + 200);
+  assert.equal(after.height, before.height + 200);
+});
+
 test('pointer positions inside an extension map back to its insertion anchor', () => {
   const extension = createMiniWhiteboardExtension({ id: 'space', page: 1, anchorY: 200, height: 120, order: 0 });
   const flow = miniWhiteboardPageFlow(800, [extension]);

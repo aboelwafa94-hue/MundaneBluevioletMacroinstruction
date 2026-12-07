@@ -732,10 +732,20 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .shimmer::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, hsl(40 30% 92% / .06), transparent); animation: shimmer 1.4s infinite; }
 @keyframes pulse-dot { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
 .pulse-dot { animation: pulse-dot 1s ease-in-out infinite; }
+@keyframes mini-whiteboard-extension-enter {
+  from { opacity: .72; transform: scaleY(.985); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+.mini-whiteboard-extension-enter {
+  transform-origin: top;
+  animation: mini-whiteboard-extension-enter 140ms cubic-bezier(.2,.7,.2,1) both;
+}
 @keyframes presenter-laser-trail-fade { 0%, 90% { opacity: .96 } 100% { opacity: 0 } }
 .presenter-laser-trail { opacity: .96; animation-name: presenter-laser-trail-fade; animation-timing-function: linear; animation-fill-mode: forwards; }
 .presenter-laser-trail-active { opacity: .96; }
-@media (prefers-reduced-motion: reduce) { .rise, .shimmer::after, .pulse-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .rise, .shimmer::after, .pulse-dot, .mini-whiteboard-extension-enter { animation: none; }
+}
 
 /* Low-cost radial toolbar surfaces; no blur filters or animated shadows. */
 .radial-orbit {
