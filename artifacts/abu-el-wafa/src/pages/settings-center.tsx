@@ -32,9 +32,11 @@ import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS
 import type { WhiteboardCustomPreset } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
 import {
-  defaultPerformanceSettingsForRuntime, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings,
+  defaultPerformanceSettingsForRuntime, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings, type RenderQuality,
 } from '@/lib/performance-settings';
-import { clearFrameTiming, MIN_COMPARABLE_FRAME_COUNT, readFrameTiming } from '@/lib/frame-timing';
+import {
+  clearFrameTiming, FRAME_TIMING_UPDATED_EVENT, MIN_COMPARABLE_FRAME_COUNT, readFrameTimingForQuality,
+} from '@/lib/frame-timing';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
@@ -891,7 +893,9 @@ export default function SettingsCenterPage() {
   const [libraryDensity, setLibraryDensity] = useState<LibraryDensity>(() =>
     normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_KEY, {}).density));
   const [performance, setPerformance] = useState<PerformanceSettings>(readPerformanceSettings);
-  const [frameTimingSummary, setFrameTimingSummary] = useState(() => readFrameTiming());
+  const [frameTimingQuality, setFrameTimingQuality] = useState<RenderQuality>(() => readPerformanceSettings().renderQuality);
+  const [frameTimingSelection, setFrameTimingSelection] = useState(() => readFrameTimingForQuality(frameTimingQuality));
+  const frameTimingSummary = frameTimingSelection.summary;
   const frameTimingSourceLabel = frameTimingSummary
     ? [
       frameTimingSummary.appRuntime === 'tauri-android' ? 'تطبيق Android'
@@ -991,6 +995,11 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
   useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort, density: libraryDensity }); }, [librarySort, libraryDensity]);
   useEffect(() => { writePerformanceSettings(performance); }, [performance]);
+  useEffect(() => {
+    const refreshFrameTiming = () => setFrameTimingSelection(readFrameTimingForQuality(frameTimingQuality));
+    window.addEventListener(FRAME_TIMING_UPDATED_EVENT, refreshFrameTiming);
+    return () => window.removeEventListener(FRAME_TIMING_UPDATED_EVENT, refreshFrameTiming);
+  }, [frameTimingQuality]);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
@@ -3316,7 +3325,13 @@ export default function SettingsCenterPage() {
       case 'performance': return (
         <div className="space-y-3">
           <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="يبدأ Android بتوازن أعلى؛ Windows والمتصفح يحتفظان بإعداداتهما الافتراضية.">
-            <ChoiceButtons value={performance.renderQuality} testPrefix="render-quality" onChange={(renderQuality) => { setPerformance((current) => ({ ...current, renderQuality: renderQuality as PerformanceSettings['renderQuality'] })); markSaved(); }}
+            <ChoiceButtons value={performance.renderQuality} testPrefix="render-quality" onChange={(renderQuality) => {
+              const quality = renderQuality as PerformanceSettings['renderQuality'];
+              setPerformance((current) => ({ ...current, renderQuality: quality }));
+              setFrameTimingQuality(quality);
+              setFrameTimingSelection(readFrameTimingForQuality(quality));
+              markSaved();
+            }}
               options={[{ value: 'economy', label: 'ذاكرة أقل' }, { value: 'balanced', label: 'توازن أعلى' }]} />
             <div className="mt-3 space-y-3">
               <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="على Android يبدأ تجهيز صفحة واحدة بعد الاستقرار، ثم يتوسع تدريجيًا حسب الأداء والذاكرة." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
@@ -3330,6 +3345,25 @@ export default function SettingsCenterPage() {
               description="يُطبَّق عند فتح المستند. Android يجمع حركة 30 ثانية؛ أقل من 600 إطار لا يصلح للمقارنة."
               checked={performance.frameTiming}
               onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">اختر وضع العرض لعرض قياساته المحفوظة بشكل مستقل:</span>
+              <div className="flex gap-2">
+                {([
+                  { value: 'balanced', label: 'توازن أعلى' },
+                  { value: 'economy', label: 'ذاكرة أقل' },
+                ] as const).map(({ value, label }) => (
+                  <button key={value} type="button" data-testid={`frame-timing-quality-${value}`}
+                    aria-pressed={frameTimingQuality === value}
+                    onClick={() => {
+                      setFrameTimingQuality(value);
+                      setFrameTimingSelection(readFrameTimingForQuality(value));
+                    }}
+                    className={`min-h-9 rounded-lg border px-3 text-xs ${frameTimingQuality === value ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {([
                 { key: 'fps', label: 'FPS من rAF' },
@@ -3385,13 +3419,15 @@ export default function SettingsCenterPage() {
                     ? ` · عينة ${(frameTimingSummary.sampleDurationMs / 1000).toFixed(0)} ث · ${frameTimingSummary.comparisonEligible
                       ? 'صالحة للمقارنة'
                       : `قصيرة للمقارنة؛ المطلوب ${MIN_COMPARABLE_FRAME_COUNT} إطارًا على الأقل`}`
-                    : ' · قياس قديم أو قصير'} · محفوظ على هذا الجهاز فقط`
+                    : ' · قياس قديم أو قصير'}${frameTimingSelection.quality === null
+                      ? ' · قياس سابق غير مرتبط بوضع جودة محدد'
+                      : ` · وضع ${frameTimingSelection.quality === 'balanced' ? 'توازن أعلى' : 'ذاكرة أقل'}`} · محفوظ على هذا الجهاز فقط`
                   : 'لا يوجد قياس بعد. افتح مستندًا ومرّر فيه، ثم ارجع هنا أو حدّث القياس.'}
               </span>
               <div className="flex flex-wrap gap-2">
-                <button type="button" data-testid="button-refresh-frame-timing" onClick={() => setFrameTimingSummary(readFrameTiming())}
+                <button type="button" data-testid="button-refresh-frame-timing" onClick={() => setFrameTimingSelection(readFrameTimingForQuality(frameTimingQuality))}
                   className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">تحديث القياس</button>
-                <button type="button" data-testid="button-clear-frame-timing" onClick={() => { clearFrameTiming(); setFrameTimingSummary(null); }}
+                <button type="button" data-testid="button-clear-frame-timing" onClick={() => { clearFrameTiming(); setFrameTimingSelection({ summary: null, quality: null }); }}
                   className="min-h-9 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:bg-secondary">مسح القياس</button>
               </div>
             </div>

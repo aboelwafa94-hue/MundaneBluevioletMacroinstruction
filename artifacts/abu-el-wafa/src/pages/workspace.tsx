@@ -4663,7 +4663,7 @@ function Workspace({
       intervals = [];
       touchToRafSamples.length = 0;
       sampleStartedAt = null;
-      if (summary) writeFrameTiming(summary);
+      if (summary) writeFrameTiming(summary, performanceSettings.renderQuality);
     };
     const onTouchPointerMove = (event: PointerEvent) => {
       if (event.pointerType !== 'touch' || !Number.isFinite(event.timeStamp)) return;
@@ -4726,7 +4726,7 @@ function Workspace({
       if (idle) window.clearTimeout(idle);
       if (fixedWindow) window.clearTimeout(fixedWindow);
     };
-  }, [performanceSettings.frameTiming]);
+  }, [performanceSettings.frameTiming, performanceSettings.renderQuality]);
 
   // Keep the reading position stable across zoom, fit and lazily discovered page sizes.
   useLayoutEffect(() => {

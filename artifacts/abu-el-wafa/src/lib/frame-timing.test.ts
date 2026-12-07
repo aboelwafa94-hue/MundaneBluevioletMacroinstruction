@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_JANK_MULTIPLIER, FRAME_SLOW_MULTIPLIER, MIN_COMPARABLE_FRAME_COUNT,
-  frameDeltas, framePercentile, normalizeFrameTimingSummary, summarizeFrameIntervals, summarizeFrameTimestamps,
+  ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_JANK_MULTIPLIER, FRAME_SLOW_MULTIPLIER, FRAME_TIMING_BY_QUALITY_KEY,
+  FRAME_TIMING_KEY, MIN_COMPARABLE_FRAME_COUNT, frameDeltas, framePercentile, normalizeFrameTimingByQuality,
+  normalizeFrameTimingSummary, readFrameTimingForQuality,
+  summarizeFrameIntervals, summarizeFrameTimestamps,
 } from './frame-timing';
 
 const at = (start: number, deltas: number[]) => {
@@ -148,4 +150,40 @@ test('a stored summary that does not look like a sample is rejected', () => {
   assert.equal(normalizeFrameTimingSummary({
     at: 1, frames: 10, fps: 90, p50: 11.1, p95: 12, max: 20, slow: 1, jank: 1, missed: 2,
   })?.missed, 2);
+});
+
+test('frame timing summaries remain separately selectable for both rendering qualities', () => {
+  const economy = summarizeFrameIntervals([16.7, 16.7, 33.3], 100, { appRuntime: 'tauri-android' });
+  const balanced = summarizeFrameIntervals([11.1, 11.1, 22.2], 200, { appRuntime: 'tauri-android' });
+  assert.ok(economy);
+  assert.ok(balanced);
+  const stored = normalizeFrameTimingByQuality({ economy, balanced, invalid: { at: 1 } });
+  assert.equal(stored.economy?.fps, economy.fps);
+  assert.equal(stored.balanced?.fps, balanced.fps);
+  assert.equal(stored.economy?.at, 100);
+  assert.equal(stored.balanced?.at, 200);
+  assert.deepEqual(normalizeFrameTimingByQuality(null), {});
+});
+
+test('quality selection does not reuse another mode sample and keeps legacy metrics visible', () => {
+  const balanced = summarizeFrameIntervals([11.1, 11.1, 22.2], 200, { appRuntime: 'tauri-android' });
+  assert.ok(balanced);
+  const originalWindow = globalThis.window;
+  const values = new Map<string, string>([
+    [FRAME_TIMING_BY_QUALITY_KEY, JSON.stringify({ balanced })],
+    [FRAME_TIMING_KEY, JSON.stringify(balanced)],
+  ]);
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: (key: string) => values.get(key) ?? null } },
+  });
+  try {
+    assert.equal(readFrameTimingForQuality('balanced').quality, 'balanced');
+    assert.equal(readFrameTimingForQuality('economy').summary, null);
+    values.delete(FRAME_TIMING_BY_QUALITY_KEY);
+    assert.equal(readFrameTimingForQuality('economy').summary?.at, 200);
+    assert.equal(readFrameTimingForQuality('economy').quality, null);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });
+  }
 });

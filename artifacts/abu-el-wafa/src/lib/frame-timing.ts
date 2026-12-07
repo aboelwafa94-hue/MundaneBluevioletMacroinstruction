@@ -6,7 +6,11 @@
  * loop stops between gestures. Results remain on-device and are shown in Settings.
  */
 export const FRAME_TIMING_KEY = 'aew:frame-timing';
+export const FRAME_TIMING_BY_QUALITY_KEY = 'aew:frame-timing-by-quality';
 export const FRAME_TIMING_UPDATED_EVENT = 'aew:frame-timing-updated';
+export type FrameTimingQuality = 'economy' | 'balanced';
+
+export type FrameTimingByQuality = Partial<Record<FrameTimingQuality, FrameTimingSummary>>;
 
 /** Relative to the best stable requestAnimationFrame cadence in this scroll sample. */
 export const FRAME_SLOW_MULTIPLIER = 1.25;
@@ -244,9 +248,10 @@ export function normalizeFrameTimingSummary(value: unknown): FrameTimingSummary 
   };
 }
 
-export function readFrameTiming(): FrameTimingSummary | null {
+export function readFrameTiming(quality?: FrameTimingQuality): FrameTimingSummary | null {
   if (typeof window === 'undefined') return null;
   try {
+    if (quality) return readFrameTimingByQuality()[quality] ?? null;
     const raw = window.localStorage.getItem(FRAME_TIMING_KEY);
     if (!raw) return null;
     return normalizeFrameTimingSummary(JSON.parse(raw));
@@ -255,9 +260,46 @@ export function readFrameTiming(): FrameTimingSummary | null {
   }
 }
 
-export function writeFrameTiming(summary: FrameTimingSummary): void {
+export function normalizeFrameTimingByQuality(value: unknown): FrameTimingByQuality {
+  if (!value || typeof value !== 'object') return {};
+  const candidate = value as Partial<Record<FrameTimingQuality, unknown>>;
+  const result: FrameTimingByQuality = {};
+  for (const quality of ['economy', 'balanced'] as const) {
+    const summary = normalizeFrameTimingSummary(candidate[quality]);
+    if (summary) result[quality] = summary;
+  }
+  return result;
+}
+
+export function readFrameTimingByQuality(): FrameTimingByQuality {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(FRAME_TIMING_BY_QUALITY_KEY);
+    return raw ? normalizeFrameTimingByQuality(JSON.parse(raw)) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readFrameTimingForQuality(
+  quality: FrameTimingQuality,
+): { summary: FrameTimingSummary | null; quality: FrameTimingQuality | null } {
+  const byQuality = readFrameTimingByQuality();
+  if (byQuality[quality]) return { summary: byQuality[quality]!, quality };
+  // Preserve older installations' single saved sample without claiming its mode.
+  if (!byQuality.economy && !byQuality.balanced) {
+    return { summary: readFrameTiming(), quality: null };
+  }
+  return { summary: null, quality: null };
+}
+
+export function writeFrameTiming(summary: FrameTimingSummary, quality: FrameTimingQuality): void {
   if (typeof window === 'undefined') return;
   try {
+    const byQuality = readFrameTimingByQuality();
+    byQuality[quality] = summary;
+    window.localStorage.setItem(FRAME_TIMING_BY_QUALITY_KEY, JSON.stringify(byQuality));
+    // Keep the previous single-result key for existing readers and adaptive pressure logic.
     window.localStorage.setItem(FRAME_TIMING_KEY, JSON.stringify(summary));
     window.dispatchEvent(new Event(FRAME_TIMING_UPDATED_EVENT));
   } catch {
@@ -269,6 +311,7 @@ export function clearFrameTiming(): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(FRAME_TIMING_KEY);
+    window.localStorage.removeItem(FRAME_TIMING_BY_QUALITY_KEY);
   } catch {
     // Nothing to do: the card simply keeps showing the previous sample.
   }
