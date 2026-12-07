@@ -1379,14 +1379,9 @@ export function useInputMode(
       accumulatePointerPanDelta(drag.pending, dx, dy);
       drag.lastX = e.clientX;
       drag.lastY = e.clientY;
-      if (!drag.frame) {
-        const surface = e.currentTarget;
-        drag.frame = requestAnimationFrame((frameAt) => {
-          drag.frame = 0;
-          if (pan.current !== drag) return;
-          flushPendingTouchPan(drag, surface, panBounds.current, horizontalPanLockedRef?.current === true, frameAt);
-        });
-      }
+      // Apply the 1:1 touch delta in this input event, like the browser reader
+      // path. Waiting for another rAF added a full frame of visible drag lag.
+      flushPendingTouchPan(drag, e.currentTarget, panBounds.current, horizontalPanLockedRef?.current === true, now);
       return;
     }
     const elapsed = now - drag.lastAt;

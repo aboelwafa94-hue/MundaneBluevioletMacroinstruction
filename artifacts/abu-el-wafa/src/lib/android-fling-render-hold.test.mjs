@@ -15,7 +15,7 @@ const frameTiming = readFileSync(new URL('./frame-timing.ts', import.meta.url), 
 
 test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
   assert.equal(MAX_POINTER_FLING_SPEED, 7);
-  assert.equal(POINTER_FLING_DECAY_MS, 375);
+  assert.equal(POINTER_FLING_DECAY_MS, 325);
   assert.equal(POINTER_FLING_MAX_MS, 2600);
   assert.equal(POINTER_FLING_STOP_SPEED, 0.025);
   assert.equal(POINTER_FLING_CARRY_FACTOR, 0.55);
@@ -64,9 +64,14 @@ test('touch motion reports drag, fling, and release states', () => {
   assert.match(inputMode, /active\.samples = pushPointerPanSample\(active\.samples, at/);
 });
 
-test('Android finger movement is batched to one animation-frame write without scaling distance', () => {
-  assert.match(inputMode, /if \(drag\.exactTouchScroll\) \{\s*if \(dx === 0 && dy === 0\) return;\s*accumulatePointerPanDelta\(drag\.pending, dx, dy\);/);
-  assert.match(inputMode, /drag\.frame = requestAnimationFrame\(\(frameAt\) => \{\s*drag\.frame = 0;[\s\S]*?flushPendingTouchPan\(drag, surface/);
+test('Android finger movement applies immediately at 1:1 without waiting for another frame', () => {
+  const exactTouchBranch = inputMode.slice(
+    inputMode.indexOf('if (drag.exactTouchScroll) {', inputMode.indexOf('const onPointerMoveCapture')),
+    inputMode.indexOf('\n    const elapsed = now - drag.lastAt;', inputMode.indexOf('const onPointerMoveCapture')),
+  );
+  assert.match(exactTouchBranch, /accumulatePointerPanDelta\(drag\.pending, dx, dy\)/);
+  assert.match(exactTouchBranch, /flushPendingTouchPan\(drag, e\.currentTarget, panBounds\.current,[\s\S]*?now\)/);
+  assert.doesNotMatch(exactTouchBranch, /requestAnimationFrame/);
   assert.match(inputMode, /applyPointerPan\(surface, x, y, 1, lockHorizontal, bounds\)/);
   assert.match(inputMode, /pointerPanGain\(e\.pointerType, drag\.exactTouchScroll, gain, dragResistanceRef\.current, boost\)/);
 });

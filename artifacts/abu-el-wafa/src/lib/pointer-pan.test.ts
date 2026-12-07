@@ -63,16 +63,12 @@ test('Android finger tracking stays 1:1 while other pointer settings remain unch
   assert.ok(Math.abs(pointerPanGain('pen', true, 1.5, 20, 2) - 2.4) < 1e-9);
 });
 
-test('frame-batched finger movement preserves exact fractional distance', () => {
-  const pending = { x: 0, y: 0 };
-  accumulatePointerPanDelta(pending, 0.25, 8.5);
-  accumulatePointerPanDelta(pending, -1.75, 12.25);
-  accumulatePointerPanDelta(pending, 1.5, -0.25);
-  const delta = drainPointerPanDelta(pending);
-  assert.deepEqual(delta, { x: 0, y: 20.5 });
-  assert.deepEqual(pending, { x: 0, y: 0 });
+test('immediate finger updates preserve exact fractional distance at 1:1', () => {
   const surface = { scrollLeft: 0, scrollTop: 100 };
-  applyPointerPan(surface, delta.x, delta.y, 1);
+  applyPointerPan(surface, 0.25, 8.5, 1);
+  applyPointerPan(surface, -1.75, 12.25, 1);
+  applyPointerPan(surface, 1.5, -0.25, 1);
+  assert.equal(surface.scrollLeft, 0);
   assert.equal(surface.scrollTop, 120.5);
 });
 
