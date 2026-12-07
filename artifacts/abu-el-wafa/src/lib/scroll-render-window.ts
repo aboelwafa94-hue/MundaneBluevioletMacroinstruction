@@ -41,10 +41,15 @@ export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPa
   return neighbors ? pad : NO_RENDER_PADDING;
 }
 
-/** Negative priorities reserve queue slots for low-resolution previews during motion. */
+/** Order thumbnail tasks ahead of their matching non-active page raster. */
 export function previewRenderPriority(pagePriority: number): number {
   if (!Number.isFinite(pagePriority)) return -1;
   if (pagePriority <= 0) return -3;
   if (pagePriority >= 2) return -1;
   return -2;
+}
+
+/** A newly generated thumbnail must never take the slot ahead of the active page raster. */
+export function shouldGeneratePdfQuickPreview(pagePriority: number): boolean {
+  return Number.isFinite(pagePriority) && pagePriority >= 2;
 }

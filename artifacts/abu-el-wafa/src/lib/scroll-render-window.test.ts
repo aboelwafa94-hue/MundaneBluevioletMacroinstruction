@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
-  previewRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed,
+  previewRenderPriority, renderWindowForNeighbors, renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
 } from './scroll-render-window';
 
 const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
@@ -28,13 +28,21 @@ test('measured speed is smoothed and ignores long gaps', () => {
   assert.equal(smoothScrollSpeed(2, 100, 500), 0);
 });
 
-test('lightweight previews stay ahead of full rasters and neighbors retain their order', () => {
-  assert.equal(previewRenderPriority(0), -3, 'the active page preview is first');
+test('thumbnail tasks retain priority ordering when a non-active page is queued', () => {
+  assert.equal(previewRenderPriority(0), -3);
   assert.equal(previewRenderPriority(1), -2, 'visible neighbor previews stay next');
   assert.equal(previewRenderPriority(2), -1, 'offscreen previews remain lower priority');
   assert.equal(previewRenderPriority(Number.NaN), -1, 'invalid priorities stay inside the preview queue');
   assert.ok(previewRenderPriority(0) < previewRenderPriority(1));
   assert.ok(previewRenderPriority(1) < previewRenderPriority(2));
+});
+
+test('new quick previews never delay rendering the active page', () => {
+  assert.equal(shouldGeneratePdfQuickPreview(0), false);
+  assert.equal(shouldGeneratePdfQuickPreview(1), false, 'visible neighbors render directly instead of waiting behind a preview');
+  assert.equal(shouldGeneratePdfQuickPreview(2), true);
+  assert.equal(shouldGeneratePdfQuickPreview(Number.NaN), false);
+  assert.match(canvas, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
 });
 
 test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {

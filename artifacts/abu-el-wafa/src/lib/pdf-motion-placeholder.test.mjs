@@ -52,11 +52,16 @@ test('motion previews are clearer while their memory stays bounded', () => {
     'high-memory Android devices may use the expanded cache ceiling');
 });
 
-test('the active page preview outranks nearby pages under the shared cache budget', () => {
+test('thumbnail work uses the shared cache budget and queued priority ordering', () => {
   assert.match(src, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(src, /acquire\(previewPriority, controller\.signal, \(\) => \{\s*retryAfterHoldRef\.current = true;/);
   assert.match(src, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
+});
+
+test('the active page does not spend its only Android render slot on a new thumbnail', () => {
+  assert.match(src, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
+  assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGeneratePdfQuickPreview\(priorityRef\.current\)\) void quickPreview\(\);/);
 });
 
 test('an unfinished page shows a light, non-interactive placeholder instead of black', () => {
