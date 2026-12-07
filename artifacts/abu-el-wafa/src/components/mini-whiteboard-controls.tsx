@@ -7,7 +7,13 @@ import {
   type MiniWhiteboardTemplate,
   type MiniWhiteboardTemplatePreset,
 } from '@/lib/mini-whiteboard';
-import { readMiniWhiteboardTemplateLibrary, writeMiniWhiteboardTemplateLibrary } from '@/lib/mini-whiteboard-storage';
+import {
+  readMiniWhiteboardGlobalPreset,
+  readMiniWhiteboardTemplateLibrary,
+  subscribeMiniWhiteboardGlobalPreset,
+  writeMiniWhiteboardGlobalPreset,
+  writeMiniWhiteboardTemplateLibrary,
+} from '@/lib/mini-whiteboard-storage';
 import { uid } from '@/lib/db';
 import { useSettings } from '@/lib/settings';
 
@@ -56,18 +62,29 @@ export function MiniWhiteboardControls({
   const [templateName, setTemplateName] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [resizeDrafts, setResizeDrafts] = useState<Record<string, string>>({});
+  const [globalPreset, setGlobalPreset] = useState<MiniWhiteboardTemplatePreset | null>(() => readMiniWhiteboardGlobalPreset());
   const pageExtensions = useMemo(() => extensions.filter((item) => item.page === page), [extensions, page]);
+  const globalPresetMatches = useMemo(() => {
+    if (!globalPreset) return false;
+    const fields: Array<keyof MiniWhiteboardPresetDraft> = [
+      'template', 'backgroundColor', 'lineColor', 'lineSpacing', 'lineOpacity',
+      'backgroundImageDataUrl', 'watermarkText',
+    ];
+    return fields.every((field) => (globalPreset[field] ?? null) === (preset[field] ?? null));
+  }, [globalPreset, preset]);
 
   useEffect(() => {
     const available = readMiniWhiteboardTemplateLibrary();
     setTemplates(available);
-    const defaultTemplate = available.find((item) => item.isDefault);
-    if (defaultTemplate) {
-      setSelectedTemplateId(defaultTemplate.id);
+    if (!readMiniWhiteboardGlobalPreset()) {
+      const defaultTemplate = available.find((item) => item.isDefault);
+      if (defaultTemplate) setSelectedTemplateId(defaultTemplate.id);
     }
   // Load only once; parent changes to a preset are user edits and should not be overwritten.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => subscribeMiniWhiteboardGlobalPreset(setGlobalPreset), []);
 
   const saveTemplates = (next: MiniWhiteboardTemplatePreset[]) => {
     const normalized = normalizeMiniWhiteboardTemplateLibrary(next);
@@ -100,6 +117,14 @@ export function MiniWhiteboardControls({
   const setDefaultTemplate = () => {
     if (!selectedTemplateId) return;
     saveTemplates(templates.map((item) => ({ ...item, isDefault: item.id === selectedTemplateId })));
+  };
+
+  const setGlobalDefault = () => {
+    try {
+      setGlobalPreset(writeMiniWhiteboardGlobalPreset(preset));
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : t('تعذر حفظ الإعداد العام', 'Could not save global settings'));
+    }
   };
 
   const deleteTemplate = () => {
@@ -168,6 +193,19 @@ export function MiniWhiteboardControls({
               </option>)}
             </select>
           </label>
+
+          <section className="space-y-1 rounded-md border border-[hsl(var(--gold)/0.35)] p-2">
+            <button type="button" data-testid="button-mini-whiteboard-global-default" onClick={setGlobalDefault}
+              className="flex min-h-8 w-full items-center justify-center gap-1 rounded-md border border-border px-2 text-[11px]">
+              <Check className="size-3.5" />
+              {globalPresetMatches
+                ? t('الإعداد الحالي افتراضي عام', 'Current settings are the global default')
+                : t('اعتماد الإعداد لكل الملفات الجديدة', 'Use for new spaces in all files')}
+            </button>
+            <p className="text-[10px] leading-relaxed text-muted-foreground">
+              {t('يُستخدم عند إنشاء مساحات جديدة فقط؛ المساحات الموجودة تظل كما هي.', 'Used only for new spaces; existing spaces stay unchanged.')}
+            </p>
+          </section>
 
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label className="space-y-1">{t('لون الورق', 'Paper color')}

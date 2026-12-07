@@ -97,5 +97,7 @@ test('Mini Whiteboard controls expose local templates, placement, undo, and a se
     'opening settings must be separate from immediately activating placement');
   assert.match(controls, /Undo delete/);
   assert.match(controls, /data-testid="button-mini-whiteboard-export"/);
+  assert.match(controls, /data-testid="button-mini-whiteboard-global-default"/);
+  assert.match(controls, /existing spaces stay unchanged/i);
   assert.match(controls, /background image/i);
 });

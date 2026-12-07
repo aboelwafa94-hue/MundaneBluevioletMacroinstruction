@@ -156,7 +156,8 @@ import {
   miniWhiteboardSourceYAtDisplayY, resolveMiniWhiteboardPlacement, type MiniWhiteboardExtension,
 } from '@/lib/mini-whiteboard';
 import {
-  loadMiniWhiteboardDocument, readMiniWhiteboardTemplateLibrary, saveMiniWhiteboardDocumentState,
+  loadMiniWhiteboardDocument, readMiniWhiteboardGlobalPreset, readMiniWhiteboardTemplateLibrary,
+  saveMiniWhiteboardDocumentState, subscribeMiniWhiteboardGlobalPreset,
   miniWhiteboardInkStorageKey,
 } from '@/lib/mini-whiteboard-storage';
 import { miniWhiteboardBackgroundStyle } from '@/lib/mini-whiteboard-render';
@@ -2156,7 +2157,8 @@ function Workspace({
     return byPage;
   }, [miniExtensionInkById, miniWhiteboardExtensions]);
   const [miniWhiteboardPreset, setMiniWhiteboardPreset] = useState<MiniWhiteboardPresetDraft>(() => {
-    const defaultTemplate = readMiniWhiteboardTemplateLibrary().find((template) => template.isDefault);
+    const defaultTemplate = readMiniWhiteboardGlobalPreset()
+      ?? readMiniWhiteboardTemplateLibrary().find((template) => template.isDefault);
     return defaultTemplate ? { ...defaultTemplate } : {
       template: MINI_WHITEBOARD_DEFAULTS.template,
       backgroundColor: MINI_WHITEBOARD_DEFAULTS.backgroundColor,
@@ -2165,6 +2167,9 @@ function Workspace({
       lineOpacity: MINI_WHITEBOARD_DEFAULTS.lineOpacity,
     };
   });
+  useEffect(() => subscribeMiniWhiteboardGlobalPreset((preset) => {
+    if (preset) setMiniWhiteboardPreset(preset);
+  }), []);
   const [miniWhiteboardPlacementActive, setMiniWhiteboardPlacementActive] = useState(false);
   const [miniWhiteboardResizeActive, setMiniWhiteboardResizeActive] = useState(false);
   const [deletedMiniWhiteboard, setDeletedMiniWhiteboard] = useState<{ docId: string; extension: MiniWhiteboardExtension; ink: AnnObj[] } | null>(null);

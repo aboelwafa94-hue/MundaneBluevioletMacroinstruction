@@ -6,10 +6,12 @@ import { createDoc, getBlob } from './db';
 import { createMiniWhiteboardExtension } from './mini-whiteboard';
 import {
   loadMiniWhiteboardDocument,
+  readMiniWhiteboardGlobalPreset,
   miniWhiteboardInkStorageKey,
   readMiniWhiteboardTemplateLibrary,
   saveMiniWhiteboardDocumentState,
   saveMiniWhiteboardInk,
+  writeMiniWhiteboardGlobalPreset,
   writeMiniWhiteboardTemplateLibrary,
 } from './mini-whiteboard-storage';
 
@@ -78,6 +80,28 @@ test('saved mini whiteboard templates stay in local storage and normalize safely
     }]);
     assert.equal(readMiniWhiteboardTemplateLibrary()[0]?.isDefault, true);
     assert.equal(readMiniWhiteboardTemplateLibrary()[0]?.watermarkText, 'دكتور ابوالوفا');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+test('global Mini Whiteboard defaults persist independently for newly created spaces', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: new MemoryStorage() });
+  try {
+    const saved = writeMiniWhiteboardGlobalPreset({
+      template: 'grid',
+      backgroundColor: '#fefefe',
+      lineColor: '#789abc',
+      lineSpacing: 32,
+      lineOpacity: 40,
+      watermarkText: 'دكتور ابوالوفا',
+    });
+    assert.equal(saved.id, 'mini-whiteboard-global-default');
+    assert.deepEqual(readMiniWhiteboardGlobalPreset(), saved);
+    assert.deepEqual(readMiniWhiteboardTemplateLibrary(), [],
+      'the global preset does not overwrite named templates');
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else Reflect.deleteProperty(globalThis, 'localStorage');
