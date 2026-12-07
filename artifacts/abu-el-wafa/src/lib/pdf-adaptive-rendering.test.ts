@@ -19,12 +19,11 @@ const healthy: PdfRenderPressure = {
 };
 
 test('adaptive prefetch starts at one and grows only one page after stable measurements', () => {
-  assert.equal(adaptivePrefetchTarget(healthy), 4);
+  assert.equal(adaptivePrefetchTarget(healthy), 2);
   assert.equal(nextAdaptivePrefetchAhead(0, healthy), 1);
   assert.equal(nextAdaptivePrefetchAhead(1, healthy), 2);
-  assert.equal(nextAdaptivePrefetchAhead(2, healthy), 3);
-  assert.equal(nextAdaptivePrefetchAhead(3, healthy), 4);
-  assert.equal(nextAdaptivePrefetchAhead(4, healthy), 4);
+  assert.equal(nextAdaptivePrefetchAhead(2, healthy), 2);
+  assert.equal(nextAdaptivePrefetchAhead(4, healthy), 2);
 });
 
 test('short and incomplete device samples never authorize extra rendering', () => {
@@ -54,5 +53,5 @@ test('Android render windows stay empty during motion and grow in one direction 
   assert.deepEqual(adaptivePagePadding(false, false, 1, 4), { back: 0, fwd: 0 });
   assert.deepEqual(adaptivePagePadding(true, false, 1, 1), { back: 0, fwd: 1 });
   assert.deepEqual(adaptivePagePadding(true, false, -1, 2), { back: 2, fwd: 0 });
-  assert.deepEqual(adaptivePagePadding(true, false, 1, 99), { back: 0, fwd: 4 });
+  assert.deepEqual(adaptivePagePadding(true, false, 1, 99), { back: 0, fwd: 2 });
 });

@@ -1,4 +1,5 @@
 import { readJSON, writeJSON } from '@/lib/settings';
+import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics';
 
 /**
  * One place for the reader's performance preferences. They are stored next to
@@ -27,13 +28,26 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   frameTiming: true,
 };
 
-export function normalizePerformanceSettings(value: unknown): PerformanceSettings {
+/** Android uses the higher-quality default without changing web or Windows behavior. */
+export function defaultPerformanceSettingsForRuntime(androidApp = isAndroidTauriRuntime()): PerformanceSettings {
+  return {
+    ...DEFAULT_PERFORMANCE_SETTINGS,
+    renderQuality: androidApp ? 'balanced' : 'economy',
+  };
+}
+
+export function normalizePerformanceSettings(
+  value: unknown,
+  defaults: PerformanceSettings = DEFAULT_PERFORMANCE_SETTINGS,
+): PerformanceSettings {
   const candidate = value && typeof value === 'object'
     ? value as Partial<PerformanceSettings> & { frameTimingSettingsVersion?: number }
     : {};
   const hasCurrentFrameTimingPreference = candidate.frameTimingSettingsVersion === FRAME_TIMING_SETTINGS_VERSION;
   return {
-    renderQuality: candidate.renderQuality === 'balanced' ? 'balanced' : 'economy',
+    renderQuality: candidate.renderQuality === 'balanced' || candidate.renderQuality === 'economy'
+      ? candidate.renderQuality
+      : defaults.renderQuality,
     renderNeighbors: candidate.renderNeighbors !== false,
     // Upgrade older installs to local scroll sampling once. A current-version
     // explicit opt-out remains respected on subsequent launches.
@@ -52,12 +66,18 @@ export function renderMaxDprForQuality(quality: RenderQuality, devicePixelRatio:
 }
 
 export function readPerformanceSettings(): PerformanceSettings {
-  return normalizePerformanceSettings(readJSON<unknown>(PERFORMANCE_SETTINGS_KEY, {}));
+  return normalizePerformanceSettings(
+    readJSON<unknown>(PERFORMANCE_SETTINGS_KEY, {}),
+    defaultPerformanceSettingsForRuntime(),
+  );
 }
 
 export function writePerformanceSettings(value: PerformanceSettings): void {
   writeJSON(PERFORMANCE_SETTINGS_KEY, {
-    ...normalizePerformanceSettings({ ...value, frameTimingSettingsVersion: FRAME_TIMING_SETTINGS_VERSION }),
+    ...normalizePerformanceSettings(
+      { ...value, frameTimingSettingsVersion: FRAME_TIMING_SETTINGS_VERSION },
+      defaultPerformanceSettingsForRuntime(),
+    ),
     frameTimingSettingsVersion: FRAME_TIMING_SETTINGS_VERSION,
   });
   if (typeof window === 'undefined') return;

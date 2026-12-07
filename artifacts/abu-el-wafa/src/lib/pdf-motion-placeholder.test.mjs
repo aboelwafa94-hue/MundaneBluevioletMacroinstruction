@@ -66,6 +66,12 @@ test('the active page does not spend its only Android render slot on a new thumb
   assert.match(src, /if \(controller\.signal\.aborted\s*\|\|\s*\(androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview\(priorityRef\.current\)\)\) return;/);
 });
 
+test('Android starts final rasters for visible pages immediately and defers only offscreen pages', () => {
+  assert.match(src, /const deferVisibleRaster = !androidDiagnosticsEnabled && shouldDeferVisiblePageRaster/);
+  assert.match(src, /androidDiagnosticsEnabled && priorityRef\.current <= 1\s*\?\s*0/);
+  assert.match(src, /const deferForMotion = androidDiagnosticsEnabled\s*\?\s*priorityRef\.current > 1/);
+});
+
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
   assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(pageChanged \|\| cacheInvalidated\) \{\s*const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
 });

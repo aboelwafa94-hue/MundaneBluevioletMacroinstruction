@@ -26,8 +26,9 @@ test('multiple active interactions keep background work paused until the last on
 
 test('scroll and writing holds release independently', () => {
   setAppScrollRenderHold(true);
-  assert.equal(shouldPauseBackgroundRender(0), true);
-  assert.equal(shouldPauseBackgroundRender(1), true);
+  assert.equal(shouldPauseBackgroundRender(0), false);
+  assert.equal(shouldPauseBackgroundRender(1), false);
+  assert.equal(shouldPauseBackgroundRender(2), true);
   assert.equal(shouldPauseBackgroundRender(-3), true);
   assert.equal(shouldPauseBackgroundRender(-2), true);
   assert.equal(shouldPauseBackgroundRender(-1), true);

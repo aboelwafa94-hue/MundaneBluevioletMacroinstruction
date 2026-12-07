@@ -15,7 +15,7 @@ export function setAppInteractionRenderHold(interactionKey: string, active: bool
   notify();
 }
 
-/** During scrolling, allow lightweight previews but hold every full-page raster. */
+/** During scrolling, only visible-page rasters may compete with gesture tracking. */
 export function setAppScrollRenderHold(active: boolean): void {
   if (scrollMotionActive === active) return;
   scrollMotionActive = active;
@@ -28,9 +28,10 @@ export function isAppScrollRenderHeld(): boolean {
 
 export function shouldPauseBackgroundRender(priority: number): boolean {
   if (!Number.isFinite(priority)) return scrollMotionActive || activeInteractions.size > 0;
-  // Cached previews may still be painted by PdfCanvas, but no PDF.js render task
-  // should compete with gesture tracking while the reader is moving.
-  return scrollMotionActive || (activeInteractions.size > 0 && priority !== 0);
+  // Priority 0/1 belongs to the active or otherwise visible page. Never start
+  // offscreen rasters or previews during motion; writing still protects page 0.
+  return (scrollMotionActive && priority !== 0 && priority !== 1)
+    || (activeInteractions.size > 0 && priority !== 0);
 }
 
 export function subscribeAppRenderHolds(listener: () => void): () => void {

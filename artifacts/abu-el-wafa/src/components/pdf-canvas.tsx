@@ -98,6 +98,8 @@ function drainQueue() {
       for (const render of activePageRenders) {
         if (shouldPausePdfRender(render.priority(), androidRuntime)) render.cancelForHold();
       }
+      // A scroll drops queued offscreen and preview work while visible-page work
+      // keeps its priority; writing holds retain their existing semantics.
       if (isAppScrollRenderHeld()) {
         for (const job of [...queue]) {
           if (shouldPausePdfRender(job.priority(), androidRuntime)) job.cancel();
@@ -717,7 +719,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const scheduleRender = () => {
       const now = performance.now();
       const currentPriority = priorityRef.current;
-      const normalDelay = currentPriority === 0 ? 0 : currentPriority === 1 ? 30 : 120;
+      const normalDelay = androidDiagnosticsEnabled && currentPriority <= 1
+        ? 0
+        : currentPriority === 0 ? 0 : currentPriority === 1 ? 30 : 120;
       const renderDelay = androidScaleOnlyChange
         ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
         : normalDelay;
@@ -726,14 +730,18 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         pageChanged,
         scrollIdleFor(now),
       );
-      const deferForMotion = currentPriority !== 0 || deferVisibleRaster;
+      const deferForMotion = androidDiagnosticsEnabled
+        ? priorityRef.current > 1
+        : currentPriority !== 0 || deferVisibleRaster;
       const delay = deferForMotion
         ? deferredRenderDelay(now, currentPriority === 0 ? renderDelay : normalDelay)
         : renderDelay;
       timer = window.setTimeout(() => {
         const priorityNow = priorityRef.current;
         const idleNow = scrollIdleFor(performance.now());
-        const deferNow = priorityNow !== 0 || shouldDeferVisiblePageRaster(priorityNow, pageChanged, idleNow);
+        const deferNow = androidDiagnosticsEnabled
+          ? priorityNow > 1
+          : priorityNow !== 0 || shouldDeferVisiblePageRaster(priorityNow, pageChanged, idleNow);
         if (deferNow && idleNow < SCROLL_SETTLE_IDLE_MS) {
           scheduleRender();
           return;
