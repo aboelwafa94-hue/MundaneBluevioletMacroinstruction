@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ImagePlus, Minus, Plus, RotateCcw, Save, Settings2, Trash2 } from 'lucide-react';
+import { Check, ImagePlus, Minus, PanelsTopLeft, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   normalizeMiniWhiteboardTemplateLibrary,
@@ -134,7 +134,10 @@ export function MiniWhiteboardControls({
           disabled={disabled}
           className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-30"
         >
-          <Settings2 className="size-4" />
+          <span className="relative grid size-5 place-items-center" aria-hidden="true">
+            <PanelsTopLeft className="size-4" />
+            <span className="absolute -bottom-0.5 -right-1 rounded-sm bg-[hsl(var(--gold))] px-[2px] text-[6px] font-bold leading-[8px] text-[hsl(221_46%_15%)]">MIN</span>
+          </span>
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" dir="rtl" className="w-[min(360px,calc(100vw-24px))] max-h-[min(75vh,620px)] overflow-y-auto border-border bg-card p-3 text-foreground shadow-xl">

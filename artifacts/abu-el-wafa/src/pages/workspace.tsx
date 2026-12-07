@@ -7954,27 +7954,27 @@ function Workspace({
                     }}>
                     <Plus className="size-4" />
                   </IconBtn>
-                  <MiniWhiteboardControls
-                    page={page}
-                    disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
-                    preset={miniWhiteboardPreset}
-                    extensions={miniWhiteboardExtensions}
-                    canUndoDelete={!!deletedMiniWhiteboard && deletedMiniWhiteboard.docId === docId}
-                    exportBusy={pdfAnnotationExportBusy}
-                    onPresetChange={setMiniWhiteboardPreset}
-                    onToggleCollapse={toggleMiniWhiteboardCollapse}
-                    onDeleteExtension={deleteMiniWhiteboard}
-                    onResizeExtension={resizeMiniWhiteboard}
-                    onClearInk={clearMiniWhiteboardInk}
-                    onUndoDelete={undoDeleteMiniWhiteboard}
-                    onExport={() => { void exportMiniWhiteboardPdf(); }}
-                  />
                   <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
                    <IconBtn testId="button-open-sticker-library-fullscreen" label={t('مكتبة الملصقات', 'Sticker library')}
                      disabled={!meta} onClick={() => setStickerLibraryOpen(true)}><Sticker className="size-4" /></IconBtn>
                 </>}
                 {readerControls.collapseLevel === 2 && (
                   <>
+                    <MiniWhiteboardControls
+                      page={page}
+                      disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
+                      preset={miniWhiteboardPreset}
+                      extensions={miniWhiteboardExtensions}
+                      canUndoDelete={!!deletedMiniWhiteboard && deletedMiniWhiteboard.docId === docId}
+                      exportBusy={pdfAnnotationExportBusy}
+                      onPresetChange={setMiniWhiteboardPreset}
+                      onToggleCollapse={toggleMiniWhiteboardCollapse}
+                      onDeleteExtension={deleteMiniWhiteboard}
+                      onResizeExtension={resizeMiniWhiteboard}
+                      onClearInk={clearMiniWhiteboardInk}
+                      onUndoDelete={undoDeleteMiniWhiteboard}
+                      onExport={() => { void exportMiniWhiteboardPdf(); }}
+                    />
                   {showScientificLibraryShortcut && <IconBtn testId="button-open-scientific-library-bottom-left"
                     label={t('المكتبة العلمية', 'Scientific library')}
                     onClick={() => { void onOpenScientificLibrary(); }}>

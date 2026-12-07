@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-test('Mini Whiteboard is in the first bottom-left quick-action opening beside the whiteboard', async () => {
+test('Mini Whiteboard activation stays first while settings move to the second opening', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const whiteboard = workspace.indexOf('data-testid="button-toggle-whiteboard"');
   const mini = workspace.indexOf('testId="button-mini-whiteboard-place"');
-  const settings = workspace.indexOf('<MiniWhiteboardControls', mini);
-  const calculator = workspace.indexOf('testId="button-open-calculator"', settings);
-  assert.ok(whiteboard >= 0 && mini > whiteboard && settings > mini && calculator > settings);
-  assert.match(workspace.slice(mini, settings), /onClick=\{\(\) => \{\s*setTeacherSelectionMode\(null\);\s*setMiniWhiteboardPlacementActive/);
+  const firstOpening = workspace.indexOf('{readerControls.collapseLevel >= 1 && <>', whiteboard);
+  const secondOpening = workspace.indexOf('{readerControls.collapseLevel === 2 && (', firstOpening);
+  const settings = workspace.indexOf('<MiniWhiteboardControls', secondOpening);
+  assert.ok(whiteboard >= 0 && mini > whiteboard && mini < secondOpening && settings > secondOpening);
+  assert.doesNotMatch(workspace.slice(firstOpening, secondOpening), /<MiniWhiteboardControls/,
+    'the first opening keeps activation only, not settings');
+  assert.match(workspace.slice(mini, secondOpening), /onClick=\{\(\) => \{\s*setTeacherSelectionMode\(null\);\s*setMiniWhiteboardPlacementActive/);
   assert.match(workspace, /miniPlacementActive=\{miniWhiteboardPlacementActive && layer === 'page' && meta!\.kind === 'pdf'\}/);
   assert.match(workspace, /onMiniWhiteboardCreate=\{createMiniWhiteboard\}/);
   assert.match(workspace, /\[data-testid\^="mini-whiteboard-placement-"\], \[data-testid\^="mini-whiteboard-resize-"\]/,
@@ -58,7 +61,8 @@ test('Mini Whiteboard controls expose local templates, placement, undo, and a se
   assert.match(controls, /readMiniWhiteboardTemplateLibrary/);
   assert.match(controls, /writeMiniWhiteboardTemplateLibrary/);
   assert.match(controls, /data-testid="button-mini-whiteboard-settings"/);
-  assert.match(controls, /<Settings2 className="size-4" \/>/);
+  assert.match(controls, /<PanelsTopLeft className="size-4" \/>/);
+  assert.match(controls, /text-\[6px\].*>MIN<\/span>/);
   assert.doesNotMatch(controls, /data-testid="button-mini-whiteboard-place"/,
     'opening settings must be separate from immediately activating placement');
   assert.match(controls, /Undo delete/);
