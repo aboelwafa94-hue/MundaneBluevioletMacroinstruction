@@ -54,7 +54,7 @@ test('motion previews are clearer while their memory stays bounded', () => {
 
 test('thumbnail work uses the shared cache budget and queued priority ordering', () => {
   assert.match(src, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
-  assert.match(src, /acquire\(previewPriority, controller\.signal\)/);
+  assert.match(src, /acquire\(previewPriority, controller\.signal, \(\) => \{\s*retryAfterHoldRef\.current = true;/);
   assert.match(src, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });

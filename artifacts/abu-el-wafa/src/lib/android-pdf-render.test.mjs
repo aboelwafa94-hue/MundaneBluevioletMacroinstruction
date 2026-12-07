@@ -51,7 +51,7 @@ test('Android zoom rerenders wait for pinch settling while page changes remain i
 
 test('changing page visibility priority does not cancel and restart an in-flight render', () => {
   assert.match(pdfCanvas, /const priorityRef = useRef\(priority\);\s*priorityRef\.current = priority;/);
-  assert.match(pdfCanvas, /acquire\(\(\) => priorityRef\.current, controller\.signal\)/);
+  assert.match(pdfCanvas, /acquire\(\(\) => priorityRef\.current, controller\.signal, \(\) => \{\s*cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true;/);
   assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
   assert.match(pdfCanvas, /useEffect\(\(\) => \{ drainQueue\(\); \}, \[priority\]\);/);
 });
