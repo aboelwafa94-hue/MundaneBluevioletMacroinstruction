@@ -68,7 +68,7 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
   assert.match(canvas, /setPdfImageCacheMaximumBytes\(/);
   assert.match(canvas, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(canvas, /const quickPreview = async/);
-  assert.match(canvas, /previewRenderPriority\(priorityRef\.current\)/);
+  assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(canvas, /acquire\(previewPriority, controller\.signal\)/);
   assert.match(canvas, /storePreview\(previewKey, renderCanvas/);
   assert.match(canvas, /getCachedPdfPreview\(previewKey\)/);

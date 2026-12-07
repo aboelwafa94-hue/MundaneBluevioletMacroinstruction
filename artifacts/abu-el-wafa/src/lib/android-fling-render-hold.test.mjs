@@ -22,11 +22,12 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
 });
 
 test('scroll holds run bounded low-resolution previews and defer all full rasters', () => {
-  assert.match(canvas, /const previewPriority = previewRenderPriority\(priorityRef\.current\);/);
+  assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
-  assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\)/);
-  assert.match(canvas, /!shouldPauseBackgroundRender\(priority\)/);
+  assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\(\)\)/);
+  assert.match(canvas, /!shouldPauseBackgroundRender\(priority\(\)\)/);
+  assert.match(canvas, /queue\.sort\(\(a, b\) => a\.priority\(\) - b\.priority\(\)/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /retryAfterHoldRef\.current = true/);
   assert.match(renderHold, /scrollMotionActive && priority >= 0/);

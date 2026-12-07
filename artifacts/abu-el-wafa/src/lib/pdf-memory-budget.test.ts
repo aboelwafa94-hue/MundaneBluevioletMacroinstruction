@@ -12,14 +12,14 @@ test('cache ceiling scales up for the target Android and desktop memory classes'
 });
 
 test('low available memory shrinks the image cache in bounded tiers', () => {
-  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: 400 * MIB, totalBytes: 12 * GIB }), 64 * MIB);
-  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: 800 * MIB, totalBytes: 12 * GIB }), 128 * MIB);
-  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: 1500 * MIB, totalBytes: 12 * GIB }), 256 * MIB);
+  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: 400 * MIB, totalBytes: 12 * GIB }), 32 * MIB);
+  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: 800 * MIB, totalBytes: 12 * GIB }), 64 * MIB);
+  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: 1500 * MIB, totalBytes: 12 * GIB }), 128 * MIB);
 });
 
 test('cache growth uses hysteresis so a tablet near a threshold does not oscillate', () => {
   assert.equal(nextPdfCacheBudget(16 * MIB, { availableBytes: 700 * MIB, totalBytes: 12 * GIB }), 16 * MIB);
-  assert.equal(nextPdfCacheBudget(16 * MIB, { availableBytes: 1500 * MIB, totalBytes: 12 * GIB }), 256 * MIB);
+  assert.equal(nextPdfCacheBudget(16 * MIB, { availableBytes: 1500 * MIB, totalBytes: 12 * GIB }), 128 * MIB);
   assert.equal(nextPdfCacheBudget(
     32 * MIB,
     { availableBytes: 4 * GIB, totalBytes: 6 * GIB },
@@ -28,5 +28,5 @@ test('cache growth uses hysteresis so a tablet near a threshold does not oscilla
 });
 
 test('invalid or unavailable memory readings choose the smallest cache tier', () => {
-  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: Number.NaN, totalBytes: 0 }), 64 * MIB);
+  assert.equal(nextPdfCacheBudget(ANDROID_PDF_CACHE_MAX_BYTES, { availableBytes: Number.NaN, totalBytes: 0 }), 32 * MIB);
 });

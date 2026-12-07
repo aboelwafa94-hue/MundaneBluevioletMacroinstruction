@@ -68,8 +68,8 @@ function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined
   }
 }
 
-type RenderJob = { priority: number; sequence: number; cancelled: boolean; start: () => void; cancel: () => void };
-type ActivePageRender = { priority: number; cancelForHold: () => void };
+type RenderJob = { priority: () => number; sequence: number; cancelled: boolean; start: () => void; cancel: () => void };
+type ActivePageRender = { priority: () => number; cancelForHold: () => void };
 let active = 0;
 const queue: RenderJob[] = [];
 const activePageRenders = new Set<ActivePageRender>();
@@ -81,10 +81,11 @@ export function setPdfRenderHold(hold: boolean) {
 
 function drainQueue() {
   for (const render of activePageRenders) {
-    if (shouldPauseBackgroundRender(render.priority)) render.cancelForHold();
+    if (shouldPauseBackgroundRender(render.priority())) render.cancelForHold();
   }
+  queue.sort((a, b) => a.priority() - b.priority() || a.sequence - b.sequence);
   while (active < MAX_CONCURRENT && queue.length) {
-    if (shouldPauseBackgroundRender(queue[0].priority)) return;
+    if (shouldPauseBackgroundRender(queue[0].priority())) return;
     const job = queue.shift()!;
     if (!job.cancelled) job.start();
   }
@@ -92,7 +93,7 @@ function drainQueue() {
 
 subscribeAppRenderHolds(drainQueue);
 
-function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
+function acquire(priority: () => number, signal: AbortSignal): Promise<() => void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new DOMException('PDF rendering was cancelled', 'AbortError'));
@@ -126,10 +127,10 @@ function acquire(priority: number, signal: AbortSignal): Promise<() => void> {
       },
     };
     signal.addEventListener('abort', job.cancel, { once: true });
-    if (active < MAX_CONCURRENT && !shouldPauseBackgroundRender(priority)) job.start();
+    if (active < MAX_CONCURRENT && !shouldPauseBackgroundRender(priority())) job.start();
     else {
       queue.push(job);
-      queue.sort((a, b) => a.priority - b.priority || a.sequence - b.sequence);
+      queue.sort((a, b) => a.priority() - b.priority() || a.sequence - b.sequence);
     }
   });
 }
@@ -203,6 +204,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     livePdfCanvases.add(canvas);
     return () => { livePdfCanvases.delete(canvas); };
   }, []);
+
+  useEffect(() => { drainQueue(); }, [priority]);
 
   useEffect(() => retainAndroidPdfMemoryMonitor(), []);
 
@@ -357,7 +360,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         };
         if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
           && drawCached()) return;
-        release = await acquire(priorityRef.current, controller.signal);
+        release = await acquire(() => priorityRef.current, controller.signal);
         if (controller.signal.aborted) {
           recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
           return;
@@ -391,7 +394,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         task = mainTask;
         let cancelledForHold = false;
         const activeTask: ActivePageRender = {
-          priority: priorityRef.current,
+          priority: () => priorityRef.current,
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
@@ -495,7 +498,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       try {
         // The active page gets the first preview slot. Nearby pages get a
         // lightweight preview before any full offscreen raster can use a slot.
-        const previewPriority = previewRenderPriority(priorityRef.current);
+        const previewPriority = () => previewRenderPriority(priorityRef.current);
         release = await acquire(previewPriority, controller.signal);
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
@@ -573,7 +576,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry]);
+  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

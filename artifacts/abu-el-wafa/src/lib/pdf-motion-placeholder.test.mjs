@@ -53,7 +53,7 @@ test('motion previews are clearer while their memory stays bounded', () => {
 });
 
 test('the active page preview outranks nearby pages under the shared cache budget', () => {
-  assert.match(src, /const previewPriority = previewRenderPriority\(priorityRef\.current\);/);
+  assert.match(src, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(src, /acquire\(previewPriority, controller\.signal\)/);
   assert.match(src, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
