@@ -118,7 +118,11 @@ function drainQueue() {
 
 subscribeAppRenderHolds(drainQueue);
 
-function acquire(priority: () => number, signal: AbortSignal, onPause?: () => void): Promise<() => void> {
+function acquire(
+  priority: () => number,
+  signal: AbortSignal,
+  onScrollHoldCancel?: () => void,
+): Promise<() => void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new DOMException('PDF rendering was cancelled', 'AbortError'));
@@ -144,7 +148,8 @@ function acquire(priority: () => number, signal: AbortSignal, onPause?: () => vo
       cancel: () => {
         if (job.cancelled) return;
         job.cancelled = true;
-        if (!signal.aborted && shouldPausePdfRender(priority(), isAndroidTauriRuntime())) onPause?.();
+        if (!signal.aborted && isAppScrollRenderHeld()
+          && shouldPausePdfRender(priority(), isAndroidTauriRuntime())) onScrollHoldCancel?.();
         const index = queue.indexOf(job);
         if (index >= 0) queue.splice(index, 1);
         signal.removeEventListener('abort', job.cancel);
@@ -407,7 +412,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         flight = joinPdfRenderFlight(key);
         while (!flight.owner) {
           const sharedRasterReady = await flight.wait;
-          if (controller.signal.aborted) return;
+         if (controller.signal.aborted
+           || (androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview(priorityRef.current))) return;
           if (sharedRasterReady
             && shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
             && drawCached()) return;
@@ -640,9 +646,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         // lightweight preview before any full offscreen raster can use a slot.
         const previewPriority = () => previewRenderPriority(priorityRef.current);
         release = await acquire(previewPriority, controller.signal, () => { retryAfterHoldRef.current = true; });
+        release = await acquire(previewPriority, controller.signal, () => {
+          retryAfterHoldRef.current = true;
+        });
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted
+          || (androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview(priorityRef.current))) return;
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: Math.min(1, THUMB_MAX_WIDTH / Math.max(1, base.width)) });
         small.width = Math.max(1, Math.floor(viewport.width));
