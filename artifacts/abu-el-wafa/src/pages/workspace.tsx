@@ -152,7 +152,7 @@ import { recentPdfRenderP95Ms, recentPdfRenderStats } from '@/lib/pdf-render-pre
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import {
   createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow,
-  miniWhiteboardSourceYAtDisplayY, type MiniWhiteboardExtension,
+  miniWhiteboardSourceYAtDisplayY, resolveMiniWhiteboardPlacement, type MiniWhiteboardExtension,
 } from '@/lib/mini-whiteboard';
 import {
   loadMiniWhiteboardDocument, readMiniWhiteboardTemplateLibrary, saveMiniWhiteboardDocumentState,
@@ -7384,8 +7384,11 @@ function Workspace({
 
   const back = async () => { await flush(); navigate('/'); };
 
+  const isMiniWhiteboardPlacementTarget = (target: EventTarget | null) =>
+    target instanceof Element && !!target.closest('[data-testid^="mini-whiteboard-placement-"]');
   // Pointer mode: swallow every press/click on the surface so nothing selects, erases, inks or types.
   const stopPress = (e: React.SyntheticEvent) => {
+    if (isMiniWhiteboardPlacementTarget(e.target)) return;
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select')) return;
     e.preventDefault(); e.stopPropagation();
   };
@@ -7921,7 +7924,7 @@ function Workspace({
                       setTeacherSelectionMode(null);
                       setMiniWhiteboardPlacementActive((active) => !active);
                     }}>
-                    <ClipboardCheck className="size-4" />
+                    <Plus className="size-4" />
                   </IconBtn>
                   <MiniWhiteboardControls
                     page={page}
@@ -8466,19 +8469,28 @@ function Workspace({
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
-          if (pptxTouchSwipeStart.current?.pointerId !== event.pointerId || event.pointerType === 'touch') handleSurfacePointerDownCapture?.(event);
+          if (!isMiniWhiteboardPlacementTarget(event.target)
+            && (pptxTouchSwipeStart.current?.pointerId !== event.pointerId || event.pointerType === 'touch')) {
+            handleSurfacePointerDownCapture?.(event);
+          }
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
+          onPointerMoveCapture={(event) => {
+            if (!isMiniWhiteboardPlacementTarget(event.target) && !presenterOn && !yieldToTeacherSelection) {
+              pointerHandlers.onPointerMoveCapture(event);
+            }
+          }}
           onPointerUpCapture={(event) => {
             finishPptxTouchSwipe(event);
+            if (isMiniWhiteboardPlacementTarget(event.target)) return;
             if (presenterOn) stopPress(event);
             else if (!yieldToTeacherSelection) pointerHandlers.onPointerUpCapture(event);
           }}
           onPointerCancelCapture={(event) => {
-            if (!presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
+            if (!isMiniWhiteboardPlacementTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           onLostPointerCapture={(event) => {
-            if (!presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
+            if (!isMiniWhiteboardPlacementTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           style={{
@@ -8643,6 +8655,10 @@ function Workspace({
                     miniExtensions={miniExtensionsForPage}
                     miniExtensionInk={miniExtensionInkByPage.get(n) ?? EMPTY_MINI_WHITEBOARD_INK}
                     miniPlacementActive={miniWhiteboardPlacementActive && layer === 'page' && meta!.kind === 'pdf'}
+                    miniPlacementHint={t(
+                      'اضغط داخل الصفحة لإضافة مساحة بطول 240 نقطة، أو اسحب لتحديد ارتفاعها',
+                      'Tap the page to add a 240 pt space, or drag to choose its height',
+                    )}
                     miniPreset={miniWhiteboardPreset}
                     onMiniWhiteboardCreate={createMiniWhiteboard}
                     onMiniWhiteboardResize={resizeMiniWhiteboard}
@@ -9355,6 +9371,7 @@ interface SlotProps {
   miniExtensions: MiniWhiteboardExtension[];
   miniExtensionInk: Record<string, AnnObj[]>;
   miniPlacementActive: boolean;
+  miniPlacementHint: string;
   miniPreset: MiniWhiteboardPresetDraft;
   onMiniWhiteboardCreate: (page: number, anchorRatio: number, height: number) => void;
   onMiniWhiteboardResize: (id: string, height: number) => void;
@@ -9416,7 +9433,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     if (!p.miniPlacementActive || !p.live || p.kind !== 'pdf' || p.layer !== 'page') return;
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Placement still works without capture for taps. */ }
     const point = placementPoint(event);
     setPlacementDrag({
       startY: point.y,
@@ -9435,8 +9452,14 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     event.preventDefault();
     event.stopPropagation();
     const point = placementPoint(event);
-    const height = Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(4096, Math.abs(point.y - placementDrag.startY)));
-    p.onMiniWhiteboardCreate(p.n, Math.max(0, Math.min(1, placementDrag.sourceY / Math.max(1, p.pageH))), height);
+    const placement = resolveMiniWhiteboardPlacement({
+      anchorY: placementDrag.sourceY,
+      startY: placementDrag.startY,
+      endY: point.y,
+      pageHeight: p.pageH,
+      zoom: p.zoom,
+    });
+    p.onMiniWhiteboardCreate(p.n, placement.anchorRatio, placement.height);
     setPlacementDrag(null);
   };
   const startMiniResize = (event: React.PointerEvent<HTMLButtonElement>, extension: MiniWhiteboardExtension) => {
@@ -9718,7 +9741,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         {p.kind === 'pdf' && p.layer === 'page' && p.live && p.miniPlacementActive && (
           <svg
             data-testid={`mini-whiteboard-placement-${p.n}`}
-            aria-label="حدد موضع السبورة المصغرة واسحب لإنشاء مساحة"
+            aria-label={p.miniPlacementHint}
             className="absolute inset-0 z-[50] cursor-crosshair touch-none"
             style={{ width: p.pageW * p.zoom, height: miniFlow.height * p.zoom, touchAction: 'none' }}
             viewBox={`0 0 ${p.pageW} ${miniFlow.height}`}
@@ -9736,6 +9759,14 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             {placementDrag && <line x1="0" x2={p.pageW} y1={placementDrag.startY} y2={placementDrag.startY}
               stroke="hsl(43 76% 58%)" strokeWidth={2 / Math.max(0.1, p.zoom)} />}
           </svg>
+        )}
+        {p.kind === 'pdf' && p.layer === 'page' && p.live && p.miniPlacementActive && (
+          <div data-testid={`mini-whiteboard-placement-hint-${p.n}`}
+            className="pointer-events-none absolute left-1/2 top-3 z-[60] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-[hsl(var(--petrol)/0.65)] bg-[hsl(221_46%_7%/0.92)] px-3 py-2 text-xs font-medium text-white shadow-lg"
+            dir="rtl">
+            <Plus className="size-4 shrink-0 text-[hsl(var(--gold))]" />
+            <span>{p.miniPlacementHint}</span>
+          </div>
         )}
         {showPptxAnnotations && p.live && !p.objects && (
           <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-card/95 text-foreground border border-border flex items-center gap-1"><Loader2 className="size-3 animate-spin" />تحميل التعليقات</div>

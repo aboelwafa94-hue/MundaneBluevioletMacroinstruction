@@ -12,6 +12,10 @@ test('Mini Whiteboard is in the first bottom-left quick-action opening beside th
   assert.match(workspace.slice(mini, settings), /onClick=\{\(\) => \{\s*setTeacherSelectionMode\(null\);\s*setMiniWhiteboardPlacementActive/);
   assert.match(workspace, /miniPlacementActive=\{miniWhiteboardPlacementActive && layer === 'page' && meta!\.kind === 'pdf'\}/);
   assert.match(workspace, /onMiniWhiteboardCreate=\{createMiniWhiteboard\}/);
+  assert.match(workspace, /if \(!isMiniWhiteboardPlacementTarget\(event\.target\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
+    'placement gestures must bypass the reader scroll handler that swallows page pointer events');
+  assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
+  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*finishPptxTouchSwipe\(event\);\s*if \(isMiniWhiteboardPlacementTarget\(event\.target\)\) return;/);
 });
 
 test('PDF pages retain the last completed raster until the extended page is composed', async () => {
