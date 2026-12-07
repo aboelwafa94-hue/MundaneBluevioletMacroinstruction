@@ -7,6 +7,8 @@ Keep the Mini Whiteboard's top edge fixed when resizing. Increasing its height m
 
 Keep the Mini Whiteboard activation shortcut in the first bottom-left toolbar opening. Put its settings/management control in the second opening and use a Mini-specific icon rather than a generic settings gear.
 
+Keep the resize hit area at its existing 20 CSS pixels while showing only a narrow visual grip. User-provided background images must cover the extension as it grows while retaining aspect ratio; prefer cropping over distortion.
+
 **Why:** the user needs to extend writing space while keeping the question above stationary, and wants activation easy to reach without mixing it with settings.
 
 **How to apply:** preserve the extension's page-space anchor while changing only its height; verify the page-flow offsets above and below. Keep activation and settings in their requested toolbar openings. Use frame-synchronized resizing and brief reduced-motion-aware visual feedback, without animating ink strokes or delaying stylus input.

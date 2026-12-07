@@ -9793,13 +9793,19 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                       onPointerUp={finishMiniResize}
                       onPointerCancel={finishMiniResize}
                       onLostPointerCapture={finishMiniResize}
-                      className={cn(
-                        'absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.6)] motion-safe:transition-colors motion-safe:duration-100 motion-safe:ease-out',
+                      className="group/mini-resize absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none bg-transparent p-0">
+                      <span className={cn(
+                        'pointer-events-none absolute inset-x-0 bottom-1 h-1.5 rounded-full motion-safe:transition-colors motion-safe:duration-100 motion-safe:ease-out',
                         resizingExtensionId === extension.id
-                          ? 'bg-[hsl(var(--gold)/0.28)]'
-                          : 'bg-[hsl(var(--petrol)/0.2)] hover:bg-[hsl(var(--petrol)/0.35)]',
-                      )}>
-                      <span className="pointer-events-none absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]" />
+                          ? 'bg-[hsl(var(--gold)/0.4)]'
+                          : 'bg-[hsl(var(--petrol)/0.22)] group-hover/mini-resize:bg-[hsl(var(--petrol)/0.4)]',
+                      )} />
+                      <span className={cn(
+                        'pointer-events-none absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full motion-safe:transition-colors motion-safe:duration-100 motion-safe:ease-out',
+                        resizingExtensionId === extension.id
+                          ? 'bg-[hsl(var(--gold))]'
+                          : 'bg-[hsl(var(--petrol))]',
+                      )} />
                     </button>
                   )}
                 </div>

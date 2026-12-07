@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { miniWhiteboardBackgroundStyle } from './mini-whiteboard-render.ts';
 
 test('Mini Whiteboard activation stays first while settings move to the second opening', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
@@ -39,6 +40,35 @@ test('PDF pages retain the last completed raster until the extended page is comp
   assert.match(workspace, /miniFlow\.segments\.map/);
   assert.match(workspace, /miniFlow\.extensions\.map/);
   assert.match(workspace, /onCanvasRendered=\{onPdfCanvasRendered\}/);
+});
+
+test('Mini Whiteboard resize grip is compact while its touch area stays full-size', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const start = workspace.indexOf('data-testid={`mini-whiteboard-resize-${extension.id}`}');
+  const end = workspace.indexOf('</button>', start);
+  const handle = workspace.slice(start, end);
+  assert.match(handle, /h-5 cursor-ns-resize touch-none bg-transparent/,
+    'the existing 20px touch target remains intact and visually transparent');
+  assert.match(handle, /inset-x-0 bottom-1 h-1\.5 rounded-full/,
+    'only a narrow strip is shown at rest');
+  assert.match(handle, /h-1 w-12/,
+    'the centered grip remains easy to recognize');
+});
+
+test('uploaded Mini Whiteboard art fills and grows with the extension without distortion', () => {
+  const shared = {
+    backgroundColor: '#fff',
+    lineColor: '#ddd',
+    lineSpacing: 24,
+    lineOpacity: 50,
+    imageDataUrl: 'data:image/png;base64,AA==',
+  };
+  const blank = miniWhiteboardBackgroundStyle({ ...shared, template: 'blank' });
+  const ruled = miniWhiteboardBackgroundStyle({ ...shared, template: 'ruled' });
+  assert.equal(blank.backgroundSize, 'cover');
+  assert.equal(blank.backgroundPosition, 'center top');
+  assert.equal(ruled.backgroundSize, 'cover, 100% 24px');
+  assert.equal(ruled.backgroundPosition, 'center top, 0 0');
 });
 
 test('Mini Whiteboard resizing preserves the reader anchor and animates lightly', async () => {

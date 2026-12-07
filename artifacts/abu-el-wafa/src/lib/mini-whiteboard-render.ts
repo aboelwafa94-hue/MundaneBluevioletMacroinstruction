@@ -45,21 +45,23 @@ export function miniWhiteboardBackgroundStyle(input: {
   const style: React.CSSProperties = { backgroundColor: input.backgroundColor };
   if (input.imageDataUrl) {
     style.backgroundImage = `url("${input.imageDataUrl}")`;
+    // Cover the live extension box so the image scales with width and grows as the space is extended.
+    // Keep its aspect ratio intact; any crop is preferable to distorting user-provided artwork.
     style.backgroundSize = 'cover';
-    style.backgroundPosition = 'center';
+    style.backgroundPosition = 'center top';
   }
   if (input.template === 'ruled') {
     style.backgroundImage = `${input.imageDataUrl ? `url("${input.imageDataUrl}"), ` : ''}linear-gradient(to bottom, transparent calc(100% - 1px), color-mix(in srgb, ${ink} ${alpha * 100}%, transparent) calc(100% - 1px))`;
     style.backgroundSize = `${input.imageDataUrl ? 'cover, ' : ''}100% ${spacing}px`;
-    style.backgroundPosition = `${input.imageDataUrl ? 'center, ' : ''}0 0`;
+    style.backgroundPosition = `${input.imageDataUrl ? 'center top, ' : ''}0 0`;
   } else if (input.template === 'grid') {
     style.backgroundImage = `${input.imageDataUrl ? `url("${input.imageDataUrl}"), ` : ''}linear-gradient(to right, color-mix(in srgb, ${ink} ${alpha * 100}%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, ${ink} ${alpha * 100}%, transparent) 1px, transparent 1px)`;
     style.backgroundSize = `${input.imageDataUrl ? `cover, ` : ''}${spacing}px ${spacing}px, ${spacing}px ${spacing}px`;
-    style.backgroundPosition = `${input.imageDataUrl ? 'center, ' : ''}0 0, 0 0`;
+    style.backgroundPosition = `${input.imageDataUrl ? 'center top, ' : ''}0 0, 0 0`;
   } else if (input.template === 'dot-grid') {
     style.backgroundImage = `${input.imageDataUrl ? `url("${input.imageDataUrl}"), ` : ''}radial-gradient(color-mix(in srgb, ${ink} ${alpha * 100}%, transparent) 1px, transparent 1.25px)`;
     style.backgroundSize = `${input.imageDataUrl ? 'cover, ' : ''}${spacing}px ${spacing}px`;
-    style.backgroundPosition = `${input.imageDataUrl ? 'center, ' : ''}center`;
+    style.backgroundPosition = `${input.imageDataUrl ? 'center top, ' : ''}center`;
   }
   return style;
 }
