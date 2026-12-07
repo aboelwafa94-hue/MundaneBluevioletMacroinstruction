@@ -139,7 +139,7 @@ describe('fullscreen PDF point-pick zoom', () => {
     assert.match(workspace, /const fitPageReferencePage = useRef\(initialPage\)/);
     assert.match(workspace, /if \(nextFit === 'page' && layer === 'page'\) fitPageReferencePage\.current = page/);
     assert.match(workspace, /sizes\[fitPageReferencePage\.current - 1\] \?\? sizes\[0\]/);
-    const fitEffect = workspace.match(/useEffect\(\(\) => \{\s*if \(!fit \|\| !sizes \|\| !box\.w\) return;[\s\S]*?\n  \}, \[fit, fitRequest,[^\n]+/)?.[0] ?? '';
+    const fitEffect = workspace.match(/useEffect\(\(\) => \{\s*if \(!sizes \|\| !box\.w\) return;[\s\S]*?\n  \}, \[fit, fitRequest,[^\n]+/)?.[0] ?? '';
     assert.ok(fitEffect, 'Fit Page effect remains identifiable');
     const fitDependencies = fitEffect.match(/\}, \[([^\]]+)\]\)/)?.[1] ?? '';
     assert.ok(fitDependencies, 'Fit Page dependencies remain identifiable');

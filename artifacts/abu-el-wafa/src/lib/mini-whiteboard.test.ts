@@ -5,11 +5,13 @@ import {
   MINI_WHITEBOARD_MIN_HEIGHT,
   createMiniWhiteboardExtension,
   miniWhiteboardPageFlow,
+  miniWhiteboardSourceYAtDisplayY,
   miniWhiteboardYAfterInsertion,
   normalizeMiniWhiteboardDocumentState,
   normalizeMiniWhiteboardExtension,
   normalizeMiniWhiteboardTemplateLibrary,
 } from './mini-whiteboard';
+import { miniWhiteboardRasterPlan } from './mini-whiteboard-raster';
 
 test('extension records keep normalized page-space anchors and bounded dimensions', () => {
   const extension = normalizeMiniWhiteboardExtension({
@@ -30,13 +32,13 @@ test('insertions split a source page into ordered segments and push later conten
   assert.deepEqual(flow.segments, [
     { sourceTop: 0, sourceBottom: 200, displayTop: 0 },
     { sourceTop: 200, sourceBottom: 500, displayTop: 300 },
-    { sourceTop: 500, sourceBottom: 800, displayTop: 660 },
+    { sourceTop: 500, sourceBottom: 800, displayTop: 760 },
   ]);
   assert.deepEqual(flow.extensions.map(({ id, displayTop, displayHeight }) => ({ id, displayTop, displayHeight })), [
     { id: 'a', displayTop: 200, displayHeight: 100 },
-    { id: 'b', displayTop: 500, displayHeight: 160 },
+    { id: 'b', displayTop: 600, displayHeight: 160 },
   ]);
-  assert.equal(flow.height, 960);
+  assert.equal(flow.height, 1060);
   assert.equal(miniWhiteboardYAfterInsertion(600, flow), 860);
 });
 
@@ -44,7 +46,7 @@ test('spaces at page boundaries and collapsed spaces preserve all source page le
   const atStart = createMiniWhiteboardExtension({ id: 'start', page: 1, anchorY: 0, height: 120, order: 0 });
   const atEnd = createMiniWhiteboardExtension({ id: 'end', page: 1, anchorY: 100, height: 200, order: 1 });
   const flow = miniWhiteboardPageFlow(100, [atEnd, { ...atStart, collapsed: true }]);
-  assert.deepEqual(flow.segments, [{ sourceTop: 0, sourceBottom: 100, displayTop: MINI_WHITEBOARD_MIN_HEIGHT + 200 }]);
+  assert.deepEqual(flow.segments, [{ sourceTop: 0, sourceBottom: 100, displayTop: MINI_WHITEBOARD_MIN_HEIGHT }]);
   assert.equal(flow.height, MINI_WHITEBOARD_MIN_HEIGHT + 300);
   assert.equal(MINI_WHITEBOARD_MIN_HEIGHT, 72);
 });
@@ -72,4 +74,26 @@ test('document state and personal template libraries reject invalid entries and 
 test('height changes never reduce a space below its usable minimum', () => {
   const extension = normalizeMiniWhiteboardExtension({ id: 'small', page: 1, anchorY: 10, height: 1 });
   assert.equal(extension?.height, MINI_WHITEBOARD_MIN_HEIGHT);
+});
+
+test('pointer positions inside an extension map back to its insertion anchor', () => {
+  const extension = createMiniWhiteboardExtension({ id: 'space', page: 1, anchorY: 200, height: 120, order: 0 });
+  const flow = miniWhiteboardPageFlow(800, [extension]);
+  assert.equal(miniWhiteboardSourceYAtDisplayY(100, flow), 100);
+  assert.equal(miniWhiteboardSourceYAtDisplayY(250, flow), 200);
+  assert.equal(miniWhiteboardSourceYAtDisplayY(450, flow), 330);
+});
+
+test('raster slices preserve every source pixel and add only the requested vertical gaps', () => {
+  const first = createMiniWhiteboardExtension({ id: 'first', page: 1, anchorY: 200, height: 100, order: 0 });
+  const last = createMiniWhiteboardExtension({ id: 'last', page: 1, anchorY: 700, height: 200, order: 1 });
+  const flow = miniWhiteboardPageFlow(800, [first, last]);
+  const plan = miniWhiteboardRasterPlan(flow, 1600, 800);
+  assert.equal(plan.outputHeight, 2200);
+  assert.deepEqual(plan.slices, [
+    { sourceTop: 0, sourceHeight: 400, displayTop: 0, pixelHeight: 400 },
+    { sourceTop: 400, sourceHeight: 1000, displayTop: 600, pixelHeight: 1000 },
+    { sourceTop: 1400, sourceHeight: 200, displayTop: 2000, pixelHeight: 200 },
+  ]);
+  assert.equal(plan.slices.reduce((sum, slice) => sum + slice.sourceHeight, 0), 1600);
 });

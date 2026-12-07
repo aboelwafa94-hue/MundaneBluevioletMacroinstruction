@@ -183,6 +183,24 @@ export function miniWhiteboardYAfterInsertion(sourceY: number, flow: MiniWhitebo
   return sourceY + offset;
 }
 
+/** Maps a display-space point back to its source PDF page coordinate. */
+export function miniWhiteboardSourceYAtDisplayY(displayY: number, flow: MiniWhiteboardPageFlow): number {
+  const y = Math.max(0, Math.min(flow.height, finite(displayY, 0)));
+  for (const segment of flow.segments) {
+    const displayBottom = segment.displayTop + segment.sourceBottom - segment.sourceTop;
+    if (y >= segment.displayTop && y <= displayBottom) {
+      return segment.sourceTop + y - segment.displayTop;
+    }
+  }
+  const extension = flow.extensions.find((item) => y >= item.displayTop && y <= item.displayTop + item.displayHeight);
+  if (extension) return extension.anchorY;
+  const nearest = flow.extensions.reduce<{ distance: number; anchorY: number } | null>((best, item) => {
+    const distance = Math.min(Math.abs(y - item.displayTop), Math.abs(y - item.displayTop - item.displayHeight));
+    return !best || distance < best.distance ? { distance, anchorY: item.anchorY } : best;
+  }, null);
+  return nearest?.anchorY ?? Math.min(y, flow.segments.at(-1)?.sourceBottom ?? y);
+}
+
 export function normalizeMiniWhiteboardTemplateLibrary(value: unknown): MiniWhiteboardTemplatePreset[] {
   if (!Array.isArray(value)) return [];
   const presets: MiniWhiteboardTemplatePreset[] = [];

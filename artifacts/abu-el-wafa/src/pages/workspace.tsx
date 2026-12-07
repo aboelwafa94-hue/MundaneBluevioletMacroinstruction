@@ -152,13 +152,14 @@ import { recentPdfRenderP95Ms, recentPdfRenderStats } from '@/lib/pdf-render-pre
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import {
   createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow,
-  miniWhiteboardYAfterInsertion, type MiniWhiteboardDocumentState, type MiniWhiteboardExtension,
+  miniWhiteboardSourceYAtDisplayY, type MiniWhiteboardExtension,
 } from '@/lib/mini-whiteboard';
 import {
-  loadMiniWhiteboardDocument, saveMiniWhiteboardDocumentState, saveMiniWhiteboardInk,
+  loadMiniWhiteboardDocument, readMiniWhiteboardTemplateLibrary, saveMiniWhiteboardDocumentState,
   miniWhiteboardInkStorageKey,
 } from '@/lib/mini-whiteboard-storage';
-import { captureOrientedPdfCanvas, miniWhiteboardBackgroundStyle } from '@/lib/mini-whiteboard-render';
+import { miniWhiteboardBackgroundStyle } from '@/lib/mini-whiteboard-render';
+import { composeMiniWhiteboardPageRaster } from '@/lib/mini-whiteboard-raster';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
@@ -2126,6 +2127,87 @@ function Workspace({
   const sourceReferenceScopeId = sharedWhiteboardId ? `${sharedWhiteboardId}:${docId}` : whiteboardScopeId;
   const sharedWhiteboardIdRef = useRef(sharedWhiteboardId);
   sharedWhiteboardIdRef.current = sharedWhiteboardId;
+  const [miniWhiteboardState, setMiniWhiteboardState] = useState(() => ({
+    docId,
+    value: { version: 1 as const, extensions: [] as MiniWhiteboardExtension[] },
+    hydrated: false,
+  }));
+  const [miniExtensionInkById, setMiniExtensionInkById] = useState<Record<string, AnnObj[]>>({});
+  const miniWhiteboardExtensions = miniWhiteboardState.docId === docId && miniWhiteboardState.hydrated
+    ? miniWhiteboardState.value.extensions
+    : [];
+  const miniWhiteboardExtensionsByPage = useMemo(() => {
+    const byPage = new Map<number, MiniWhiteboardExtension[]>();
+    for (const extension of miniWhiteboardExtensions) {
+      const pageExtensions = byPage.get(extension.page) ?? [];
+      pageExtensions.push(extension);
+      byPage.set(extension.page, pageExtensions);
+    }
+    return byPage;
+  }, [miniWhiteboardExtensions]);
+  const miniExtensionInkByPage = useMemo(() => {
+    const byPage = new Map<number, Record<string, AnnObj[]>>();
+    for (const extension of miniWhiteboardExtensions) {
+      const pageInk = byPage.get(extension.page) ?? {};
+      pageInk[extension.id] = miniExtensionInkById[extension.id] ?? [];
+      byPage.set(extension.page, pageInk);
+    }
+    return byPage;
+  }, [miniExtensionInkById, miniWhiteboardExtensions]);
+  const [miniWhiteboardPreset, setMiniWhiteboardPreset] = useState<MiniWhiteboardPresetDraft>(() => {
+    const defaultTemplate = readMiniWhiteboardTemplateLibrary().find((template) => template.isDefault);
+    return defaultTemplate ? { ...defaultTemplate } : {
+      template: MINI_WHITEBOARD_DEFAULTS.template,
+      backgroundColor: MINI_WHITEBOARD_DEFAULTS.backgroundColor,
+      lineColor: MINI_WHITEBOARD_DEFAULTS.lineColor,
+      lineSpacing: MINI_WHITEBOARD_DEFAULTS.lineSpacing,
+      lineOpacity: MINI_WHITEBOARD_DEFAULTS.lineOpacity,
+    };
+  });
+  const [miniWhiteboardPlacementActive, setMiniWhiteboardPlacementActive] = useState(false);
+  const [deletedMiniWhiteboard, setDeletedMiniWhiteboard] = useState<{ docId: string; extension: MiniWhiteboardExtension; ink: AnnObj[] } | null>(null);
+  useEffect(() => {
+    let active = true;
+    setMiniWhiteboardState({
+      docId,
+      value: { version: 1, extensions: [] },
+      hydrated: false,
+    });
+    setMiniExtensionInkById({});
+    setMiniWhiteboardPlacementActive(false);
+    setDeletedMiniWhiteboard(null);
+    void loadMiniWhiteboardDocument(docId).then(({ state, inkByExtension }) => {
+      if (!active) return;
+      for (const [extensionId, objects] of Object.entries(inkByExtension)) {
+        cache.current.set(miniWhiteboardInkStorageKey(docId, extensionId), objects);
+      }
+      setMiniExtensionInkById(inkByExtension);
+      setAnnTick((tick) => tick + 1);
+      setMiniWhiteboardState({ docId, value: state, hydrated: true });
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setMiniWhiteboardState({ docId, value: { version: 1, extensions: [] }, hydrated: true });
+      toast({
+        title: t('تعذر استعادة السبورات المصغرة', 'Could not restore Mini Whiteboards'),
+        description: error instanceof Error ? error.message : undefined,
+        variant: 'destructive',
+      });
+    });
+    return () => { active = false; };
+  }, [docId, t, toast]);
+  useEffect(() => {
+    if (!miniWhiteboardState.hydrated || miniWhiteboardState.docId !== docId) return;
+    const timer = window.setTimeout(() => {
+      void saveMiniWhiteboardDocumentState(docId, miniWhiteboardState.value).catch((error: unknown) => {
+        toast({
+          title: t('تعذر حفظ السبورات المصغرة', 'Could not save Mini Whiteboards'),
+          description: error instanceof Error ? error.message : undefined,
+          variant: 'destructive',
+        });
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [docId, miniWhiteboardState, t, toast]);
   const [whiteboardPageState, setWhiteboardPageState] = useState(() => ({
     scopeId: whiteboardScopeId,
     value: normalizeWhiteboardPageState(
@@ -4020,6 +4102,15 @@ function Workspace({
     width: currentSourceSize.w, height: currentSourceSize.h,
   }, currentBoardAppearance.paperSize, currentBoardAppearance.customDimensions);
   const freeSideRoom = freeSideRoomPx({ enabled: pageSettings.freePaperMovement, viewportWidth: box.w, layer, kind: meta?.kind, horizontal: pageSettings.scrollDirection === 'horizontal', rotation: pageSettings.rotation });
+  const miniWhiteboardHeightByPage = useMemo(() => {
+    const heights = new Map<number, number>();
+    if (layer !== 'page' || meta?.kind !== 'pdf' || !sizes) return heights;
+    for (const [index, size] of sizes.entries()) {
+      const extensions = miniWhiteboardExtensions.filter((item) => item.page === index + 1);
+      if (extensions.length) heights.set(index + 1, miniWhiteboardPageFlow(size.h, extensions).height - size.h);
+    }
+    return heights;
+  }, [layer, meta?.kind, miniWhiteboardExtensions, sizes]);
   const layout = useMemo<Layout | null>(() => {
     if (!layoutSizes) return null;
     const pages = layer === 'board'
@@ -4028,7 +4119,11 @@ function Workspace({
         const boardSize = whiteboardPageSize(pageAppearance.orientation, { width: size.w, height: size.h }, pageAppearance.paperSize, pageAppearance.customDimensions);
         return { w: boardSize.width, h: boardSize.height };
       })
-      : layoutSizes.map((size, index) => rotatedPageBounds(size.w, size.h, pageRotationForPage(pageSettings, index + 1)));
+      : layoutSizes.map((size, index) => rotatedPageBounds(
+        size.w,
+        size.h + (meta?.kind === 'pdf' ? miniWhiteboardHeightByPage.get(index + 1) ?? 0 : 0),
+        pageRotationForPage(pageSettings, index + 1),
+      ));
     const stretch = layer === 'board' && whiteboardDisplay.displayMode === 'stretch';
     const stretchedWidth = Math.max(1, box.w - 24) * zoom;
     const stretchedHeight = Math.max(1, box.h - pagePad - bottomPad) * zoom;
@@ -4148,7 +4243,7 @@ function Workspace({
       totalWidth: fullViewportPptxSlide ? box.w : horizontal || activeTurnMode === 'spread' ? totalWidth : totalWidth + 2 * freeSideRoom,
       maxW, maxPtW, averagePageHeight, horizontal,
     };
-  }, [freeSideRoom, layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
+  }, [freeSideRoom, layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, miniWhiteboardHeightByPage, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
 
   // Sideways panning only helps once the page is wider than the reader. With
   // fit-width, or any zoom that still fills the width, the leftover strip is just
@@ -5373,6 +5468,11 @@ function Workspace({
 
   const apply = useCallback((k: string, next: AnnObj[]) => {
     cache.current.set(k, next);
+    const miniInkPrefix = `${docId}::mini-whiteboard::ink::`;
+    if (k.startsWith(miniInkPrefix)) {
+      const extensionId = k.slice(miniInkPrefix.length);
+      setMiniExtensionInkById((current) => ({ ...current, [extensionId]: next }));
+    }
     scheduleSave(k, next);
     window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
       detail: { docId, key: k, objects: next },
@@ -5389,6 +5489,54 @@ function Workspace({
     redoStack.current = [];
     apply(k, next);
   }, [apply]);
+  const updateMiniWhiteboardState = useCallback((update: (extensions: MiniWhiteboardExtension[]) => MiniWhiteboardExtension[]) => {
+    setMiniWhiteboardState((current) => current.docId === docId && current.hydrated
+      ? { ...current, value: { version: 1, extensions: update(current.value.extensions) } }
+      : current);
+  }, [docId]);
+  const createMiniWhiteboard = useCallback((pageNumber: number, anchorRatio: number, height: number) => {
+    if (meta?.kind !== 'pdf' || !miniWhiteboardState.hydrated || miniWhiteboardState.docId !== docId) return;
+    const pageHeight = sizes?.[pageNumber - 1]?.h ?? meta.pageHeight ?? 1;
+    const extension = createMiniWhiteboardExtension({
+      page: pageNumber,
+      anchorY: Math.max(0, Math.min(1, anchorRatio)) * pageHeight,
+      anchorRatio,
+      height,
+      order: miniWhiteboardExtensions.filter((item) => item.page === pageNumber).length,
+      preset: miniWhiteboardPreset,
+    });
+    updateMiniWhiteboardState((items) => [...items, extension]);
+  }, [docId, meta, miniWhiteboardExtensions, miniWhiteboardPreset, miniWhiteboardState, sizes, updateMiniWhiteboardState]);
+  const resizeMiniWhiteboard = useCallback((id: string, height: number) => {
+    updateMiniWhiteboardState((items) => items.map((item) => item.id === id
+      ? { ...item, height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(4096, Math.round(height))) }
+      : item));
+  }, [updateMiniWhiteboardState]);
+  const toggleMiniWhiteboardCollapse = useCallback((id: string) => {
+    updateMiniWhiteboardState((items) => items.map((item) => item.id === id
+      ? { ...item, collapsed: !item.collapsed }
+      : item));
+  }, [updateMiniWhiteboardState]);
+  const deleteMiniWhiteboard = useCallback((id: string) => {
+    const extension = miniWhiteboardExtensions.find((item) => item.id === id);
+    if (!extension) return;
+    const key = miniWhiteboardInkStorageKey(docId, id);
+    const ink = cache.current.get(key) ?? [];
+    setDeletedMiniWhiteboard({ docId, extension, ink });
+    if (sel.key === key) setSel({ key: '', ids: [] });
+    updateMiniWhiteboardState((items) => items.filter((item) => item.id !== id));
+    if (ink.length) commit(key, []);
+  }, [commit, docId, miniWhiteboardExtensions, sel.key, setSel, updateMiniWhiteboardState]);
+  const undoDeleteMiniWhiteboard = useCallback(() => {
+    const deleted = deletedMiniWhiteboard;
+    if (!deleted || deleted.docId !== docId) return;
+    updateMiniWhiteboardState((items) => [...items, deleted.extension]);
+    if (deleted.ink.length) commit(miniWhiteboardInkStorageKey(docId, deleted.extension.id), deleted.ink);
+    setDeletedMiniWhiteboard(null);
+  }, [commit, deletedMiniWhiteboard, docId, updateMiniWhiteboardState]);
+  const clearMiniWhiteboardInk = useCallback((id: string) => {
+    commit(miniWhiteboardInkStorageKey(docId, id), []);
+  }, [commit, docId]);
 
   const exportScientificDiagramCopy = useCallback(async () => {
     if (!meta?.imageNote || !meta.scientificDiagramEditor) return;
@@ -5958,6 +6106,39 @@ function Workspace({
       setPdfAnnotationExportBusy(false);
     }
   }, [docId, flush, highlightBehindInk, meta, pageCount, pdf, t, toast]);
+
+  const exportMiniWhiteboardPdf = useCallback(async () => {
+    if (meta?.kind !== 'pdf' || !pdf || miniWhiteboardExtensions.length === 0) return;
+    setPdfAnnotationExportBusy(true);
+    setPdfAnnotationExportProgress({ done: 0, total: pageCount });
+    try {
+      await flush();
+      const { exportMiniWhiteboardPdf: exportCopy } = await import('@/lib/pdf-annotation-export');
+      const bytes = await exportCopy(
+        pdf,
+        miniWhiteboardExtensions,
+        (number) => getAnnotations(annotationKeyFor('page', number)),
+        (extensionId) => getAnnotations(miniWhiteboardInkStorageKey(docId, extensionId)),
+        (done, total) => setPdfAnnotationExportProgress({ done, total }),
+        highlightBehindInk,
+      );
+      const buffer = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(buffer).set(bytes);
+      downloadLocalFile(buffer, 'application/pdf', safePptxDownloadName(meta.title, 'mini-whiteboard.pdf'));
+      toast({
+        title: t('تم تصدير نسخة PDF بالمساحات', 'PDF copy with Mini Whiteboards exported'),
+        description: t('تم إنشاء ملف مستقل؛ بقي ملف PDF الأصلي كما هو.', 'A separate file was created; the original PDF remains unchanged.'),
+      });
+    } catch (error) {
+      toast({
+        title: t('تعذر تصدير نسخة PDF', 'Could not export PDF copy'),
+        description: error instanceof Error ? error.message : t('حدث خطأ غير متوقع', 'Unexpected error'),
+        variant: 'destructive',
+      });
+    } finally {
+      setPdfAnnotationExportBusy(false);
+    }
+  }, [annotationKeyFor, docId, flush, highlightBehindInk, meta, miniWhiteboardExtensions, pageCount, pdf, t, toast]);
 
   const exportWhiteboard = useCallback(async (format: WhiteboardExportFormat, selectedPages: number[]) => {
     if (!meta || layer !== 'board') return;
@@ -7730,6 +7911,26 @@ function Workspace({
                 </IconBtn>
                 {readerControls.collapseLevel >= 1 && <>
                   <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                  <MiniWhiteboardControls
+                    page={page}
+                    disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
+                    placementActive={miniWhiteboardPlacementActive}
+                    preset={miniWhiteboardPreset}
+                    extensions={miniWhiteboardExtensions}
+                    canUndoDelete={!!deletedMiniWhiteboard && deletedMiniWhiteboard.docId === docId}
+                    exportBusy={pdfAnnotationExportBusy}
+                    onPresetChange={setMiniWhiteboardPreset}
+                    onTogglePlacement={() => {
+                      setTeacherSelectionMode(null);
+                      setMiniWhiteboardPlacementActive((active) => !active);
+                    }}
+                    onToggleCollapse={toggleMiniWhiteboardCollapse}
+                    onDeleteExtension={deleteMiniWhiteboard}
+                    onResizeExtension={resizeMiniWhiteboard}
+                    onClearInk={clearMiniWhiteboardInk}
+                    onUndoDelete={undoDeleteMiniWhiteboard}
+                    onExport={() => { void exportMiniWhiteboardPdf(); }}
+                  />
                   <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
                    <IconBtn testId="button-open-sticker-library-fullscreen" label={t('مكتبة الملصقات', 'Sticker library')}
                      disabled={!meta} onClick={() => setStickerLibraryOpen(true)}><Sticker className="size-4" /></IconBtn>
@@ -8311,6 +8512,12 @@ function Workspace({
                 const sourcePdfPage = layer === 'board'
                   ? sourcePageForBoardPage(sourceReferences, n, sourcePdfPageCount)
                   : null;
+                const miniExtensionsForPage = layer === 'page' && meta!.kind === 'pdf'
+                  ? miniWhiteboardExtensionsByPage.get(n) ?? EMPTY_MINI_WHITEBOARD_EXTENSIONS
+                  : EMPTY_MINI_WHITEBOARD_EXTENSIONS;
+                const selectedSlotKey = sel.key === k || miniExtensionsForPage.some(
+                  (extension) => miniWhiteboardInkStorageKey(docId, extension.id) === sel.key,
+                ) ? sel.ids : EMPTY;
                 return (
                   <PageSlot
                     key={`${docId}-${layer}-${n}`}
@@ -8405,7 +8612,8 @@ function Workspace({
                     width={strokeWidth}
                     highlightOpacity={prefs.highlightOpacity}
                     textSize={textSize}
-                    selected={sel.key === k ? sel.ids : EMPTY}
+                    selected={selectedSlotKey}
+                    selectedKey={sel.key}
                     onCommit={commit}
                     onSelect={onSelect}
                     onToolChange={setAnnotationTool}
@@ -8425,6 +8633,12 @@ function Workspace({
                     onCopySelection={copyAnnotationSelection}
                     onPasteSelection={pasteSelectionOnPage}
                     onMoveSelectionAcrossPages={moveSelectionAcrossPdfPages}
+                    miniExtensions={miniExtensionsForPage}
+                    miniExtensionInk={miniExtensionInkByPage.get(n) ?? EMPTY_MINI_WHITEBOARD_INK}
+                    miniPlacementActive={miniWhiteboardPlacementActive && layer === 'page' && meta!.kind === 'pdf'}
+                    miniPreset={miniWhiteboardPreset}
+                    onMiniWhiteboardCreate={createMiniWhiteboard}
+                    onMiniWhiteboardResize={resizeMiniWhiteboard}
                   />
                 );
               })}
@@ -9085,6 +9299,8 @@ function Workspace({
 }
 
 const EMPTY: string[] = [];
+const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
+const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
 
 interface SlotProps {
   docId: string; renderPriority: number; onPageRendered: (page: number) => void;
@@ -9114,6 +9330,7 @@ interface SlotProps {
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
   canPasteSelection: boolean;
+  selectedKey: string;
   onCopySelection: (pageNumber: number, ids: string[]) => void;
   onPasteSelection: (pageNumber: number) => void;
   onMoveSelectionAcrossPages: (input: {
@@ -9128,6 +9345,12 @@ interface SlotProps {
    brush: Brush; brushPresetId: string | null; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void; onToolChange: (tool: Tool) => void;
   onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
+  miniExtensions: MiniWhiteboardExtension[];
+  miniExtensionInk: Record<string, AnnObj[]>;
+  miniPlacementActive: boolean;
+  miniPreset: MiniWhiteboardPresetDraft;
+  onMiniWhiteboardCreate: (page: number, anchorRatio: number, height: number) => void;
+  onMiniWhiteboardResize: (id: string, height: number) => void;
 }
 
 /**
@@ -9140,13 +9363,134 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const selectHere = useCallback((ids: string[]) => onSelect(annK, ids), [annK, onSelect]);
   const noteRuleSpacing = Math.max(1, Math.round((p.paper === 'lined' ? 26 : 18) * p.zoom));
   const boardRuleSpacing = Math.max(8, Math.round(p.boardLineSpacing * p.boardLineScale));
+  const miniFlow = useMemo(() => miniWhiteboardPageFlow(p.pageH, p.miniExtensions), [p.pageH, p.miniExtensions]);
+  const hasMiniExtensions = p.kind === 'pdf' && p.layer === 'page' && miniFlow.extensions.length > 0;
+  const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const extendedCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [sourceCanvasRevision, setSourceCanvasRevision] = useState(0);
+  const [extendedCanvasReady, setExtendedCanvasReady] = useState(false);
+  const [placementDrag, setPlacementDrag] = useState<{ startY: number; currentY: number; sourceY: number } | null>(null);
+  const resizeDragRef = useRef<{ id: string; startY: number; startHeight: number; pointerId: number } | null>(null);
+  const onPdfCanvasRendered = useCallback((_pageNumber: number, canvas: HTMLCanvasElement) => {
+    sourceCanvasRef.current = canvas;
+    setSourceCanvasRevision((revision) => revision + 1);
+  }, []);
+
+  useLayoutEffect(() => {
+    const source = sourceCanvasRef.current;
+    const target = extendedCanvasRef.current;
+    if (!hasMiniExtensions || !source || !target) return;
+    let composed: HTMLCanvasElement | null = null;
+    try {
+      composed = composeMiniWhiteboardPageRaster(source, miniFlow, p.pageH);
+      const context = target.getContext('2d');
+      if (!context) return;
+      target.width = composed.width;
+      target.height = composed.height;
+      context.drawImage(composed, 0, 0);
+      setExtendedCanvasReady(true);
+    } catch {
+      // Keep the last completed composite visible if a replacement cannot be composed.
+    } finally {
+      if (composed) {
+        composed.width = 0;
+        composed.height = 0;
+      }
+    }
+  }, [hasMiniExtensions, miniFlow, p.pageH, sourceCanvasRevision]);
+
+  const placementPoint = (event: React.PointerEvent<SVGSVGElement>) => {
+    const matrix = event.currentTarget.getScreenCTM();
+    if (!matrix) return { x: 0, y: 0 };
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return { x: point.x, y: point.y };
+  };
+  const beginMiniPlacement = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!p.miniPlacementActive || !p.live || p.kind !== 'pdf' || p.layer !== 'page') return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = placementPoint(event);
+    setPlacementDrag({
+      startY: point.y,
+      currentY: point.y,
+      sourceY: miniWhiteboardSourceYAtDisplayY(point.y, miniFlow),
+    });
+  };
+  const moveMiniPlacement = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!placementDrag) return;
+    event.preventDefault();
+    const point = placementPoint(event);
+    setPlacementDrag((current) => current ? { ...current, currentY: point.y } : null);
+  };
+  const finishMiniPlacement = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!placementDrag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = placementPoint(event);
+    const height = Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(4096, Math.abs(point.y - placementDrag.startY)));
+    p.onMiniWhiteboardCreate(p.n, Math.max(0, Math.min(1, placementDrag.sourceY / Math.max(1, p.pageH))), height);
+    setPlacementDrag(null);
+  };
+  const startMiniResize = (event: React.PointerEvent<HTMLButtonElement>, extension: MiniWhiteboardExtension) => {
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeDragRef.current = { id: extension.id, startY: event.clientY, startHeight: extension.height, pointerId: event.pointerId };
+  };
+  const moveMiniResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const resize = resizeDragRef.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    p.onMiniWhiteboardResize(resize.id, resize.startHeight + (event.clientY - resize.startY) / Math.max(0.1, p.zoom));
+  };
+  const finishMiniResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (resizeDragRef.current?.pointerId === event.pointerId) resizeDragRef.current = null;
+  };
 
   const background = p.kind === 'note'
     ? p.imageNoteUrl
       ? <img src={p.imageNoteUrl} alt="" draggable={false} className="absolute inset-0 size-full object-fill" />
       : <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${noteRuleSpacing}px` }} />
     : p.live && p.pdf
-      ? <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} />
+      ? <>
+        <div
+          className={cn('absolute overflow-hidden', hasMiniExtensions ? 'left-0 top-0' : 'inset-0')}
+          style={hasMiniExtensions ? {
+            width: p.pageW * p.zoom,
+            height: p.pageH * p.zoom,
+            opacity: extendedCanvasReady ? 0 : 1,
+            pointerEvents: extendedCanvasReady ? 'none' : 'auto',
+          } : undefined}
+        >
+          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
+        </div>
+        {hasMiniExtensions && <>
+          <canvas ref={extendedCanvasRef} data-testid={`canvas-pdf-extended-${p.n}`}
+            className="absolute inset-0 size-full bg-white" style={{ opacity: extendedCanvasReady ? 1 : 0 }} aria-hidden />
+          {extendedCanvasReady && miniFlow.extensions.map((extension) => (
+            <div key={extension.id} data-testid={`mini-whiteboard-extension-${extension.id}`}
+              className="absolute left-0 z-[2] overflow-hidden border-y border-[hsl(var(--petrol)/0.25)] shadow-sm"
+              style={{
+                top: extension.displayTop * p.zoom,
+                width: p.pageW * p.zoom,
+                height: extension.displayHeight * p.zoom,
+                ...miniWhiteboardBackgroundStyle({
+                  template: extension.template,
+                  backgroundColor: extension.backgroundColor,
+                  lineColor: extension.lineColor,
+                  lineSpacing: extension.lineSpacing * p.zoom,
+                  lineOpacity: extension.lineOpacity,
+                  imageDataUrl: extension.backgroundImageDataUrl,
+                }),
+              }}>
+              {extension.watermarkText && <span className="pointer-events-none absolute bottom-2 end-3 z-[2] select-none text-xs font-semibold text-slate-700/20">
+                {extension.watermarkText}
+              </span>}
+            </div>
+          ))}
+        </>}
+      </>
       : p.live && p.pptxRenderer
         ? <PptxSlideCanvas
           renderer={p.pptxRenderer}
@@ -9164,6 +9508,70 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const showPptxAnnotations = p.kind !== 'pptx' || p.pptxAnnotationsVisible;
   const boardColor = p.boardBackground === 'dark' ? '#0b111b'
     : p.boardBackground === 'custom' ? p.boardCustomColor : '#ffffff';
+  const renderAnnotationLayer = (
+    annotationKey: string,
+    objects: AnnObj[],
+    pageHeight: number,
+    keySuffix: string,
+    isMiniWhiteboard = false,
+  ) => (
+    <AnnotationLayer
+      key={`${annotationKey}-${p.inputMode}-${p.presenter ? 'ptr' : 'ink'}-${keySuffix}`}
+      annotationKey={annotationKey}
+      objects={objects}
+      pageW={p.pageW}
+      pageH={pageHeight}
+      scale={p.layer === 'board'
+        ? Math.sqrt((p.cssW / Math.max(1, p.pageW)) * (p.cssH / Math.max(1, pageHeight)))
+        : p.zoom}
+      scaleX={p.layer === 'board' ? p.cssW / Math.max(1, p.pageW) : p.annotationScaleX}
+      sideRoom={isMiniWhiteboard ? 0 : p.layer === 'page' ? (p.sideRoom ?? 0) : 0}
+      scaleY={p.layer === 'board' ? p.cssH / Math.max(1, pageHeight) : p.annotationScaleY}
+      tool={p.tool}
+      persistentSelectionMode={p.persistentSelectionMode}
+      temporarySelectionReturnStyle={p.temporarySelectionReturnStyle}
+      onTemporarySelectionReturnStyleChange={p.onTemporarySelectionReturnStyleChange}
+      eraserMode={p.eraserMode}
+      eraserOnlyHighlighter={p.eraserOnlyHighlighter}
+      eraserSensitivity={p.eraserSensitivity}
+      eraserPressureEnabled={p.eraserPressureEnabled}
+      pressureCapability={p.pressureCapability}
+      brush={p.brush}
+      brushPresetId={p.current ? p.brushPresetId : undefined}
+      color={p.color}
+      width={p.width}
+      highlightOpacity={p.highlightOpacity}
+      textSize={p.textSize}
+      selected={p.selectedKey === annotationKey ? p.selected : []}
+      interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+      moveSelectedObjectInScroll={p.inputMode === 'scroll' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+      androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+      androidFingerWritingEnabled={p.androidFingerWritingEnabled}
+      windowsDesktopInput={p.windowsDesktopInput}
+      onSelect={(ids) => p.onSelect(annotationKey, ids)}
+      onToolChange={p.onToolChange}
+      onCommit={(next) => p.onCommit(annotationKey, next)}
+      penSettings={p.penSettings}
+      drawingProfile={p.drawingProfile}
+      shapeOpacity={p.shapeOpacity}
+      shapeToolSettings={p.shapeToolSettings}
+      onSetShapeDefault={p.onSetShapeDefault}
+      textOpacity={p.textOpacity}
+      highlightBehindInk={p.highlightBehindInk}
+      smartShapeSettings={p.smartShapeSettings}
+      scientificDiagramEditor={!isMiniWhiteboard && p.current && p.layer === 'page' ? p.scientificDiagramEditor : undefined}
+      onExportScientificDiagram={isMiniWhiteboard ? undefined : p.onExportScientificDiagram}
+      onRestoreScientificDiagram={isMiniWhiteboard ? undefined : p.onRestoreScientificDiagram}
+      pageNumber={p.n}
+      isCurrentPage={p.current}
+      canPasteSelection={!isMiniWhiteboard && p.canPasteSelection}
+       onCopySelection={isMiniWhiteboard ? () => undefined : p.onCopySelection}
+       onPasteSelection={isMiniWhiteboard ? () => undefined : p.onPasteSelection}
+      onMoveSelectionAcrossPages={!isMiniWhiteboard && p.layer === 'page' && p.kind === 'pdf' ? p.onMoveSelectionAcrossPages : undefined}
+      onPressureCapability={p.onPressureCapability}
+      onPressureReport={p.onPressureReport}
+    />
+  );
 
   return (
     <div
@@ -9188,7 +9596,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         className={cn('absolute', (p.sideRoom ?? 0) > 0 ? 'overflow-visible' : 'overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
         style={p.rotation === 0 ? undefined : {
           width: p.fullBleed && (p.rotation === 90 || p.rotation === 270) ? p.cssH : p.fullBleed ? p.cssW : p.pageW * p.zoom,
-          height: p.fullBleed && (p.rotation === 90 || p.rotation === 270) ? p.cssW : p.fullBleed ? p.cssH : p.pageH * p.zoom,
+          height: p.fullBleed && (p.rotation === 90 || p.rotation === 270) ? p.cssW : p.fullBleed ? p.cssH : (p.kind === 'pdf' && p.layer === 'page' ? miniFlow.height : p.pageH) * p.zoom,
           left: '50%', top: '50%', transform: `translate(-50%, -50%) rotate(${p.rotation}deg)`,
         }}
         data-testid={p.current ? 'page-surface' : undefined}>
@@ -9221,63 +9629,54 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
           </>
         )}
       {showPptxAnnotations && p.live && p.objects ? (
-          <AnnotationLayer
-            key={`${annK}-${p.inputMode}-${p.presenter ? 'ptr' : 'ink'}`}
-            annotationKey={p.annK}
-            objects={p.objects}
-            pageW={p.pageW}
-            pageH={p.pageH}
-            scale={p.layer === 'board'
-              ? Math.sqrt((p.cssW / Math.max(1, p.pageW)) * (p.cssH / Math.max(1, p.pageH)))
-              : p.zoom}
-            scaleX={p.layer === 'board' ? p.cssW / Math.max(1, p.pageW) : p.annotationScaleX}
-            sideRoom={p.layer === 'page' ? (p.sideRoom ?? 0) : 0}
-            scaleY={p.layer === 'board' ? p.cssH / Math.max(1, p.pageH) : p.annotationScaleY}
-            tool={p.tool}
-            persistentSelectionMode={p.persistentSelectionMode}
-            temporarySelectionReturnStyle={p.temporarySelectionReturnStyle}
-            onTemporarySelectionReturnStyleChange={p.onTemporarySelectionReturnStyleChange}
-            eraserMode={p.eraserMode}
-            eraserOnlyHighlighter={p.eraserOnlyHighlighter}
-            eraserSensitivity={p.eraserSensitivity}
-            eraserPressureEnabled={p.eraserPressureEnabled}
-            pressureCapability={p.pressureCapability}
-            brush={p.brush}
-            brushPresetId={p.current ? p.brushPresetId : undefined}
-            color={p.color}
-            width={p.width}
-            highlightOpacity={p.highlightOpacity}
-            textSize={p.textSize}
-            selected={p.selected}
-            interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
-            moveSelectedObjectInScroll={p.inputMode === 'scroll' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
-            androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
-            androidFingerWritingEnabled={p.androidFingerWritingEnabled}
-            windowsDesktopInput={p.windowsDesktopInput}
-            onSelect={selectHere}
-            onToolChange={p.onToolChange}
-            onCommit={commitHere}
-            penSettings={p.penSettings}
-            drawingProfile={p.drawingProfile}
-            shapeOpacity={p.shapeOpacity}
-            shapeToolSettings={p.shapeToolSettings}
-            onSetShapeDefault={p.onSetShapeDefault}
-            textOpacity={p.textOpacity}
-            highlightBehindInk={p.highlightBehindInk}
-            smartShapeSettings={p.smartShapeSettings}
-            scientificDiagramEditor={p.current && p.layer === 'page' ? p.scientificDiagramEditor : undefined}
-            onExportScientificDiagram={p.onExportScientificDiagram}
-            onRestoreScientificDiagram={p.onRestoreScientificDiagram}
-            pageNumber={p.n}
-            isCurrentPage={p.current}
-            canPasteSelection={p.canPasteSelection}
-            onCopySelection={p.onCopySelection}
-            onPasteSelection={p.onPasteSelection}
-            onMoveSelectionAcrossPages={p.layer === 'page' && p.kind === 'pdf' ? p.onMoveSelectionAcrossPages : undefined}
-            onPressureCapability={p.onPressureCapability}
-            onPressureReport={p.onPressureReport}
-          />
-        ) : showPptxAnnotations && p.objects ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} highlightBehindInk={p.highlightBehindInk} sideRoom={p.layer === 'page' ? (p.sideRoom ?? 0) : 0} scaleX={p.annotationScaleX} /> : null}
+        hasMiniExtensions ? (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-[4]" style={{ height: miniFlow.height * p.zoom }}>
+            {miniFlow.segments.map((segment, index) => (
+              <div key={`pdf-annotation-segment-${index}`} className="pointer-events-auto absolute left-0 right-0 overflow-hidden"
+                style={{
+                  top: segment.displayTop * p.zoom,
+                  height: (segment.sourceBottom - segment.sourceTop) * p.zoom,
+                }}>
+                <div className="absolute left-0 top-0"
+                  style={{
+                    top: -segment.sourceTop * p.zoom,
+                    width: p.pageW * p.zoom,
+                    height: p.pageH * p.zoom,
+                  }}>
+                  {renderAnnotationLayer(p.annK, p.objects ?? [], p.pageH, `pdf-segment-${index}`)}
+                </div>
+              </div>
+            ))}
+            {miniFlow.extensions.map((extension) => {
+              const annotationKey = miniWhiteboardInkStorageKey(p.docId, extension.id);
+              return (
+                <div key={extension.id} data-testid={`mini-whiteboard-ink-surface-${extension.id}`}
+                  className="pointer-events-auto absolute left-0 overflow-hidden"
+                  style={{
+                    top: extension.displayTop * p.zoom,
+                    width: p.pageW * p.zoom,
+                    height: extension.displayHeight * p.zoom,
+                  }}>
+                  <div className="absolute left-0 top-0"
+                    style={{ width: p.pageW * p.zoom, height: extension.height * p.zoom }}>
+                    {renderAnnotationLayer(annotationKey, p.miniExtensionInk[extension.id] ?? [], extension.height, `mini-${extension.id}`, true)}
+                  </div>
+                  {!extension.collapsed && <button type="button" data-testid={`mini-whiteboard-resize-${extension.id}`}
+                    aria-label="تغيير ارتفاع المساحة" title="اسحب لتغيير ارتفاع المساحة"
+                    onPointerDown={(event) => startMiniResize(event, extension)}
+                    onPointerMove={moveMiniResize}
+                    onPointerUp={finishMiniResize}
+                    onPointerCancel={finishMiniResize}
+                    onLostPointerCapture={finishMiniResize}
+                    className="absolute inset-x-0 bottom-0 z-[6] h-2 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.5)] bg-[hsl(var(--petrol)/0.16)] hover:bg-[hsl(var(--petrol)/0.3)]" />}
+                </div>
+              );
+            })}
+          </div>
+        ) : renderAnnotationLayer(p.annK, p.objects, p.pageH, 'page')
+      ) : showPptxAnnotations && p.objects
+        ? <StaticAnnotations objects={p.objects} w={p.pageW} h={p.pageH} highlightBehindInk={p.highlightBehindInk} sideRoom={p.layer === 'page' ? (p.sideRoom ?? 0) : 0} scaleX={p.annotationScaleX} />
+        : null}
         {p.kind === 'pdf' && p.layer === 'page' && p.current && p.live && p.geometryTools?.tool && (
           <GeometryToolOverlay
             state={p.geometryTools}
@@ -9308,6 +9707,28 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             onComplete={(points) => p.onTeacherSelectionComplete(p.teacherSelectionMode!, points, p.n, p.pageW, p.pageH, p.rotation)}
             onCancel={p.onTeacherSelectionCancel}
           />
+        )}
+        {p.kind === 'pdf' && p.layer === 'page' && p.live && p.miniPlacementActive && (
+          <svg
+            data-testid={`mini-whiteboard-placement-${p.n}`}
+            aria-label="حدد موضع السبورة المصغرة واسحب لإنشاء مساحة"
+            className="absolute inset-0 z-[50] cursor-crosshair touch-none"
+            style={{ width: p.pageW * p.zoom, height: miniFlow.height * p.zoom, touchAction: 'none' }}
+            viewBox={`0 0 ${p.pageW} ${miniFlow.height}`}
+            preserveAspectRatio="none"
+            onPointerDown={beginMiniPlacement}
+            onPointerMove={moveMiniPlacement}
+            onPointerUp={finishMiniPlacement}
+            onPointerCancel={() => setPlacementDrag(null)}
+            onLostPointerCapture={() => setPlacementDrag(null)}
+          >
+            <rect x="0" y="0" width={p.pageW} height={miniFlow.height} fill="transparent" />
+            {placementDrag && <rect x="0" y={Math.min(placementDrag.startY, placementDrag.currentY)}
+              width={p.pageW} height={Math.max(2, Math.abs(placementDrag.currentY - placementDrag.startY))}
+              fill="hsl(174 62% 38% / 0.16)" stroke="hsl(174 62% 38% / 0.9)" strokeDasharray="6 4" />}
+            {placementDrag && <line x1="0" x2={p.pageW} y1={placementDrag.startY} y2={placementDrag.startY}
+              stroke="hsl(43 76% 58%)" strokeWidth={2 / Math.max(0.1, p.zoom)} />}
+          </svg>
         )}
         {showPptxAnnotations && p.live && !p.objects && (
           <div className="absolute top-2 start-2 text-[11px] px-2 py-1 rounded bg-card/95 text-foreground border border-border flex items-center gap-1"><Loader2 className="size-3 animate-spin" />تحميل التعليقات</div>

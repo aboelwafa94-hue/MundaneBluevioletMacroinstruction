@@ -28,10 +28,13 @@ export function MiniWhiteboardControls({
   preset,
   extensions,
   canUndoDelete,
+  exportBusy = false,
   onPresetChange,
   onTogglePlacement,
   onToggleCollapse,
   onDeleteExtension,
+  onResizeExtension,
+  onClearInk,
   onUndoDelete,
   onExport,
 }: {
@@ -41,10 +44,13 @@ export function MiniWhiteboardControls({
   preset: MiniWhiteboardPresetDraft;
   extensions: MiniWhiteboardExtension[];
   canUndoDelete: boolean;
+  exportBusy?: boolean;
   onPresetChange: (preset: MiniWhiteboardPresetDraft) => void;
   onTogglePlacement: () => void;
   onToggleCollapse: (id: string) => void;
   onDeleteExtension: (id: string) => void;
+  onResizeExtension: (id: string, height: number) => void;
+  onClearInk: (id: string) => void;
   onUndoDelete: () => void;
   onExport: () => void;
 }) {
@@ -53,6 +59,7 @@ export function MiniWhiteboardControls({
   const [templates, setTemplates] = useState<MiniWhiteboardTemplatePreset[]>([]);
   const [templateName, setTemplateName] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [resizeDrafts, setResizeDrafts] = useState<Record<string, string>>({});
   const pageExtensions = useMemo(() => extensions.filter((item) => item.page === page), [extensions, page]);
 
   useEffect(() => {
@@ -61,7 +68,6 @@ export function MiniWhiteboardControls({
     const defaultTemplate = available.find((item) => item.isDefault);
     if (defaultTemplate) {
       setSelectedTemplateId(defaultTemplate.id);
-      onPresetChange(defaultTemplate);
     }
   // Load only once; parent changes to a preset are user edits and should not be overwritten.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -80,12 +86,13 @@ export function MiniWhiteboardControls({
   };
 
   const saveTemplate = () => {
-    const name = templateName.trim();
+    const selected = templates.find((template) => template.id === selectedTemplateId);
+    const name = selected?.name ?? templateName.trim();
     if (!name) return;
-    const next = [
-      ...templates.map((template) => ({ ...template, isDefault: false })),
-      { ...preset, id: `mini-template-${uid()}`, name, isDefault: false, createdAt: Date.now() },
-    ].slice(-12);
+    const saved = { ...preset, id: selected?.id ?? `mini-template-${uid()}`, name, isDefault: selected?.isDefault ?? false, createdAt: selected?.createdAt ?? Date.now() };
+    const next = selected
+      ? templates.map((template) => template.id === selected.id ? saved : template)
+      : [...templates, saved].slice(-12);
     try {
       saveTemplates(next);
       setTemplateName('');
@@ -140,9 +147,9 @@ export function MiniWhiteboardControls({
         <div className="space-y-3">
           <header className="flex items-center justify-between gap-2">
             <strong className="text-sm">{t('سبورة مصغرة للصفحة', 'Mini Whiteboard for page')} {page}</strong>
-            <button type="button" data-testid="button-mini-whiteboard-export" onClick={onExport} disabled={!extensions.length}
+            <button type="button" data-testid="button-mini-whiteboard-export" onClick={onExport} disabled={!extensions.length || exportBusy}
               className="rounded-md border border-border px-2 py-1 text-[11px] disabled:opacity-40">
-              {t('تصدير نسخة PDF', 'Export PDF copy')}
+              {exportBusy ? t('جارٍ التصدير…', 'Exporting…') : t('تصدير نسخة PDF', 'Export PDF copy')}
             </button>
           </header>
 
@@ -218,7 +225,11 @@ export function MiniWhiteboardControls({
               onChange={(event) => setTemplateName(event.currentTarget.value)}
               placeholder={t('اسم القالب', 'Template name')}
               className="h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs" />
-            <button type="button" aria-label={t('حفظ القالب', 'Save template')} disabled={!templateName.trim()} onClick={saveTemplate}
+            <button type="button" aria-label={selectedTemplateId
+              ? t('تحديث القالب', 'Update template')
+              : t('حفظ القالب', 'Save template')}
+              disabled={selectedTemplateId ? !templates.some((item) => item.id === selectedTemplateId) : !templateName.trim()}
+              onClick={saveTemplate}
               className="grid size-9 place-items-center rounded-md border border-border disabled:opacity-40"><Save className="size-4" /></button>
           </div>
           {templates.length > 0 && <div className="flex gap-2">
@@ -232,7 +243,7 @@ export function MiniWhiteboardControls({
             </button>
           </div>}
 
-          {pageExtensions.length > 0 && <section className="space-y-1 border-t border-border pt-2">
+          {(pageExtensions.length > 0 || canUndoDelete) && <section className="space-y-1 border-t border-border pt-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold">{t('مساحات الصفحة', 'Page spaces')}</span>
               {canUndoDelete && <button type="button" onClick={onUndoDelete} className="flex items-center gap-1 text-[11px] underline">
@@ -242,11 +253,36 @@ export function MiniWhiteboardControls({
             {pageExtensions.map((extension, index) => <div key={extension.id} data-testid={`mini-whiteboard-row-${extension.id}`}
               className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
               <span className="flex-1">{t('مساحة', 'Space')} {index + 1}</span>
-              <span className="text-muted-foreground">{Math.round(extension.collapsed ? 72 : extension.height)}px</span>
+              <label className="flex items-center gap-1 text-muted-foreground">
+                <span className="sr-only">{t('ارتفاع المساحة', 'Space height')}</span>
+                <input aria-label={t('ارتفاع المساحة', 'Space height')} type="number" min={72} max={4096} step={24}
+                  value={resizeDrafts[extension.id] ?? String(Math.round(extension.collapsed ? 72 : extension.height))}
+                  disabled={extension.collapsed}
+                  onChange={(event) => setResizeDrafts((drafts) => ({ ...drafts, [extension.id]: event.currentTarget.value }))}
+                  onBlur={(event) => {
+                    const next = Number(event.currentTarget.value);
+                    if (Number.isFinite(next) && next >= 72) onResizeExtension(extension.id, next);
+                    setResizeDrafts((drafts) => {
+                      const nextDrafts = { ...drafts };
+                      delete nextDrafts[extension.id];
+                      return nextDrafts;
+                    });
+                  }}
+                  className="h-7 w-16 rounded border border-border bg-background px-1 text-center text-foreground disabled:opacity-50" />
+                px
+              </label>
               <button type="button" title={extension.collapsed ? t('استعادة', 'Restore') : t('طي', 'Collapse')}
                 aria-label={extension.collapsed ? t('استعادة المساحة', 'Restore space') : t('طي المساحة', 'Collapse space')}
                 onClick={() => onToggleCollapse(extension.id)} className="grid size-7 place-items-center rounded border border-border">
                 {extension.collapsed ? <Plus className="size-3.5" /> : <Minus className="size-3.5" />}
+              </button>
+              <button type="button" title={t('مسح الكتابة', 'Clear writing')}
+                aria-label={t('مسح كتابة المساحة', 'Clear space writing')}
+                onClick={() => {
+                  if (window.confirm(t('مسح كل الكتابة في هذه المساحة؟', 'Clear all writing in this space?'))) onClearInk(extension.id);
+                }}
+                className="grid size-7 place-items-center rounded border border-border text-muted-foreground">
+                <RotateCcw className="size-3.5" />
               </button>
               <button type="button" title={t('حذف المساحة', 'Delete space')}
                 aria-label={t('حذف المساحة', 'Delete space')} onClick={() => onDeleteExtension(extension.id)}

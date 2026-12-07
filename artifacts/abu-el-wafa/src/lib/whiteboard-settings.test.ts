@@ -127,7 +127,8 @@ test('whiteboard pages use a 4px gap on both axes without changing PDF or other 
   assert.match(workspace, /computeWhiteboardPageFlow\(ws\.map\(\(w, i\) => \(\{ w, h: hs\[i\] \}\)\), 'horizontal'\)/);
   assert.match(workspace, /computeWhiteboardPageFlow\(ws\.map\(\(w, i\) => \(\{ w, h: hs\[i\] \}\)\), 'vertical'\)/);
   assert.match(workspace, /gap: PDF_CONTINUOUS_PAGE_GAP/);
-  assert.match(workspace, /y \+= hs\[i\] \+ PDF_CONTINUOUS_PAGE_GAP/);
+  assert.match(workspace, /: hs\[i\] \+ PDF_CONTINUOUS_PAGE_GAP/);
+  assert.match(workspace, /size\.h \+ \(meta\?\.kind === 'pdf' \? miniWhiteboardHeightByPage\.get\(index \+ 1\) \?\? 0 : 0\)/);
   assert.match(workspace, /y \+= row\.height \+ GAP/);
 });
 
@@ -275,7 +276,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(exporter, /pageAppearance\.template === 'ruled' \|\| pageAppearance\.template === 'grid'/);
   assert.match(exporter, /pageAppearance\.paperSize/);
   const backgroundIndex = workspace.indexOf('data-board-template={p.boardTemplate}');
-  const annotationIndex = workspace.indexOf('<AnnotationLayer');
+  const annotationIndex = workspace.indexOf('{renderAnnotationLayer(p.annK, p.objects');
   assert.ok(backgroundIndex >= 0 && annotationIndex > backgroundIndex, 'template surface is rendered before annotations');
 });
 
