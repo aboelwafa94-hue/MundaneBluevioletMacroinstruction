@@ -88,16 +88,24 @@ test('Android page-render report is bounded, local, and excludes document identi
       pageNumber: 2, phase: 'rendered', scale: 1, renderScale: 1.05,
       devicePixelRatio: 2, maxDpr: 1.05, canvasWidth: 1200, canvasHeight: 1600,
       visibleCanvasWidth: 1200, visibleCanvasHeight: 1600, drawTargetReady: true,
-      cacheHit: false, nonWhitePixelRatio: 0.237, durationMs: 42, jsHeapUsedBytes: 4_000_000,
+      cacheHit: false, nonWhitePixelRatio: 0.237, durationMs: 100, queueWaitMs: 13,
+      pageLookupMs: 45, rasterDurationMs: 42, jsHeapUsedBytes: 4_000_000,
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 3, phase: 'cancelled', scale: 1, devicePixelRatio: 2, maxDpr: 1.05,
+      durationMs: 18, cancellationReason: 'scroll-hold',
     });
     assert.equal(storage.writes, 0, 'render events should not synchronously serialize storage during drawing');
     const renderEvents = readAndroidPdfPageRenderEvents();
     assert.equal(storage.writes, 1, 'a report read should flush a single batched write');
     const raw = storage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '';
     assert.doesNotMatch(raw, /private-document-id|confidential-exam|%PDF-1\.7/);
-    assert.equal(renderEvents.at(-1)?.pageNumber, 2);
-    assert.equal(renderEvents.at(-1)?.drawTargetReady, true);
-    assert.equal(renderEvents.at(-1)?.nonWhitePixelRatio, 0.237);
+    assert.equal(renderEvents.at(-2)?.pageNumber, 2);
+    assert.equal(renderEvents.at(-2)?.drawTargetReady, true);
+    assert.equal(renderEvents.at(-2)?.nonWhitePixelRatio, 0.237);
+    assert.equal(renderEvents.at(-2)?.rasterDurationMs, 42);
+    assert.equal(renderEvents.at(-2)?.queueWaitMs, 13);
+    assert.equal(renderEvents.at(-1)?.cancellationReason, 'scroll-hold');
 
     const runtime: PdfRuntimeInfo = {
       appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android 12',
@@ -106,7 +114,7 @@ test('Android page-render report is bounded, local, and excludes document identi
       nativeMapGetOrInsertComputed: false, effectiveMapGetOrInsertComputed: true, mapGetOrInsertComputedWorks: true,
     };
     const report = pdfRuntimeReport(runtime);
-    assert.equal(report.androidPageRenders?.length, 2);
+    assert.equal(report.androidPageRenders?.length, 3);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
     assert.doesNotMatch(JSON.stringify(report), /private-document-id|confidential-exam|%PDF-1\.7/);
 
@@ -117,7 +125,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 3, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
     });
-    assert.equal(readAndroidPdfPageRenderEvents().length, 2);
+    assert.equal(readAndroidPdfPageRenderEvents().length, 3);
     for (let pageNumber = 3; pageNumber < 70; pageNumber += 1) {
       recordAndroidPdfPageRenderEvent({
         pageNumber, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,

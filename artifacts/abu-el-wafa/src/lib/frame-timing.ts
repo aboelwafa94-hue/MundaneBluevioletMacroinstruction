@@ -29,6 +29,11 @@ export interface FrameTimingSummary {
   os: string | null;
   engine: string | null;
   engineVersion: string | null;
+  pdfRenderSampleCount: number;
+  pdfRenderP50Ms: number | null;
+  pdfRenderP95Ms: number | null;
+  pdfPreviewSampleCount: number;
+  pdfPreviewP95Ms: number | null;
   /** Wall-clock length of the capture window; null for legacy/short desktop samples. */
   sampleDurationMs: number | null;
   /** True only for a long enough capture with enough active frames. */
@@ -71,6 +76,11 @@ export interface FrameTimingExtras {
   os?: string;
   engine?: string;
   engineVersion?: string | null;
+  pdfRenderSampleCount?: number;
+  pdfRenderP50Ms?: number | null;
+  pdfRenderP95Ms?: number | null;
+  pdfPreviewSampleCount?: number;
+  pdfPreviewP95Ms?: number | null;
   touchToRafMs?: number[];
   pdfCacheBytes?: number;
   pdfCacheBudgetBytes?: number;
@@ -141,6 +151,13 @@ export function summarizeFrameIntervals(
     os: extras.os ?? null,
     engine: extras.engine ?? null,
     engineVersion: extras.engineVersion ?? null,
+    pdfRenderSampleCount: Number.isFinite(extras.pdfRenderSampleCount)
+      ? Math.max(0, Math.floor(Number(extras.pdfRenderSampleCount))) : 0,
+    pdfRenderP50Ms: Number.isFinite(extras.pdfRenderP50Ms) ? round(Number(extras.pdfRenderP50Ms)) : null,
+    pdfRenderP95Ms: Number.isFinite(extras.pdfRenderP95Ms) ? round(Number(extras.pdfRenderP95Ms)) : null,
+    pdfPreviewSampleCount: Number.isFinite(extras.pdfPreviewSampleCount)
+      ? Math.max(0, Math.floor(Number(extras.pdfPreviewSampleCount))) : 0,
+    pdfPreviewP95Ms: Number.isFinite(extras.pdfPreviewP95Ms) ? round(Number(extras.pdfPreviewP95Ms)) : null,
     sampleDurationMs,
     comparisonEligible,
     frames: deltas.length,
@@ -195,6 +212,11 @@ export function normalizeFrameTimingSummary(value: unknown): FrameTimingSummary 
     os: optionalString(candidate.os),
     engine: optionalString(candidate.engine),
     engineVersion: optionalString(candidate.engineVersion),
+    pdfRenderSampleCount: Math.round(finiteNumber(candidate.pdfRenderSampleCount) ?? 0),
+    pdfRenderP50Ms: optional(candidate.pdfRenderP50Ms),
+    pdfRenderP95Ms: optional(candidate.pdfRenderP95Ms),
+    pdfPreviewSampleCount: Math.round(finiteNumber(candidate.pdfPreviewSampleCount) ?? 0),
+    pdfPreviewP95Ms: optional(candidate.pdfPreviewP95Ms),
     sampleDurationMs: optional(candidate.sampleDurationMs),
     comparisonEligible: candidate.comparisonEligible === true,
     frames: Math.round(numbers.frames),

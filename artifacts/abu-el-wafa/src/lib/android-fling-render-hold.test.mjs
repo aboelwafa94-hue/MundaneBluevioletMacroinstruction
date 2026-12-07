@@ -25,11 +25,13 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
 test('scroll holds display cached previews only and cancel all queued rendering work', () => {
   assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
-  assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidDeviceRuntime\(\) \? 1 : 2/);
+  assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
+  assert.match(canvas, /joinPdfRenderFlight\(key\)/);
+  assert.match(canvas, /flight\?\.complete\(cacheReady\)/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
   assert.match(canvas, /shouldPauseBackgroundRender\(queue\[0\]\.priority\(\)\)/);
   assert.match(canvas, /!shouldPauseBackgroundRender\(priority\(\)\)/);
-  assert.match(canvas, /for \(const job of \[\.\.\.queue\]\) \{\s*if \(shouldPauseBackgroundRender\(job\.priority\(\)\)\) job\.cancel\(\);/);
+  assert.match(canvas, /if \(isAppScrollRenderHeld\(\)\) \{\s*for \(const job of \[\.\.\.queue\]\) \{\s*if \(shouldPauseBackgroundRender\(job\.priority\(\)\)\) job\.cancel\(\);/);
   assert.match(canvas, /queue\.sort\(\(a, b\) => a\.priority\(\) - b\.priority\(\)/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /retryAfterHoldRef\.current = true/);

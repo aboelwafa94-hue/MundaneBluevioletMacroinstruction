@@ -3376,7 +3376,12 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {frameTimingSummary
-                  ? `${frameTimingSourceLabel || 'بيئة غير معروفة'} · ${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود${frameTimingSummary.sampleDurationMs != null
+                  ? `${frameTimingSourceLabel || 'بيئة غير معروفة'} · ${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود${frameTimingSummary.pdfRenderSampleCount > 0
+                    ? ` · رسم كامل (${frameTimingSummary.pdfRenderSampleCount})${frameTimingSummary.pdfRenderP50Ms == null
+                      ? '' : `: P50 ${frameTimingSummary.pdfRenderP50Ms}ms / P95 ${frameTimingSummary.pdfRenderP95Ms ?? '—'}ms`}`
+                    : ''}${frameTimingSummary.pdfPreviewSampleCount > 0
+                      ? ` · معاينات (${frameTimingSummary.pdfPreviewSampleCount}) P95 ${frameTimingSummary.pdfPreviewP95Ms ?? '—'}ms`
+                    : ''}${frameTimingSummary.sampleDurationMs != null
                     ? ` · عينة ${(frameTimingSummary.sampleDurationMs / 1000).toFixed(0)} ث · ${frameTimingSummary.comparisonEligible
                       ? 'صالحة للمقارنة'
                       : `قصيرة للمقارنة؛ المطلوب ${MIN_COMPARABLE_FRAME_COUNT} إطارًا على الأقل`}`
@@ -3520,14 +3525,22 @@ export default function SettingsCenterPage() {
                     <span>
                       الصفحة {event.pageNumber} · {event.phase === 'started' ? 'بدأ الرسم'
                         : event.phase === 'rendered' ? 'اكتمل الرسم'
-                          : event.phase === 'cancelled' ? 'أُلغي الرسم' : `فشل الرسم${event.errorName ? ` (${event.errorName})` : ''}`}
+                          : event.phase === 'cancelled'
+                            ? `أُلغي الرسم${event.cancellationReason
+                              ? ` · ${event.cancellationReason === 'scroll-hold' ? 'أثناء الحركة'
+                                : event.cancellationReason === 'component-replaced' ? 'تغيّرت الصفحة أو الإعدادات' : 'إلغاء PDF.js'}`
+                              : ''}`
+                            : `فشل الرسم${event.errorName ? ` (${event.errorName})` : ''}`}
                       {event.cacheHit ? ' · من الذاكرة' : ''}
                     </span>
                     <span className="font-mono-num">
                       {event.canvasWidth && event.canvasHeight ? `${event.canvasWidth}×${event.canvasHeight}px · ` : ''}
                       المقياس {event.renderScale?.toFixed(2) ?? event.scale.toFixed(2)}
                       {event.nonWhitePixelRatio == null ? '' : ` · بكسلات غير بيضاء ${(event.nonWhitePixelRatio * 100).toFixed(1)}%`}
-                      {event.durationMs != null ? ` · ${Math.round(event.durationMs)}ms` : ''}
+                      {event.durationMs != null ? ` · إجمالي ${Math.round(event.durationMs)}ms` : ''}
+                      {event.queueWaitMs != null ? ` · انتظار ${Math.round(event.queueWaitMs)}ms` : ''}
+                      {event.pageLookupMs != null ? ` · جلب الصفحة ${Math.round(event.pageLookupMs)}ms` : ''}
+                      {event.rasterDurationMs != null ? ` · رسم PDF.js ${Math.round(event.rasterDurationMs)}ms` : ''}
                     </span>
                   </li>
                 ))}
