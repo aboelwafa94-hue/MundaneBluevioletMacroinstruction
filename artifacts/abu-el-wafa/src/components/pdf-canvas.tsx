@@ -652,7 +652,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         // The active page gets the first preview slot. Nearby pages get a
         // lightweight preview before any full offscreen raster can use a slot.
         const previewPriority = () => previewRenderPriority(priorityRef.current);
-        release = await acquire(previewPriority, controller.signal, () => { retryAfterHoldRef.current = true; });
         release = await acquire(previewPriority, controller.signal, () => {
           retryAfterHoldRef.current = true;
         });

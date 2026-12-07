@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ClipboardCheck, ImagePlus, Minus, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Check, ImagePlus, Minus, Plus, RotateCcw, Save, Settings2, Trash2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   normalizeMiniWhiteboardTemplateLibrary,
@@ -24,13 +24,11 @@ export interface MiniWhiteboardPresetDraft {
 export function MiniWhiteboardControls({
   page,
   disabled,
-  placementActive,
   preset,
   extensions,
   canUndoDelete,
   exportBusy = false,
   onPresetChange,
-  onTogglePlacement,
   onToggleCollapse,
   onDeleteExtension,
   onResizeExtension,
@@ -40,13 +38,11 @@ export function MiniWhiteboardControls({
 }: {
   page: number;
   disabled: boolean;
-  placementActive: boolean;
   preset: MiniWhiteboardPresetDraft;
   extensions: MiniWhiteboardExtension[];
   canUndoDelete: boolean;
   exportBusy?: boolean;
   onPresetChange: (preset: MiniWhiteboardPresetDraft) => void;
-  onTogglePlacement: () => void;
   onToggleCollapse: (id: string) => void;
   onDeleteExtension: (id: string) => void;
   onResizeExtension: (id: string, height: number) => void;
@@ -132,15 +128,13 @@ export function MiniWhiteboardControls({
       <PopoverTrigger asChild>
         <button
           type="button"
-          data-testid="button-mini-whiteboard"
-          aria-label={t('السبورة المصغرة', 'Mini Whiteboard')}
-          title={t('السبورة المصغرة', 'Mini Whiteboard')}
+          data-testid="button-mini-whiteboard-settings"
+          aria-label={t('إعدادات السبورة المصغرة', 'Mini Whiteboard settings')}
+          title={t('إعدادات السبورة المصغرة', 'Mini Whiteboard settings')}
           disabled={disabled}
-          className={`grid size-8 place-items-center rounded-md transition-colors disabled:opacity-30 ${
-            placementActive ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
-          }`}
+          className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-30"
         >
-          <ClipboardCheck className="size-4" />
+          <Settings2 className="size-4" />
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" dir="rtl" className="w-[min(360px,calc(100vw-24px))] max-h-[min(75vh,620px)] overflow-y-auto border-border bg-card p-3 text-foreground shadow-xl">
@@ -215,12 +209,6 @@ export function MiniWhiteboardControls({
           </label>
 
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" data-testid="button-mini-whiteboard-place" aria-pressed={placementActive} onClick={() => {
-              onTogglePlacement();
-              setOpen(false);
-            }} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-md bg-primary px-2 text-xs text-primary-foreground">
-              {placementActive ? t('إيقاف وضع الإضافة', 'Stop placement') : t('اسحب على الصفحة للإضافة', 'Drag on page to add')}
-            </button>
             <input aria-label={t('اسم القالب', 'Template name')} value={templateName} maxLength={80}
               onChange={(event) => setTemplateName(event.currentTarget.value)}
               placeholder={t('اسم القالب', 'Template name')}

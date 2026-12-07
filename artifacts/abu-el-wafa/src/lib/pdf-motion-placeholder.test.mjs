@@ -87,3 +87,14 @@ test('a successfully painted quick preview is visible before the full raster fin
   const body = src.slice(start, end);
   assert.match(body, /context\.drawImage\(small, 0, 0\);\s*setBusy\(false\);/);
 });
+
+test('a preview claims one render slot and releases that same slot once', () => {
+  const start = src.indexOf('const quickPreview = async () => {');
+  const end = src.indexOf('    // The active page goes straight to its full raster.', start);
+  assert.ok(start >= 0 && end > start, 'quick preview body must be present');
+  const body = src.slice(start, end);
+  assert.equal((body.match(/release = await acquire\(/g) ?? []).length, 1,
+    'a preview must not wait for a second slot while holding the first one');
+  assert.match(body, /release\?\.\(\);/,
+    'the preview must return its single render slot in finally');
+});

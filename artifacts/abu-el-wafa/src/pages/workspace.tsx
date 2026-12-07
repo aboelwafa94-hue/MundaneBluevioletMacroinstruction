@@ -7911,19 +7911,26 @@ function Workspace({
                 </IconBtn>
                 {readerControls.collapseLevel >= 1 && <>
                   <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
+                  <IconBtn testId="button-mini-whiteboard-place"
+                    label={miniWhiteboardPlacementActive
+                      ? t('إيقاف إضافة مساحة سبورة مصغرة', 'Stop adding a Mini Whiteboard')
+                      : t('إضافة مساحة سبورة مصغرة إلى الصفحة', 'Add a Mini Whiteboard to this page')}
+                    active={miniWhiteboardPlacementActive}
+                    disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
+                    onClick={() => {
+                      setTeacherSelectionMode(null);
+                      setMiniWhiteboardPlacementActive((active) => !active);
+                    }}>
+                    <ClipboardCheck className="size-4" />
+                  </IconBtn>
                   <MiniWhiteboardControls
                     page={page}
                     disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
-                    placementActive={miniWhiteboardPlacementActive}
                     preset={miniWhiteboardPreset}
                     extensions={miniWhiteboardExtensions}
                     canUndoDelete={!!deletedMiniWhiteboard && deletedMiniWhiteboard.docId === docId}
                     exportBusy={pdfAnnotationExportBusy}
                     onPresetChange={setMiniWhiteboardPreset}
-                    onTogglePlacement={() => {
-                      setTeacherSelectionMode(null);
-                      setMiniWhiteboardPlacementActive((active) => !active);
-                    }}
                     onToggleCollapse={toggleMiniWhiteboardCollapse}
                     onDeleteExtension={deleteMiniWhiteboard}
                     onResizeExtension={resizeMiniWhiteboard}
