@@ -10,8 +10,9 @@ import {
   getCachedPdfRaster, getPdfImageCacheBudgetBytes, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheMaximumBytes,
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
-import { isAppScrollRenderHeld, setAppScrollRenderHold, subscribeAppRenderHolds } from '@/lib/app-render-holds';
-import { schedulePdfRenderContinuation, shouldPausePdfRender } from '@/lib/pdf-render-scheduling';
+import {
+  isAppScrollRenderHeld, setAppScrollRenderHold, subscribeAppRenderHolds,
+} from '@/lib/app-render-holds';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
@@ -19,6 +20,7 @@ import {
 } from '@/lib/pdf-runtime-diagnostics';
 import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
 import { joinPdfRenderFlight, type PdfRenderFlight } from '@/lib/pdf-render-inflight';
+import { schedulePdfRenderContinuation, shouldPausePdfRender } from '@/lib/pdf-render-scheduling';
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
@@ -98,8 +100,8 @@ function drainQueue() {
       for (const render of activePageRenders) {
         if (shouldPausePdfRender(render.priority(), androidRuntime)) render.cancelForHold();
       }
-      // A scroll drops queued offscreen and preview work while visible-page work
-      // keeps its priority; writing holds retain their existing semantics.
+      // On Android, only the current page may keep rendering during motion;
+      // visible-neighbor and preview work waits until the scroll settles.
       if (isAppScrollRenderHeld()) {
         for (const job of [...queue]) {
           if (shouldPausePdfRender(job.priority(), androidRuntime)) job.cancel();
@@ -150,8 +152,12 @@ function acquire(
       cancel: () => {
         if (job.cancelled) return;
         job.cancelled = true;
-        if (!signal.aborted && isAppScrollRenderHeld()
-          && shouldPausePdfRender(priority(), isAndroidTauriRuntime())) onScrollHoldCancel?.();
+        // A scroll hold may remove a waiting render from the queue before it
+        // ever becomes an ActivePageRender. Mark that work for retry when the
+        // hold ends; component cleanup must not schedule a replacement.
+        if (!signal.aborted && isAppScrollRenderHeld() && shouldPausePdfRender(priority(), isAndroidTauriRuntime())) {
+          onScrollHoldCancel?.();
+        }
         const index = queue.indexOf(job);
         if (index >= 0) queue.splice(index, 1);
         signal.removeEventListener('abort', job.cancel);

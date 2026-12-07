@@ -37,8 +37,8 @@ test('scroll holds prioritize visible PDF work and cancel stale queued work', ()
   assert.match(canvas, /isAppScrollRenderHeld\(\)\s*&&\s*shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\)\)/);
   assert.match(canvas, /cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
-  assert.match(canvas, /retryAfterHoldRef\.current = true/);
   assert.match(canvas, /mainTask\.onContinue = \(continueRendering: \(\) => void\) => schedulePdfRenderContinuation/);
+  assert.match(canvas, /retryAfterHoldRef\.current = true/);
   assert.match(renderHold, /scrollMotionActive && priority !== 0 && priority !== 1/);
   assert.match(renderHold, /activeInteractions\.size > 0 && priority !== 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
