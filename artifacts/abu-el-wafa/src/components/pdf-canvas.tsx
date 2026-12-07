@@ -420,8 +420,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         flight = joinPdfRenderFlight(key);
         while (!flight.owner) {
           const sharedRasterReady = await flight.wait;
-         if (controller.signal.aborted
-           || (androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview(priorityRef.current))) return;
+          if (controller.signal.aborted) return;
           if (sharedRasterReady
             && shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
             && drawCached()) return;
@@ -731,7 +730,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       const renderDelay = androidScaleOnlyChange
         ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
         : normalDelay;
-      const deferVisibleRaster = shouldDeferVisiblePageRaster(
+      const deferVisibleRaster = !androidDiagnosticsEnabled && shouldDeferVisiblePageRaster(
         currentPriority,
         pageChanged,
         scrollIdleFor(now),

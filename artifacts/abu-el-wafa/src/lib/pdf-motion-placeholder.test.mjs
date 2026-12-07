@@ -68,7 +68,7 @@ test('the active page does not spend its only Android render slot on a new thumb
 
 test('Android starts final rasters for visible pages immediately and defers only offscreen pages', () => {
   assert.match(src, /const deferVisibleRaster = !androidDiagnosticsEnabled && shouldDeferVisiblePageRaster/);
-  assert.match(src, /androidDiagnosticsEnabled && priorityRef\.current <= 1\s*\?\s*0/);
+  assert.match(src, /androidDiagnosticsEnabled && currentPriority <= 1\s*\?\s*0/);
   assert.match(src, /const deferForMotion = androidDiagnosticsEnabled\s*\?\s*priorityRef\.current > 1/);
 });
 
