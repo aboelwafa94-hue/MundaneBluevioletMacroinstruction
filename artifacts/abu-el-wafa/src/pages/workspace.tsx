@@ -148,7 +148,7 @@ import {
 } from '@/lib/frame-timing';
 import { getPdfImageCacheStats } from '@/lib/pdf-render-cache';
 import { getLatestAndroidPdfMemoryStatus } from '@/lib/pdf-memory-monitor';
-import { recentPdfRenderP95Ms } from '@/lib/pdf-render-pressure';
+import { recentPdfRenderP95Ms, recentPdfRenderStats } from '@/lib/pdf-render-pressure';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import {
   createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow,
@@ -2104,11 +2104,11 @@ function Workspace({
     if (!performanceSettings.renderNeighbors) {
       adaptivePrefetchAheadRef.current = 0;
       setScrollPad(NO_RENDER_PADDING);
-    } else if (isAndroidDeviceRuntime() && !scrollMotionRenderHoldRef.current) {
+    } else if (androidAutoInputRouting && !scrollMotionRenderHoldRef.current) {
       adaptivePrefetchAheadRef.current = 1;
       setScrollPad(adaptivePagePadding(true, false, scrollDirectionRef.current, 1));
     }
-  }, [performanceSettings.renderNeighbors]);
+  }, [androidAutoInputRouting, performanceSettings.renderNeighbors]);
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
     setSoftFullscreen(false);
@@ -2910,7 +2910,7 @@ function Workspace({
     writeJSON(FULLSCREEN_PAGE_CONTROLS_KEY, fullscreenPageControlsLevel);
   }, [fullscreenPageControlsLevel]);
   const [range, setRange] = useState({ vf: 0, vl: 0 });
-  const [scrollPad, setScrollPad] = useState<RenderWindowPadding>(() => isAndroidDeviceRuntime()
+  const [scrollPad, setScrollPad] = useState<RenderWindowPadding>(() => androidAutoInputRouting
     ? NO_RENDER_PADDING
     : { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING });
   const scrollSpeedRef = useRef({ at: 0, pos: 0, speed: 0 });
@@ -2918,7 +2918,7 @@ function Workspace({
   const adaptivePrefetchAheadRef = useRef(0);
   const scrollPadResetRef = useRef<number | null>(null);
   const updateAndroidRenderMotion = useCallback((state: 'drag' | 'fling' | 'scroll' | null) => {
-    if (!isAndroidDeviceRuntime()) return;
+    if (!androidAutoInputRouting) return;
     if (state === 'drag' || state === 'fling') pointerMotionRenderHoldRef.current = true;
     else if (state === null) pointerMotionRenderHoldRef.current = false;
 
@@ -2947,7 +2947,7 @@ function Workspace({
         setPdfRenderHold(false);
       }, SCROLL_SETTLE_IDLE_MS);
     }
-  }, []);
+  }, [androidAutoInputRouting]);
   renderMotionUpdateRef.current = updateAndroidRenderMotion;
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   useEffect(() => {
@@ -3873,7 +3873,7 @@ function Workspace({
     finishPdfTiming('firstPage', docId, renderedPage);
     finishPdfTiming('pageJump', docId, renderedPage);
     if (renderedPage === pageRef.current) finishPdfTiming('documentSwitch', docId, renderedPage);
-    if (!isAndroidDeviceRuntime() || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
+    if (!androidAutoInputRouting || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
 
     const currentAhead = adaptivePrefetchAheadRef.current;
     if (currentAhead === 0) {
@@ -3887,11 +3887,11 @@ function Workspace({
     if (nextAhead <= currentAhead || scrollMotionRenderHoldRef.current) return;
     adaptivePrefetchAheadRef.current = nextAhead;
     setScrollPad(adaptivePagePadding(true, false, scrollDirectionRef.current, nextAhead));
-  }, [docId, meta?.kind]);
+  }, [androidAutoInputRouting, docId, meta?.kind]);
 
   useEffect(() => {
     const applyLatestSample = () => {
-      if (!isAndroidDeviceRuntime() || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
+      if (!androidAutoInputRouting || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
       const currentAhead = adaptivePrefetchAheadRef.current;
       if (currentAhead < 1) return;
       const nextAhead = nextAdaptivePrefetchAhead(currentAhead, currentPdfRenderPressure());
@@ -3901,7 +3901,7 @@ function Workspace({
     };
     window.addEventListener(FRAME_TIMING_UPDATED_EVENT, applyLatestSample);
     return () => window.removeEventListener(FRAME_TIMING_UPDATED_EVENT, applyLatestSample);
-  }, []);
+  }, [androidAutoInputRouting]);
 
   useEffect(() => {
     return () => {
@@ -4460,7 +4460,7 @@ function Workspace({
       scrollSpeedRef.current = { at: nowAt, pos, speed };
       if (Math.abs(speed) >= 0.05) scrollDirectionRef.current = speed < 0 ? -1 : 1;
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
-      const androidRuntime = isAndroidDeviceRuntime();
+      const androidRuntime = androidAutoInputRouting;
       const nextPad = androidRuntime
         ? adaptivePagePadding(
           renderNeighborsRef.current,
@@ -4575,7 +4575,7 @@ function Workspace({
       : { vf, vl: visible.last });
   }, [activeTurnMode, isPdfFullscreen]);
   const onScroll = useCallback(() => {
-    if (isAndroidDeviceRuntime()) updateAndroidRenderMotion('scroll');
+    if (androidAutoInputRouting) updateAndroidRenderMotion('scroll');
     if (containerRef.current) {
       if (horizontalPanLockedRef.current && containerRef.current.scrollWidth > containerRef.current.clientWidth) {
         const centeredLeft = Math.max(0, (containerRef.current.scrollWidth - containerRef.current.clientWidth) / 2);
@@ -4603,7 +4603,7 @@ function Workspace({
         };
       }
     });
-  }, [isPdfFullscreen, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updateAndroidRenderMotion]);
+  }, [androidAutoInputRouting, isPdfFullscreen, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updateAndroidRenderMotion]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
   // Sampling does not update UI during motion. Android runs a fixed 30-second
@@ -4631,6 +4631,7 @@ function Workspace({
       const cache = getPdfImageCacheStats();
       const androidMemory = getLatestAndroidPdfMemoryStatus();
       const runtimeInfo = getPdfRuntimeInfo();
+      const renderStats = recentPdfRenderStats();
       const performanceWithMemory = performance as Performance & { memory?: { usedJSHeapSize?: number } };
       let jsHeapUsedBytes: number | undefined;
       try { jsHeapUsedBytes = performanceWithMemory.memory?.usedJSHeapSize; } catch { /* Optional Chromium metric. */ }
@@ -4643,6 +4644,11 @@ function Workspace({
         os: runtimeInfo.os,
         engine: runtimeInfo.engine,
         engineVersion: runtimeInfo.engineVersion,
+        pdfRenderSampleCount: renderStats.fullCount,
+        pdfRenderP50Ms: renderStats.fullP50Ms ?? undefined,
+        pdfRenderP95Ms: renderStats.fullP95Ms ?? undefined,
+        pdfPreviewSampleCount: renderStats.previewCount,
+        pdfPreviewP95Ms: renderStats.previewP95Ms ?? undefined,
         touchToRafMs: touchToRafSamples,
         pdfCacheBytes: cache.bytes,
         pdfCacheBudgetBytes: cache.budgetBytes,

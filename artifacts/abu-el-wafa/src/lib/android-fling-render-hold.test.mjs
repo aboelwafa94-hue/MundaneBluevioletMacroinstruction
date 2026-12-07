@@ -22,23 +22,25 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
   assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
 });
 
-test('scroll holds prioritize the active page and cancel queued neighbor work', () => {
+test('scroll holds prioritize visible PDF work and cancel stale queued work', () => {
   assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
-  assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidDeviceRuntime\(\) \? 1 : 2/);
+  assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
+  assert.match(canvas, /joinPdfRenderFlight\(key\)/);
+  assert.match(canvas, /flight\?\.complete\(cacheReady\)/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
   assert.match(canvas, /shouldPausePdfRender\(render\.priority\(\), androidRuntime\)/);
   assert.match(canvas, /!shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\)\)/);
+  assert.match(canvas, /if \(isAppScrollRenderHeld\(\)\)/);
+  assert.match(canvas, /queue\.findIndex\(\(job\) => !job\.cancelled && !shouldPausePdfRender/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /retryAfterHoldRef\.current = true/);
   assert.match(canvas, /mainTask\.onContinue = \(continueRendering: \(\) => void\) => schedulePdfRenderContinuation/);
-  assert.match(canvas, /if \(isAppScrollRenderHeld\(\)\) \{\s*for \(const job of \[\.\.\.queue\]\)/);
-  assert.match(canvas, /queue\.findIndex\(\(job\) => !job\.cancelled && !shouldPausePdfRender/);
   assert.match(renderHold, /activeInteractions\.size > 0 && priority !== 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
 });
 
-test('Android holds offscreen renders from finger drag through fling', () => {
+test('Android adapts PDF prefetch and hold state to current motion', () => {
   assert.match(workspace, /renderMotionUpdateRef\.current\(state\);/);
   assert.match(workspace, /const updateAndroidRenderMotion = useCallback/);
   assert.match(workspace, /adaptivePagePadding\(/);

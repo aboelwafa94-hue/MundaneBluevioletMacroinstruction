@@ -14,9 +14,11 @@ import { isAppScrollRenderHeld, setAppScrollRenderHold, subscribeAppRenderHolds 
 import { schedulePdfRenderContinuation, shouldPausePdfRender } from '@/lib/pdf-render-scheduling';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import {
-  isAndroidDeviceRuntime, isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
+  isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
+  type AndroidPdfPageCancellationReason,
 } from '@/lib/pdf-runtime-diagnostics';
 import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
+import { joinPdfRenderFlight, type PdfRenderFlight } from '@/lib/pdf-render-inflight';
 
 const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
@@ -32,7 +34,7 @@ const ANDROID_SCALE_RENDER_SETTLE_MS = 220;
 const PAGE_STEP_TIMEOUT_MS = 45_000;
 const PREVIEW_STEP_TIMEOUT_MS = 15_000;
 const PAGE_TIMEOUT_MESSAGE = 'انتهت مهلة عرض الصفحة. أعد المحاولة أو حرّك الصفحة.';
-const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidDeviceRuntime() ? 1 : 2;
+const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() ? 1 : 2;
 // Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
@@ -189,7 +191,7 @@ function storePreview(
 }
 
 if (typeof window !== 'undefined') {
-  setPdfImageCacheMaximumBytes(isAndroidDeviceRuntime() ? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES);
+  setPdfImageCacheMaximumBytes(isAndroidTauriRuntime() ? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES);
 }
 registerPdfCacheInvalidator(invalidatePdfImageCache);
 
@@ -326,9 +328,19 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       const devicePixelRatio = window.devicePixelRatio || 1;
       const effectiveDpr = Math.min(devicePixelRatio, MAX_DPR, Math.max(0.75, maxDpr));
       let actualRenderScale = rasterScale * effectiveDpr;
+      let queueWaitMs: number | undefined;
+      let pageLookupMs: number | undefined;
+      let rasterDurationMs: number | undefined;
+      let cancellationReason: AndroidPdfPageCancellationReason | undefined;
+      let rasterSucceeded = false;
+      let cacheReady = false;
+      let flight: PdfRenderFlight | null = null;
       const recordAndroidPageEvent = (event: {
         phase: 'started' | 'rendered' | 'failed' | 'cancelled';
         renderScale?: number;
+        queueWaitMs?: number;
+        pageLookupMs?: number;
+        rasterDurationMs?: number;
         canvasWidth?: number;
         canvasHeight?: number;
         visibleCanvasWidth?: number;
@@ -337,6 +349,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         cacheHit?: boolean;
         nonWhitePixelRatio?: number;
         errorName?: string;
+        cancellationReason?: AndroidPdfPageCancellationReason;
       }) => {
         if (!androidDiagnosticsEnabled) return;
         const performanceWithMemory = performance as Performance & { memory?: { usedJSHeapSize?: number } };
@@ -349,13 +362,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           ...event,
         });
       };
-      recordAndroidPageEvent({ phase: 'started', renderScale: actualRenderScale });
       let release: (() => void) | null = null;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       let off: HTMLCanvasElement | null = null;
       let bitmapSnapshot: Promise<ImageBitmap> | null = null;
       let unregisterActiveTask: (() => void) | null = null;
       let rasterStartedAt: number | null = null;
+      let pageLookupStartedAt: number | null = null;
       let baseWidth = 0;
       let baseHeight = 0;
       try {
@@ -385,20 +398,53 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         };
         if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
           && drawCached()) return;
+        flight = joinPdfRenderFlight(key);
+        while (!flight.owner) {
+          const sharedRasterReady = await flight.wait;
+          if (controller.signal.aborted) return;
+          if (sharedRasterReady
+            && shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
+            && drawCached()) return;
+          flight = joinPdfRenderFlight(key);
+        }
+        recordAndroidPageEvent({ phase: 'started', renderScale: actualRenderScale });
+        const queuedAt = performance.now();
         release = await acquire(
           () => priorityRef.current,
           controller.signal,
-          () => { retryAfterHoldRef.current = true; },
+          () => {
+            cancellationReason = 'scroll-hold';
+            retryAfterHoldRef.current = true;
+          },
         );
+        queueWaitMs = performance.now() - queuedAt;
         if (controller.signal.aborted) {
-          recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
+          cancellationReason ??= 'component-replaced';
+          recordAndroidPageEvent({
+            phase: 'cancelled',
+            renderScale: actualRenderScale,
+            queueWaitMs,
+            cancellationReason,
+          });
           return;
         }
         if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
-          && drawCached()) return;
+          && drawCached()) {
+          cacheReady = true;
+          return;
+        }
+        pageLookupStartedAt = performance.now();
         page = await withTimeout(pdf.getPage(pageNumber), PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
+        pageLookupMs = performance.now() - pageLookupStartedAt;
         if (controller.signal.aborted) {
-          recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
+          cancellationReason ??= 'component-replaced';
+          recordAndroidPageEvent({
+            phase: 'cancelled',
+            renderScale: actualRenderScale,
+            queueWaitMs,
+            pageLookupMs,
+            cancellationReason,
+          });
           return;
         }
         const base = page.getViewport({ scale: 1 });
@@ -438,6 +484,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
+            cancellationReason = 'scroll-hold';
             retryAfterHoldRef.current = true;
             try { mainTask.cancel(); } catch { /* The render may have completed already. */ }
           },
@@ -445,9 +492,21 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         activePageRenders.add(activeTask);
         unregisterActiveTask = () => activePageRenders.delete(activeTask);
         await withTimeout(mainTask.promise, PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => mainTask.cancel());
-        if (rasterStartedAt !== null) recordPdfRenderDuration(performance.now() - rasterStartedAt);
+        if (rasterStartedAt !== null) {
+          rasterDurationMs = performance.now() - rasterStartedAt;
+          recordPdfRenderDuration(rasterDurationMs);
+        }
+        rasterSucceeded = true;
         if (controller.signal.aborted) {
-          recordAndroidPageEvent({ phase: 'cancelled', renderScale: actualRenderScale });
+          cancellationReason ??= 'component-replaced';
+          recordAndroidPageEvent({
+            phase: 'cancelled',
+            renderScale: actualRenderScale,
+            queueWaitMs,
+            pageLookupMs,
+            rasterDurationMs,
+            cancellationReason,
+          });
           return;
         }
         const c = ref.current;
@@ -466,6 +525,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         recordAndroidPageEvent({
           phase: 'rendered',
           renderScale,
+          queueWaitMs,
+          pageLookupMs,
+          rasterDurationMs,
           canvasWidth: renderCanvas.width,
           canvasHeight: renderCanvas.height,
           visibleCanvasWidth: c?.width ?? 0,
@@ -482,15 +544,20 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const bitmapCacheBudget = getPdfImageCacheBudgetBytes();
         if (off
           && off.width * off.height * 4 <= bitmapCacheBudget && typeof createImageBitmap === 'function') {
-          bitmapSnapshot = createImageBitmap(off);
+          try { bitmapSnapshot = createImageBitmap(off); } catch { bitmapSnapshot = null; }
         }
       } catch (error) {
         const name = (error as { name?: string })?.name;
         const cancelled = controller.signal.aborted || name === 'AbortError' || name === 'RenderingCancelledException';
+        if (cancelled) cancellationReason ??= controller.signal.aborted ? 'component-replaced' : 'pdfjs-cancel';
         recordAndroidPageEvent({
           phase: cancelled ? 'cancelled' : 'failed',
           renderScale: actualRenderScale,
+          queueWaitMs,
+          pageLookupMs,
+          rasterDurationMs,
           errorName: typeof name === 'string' ? name : undefined,
+          ...(cancellationReason ? { cancellationReason } : {}),
         });
         if (!cancelled) {
           recordPdfRenderFailure(error, getPdfRuntimeInfo());
@@ -500,11 +567,14 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         unregisterActiveTask?.();
         page?.cleanup();
         release?.();
+        release = null;
         if (off) {
+          const renderedCanvas = off;
           if (bitmapSnapshot) {
-            void bitmapSnapshot.then((bitmap) => {
+            try {
+              const bitmap = await bitmapSnapshot;
               if (currentPdfCacheGeneration(docId) === generation && !controller.signal.aborted) {
-                cachePdfRaster(key, {
+                cacheReady = cachePdfRaster(key, {
                   kind: 'raster',
                   docId,
                   generation,
@@ -520,12 +590,34 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
                   bytes: bitmap.width * bitmap.height * 4,
                 });
               } else bitmap.close();
-            }).catch(() => undefined).finally(() => { off!.width = 0; off!.height = 0; });
+            } catch { /* The completed raster can still be shown without caching. */ }
+            renderedCanvas.width = 0;
+            renderedCanvas.height = 0;
           } else {
-            off.width = 0;
-            off.height = 0;
+            off = null;
+            if (rasterSucceeded && currentPdfCacheGeneration(docId) === generation && !controller.signal.aborted) {
+              cacheReady = cachePdfRaster(key, {
+                kind: 'raster',
+                docId,
+                generation,
+                pageNumber,
+                rotation,
+                scale: rasterScale,
+                dpr: effectiveDpr,
+                image: renderedCanvas,
+                width: renderedCanvas.width,
+                height: renderedCanvas.height,
+                baseWidth,
+                baseHeight,
+                bytes: renderedCanvas.width * renderedCanvas.height * 4,
+              });
+            } else {
+              renderedCanvas.width = 0;
+              renderedCanvas.height = 0;
+            }
           }
         }
+        flight?.complete(cacheReady);
       }
     };
     // A page that has nothing to show yet gets a tiny, very fast first raster so
@@ -565,7 +657,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         activePageRenders.add(activeTask);
         unregisterActiveTask = () => activePageRenders.delete(activeTask);
         await withTimeout(previewTask.promise, PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => previewTask.cancel());
-        recordPdfRenderDuration(performance.now() - previewStartedAt);
+        recordPdfRenderDuration(performance.now() - previewStartedAt, 'preview');
         const target = ref.current;
         if (controller.signal.aborted || !target || target.width > 0) return;
         target.width = small.width;

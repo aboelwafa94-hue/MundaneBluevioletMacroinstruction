@@ -21,6 +21,7 @@ export interface PdfRuntimeInfo {
 }
 
 export type AndroidPdfPageRenderPhase = 'started' | 'rendered' | 'failed' | 'cancelled';
+export type AndroidPdfPageCancellationReason = 'scroll-hold' | 'component-replaced' | 'pdfjs-cancel';
 export interface AndroidPdfPageRenderEvent {
   occurredAt: string;
   pageNumber: number;
@@ -37,8 +38,12 @@ export interface AndroidPdfPageRenderEvent {
   cacheHit?: boolean;
   nonWhitePixelRatio?: number;
   durationMs?: number;
+  queueWaitMs?: number;
+  pageLookupMs?: number;
+  rasterDurationMs?: number;
   jsHeapUsedBytes?: number;
   errorName?: string;
+  cancellationReason?: AndroidPdfPageCancellationReason;
 }
 
 export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent: string }) {
@@ -155,6 +160,8 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const optionalSize = (number: unknown) => bounded(number, 100_000);
   const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName)
     ? item.errorName : undefined;
+  const cancellationReason = ['scroll-hold', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
+    ? item.cancellationReason as AndroidPdfPageCancellationReason : undefined;
   return {
     occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)
       ? item.occurredAt : new Date().toISOString(),
@@ -174,9 +181,13 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(Number.isFinite(item.nonWhitePixelRatio) && Number(item.nonWhitePixelRatio) >= 0 && Number(item.nonWhitePixelRatio) <= 1
       ? { nonWhitePixelRatio: Math.round(Number(item.nonWhitePixelRatio) * 1000) / 1000 } : {}),
     ...(bounded(item.durationMs, 600_000) != null ? { durationMs: bounded(item.durationMs, 600_000) } : {}),
+    ...(bounded(item.queueWaitMs, 600_000) != null ? { queueWaitMs: bounded(item.queueWaitMs, 600_000) } : {}),
+    ...(bounded(item.pageLookupMs, 600_000) != null ? { pageLookupMs: bounded(item.pageLookupMs, 600_000) } : {}),
+    ...(bounded(item.rasterDurationMs, 600_000) != null ? { rasterDurationMs: bounded(item.rasterDurationMs, 600_000) } : {}),
     ...(bounded(item.jsHeapUsedBytes, 1_000_000_000_000) != null
       ? { jsHeapUsedBytes: bounded(item.jsHeapUsedBytes, 1_000_000_000_000) } : {}),
     ...(errorName ? { errorName } : {}),
+    ...(cancellationReason ? { cancellationReason } : {}),
   };
 }
 
