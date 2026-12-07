@@ -43,6 +43,7 @@ import { STUDENT_MODE_ARROW_VISIBLE_MS, STUDENT_MODE_KEY, studentModeArrowState,
 import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { WhiteboardSettingsMenu } from '@/components/whiteboard-settings-menu';
 import { WhiteboardPageManager } from '@/components/whiteboard-page-manager';
+import { MiniWhiteboardControls, type MiniWhiteboardPresetDraft } from '@/components/mini-whiteboard-controls';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
 import { GeometryToolDrawToggle, GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
@@ -140,6 +141,15 @@ import { ANDROID_FLING_PREVIEW_LOOKAHEAD_MS, BASE_RENDER_PADDING, MAX_FLING_PREV
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import { FRAME_TIMING_ACTIVE_WINDOW_MS, FRAME_TIMING_IDLE_MS, summarizeFrameTimestamps, writeFrameTiming } from '@/lib/frame-timing';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
+import {
+  createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow,
+  miniWhiteboardYAfterInsertion, type MiniWhiteboardDocumentState, type MiniWhiteboardExtension,
+} from '@/lib/mini-whiteboard';
+import {
+  loadMiniWhiteboardDocument, saveMiniWhiteboardDocumentState, saveMiniWhiteboardInk,
+  miniWhiteboardInkStorageKey,
+} from '@/lib/mini-whiteboard-storage';
+import { captureOrientedPdfCanvas, miniWhiteboardBackgroundStyle } from '@/lib/mini-whiteboard-render';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';

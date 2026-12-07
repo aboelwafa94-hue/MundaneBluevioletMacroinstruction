@@ -124,6 +124,7 @@ export function createMiniWhiteboardExtension(input: {
   page: number;
   anchorY: number;
   height: number;
+  anchorRatio?: number;
   order: number;
   preset?: Partial<MiniWhiteboardTemplatePreset>;
   id?: string;
@@ -134,6 +135,7 @@ export function createMiniWhiteboardExtension(input: {
     id: input.id ?? `mini-board-${uid()}`,
     page: input.page,
     anchorY: input.anchorY,
+    ...(input.anchorRatio == null ? {} : { anchorRatio: input.anchorRatio }),
     height: input.height,
     order: input.order,
   })!;
