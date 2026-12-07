@@ -214,7 +214,7 @@ export function resolveMiniWhiteboardPlacement(input: {
   const zoom = Math.max(0.1, finite(input.zoom, 1));
   const startY = finite(input.startY, 0);
   const dragDistance = Math.abs(finite(input.endY, startY) - startY);
-  if (dragDistance < MINI_WHITEBOARD_DRAG_THRESHOLD_PX / zoom) return null;
+  if (dragDistance <= MINI_WHITEBOARD_DRAG_THRESHOLD_PX / zoom) return null;
   return {
     anchorRatio: Math.max(0, Math.min(1, finite(input.anchorY, 0) / pageHeight)),
     height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, dragDistance)),

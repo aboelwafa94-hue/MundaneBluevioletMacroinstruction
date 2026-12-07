@@ -17,8 +17,13 @@ test('Mini Whiteboard is in the first bottom-left quick-action opening beside th
   assert.match(workspace, /if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
     'placement and resize gestures must bypass the reader scroll handler');
   assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
+  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)/,
+    'the reader must not steal resize movement after the handle captures the pointer');
   assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*finishPptxTouchSwipe\(event\);\s*if \(isMiniWhiteboardDirectManipulationTarget\(event\.target\)\) return;/);
-  assert.match(workspace, /setMiniWhiteboardPlacementActive\(false\);/);
+  const createStart = workspace.indexOf('const createMiniWhiteboard = useCallback');
+  const createEnd = workspace.indexOf('const resizeMiniWhiteboard = useCallback', createStart);
+  assert.match(workspace.slice(createStart, createEnd), /updateMiniWhiteboardState[\s\S]*setMiniWhiteboardPlacementActive\(false\)/,
+    'successful placement must leave the selected pen or marker active');
   assert.match(workspace, /data-testid=\{`mini-whiteboard-resize-\$\{extension\.id\}`\}[\s\S]{0,700}onPointerMove=\{moveMiniResize\}/);
   assert.match(workspace, /Drag on the page to choose the space position and height; a tap alone adds nothing/);
 });

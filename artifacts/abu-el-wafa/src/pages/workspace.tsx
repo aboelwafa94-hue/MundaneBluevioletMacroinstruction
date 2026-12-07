@@ -9703,16 +9703,18 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                     style={{ width: p.pageW * p.zoom, height: extension.height * p.zoom }}>
                     {renderAnnotationLayer(annotationKey, p.miniExtensionInk[extension.id] ?? [], extension.height, `mini-${extension.id}`, true)}
                   </div>
-            {!extension.collapsed && <button type="button" data-testid={`mini-whiteboard-resize-${extension.id}`}
-                     aria-label="اسحب لتكبير مساحة السبورة أو تصغيرها" title="اسحب الحافة لتكبير المساحة أو تصغيرها"
-                    onPointerDown={(event) => startMiniResize(event, extension)}
-                    onPointerMove={moveMiniResize}
-                    onPointerUp={finishMiniResize}
-                    onPointerCancel={finishMiniResize}
-                    onLostPointerCapture={finishMiniResize}
-                     className="absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.6)] bg-[hsl(var(--petrol)/0.2)] hover:bg-[hsl(var(--petrol)/0.35)]">
-                     <span className="pointer-events-none absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]" />
-                   </button>}
+                  {!extension.collapsed && (
+                    <button type="button" data-testid={`mini-whiteboard-resize-${extension.id}`}
+                      aria-label="اسحب لتكبير مساحة السبورة أو تصغيرها" title="اسحب الحافة لتكبير المساحة أو تصغيرها"
+                      onPointerDown={(event) => startMiniResize(event, extension)}
+                      onPointerMove={moveMiniResize}
+                      onPointerUp={finishMiniResize}
+                      onPointerCancel={finishMiniResize}
+                      onLostPointerCapture={finishMiniResize}
+                      className="absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none border-y border-[hsl(var(--petrol)/0.6)] bg-[hsl(var(--petrol)/0.2)] hover:bg-[hsl(var(--petrol)/0.35)]">
+                      <span className="pointer-events-none absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--petrol))]" />
+                    </button>
+                  )}
                 </div>
               );
             })}
