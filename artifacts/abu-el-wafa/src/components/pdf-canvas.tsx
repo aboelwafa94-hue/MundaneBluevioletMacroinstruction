@@ -677,8 +677,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     // Cached thumbnails remain available as instant placeholders; new previews
     // are generated only for farther pages (priority 2+), never the active or
     // visible-neighbor pages.
+    const shouldGenerateNewPreview = !androidDiagnosticsEnabled
+      || shouldGeneratePdfQuickPreview(priorityRef.current);
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
-      && shouldGeneratePdfQuickPreview(priorityRef.current)) void quickPreview();
+      && shouldGenerateNewPreview) void quickPreview();
     const normalDelay = priorityRef.current === 0 ? 0 : priorityRef.current === 1 ? 30 : 120;
     const renderDelay = androidScaleOnlyChange
       ? Math.max(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay)
