@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setAppScrollRenderHold } from './app-render-holds';
+import { setAppInteractionRenderHold, setAppScrollRenderHold } from './app-render-holds';
 import { schedulePdfRenderContinuation, shouldPausePdfRender } from './pdf-render-scheduling';
 
 test('slow Android scrolling keeps current and adjacent pages at full quality', () => {
@@ -12,6 +12,10 @@ test('slow Android scrolling keeps current and adjacent pages at full quality', 
     assert.equal(shouldPausePdfRender(2, true), true);
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
     assert.equal(shouldPausePdfRender(-2, true, 'preview'), true);
+    setAppInteractionRenderHold('writing-page', true);
+    assert.equal(shouldPausePdfRender(0, true), false);
+    assert.equal(shouldPausePdfRender(1, true), true);
+    setAppInteractionRenderHold('writing-page', false);
   } finally {
     setAppScrollRenderHold(false);
   }
@@ -31,6 +35,9 @@ test('fast Android scrolling uses matching low-resolution previews then resumes 
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), false);
     assert.equal(shouldPausePdfRender(-2, true, 'preview'), false);
     assert.equal(shouldPausePdfRender(-1, true, 'preview'), true);
+    setAppInteractionRenderHold('writing-page', true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+    setAppInteractionRenderHold('writing-page', false);
 
     setAppScrollRenderHold(true, false);
     assert.equal(shouldPausePdfRender(0, true), false);

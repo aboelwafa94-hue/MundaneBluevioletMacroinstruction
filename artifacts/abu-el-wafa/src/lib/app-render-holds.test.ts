@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  setAppInteractionRenderHold, setAppScrollRenderHold, shouldPauseBackgroundRender, subscribeAppRenderHolds,
+  isAppFastScrollActive, setAppInteractionRenderHold, setAppScrollRenderHold,
+  shouldPauseBackgroundRender, subscribeAppRenderHolds,
 } from './app-render-holds';
 
 test('writing pauses neighbor work but never pauses the active page', () => {
@@ -39,6 +40,18 @@ test('scroll and writing holds release independently', () => {
   assert.equal(shouldPauseBackgroundRender(1), true);
   setAppInteractionRenderHold('page-a:3', false);
   assert.equal(shouldPauseBackgroundRender(1), false);
+});
+
+test('fast and slow scroll modes change without releasing the motion hold', () => {
+  setAppScrollRenderHold(false);
+  setAppScrollRenderHold(true, false);
+  assert.equal(isAppFastScrollActive(), false);
+  setAppScrollRenderHold(true, true);
+  assert.equal(isAppFastScrollActive(), true);
+  setAppScrollRenderHold(true, false);
+  assert.equal(isAppFastScrollActive(), false);
+  setAppScrollRenderHold(false);
+  assert.equal(isAppFastScrollActive(), false);
 });
 
 test('hold changes wake schedulers and subscriptions can be removed', () => {

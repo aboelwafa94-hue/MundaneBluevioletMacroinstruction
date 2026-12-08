@@ -1,4 +1,6 @@
-import { isAppFastScrollActive, isAppScrollRenderHeld, shouldPauseBackgroundRender } from './app-render-holds';
+import {
+  isAppFastScrollActive, isAppInteractionRenderHeld, isAppScrollRenderHeld, shouldPauseBackgroundRender,
+} from './app-render-holds';
 
 export function shouldPausePdfRender(
   priority: number,
@@ -8,6 +10,7 @@ export function shouldPausePdfRender(
   // Fast Android motion uses previews for the active page and its neighbors.
   // Slow motion keeps those same pages at full quality; offscreen work waits.
   if (androidRuntime && isAppScrollRenderHeld()) {
+    if (isAppInteractionRenderHeld() && priority !== 0) return true;
     if (isAppFastScrollActive()) {
       return kind === 'preview' ? !Number.isFinite(priority) || priority >= -1 : true;
     }

@@ -100,7 +100,7 @@ import {
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
 import { isAndroidDeviceRuntime, recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
-import { isAppScrollRenderHeld } from '@/lib/app-render-holds';
+import { isAppFastScrollActive, isAppScrollRenderHeld } from '@/lib/app-render-holds';
 import { cn } from '@/lib/utils';
 import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, layerViewFor, normalizeBoardPageReferences,
@@ -138,7 +138,7 @@ import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelect
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, FAST_SCROLL_SPEED, MAX_RENDER_AHEAD, NO_RENDER_PADDING, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, isFastScrollSample, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { adaptivePagePadding, nextAdaptivePrefetchAhead, type PdfRenderPressure } from '@/lib/pdf-adaptive-rendering';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
@@ -3008,17 +3008,14 @@ function Workspace({
   const continuousPdfMotionRef = useRef(false);
   const updateAndroidRenderMotion = useCallback((
     state: 'drag' | 'fling' | 'scroll' | null,
-    speedPxPerMs?: number,
+    fastScroll?: boolean,
   ) => {
     if (!androidAutoInputRouting) return;
     if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
     renderHoldReleaseTimerRef.current = null;
 
     if (state !== null) {
-      const fastMotion = speedPxPerMs === undefined
-        ? undefined
-        : Math.abs(speedPxPerMs) >= FAST_SCROLL_SPEED;
-      setPdfRenderHold(true, fastMotion);
+      setPdfRenderHold(true, fastScroll);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
       setScrollPad(continuousPdfMotionRef.current
@@ -3031,6 +3028,7 @@ function Workspace({
     renderHoldReleaseTimerRef.current = window.setTimeout(() => {
       renderHoldReleaseTimerRef.current = null;
       scrollMotionRenderHoldRef.current = false;
+      scrollSpeedRef.current = { ...scrollSpeedRef.current, speed: 0 };
       adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? 1 : 0;
       setScrollPad(adaptivePagePadding(
         renderNeighborsRef.current,
@@ -4561,14 +4559,7 @@ function Workspace({
     {
       // Scroll speed drives how far ahead pages are rendered, so a fast fling
       // never outruns the rendered window and leaves blank pages.
-      const nowAt = performance.now();
-      const pos = Lo.horizontal ? el.scrollLeft : el.scrollTop;
-      const last = scrollSpeedRef.current;
-      const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
-      scrollSpeedRef.current = { at: nowAt, pos, speed };
-      if (androidAutoInputRouting && scrollMotionRenderHoldRef.current) {
-        updateAndroidRenderMotion('scroll', speed);
-      }
+      const speed = scrollSpeedRef.current.speed;
       if (Math.abs(speed) >= 0.05) scrollDirectionRef.current = speed < 0 ? -1 : 1;
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
       const androidRuntime = androidAutoInputRouting;
@@ -4656,7 +4647,7 @@ function Workspace({
       navigationPageRef.current = cur + 1;
       setPage(cur + 1);
     }
-  }, [activeTurnMode, androidAutoInputRouting, isPdfFullscreen, page, meta?.kind, requestPptxTransition, updateAndroidRenderMotion]);
+  }, [activeTurnMode, androidAutoInputRouting, isPdfFullscreen, page, meta?.kind, requestPptxTransition]);
   const syncVisibleRangeOnScroll = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
@@ -4686,16 +4677,32 @@ function Workspace({
       : { vf, vl: visible.last });
   }, [activeTurnMode, isPdfFullscreen]);
   const onScroll = useCallback(() => {
-    if (androidAutoInputRouting) updateAndroidRenderMotion('scroll');
-    if (containerRef.current) {
-      if (horizontalPanLockedRef.current && containerRef.current.scrollWidth > containerRef.current.clientWidth) {
-        const centeredLeft = Math.max(0, (containerRef.current.scrollWidth - containerRef.current.clientWidth) / 2);
-        if (Math.abs(containerRef.current.scrollLeft - centeredLeft) > 1) {
-          containerRef.current.scrollLeft = centeredLeft;
+    const el = containerRef.current;
+    const Lo = layoutRef.current;
+    let fastScroll: boolean | undefined;
+    if (el && Lo) {
+      const nowAt = performance.now();
+      const pos = Lo.horizontal ? el.scrollLeft : el.scrollTop;
+      const last = scrollSpeedRef.current;
+      const deltaPx = pos - last.pos;
+      const elapsedMs = nowAt - last.at;
+      const speed = smoothScrollSpeed(last.speed, deltaPx, elapsedMs);
+      scrollSpeedRef.current = { at: nowAt, pos, speed };
+      if (Math.abs(speed) >= 0.05) scrollDirectionRef.current = speed < 0 ? -1 : 1;
+      if (androidAutoInputRouting) {
+        fastScroll = isFastScrollSample(speed, deltaPx, elapsedMs, isAppFastScrollActive());
+      }
+    }
+    if (androidAutoInputRouting) updateAndroidRenderMotion('scroll', fastScroll);
+    if (el) {
+      if (horizontalPanLockedRef.current && el.scrollWidth > el.clientWidth) {
+        const centeredLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+        if (Math.abs(el.scrollLeft - centeredLeft) > 1) {
+          el.scrollLeft = centeredLeft;
         }
       }
-      viewDataRef.current.scrollTop = containerRef.current.scrollTop;
-      viewDataRef.current.scrollLeft = containerRef.current.scrollLeft;
+      viewDataRef.current.scrollTop = el.scrollTop;
+      viewDataRef.current.scrollLeft = el.scrollLeft;
     }
     syncVisibleRangeOnScroll();
     scheduleViewSave();

@@ -296,9 +296,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const effectiveDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
     const key = fullPdfImageKey({ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation });
     const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
-    const canUseFullRasterCache = () => androidDiagnosticsEnabled
-      ? !isAppFastScrollActive()
-      : shouldUseRenderedPageCache(false, scrollIdleFor(performance.now()));
+    const canUseFullRasterCache = () => shouldUseRenderedPageCache(
+      androidDiagnosticsEnabled,
+      scrollIdleFor(performance.now()),
+      isAppFastScrollActive(),
+    );
     const documentChanged = lastDocId.current !== docId;
     const pageChanged = documentChanged || lastPage.current !== pageNumber;
     const scaleChanged = lastScale.current !== null && lastScale.current !== rasterScale;
@@ -321,11 +323,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const paintPlaceholder = () => {
       const canvas = ref.current;
       if (!canvas || (canvas.width > 0 && canvas.height > 0)) return;
-      // While the reader is moving, copying a full-resolution cached page onto
-      // a freshly mounted canvas is a measured stall cost. Show the tiny
-      // thumbnail instead; the deferred render sharpens the page when
-      // scrolling settles. During Android motion, do not copy a full raster
-      // just because this page has no lightweight thumbnail yet.
+      // During fast Android motion, avoid copying a full-resolution cached
+      // page onto a newly mounted canvas. Slow motion may reuse it at full quality.
       const motionActive = androidDiagnosticsEnabled
         ? isAppFastScrollActive()
         : scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS;

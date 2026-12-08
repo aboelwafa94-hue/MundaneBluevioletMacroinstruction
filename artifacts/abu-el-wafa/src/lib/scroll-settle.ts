@@ -9,9 +9,9 @@
 export const SCROLL_SETTLE_IDLE_MS = 140;
 export const SCROLL_SETTLE_MAX_WAIT_MS = 520;
 
-/** Android avoids copying a full-page bitmap while a gesture is still moving. */
-export function shouldUseRenderedPageCache(androidRuntime: boolean, idleForMs: number) {
-  return !androidRuntime || idleForMs >= SCROLL_SETTLE_IDLE_MS;
+/** Fast Android motion avoids copying a full-page bitmap; slow motion may reuse it. */
+export function shouldUseRenderedPageCache(androidRuntime: boolean, idleForMs: number, fastMotion = false) {
+  return !androidRuntime || !fastMotion || idleForMs >= SCROLL_SETTLE_IDLE_MS;
 }
 
 /** Let the cheap placeholder cover a newly visible page before its full raster competes with an active scroll. */

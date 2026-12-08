@@ -4,8 +4,10 @@ export interface RenderWindowPadding { back: number; fwd: number }
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
 export const ANDROID_MOTION_PREVIEW_PADDING: RenderWindowPadding = { back: 1, fwd: 1 };
-/** Below this scroll speed (px/ms) the window stays at its base size. */
+/** Enter fast scroll mode at or above this speed (px/ms). */
 export const FAST_SCROLL_SPEED = 0.8;
+/** Leave fast scroll mode below this speed to prevent quality flicker. */
+export const SLOW_SCROLL_SPEED = 0.55;
 /** How far ahead (ms of travel) the window should reach while scrolling fast. */
 export const RENDER_LOOKAHEAD_MS = 450;
 
@@ -32,6 +34,19 @@ export function renderWindowPadding(
 export function smoothScrollSpeed(previous: number, deltaPx: number, elapsedMs: number): number {
   if (![previous, deltaPx, elapsedMs].every(Number.isFinite) || elapsedMs <= 0 || elapsedMs > 200) return 0;
   return previous * 0.4 + (deltaPx / elapsedMs) * 0.6;
+}
+
+/** Classifies fast scroll samples, including large jumps after a long event gap. */
+export function isFastScrollSample(
+  smoothedSpeed: number,
+  deltaPx: number,
+  elapsedMs: number,
+  alreadyFast = false,
+): boolean {
+  if (![smoothedSpeed, deltaPx, elapsedMs].every(Number.isFinite) || elapsedMs <= 0) return false;
+  const threshold = alreadyFast ? SLOW_SCROLL_SPEED : FAST_SCROLL_SPEED;
+  if (Math.abs(smoothedSpeed) >= threshold) return true;
+  return elapsedMs > 200 && Math.abs(deltaPx / elapsedMs) >= threshold;
 }
 
 /** No neighbor pages rendered: only the visible range mounts. */

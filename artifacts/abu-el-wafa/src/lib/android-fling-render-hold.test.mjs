@@ -22,13 +22,14 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
   assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
 });
 
-test('scroll holds permit adjacent low-resolution previews and cancel distant work', () => {
+test('Android separates slow full-quality rendering from fast low-resolution previews', () => {
   assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
   assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
   assert.match(canvas, /joinPdfRenderFlight\(key\)/);
   assert.match(canvas, /flight\?\.complete\(cacheReady\)/);
-  assert.match(canvas, /export function setPdfRenderHold\(hold: boolean\)/);
+  assert.match(canvas, /export function setPdfRenderHold\(hold: boolean, fast\?: boolean\)/);
+  assert.match(canvas, /isAppFastScrollActive\(\)/);
   assert.match(canvas, /shouldPausePdfRender\(render\.priority\(\), androidRuntime, render\.kind\)/);
   assert.match(canvas, /!shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\), kind\)/);
   assert.match(canvas, /if \(isAppScrollRenderHeld\(\)\)/);
@@ -47,8 +48,10 @@ test('scroll holds permit adjacent low-resolution previews and cancel distant wo
 test('Android adapts PDF prefetch and hold state to current motion', () => {
   assert.match(workspace, /renderMotionUpdateRef\.current\(state\);/);
   assert.match(workspace, /const updateAndroidRenderMotion = useCallback/);
+  assert.match(workspace, /fastScroll = isFastScrollSample\(speed, deltaPx, elapsedMs, isAppFastScrollActive\(\)\)/);
+  assert.match(workspace, /updateAndroidRenderMotion\('scroll', fastScroll\)/);
   assert.match(workspace, /adaptivePagePadding\(/);
-  assert.match(workspace, /updateAndroidRenderMotion\('scroll'\)/);
+  assert.match(workspace, /updateAndroidRenderMotion\('scroll', fastScroll\)/);
   assert.doesNotMatch(workspace, /MAX_FLING_PREVIEW_AHEAD|ANDROID_FLING_PREVIEW_LOOKAHEAD_MS/);
   assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*\);/);
   assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);

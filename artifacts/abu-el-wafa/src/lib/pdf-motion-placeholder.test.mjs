@@ -15,8 +15,8 @@ const end = src.indexOf('paintPlaceholder();', start);
 assert.ok(end > start, 'paintPlaceholder body must end before its call site');
 const body = src.slice(start, end);
 
-test('motion-active mounts prefer the cheap thumbnail over the full-resolution copy', () => {
-  assert.match(body, /const motionActive = scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS;/,
+test('fast-motion mounts prefer the cheap thumbnail over the full-resolution copy', () => {
+  assert.match(body, /const motionActive = androidDiagnosticsEnabled\s*\?\s*isAppFastScrollActive\(\)\s*:\s*scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS;/,
     'placeholder must read the existing scroll-activity signal');
   const motionThumb = body.indexOf('if (motionActive && thumb && thumb.width) {');
   const fullCopy = body.indexOf('context.drawImage(cached.image, 0, 0);');
@@ -59,14 +59,15 @@ test('thumbnail work uses the shared cache budget and queued priority ordering',
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });
 
-test('Android motion renders low-resolution previews only for the active page and visible neighbors', () => {
-  assert.match(src, /const motionPreviewAllowed = androidDiagnosticsEnabled\s*&&\s*isAppScrollRenderHeld\(\)\s*&&\s*priorityRef\.current <= 1;/);
+test('Android fast motion renders consistent low-resolution previews for current and adjacent pages', () => {
+  assert.match(src, /const motionPreviewAllowed = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*priorityRef\.current <= 1;/);
   assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*motionPreviewAllowed\s*\|\|\s*\(!isAppScrollRenderHeld\(\)\s*&&\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
-  assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&&\s*isAppScrollRenderHeld\(\)\s*&&\s*priorityRef\.current <= 1;/);
+  assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*priorityRef\.current <= 1;/);
+  assert.match(src, /downsampleVisibleCanvasForMotion\(\);\s*void quickPreview\(\);/);
   assert.match(src, /motionPreviewRef\.current\?\.\(\)/);
   const previewStart = src.indexOf('const quickPreview = async () => {');
-  const previewEnd = src.indexOf('    // During Android motion, low-resolution previews', previewStart);
+  const previewEnd = src.indexOf('    // Fast Android motion gets consistent low-resolution previews', previewStart);
   const previewBody = src.slice(previewStart, previewEnd);
   assert.match(previewBody, /previewTask\.onContinue =[\s\S]*?schedulePdfRenderContinuation/,
     'low-resolution preview rendering must yield through presented frames during motion');
@@ -74,13 +75,13 @@ test('Android motion renders low-resolution previews only for the active page an
     'a preview cancelled while its page is offscreen must retry if it becomes a neighbor during motion');
 });
 
-test('Android queues visible final rasters while the scroll hold pauses PDF.js work', () => {
+test('Android keeps adjacent full rasters during slow motion and uses previews only during fast motion', () => {
   assert.match(src, /const deferVisibleRaster = !androidDiagnosticsEnabled && shouldDeferVisiblePageRaster/);
   assert.match(src, /androidDiagnosticsEnabled && currentPriority <= 1\s*\?\s*0/);
   assert.match(src, /const deferForMotion = androidDiagnosticsEnabled\s*\?\s*priorityRef\.current > 1/);
   const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
-  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;/,
-    'Android full-resolution rasters and distant previews must wait for the scroll hold to release');
+  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(isAppInteractionRenderHeld\(\) && priority !== 0\) return true;\s*if \(isAppFastScrollActive\(\)\) \{\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;\s*\}\s*return kind !== 'full' \|\| !Number\.isFinite\(priority\) \|\| priority > 1;/,
+    'slow movement keeps current/adjacent full rasters; fast movement switches them to previews');
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
@@ -94,14 +95,14 @@ test('an unfinished page shows a light, non-interactive placeholder instead of b
 
 test('a successfully painted quick preview is visible before the full raster finishes', () => {
   const start = src.indexOf('const quickPreview = async () => {');
-  const end = src.indexOf('if (pageChanged || !lastPage.current)', start);
+  const end = src.indexOf('    // Fast Android motion gets consistent low-resolution previews', start);
   const body = src.slice(start, end);
   assert.match(body, /context\.drawImage\(small, 0, 0\);\s*setBusy\(false\);/);
 });
 
 test('a preview claims one render slot and releases that same slot once', () => {
   const start = src.indexOf('const quickPreview = async () => {');
-  const end = src.indexOf('    // During Android motion, low-resolution previews cover', start);
+  const end = src.indexOf('    // Fast Android motion gets consistent low-resolution previews', start);
   assert.ok(start >= 0 && end > start, 'quick preview body must be present');
   const body = src.slice(start, end);
   assert.equal((body.match(/release = await acquire\(/g) ?? []).length, 1,

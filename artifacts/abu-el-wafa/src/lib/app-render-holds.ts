@@ -33,6 +33,10 @@ export function isAppFastScrollActive(): boolean {
   return scrollMotionActive && fastScrollActive;
 }
 
+export function isAppInteractionRenderHeld(): boolean {
+  return activeInteractions.size > 0;
+}
+
 export function shouldPauseBackgroundRender(priority: number): boolean {
   if (!Number.isFinite(priority)) return scrollMotionActive || activeInteractions.size > 0;
   // Priority 0/1 belongs to the active or otherwise visible page. Never start

@@ -10,7 +10,7 @@ const renderCache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.ur
 const memoryMonitor = readFileSync(new URL('./pdf-memory-monitor.ts', import.meta.url), 'utf8');
 const nativeMemory = readFileSync(new URL('../../src-tauri/src/android_memory.rs', import.meta.url), 'utf8');
 
-test('Android reuses bounded PDF rasters only after motion settles', () => {
+test('Android reuses full rasters during slow motion and after fast motion settles', () => {
   // Rasterising into the visible canvas wipes it for the whole render, which is the
   // blank flash Android showed while zooming: every platform blits from an offscreen buffer.
   assert.match(pdfCanvas, /const renderCanvas = \(off = document\.createElement\('canvas'\)\);/);
@@ -20,7 +20,8 @@ test('Android reuses bounded PDF rasters only after motion settles', () => {
   assert.match(pdfCanvas, /MAX_BITMAP_CACHE_BYTES = 384 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
-  assert.match(pdfCanvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\)\s*\)\s*&&\s*drawCached\(\)/);
+  assert.match(pdfCanvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),\s*isAppFastScrollActive\(\),?\s*\);/);
+  assert.match(pdfCanvas, /canUseFullRasterCache\(\)\s*&&\s*drawCached\(\)/);
   assert.match(pdfCanvas, /createImageBitmap\(off\)/);
   assert.match(pdfCanvas, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(renderCache, /class ByteLruCache/);

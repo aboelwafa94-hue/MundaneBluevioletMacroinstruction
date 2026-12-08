@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
-  pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors, renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
+  isFastScrollSample, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
+  renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
 } from './scroll-render-window';
 
 const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
@@ -21,6 +22,15 @@ test('fast scrolling renders further ahead in the scroll direction, capped', () 
   assert.ok(up.back > 1 && up.fwd === 1);
   assert.equal(renderWindowPadding(40, 400).fwd, MAX_RENDER_AHEAD);
   assert.ok(renderWindowPadding(6, 800).fwd >= renderWindowPadding(2, 800).fwd);
+});
+
+test('fast-scroll classification detects large scrollbar jumps after long gaps', () => {
+  assert.equal(isFastScrollSample(0, 1000, 500), true);
+  assert.equal(isFastScrollSample(0, 100, 500), false);
+  assert.equal(isFastScrollSample(0.9, 1, 16), true);
+  assert.equal(isFastScrollSample(0.7, 1, 16, true), true);
+  assert.equal(isFastScrollSample(0.5, 1, 16, true), false);
+  assert.equal(isFastScrollSample(Number.NaN, 100, 20), false);
 });
 
 test('measured speed is smoothed and ignores long gaps', () => {
@@ -82,7 +92,8 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
   assert.match(canvas, /MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
   assert.match(canvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
   assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
-  assert.match(canvas, /shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),?\s*\)\s*&&\s*drawCached\(\)/);
+  assert.match(canvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),\s*isAppFastScrollActive\(\),?\s*\);/);
+  assert.match(canvas, /canUseFullRasterCache\(\)\s*&&\s*drawCached\(\)/);
   assert.match(canvas, /cachePdfRaster\(key, \{/);
   assert.match(canvas, /cachePdfPreview\(key, \{/);
   assert.match(canvas, /setPdfImageCacheMaximumBytes\(/);
