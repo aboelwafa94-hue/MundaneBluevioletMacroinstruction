@@ -308,3 +308,31 @@ mtime_ms = 1796744692528
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/bcc0c9f2-e886-42a2-bbbb-1eac03ce2001/1b852bd2-626b-401b-9062-7f3a4ed2800d"
 storage_version_token = "1796744808307111"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "JOYZihuVtH7xsPmJZZcDE"
+uri = "file://research/native-pdf-rendering-notes.md"
+type = "text"
+title = "ملاحظات دراسة محركات PDF الأصلية"
+description = "خطة المقارنة والأسئلة التي سيجيب عنها التقرير، من دون أي تعديل أو بناء للتطبيق."
+logical_id = "d29a1d5a-d6ff-4ecf-8a69-cc03625c2485"
+content_hash = "sha256:ab6a25a1c1cd54e87994b6ccd6cd98ffc2e368be71cbfffad65919263b476914"
+size = 3411
+mtime_ms = 1796745399155
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/d29a1d5a-d6ff-4ecf-8a69-cc03625c2485/043fc881-de00-4bcb-a400-00b1cff4ddb5"
+storage_version_token = "1796745409643456"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "_dcCBnQydUAGB8-ukL0pP"
+uri = "file://research/native-pdf-rendering-engine-evaluation.md"
+type = "text"
+title = "تقرير تقييم محركات عرض PDF على Android"
+description = "مقارنة PDF.js وPdfRenderer وPDFium وMuPDF وAndroidX PDF، مع توصية مرحلية تراعي Tauri وطبقات التعليقات وMatePad 12X."
+logical_id = "e188fe4f-46aa-4efe-871a-bfe988215c0b"
+content_hash = "sha256:8e856caa589c534cfe03e689804269fc31294d5fffd7a214b7ac8e1cc10f6549"
+size = 30753
+mtime_ms = 1796745939375
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e188fe4f-46aa-4efe-871a-bfe988215c0b/5f8a8bff-48b5-45a0-b239-ed28862b325e"
+storage_version_token = "1796745971081454"
+content_type = "text/markdown"

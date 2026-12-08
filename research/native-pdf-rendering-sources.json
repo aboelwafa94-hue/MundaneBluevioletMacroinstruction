@@ -1,0 +1,138 @@
+[
+  {
+    "key": "android-pdfrenderer-api",
+    "title": "PdfRenderer | Android Developers",
+    "url": "https://developer.android.com/reference/android/graphics/pdf/PdfRenderer",
+    "published": "Not stated; reviewed 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-android-01-pdf-renderer-api.md"
+  },
+  {
+    "key": "android-pdfrenderer-page-api",
+    "title": "PdfRenderer.Page | Android Developers",
+    "url": "https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page",
+    "published": "Updated 2026-12-04",
+    "tier": 1,
+    "evidence": "research/sources/native-android-06-pdf-page-api.md"
+  },
+  {
+    "key": "android-pdfrenderer-native-implementation",
+    "title": "PdfRenderer.cpp | Android Open Source Project",
+    "url": "https://android.googlesource.com/platform/frameworks/base/+/260a36d/core/jni/android/graphics/pdf/PdfRenderer.cpp",
+    "published": "Commit date not stated; fetched 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-android-11-pdfrenderer-aosp-implementation.md"
+  },
+  {
+    "key": "androidx-pdf-viewer",
+    "title": "Android PDF viewer | Android Developers",
+    "url": "https://developer.android.com/develop/ui/views/layout/pdf/pdf-viewer",
+    "published": "Not stated; reviewed 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-android-02-androidx-pdf-viewer.md"
+  },
+  {
+    "key": "androidx-pdf-viewer-implementation",
+    "title": "Implement a PDF viewer | Android Developers",
+    "url": "https://developer.android.com/develop/ui/views/layout/pdf/implement-pdf-viewer",
+    "published": "Not stated; reviewed 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-android-03-implement-viewer.md"
+  },
+  {
+    "key": "androidx-pdf-release",
+    "title": "PDF | Jetpack release notes",
+    "url": "https://developer.android.com/jetpack/androidx/releases/pdf",
+    "published": "Beta 1.0.0-beta01 dated 2026-08-26",
+    "tier": 1,
+    "evidence": "research/sources/native-android-04-pdf-release-notes.md"
+  },
+  {
+    "key": "android-bitmap-memory",
+    "title": "Bitmaps and memory | Android Developers",
+    "url": "https://developer.android.com/topic/performance/memory/guide/bitmaps",
+    "published": "Not stated; reviewed 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-android-10-bitmap-memory.md"
+  },
+  {
+    "key": "tauri-mobile-plugin",
+    "title": "Mobile Plugin Development | Tauri",
+    "url": "https://v2.tauri.app/develop/plugins/develop-mobile",
+    "published": "Not stated; reviewed 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-tauri-01-android-plugin.md"
+  },
+  {
+    "key": "tauri-asset-protocol",
+    "title": "Asset protocol scope | Tauri",
+    "url": "https://v2.tauri.app/security/asset-protocol",
+    "published": "Not stated; reviewed 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-tauri-02-asset-protocol.md"
+  },
+  {
+    "key": "pdfium-public-api",
+    "title": "public/fpdfview.h | PDFium",
+    "url": "https://pdfium.googlesource.com/pdfium/+/main/public/fpdfview.h",
+    "published": "Current main source; fetched 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/native-pdfium-04-public-api.md"
+  },
+  {
+    "key": "pdfium-android-build",
+    "title": "platform/external/pdfium | Android Open Source Project",
+    "url": "https://android.googlesource.com/platform/external/pdfium",
+    "published": "Visible main merge 25Q1, approximately 21 months before review",
+    "tier": 1,
+    "evidence": "research/sources/native-pdfium-02-aosp.md"
+  },
+  {
+    "key": "mupdf-android-guide",
+    "title": "Using with Android | MuPDF 1.28.7",
+    "url": "https://mupdf.readthedocs.io/en/latest/guide/using-with-android.html",
+    "published": "Not stated; docs identify version 1.28.7",
+    "tier": 3,
+    "evidence": "research/sources/native-mupdf-01-android-sdk.md"
+  },
+  {
+    "key": "mupdf-license",
+    "title": "License | MuPDF 1.28.7",
+    "url": "https://mupdf.readthedocs.io/en/latest/license.html",
+    "published": "Not stated; docs identify version 1.28.7",
+    "tier": 3,
+    "evidence": "research/sources/native-mupdf-02-license.md"
+  },
+  {
+    "key": "mupdf-threading",
+    "title": "Multi-threaded | MuPDF 1.28.7",
+    "url": "https://mupdf.readthedocs.io/en/latest/cookbook/c/multi-threaded.html",
+    "published": "Not stated; docs identify version 1.28.7",
+    "tier": 3,
+    "evidence": "research/sources/native-mupdf-03-threading.md"
+  },
+  {
+    "key": "pdfjs-examples",
+    "title": "PDF.js - Examples",
+    "url": "https://mozilla.github.io/pdf.js/examples",
+    "published": "Not stated; reviewed 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/android-pdf-architecture-01-pdfjs-canvas-api.md"
+  },
+  {
+    "key": "pdfjs-api",
+    "title": "PDF.js display API source",
+    "url": "https://github.com/mozilla/pdf.js/blob/master/src/display/api.js",
+    "published": "Revision dated 2026-12-05; fetched 2026-12-08",
+    "tier": 1,
+    "evidence": "research/sources/android-pdf-architecture-07-pdfjs-api-reference.md"
+  },
+  {
+    "key": "huawei-matepad-12x-specs",
+    "title": "HUAWEI MatePad 12 X Specifications | HUAWEI Egypt",
+    "url": "https://consumer.huawei.com/eg-en/tablets/matepad-12-x-2025/specs/",
+    "published": "2025 model page; publication date not stated",
+    "tier": 3,
+    "evidence": "research/sources/android-pdf-architecture-02-huawei-matepad-12-x-specs.md"
+  }
+]
