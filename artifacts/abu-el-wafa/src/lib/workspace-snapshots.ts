@@ -107,7 +107,7 @@ function normalizeLayout(value: unknown): WorkspaceSnapshotLayout | null {
     mode,
     orientation: value.orientation === 'horizontal' ? 'horizontal' : 'vertical',
     ratio: typeof value.ratio === 'number' && Number.isFinite(value.ratio)
-      ? Math.max(0.2, Math.min(0.8, value.ratio))
+      ? Math.max(0.08, Math.min(0.92, value.ratio))
       : 0.5,
     syncScroll: value.syncScroll === true,
     syncZoom: value.syncZoom === true,

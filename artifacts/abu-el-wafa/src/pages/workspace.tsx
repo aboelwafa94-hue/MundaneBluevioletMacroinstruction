@@ -178,7 +178,9 @@ import penModeDarkIconUrl from '../assets/mode-switch/pen-dark.png?url';
 import penModeLightIconUrl from '../assets/mode-switch/pen-light.png?url';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { historyChanges } from '@/lib/annotation-history.mjs';
-import { splitRatioFromPointer } from '@/lib/split-divider-ratio.mjs';
+import {
+  collapseWorkspacePane, splitPaneToCollapseFromPointer, splitRatioFromPointer,
+} from '@/lib/split-divider-ratio.mjs';
 import {
   computePdfContinuousPageLayout, computePdfDisplayGeometry, getVisiblePdfPageRange,
   pageAnchorAtViewportCenter, pageAnchorAtViewportPoint,
@@ -527,7 +529,7 @@ export default function WorkspaceRoute() {
       activePane: saved.activePane === 'secondary' ? 'secondary' : 'primary',
       mode: saved.mode === 'split' || saved.mode === 'floating' || saved.mode === 'compare' ? saved.mode : 'single',
       orientation: saved.orientation === 'horizontal' ? 'horizontal' : 'vertical',
-      ratio: typeof saved.ratio === 'number' ? Math.max(0.2, Math.min(0.8, saved.ratio)) : 0.5,
+      ratio: typeof saved.ratio === 'number' ? Math.max(0.08, Math.min(0.92, saved.ratio)) : 0.5,
       syncZoom: saved.syncZoom === true,
       primaryViewSource: saved.primaryViewSource === 'primary' || saved.primaryViewSource === 'secondary'
         ? saved.primaryViewSource
@@ -535,6 +537,7 @@ export default function WorkspaceRoute() {
       floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
     };
   });
+  const [splitResizeRevision, setSplitResizeRevision] = useState(0);
   const [showCircuitLabShortcut, setShowCircuitLabShortcut] = useState(() => {
     try {
       return localStorage.getItem(WORKSPACE_CIRCUIT_LAB_SHORTCUT_ENABLED_KEY) === '1'
@@ -893,6 +896,10 @@ export default function WorkspaceRoute() {
     }))
     : [];
   const patchLayout = (patch: Partial<WorkspaceLayoutState>) => setLayout((current) => ({ ...current, ...patch }));
+  const setSplitRatio = (ratio: number) => {
+    patchLayout({ ratio });
+    setSplitResizeRevision((revision) => revision + 1);
+  };
   const persistPaneView = (docId: string, pane: WorkspacePane) => {
     window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', { detail: { docId, pane } }));
   };
@@ -1305,10 +1312,12 @@ export default function WorkspaceRoute() {
   };
 
   const splitRef = useRef<HTMLDivElement>(null);
+  const dividerDragMoved = useRef(false);
   const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     dividerDrag.current = true;
+    dividerDragMoved.current = false;
     setDraggingDivider(true);
   };
   const moveDivider = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1322,8 +1331,33 @@ export default function WorkspaceRoute() {
     // the divider follows the pointer instead of moving in the opposite way.
     const direction = getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl';
     patchLayout({ ratio: splitRatioFromPointer(axisRatio, layout.orientation, direction) });
+    dividerDragMoved.current = true;
   };
-  const endDividerDrag = () => { dividerDrag.current = false; setDraggingDivider(false); };
+  const endDividerDrag = (event: ReactPointerEvent<HTMLDivElement>, cancelled = false) => {
+    dividerDrag.current = false;
+    setDraggingDivider(false);
+    const moved = dividerDragMoved.current;
+    dividerDragMoved.current = false;
+    if (!moved || !splitRef.current || !layout.secondaryId) return;
+    const rect = splitRef.current.getBoundingClientRect();
+    const axisRatio = layout.orientation === 'vertical'
+      ? (event.clientX - rect.left) / Math.max(rect.width, 1)
+      : (event.clientY - rect.top) / Math.max(rect.height, 1);
+    const direction = getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl';
+    const paneToCollapse = cancelled
+      ? null
+      : splitPaneToCollapseFromPointer(axisRatio, layout.orientation, direction);
+    if (paneToCollapse) {
+      const docId = paneToCollapse === 'primary' ? layout.primaryId : layout.secondaryId;
+      if (docId) persistPaneView(docId, paneToCollapse);
+      const next = collapseWorkspacePane(layout, paneToCollapse);
+      setLayout(next);
+      if (next.primaryId !== layout.primaryId) navigate(`/document/${encodeURIComponent(next.primaryId)}`);
+      requestAnimationFrame(() => setSplitResizeRevision((revision) => revision + 1));
+      return;
+    }
+    setSplitResizeRevision((revision) => revision + 1);
+  };
   const startFloatingDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (layout.floating.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button,input')) return;
     event.preventDefault();
@@ -1428,6 +1462,7 @@ export default function WorkspaceRoute() {
       <Workspace key={paneKey} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
         fullscreenModeMenu={workspaceOpenModeMenu}
         fullscreenBackOffset={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
+        splitResizeRevision={splitResizeRevision}
         onRegisterFlush={registerPaneFlush}
         viewStateScope={viewStateScope}
         isFullscreen={isFullscreen}
@@ -1693,11 +1728,11 @@ export default function WorkspaceRoute() {
           <option value="vertical">{t('جنبًا لجنب', 'Side by side')}</option><option value="horizontal">{t('فوق وتحت', 'Top and bottom')}</option>
         </select>
         <div className="hidden items-center gap-0.5 lg:flex" role="group" aria-label={t('نسبة التقسيم', 'Split ratio')}>
-          <button type="button" data-testid="split-ratio-25" onClick={() => patchLayout({ ratio: 0.25 })} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">1/4</button>
-          <button type="button" data-testid="split-ratio-33" onClick={() => patchLayout({ ratio: 1 / 3 })} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">1/3</button>
-          <button type="button" data-testid="split-ratio-50" onClick={() => patchLayout({ ratio: 0.5 })} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">50/50</button>
+          <button type="button" data-testid="split-ratio-25" onClick={() => setSplitRatio(0.25)} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">1/4</button>
+          <button type="button" data-testid="split-ratio-33" onClick={() => setSplitRatio(1 / 3)} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">1/3</button>
+          <button type="button" data-testid="split-ratio-50" onClick={() => setSplitRatio(0.5)} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">50/50</button>
         </div>
-        <input aria-label={t('نسبة تقسيم مخصصة', 'Custom split ratio')} data-testid="input-split-ratio" type="range" min="20" max="80" value={Math.round(layout.ratio * 100)} onChange={(event) => patchLayout({ ratio: Number(event.target.value) / 100 })} className="hidden w-16 accent-[hsl(var(--gold))] xl:block" />
+        <input aria-label={t('نسبة تقسيم مخصصة', 'Custom split ratio')} data-testid="input-split-ratio" type="range" min="8" max="92" value={Math.round(layout.ratio * 100)} onChange={(event) => patchLayout({ ratio: Number(event.target.value) / 100 })} onPointerUp={() => setSplitResizeRevision((revision) => revision + 1)} onKeyUp={() => setSplitResizeRevision((revision) => revision + 1)} className="hidden w-16 accent-[hsl(var(--gold))] xl:block" />
          {layout.secondaryId && <button type="button" data-testid="button-swap-panes" aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')} onClick={swapSplitPanes}
            className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><ArrowLeftRight className="size-4" /></button>}
         <label className="hidden items-center gap-1 text-[10px] text-muted-foreground xl:flex"><input type="checkbox" checked={layout.syncScroll} onChange={(event) => patchLayout({ syncScroll: event.target.checked })} data-testid="checkbox-sync-scroll" className="accent-[hsl(var(--gold))]" />{t('مزامنة', 'Sync')}</label>
@@ -1809,7 +1844,9 @@ export default function WorkspaceRoute() {
             <div className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
               <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
                 aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')} data-testid="workspace-split-divider"
-                onPointerDown={startDividerDrag} onPointerMove={moveDivider} onPointerUp={endDividerDrag} onPointerCancel={endDividerDrag}
+                onPointerDown={startDividerDrag} onPointerMove={moveDivider}
+                onPointerUp={(event) => endDividerDrag(event)}
+                onPointerCancel={(event) => endDividerDrag(event, true)}
                 className={cn('absolute inset-0 grid place-items-center touch-none bg-border/70 hover:bg-[hsl(var(--petrol))]', layout.orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize', draggingDivider && 'bg-[hsl(var(--petrol))]')}>
                 <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
               </div>
@@ -1911,7 +1948,7 @@ export default function WorkspaceRoute() {
       </>}
       <aside data-testid="workspace-open-documents-drawer" aria-label={t('الملفات المفتوحة', 'Open documents')}
         aria-hidden={!openDocumentsDrawer} inert={!openDocumentsDrawer}
-        className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[65] flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+        className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[65] flex w-[min(18rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
           openDocumentsDrawerEdge === 'left' ? 'left-0 border-e' : 'right-0 border-s',
           openDocumentsDrawer ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0', openDocumentsDrawerEdge === 'left' ? '-translate-x-full' : 'translate-x-full'))}>
           <div className="flex items-center gap-2 border-b border-border p-3">
@@ -1921,6 +1958,7 @@ export default function WorkspaceRoute() {
               onClick={() => setOpenDocumentsDrawer(false)} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><X className="size-4" /></button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            <div className="grid grid-cols-2 gap-2">
             {layout.openIds.map((docId) => {
               const doc = docsById.get(docId);
               if (!doc) return null;
@@ -1933,24 +1971,34 @@ export default function WorkspaceRoute() {
                   if (suppressOpenDocumentClick.current) { event.preventDefault(); event.stopPropagation(); suppressOpenDocumentClick.current = false; return; }
                   activateTab(docId); setOpenDocumentsDrawer(false);
                 }}
-                className={cn('mb-1 flex min-h-12 w-full select-none items-center gap-2 rounded-lg p-2 text-start transition-colors hover:bg-secondary',
+                className={cn('relative flex min-w-0 select-none flex-col rounded-lg border border-border/70 p-2 text-start transition-colors hover:bg-secondary',
                   docId === layout.primaryId && 'bg-[hsl(var(--petrol)/.15)]')}>
-                <span className="grid size-8 shrink-0 place-items-center rounded-md document-kind-pdf"><FileText className="size-4" /></span>
-                <span className="min-w-0 flex-1">
-                   <span className="block truncate text-sm">{doc.title}</span>
-                  <span className="block text-[11px] text-muted-foreground">{doc.pageCount} {t('صفحات', 'pages')}</span>
-                </span>
-                  <span aria-hidden="true" data-testid={`workspace-open-doc-drag-${docId}`} title={t('اسحب الملف إلى الصفحة أو طرف الشاشة للتقسيم', 'Drag the file to a pane or screen edge to split')}
-                    onPointerDown={(event) => beginOpenDocumentDrag(docId, event)}
-                    onPointerMove={moveOpenDocumentDrag}
-                    onPointerUp={(event) => finishOpenDocumentDrag(event)}
-                    onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
-                    onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
-                    className="grid size-8 shrink-0 touch-none place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-[hsl(var(--gold))]">
-                    <GripVertical className="size-4" />
+                <span className="relative block aspect-[3/4] w-16 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
+                  {doc.thumbnail
+                    ? <img data-testid={`workspace-open-doc-cover-${docId}`} src={doc.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover object-top" />
+                    : doc.kind === 'pptx'
+                      ? <span className="grid h-full w-full place-items-center bg-[hsl(var(--petrol)/0.08)] text-[hsl(var(--petrol))]"><Presentation className="size-8" /></span>
+                      : doc.kind === 'note'
+                        ? <span className={cn('relative block h-full w-full', `paper-${doc.paper ?? 'grid'}`)}><PenLine className="absolute bottom-2 start-2 size-4 text-[hsl(var(--petrol))]" /></span>
+                        : <span className="grid h-full w-full place-items-center text-muted-foreground"><FileText className="size-8" /></span>}
+                  <span aria-hidden="true" className="absolute bottom-1 end-1 rounded bg-[hsl(220_45%_12%/0.86)] px-1 text-[9px] font-semibold text-[hsl(var(--gold))]">
+                    {doc.kind === 'pdf' ? 'PDF' : doc.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
                   </span>
+                </span>
+                <span className="mt-1.5 block w-full truncate text-xs font-medium">{doc.title}</span>
+                <span className="block w-full truncate text-[10px] text-muted-foreground">{doc.pageCount} {t('صفحات', 'pages')}</span>
+                <span aria-hidden="true" data-testid={`workspace-open-doc-drag-${docId}`} title={t('اسحب الملف إلى الصفحة أو طرف الشاشة للتقسيم', 'Drag the file to a pane or screen edge to split')}
+                  onPointerDown={(event) => beginOpenDocumentDrag(docId, event)}
+                  onPointerMove={moveOpenDocumentDrag}
+                  onPointerUp={(event) => finishOpenDocumentDrag(event)}
+                  onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
+                  onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
+                  className="absolute end-2 top-2 grid size-10 touch-none place-items-center rounded-md bg-background/85 text-muted-foreground shadow hover:text-[hsl(var(--gold))]">
+                  <GripVertical className="size-4" />
+                </span>
               </button>;
             })}
+            </div>
           </div>
         </aside>
       {libraryFileDrag && (() => {
@@ -1992,6 +2040,7 @@ function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', viewStateScope = null, isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
   hidePinnedFullscreenExit = false, fullscreenBackOffset = false, fullscreenModeMenu,
   fitOnResizeRevision = 0,
+  splitResizeRevision = 0,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
   showScientificLibraryShortcut, onShowScientificLibraryShortcutChange, onOpenScientificLibrary, onRegisterFlush,
@@ -2003,6 +2052,7 @@ function Workspace({
   fullscreenBackOffset?: boolean;
   fullscreenModeMenu: ReactNode;
   fitOnResizeRevision?: number;
+  splitResizeRevision?: number;
   zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null; onZoomChange: (pane: WorkspacePane, zoom: number) => void;
   onPrimaryPdfSurfaceInteract?: () => void;
   onLibraryFileDrag?: (docId: string, x: number, y: number, phase: 'move' | 'drop' | 'cancel') => void;
@@ -3149,6 +3199,16 @@ function Workspace({
     setFit(nextFit);
     setFitRequest((request) => request + 1);
   }, [captureCurrentPdfAnchor, isPdfFullscreen, layer, page]);
+  const appliedSplitResizeRevision = useRef(splitResizeRevision);
+  useEffect(() => {
+    if (splitResizeRevision <= appliedSplitResizeRevision.current) return;
+    if (layer !== 'page' || meta?.kind !== 'pdf') return;
+    appliedSplitResizeRevision.current = splitResizeRevision;
+    if (zoomLocked) return;
+    fitWidthReferencePage.current = page;
+    setFit('width');
+    setFitRequest((request) => request + 1);
+  }, [layer, meta?.kind, page, splitResizeRevision, zoomLocked]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
     firstStoredToolState(
@@ -8923,7 +8983,7 @@ function Workspace({
 
         <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')}
           aria-hidden={!filesOpen} inert={!filesOpen}
-          className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 flex w-[min(20rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+          className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 flex w-[min(18rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
             filesOpen ? 'z-[90]' : 'z-[35]',
             filesPanelSide === 'end' ? 'end-0 border-s' : filesPanelSide === 'left' ? 'left-0 border-e' : 'right-0 border-s',
             filesOpen ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0',
@@ -8940,7 +9000,8 @@ function Workspace({
               <span className="sr-only">{t('ابحث في الملفات', 'Search files')}</span>
               <input data-testid="input-sidebar-file-search" value={fileQuery} onChange={(e) => setFileQuery(e.target.value)} placeholder={t('ابحث في ملفاتك…', 'Search your files…')} className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-ring" />
             </label>
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            <div data-testid="files-sidebar-grid" className="min-h-0 flex-1 overflow-y-auto p-2">
+              <div className="grid grid-cols-2 gap-2">
               {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).map((d) => (
                 <button key={d.id} type="button" data-testid={`sidebar-file-${d.id}`}
                   onPointerDown={(event) => beginLibraryFilePointerDrag(d.id, event)}
@@ -8951,29 +9012,36 @@ function Workspace({
                   if (suppressFileOpenClick.current) { event.preventDefault(); event.stopPropagation(); suppressFileOpenClick.current = false; return; }
                   navigate(`/document/${encodeURIComponent(d.id)}`);
                 }}
-                  className={cn('w-full min-h-12 select-none flex items-center gap-2 rounded-lg p-2 text-start hover:bg-secondary transition-colors', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
-                  <span className={cn('size-8 shrink-0 grid place-items-center rounded-md',
-                    d.kind === 'pdf' ? 'document-kind-pdf' : d.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.16)] text-[hsl(var(--petrol))]' : 'document-kind-note')}>
-                    {d.kind === 'pdf' ? <FileText className="size-4" /> : d.kind === 'pptx' ? <Presentation className="size-4" /> : <PenLine className="size-4" />}
+                  className={cn('relative flex min-w-0 select-none flex-col rounded-lg border border-border/70 p-2 text-start transition-colors hover:bg-secondary', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
+                <span className="relative block aspect-[3/4] w-16 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
+                    {d.thumbnail
+                      ? <img data-testid={`sidebar-file-cover-${d.id}`} src={d.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover object-top" />
+                      : d.kind === 'pptx'
+                        ? <span className="grid h-full w-full place-items-center bg-[hsl(var(--petrol)/0.08)] text-[hsl(var(--petrol))]"><Presentation className="size-8" /></span>
+                        : d.kind === 'note'
+                          ? <span className={cn('relative block h-full w-full', `paper-${d.paper ?? 'grid'}`)}><PenLine className="absolute bottom-2 start-2 size-4 text-[hsl(var(--petrol))]" /></span>
+                          : <span className="grid h-full w-full place-items-center text-muted-foreground"><FileText className="size-8" /></span>}
+                    <span aria-hidden="true" className="absolute bottom-1 end-1 rounded bg-[hsl(220_45%_12%/0.86)] px-1 text-[9px] font-semibold text-[hsl(var(--gold))]">
+                      {d.kind === 'pdf' ? 'PDF' : d.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')}
+                    </span>
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{d.title}</span>
-                    <span className="block text-[11px] text-muted-foreground">{d.kind === 'pdf' ? 'PDF' : d.kind === 'pptx' ? 'PPTX' : t('ملاحظة', 'Note')} · {d.pageCount} {t('صفحات', 'pages')}</span>
-                  </span>
+                  <span className="mt-1.5 block w-full truncate text-xs font-medium">{d.title}</span>
+                  <span className="block w-full truncate text-[10px] text-muted-foreground">{d.pageCount} {t('صفحات', 'pages')}</span>
                   <span aria-hidden="true" data-testid={`sidebar-file-drag-${d.id}`} title={t('اسحب الملف إلى مساحة العمل', 'Drag file into workspace')}
                     onPointerDown={(event) => beginLibraryFilePointerDrag(d.id, event)}
                     onPointerMove={moveLibraryFilePointerDrag}
                     onPointerUp={(event) => finishLibraryFilePointerDrag(event)}
                     onPointerCancel={(event) => finishLibraryFilePointerDrag(event, true)}
                     onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
-                    className="grid size-7 shrink-0 touch-none place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-[hsl(var(--gold))]">
+                    className="absolute end-2 top-2 grid size-10 touch-none place-items-center rounded-md bg-background/85 text-muted-foreground shadow hover:text-[hsl(var(--gold))]">
                     <GripVertical className="size-4" />
                   </span>
                 </button>
               ))}
               {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).length === 0 && (
-                <p data-testid="empty-files-sidebar" className="p-5 text-center text-sm text-muted-foreground">{libraryDocs.length ? t('لا توجد ملفات مطابقة للبحث.', 'No matching files.') : t('مكتبتك فارغة. ارجع للمكتبة لاستيراد ملف PDF.', 'Your library is empty. Return to the library to import a PDF.')}</p>
+                <p data-testid="empty-files-sidebar" className="col-span-2 p-5 text-center text-sm text-muted-foreground">{libraryDocs.length ? t('لا توجد ملفات مطابقة للبحث.', 'No matching files.') : t('مكتبتك فارغة. ارجع للمكتبة لاستيراد ملف PDF.', 'Your library is empty. Return to the library to import a PDF.')}</p>
               )}
+              </div>
             </div>
             {!isFs && <button type="button" data-testid="button-sidebar-library" onClick={() => navigate('/')} className="m-3 mt-1 h-9 rounded-lg bg-secondary text-sm hover:bg-secondary/80">{t('فتح المكتبة كاملة', 'Open full library')}</button>}
         </aside>

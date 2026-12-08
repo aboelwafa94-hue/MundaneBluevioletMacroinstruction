@@ -17,6 +17,7 @@ import {
   isWithinWorkspaceEdgeSwipeZone,
   workspaceFileDrawerActionForEdge,
 } from './workspace-file-drawer';
+import { collapseWorkspacePane } from './split-divider-ratio.mjs';
 
 const canvas = { left: 0, top: 0, right: 1000, bottom: 800 };
 const baseLayout = {
@@ -216,6 +217,29 @@ test('closing either duplicate pane keeps the other view and its saved position'
 
   const keepPrimary = closeDuplicatePdfPane(duplicateLayout, 'secondary');
   assert.equal(keepPrimary.primaryViewSource, 'primary');
+});
+
+test('both workspace file drawers render book-cover tiles without removing drag controls', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /data-testid="files-sidebar-grid"[\s\S]*?grid grid-cols-2/);
+  assert.match(workspace, /data-testid=\{`sidebar-file-cover-\$\{d\.id\}`\}/);
+  assert.match(workspace, /data-testid=\{`workspace-open-doc-cover-\$\{docId\}`\}/);
+  assert.match(workspace, /data-testid=\{`sidebar-file-drag-\$\{d\.id\}`\}/);
+  assert.match(workspace, /data-testid=\{`workspace-open-doc-drag-\$\{docId\}`\}/);
+  assert.match(workspace, /doc\.kind === 'pptx'[\s\S]*?doc\.kind === 'note'[\s\S]*?<FileText className="size-8"/);
+  assert.match(workspace, /setLayout\(next\);\s*setOpenDocumentsDrawer\(false\);\s*window\.dispatchEvent\(new Event\('aew:close-library-files'\)\)/);
+});
+
+test('collapsing a split pane keeps its document in the open-file list', () => {
+  const layout = {
+    ...baseLayout,
+    openIds: ['old-primary', 'old-floating'],
+    mode: 'split' as const,
+  };
+  const next = collapseWorkspacePane(layout, 'secondary');
+  assert.equal(next.mode, 'single');
+  assert.equal(next.secondaryId, null);
+  assert.deepEqual(next.openIds, ['old-primary', 'old-floating']);
 });
 
 test('pane swap exchanges documents while preserving pane sizes and orientation', () => {

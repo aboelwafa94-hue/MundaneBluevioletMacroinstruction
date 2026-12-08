@@ -5,6 +5,7 @@ import {
   deferWorkspaceSession,
   deleteManualWorkspaceSnapshot,
   listManualWorkspaceSnapshots,
+  normalizeWorkspaceSnapshot,
   readDeferredWorkspaceSession,
   readWorkspaceSessionEnvelope,
   renameManualWorkspaceSnapshot,
@@ -97,6 +98,19 @@ test('capture keeps independent page anchors for duplicate PDF panes', () => {
   assert.equal(captured.views.find((view) => view.pane === 'primary')?.state.page, 10);
   assert.equal(captured.views.find((view) => view.pane === 'secondary')?.state.page, 20);
   assert.equal(captured.layout.ratio, 0.63);
+});
+
+test('workspace snapshots accept the expanded split range and clamp invalid extremes', () => {
+  const wide = normalizeWorkspaceSnapshot({
+    ...snapshot(),
+    layout: layout({ ratio: 0.04 }),
+  });
+  const narrow = normalizeWorkspaceSnapshot({
+    ...snapshot(),
+    layout: layout({ ratio: 0.97 }),
+  });
+  assert.equal(wide?.layout.ratio, 0.08);
+  assert.equal(narrow?.layout.ratio, 0.92);
 });
 
 test('manual save, rename, update, and delete only change workspace metadata', () => {
