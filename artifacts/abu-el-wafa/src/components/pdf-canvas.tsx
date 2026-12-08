@@ -509,7 +509,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           {
             androidRuntime: androidDiagnosticsEnabled,
             motionActive: scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS,
-            isAborted: () => controller.signal.aborted,
+            isAborted: () => controller.signal.aborted || cancelledForHold,
             requestFrame: (callback) => { window.requestAnimationFrame(callback); },
             scheduleTask: (callback) => { window.setTimeout(callback, 0); },
           },
@@ -665,6 +665,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       if (!canvas || canvas.width > 0 || canvas.height > 0 || previewInFlightRef.current) return;
       previewInFlightRef.current = true;
       let release: (() => void) | null = null;
+      let cancelledForHold = false;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       let unregisterActiveTask: (() => void) | null = null;
       const small = document.createElement('canvas');
@@ -673,6 +674,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         // lightweight preview before any full offscreen raster can use a slot.
         const previewPriority = () => previewRenderPriority(priorityRef.current);
         release = await acquire(previewPriority, controller.signal, () => {
+          cancelledForHold = true;
           retryAfterHoldRef.current = true;
         }, 'preview');
         if (controller.signal.aborted) return;
@@ -695,13 +697,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           {
             androidRuntime: androidDiagnosticsEnabled,
             motionActive: androidDiagnosticsEnabled && isAppScrollRenderHeld(),
-            isAborted: () => controller.signal.aborted,
+            isAborted: () => controller.signal.aborted || cancelledForHold,
             requestFrame: (callback) => { window.requestAnimationFrame(callback); },
             scheduleTask: (callback) => { window.setTimeout(callback, 0); },
           },
         );
         task = previewTask;
-        let cancelledForHold = false;
         const activeTask: ActivePageRender = {
           priority: previewPriority,
           kind: 'preview',
@@ -740,6 +741,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         release?.();
         small.width = 0;
         small.height = 0;
+        if (cancelledForHold && !controller.signal.aborted
+          && androidDiagnosticsEnabled && isAppScrollRenderHeld() && priorityRef.current <= 1) {
+          window.setTimeout(() => motionPreviewRef.current?.(), 0);
+        }
       }
     };
     // During Android motion, low-resolution previews cover the active page and

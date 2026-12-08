@@ -54,7 +54,7 @@ test('motion previews are clearer while their memory stays bounded', () => {
 
 test('thumbnail work uses the shared cache budget and queued priority ordering', () => {
   assert.match(src, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
-  assert.match(src, /acquire\(previewPriority, controller\.signal, \(\) => \{\s*retryAfterHoldRef\.current = true;/);
+  assert.match(src, /acquire\(previewPriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, 'preview'\);/);
   assert.match(src, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });
@@ -70,6 +70,8 @@ test('Android motion renders low-resolution previews only for the active page an
   const previewBody = src.slice(previewStart, previewEnd);
   assert.match(previewBody, /previewTask\.onContinue =[\s\S]*?schedulePdfRenderContinuation/,
     'low-resolution preview rendering must yield through presented frames during motion');
+  assert.match(previewBody, /cancelledForHold && !controller\.signal\.aborted[\s\S]*?motionPreviewRef\.current\?\.\(\)/,
+    'a preview cancelled while its page is offscreen must retry if it becomes a neighbor during motion');
 });
 
 test('Android queues visible final rasters while the scroll hold pauses PDF.js work', () => {
